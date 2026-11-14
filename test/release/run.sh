@@ -663,6 +663,47 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
     else
         bad "publish B01 F1: an unreadable dev main" "rc=$r" "$o"
     fi
+    # REV-20261113-B01 round 3 (I2): the real stage -> publisher path with real local git. d2 is
+    # NOT the current dev main, every gate passes, and the stage still stages it (a dry run of a
+    # branch commit), into its own bare repository only; the release repository is untouched.
+    mkrel "$WORK/f6" "$d0"; st="$(git -C "$WORK/f6.git" rev-parse main)"
+    devmain "$d0"
+    o="$(printf 'synthetic-proof-name\n' | ZFS_RELEASE_URL="$WORK/f6.git" bash "$DEVW/release/publish-stage.sh" "$d2" "$WORK/f6stage" 2>&1)"; r=$?
+    sl="$(printf '%s\n' "$o" | grep '^STAGED ' | tail -n 1)"
+    if [ "$r" -eq 0 ] && [ -n "$sl" ] && [ "$(git -C "$WORK/f6stage/out.git" show main:RELEASE-OF)" = "$d2" ] \
+       && [ "$(git -C "$WORK/f6.git" rev-parse main)" = "$st" ]; then
+        ok "publish-stage B01: a commit that is not the current dev main stages through publish.sh --local-stage, the release repo untouched"
+    else
+        bad "publish-stage B01: nested stage of a non-main commit" "rc=$r" "$o"
+    fi
+    # --local-stage pushes only into the staging repository named: every effective push URL
+    lsrefuse() {   # <label> <dir> <stage dir> <pattern>
+        local st0 o r
+        st0="$(git -C "$2.git" rev-parse main)"
+        o="$(bash "$DEVW/release/publish.sh" "$d2" "$2" --push --local-stage="$3" 2>&1)"; r=$?
+        if [ "$r" -ne 0 ] && printf '%s\n' "$o" | grep -q -- "$4" && [ "$(git -C "$2.git" rev-parse main)" = "$st0" ]; then
+            ok "publish --local-stage B01: $1"
+        else
+            bad "publish --local-stage B01: $1" "rc=$r" "$o"
+        fi
+    }
+    mkrel "$WORK/f7a" "$d0"; git -C "$WORK/f7a" remote set-url --push origin https://example.invalid/x.git
+    lsrefuse "a network push URL is refused, nothing pushed" "$WORK/f7a" "$WORK/f7a.git" "is not a local absolute path"
+    mkrel "$WORK/f7b" "$d0"; git init -q --bare "$WORK/f7other.git"
+    git -C "$WORK/f7b" remote set-url --push origin "$WORK/f7b.git"
+    git -C "$WORK/f7b" remote set-url --add --push origin "$WORK/f7other.git"
+    lsrefuse "a second push URL is refused, nothing pushed" "$WORK/f7b" "$WORK/f7b.git" "is not the staging repository"
+    mkrel "$WORK/f7c" "$d0"; git -C "$WORK/f7c" config "url.https://example.invalid/y.git.pushInsteadOf" "$WORK/f7c.git"
+    lsrefuse "a pushInsteadOf rewrite to a network URL is refused, nothing pushed" "$WORK/f7c" "$WORK/f7c.git" "is not a local absolute path"
+    mkrel "$WORK/f7d" "$d0"
+    lsrefuse "a staging directory other than the push URL is refused, nothing pushed" "$WORK/f7d" "$WORK/f7other.git" "is not the staging repository"
+    lsrefuse "a staging directory that does not exist is refused" "$WORK/f7d" "$WORK/no-such-stage.git" "is not an existing directory"
+    o="$(bash "$DEVW/release/publish.sh" "$d2" "$WORK/f7d" --local-stage="$WORK/f7d.git" 2>&1)"; r=$?
+    if [ "$r" -ne 0 ] && printf '%s\n' "$o" | grep -q 'is a kind of --push'; then
+        ok "publish --local-stage B01: without --push it is refused"
+    else
+        bad "publish --local-stage B01: without --push" "rc=$r" "$o"
+    fi
     # Round 3, F4f, through the real prepare/push path: a scrub-only change rewrites every
     # shipped text file (it appends a line), and no submission covers it.
     printf '%s\n' '$a\' '# r195 scrub-only change' >> "$DEVW/release/scrub.sed"
@@ -707,8 +748,10 @@ else
 fi
 
 # REV-20261113-B01: release/publish-via-pve9.sh with git/plink/pscp/timeout stubbed -- no
-# network, no host, synthetic name list. Starting point: the Reviewer's reproduction
-# (docs/internal/reviews/evidence/b01-publish-repro.md).
+# network, no host, synthetic name list. Starting point: the Reviewer's reproductions
+# (docs/internal/reviews/evidence/b01-publish-repro.md, b01-r2-outcome-repro.md). The STAGED
+# answer of pve9 is assumed here; the nested stage -> publisher path is proven with real git
+# in the publish F3 block above ("publish-stage B01").
 PV="$WORK/pv"; mkdir -p "$PV/bin" "$PV/release"
 cp "$REPO/release/publish-via-pve9.sh" "$PV/release/"
 printf 'synthetic-proof-name\n' > "$PV/names"
@@ -726,11 +769,20 @@ case "$1" in
    *) echo "$PV_REV" ;; esac ;;
  show) echo "$PV_REV" ;;
  log) echo 'synthetic staged release' ;;
- push) touch "$PV_DIR/pushed" ;;
+ push) case "$PV_PUSH" in
+   ok) touch "$PV_DIR/pushed" ;;
+   fail-after) touch "$PV_DIR/pushed"; echo 'fatal: the remote end hung up unexpectedly' >&2; exit 1 ;;
+   fail) echo 'error: failed to push some refs' >&2; exit 1 ;;
+   esac ;;
  ls-remote) case "$2" in
    *zfs-snapshot-all*) [ -s "$PV_DIR/dev-main" ] && printf '%s\trefs/heads/main\n' "$(cat "$PV_DIR/dev-main")" ;;
-   *) if [ "$PV_CASE" = readback ] && [ -e "$PV_DIR/pushed" ]; then echo "$PV_BASE"; else echo "$PV_REL"; fi \
-        | sed 's/$/\trefs\/heads\/main/' ;; esac ;;
+   *) case "$PV_RB" in
+       none) exit 128 ;;
+       other) r=3333333333333333333333333333333333333333 ;;
+       base) r=$PV_BASE ;;
+       *) if [ -e "$PV_DIR/pushed" ]; then r=$PV_REL; else r=$PV_BASE; fi ;;
+      esac
+      printf '%s\trefs/heads/main\n' "$r" ;; esac ;;
  *) echo "unexpected git $*" >&2; exit 90 ;;
 esac
 SH
@@ -745,10 +797,15 @@ case "${@: -1}" in
    esac
    printf 'STAGED %s %s\n' "$PV_REL" "$PV_BASE" ;;
  *) case "$PV_CASE" in
-     lab-ok) printf 'update-rc:0\nroot:%s\naccount:%s\n' "$PV_REL" "$PV_REL" ;;
-     lab-fail) echo 'SIMULATED UPDATE FAILURE'; echo 'update-rc:1'; printf 'root:%s\n' "$PV_BASE" ;;
-     lab-stale) printf 'update-rc:0\nroot:%s\naccount:%s\n' "$PV_REL" "$PV_BASE" ;;
-     lab-stale-root) printf 'update-rc:0\nroot:%s\n' "$PV_BASE" ;;
+     lab-ok) printf 'update-rc:0\nroot:%s\naccount:present %s\n' "$PV_REL" "$PV_REL" ;;
+     lab-noacc) printf 'update-rc:0\nroot:%s\naccount:absent\n' "$PV_REL" ;;
+     lab-fail) echo 'SIMULATED UPDATE FAILURE'; printf 'update-rc:1\nroot:%s\naccount:absent\n' "$PV_BASE" ;;
+     lab-stale) printf 'update-rc:0\nroot:%s\naccount:present %s\n' "$PV_REL" "$PV_BASE" ;;
+     lab-stale-root) printf 'update-rc:0\nroot:%s\naccount:absent\n' "$PV_BASE" ;;
+     lab-unknown) printf 'update-rc:0\nroot:%s\naccount:unknown\n' "$PV_REL" ;;
+     lab-missing) printf 'update-rc:0\nroot:%s\n' "$PV_REL" ;;
+     lab-dup) printf 'update-rc:0\nroot:%s\nroot:%s\naccount:absent\n' "$PV_REL" "$PV_REL" ;;
+     lab-badacc) printf 'update-rc:0\nroot:%s\naccount:present fatal: not a git repository\n' "$PV_REL" ;;
      lab-ssh) echo 'FATAL ERROR: Network error' >&2; exit 1 ;;
    esac ;;
 esac
@@ -763,6 +820,7 @@ pv() {   # <case> <candidate> <dev main ('' = unreadable)> [publisher args...] -
     printf '%s\n' "${PV_RELHEAD:-$PV_BASE_SHA}" > "$PV/rel-head"
     (PATH="$PV/bin:$PATH" PV_DIR="$PV" PV_CASE="$c" PV_REV="$cand" PV_BASE="$PV_BASE_SHA" \
         PV_REL=2222222222222222222222222222222222222222 ZFS_NAME_DENYLIST="$PV/names" \
+        PV_PUSH="${PV_PUSH:-ok}" PV_RB="${PV_RB:-}" PUBLISH_READBACK_DELAY=0 \
         PUBLISH_LAB_HOSTS=lab1 bash "$PV/release/publish-via-pve9.sh" "$cand" "$@") > "$PV/out" 2>&1
     local rc=$?; [ -e "$PV/pushed" ] && echo "$rc yes" || echo "$rc no"
 }
@@ -777,21 +835,34 @@ pvcase() {   # <label> <expected "rc pushed"> <grep in output or ''> <pv args...
         bad "publish-via-pve9 B01: $label" "want '$want' got '$got'" "$PV_OUT"
     fi
 }
+# F1: the current dev main, read before the stage (A) and right before the push (B)
 pvcase "control: current dev main, --no-lab -> published, rc 0" "0 yes" "pushed: zfsbackup main" healthy "$B" "$B" --no-lab
 pvcase "an older candidate (not the current main) is refused before the stage, nothing pushed" "1 no" "is not the current dev main" old aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" --no-lab
 pvcase "dev main moving during the stage is refused before the push" "1 no" "moved while pve9 built" moves "$B" "$B" --no-lab
 pvcase "an unreadable dev main is refused, nothing pushed" "1 no" "cannot read the dev repository's main" healthy "$B" "" --no-lab
 pvcase "a malformed dev main read is refused, nothing pushed" "1 no" "cannot read the dev repository's main" healthy "$B" "not-a-sha" --no-lab
-PV_RELHEAD=3333333333333333333333333333333333333333 pvcase "the release repository moved since the stage: refused, nothing pushed" "1 no" "release repository moved" healthy "$B" "$B" --no-lab
-pvcase "--dry-run accepts a commit that is not main, pushes nothing" "0 no" "dry-run: not pushed" old aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" --dry-run
-pvcase "lab hosts at the published commit (root and account) -> rc 0" "0 yes" "lab1: ok" lab-ok "$B" "$B"
-pvcase "a failed lab update -> rc 3, published, the host named" "3 yes" "lab1: FAILED" lab-fail "$B" "$B"
-pvcase "a stale but readable account checkout -> rc 3, published" "3 yes" "account checkout 1111111" lab-stale "$B" "$B"
-pvcase "ssh/timeout to a lab host -> rc 3, published" "3 yes" "ssh/timeout rc" lab-ssh "$B" "$B"
-pvcase "a stale but readable root checkout (no account) -> rc 3, published" "3 yes" "root checkout 1111111" lab-stale-root "$B" "$B"
 pvcase "a malformed dev main at the second read (before the push) is refused, nothing pushed" "1 no" "cannot read the dev repository's main" moves-bad "$B" "$B" --no-lab
 pvcase "an unreadable dev main at the second read is refused, nothing pushed" "1 no" "cannot read the dev repository's main" moves-gone "$B" "$B" --no-lab
-pvcase "a release read-back that differs after the push -> rc 3, published" "3 yes" "does not read back" readback "$B" "$B" --no-lab
+PV_RELHEAD=3333333333333333333333333333333333333333 pvcase "the release repository moved since the stage: refused, nothing pushed" "1 no" "release repository moved" healthy "$B" "$B" --no-lab
+pvcase "--dry-run of a commit that is not main stops before the push" "0 no" "dry-run: not pushed" old aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" --dry-run
+# Round 3 (I3): the outcome is the release main read back, not the push's rc
+PV_PUSH=fail-after pvcase "push rc 1 but the release main reads the new release -> PUBLISHED, rc 0" "0 yes" "git push returned rc 1, but the release main reads" healthy "$B" "$B" --no-lab
+PV_PUSH=fail pvcase "push rc 1 and the release main reads the previous release -> NOT PUBLISHED, rc 1" "1 no" "NOT PUBLISHED; it is safe to run again" healthy "$B" "$B" --no-lab
+PV_PUSH=fail PV_RB=other pvcase "push rc 1 and the release main reads a third commit -> UNKNOWN, rc 4" "4 no" "OUTCOME UNKNOWN" healthy "$B" "$B" --no-lab
+PV_PUSH=fail PV_RB=none pvcase "push rc 1 and no read-back -> UNKNOWN, rc 4" "4 no" "OUTCOME UNKNOWN" healthy "$B" "$B" --no-lab
+PV_PUSH=fail-after PV_RB=none pvcase "push accepted, ack lost, no read-back -> UNKNOWN, rc 4 (never 'nothing published')" "4 yes" "run again only when it reads" healthy "$B" "$B" --no-lab
+PV_RB=base pvcase "push rc 0 but the release main still reads the previous release -> UNKNOWN, rc 4" "4 yes" "OUTCOME UNKNOWN" healthy "$B" "$B" --no-lab
+# Round 3 (I4): the lab answers in a fixed shape; absent must be proven, not inferred
+pvcase "lab host at the release, account present and at the release -> rc 0" "0 yes" "lab1: ok, root at 2222222; account at" lab-ok "$B" "$B"
+pvcase "lab host at the release, account proven absent -> rc 0" "0 yes" "lab1: ok, root at 2222222; no zfsbackup account" lab-noacc "$B" "$B"
+pvcase "a failed lab update -> rc 3, published, the host named" "3 yes" "lab1: FAILED" lab-fail "$B" "$B"
+pvcase "a stale but readable account checkout -> rc 3, published" "3 yes" "account checkout '1111111" lab-stale "$B" "$B"
+pvcase "a stale but readable root checkout -> rc 3, published" "3 yes" "root checkout '1111111" lab-stale-root "$B" "$B"
+pvcase "account discovery unknown -> rc 3, never 'no account'" "3 yes" "account 'unknown' (not absent/present)" lab-unknown "$B" "$B"
+pvcase "no account line at all -> rc 3 (a missing row is not absence)" "3 yes" "0 'account:' lines" lab-missing "$B" "$B"
+pvcase "a repeated result line -> rc 3" "3 yes" "2 'root:' lines" lab-dup "$B" "$B"
+pvcase "account present but its checkout unreadable -> rc 3" "3 yes" "account checkout 'fatal" lab-badacc "$B" "$B"
+pvcase "ssh/timeout to a lab host -> rc 3, published" "3 yes" "ssh/timeout rc" lab-ssh "$B" "$B"
 
 if bash "$REPO/release/publish.sh" HEAD "$REL" --bogus >/dev/null 2>&1; then
     bad "publish: an unknown option is refused" ""

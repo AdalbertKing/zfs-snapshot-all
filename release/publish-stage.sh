@@ -25,7 +25,8 @@ dl=$(mktemp); trap 'rm -f "$dl"' EXIT
 cat > "$dl"
 grep -qvE '^[[:space:]]*(#|$)' "$dl" || die "no private name list on stdin"
 
-rel_url="https://github.com/AdalbertKing/zfsbackup.git"
+# $ZFS_RELEASE_URL: a stand-in for the release suite only.
+rel_url="${ZFS_RELEASE_URL:-https://github.com/AdalbertKing/zfsbackup.git}"
 rm -rf "$st/rel" "$st/out.git" "$st/out.bundle"
 mkdir -p "$st"
 git clone -q "$rel_url" "$st/rel"
@@ -34,7 +35,10 @@ git init -q --bare "$st/out.git"
 git -C "$st/out.git" fetch -q "$st/rel" "+refs/heads/main:refs/heads/main"
 git -C "$st/rel" remote set-url --push origin "$st/out.git"
 
-ZFS_NAME_DENYLIST="$dl" bash "$dev/release/publish.sh" "$rev" "$st/rel" --push >&2
+# --local-stage (REV-20261113-B01): every gate runs, the push lands in out.git only, and the
+# current-dev-main decision stays with the PC half, which pushes the release. So a dry run of
+# a branch commit stages too.
+ZFS_NAME_DENYLIST="$dl" bash "$dev/release/publish.sh" "$rev" "$st/rel" --push --local-stage="$st/out.git" >&2
 out=$(git -C "$st/out.git" rev-parse refs/heads/main)
 [ "$out" != "$base" ] || die "publish.sh made no new release commit (unchanged tree?) -- nothing to push"
 [ "$(git -C "$st/out.git" rev-parse "$out^")" = "$base" ] || die "the staged commit is not one commit on top of the published release"

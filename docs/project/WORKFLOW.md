@@ -128,8 +128,10 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
    the published main with the right `RELEASE-OF`, and pushes. `--dry-run` stops before the
    push. A checkout behind its origin is refused by `publish.sh` itself. Only the current
    dev `main` is published: it is read from GitHub before the stage and again right before the
-   push (REV-20261113-B01). rc 3 = published, but the release read-back failed or a lab host did
-   not reach the release (named in the output); any other non-zero rc = nothing published.
+   push (REV-20261113-B01). The outcome is read back from the release repository, not taken from
+   the push's exit code: rc 1 = not published; rc 3 = published, a lab host failed or could not
+   be proven updated (named); rc 4 = unknown -- check the release main by hand before any retry.
+   pve9 stages with `publish.sh --local-stage`: every gate, push only into its own bare repo.
 3. Lab hosts update at once (`update-control.sh --self-update`); production follows its
    update cron (default :15). The host read-back goes into `docs/STAN.md` with the next
    release's notes PR, not in a PR of its own.
