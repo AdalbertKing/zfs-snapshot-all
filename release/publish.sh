@@ -20,7 +20,7 @@
 set -euo pipefail
 
 die() { echo "publish: $*" >&2; exit 1; }
-[ $# -ge 2 ] || die "usage: release/publish.sh <dev-rev> <release-checkout> [--push] [--accept-open-review=REV-...,REV-...]"
+[ $# -ge 2 ] || die "usage: release/publish.sh <dev-rev> <release-checkout> [--push [--local-stage=<bare-repo>]] [--accept-open-review=REV-...,REV-...]"
 push=0; accept_open=""; local_stage=""
 for a in "${@:3}"; do
     case "$a" in

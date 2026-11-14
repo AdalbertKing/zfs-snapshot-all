@@ -699,6 +699,30 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
     mkrel "$WORK/f7d" "$d0"
     lsrefuse "a staging directory other than the push URL is refused, nothing pushed" "$WORK/f7d" "$WORK/f7other.git" "is not the staging repository"
     lsrefuse "a staging directory that does not exist is refused" "$WORK/f7d" "$WORK/no-such-stage.git" "is not an existing directory"
+    mkrel "$WORK/f7e" "$d0"; ln -s "$WORK/f7other.git" "$WORK/f7link.git"
+    git -C "$WORK/f7e" remote set-url --push origin "$WORK/f7link.git"
+    lsrefuse "a symlinked push URL resolving to another repository is refused, nothing pushed" "$WORK/f7e" "$WORK/f7e.git" "is not the staging repository"
+    # The whole dry-run path with real git: PC wrapper -> (plink runs the remote command here)
+    # -> real publish-stage.sh -> publish.sh --local-stage -> bundle (pscp = a copy) -> the PC's
+    # checks -> --dry-run stops before the push. The candidate d2 is NOT the current dev main.
+    git -C "$REPO" push -q -f "$ZFS_DEV_MAIN_URL" "$d2:refs/heads/cand"
+    git clone -q "$ZFS_DEV_MAIN_URL" "$WORK/pvrepo" && cp "$REPO/release/publish-via-pve9.sh" "$WORK/pvrepo/release/"
+    mkrel "$WORK/f8" "$d0"; git -C "$WORK/f8.git" symbolic-ref HEAD refs/heads/main; st="$(git -C "$WORK/f8.git" rev-parse main)"
+    mkdir -p "$WORK/pvnb"
+    printf '#!/usr/bin/env bash\nexec bash -c "${@: -1}"\n' > "$WORK/pvnb/plink"
+    printf '#!/usr/bin/env bash\nsrc="${@: -2:1}"; cp "${src#*:}" "${@: -1}"\n' > "$WORK/pvnb/pscp"
+    chmod +x "$WORK/pvnb/plink" "$WORK/pvnb/pscp"
+    printf 'synthetic-proof-name\n' > "$WORK/pvnb-names"
+    o="$(PATH="$WORK/pvnb:$PATH" ZFS_NAME_DENYLIST="$WORK/pvnb-names" PUBLISH_DEV_URL="$ZFS_DEV_MAIN_URL" \
+        PUBLISH_REL_URL="$WORK/f8.git" ZFS_RELEASE_URL="$WORK/f8.git" PUBLISH_STAGE="$WORK/pvstage" \
+        bash "$WORK/pvrepo/release/publish-via-pve9.sh" "$d2" --dry-run 2>&1)"; r=$?
+    if [ "$r" -eq 0 ] && printf '%s\n' "$o" | grep -q 'dry-run: not pushed' \
+       && printf '%s\n' "$o" | grep -q 'local-stage: pushing into the staging repository' \
+       && [ "$(git -C "$WORK/f8.git" rev-parse main)" = "$st" ]; then
+        ok "publish-via-pve9 B01: --dry-run of a non-main commit goes wrapper -> stage -> publisher -> bundle with real git, nothing pushed"
+    else
+        bad "publish-via-pve9 B01: nested dry-run with real git" "rc=$r" "$o"
+    fi
     o="$(bash "$DEVW/release/publish.sh" "$d2" "$WORK/f7d" --local-stage="$WORK/f7d.git" 2>&1)"; r=$?
     if [ "$r" -ne 0 ] && printf '%s\n' "$o" | grep -q 'is a kind of --push'; then
         ok "publish --local-stage B01: without --push it is refused"

@@ -28,11 +28,12 @@
 set -euo pipefail
 die() { echo "publish-via-pve9: $*" >&2; exit 1; }
 HOST="${PUBLISH_HOST:-192.168.28.99}"
-DEV_URL="https://github.com/AdalbertKing/zfs-snapshot-all.git"
-REL_URL="https://github.com/AdalbertKing/zfsbackup.git"
+# PUBLISH_DEV_URL / PUBLISH_REL_URL / PUBLISH_STAGE: stand-ins for the release suite only.
+DEV_URL="${PUBLISH_DEV_URL:-https://github.com/AdalbertKing/zfs-snapshot-all.git}"
+REL_URL="${PUBLISH_REL_URL:-https://github.com/AdalbertKing/zfsbackup.git}"
 DL="${ZFS_NAME_DENYLIST:-/d/projekty/zfs-cron-configs/release-name-denylist.txt}"
 LAB_HOSTS="${PUBLISH_LAB_HOSTS:-192.168.28.98 192.168.28.96 192.168.28.97}"
-STAGE=/root/relstage
+STAGE="${PUBLISH_STAGE:-/root/relstage}"
 
 ref="origin/main" dry=0 lab=1
 for a in "$@"; do
@@ -129,8 +130,8 @@ echo "   pushed: zfsbackup main = ${relsha:0:7} ($(( $(date +%s) - t0 )) s)"
 #   update-rc:<n>    root:<40-hex>|root:none    account:absent|account:present <40-hex>|account:unknown
 # account:absent only when getent says "not found" (rc 2), the host's passwd source is local files
 # only (nsswitch.conf "passwd: files", optionally "systemd"), and /etc/passwd is readable and has
-# no such line. The installer makes the zfsbackup account in /etc/passwd; with no network user
-# source a not-found answer is final. Measured 2026-11-14 on pve9b and pve11: "passwd: files".
+# no such line. The account this checks, zfsbackup, is the one `--local-user=zfsbackup` makes,
+# a local /etc/passwd account; with no network user source a not-found answer is final. Measured 2026-11-14 on pve9b and pve11: "passwd: files".
 # Any other combination is unknown, and an unknown host fails.
 # A host is ok only with ssh rc 0, update rc 0, root = the release, and the account absent or
 # at the release. Missing, repeated or malformed lines, or unknown, fail the host: rc 3 --
