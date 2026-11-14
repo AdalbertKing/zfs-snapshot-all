@@ -706,7 +706,7 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
     # -> real publish-stage.sh -> publish.sh --local-stage -> bundle (pscp = a copy) -> the PC's
     # checks -> --dry-run stops before the push. The candidate d2 is NOT the current dev main.
     git -C "$REPO" push -q -f "$ZFS_DEV_MAIN_URL" "$d2:refs/heads/cand"
-    git clone -q "$ZFS_DEV_MAIN_URL" "$WORK/pvrepo" && cp "$REPO/release/publish-via-pve9.sh" "$WORK/pvrepo/release/"
+    git clone -q -b main "$ZFS_DEV_MAIN_URL" "$WORK/pvrepo" && cp "$REPO/release/publish-via-pve9.sh" "$WORK/pvrepo/release/"
     mkrel "$WORK/f8" "$d0"; git -C "$WORK/f8.git" symbolic-ref HEAD refs/heads/main; st="$(git -C "$WORK/f8.git" rev-parse main)"
     mkdir -p "$WORK/pvnb"
     printf '#!/usr/bin/env bash\nexec bash -c "${@: -1}"\n' > "$WORK/pvnb/plink"
