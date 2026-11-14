@@ -667,6 +667,7 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
     # NOT the current dev main, every gate passes, and the stage still stages it (a dry run of a
     # branch commit), into its own bare repository only; the release repository is untouched.
     mkrel "$WORK/f6" "$d0"; st="$(git -C "$WORK/f6.git" rev-parse main)"
+    git -C "$WORK/f6.git" symbolic-ref HEAD refs/heads/main   # as on GitHub: the stage clones it
     devmain "$d0"
     o="$(printf 'synthetic-proof-name\n' | ZFS_RELEASE_URL="$WORK/f6.git" bash "$DEVW/release/publish-stage.sh" "$d2" "$WORK/f6stage" 2>&1)"; r=$?
     sl="$(printf '%s\n' "$o" | grep '^STAGED ' | tail -n 1)"
