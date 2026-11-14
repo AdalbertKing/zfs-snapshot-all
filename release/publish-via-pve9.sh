@@ -8,8 +8,8 @@
 #   --no-lab    do not self-update the lab hosts after the push
 #
 #   rc 0  published (and every lab host updated, unless --no-lab); --dry-run: checked
-#   rc 1  refused or failed BEFORE the push -- nothing published
-#   rc 3  PUBLISHED, but the read-back or a lab host update failed (named in the output)
+#   rc 3  PUBLISHED, but the release read-back or a lab host update failed (named in the output)
+#   any other non-zero rc: not published -- refused, or failed before or at the push
 #
 # Why (WORKFLOW W11, 2026-11-13): publish.sh's gates take 10+ minutes on Windows and seconds on
 # pve9, but only this PC holds the GitHub credentials and the private name list. So:
@@ -94,7 +94,7 @@ if [ "$dry" -eq 1 ]; then
 fi
 now=$(dev_main)
 [ "$rev" = "$now" ] || die "the dev main moved while pve9 built ($rev -> $now) -- nothing pushed; run again"
-git -C "$tmp/rel" push -q origin staged:main
+git -C "$tmp/rel" push -q origin staged:main || die "the push to the release repository failed -- nothing published"
 # From here the release IS published: a later failure is reported as such, never undone.
 [ "$(git ls-remote "$REL_URL" refs/heads/main | cut -f1)" = "$relsha" ] \
     || { echo "publish-via-pve9: PUSHED $relsha, but the release repository's main does not read back as it -- check it by hand" >&2; exit 3; }
@@ -103,7 +103,7 @@ echo "   pushed: zfsbackup main = ${relsha:0:7} ($(( $(date +%s) - t0 )) s)"
 [ "$lab" -eq 1 ] || exit 0
 # REV-20261113-B01 F2: each host's update result and BOTH checkouts are checked against the
 # published commit. A failed or stale host is listed and the run ends with rc 3: published,
-# lab incomplete. rc 1 (die) is only ever "nothing pushed" or "push failed".
+# lab incomplete. Every other non-zero rc means nothing was published by this run.
 echo "== 3/3 lab hosts: self-update now (production: its update cron)"
 labcmd='u=0; /root/.zfs-snapshot-all-update-state/update-control.sh --self-update >/dev/null 2>&1 || u=$?; echo "update-rc:$u"; for d in /root/zfs-snapshot-all /root/scripts/zfs-snapshot-all; do [ -d $d/.git ] && { echo "root:$(git -C $d rev-parse HEAD)"; break; }; done; id zfsbackup >/dev/null 2>&1 && echo "account:$(su -s /bin/sh zfsbackup -c "cd ~/zfs-snapshot-all && git pull -q --ff-only origin main >/dev/null 2>&1; git rev-parse HEAD" 2>&1)"; true'
 labfail=""

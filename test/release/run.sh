@@ -729,7 +729,8 @@ case "$1" in
  push) touch "$PV_DIR/pushed" ;;
  ls-remote) case "$2" in
    *zfs-snapshot-all*) [ -s "$PV_DIR/dev-main" ] && printf '%s\trefs/heads/main\n' "$(cat "$PV_DIR/dev-main")" ;;
-   *) printf '%s\trefs/heads/main\n' "$PV_REL" ;; esac ;;
+   *) if [ "$PV_CASE" = readback ] && [ -e "$PV_DIR/pushed" ]; then echo "$PV_BASE"; else echo "$PV_REL"; fi \
+        | sed 's/$/\trefs\/heads\/main/' ;; esac ;;
  *) echo "unexpected git $*" >&2; exit 90 ;;
 esac
 SH
@@ -737,12 +738,17 @@ cat > "$PV/bin/plink" <<'SH'
 #!/usr/bin/env bash
 case "${@: -1}" in
  *publish-stage.sh*)
-   [ "$PV_CASE" != moves ] || printf '%s\n' cccccccccccccccccccccccccccccccccccccccc > "$PV_DIR/dev-main"
+   case "$PV_CASE" in
+     moves) printf '%s\n' cccccccccccccccccccccccccccccccccccccccc > "$PV_DIR/dev-main" ;;
+     moves-bad) printf 'garbage\n' > "$PV_DIR/dev-main" ;;
+     moves-gone) : > "$PV_DIR/dev-main" ;;
+   esac
    printf 'STAGED %s %s\n' "$PV_REL" "$PV_BASE" ;;
  *) case "$PV_CASE" in
      lab-ok) printf 'update-rc:0\nroot:%s\naccount:%s\n' "$PV_REL" "$PV_REL" ;;
      lab-fail) echo 'SIMULATED UPDATE FAILURE'; echo 'update-rc:1'; printf 'root:%s\n' "$PV_BASE" ;;
      lab-stale) printf 'update-rc:0\nroot:%s\naccount:%s\n' "$PV_REL" "$PV_BASE" ;;
+     lab-stale-root) printf 'update-rc:0\nroot:%s\n' "$PV_BASE" ;;
      lab-ssh) echo 'FATAL ERROR: Network error' >&2; exit 1 ;;
    esac ;;
 esac
@@ -782,6 +788,10 @@ pvcase "lab hosts at the published commit (root and account) -> rc 0" "0 yes" "l
 pvcase "a failed lab update -> rc 3, published, the host named" "3 yes" "lab1: FAILED" lab-fail "$B" "$B"
 pvcase "a stale but readable account checkout -> rc 3, published" "3 yes" "account checkout 1111111" lab-stale "$B" "$B"
 pvcase "ssh/timeout to a lab host -> rc 3, published" "3 yes" "ssh/timeout rc" lab-ssh "$B" "$B"
+pvcase "a stale but readable root checkout (no account) -> rc 3, published" "3 yes" "root checkout 1111111" lab-stale-root "$B" "$B"
+pvcase "a malformed dev main at the second read (before the push) is refused, nothing pushed" "1 no" "cannot read the dev repository's main" moves-bad "$B" "$B" --no-lab
+pvcase "an unreadable dev main at the second read is refused, nothing pushed" "1 no" "cannot read the dev repository's main" moves-gone "$B" "$B" --no-lab
+pvcase "a release read-back that differs after the push -> rc 3, published" "3 yes" "does not read back" readback "$B" "$B" --no-lab
 
 if bash "$REPO/release/publish.sh" HEAD "$REL" --bogus >/dev/null 2>&1; then
     bad "publish: an unknown option is refused" ""
