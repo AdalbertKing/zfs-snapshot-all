@@ -7,9 +7,12 @@
 #   --dry-run   build and check on pve9, fetch the commit here, do not push
 #   --no-lab    do not self-update the lab hosts after the push
 #
-#   rc 0  published (and every lab host updated, unless --no-lab); --dry-run: checked
-#   rc 3  PUBLISHED, but the release read-back or a lab host update failed (named in the output)
-#   any other non-zero rc: not published -- refused, or failed before or at the push
+#   rc 0  published, and every lab host is at it (unless --no-lab); --dry-run: checked
+#   rc 1  NOT published: refused before the push, or the push failed and the release main
+#         still reads the previous release (any rc other than 0, 3 and 4 is also "not published":
+#         it can only come from a step before the push)
+#   rc 3  PUBLISHED (read back), but a lab host failed or could not be proven updated
+#   rc 4  OUTCOME UNKNOWN: the push's result could not be read back (see the message)
 #
 # Why (WORKFLOW W11, 2026-11-13): publish.sh's gates take 10+ minutes on Windows and seconds on
 # pve9, but only this PC holds the GitHub credentials and the private name list. So:
@@ -25,11 +28,12 @@
 set -euo pipefail
 die() { echo "publish-via-pve9: $*" >&2; exit 1; }
 HOST="${PUBLISH_HOST:-192.168.28.99}"
-DEV_URL="https://github.com/AdalbertKing/zfs-snapshot-all.git"
-REL_URL="https://github.com/AdalbertKing/zfsbackup.git"
+# PUBLISH_DEV_URL / PUBLISH_REL_URL / PUBLISH_STAGE: stand-ins for the release suite only.
+DEV_URL="${PUBLISH_DEV_URL:-https://github.com/AdalbertKing/zfs-snapshot-all.git}"
+REL_URL="${PUBLISH_REL_URL:-https://github.com/AdalbertKing/zfsbackup.git}"
 DL="${ZFS_NAME_DENYLIST:-/d/projekty/zfs-cron-configs/release-name-denylist.txt}"
 LAB_HOSTS="${PUBLISH_LAB_HOSTS:-192.168.28.98 192.168.28.96 192.168.28.97}"
-STAGE=/root/relstage
+STAGE="${PUBLISH_STAGE:-/root/relstage}"
 
 ref="origin/main" dry=0 lab=1
 for a in "$@"; do
@@ -94,34 +98,75 @@ if [ "$dry" -eq 1 ]; then
 fi
 now=$(dev_main)
 [ "$rev" = "$now" ] || die "the dev main moved while pve9 built ($rev -> $now) -- nothing pushed; run again"
-git -C "$tmp/rel" push -q origin staged:main || die "the push to the release repository failed -- nothing published"
-# From here the release IS published: a later failure is reported as such, never undone.
-[ "$(git ls-remote "$REL_URL" refs/heads/main | cut -f1)" = "$relsha" ] \
-    || { echo "publish-via-pve9: PUSHED $relsha, but the release repository's main does not read back as it -- check it by hand" >&2; exit 3; }
+# REV-20261113-B01 round 3 (I3): the outcome is what the release repository's main reads after
+# the push, not the push's exit code -- an accepted push can still report a failure. Read up
+# to $PUBLISH_READBACK_TRIES times, $PUBLISH_READBACK_DELAY s apart. Each read is a separate
+# moment; nothing here is atomic across the two repositories.
+prc=0
+git -C "$tmp/rel" push -q origin staged:main || prc=$?
+rb=""
+for i in $(seq 1 "${PUBLISH_READBACK_TRIES:-3}"); do
+    rb=$(git ls-remote "$REL_URL" refs/heads/main 2>/dev/null | cut -f1) || rb=""
+    { [ "${#rb}" -eq 40 ] && [ -z "${rb//[0-9a-f]/}" ]; } || rb=""
+    [ "$rb" != "$relsha" ] || break
+    [ "$i" -eq "${PUBLISH_READBACK_TRIES:-3}" ] || sleep "${PUBLISH_READBACK_DELAY:-2}"
+done
+if [ "$rb" = "$relsha" ]; then
+    [ "$prc" -eq 0 ] || echo "   note: git push returned rc $prc, but the release main reads ${relsha:0:7}: PUBLISHED"
+elif [ "$rb" = "$base" ] && [ "$prc" -ne 0 ]; then
+    die "the push failed (rc $prc) and the release main still reads the previous release ${base:0:7}: NOT PUBLISHED; it is safe to run again"
+else
+    echo "publish-via-pve9: OUTCOME UNKNOWN: git push rc $prc; the release main reads '${rb:-nothing}' (published would be $relsha, unchanged would be $base)." >&2
+    echo "publish-via-pve9: check 'git ls-remote $REL_URL refs/heads/main' by hand; run again only when it reads $base. Nothing is rolled back." >&2
+    exit 4
+fi
+# From here the release IS published: a later failure is reported as such, never undone --
+# even an unexpected one in the lab step ends as rc 3, not as "not published".
+trap 'rc=$?; rm -rf "$tmp"; if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then echo "publish-via-pve9: PUBLISHED ${relsha:0:7}; the lab step stopped with rc $rc -- check the lab hosts by hand" >&2; exit 3; fi' EXIT
 echo "   pushed: zfsbackup main = ${relsha:0:7} ($(( $(date +%s) - t0 )) s)"
 
 [ "$lab" -eq 1 ] || exit 0
-# REV-20261113-B01 F2: each host's update result and BOTH checkouts are checked against the
-# published commit. A failed or stale host is listed and the run ends with rc 3: published,
-# lab incomplete. Every other non-zero rc means nothing was published by this run.
+# REV-20261113-B01 round 3 (I4): each lab host answers in a fixed shape, one line each:
+#   update-rc:<n>    root:<40-hex>|root:none    account:absent|account:present <40-hex>|account:unknown
+# account:absent only when getent says "not found" (rc 2), the host's passwd source is local files
+# only (nsswitch.conf "passwd: files", optionally "systemd"), and /etc/passwd is readable and has
+# no such line. The account this checks, zfsbackup, is the one `--local-user=zfsbackup` makes,
+# a local /etc/passwd account; with no network user source a not-found answer is final. Measured 2026-11-14 on pve9b and pve11: "passwd: files".
+# Any other combination is unknown, and an unknown host fails.
+# A host is ok only with ssh rc 0, update rc 0, root = the release, and the account absent or
+# at the release. Missing, repeated or malformed lines, or unknown, fail the host: rc 3 --
+# published, lab incomplete.
 echo "== 3/3 lab hosts: self-update now (production: its update cron)"
-labcmd='u=0; /root/.zfs-snapshot-all-update-state/update-control.sh --self-update >/dev/null 2>&1 || u=$?; echo "update-rc:$u"; for d in /root/zfs-snapshot-all /root/scripts/zfs-snapshot-all; do [ -d $d/.git ] && { echo "root:$(git -C $d rev-parse HEAD)"; break; }; done; id zfsbackup >/dev/null 2>&1 && echo "account:$(su -s /bin/sh zfsbackup -c "cd ~/zfs-snapshot-all && git pull -q --ff-only origin main >/dev/null 2>&1; git rev-parse HEAD" 2>&1)"; true'
+labcmd='u=0; /root/.zfs-snapshot-all-update-state/update-control.sh --self-update >/dev/null 2>&1 || u=$?; echo "update-rc:$u"
+r=none; for d in /root/zfs-snapshot-all /root/scripts/zfs-snapshot-all; do if [ -d $d/.git ]; then r=$(git -C $d rev-parse HEAD 2>&1 | head -n 1); break; fi; done; echo "root:$r"
+g=0; getent passwd zfsbackup >/dev/null 2>&1 || g=$?
+if [ $g -eq 0 ]; then echo "account:present $(su -s /bin/sh zfsbackup -c "cd ~/zfs-snapshot-all && git pull -q --ff-only origin main >/dev/null 2>&1; git rev-parse HEAD" 2>&1 | head -n 1)"
+elif [ $g -eq 2 ] && grep -Eq "^passwd:[[:space:]]+files([[:space:]]+systemd)?[[:space:]]*$" /etc/nsswitch.conf && [ -r /etc/passwd ] && ! grep -q "^zfsbackup:" /etc/passwd; then echo account:absent
+else echo account:unknown; fi; true'
+is_sha() { [ "${#1}" -eq 40 ] && [ -z "${1//[0-9a-f]/}" ]; }
 labfail=""
 for h in $LAB_HOSTS; do
     prc=0
     v=$(MSYS_NO_PATHCONV=1 timeout 120 plink -batch "root@$h" "$labcmd" 2>&1 | tr -d '\r') || prc=$?
+    why=""
+    [ "$prc" -eq 0 ] || why="$why ssh/timeout rc $prc;"
+    for k in update-rc root account; do
+        n=$(printf '%s\n' "$v" | grep -c "^$k:" || true)
+        [ "$n" -eq 1 ] || why="$why $n '$k:' lines (want 1);"
+    done
     urc=$(printf '%s\n' "$v" | sed -n 's/^update-rc://p' | head -n 1)
     root=$(printf '%s\n' "$v" | sed -n 's/^root://p' | head -n 1)
     acc=$(printf '%s\n' "$v" | sed -n 's/^account://p' | head -n 1)
-    why=""
-    [ "$prc" -eq 0 ] || why="$why ssh/timeout rc $prc;"
-    [ "$urc" = 0 ] || why="$why update rc ${urc:-unknown};"
-    [ "$root" = "$relsha" ] || why="$why root checkout ${root:-unread};"
-    if printf '%s\n' "$v" | grep -q '^account:'; then
-        [ "$acc" = "$relsha" ] || why="$why account checkout ${acc:0:40};"
-    fi
+    [ "$urc" = 0 ] || why="$why update rc '${urc:0:20}';"
+    [ "$root" = "$relsha" ] || why="$why root checkout '${root:0:40}';"
+    case "$acc" in
+        absent) acct="no zfsbackup account" ;;
+        "present "*) acct="account at ${relsha:0:7}"; a="${acc#present }"
+            { is_sha "$a" && [ "$a" = "$relsha" ]; } || why="$why account checkout '${a:0:40}';" ;;
+        *) acct=""; why="$why account '${acc:0:40}' (not absent/present);" ;;
+    esac
     if [ -z "$why" ]; then
-        echo "   $h: ok, root${acc:+ and account} at ${relsha:0:7}"
+        echo "   $h: ok, root at ${relsha:0:7}; $acct"
     else
         echo "   $h: FAILED (expected ${relsha:0:7}):$why"
         labfail="$labfail $h"

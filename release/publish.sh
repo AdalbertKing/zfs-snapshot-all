@@ -1,7 +1,13 @@
 #!/bin/bash
 # release/publish.sh -- publish one dev revision into the release repository.
 #
-#   release/publish.sh <dev-rev> <release-checkout> [--push]
+#   release/publish.sh <dev-rev> <release-checkout> [--push [--local-stage=<bare-repo>]]
+#
+# --local-stage (REV-20261113-B01 round 3, used by release/publish-stage.sh on pve9): the push
+# goes into a local staging repository, not to a release. Every gate runs unchanged; only the
+# current-dev-main read before the push is left to the caller, which pushes the release
+# itself. It is refused unless EVERY effective push URL of origin (after insteadOf /
+# pushInsteadOf, all of them) is that existing bare repository.
 #
 # Exports exactly the files release/MANIFEST names AT <dev-rev> (git archive -- never the
 # working tree), scrubs them with release/scrub.sed (lab and customer addresses -> RFC 5737
@@ -14,11 +20,12 @@
 set -euo pipefail
 
 die() { echo "publish: $*" >&2; exit 1; }
-[ $# -ge 2 ] || die "usage: release/publish.sh <dev-rev> <release-checkout> [--push] [--accept-open-review=REV-...,REV-...]"
-push=0; accept_open=""
+[ $# -ge 2 ] || die "usage: release/publish.sh <dev-rev> <release-checkout> [--push [--local-stage=<bare-repo>]] [--accept-open-review=REV-...,REV-...]"
+push=0; accept_open=""; local_stage=""
 for a in "${@:3}"; do
     case "$a" in
         --push) push=1 ;;
+        --local-stage=*) local_stage="${a#*=}"; [ -n "$local_stage" ] || die "--local-stage needs a directory" ;;
         --accept-open-review=*) accept_open="${a#*=}" ;;
         *) die "unknown option '$a'" ;;
     esac
@@ -35,6 +42,31 @@ fi
 
 dev=$(cd "$(dirname "$0")/.." && pwd)
 rev=$(git -C "$dev" rev-parse --verify "$1^{commit}") || die "'$1' is not a commit of $dev"
+[ -z "$local_stage" ] || [ "$push" -eq 1 ] || die "--local-stage is a kind of --push; give both"
+
+# Every effective push destination of origin in <release-checkout> must be the staging
+# repository: a second push URL or a URL rewrite would make the "local" push a real one.
+stage_dest_ok() {
+    local want urls u got n=0
+    want=$(cd "$local_stage" 2>/dev/null && pwd -P) || die "--local-stage: '$local_stage' is not an existing directory"
+    [ "$(git --git-dir="$want" rev-parse --is-bare-repository 2>/dev/null)" = true ] \
+        || die "--local-stage: '$local_stage' is not a bare git repository"
+    urls=$(git -C "$2" remote get-url --push --all origin 2>/dev/null) \
+        || die "--local-stage: cannot read the push URLs of origin in $2"
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        n=$((n+1))
+        case "$u" in
+            file://*) u="${u#file://}" ;;
+            /*) ;;
+            *) die "--local-stage: push URL '$u' of $2 is not a local absolute path -- refusing ($1)" ;;
+        esac
+        got=$(cd "$u" 2>/dev/null && pwd -P) || die "--local-stage: push URL '$u' is not an existing directory ($1)"
+        [ "$got" = "$want" ] || die "--local-stage: push URL '$u' is not the staging repository $want ($1)"
+    done <<< "$urls"
+    [ "$n" -ge 1 ] || die "--local-stage: origin in $2 has no push URL ($1)"
+}
+[ -z "$local_stage" ] || stage_dest_ok "before the gates" "$2"
 
 # A release checkout behind its origin is refused here, in seconds, before the slow gates:
 # the push at the end would be rejected as non-fast-forward after the whole run (2026-11-13,
@@ -166,11 +198,16 @@ if [ "$push" -eq 1 ]; then
     # and not one that main has moved past while the gates ran. $ZFS_DEV_MAIN_URL names a
     # stand-in repository for the release suite only. The seconds between this read and the
     # push remain; two repositories cannot be updated atomically.
-    dmu="${ZFS_DEV_MAIN_URL:-https://github.com/AdalbertKing/zfs-snapshot-all.git}"
-    dm=$(git ls-remote "$dmu" refs/heads/main 2>/dev/null | cut -f1) || dm=""
-    [ "${#dm}" -eq 40 ] && [ -z "${dm//[0-9a-f]/}" ] \
-        || die "refusing to push: cannot read the dev repository's main from $dmu (got '${dm:0:60}')"
-    [ "$dm" = "$rev" ] \
-        || die "refusing to push: $rev is not the current dev main ($dm) -- a release is published from fresh main"
+    if [ -n "$local_stage" ]; then
+        stage_dest_ok "right before the push" "$dst"
+        echo "publish: --local-stage: pushing into the staging repository $local_stage (not a release; the caller checks the current dev main)" >&2
+    else
+        dmu="${ZFS_DEV_MAIN_URL:-https://github.com/AdalbertKing/zfs-snapshot-all.git}"
+        dm=$(git ls-remote "$dmu" refs/heads/main 2>/dev/null | cut -f1) || dm=""
+        [ "${#dm}" -eq 40 ] && [ -z "${dm//[0-9a-f]/}" ] \
+            || die "refusing to push: cannot read the dev repository's main from $dmu (got '${dm:0:60}')"
+        [ "$dm" = "$rev" ] \
+            || die "refusing to push: $rev is not the current dev main ($dm) -- a release is published from fresh main"
+    fi
     git -C "$dst" push origin HEAD:main
 fi
