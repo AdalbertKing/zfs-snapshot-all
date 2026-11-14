@@ -2879,6 +2879,27 @@ else
     bad "nosniki U99: Typ nosnika" "$(printf '%s\n' "$RTYS" | grep -E '^║ (Replika|r-)')"
 fi
 rm -f "$RTY"
+# U190 (lab pve11, 2026-11-11): NIE TEN DYSK z ta sama nazwa puli i innym ID mowi powod (ID
+# puli w slocie i ID dyskow repliki) i droge przypisania. Kontrola: wrong_medium bez powodu
+# (pula bez datasetu repliki) -- dotychczasowy tekst, bez slow o ID.
+U190OUT="$("$PY" - "$TUI" <<'PYEOF'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+st = m.MEDIA_STATES["wrong_medium"]
+base = {"present": "wrong_medium", "dst": "usbA/replica", "media_guids": "111,222", "media": "removable"}
+print(m.media_state_line(dict(base, wrong_why="guid", wrong_guid="999"), st))
+print(m.media_state_line(dict(base, wrong_why="dataset", wrong_guid="111"), st))
+PYEOF
+)"
+U190A="$(printf '%s\n' "$U190OUT" | sed -n 1p)"; U190B="$(printf '%s\n' "$U190OUT" | sed -n 2p)"
+if has "$U190A" 'NIE TEN DYSK -- pula usbA ma ID 999, a dyski tej repliki: 111,222.' && has "$U190A" 'zmiana repliki, nośnik, obecny dysk' \
+   && has "$U190B" 'NIE TEN DYSK -- podłączony jest dysk, ale NIE TEN' && ! has "$U190B" 'ma ID'; then
+    ok "nosniki U190: ta sama nazwa puli, inne ID -- powod (oba ID) i droga przypisania; brak datasetu -- dotychczasowy tekst"
+else
+    bad "nosniki U190: powod NIE TEN DYSK" "$U190OUT"
+fi
 # U186 (wlasciciel 2026-11-10): podlaczony nosnik pokazuje zajetosc -- kolumna Zajęte i dopisek
 # w linii Nośnik. Kontrola: wiersz bez medium_size/medium_alloc (pula wyeksportowana) ma pusto.
 RUS="$(mktemp)"

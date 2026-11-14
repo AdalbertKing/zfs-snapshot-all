@@ -8972,6 +8972,20 @@ cmd_list_replicas() {
                 fi
             fi
         fi
+        # U190 (lab pve11, 2026-11-11): WHY it is the wrong disk. A pool of this name whose ID
+        # is not one of this replica's disks (a re-formatted medium) is told apart from a pool
+        # without the replica's dataset, so F6 can say how to take that disk back. Read-only:
+        # the ID of an imported pool, else the import scan's; never an import.
+        local wwhy="" wguid=""
+        if [ "$present" = wrong_medium ]; then
+            wguid=$(zpool get -H -o value guid "$pool" 2>/dev/null) || wguid=""
+            [ -n "$wguid" ] || wguid=$(zpool import 2>/dev/null | awk -v p="$pool" '$1=="pool:" {inp=($2==p)} inp && $1=="id:" {print $2; exit}')
+            case "$wguid" in *[!0-9]*) wguid="" ;; esac
+            wwhy=dataset
+            if [ -n "$mg" ] && [ -n "$wguid" ]; then
+                case ",$mg," in *",$wguid,"*) ;; *) wwhy=guid ;; esac
+            fi
+        fi
         [ -r "/var/lib/zfs-snapshot-all/media/$name.last-seen" ] \
             && last="$(cat "/var/lib/zfs-snapshot-all/media/$name.last-seen" 2>/dev/null)"
         # When this medium last got a CURRENT copy: the gate's <label>.current marker,
@@ -9034,11 +9048,12 @@ JSRC
             # media_key (W19b): the key file of an encrypted medium, by the pool name of
             # dst -- known without the disk in the slot.
             local _mk="$MEDIA_KEY_DIR/${dst%%/*}.key"; [ -s "$_mk" ] || _mk=""
-            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s"}' \
-                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin"
+            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s"}' \
+                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid"
         else
             printf '%-14s %-28s -> %-24s %-14s %-11s %s\n' "$name" "$src" "$dst" "$sched" "$hist" "$present"
             [ -n "$last" ] && printf '%-14s   last seen: %s\n' "" "$last"
+            [ "$wwhy" = guid ] && printf '%-14s   wrong disk: pool %s has ID %s, not one of this replica'"'"'s (%s)\n' "" "$pool" "$wguid" "$mg"
         fi
     done <<EOF
 $rows

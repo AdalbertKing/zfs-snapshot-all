@@ -15037,6 +15037,27 @@ else
     bad "listreplicas U180: insert_in" "l4: $l4" "l5: $l5" "writer: $w180"
 fi
 rm -rf "$MG/st" "$MG/dev"
+# U190 (lab pve11, 2026-11-11): WHY a medium is the wrong one. mg's disks are 4242,777 (pool
+# repl). Imported with ID 999 (gate rc 2) and in the slot with ID 888 (gate rc 1, import scan)
+# -> wrong_why guid with that ID. Controls: imported with one of its own IDs but the gate still
+# says 2 (no dataset) -> dataset; here -> both empty.
+mkdir -p "$MG/g190"; printf '#!/bin/sh\n[ "$1" = status ] || exit 1\n[ "$3" = mg ] || exit 1\nexit "${U190_GATE:-0}"\n' > "$MG/g190/zfs-media-gate.sh"; chmod +x "$MG/g190/zfs-media-gate.sh"
+u190() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/g190"
+    zpool() { case "$*" in
+        "get -H -o value guid repl") [ -n "${U190_GET:-}" ] && echo "$U190_GET" || return 1 ;;
+        import) [ -n "${U190_SCAN:-}" ] && printf '   pool: repl\n     id: %s\n  state: ONLINE\n' "$U190_SCAN" || return 1 ;;
+        *) return 1 ;; esac; }
+    cmd_list_replicas --json --config="$MG/c.conf" ) 2>&1; }
+l1=$(U190_GATE=2 U190_GET=999 u190); l2=$(U190_GATE=1 U190_SCAN=888 u190)
+l3=$(U190_GATE=2 U190_GET=4242 u190); l4=$(U190_GATE=0 u190)
+if printf '%s' "$l1" | grep -qE '"name":"mg"[^}]*"present":"wrong_medium"[^}]*"wrong_why":"guid","wrong_guid":"999"' \
+   && printf '%s' "$l2" | grep -qE '"name":"mg"[^}]*"present":"wrong_medium"[^}]*"wrong_why":"guid","wrong_guid":"888"' \
+   && printf '%s' "$l3" | grep -qE '"name":"mg"[^}]*"present":"wrong_medium"[^}]*"wrong_why":"dataset","wrong_guid":"4242"' \
+   && printf '%s' "$l4" | grep -qE '"name":"mg"[^}]*"present":"here"[^}]*"wrong_why":"","wrong_guid":""'; then
+    ok "listreplicas U190: same pool name, another ID (imported or in the slot) -> wrong_why guid with that ID; own ID without the dataset -> dataset; here -> empty"
+else
+    bad "listreplicas U190: wrong_why/wrong_guid" "imported 999: $l1" "slot 888: $l2" "own id: $l3" "here: $l4"
+fi
 # U169/U178: remove-replica asks the gate whether a copy runs (NOTE in the plan) and, once
 # installed, has it forget the replica's state files. Control: a plan alone forgets nothing,
 # and with no copy running there is no NOTE.
