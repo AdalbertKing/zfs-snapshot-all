@@ -7,6 +7,10 @@
 #   --dry-run   build and check on pve9, fetch the commit here, do not push
 #   --no-lab    do not self-update the lab hosts after the push
 #
+#   rc 0  published (and every lab host updated, unless --no-lab); --dry-run: checked
+#   rc 1  refused or failed BEFORE the push -- nothing published
+#   rc 3  PUBLISHED, but the read-back or a lab host update failed (named in the output)
+#
 # Why (WORKFLOW W11, 2026-11-13): publish.sh's gates take 10+ minutes on Windows and seconds on
 # pve9, but only this PC holds the GitHub credentials and the private name list. So:
 #   1. pve9: a dev checkout at <dev-sha> runs release/publish-stage.sh, which runs publish.sh
@@ -40,9 +44,23 @@ done
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 git -C "$repo" fetch -q origin main
 rev=$(git -C "$repo" rev-parse --verify "$ref^{commit}") || die "'$ref' is not a commit"
-# A dry run may try a branch head (nothing is pushed); a real release comes from main.
-[ "$dry" -eq 1 ] || git -C "$repo" merge-base --is-ancestor "$rev" origin/main \
-    || die "$rev is not on origin/main -- a release comes from main"
+# REV-20261113-B01 F1: a real release is the CURRENT dev main, read from GitHub now -- not any
+# ancestor of it (an older candidate carries an older review state). Read again right before
+# the push: main may move while pve9 builds. What is left is the gap between that read and the
+# push itself (seconds); two repositories cannot be updated atomically. A dry run may try any
+# commit (nothing is pushed).
+dev_main() {   # the dev repository's main as GitHub has it now, or refuse
+    local m
+    m=$(git ls-remote "$DEV_URL" refs/heads/main 2>/dev/null | cut -f1) || m=""
+    case "$m" in
+        [0-9a-f]*) [ "${#m}" -eq 40 ] && [ -z "${m//[0-9a-f]/}" ] && { printf '%s' "$m"; return 0; } ;;
+    esac
+    die "cannot read the dev repository's main from $DEV_URL (got '${m:0:60}') -- not publishing"
+}
+if [ "$dry" -eq 0 ]; then
+    now=$(dev_main)
+    [ "$rev" = "$now" ] || die "$rev is not the current dev main ($now) -- a release is fresh main; nothing pushed"
+fi
 t0=$(date +%s)
 pl() { MSYS_NO_PATHCONV=1 plink -batch "root@$HOST" "$@"; }
 
@@ -74,14 +92,42 @@ if [ "$dry" -eq 1 ]; then
     echo "   --dry-run: not pushed"
     exit 0
 fi
+now=$(dev_main)
+[ "$rev" = "$now" ] || die "the dev main moved while pve9 built ($rev -> $now) -- nothing pushed; run again"
 git -C "$tmp/rel" push -q origin staged:main
-[ "$(git ls-remote "$REL_URL" refs/heads/main | cut -f1)" = "$relsha" ] || die "after the push the release repository's main is not $relsha"
+# From here the release IS published: a later failure is reported as such, never undone.
+[ "$(git ls-remote "$REL_URL" refs/heads/main | cut -f1)" = "$relsha" ] \
+    || { echo "publish-via-pve9: PUSHED $relsha, but the release repository's main does not read back as it -- check it by hand" >&2; exit 3; }
 echo "   pushed: zfsbackup main = ${relsha:0:7} ($(( $(date +%s) - t0 )) s)"
 
 [ "$lab" -eq 1 ] || exit 0
+# REV-20261113-B01 F2: each host's update result and BOTH checkouts are checked against the
+# published commit. A failed or stale host is listed and the run ends with rc 3: published,
+# lab incomplete. rc 1 (die) is only ever "nothing pushed" or "push failed".
 echo "== 3/3 lab hosts: self-update now (production: its update cron)"
+labcmd='u=0; /root/.zfs-snapshot-all-update-state/update-control.sh --self-update >/dev/null 2>&1 || u=$?; echo "update-rc:$u"; for d in /root/zfs-snapshot-all /root/scripts/zfs-snapshot-all; do [ -d $d/.git ] && { echo "root:$(git -C $d rev-parse HEAD)"; break; }; done; id zfsbackup >/dev/null 2>&1 && echo "account:$(su -s /bin/sh zfsbackup -c "cd ~/zfs-snapshot-all && git pull -q --ff-only origin main >/dev/null 2>&1; git rev-parse HEAD" 2>&1)"; true'
+labfail=""
 for h in $LAB_HOSTS; do
-    v=$(MSYS_NO_PATHCONV=1 timeout 120 plink -batch "root@$h" \
-        '/root/.zfs-snapshot-all-update-state/update-control.sh --self-update >/dev/null 2>&1; for d in /root/zfs-snapshot-all /root/scripts/zfs-snapshot-all; do [ -d $d/.git ] && { echo "root:$(git -C $d log -1 --format=%h)"; break; }; done; id zfsbackup >/dev/null 2>&1 && echo "account:$(su -s /bin/sh zfsbackup -c "cd ~/zfs-snapshot-all && git pull -q --ff-only origin main && git log -1 --format=%h" 2>&1)"' 2>&1 | tr '\n' ' ') || true
-    echo "   $h: ${v:-unreachable}"
+    prc=0
+    v=$(MSYS_NO_PATHCONV=1 timeout 120 plink -batch "root@$h" "$labcmd" 2>&1 | tr -d '\r') || prc=$?
+    urc=$(printf '%s\n' "$v" | sed -n 's/^update-rc://p' | head -n 1)
+    root=$(printf '%s\n' "$v" | sed -n 's/^root://p' | head -n 1)
+    acc=$(printf '%s\n' "$v" | sed -n 's/^account://p' | head -n 1)
+    why=""
+    [ "$prc" -eq 0 ] || why="$why ssh/timeout rc $prc;"
+    [ "$urc" = 0 ] || why="$why update rc ${urc:-unknown};"
+    [ "$root" = "$relsha" ] || why="$why root checkout ${root:-unread};"
+    if printf '%s\n' "$v" | grep -q '^account:'; then
+        [ "$acc" = "$relsha" ] || why="$why account checkout ${acc:0:40};"
+    fi
+    if [ -z "$why" ]; then
+        echo "   $h: ok, root${acc:+ and account} at ${relsha:0:7}"
+    else
+        echo "   $h: FAILED (expected ${relsha:0:7}):$why"
+        labfail="$labfail $h"
+    fi
 done
+if [ -n "$labfail" ]; then
+    echo "publish-via-pve9: PUBLISHED ${relsha:0:7}; the lab update failed on:$labfail -- the release stays published, update those hosts by hand" >&2
+    exit 3
+fi

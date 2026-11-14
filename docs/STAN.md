@@ -4,23 +4,24 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-13, `main` = `22756d43`.
+Stan na: 2026-11-14, `main` = `8b3c18da`.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja | 1.0.22 (2026-11-13): napisy GUI PL/EN (PR #1229); poprzednia 1.0.21, zfsbackup `46135c2` = release of `d09c6e87` | `CHANGELOG.md`, `git ls-remote` zfsbackup |
-| scalone, niewydane | brak | `CHANGELOG.md` |
+| ostatnia wersja (wydana) | 1.0.21 (2026-11-13), zfsbackup `46135c2` = release of `d09c6e87` | `git ls-remote` zfsbackup |
+| kandydat, niewydany | 1.0.22: napisy GUI PL/EN (PR #1229) i poprawki `release/` (REV-20261113-B01); wydanie czeka na werdykt B01 | `CHANGELOG.md` `[1.0.22]` |
 | co blokuje `publish.sh --push` | każdy REV w stanie OPEN lub IMPLEMENTED | `release/review-gate.sh` |
 
 ## Recenzje
 
 Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 
-| REV | stan 2026-11-13 | źródło |
+| REV | stan 2026-11-14 | źródło |
 |---|---|---|
-| REV-20261112-197 (`--source-keep`, quiesce) | APPROVED na `f3f95dab` (PR #1222); zamknięcie po stronie recenzenta | `remote-suite.sh derive origin/main` |
+| REV-20261112-197 (`--source-keep`, quiesce) | CLOSED (PR #1223) | `remote-suite.sh derive origin/main` |
+| REV-20261113-B01 (paczka GUI 1.0.22 + `release/`) | CHANGES-REQUIRED na `954efd50` (F1 świeży main przy publikacji, F2 wynik aktualizacji labu); poprawki w tym PR | `docs/internal/reviews/REV-20261113-B01.md` |
 
 ## Hosty
 
