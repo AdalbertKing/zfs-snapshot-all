@@ -126,7 +126,10 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
    every gate into a staging repository (about 50 s; the name list goes over stdin and is
    deleted there), this PC fetches the commit as a bundle, checks it is one commit on top of
    the published main with the right `RELEASE-OF`, and pushes. `--dry-run` stops before the
-   push. A checkout behind its origin is refused by `publish.sh` itself.
+   push. A checkout behind its origin is refused by `publish.sh` itself. Only the current
+   dev `main` is published: it is read from GitHub before the stage and again right before the
+   push (REV-20261113-B01). rc 3 = published, but the release read-back failed or a lab host did
+   not reach the release (named in the output); any other non-zero rc = nothing published.
 3. Lab hosts update at once (`update-control.sh --self-update`); production follows its
    update cron (default :15). The host read-back goes into `docs/STAN.md` with the next
    release's notes PR, not in a PR of its own.

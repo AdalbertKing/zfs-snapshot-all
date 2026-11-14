@@ -500,6 +500,13 @@ else
     bad "coverage fixture: the round-1 chmod did not happen"
 fi
 
+# REV-20261113-B01 F1: publish.sh reads the dev repository's main right before its push and
+# pushes only that commit. The suite points it at a local stand-in, never at GitHub.
+export ZFS_DEV_MAIN_URL="$WORK/devmain.git"
+git init -q --bare "$ZFS_DEV_MAIN_URL"
+git -C "$ZFS_DEV_MAIN_URL" config receive.shallowUpdate true
+devmain() { git -C "$REPO" push -q -f "$ZFS_DEV_MAIN_URL" "$1:refs/heads/main"; }
+
 # publish.sh --push runs the gate on HEAD's own ledger BEFORE writing anything: when the gate
 # refuses, REL gets no new commit. (When it passes, publish commits locally and the push then
 # fails, because REL has no remote; that branch is not asserted here.) HEAD's own ledger decides
@@ -562,6 +569,7 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
         bad "publish: a second run with --push and an override does not push the earlier, unaudited commit" "rc=$rc4" "$out4"
     fi
     mkrel "$WORK/f3b" "$(git -C "$DEVW" rev-parse "$devrev^")"
+    devmain "$devrev"
     out5="$(bash "$DEVW/release/publish.sh" "$devrev" "$WORK/f3b" --push --accept-open-review=REV-20990101-003 2>&1)"; rc5=$?
     if [ "$rc5" -eq 0 ] && git -C "$WORK/f3b.git" log -1 --format=%B main | grep -q '^accepted: REV-20990101-003 '; then
         ok "publish: an override with a new release commit pushes, and the pushed commit records 'accepted: REV-...'"
@@ -627,6 +635,7 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
         > "$DEVW/docs/internal/reviews/REV-20990101-005.md"
     git -C "$DEVW" add -A docs/internal/reviews && git -C "$DEVW" commit -qm "fixture: submitted" && d2="$(git -C "$DEVW" rev-parse HEAD)"
     mkrel "$WORK/f4d" "$d0"
+    devmain "$d2"
     bash "$DEVW/release/publish.sh" "$d2" "$WORK/f4d" >/dev/null 2>&1      # prepared first, as in F4a
     o="$(bash "$DEVW/release/publish.sh" "$d2" "$WORK/f4d" --push 2>&1)"; r=$?
     if [ "$r" -eq 0 ] && [ "$(git -C "$WORK/f4d.git" show main:RELEASE-OF)" = "$d2" ] \
@@ -634,6 +643,25 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
         ok "publish F4a: control -- the submitted change pushes, and the gate names the REV that covers it"
     else
         bad "publish F4a: a submitted change pushes" "rc=$r" "$o"
+    fi
+    # REV-20261113-B01 F1: the same candidate, every gate passing, but dev main is elsewhere
+    # (an older candidate, or main moved during the gates) -- refused, nothing pushed.
+    mkrel "$WORK/f5a" "$d0"; st="$(git -C "$WORK/f5a.git" rev-parse main)"
+    devmain "$d0"
+    o="$(bash "$DEVW/release/publish.sh" "$d2" "$WORK/f5a" --push 2>&1)"; r=$?
+    if [ "$r" -ne 0 ] && printf '%s\n' "$o" | grep -q 'is not the current dev main' \
+       && [ "$(git -C "$WORK/f5a.git" rev-parse main)" = "$st" ]; then
+        ok "publish B01 F1: a candidate that is not the current dev main is refused at the push, nothing pushed"
+    else
+        bad "publish B01 F1: a stale candidate reaches the release" "rc=$r" "$o"
+    fi
+    mkrel "$WORK/f5b" "$d0"; st="$(git -C "$WORK/f5b.git" rev-parse main)"
+    o="$(ZFS_DEV_MAIN_URL="$WORK/no-such-dev.git" bash "$DEVW/release/publish.sh" "$d2" "$WORK/f5b" --push 2>&1)"; r=$?
+    if [ "$r" -ne 0 ] && printf '%s\n' "$o" | grep -q "cannot read the dev repository's main" \
+       && [ "$(git -C "$WORK/f5b.git" rev-parse main)" = "$st" ]; then
+        ok "publish B01 F1: an unreadable dev main refuses the push, nothing pushed"
+    else
+        bad "publish B01 F1: an unreadable dev main" "rc=$r" "$o"
     fi
     # Round 3, F4f, through the real prepare/push path: a scrub-only change rewrites every
     # shipped text file (it appends a line), and no submission covers it.
@@ -652,6 +680,7 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
     printf '%s\n' 's/r195-NEVER-IN-A-SHIPPED-FILE/x/g' >> "$DEVW/release/scrub.sed"
     git -C "$DEVW" commit -qam "fixture: a scrub rule with no effect" && d4="$(git -C "$DEVW" rev-parse HEAD)"
     mkrel "$WORK/f4t" "$d2"
+    devmain "$d4"
     o="$(bash "$DEVW/release/publish.sh" "$d4" "$WORK/f4t" --push 2>&1)"; r=$?
     if [ "$r" -eq 0 ] && [ "$(git -C "$WORK/f4t.git" show main:RELEASE-OF)" = "$d4" ]; then
         ok "publish F4f: control -- a scrub change that rewrites nothing pushes"
@@ -676,6 +705,93 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
 else
     bad "publish F3 cases" "could not create a throw-away worktree of $REPO"
 fi
+
+# REV-20261113-B01: release/publish-via-pve9.sh with git/plink/pscp/timeout stubbed -- no
+# network, no host, synthetic name list. Starting point: the Reviewer's reproduction
+# (docs/internal/reviews/evidence/b01-publish-repro.md).
+PV="$WORK/pv"; mkdir -p "$PV/bin" "$PV/release"
+cp "$REPO/release/publish-via-pve9.sh" "$PV/release/"
+printf 'synthetic-proof-name\n' > "$PV/names"
+cat > "$PV/bin/git" <<'SH'
+#!/usr/bin/env bash
+set -eu
+if [ "${1:-}" = -C ]; then shift 2; fi
+case "$1" in
+ fetch|merge-base) exit 0 ;;
+ clone) mkdir -p "${@: -1}" ;;
+ rev-parse) case "${@: -1}" in
+   HEAD) cat "$PV_DIR/rel-head" ;;
+   staged^) echo "$PV_BASE" ;;
+   staged) echo "$PV_REL" ;;
+   *) echo "$PV_REV" ;; esac ;;
+ show) echo "$PV_REV" ;;
+ log) echo 'synthetic staged release' ;;
+ push) touch "$PV_DIR/pushed" ;;
+ ls-remote) case "$2" in
+   *zfs-snapshot-all*) [ -s "$PV_DIR/dev-main" ] && printf '%s\trefs/heads/main\n' "$(cat "$PV_DIR/dev-main")" ;;
+   *) if [ "$PV_CASE" = readback ] && [ -e "$PV_DIR/pushed" ]; then echo "$PV_BASE"; else echo "$PV_REL"; fi \
+        | sed 's/$/\trefs\/heads\/main/' ;; esac ;;
+ *) echo "unexpected git $*" >&2; exit 90 ;;
+esac
+SH
+cat > "$PV/bin/plink" <<'SH'
+#!/usr/bin/env bash
+case "${@: -1}" in
+ *publish-stage.sh*)
+   case "$PV_CASE" in
+     moves) printf '%s\n' cccccccccccccccccccccccccccccccccccccccc > "$PV_DIR/dev-main" ;;
+     moves-bad) printf 'garbage\n' > "$PV_DIR/dev-main" ;;
+     moves-gone) : > "$PV_DIR/dev-main" ;;
+   esac
+   printf 'STAGED %s %s\n' "$PV_REL" "$PV_BASE" ;;
+ *) case "$PV_CASE" in
+     lab-ok) printf 'update-rc:0\nroot:%s\naccount:%s\n' "$PV_REL" "$PV_REL" ;;
+     lab-fail) echo 'SIMULATED UPDATE FAILURE'; echo 'update-rc:1'; printf 'root:%s\n' "$PV_BASE" ;;
+     lab-stale) printf 'update-rc:0\nroot:%s\naccount:%s\n' "$PV_REL" "$PV_BASE" ;;
+     lab-stale-root) printf 'update-rc:0\nroot:%s\n' "$PV_BASE" ;;
+     lab-ssh) echo 'FATAL ERROR: Network error' >&2; exit 1 ;;
+   esac ;;
+esac
+SH
+printf '#!/bin/sh\nexit 0\n' > "$PV/bin/pscp"
+printf '#!/bin/sh\nshift\nexec "$@"\n' > "$PV/bin/timeout"
+chmod +x "$PV/bin/"*
+pv() {   # <case> <candidate> <dev main ('' = unreadable)> [publisher args...] -> "rc pushed"
+    local c="$1" cand="$2" dm="$3"; shift 3
+    rm -f "$PV/pushed"; printf '%s' "$dm" > "$PV/dev-main"
+    [ -z "$dm" ] || printf '\n' >> "$PV/dev-main"
+    printf '%s\n' "${PV_RELHEAD:-$PV_BASE_SHA}" > "$PV/rel-head"
+    (PATH="$PV/bin:$PATH" PV_DIR="$PV" PV_CASE="$c" PV_REV="$cand" PV_BASE="$PV_BASE_SHA" \
+        PV_REL=2222222222222222222222222222222222222222 ZFS_NAME_DENYLIST="$PV/names" \
+        PUBLISH_LAB_HOSTS=lab1 bash "$PV/release/publish-via-pve9.sh" "$cand" "$@") > "$PV/out" 2>&1
+    local rc=$?; [ -e "$PV/pushed" ] && echo "$rc yes" || echo "$rc no"
+}
+PV_BASE_SHA=1111111111111111111111111111111111111111
+B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+pvcase() {   # <label> <expected "rc pushed"> <grep in output or ''> <pv args...>
+    local label="$1" want="$2" pat="$3"; shift 3
+    local got; got="$(pv "$@")"; PV_OUT="$(cat "$PV/out")"
+    if [ "$got" = "$want" ] && { [ -z "$pat" ] || printf '%s\n' "$PV_OUT" | grep -q -- "$pat"; }; then
+        ok "publish-via-pve9 B01: $label"
+    else
+        bad "publish-via-pve9 B01: $label" "want '$want' got '$got'" "$PV_OUT"
+    fi
+}
+pvcase "control: current dev main, --no-lab -> published, rc 0" "0 yes" "pushed: zfsbackup main" healthy "$B" "$B" --no-lab
+pvcase "an older candidate (not the current main) is refused before the stage, nothing pushed" "1 no" "is not the current dev main" old aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" --no-lab
+pvcase "dev main moving during the stage is refused before the push" "1 no" "moved while pve9 built" moves "$B" "$B" --no-lab
+pvcase "an unreadable dev main is refused, nothing pushed" "1 no" "cannot read the dev repository's main" healthy "$B" "" --no-lab
+pvcase "a malformed dev main read is refused, nothing pushed" "1 no" "cannot read the dev repository's main" healthy "$B" "not-a-sha" --no-lab
+PV_RELHEAD=3333333333333333333333333333333333333333 pvcase "the release repository moved since the stage: refused, nothing pushed" "1 no" "release repository moved" healthy "$B" "$B" --no-lab
+pvcase "--dry-run accepts a commit that is not main, pushes nothing" "0 no" "dry-run: not pushed" old aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" --dry-run
+pvcase "lab hosts at the published commit (root and account) -> rc 0" "0 yes" "lab1: ok" lab-ok "$B" "$B"
+pvcase "a failed lab update -> rc 3, published, the host named" "3 yes" "lab1: FAILED" lab-fail "$B" "$B"
+pvcase "a stale but readable account checkout -> rc 3, published" "3 yes" "account checkout 1111111" lab-stale "$B" "$B"
+pvcase "ssh/timeout to a lab host -> rc 3, published" "3 yes" "ssh/timeout rc" lab-ssh "$B" "$B"
+pvcase "a stale but readable root checkout (no account) -> rc 3, published" "3 yes" "root checkout 1111111" lab-stale-root "$B" "$B"
+pvcase "a malformed dev main at the second read (before the push) is refused, nothing pushed" "1 no" "cannot read the dev repository's main" moves-bad "$B" "$B" --no-lab
+pvcase "an unreadable dev main at the second read is refused, nothing pushed" "1 no" "cannot read the dev repository's main" moves-gone "$B" "$B" --no-lab
+pvcase "a release read-back that differs after the push -> rc 3, published" "3 yes" "does not read back" readback "$B" "$B" --no-lab
 
 if bash "$REPO/release/publish.sh" HEAD "$REL" --bogus >/dev/null 2>&1; then
     bad "publish: an unknown option is refused" ""

@@ -161,5 +161,16 @@ if [ "$push" -eq 1 ]; then
                 || die "refusing to push: HEAD of $dst does not record the Owner's override ('$line') -- it was committed by an earlier run; reset $dst to its origin and publish again with --push"
         done <<< "$accepted"
     fi
+    # REV-20261113-B01 F1: a pushed release is the dev repository's CURRENT main, read now,
+    # right before the push -- not an older candidate whose ledger may predate an open review,
+    # and not one that main has moved past while the gates ran. $ZFS_DEV_MAIN_URL names a
+    # stand-in repository for the release suite only. The seconds between this read and the
+    # push remain; two repositories cannot be updated atomically.
+    dmu="${ZFS_DEV_MAIN_URL:-https://github.com/AdalbertKing/zfs-snapshot-all.git}"
+    dm=$(git ls-remote "$dmu" refs/heads/main 2>/dev/null | cut -f1) || dm=""
+    [ "${#dm}" -eq 40 ] && [ -z "${dm//[0-9a-f]/}" ] \
+        || die "refusing to push: cannot read the dev repository's main from $dmu (got '${dm:0:60}')"
+    [ "$dm" = "$rev" ] \
+        || die "refusing to push: $rev is not the current dev main ($dm) -- a release is published from fresh main"
     git -C "$dst" push origin HEAD:main
 fi
