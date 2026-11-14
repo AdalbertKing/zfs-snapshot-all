@@ -6,6 +6,13 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **F6 says why a disk is the wrong one (U190).** When the connected pool of a removable
+  replica has the replica's pool name but an ID that is not one of its disks (re-formatted, or
+  another disk), the medium line names both IDs and the way to assign the disk: change replica,
+  step removable disk, the pool marked (current) -- adds its ID, no formatting. `list-replicas
+  --json` carries `wrong_why` (`guid`, or `dataset` for the gate's other refusals) and
+  `wrong_guid` (the pool's ID); both are empty in every other state.
+
 ## [1.0.22] — 2026-11-13
 
 - **GUI wording, Polish and English, reviewed as an admin reads it.** Internal terms are gone

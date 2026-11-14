@@ -2194,5 +2194,6 @@
 "pula spoza relacji i replik -- Enter wybiera": "a pool outside relations and replicas -- Enter picks it",
 "datasetów": "datasets",
 "dysk podłączony, kopia za ~%s": "disk connected, copy in ~%s",
-"%s -- szczegóły w F6": "%s -- details in F6"
+"%s -- szczegóły w F6": "%s -- details in F6",
+"pula %s ma ID %s, a dyski tej repliki: %s. Dysk sformatowany ponownie albo inny. Przypisanie go do repliki: zmiana repliki, krok nośnik, pula oznaczona (obecny) -- dopisze jej ID, bez formatowania": "pool %s has ID %s, this replica's disks: %s. The disk was re-formatted, or it is another one. To assign it to the replica: change replica, step removable disk, the pool marked (current) -- adds its ID, no formatting"
 }
