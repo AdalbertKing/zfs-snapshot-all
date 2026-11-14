@@ -15040,7 +15040,7 @@ rm -rf "$MG/st" "$MG/dev"
 # U190 (lab pve11, 2026-11-11): WHY a medium is the wrong one. mg's disks are 4242,777 (pool
 # repl). Imported with ID 999 (gate rc 2) and in the slot with ID 888 (gate rc 1, import scan)
 # -> wrong_why guid with that ID. Controls: imported with one of its own IDs but the gate still
-# says 2 (no dataset) -> dataset; here -> both empty.
+# says 2 (another refusal) -> dataset, wrong_guid that own ID; here -> both empty.
 mkdir -p "$MG/g190"; printf '#!/bin/sh\n[ "$1" = status ] || exit 1\n[ "$3" = mg ] || exit 1\nexit "${U190_GATE:-0}"\n' > "$MG/g190/zfs-media-gate.sh"; chmod +x "$MG/g190/zfs-media-gate.sh"
 u190() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/g190"
     zpool() { case "$*" in

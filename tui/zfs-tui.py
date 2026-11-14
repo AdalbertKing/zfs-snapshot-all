@@ -285,7 +285,7 @@ def media_state_line(r, st):
     if r.get("present") == "wrong_medium" and r.get("wrong_why") == "guid":
         # U190 (lab pve11, 2026-11-11): ta sama nazwa puli, inne ID -- dysk sformatowany
         # ponownie albo inny. Powiedziec to wprost i jak go przypisac (bez formatowania).
-        return u"%s -- %s" % (_(st[0]), _(u"pula %s ma ID %s, a dyski tej repliki: %s. Dysk sformatowany ponownie albo inny. Przypisanie go do repliki: zmiana repliki, nośnik, obecny dysk (dopisze jego ID, bez formatowania)")
+        return u"%s -- %s" % (_(st[0]), _(u"pula %s ma ID %s, a dyski tej repliki: %s. Dysk sformatowany ponownie albo inny. Przypisanie go do repliki: zmiana repliki, krok nośnik, pula oznaczona (obecny) -- dopisze jej ID, bez formatowania")
                               % ((r.get("dst") or "?").split("/")[0], r.get("wrong_guid") or "?", r.get("media_guids") or "?"))
     return u"%s -- %s" % (_(st[0]), _(st[2]))
 

@@ -2880,8 +2880,8 @@ else
 fi
 rm -f "$RTY"
 # U190 (lab pve11, 2026-11-11): NIE TEN DYSK z ta sama nazwa puli i innym ID mowi powod (ID
-# puli w slocie i ID dyskow repliki) i droge przypisania. Kontrola: wrong_medium bez powodu
-# (pula bez datasetu repliki) -- dotychczasowy tekst, bez slow o ID.
+# puli w slocie i ID dyskow repliki) i droge przypisania. Kontrola: wrong_medium z innym powodem
+# (wrong_why=dataset) -- dotychczasowy tekst, bez slow o ID.
 U190OUT="$("$PY" - "$TUI" <<'PYEOF'
 import sys, importlib.util
 spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
@@ -2894,7 +2894,7 @@ print(m.media_state_line(dict(base, wrong_why="dataset", wrong_guid="111"), st))
 PYEOF
 )"
 U190A="$(printf '%s\n' "$U190OUT" | sed -n 1p)"; U190B="$(printf '%s\n' "$U190OUT" | sed -n 2p)"
-if has "$U190A" 'NIE TEN DYSK -- pula usbA ma ID 999, a dyski tej repliki: 111,222.' && has "$U190A" 'zmiana repliki, nośnik, obecny dysk' \
+if has "$U190A" 'NIE TEN DYSK -- pula usbA ma ID 999, a dyski tej repliki: 111,222.' && has "$U190A" 'zmiana repliki, krok nośnik, pula oznaczona (obecny)' \
    && has "$U190B" 'NIE TEN DYSK -- podłączony jest dysk, ale NIE TEN' && ! has "$U190B" 'ma ID'; then
     ok "nosniki U190: ta sama nazwa puli, inne ID -- powod (oba ID) i droga przypisania; brak datasetu -- dotychczasowy tekst"
 else

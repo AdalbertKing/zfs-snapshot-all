@@ -8972,17 +8972,18 @@ cmd_list_replicas() {
                 fi
             fi
         fi
-        # U190 (lab pve11, 2026-11-11): WHY it is the wrong disk. A pool of this name whose ID
-        # is not one of this replica's disks (a re-formatted medium) is told apart from a pool
-        # without the replica's dataset, so F6 can say how to take that disk back. Read-only:
-        # the ID of an imported pool, else the import scan's; never an import.
+        # U190 (lab pve11, 2026-11-11): WHY it is the wrong disk. guid: a removable replica's
+        # pool name with an ID that is not one of its disks (re-formatted, or another disk) --
+        # F6 can then say how to assign it. dataset: any other wrong_medium (the gate's other
+        # refusals, e.g. no replica dataset on the pool; not re-checked here). Read-only: the ID
+        # of an imported pool, else the import scan's; never an import. Empty in other states.
         local wwhy="" wguid=""
         if [ "$present" = wrong_medium ]; then
             wguid=$(zpool get -H -o value guid "$pool" 2>/dev/null) || wguid=""
             [ -n "$wguid" ] || wguid=$(zpool import 2>/dev/null | awk -v p="$pool" '$1=="pool:" {inp=($2==p)} inp && $1=="id:" {print $2; exit}')
             case "$wguid" in *[!0-9]*) wguid="" ;; esac
             wwhy=dataset
-            if [ -n "$mg" ] && [ -n "$wguid" ]; then
+            if [ "$media" = removable ] && [ -n "$mg" ] && [ -n "$wguid" ]; then
                 case ",$mg," in *",$wguid,"*) ;; *) wwhy=guid ;; esac
             fi
         fi
@@ -9053,7 +9054,7 @@ JSRC
         else
             printf '%-14s %-28s -> %-24s %-14s %-11s %s\n' "$name" "$src" "$dst" "$sched" "$hist" "$present"
             [ -n "$last" ] && printf '%-14s   last seen: %s\n' "" "$last"
-            [ "$wwhy" = guid ] && printf '%-14s   wrong disk: pool %s has ID %s, not one of this replica'"'"'s (%s)\n' "" "$pool" "$wguid" "$mg"
+            [ "$wwhy" = guid ] && printf '%-14s   wrong disk: pool %s has ID %s, not one of this replica'"'"'s disks (%s)\n' "" "$pool" "$wguid" "$mg"
         fi
     done <<EOF
 $rows
