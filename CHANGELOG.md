@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **A copy of a Proxmox replication target survives pvesr's receive.** On a
+  dataset with `@__replicate_` snapshots (no holds there, by design), pvesr's `zfs recv -F` can
+  destroy a snapshot the copy already planned. Both engines now plan such a failed dataset once
+  more, after no `zfs recv` into it runs (at most 900 s). A second failure stands.
+- **ZFS's own reason is kept in the log.** The second line of "WARNING: could not send X@Y:" --
+  "incremental source (...) does not exist" -- was stripped as progress; only `zfs send -v -P`
+  lines (`size`/`full`/`incremental` or a time, then a tab) are progress now.
+
 - **F6 says why a disk is the wrong one (U190).** When the connected pool of a removable
   replica has the replica's pool name but an ID that is not one of its disks (re-formatted, or
   another disk), the medium line names both IDs and the way to assign the disk: change replica,

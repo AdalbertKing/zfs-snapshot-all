@@ -300,10 +300,15 @@ receive would abort and replication would stay broken until someone releases the
 Watch for snapshots named `recv-<pid>-1`: that is what a forced receive does with a destination
 snapshot it could not delete.
 
-Nothing is lost by skipping. The hold exists to stop `delsnaps.sh` pruning mid-send, but on a
+Skipping has one cost. The hold exists so nothing destroys a snapshot mid-send, and on a
 `pvesr`-managed dataset the snapshot set is not yours to defend, because `pvesr` rewrites it to
-mirror the source on every sync. The check cannot tell a replication source from a target and does
-not try; erring toward "skip" trades a little pruning protection for never wedging replication.
+mirror the source on every sync. pvesr's receive can therefore destroy a snapshot a copy has already
+planned (the pvesr source pruned it); that snapshot's step then fails with "cannot open ...: dataset
+does not exist" (pve1, 2026-11-14, a replica to a medium). So both engines plan such a dataset once
+more after a failure: when no `zfs recv` into it or into its parent runs (at most 900 s,
+`PVESR_WAIT_MAX`; 60 s when that cannot be seen -- `ps` or ssh failed), once, as an ordinary run over what the source
+holds now. A second failure stands. The check cannot tell a replication source from a target and
+does not try; erring toward "skip" trades a little protection for never wedging replication.
 
 ### Job identifiers
 

@@ -466,6 +466,36 @@ else
     echo "     zostalo: $(cat "$pg_tmp/stripped" | tr '\n' '|')"
 fi
 
+# ZFS's two-line diagnostic (OpenZFS 2.1.11 libzfs_sendrecv.c dump_filesystem:
+# "WARNING: could not send %s@%s:\nincremental source (%s@%s) does not exist\n"). The
+# second line starts with "incremental" and was stripped as progress -- pve1's log of
+# 2026-11-14 kept "could not send ...:" with nothing after it. Negative control: before
+# the fix only the first line survives.
+printf 'WARNING: could not send hdd/data/vm-102-disk-0@automated_hourly_2026-11-14_19-44-01:\n' > "$pg_tmp/w2"
+printf 'incremental source (hdd/data/vm-102-disk-0@automated_hourly_2026-11-14_18-44-01) does not exist\n' >> "$pg_tmp/w2"
+printf 'incremental\thdd/a@x\thdd/a@y\t123\n' >> "$pg_tmp/w2"
+( set +u; VERBOSE=0; . "$REPO/lib-zfs-snap.sh" 2>/dev/null; progress_strip "$pg_tmp/w2" ) >/dev/null 2>&1
+if [ "$(wc -l < "$pg_tmp/w2")" -eq 2 ] && grep -q '^incremental source (.*) does not exist$' "$pg_tmp/w2"; then
+    PASS=$((PASS+1)); echo "PASS F ZFS's 'incremental source ... does not exist' line survives; the tab-separated progress line does not"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F ZFS's two-line 'could not send' diagnostic"
+    echo "     zostalo: $(tr '\n' '|' < "$pg_tmp/w2")"
+fi
+# pvesr_recv_running: pvesr's receive is `zfs recv -F -x encryption -- <dataset>`.
+pv_out=$( ( set +u; VERBOSE=0; . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+    ps() { printf '%s\n' "$PS_OUT"; [ -z "${PS_FAIL:-}" ]; }
+    PS_OUT='/usr/sbin/zfs recv -F -x encryption -- hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
+    PS_OUT='zfs recv -F -x encryption -- hdd/data/vm-102-disk-1'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
+    PS_OUT='zfs send -I hdd/data/vm-102-disk-0@a hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
+    PS_OUT='zfs recv -s -F hdd/data'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
+    PS_OUT='zfs recv -F hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data; printf '%s ' $?
+    PS_FAIL=1; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s' $? ) 2>/dev/null )
+if [ "$pv_out" = "0 1 1 0 1 2" ]; then
+    PASS=$((PASS+1)); echo "PASS F pvesr_recv_running: into the dataset or a parent 0; another, a send, a child 1; ps refused 2"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F pvesr_recv_running" ; echo "     got: '$pv_out' (want '0 1 1 0 1 2')"
+fi
+
 if grep -q 'Invalid argument' "$pg_tmp/stripped"; then
     PASS=$((PASS+1)); echo "PASS F the real diagnostic SURVIVES the stripping"
 else

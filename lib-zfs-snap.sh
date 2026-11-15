@@ -113,11 +113,16 @@ progress_path() {   # <target>
 # Recognises a progress line WITHOUT consuming anything else. Kept as its own
 # function so the stripper and the watcher can never disagree about what a
 # progress line is.
+# `zfs send -v -P` progress is "full<TAB>...", "incremental<TAB>...", "size<TAB>..." and
+# "HH:MM:SS<TAB>...". The word alone is not enough: ZFS's own diagnostic
+# "WARNING: could not send X@Y:" continues on the next line with "incremental source
+# (X@Z) does not exist", and that line was stripped as progress -- the log kept
+# "could not send ...:" with nothing after it (pve1, 2026-11-14, a pvesr target).
 progress_is_line() {   # <line> -> 0 when it is progress output, not diagnostics
+    local t=$'\t'
     case "$1" in
-        [0-9][0-9]:[0-9][0-9]:[0-9][0-9]*) return 0 ;;
-        size*) return 0 ;;
-        full*|incremental*) return 0 ;;
+        [0-9][0-9]:[0-9][0-9]:[0-9][0-9]"$t"*) return 0 ;;
+        "size$t"*|"full$t"*|"incremental$t"*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -231,8 +236,8 @@ progress_watch() {   # <errfile> <dataset> <target> <peer> <direction> <mode> <b
         while :; do
             [ -s "$errfile" ] && while IFS= read -r line; do
                 case "$line" in
-                    size*)              total=${line##*$(printf "\t")} ;;
-                    [0-9][0-9]:[0-9][0-9]:[0-9][0-9]*)
+                    "size"$'\t'*)      total=${line##*$(printf "\t")} ;;
+                    [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$'\t'*)
                         line=${line#*$(printf "\t")}
                         done_b=${line%%$(printf "\t")*} ;;
                 esac
@@ -504,6 +509,61 @@ is_pvesr_managed() {
         if [ "$found" -gt 0 ]; then PVESR_MANAGED_CACHE[$key]=1; else PVESR_MANAGED_CACHE[$key]=0; fi
     fi
     [ "${PVESR_MANAGED_CACHE[$key]}" -eq 1 ]
+}
+
+# A PVESR TARGET LOSES SNAPSHOTS UNDER A RUNNING COPY (pve1, 2026-11-14).
+# pvesr receives with `zfs recv -F` from a `zfs send -R -I` stream, and that receive
+# destroys every snapshot the source no longer has -- the source's own retention
+# pruned it. This tool places no hold there (above: a hold wedges pvesr), so a
+# snapshot this run listed can be gone when its step starts: the step fails and,
+# without this, the whole dataset failed with it. Measured on the lab (pve9b,
+# OpenZFS 2.1.11): a snapshot destroyed WHILE a send of it runs is harmless (the
+# send keeps it, or -I holds the range); one destroyed between the plan and the
+# step's start fails with "cannot open ...: dataset does not exist".
+# The engine therefore plans such a dataset again ONCE after a failure, when pvesr's
+# receive into it has ended. Nothing is forced and nothing is skipped: the second
+# plan is an ordinary run over what is on the source now.
+#
+# pvesr_recv_running <dataset> [user host] -> 0 a `zfs recv` into <dataset> runs now,
+# 1 none, 2 could not look (ps refused or ssh failed). pvesr's receive is
+# `zfs recv -F -x encryption -- <dataset>` (pve-storage ZFSPoolPlugin), so the last
+# argument is the dataset -- or one of its parents, for a -R stream into a parent.
+pvesr_recv_running() {
+    local ds="$1" remote_user="${2:-}" remote_host="${3:-}" out
+    if [ -n "$remote_host" ]; then
+        out=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "ps -eo args=" 2>/dev/null) || return 2
+    else
+        out=$(ps -eo args= 2>/dev/null) || return 2
+    fi
+    printf '%s\n' "$out" | awk -v ds="$ds" '
+        ($1 == "zfs" || $1 ~ /\/zfs$/) && ($2 == "recv" || $2 == "receive") \
+            && ($NF == ds || index(ds, $NF "/") == 1) { f = 1 }
+        END { exit !f }'
+}
+
+# pvesr_retry_wait <dataset> [user host] -- waits until no receive into <dataset> runs,
+# at most $PVESR_WAIT_MAX s (default 900), looking every $PVESR_WAIT_STEP s (10). When
+# it cannot look, it waits $PVESR_RETRY_DELAY s (60) once instead.
+pvesr_retry_wait() {
+    local ds="$1" remote_user="${2:-}" remote_host="${3:-}" waited=0 r
+    local max="${PVESR_WAIT_MAX:-900}" step="${PVESR_WAIT_STEP:-10}"
+    case "$max" in ''|*[!0-9]*) max=900 ;; esac
+    case "$step" in ''|*[!0-9]*|0) step=10 ;; esac
+    while :; do
+        pvesr_recv_running "$ds" "$remote_user" "$remote_host"; r=$?
+        [ "$r" -eq 0 ] || break
+        if [ "$waited" -ge "$max" ]; then
+            log 0 "a receive into '$ds' is still running after ${max} s -- planning it again anyway"
+            return 0
+        fi
+        [ "$waited" -gt 0 ] || log 1 "a receive into '$ds' (pvesr) is running -- waiting for it to end"
+        sleep "$step"; waited=$((waited + step))
+    done
+    if [ "$r" -eq 2 ]; then
+        log 1 "could not see whether pvesr is receiving into '$ds' -- waiting ${PVESR_RETRY_DELAY:-60} s"
+        sleep "${PVESR_RETRY_DELAY:-60}"
+    fi
+    return 0
 }
 
 # Best-effort: a hold that fails to apply (e.g. a non-root user missing the

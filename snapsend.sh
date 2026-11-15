@@ -2052,6 +2052,7 @@ process_dataset() {
             if [ -n "$_bridge" ]; then
                 log 1 "Bookmark increment in two steps: $bookmark_base -> @${_bridge}, then every snapshot up to @${latest_snap} (-I cannot start at a bookmark)"
                 transfer_data "zfs send $raw_send_flag $comp_send_flag $EXTRA_SEND_OPTS -i $bookmark_base ${src_dataset}@${_bridge}" "$recv_cmd" "$remote_host" "$remote_user" || {
+                    PD_TRANSFER_FAILED=1
                     log 0 "Transfer failed (bookmark step $bookmark_base -> @${_bridge})"
                     abort_held_snapshot "$snapshot" "$tgt_dataset"
                     return 1
@@ -2093,6 +2094,7 @@ process_dataset() {
         if [ "$_base" != "$latest_snap" ]; then
             log 1 "-E: first full stream from @${_base} (no excluded snapshot at or before it), then steps to @${latest_snap}"
             transfer_data "${send_cmd% "$snapshot"} ${src_dataset}@${_base}" "$recv_cmd" "$remote_host" "$remote_user" || {
+                PD_TRANSFER_FAILED=1
                 log 0 "Transfer failed (first copy, @${_base})"
                 abort_held_snapshot "$snapshot" "$tgt_dataset"
                 return 1
@@ -2129,6 +2131,7 @@ process_dataset() {
             for ((_i = 0; _i < ${#_steps[@]} - 1; _i++)); do
                 _fl="${_steps[_i]%% *}"; _sn="${_steps[_i]#* }"
                 transfer_data "$_pre $_fl ${src_dataset}@${_prev} ${src_dataset}@${_sn}" "$recv_cmd" "$remote_host" "$remote_user" || {
+                    PD_TRANSFER_FAILED=1
                     log 0 "Transfer failed (step $_fl @${_prev} -> @${_sn})"
                     abort_held_snapshot "$snapshot" "$tgt_dataset"
                     return 1
@@ -2142,6 +2145,7 @@ process_dataset() {
 
     log 1 "Starting transfer..."
     transfer_data "$send_cmd" "$recv_cmd" "$remote_host" "$remote_user" || {
+        PD_TRANSFER_FAILED=1
         log 0 "Transfer failed"
         [ $FORCE_FULL_SEND -eq 1 ] && log 0 "Hint: a full send/-f-style receive does a forced rollback, which needs to mount/unmount the target. On Linux, non-root users cannot do that even with full 'zfs allow' delegation -- if this failed on a mount/unmount permission error, this run needed root${remote_host:+ on $remote_host}."
         # Only keep the hold if it is actually still useful: a
@@ -3111,7 +3115,16 @@ for dataset in "${DATASETS[@]}"; do
         }
     else
         stats_start=$(date +%s)
-        if process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST"; then
+        _pd_ok=0; PD_TRANSFER_FAILED=0
+        process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
+        # A pvesr target as the source whose transfer step failed: one more plan after its
+        # receive ends (lib-zfs-snap.sh). A refusal while planning would only repeat (W5-2).
+        if [ $_pd_ok -eq 0 ] && [ "$PD_TRANSFER_FAILED" -eq 1 ] && is_pvesr_managed "$dataset"; then
+            log 0 "'$dataset' is a Proxmox replication (pvesr) target: its receive destroys snapshots a running copy planned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
+            pvesr_retry_wait "$dataset"
+            process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
+        fi
+        if [ $_pd_ok -eq 1 ]; then
             emit_stats "$dataset" "$tgt_path" "success" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"
         else
             emit_stats "$dataset" "$tgt_path" "failed" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"

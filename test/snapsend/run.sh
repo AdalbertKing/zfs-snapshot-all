@@ -2630,6 +2630,58 @@ rm -rf "$R197D"
 zfs destroy -r "$W5S" 2>/dev/null; zfs destroy -r "$W5R" 2>/dev/null; zfs destroy -r "$W5P" 2>/dev/null
 zfs destroy -r "$W5Q" 2>/dev/null; zfs destroy -r "$W5D" 2>/dev/null
 
+# --- PVESR target: a planned snapshot destroyed before its step (pve1 2026-11-14) ---
+# pvesr receives with `zfs recv -F` from a -R -I stream and destroys the snapshots its
+# source pruned; this tool holds none on a pvesr target (a hold wedges pvesr). A
+# snapshot the run planned is destroyed right before its step (a `zfs` shim, once):
+# the dataset is planned again once and the copy completes. Negative control (main
+# before the fix): rc 1, "Transfer failed (step -i @h3 -> @h4)", target ends at @h3.
+# Both directions: snapget (the replica's engine) and snapsend.
+pv_shim() {   # <dir> <snapshot to destroy before the first send naming it>
+    mkdir -p "$1"; rm -f "$1/fired"
+    local real; real=$(command -v zfs)
+    cat > "$1/zfs" <<SH
+#!/bin/bash
+if [ "\$1" = send ] && [[ " \$* " == *" $2 "* ]] && [ ! -e "$1/fired" ]; then
+    touch "$1/fired"; "$real" destroy "$2"
+fi
+exec "$real" "\$@"
+SH
+    chmod +x "$1/zfs"
+}
+zfs create -p "$POOL/pvo/vm-102-disk-0" || exit 1
+for _s in h1 __replicate_102-0_1 h2; do zfs snapshot "$POOL/pvo/vm-102-disk-0@$_s"; tick; done
+run_get -e -M -R -E __replicate_ "$POOL/pvo" "$POOL/pvr"
+check "pvesr target (pull): first copy" "0" "$RC"
+for _s in h3 __replicate_102-0_2 h4 h5; do zfs snapshot "$POOL/pvo/vm-102-disk-0@$_s"; tick; done
+pv_shim "$TMPD/pvshim" "$POOL/pvo/vm-102-disk-0@h4"
+_pvout=$(PATH="$TMPD/pvshim:$PATH" PVESR_WAIT_STEP=1 "$SNAPGET" -e -M -R -E __replicate_ "$POOL/pvo" "$POOL/pvr" 2>&1); RC=$?
+check "pvesr target (pull): the shim destroyed @h4 before its step" "yes" "$([ -e "$TMPD/pvshim/fired" ] && echo yes)"
+check "pvesr target (pull): planned again once, the run succeeds" "0" "$RC"
+check "pvesr target (pull): the retry is named in the log" "1" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
+check "pvesr target (pull): the copy reaches @h5, __replicate_ excluded" "h1 h2 h3 h5" \
+      "$(snaps_of "$POOL/pvr/$POOL/pvo/vm-102-disk-0")"
+# snapsend: the same, the pvesr target as the SOURCE of a push
+zfs create -p "$POOL/pvs" || exit 1
+for _s in h1 __replicate_105-0_1 h2; do zfs snapshot "$POOL/pvs@$_s"; tick; done
+run_send -e -E __replicate_ "$POOL/pvs" "$BK"
+check "pvesr target (push): first copy" "0" "$RC"
+for _s in h3 __replicate_105-0_2 h4 h5; do zfs snapshot "$POOL/pvs@$_s"; tick; done
+pv_shim "$TMPD/pvshim2" "$POOL/pvs@h4"
+PATH="$TMPD/pvshim2:$PATH" PVESR_WAIT_STEP=1 run_send -e -E __replicate_ "$POOL/pvs" "$BK"
+check "pvesr target (push): planned again once, the run succeeds" "0" "$RC"
+# (a first push without -M carries the newest snapshot only, so h1 is not there)
+check "pvesr target (push): the copy reaches @h5" "h2 h3 h5" "$(snaps_of "$(tgt_of pvs)")"
+# Control: a dataset that is NOT a pvesr target is not retried -- the failure stands.
+zfs create -p "$POOL/pvn" || exit 1
+zfs snapshot "$POOL/pvn@h1"; tick; run_send -e "$POOL/pvn" "$BK"
+for _s in h2 h3; do zfs snapshot "$POOL/pvn@$_s"; tick; done
+zfs snapshot "$POOL/pvn@vzdump"; tick; zfs snapshot "$POOL/pvn@h4"; tick
+pv_shim "$TMPD/pvshim3" "$POOL/pvn@h3"
+_pvout=$(PATH="$TMPD/pvshim3:$PATH" "$SNAPSEND" -e -E vzdump "$POOL/pvn" "$BK" 2>&1); RC=$?
+check "not a pvesr target: a vanished planned snapshot still fails the run" "1" "$RC"
+check "not a pvesr target: no retry" "0" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"
