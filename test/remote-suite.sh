@@ -43,7 +43,7 @@ if [ -f \$k ]; then u=git@github.com:AdalbertKing/zfs-snapshot-all.git; export G
 
 suite="${1:-}"
 ref="${2:-origin/main}"
-[ -n "$suite" ] || die "usage: $0 <suite> [ref] [only=<word>] | $0 derive [ref] [threads] | $0 impact <ref> [base]"
+[ -n "$suite" ] || die "usage: $0 <suite> [ref] [only=<word>] | $0 derive [ref] [threads] | $0 list <ref> [base]"
 
 # PROTOCOL V4.4: `derive [ref] [threads]` prints the review state of <ref>
 # (`reviewctl.sh --derive`), computed on the test host -- a whole derivation takes
@@ -65,10 +65,10 @@ git checkout -q -f -B remotesuite $driver
     exit $?
 fi
 
-# `impact <ref> [base]` (owner 2026-11-15, CI limited on the private dev repository): prints
+# `list <ref> [base]` (owner 2026-11-15, CI limited on the private dev repository): prints
 # `test/impact.sh --suites <base>...<ref>` computed on the test host -- the suites that
 # test/remote-battery.sh then runs one by one. Fixed words and plain refs only.
-if [ "$suite" = impact ]; then
+if [ "$suite" = list ]; then
     base="${3:-origin/main}"
     case "$ref$base" in *[!A-Za-z0-9./_-]*) die "'$ref' / '$base' is not a plain git ref" ;; esac
     remote_cmd="set -e
