@@ -120,8 +120,13 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
 
 ## W11. Release path (Owner, 2026-11-13)
 
-1. "publikuj" -> one PR with the release notes: CHANGELOG, `docs/pl`, `docs/en`, `--help`
-   and `docs/STAN.md` (state before the host read-back), `text-checker` on all of it.
+1. **Before Owner approval:** Claude prepares the release-notes PR after the last
+   review closure, as W12 specifies. That PR includes CHANGELOG, `docs/pl`,
+   `docs/en`, `--help` and `docs/STAN.md` (state before the host read-back);
+   run `text-checker` on the release text. The Reviewer checks the candidate on
+   the PR. Neither opening nor reviewing that PR authorises publication.
+   Only after the Owner explicitly says **"publikuj"** for that candidate may
+   Claude merge an approved notes PR on green exact-head CI and execute step 2.
 2. Merge on green, then `release/publish-via-pve9.sh`: pve9 runs `publish.sh --push` with
    every gate into a staging repository (about 50 s; the name list goes over stdin and is
    deleted there), this PC fetches the commit as a bundle, checks it is one commit on top of
@@ -138,3 +143,54 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
 4. pve9 holds no GitHub credentials and keeps no copy of the private name list (Owner,
    2026-11-13: "z PC"); only the push runs here. Running `publish.sh` here directly still
    works but costs 10+ minutes.
+
+## W12. Automatic release-candidate handoff after the last REV (Owner, 2026-11-15)
+
+**Goal:** the Owner must not route routine work between Claude and the Reviewer.
+Preparing a release candidate is automatic **in the next active Claude work
+cycle**, not an unattended background daemon. Publication is never automatic.
+
+1. **Trigger.** After a review closure is merged and read back on canonical
+   `main`, Claude's normal work pickup checks the fresh derived review ledger
+   (CI `ledger` or `reviewctl --derive origin/main`), the last published
+   `zfsbackup/main` and its `RELEASE-OF`, plus the runtime delta and review
+   coverage for `last RELEASE-OF..main`. A release candidate is due only if
+   there are actual unpublished changes. Do **not** wait for another Owner
+   request. This handoff takes precedence over picking the next backlog batch.
+2. **Blockers.** If any REV is `OPEN`, `IMPLEMENTED` or `APPROVED`, or the
+   coverage gate lacks a submitted range, do not call the candidate ready.
+   Finish the role-owned review work first (or route it to the Reviewer).
+   Never treat green CI as proof that privileged/lab/second-host/manual checks ran;
+   enumerate missing material evidence and any host deployment unknowns.
+3. **Claude prepares, does not publish.** Create or refresh **one** release
+   preparation PR for the next version, with W11 release notes/status and a
+   short readiness report: candidate SHA, last release SHA, submitted-review
+   coverage, CI run and statuses, targeted lab evidence, unresolved risks and
+   explicit **READY FOR REVIEW** or **BLOCKED**. Refresh on a moving `main`;
+   do not open duplicate PRs or create empty releases. Run permitted preflight
+   checks (including dry-run where safe); no `--push`, host self-update,
+   production deploy or publication as part of candidate preparation.
+4. **Reviewer checks the candidate** in that PR, on its exact SHA, and
+   records **ACCEPTED**, **ACCEPTED WITH CHANGE**, or **REJECTED**, with the
+   reason and remaining evidence gaps. This is a release-readiness check; do
+   not open a redundant lifecycle REV for process-only notes. A real uncovered
+   runtime/safety defect is filed and fixed under the existing review protocol;
+   then return to step 1.
+5. **Owner is asked only for the final decision.** After Reviewer acceptance
+   and a fresh valid gate check, Claude presents the release SHA, changes,
+   material risks and one question: **"Publikować to wydanie?"**. Silence,
+   "check", a green CI run, a closed REV and an approved candidate PR are
+   **not** permission to publish.
+6. **Only "publikuj" authorises W11.2–W11.4.** Claude then rechecks fresh
+   `main`, exact-head CI, both release gates and the candidate before
+   performing the established publication path. A moved SHA invalidates the
+   old approval and must return to Reviewer. Any Owner release exception must
+   still be explicit and named under PROTOCOL V3.13.
+7. **If no Claude agent/session is running, no agent starts itself.** The
+   obligation remains durable in this workflow and in `CLAUDE.md`: the next
+   Claude work cycle must pick it up automatically. This rule does not enable
+   periodic ChatGPT review, create a second task ledger, or imply continuous
+   autonomous execution.
+
+The Owner's standing instruction here is **prepare and seek review without
+another prompt; never release without an explicit "publikuj"**.
