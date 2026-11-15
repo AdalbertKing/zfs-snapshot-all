@@ -531,13 +531,16 @@ is_pvesr_managed() {
 pvesr_recv_running() {
     local ds="$1" remote_user="${2:-}" remote_host="${3:-}" out
     if [ -n "$remote_host" ]; then
-        out=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "ps -eo args=" 2>/dev/null) || return 2
+        out=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "ps -ww -eo args=" 2>/dev/null) || return 2
     else
-        out=$(ps -eo args= 2>/dev/null) || return 2
+        out=$(ps -ww -eo args= 2>/dev/null) || return 2
     fi
     printf '%s\n' "$out" | awk -v ds="$ds" '
-        ($1 == "zfs" || $1 ~ /\/zfs$/) && ($2 == "recv" || $2 == "receive") \
-            && ($NF == ds || index(ds, $NF "/") == 1) { f = 1 }
+        ($1 == "zfs" || $1 ~ /\/zfs$/) && ($2 == "recv" || $2 == "receive") {
+            # -d/-e name only a parent of what they create; not a receive INTO ds
+            for (i = 3; i < NF; i++) if ($i == "-d" || $i == "-e") next
+            if ($NF == ds || index(ds, $NF "/") == 1) f = 1
+        }
         END { exit !f }'
 }
 
@@ -581,6 +584,22 @@ pvesr_retry_wait() {
         sleep "$delay"
     fi
     return 0
+}
+
+# pvesr_planned_gone <send command> [user host] -- 0 when a snapshot the failed step
+# named (`ds@snap` words of its `zfs send`) is gone from the source: the case pvesr's
+# forced receive produces. 1 when every one is still there -- the failure was something
+# else (ENOSPC, the network, a resume) and planning again would only repeat it, or when
+# it cannot be told (dataset_presence logs that). Code review 2026-11-15: the retry used
+# to follow ANY failed step on a pvesr dataset.
+pvesr_planned_gone() {
+    local w
+    for w in $1; do
+        case "$w" in *@*) ;; *) continue ;; esac
+        dataset_presence "$w" "${2:-}" "${3:-}"
+        [ $? -eq 1 ] && return 0
+    done
+    return 1
 }
 
 # Best-effort: a hold that fails to apply (e.g. a non-root user missing the
