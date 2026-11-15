@@ -38,6 +38,12 @@ of a product defect.
 A submission is what it was: merged to `main` on green CI, response ranges written by
 `reviewctl respond`.
 
+**Green CI on a private repository (Owner, 2026-11-15).** While the dev repository is
+private, CI runs only the gates (syntax, graph, `ledger`, `release`); the suite matrix
+runs only on a manual dispatch. "Green" then means both: the CI gates and
+`./test/remote-battery.sh <head> origin/main` on pve9 with rc 0. Its summary goes in the
+Pull Request body before the merge.
+
 ## W3. A lane-D round: eight steps, budget 45 minutes from verdict to merge
 
 | min | step |

@@ -1,0 +1,35 @@
+#!/bin/bash
+# remote-battery.sh -- run, on the test host, every suite a change obliges.
+#
+#   ./test/remote-battery.sh <ref> [base]        (base defaults to origin/main)
+#
+# Owner, 2026-11-15: the dev repository goes private, and GitHub Actions minutes on a
+# private repository are counted (a full run had 55 jobs, measured 2026-11-15, each
+# billed as at least a minute). CI there keeps only the gates (syntax, graph, ledger,
+# release); the suite battery runs on pve9 instead. This is that battery:
+# `remote-suite.sh impact` lists the suites (`test/impact.sh --suites base...ref`,
+# computed on the test host), and each runs through `remote-suite.sh`, so every
+# constraint of that script holds here too. One line per suite (a failing one adds up
+# to five failing cases); the full logs stay in the test host's remote-suite cache.
+# `gencron` runs test/run.sh, as in CI. rc 0 only when every suite passed. Put the
+# summary in the Pull Request body.
+set -u
+cd "$(dirname "$0")/.." || exit 2
+ref="${1:?usage: $0 <ref> [base]}"; base="${2:-origin/main}"
+
+list=$(./test/remote-suite.sh impact "$ref" "$base") || { echo "remote-battery: cannot list the suites" >&2; exit 2; }
+suites=$(printf '%s\n' "$list" | tr -d '\r' | grep -E '^[a-z0-9_]+$' || true)
+if printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
+    suites=$(echo gencron; for d in test/*/; do d=${d%/}; [ -x "$d/run.sh" ] && basename "$d"; done)
+fi
+[ -n "$suites" ] || { echo "remote-battery: no suite is impacted by $base...$ref"; exit 0; }
+
+rc=0; t0=$(date +%s)
+for s in $suites; do
+    out=$(./test/remote-suite.sh "$s" "$ref" 2>&1); r=$?
+    tot=$(printf '%s\n' "$out" | grep -E '^PASS=|passed, [0-9]+ failed' | tail -n 1)
+    if [ "$r" -eq 0 ]; then echo "PASS $s  $tot"
+    else rc=1; echo "FAIL $s  $tot"; printf '%s\n' "$out" | grep -E '^FAIL ' | head -n 5 | sed 's/^/    /'; fi
+done
+echo "remote-battery: $(printf '%s\n' "$suites" | wc -w) suite(s) at $ref, $(( $(date +%s) - t0 ))s, rc=$rc"
+exit $rc

@@ -34,9 +34,16 @@ case "$branch" in *[!A-Za-z0-9./_-]*) die "'$branch' is not a plain branch name"
 
 git push -q -u origin "$branch" || die "push failed"
 
+# DEV SOURCE (owner 2026-11-15: the dev repository goes private). With the read-only
+# deploy key /root/.ssh/zfs-dev-readonly on the test host the clone is fetched over ssh
+# with that key; without it, over anonymous https as before. Same lines in
+# test/remote-suite.sh, test/ship.sh and release/publish-via-pve9.sh.
 fetch="set -e
-[ -d $CLONE/.git ] || git clone -q https://github.com/AdalbertKing/zfs-snapshot-all.git $CLONE
+k=/root/.ssh/zfs-dev-readonly; u=https://github.com/AdalbertKing/zfs-snapshot-all.git
+if [ -f \$k ]; then u=git@github.com:AdalbertKing/zfs-snapshot-all.git; export GIT_SSH_COMMAND=\"ssh -i \$k -o IdentitiesOnly=yes -o BatchMode=yes\"; fi
+[ -d $CLONE/.git ] || git clone -q \$u $CLONE
 cd $CLONE
+git remote set-url origin \$u
 git restore . 2>/dev/null || true
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
 git switch -q --detach origin/$branch"

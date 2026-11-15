@@ -295,7 +295,8 @@ do_self_update() {
     # the two histories share no commit at all AND the trees are identical -- not one file
     # changes. Any other history that is not a fast-forward still fails below.
     local adopt=0
-    if ! git -C "$REPO_DIR" merge-base "$current" "$target" >/dev/null 2>&1        && [ "$(git -C "$REPO_DIR" rev-parse "$current^{tree}")" = "$(git -C "$REPO_DIR" rev-parse "$target^{tree}")" ]; then
+    if ! git -C "$REPO_DIR" merge-base "$current" "$target" >/dev/null 2>&1 \
+       && [ "$(git -C "$REPO_DIR" rev-parse "$current^{tree}")" = "$(git -C "$REPO_DIR" rev-parse "$target^{tree}")" ]; then
         adopt=1
     fi
 

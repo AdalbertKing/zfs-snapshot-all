@@ -1154,7 +1154,8 @@ repub_case() {   # <tag> <controller> <same|diff>
         out="$(REPO_DIR="$c" ALERT_SHARED_DIR="$st" UPDATE_STATE_DIR="$st" bash "$2" --self-update 2>&1)"; rc=$?
     fi
     if [ "$3" = same ]; then
-        if [ "$rc" -eq 0 ] && [ "$(head_of "$c")" = "$root" ] && [ "$(cat "$st/previous-revision" 2>/dev/null)" = "$before" ]            && printf '%s' "$out" | grep -q 'adopted the republished release history' && [ -z "$(git -C "$c" status --porcelain)" ]; then
+        if [ "$rc" -eq 0 ] && [ "$(head_of "$c")" = "$root" ] && [ "$(cat "$st/previous-revision" 2>/dev/null)" = "$before" ] \
+           && printf '%s' "$out" | grep -q 'adopted the republished release history' && [ -z "$(git -C "$c" status --porcelain)" ]; then
             ok "republished history ($(basename "$2")): no common commit, identical tree -- adopted, rollback point = the old head"
         else
             bad "republished history ($(basename "$2")): identical tree adopted" "rc=$rc head=$(head_of "$c") root=$root prev=$(cat "$st/previous-revision" 2>/dev/null)" "$out"

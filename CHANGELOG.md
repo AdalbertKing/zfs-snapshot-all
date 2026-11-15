@@ -6,6 +6,10 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- Self-update takes a republished release history: when the release repository's `main`
+  shares no commit with the host's checkout but has exactly the same files, the hourly
+  update moves to it (rollback point recorded) instead of failing `--ff-only` forever. Any
+  other non-fast-forward history is still refused.
 - New-relation wizard: a passive copy's template list no longer marks templates `[zamraża]`
   (`[freezes]`). A passive copy creates no snapshot, so it never freezes guests (U140).
 
