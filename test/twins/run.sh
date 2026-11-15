@@ -487,11 +487,13 @@ pv_out=$( ( set +u; VERBOSE=0; . "$REPO/lib-zfs-snap.sh" 2>/dev/null
     PS_OUT='/usr/sbin/zfs recv -F -x encryption -- hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
     PS_OUT='zfs recv -F -x encryption -- hdd/data/vm-102-disk-1'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
     PS_OUT='zfs send -I hdd/data/vm-102-disk-0@a hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
+    PS_OUT='zfs recv -s -F hdd/data'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
+    PS_OUT='zfs recv -F hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data; printf '%s ' $?
     PS_FAIL=1; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s' $? ) 2>/dev/null )
-if [ "$pv_out" = "0 1 1 2" ]; then
-    PASS=$((PASS+1)); echo "PASS F pvesr_recv_running: a receive into the dataset 0, into another or a send 1, ps refused 2"
+if [ "$pv_out" = "0 1 1 0 1 2" ]; then
+    PASS=$((PASS+1)); echo "PASS F pvesr_recv_running: into the dataset or a parent 0; another, a send, a child 1; ps refused 2"
 else
-    FAIL=$((FAIL+1)); echo "FAIL F pvesr_recv_running" ; echo "     got: '$pv_out' (want '0 1 1 2')"
+    FAIL=$((FAIL+1)); echo "FAIL F pvesr_recv_running" ; echo "     got: '$pv_out' (want '0 1 1 0 1 2')"
 fi
 
 if grep -q 'Invalid argument' "$pg_tmp/stripped"; then

@@ -236,8 +236,8 @@ progress_watch() {   # <errfile> <dataset> <target> <peer> <direction> <mode> <b
         while :; do
             [ -s "$errfile" ] && while IFS= read -r line; do
                 case "$line" in
-                    size*)              total=${line##*$(printf "\t")} ;;
-                    [0-9][0-9]:[0-9][0-9]:[0-9][0-9]*)
+                    "size"$'\t'*)      total=${line##*$(printf "\t")} ;;
+                    [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$'\t'*)
                         line=${line#*$(printf "\t")}
                         done_b=${line%%$(printf "\t")*} ;;
                 esac
@@ -527,7 +527,7 @@ is_pvesr_managed() {
 # pvesr_recv_running <dataset> [user host] -> 0 a `zfs recv` into <dataset> runs now,
 # 1 none, 2 could not look (ps refused or ssh failed). pvesr's receive is
 # `zfs recv -F -x encryption -- <dataset>` (pve-storage ZFSPoolPlugin), so the last
-# argument is the dataset.
+# argument is the dataset -- or one of its parents, for a -R stream into a parent.
 pvesr_recv_running() {
     local ds="$1" remote_user="${2:-}" remote_host="${3:-}" out
     if [ -n "$remote_host" ]; then
@@ -536,7 +536,8 @@ pvesr_recv_running() {
         out=$(ps -eo args= 2>/dev/null) || return 2
     fi
     printf '%s\n' "$out" | awk -v ds="$ds" '
-        ($1 == "zfs" || $1 ~ /\/zfs$/) && ($2 == "recv" || $2 == "receive") && $NF == ds { f = 1 }
+        ($1 == "zfs" || $1 ~ /\/zfs$/) && ($2 == "recv" || $2 == "receive") \
+            && ($NF == ds || index(ds, $NF "/") == 1) { f = 1 }
         END { exit !f }'
 }
 
@@ -546,6 +547,8 @@ pvesr_recv_running() {
 pvesr_retry_wait() {
     local ds="$1" remote_user="${2:-}" remote_host="${3:-}" waited=0 r
     local max="${PVESR_WAIT_MAX:-900}" step="${PVESR_WAIT_STEP:-10}"
+    case "$max" in ''|*[!0-9]*) max=900 ;; esac
+    case "$step" in ''|*[!0-9]*|0) step=10 ;; esac
     while :; do
         pvesr_recv_running "$ds" "$remote_user" "$remote_host"; r=$?
         [ "$r" -eq 0 ] || break
