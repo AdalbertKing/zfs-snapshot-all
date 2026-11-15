@@ -1133,5 +1133,45 @@ else
         "stare wywolania=$_old nowe=$_new"
 fi
 
+# --- REPUBLISHED RELEASE HISTORY (owner 2026-11-15, the repository split) ----------
+# The release repository is recreated with one new root commit whose TREE is the release
+# the host runs. merge --ff-only can never succeed there, so self-update adopts the new
+# main -- but ONLY with no common commit and an identical tree. Control: a new root commit
+# with a DIFFERENT tree is refused and the checkout stays. Both controllers.
+repub_case() {   # <tag> <controller> <same|diff>
+    local pair o c st before root tree rc out
+    pair=$(mk_scenario "$1"); o=${pair%%|*}; c=${pair#*|}
+    st="$WORK/state-$1"; mkdir -p "$st"
+    before="$(head_of "$c")"
+    if [ "$3" = same ]; then tree=$(git -C "$c" rev-parse "HEAD^{tree}")
+    else tree=$(git -C "$o" rev-parse "main^{tree}"); fi
+    root=$(git -C "$o" -c user.name=t -c user.email=t@t commit-tree "$tree" -m republished)
+    git -C "$o" update-ref refs/heads/main "$root"
+    if [ "$2" = "$UPDATE_CONTROL" ]; then   # the deployed wrapper, as Phase 7 renders it
+        deploy_wrapper "$c" "$st"
+        out="$(ALERT_SHARED_DIR="$st" bash "$st/update-control.sh" --self-update 2>&1)"; rc=$?
+    else
+        out="$(REPO_DIR="$c" ALERT_SHARED_DIR="$st" UPDATE_STATE_DIR="$st" bash "$2" --self-update 2>&1)"; rc=$?
+    fi
+    if [ "$3" = same ]; then
+        if [ "$rc" -eq 0 ] && [ "$(head_of "$c")" = "$root" ] && [ "$(cat "$st/previous-revision" 2>/dev/null)" = "$before" ] \
+           && printf '%s' "$out" | grep -q 'adopted the republished release history' && [ -z "$(git -C "$c" status --porcelain)" ]; then
+            ok "republished history ($(basename "$2")): no common commit, identical tree -- adopted, rollback point = the old head"
+        else
+            bad "republished history ($(basename "$2")): identical tree adopted" "rc=$rc head=$(head_of "$c") root=$root prev=$(cat "$st/previous-revision" 2>/dev/null)" "$out"
+        fi
+    else
+        if [ "$rc" -ne 0 ] && [ "$(head_of "$c")" = "$before" ] && ! printf '%s' "$out" | grep -q 'adopted'; then
+            ok "republished history ($(basename "$2")): no common commit, DIFFERENT tree -- refused, checkout stays"
+        else
+            bad "republished history ($(basename "$2")): a different tree must be refused" "rc=$rc head=$(head_of "$c") before=$before" "$out"
+        fi
+    fi
+}
+repub_case repub-uc-same "$UPDATE_CONTROL" same
+repub_case repub-uc-diff "$UPDATE_CONTROL" diff
+repub_case repub-dp-same "$DEPLOY" same
+repub_case repub-dp-diff "$DEPLOY" diff
+
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]

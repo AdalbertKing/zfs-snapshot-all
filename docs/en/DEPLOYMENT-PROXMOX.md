@@ -75,9 +75,15 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > tries), so `git-man` and the like are covered too.
 
 > **Never copy scripts to the hosts with `scp`/`pscp`.** Updates arrive through
-> `git pull --ff-only` every hour. A file replaced manually will dirty the tree
+> `--self-update` (`git merge --ff-only`) every hour. A file replaced manually will dirty the tree
 > and **permanently block automatic updates** on that host — silently, with no
 > alert.
+
+> The hourly update (`--self-update`) has one exception to `--ff-only`: a release
+> repository recreated with a different history. It takes its `main` only when the two histories share no commit and the
+> files are identical to the host's; the log says "adopted the republished release
+> history". Any other foreign history is still refused, and a plain `deploy.sh` run
+> (`git pull --ff-only`) has no such exception.
 
 ---
 

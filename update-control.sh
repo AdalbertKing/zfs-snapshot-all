@@ -289,6 +289,17 @@ do_self_update() {
         return 1
     fi
 
+    # REPUBLISHED RELEASE HISTORY (owner 2026-11-15, the repository split): the release
+    # repository was recreated with a new first commit whose TREE is exactly the release
+    # this host runs, so `merge --ff-only` can never succeed again. It is adopted only when
+    # the two histories share no commit at all AND the trees are identical -- not one file
+    # changes. Any other history that is not a fast-forward still fails below.
+    local adopt=0
+    if ! git -C "$REPO_DIR" merge-base "$current" "$target" >/dev/null 2>&1 \
+       && [ "$(git -C "$REPO_DIR" rev-parse "$current^{tree}")" = "$(git -C "$REPO_DIR" rev-parse "$target^{tree}")" ]; then
+        adopt=1
+    fi
+
     local prior=""
     if [ -e "$PREV_REV_FILE" ]; then
         prior=$(read_state_file "$PREV_REV_FILE") || { warn "could not read $PREV_REV_FILE -- refusing to update with an unreadable rollback point"; return 1; }
@@ -296,7 +307,13 @@ do_self_update() {
     write_state_file "$PREV_REV_FILE" "$current" \
         || { warn "could not durably record $current at $PREV_REV_FILE -- refusing to activate $(printf '%.8s' "$target") without a working rollback point"; return 1; }
 
-    if ! git -C "$REPO_DIR" merge --ff-only "$target" >/dev/null 2>&1; then
+    local _move_ok=1
+    if [ "$adopt" -eq 1 ]; then
+        git -C "$REPO_DIR" reset -q --hard "$target" >/dev/null 2>&1 || _move_ok=0
+    else
+        git -C "$REPO_DIR" merge --ff-only "$target" >/dev/null 2>&1 || _move_ok=0
+    fi
+    if [ "$_move_ok" -eq 0 ]; then
         # F2: pointer-restoration failure after a bad fast-forward used to
         # only `warn`, leaving the hourly cron entry able to retry with an
         # uncertain rollback pointer. Escalate through emergency_disable.
@@ -314,7 +331,11 @@ do_self_update() {
         warn "fast-forward to $(printf '%.8s' "$target") failed -- still on $(printf '%.8s' "$current"). Local modifications in $REPO_DIR are the usual cause: git -C $REPO_DIR status"
         return 1
     fi
-    log "updated $(printf '%.8s' "$current") -> $(printf '%.8s' "$target") (rollback point recorded)"
+    if [ "$adopt" -eq 1 ]; then
+        log "adopted the republished release history: $(printf '%.8s' "$current") -> $(printf '%.8s' "$target"), the same files (no common commit, identical tree; rollback point recorded)"
+    else
+        log "updated $(printf '%.8s' "$current") -> $(printf '%.8s' "$target") (rollback point recorded)"
+    fi
     # The revision moved; whether the HOST moved is a separate fact, and the
     # return code now reports the second one. A checkout that advanced while
     # the installed scripts did not is not an updated host, and reporting 0

@@ -92,8 +92,14 @@ jobs:
           git -C "$RUNNER_TEMP/rel" config user.name ci
           bash release/publish.sh HEAD "$RUNNER_TEMP/rel"
 
+  # PRIVATE REPOSITORY (owner 2026-11-15): Actions minutes on a private repository are
+  # counted: a full run had 55 jobs (measured 2026-11-15), each billed as at least a
+  # minute, skipped bodies included. While the repository is private the matrix runs
+  # only on a manual dispatch; the battery runs on pve9 instead (test/remote-battery.sh),
+  # and the gates above -- syntax, graph, ledger, release -- keep running here.
   discover:
     name: which suites need nothing but bash
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     outputs:
       suites: ${{ steps.list.outputs.suites }}
@@ -185,7 +191,7 @@ jobs:
     name: what this workflow did NOT run
     runs-on: ubuntu-latest
     needs: [shellcheck-syntax, graph, suites]
-    if: always()
+    if: ${{ always() && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}
     steps:
       - uses: actions/checkout@v4
       - name: List the obligations no green tick here can satisfy

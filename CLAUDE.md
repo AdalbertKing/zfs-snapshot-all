@@ -116,7 +116,7 @@ Three executors, and the choice is not a matter of taste.
 |---|---|---|
 | **targeted local check** | pure-text logic; the discriminator for the thing being debugged | seconds |
 | **a live host** (pve9 and the other lab machines) | anything bash-real or ZFS-real | seconds -- native bash, real `flock`/`logger`/`zfs` |
-| **CI** | the whole battery | ~1-2 min, in parallel, for free |
+| **CI** | the whole battery while the dev repository is public; only the gates while it is private (battery: `test/remote-battery.sh` on pve9) | ~1-2 min, in parallel, for free when public |
 
 **This Windows box is not on that list for full suites.** One suite costs 13-25
 minutes here against seconds on a runner (`test/ci-suites.sh` says so in its own
@@ -144,6 +144,9 @@ So:
 
 - run an edited suite (or one whose subject you changed) on pve9/CI -- not
   running a test you just wrote is its own defect;
+- while the dev repository is private (Owner, 2026-11-15) CI runs only the gates; the
+  battery is `./test/remote-battery.sh <head> origin/main` on pve9, summary in the PR
+  body (`docs/project/WORKFLOW.md` W2);
 - everything else: push, and read CI once. `./test/gh-api.sh GET
   "actions/runs?per_page=6"`, compare `head_sha`, move on;
 - **never block on the queue.** If GitHub has not scheduled the run, say so and

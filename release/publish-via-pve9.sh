@@ -69,8 +69,17 @@ t0=$(date +%s)
 pl() { MSYS_NO_PATHCONV=1 plink -batch "root@$HOST" "$@"; }
 
 echo "== 1/3 pve9 ($HOST): build ${rev:0:12} with every gate"
+# DEV SOURCE (owner 2026-11-15: the dev repository goes private). With the read-only
+# deploy key /root/.ssh/zfs-dev-readonly on the test host the clone is fetched over ssh
+# with that key; without it, over anonymous https as before. Same lines in
+# test/remote-suite.sh, test/ship.sh and release/publish-via-pve9.sh.
+# Here the https URL is $DEV_URL (PUBLISH_DEV_URL names a stand-in for the release suite);
+# only the real dev repository switches to ssh.
 remote="set -e; d=$STAGE/dev; mkdir -p $STAGE
-[ -d \$d/.git ] || git clone -q $DEV_URL \$d
+k=/root/.ssh/zfs-dev-readonly; u=$DEV_URL
+if [ -f \$k ] && [ \"\$u\" = https://github.com/AdalbertKing/zfs-snapshot-all.git ]; then u=git@github.com:AdalbertKing/zfs-snapshot-all.git; export GIT_SSH_COMMAND=\"ssh -i \$k -o IdentitiesOnly=yes -o BatchMode=yes\"; fi
+[ -d \$d/.git ] || git clone -q \$u \$d
+git -C \$d remote set-url origin \$u
 git -C \$d fetch -q origin
 git -C \$d checkout -q --detach $rev
 bash \$d/release/publish-stage.sh $rev $STAGE"

@@ -889,7 +889,8 @@ step_profile() {
         # gen-cron zdejmuje zamrazanie z zakresu pasywnego (gen-cron.sh, scope_passive).
         # Znacznik przy niej mowil nieprawde. Backup/lustro z odpowiedzia "lancuch" (chain=1)
         # NIE dostaje --passive: robi migawki wg szablonu, wiec znacznik tam zostaje.
-        [ "$f" = 1 ] && ! { is_passive_copy || passive_forced; }             && marks="${marks}$(T '[zamraża]') "
+        [ "$f" = 1 ] && ! { is_passive_copy || passive_forced; } \
+            && marks="${marks}$(T '[zamraża]') "
         [ "$sh" = ladder ] && { marks="${marks}$(T '[poziomy GFS]') "; has_ladder=1; }
         # Kampania 3 (2026-10-22, 80x24): sposób liczenia ([N najnowszych]/[GFS]/[wg wieku])
         # stał na KOŃCU opisu i ginął przy przycięciu -- full i m12w4d7h24-gfs wyglądały
