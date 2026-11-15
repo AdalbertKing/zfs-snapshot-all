@@ -555,8 +555,9 @@ pvesr_secs() {
 
 # pvesr_retry_wait <dataset> [user host] -- waits until no receive into <dataset> runs,
 # at most $PVESR_WAIT_MAX s (default 900; 0 = do not wait), looking every
-# $PVESR_WAIT_STEP s (10; 0 is 10). No sleep crosses the bound. When it cannot look,
-# it waits $PVESR_RETRY_DELAY s (60) once instead.
+# $PVESR_WAIT_STEP s (10; 0 is 10); the last nap is cut so this wait never sleeps past
+# the bound. When it cannot look, it waits $PVESR_RETRY_DELAY s (60) once instead --
+# a separate, fixed wait, not counted against PVESR_WAIT_MAX.
 pvesr_retry_wait() {
     local ds="$1" remote_user="${2:-}" remote_host="${3:-}" waited=0 r nap
     local max step delay
