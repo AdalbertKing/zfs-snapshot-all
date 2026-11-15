@@ -6,6 +6,9 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- New-relation wizard: a passive copy's template list no longer marks templates `[zamraża]`
+  (`[freezes]`). A passive copy creates no snapshot, so it never freezes guests (U140).
+
 ## [1.0.23] — 2026-11-15
 
 - **A copy of a Proxmox replication target is planned again when pvesr's receive took a
