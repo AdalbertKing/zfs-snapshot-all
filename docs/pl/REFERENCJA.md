@@ -308,11 +308,13 @@ datasecie zarządzanym przez `pvesr` zbiór migawek nie jest twoim do obrony, bo
 go przy każdej synchronizacji, żeby odbijał źródło. Odbiór `pvesr` może więc skasować migawkę, którą
 kopia już zaplanowała (źródło pvesr usunęło ją swoją retencją); krok tej migawki kończy się wtedy
 „cannot open …: dataset does not exist” (pve1, 2026-11-14, replika na nośnik). Dlatego oba silniki
-planują taki dataset po porażce jeszcze raz: gdy nie trwa żaden `zfs recv` do niego ani do jego
-rodzica (najdłużej 900 s, `PVESR_WAIT_MAX`; gdy nie da się tego sprawdzić -- `ps` lub ssh zawiodło -- 60 s), jeden raz, zwykłym
-biegiem po tym, co jest teraz na źródle. Druga porażka zostaje porażką. Sprawdzenie nie odróżnia źródła
-replikacji od celu i nie próbuje; skłanianie się ku „pomiń” wymienia odrobinę ochrony na to, że
-replikacja nigdy się nie zablokuje.
+planują taki dataset jeszcze raz, jeden raz, gdy kopia istniejących migawek (`-e` albo po quiesce)
+padła na kroku, a migawka nazwana w tym kroku zniknęła ze źródła. Inna porażka -- brak miejsca,
+sieć -- nie jest ponawiana. Ponowny plan czeka, aż nie trwa żaden `zfs recv` do tego datasetu ani do
+zbioru nadrzędnego (`recv -d`/`-e` się nie liczy), najdłużej 900 s (`PVESR_WAIT_MAX`); gdy nie da
+się tego sprawdzić (`ps` lub ssh zawiodło), czeka 60 s. Druga porażka zostaje porażką. Sprawdzenie
+nie odróżnia źródła replikacji od celu i nie próbuje; skłanianie się ku „pomiń” wymienia odrobinę
+ochrony na to, że replikacja nigdy się nie zablokuje.
 
 ### Identyfikatory zadań
 

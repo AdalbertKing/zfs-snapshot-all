@@ -1231,7 +1231,7 @@ transfer_data() {
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err"
             fi
-            if [ $_pg_rc -ne 0 ]; then return 1; fi
+            if [ $_pg_rc -ne 0 ]; then PD_FAILED_SEND=$send_cmd; return 1; fi
         else
             [ -n "$_pg_err" ] && _pg_pid=$(progress_watch "$_pg_err" "$_pg_snap" "$_pg_tgt" "${remote_host:-local}" push "$PG_MODE" "$PG_BASE")
             if ! "${send_args[@]}" 2>${_pg_err:-/dev/stderr} | ssh "${SSH_OPTS[@]}" "$remote_user@$remote_host" "mbuffer $MBUFFER_QUIET -s $BUFFER_SIZE -m $MEMORY$BWLIMIT_FLAG | $recv_cmd"; then
@@ -1243,7 +1243,7 @@ transfer_data() {
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err"
             fi
-            if [ $_pg_rc -ne 0 ]; then return 1; fi
+            if [ $_pg_rc -ne 0 ]; then PD_FAILED_SEND=$send_cmd; return 1; fi
         fi
     else
         # COMPRESSION is forced to 0 for a local target in section 5B, so this
@@ -1261,7 +1261,7 @@ transfer_data() {
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err"
             fi
-            if [ $_pg_rc -ne 0 ]; then return 1; fi
+            if [ $_pg_rc -ne 0 ]; then PD_FAILED_SEND=$send_cmd; return 1; fi
         else
             [ -n "$_pg_err" ] && _pg_pid=$(progress_watch "$_pg_err" "$_pg_snap" "$_pg_tgt" "${remote_host:-local}" push "$PG_MODE" "$PG_BASE")
             if ! "${send_args[@]}" 2>${_pg_err:-/dev/stderr} | mbuffer $MBUFFER_QUIET -s $BUFFER_SIZE -m $MEMORY$BWLIMIT_FLAG | "${recv_args[@]}"; then
@@ -1273,7 +1273,7 @@ transfer_data() {
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err"
             fi
-            if [ $_pg_rc -ne 0 ]; then return 1; fi
+            if [ $_pg_rc -ne 0 ]; then PD_FAILED_SEND=$send_cmd; return 1; fi
         fi
     fi
 }
@@ -2052,7 +2052,6 @@ process_dataset() {
             if [ -n "$_bridge" ]; then
                 log 1 "Bookmark increment in two steps: $bookmark_base -> @${_bridge}, then every snapshot up to @${latest_snap} (-I cannot start at a bookmark)"
                 transfer_data "zfs send $raw_send_flag $comp_send_flag $EXTRA_SEND_OPTS -i $bookmark_base ${src_dataset}@${_bridge}" "$recv_cmd" "$remote_host" "$remote_user" || {
-                    PD_TRANSFER_FAILED=1
                     log 0 "Transfer failed (bookmark step $bookmark_base -> @${_bridge})"
                     abort_held_snapshot "$snapshot" "$tgt_dataset"
                     return 1
@@ -2094,7 +2093,6 @@ process_dataset() {
         if [ "$_base" != "$latest_snap" ]; then
             log 1 "-E: first full stream from @${_base} (no excluded snapshot at or before it), then steps to @${latest_snap}"
             transfer_data "${send_cmd% "$snapshot"} ${src_dataset}@${_base}" "$recv_cmd" "$remote_host" "$remote_user" || {
-                PD_TRANSFER_FAILED=1
                 log 0 "Transfer failed (first copy, @${_base})"
                 abort_held_snapshot "$snapshot" "$tgt_dataset"
                 return 1
@@ -2131,7 +2129,6 @@ process_dataset() {
             for ((_i = 0; _i < ${#_steps[@]} - 1; _i++)); do
                 _fl="${_steps[_i]%% *}"; _sn="${_steps[_i]#* }"
                 transfer_data "$_pre $_fl ${src_dataset}@${_prev} ${src_dataset}@${_sn}" "$recv_cmd" "$remote_host" "$remote_user" || {
-                    PD_TRANSFER_FAILED=1
                     log 0 "Transfer failed (step $_fl @${_prev} -> @${_sn})"
                     abort_held_snapshot "$snapshot" "$tgt_dataset"
                     return 1
@@ -2145,7 +2142,6 @@ process_dataset() {
 
     log 1 "Starting transfer..."
     transfer_data "$send_cmd" "$recv_cmd" "$remote_host" "$remote_user" || {
-        PD_TRANSFER_FAILED=1
         log 0 "Transfer failed"
         [ $FORCE_FULL_SEND -eq 1 ] && log 0 "Hint: a full send/-f-style receive does a forced rollback, which needs to mount/unmount the target. On Linux, non-root users cannot do that even with full 'zfs allow' delegation -- if this failed on a mount/unmount permission error, this run needed root${remote_host:+ on $remote_host}."
         # Only keep the hold if it is actually still useful: a
@@ -3115,12 +3111,17 @@ for dataset in "${DATASETS[@]}"; do
         }
     else
         stats_start=$(date +%s)
-        _pd_ok=0; PD_TRANSFER_FAILED=0
+        _pd_ok=0; PD_FAILED_SEND=""
         process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
-        # A pvesr target as the source whose transfer step failed: one more plan after its
-        # receive ends (lib-zfs-snap.sh). A refusal while planning would only repeat (W5-2).
-        if [ $_pd_ok -eq 0 ] && [ "$PD_TRANSFER_FAILED" -eq 1 ] && is_pvesr_managed "$dataset"; then
-            log 0 "'$dataset' is a Proxmox replication (pvesr) target: its receive destroys snapshots a running copy planned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
+        # -e on a pvesr target whose failed step sent a snapshot that is now gone from it:
+        # pvesr's forced receive destroyed it. Planned again once, after that receive ends
+        # (lib-zfs-snap.sh). Not after a planning refusal (W5-2), nor after a failure whose
+        # snapshots are all still there; not when this run makes its own snapshot (USE_EXISTING_SNAPSHOT
+        # is 1 under -e and after a quiesce), whose name would be made a second time (code review 2026-11-15).
+        if [ $_pd_ok -eq 0 ] && [ "$USE_EXISTING_SNAPSHOT" -eq 1 ] && [ -n "$PD_FAILED_SEND" ] \
+           && is_pvesr_managed "$dataset" \
+           && pvesr_planned_gone "$PD_FAILED_SEND"; then
+            log 0 "'$dataset' is a Proxmox replication (pvesr) target and a snapshot this run planned is gone from it -- pvesr's receive destroys what its own source pruned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
             pvesr_retry_wait "$dataset"
             process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
         fi

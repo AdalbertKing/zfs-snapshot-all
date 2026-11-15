@@ -489,11 +489,12 @@ pv_out=$( ( set +u; VERBOSE=0; . "$REPO/lib-zfs-snap.sh" 2>/dev/null
     PS_OUT='zfs send -I hdd/data/vm-102-disk-0@a hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
     PS_OUT='zfs recv -s -F hdd/data'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
     PS_OUT='zfs recv -F hdd/data/vm-102-disk-0'; pvesr_recv_running hdd/data; printf '%s ' $?
+    PS_OUT='zfs recv -F -d hdd'; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s ' $?
     PS_FAIL=1; pvesr_recv_running hdd/data/vm-102-disk-0; printf '%s' $? ) 2>/dev/null )
-if [ "$pv_out" = "0 1 1 0 1 2" ]; then
+if [ "$pv_out" = "0 1 1 0 1 1 2" ]; then
     PASS=$((PASS+1)); echo "PASS F pvesr_recv_running: into the dataset or a parent 0; another, a send, a child 1; ps refused 2"
 else
-    FAIL=$((FAIL+1)); echo "FAIL F pvesr_recv_running" ; echo "     got: '$pv_out' (want '0 1 1 0 1 2')"
+    FAIL=$((FAIL+1)); echo "FAIL F pvesr_recv_running" ; echo "     got: '$pv_out' (want '0 1 1 0 1 1 2' -- the 6th: a recv -d names only a parent)"
 fi
 # REV-20261115-198 F1: the real pvesr_retry_wait under a receive that never ends.
 # PVESR_WAIT_MAX=30 (0 and 007 as well); every step must end the wait at exactly 30 s slept -- "0"/"00"/
