@@ -8888,8 +8888,13 @@ mg_sprune='41 * * * * /root/x/zfs-job.sh "h p prune (r-src-a)" --log=/root/cron.
   echo "$mg_sprune"
   echo '# END zfs-backup-managed'; } > "$MG/target.cron"
 printf '#!/bin/bash\ncat "%s"\nexit 0\n' "$MG/target.cron" > "$MG/bin/crontab"; chmod +x "$MG/bin/crontab"
+# TMPDIR of its own (not sticky /tmp): run as root on a host that HAS a zfsbackup account,
+# the guard chowns its report file to that account, and fs.protected_regular=2 then refuses
+# root's append to it in /tmp -- the stub below is root, the real gen-cron runs as the
+# account. Measured on pve9 2026-11-15 (CI has no such account, so the chown failed there).
+mkdir -p "$MG/tmp"
 mg_guard() {   # <proposal file> <MIRRORED_LANDINGS words> -> "rc" ; output in $MG/out
-    PATH="$MG/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
+    TMPDIR="$MG/tmp" PATH="$MG/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
         "source '$ZFSBACKUP'; MIRRORED_LANDINGS=($2); gencron_as_target() { cat '$1'; [ -f '$1.report' ] && cat '$1.report' >> \"\$GEN_CRON_FOREIGN_REPORT\"; true; }; assert_target_block_not_clobbered '$MG/new.conf'" > "$MG/out" 2>&1
     echo "$?"
 }
@@ -15615,8 +15620,12 @@ fi
 # calls answer like the source would, the rest fail (unreachable). Every call's route is
 # recorded, and nothing local may change behind a failed remote step.
 ep_case() {   # <verb args...> ; env: EP_PEER EP_AE EP_SLOT_HOST EP_SLOT_PORT EP_OK_CALLS
-    local w; w=$(mktemp -d); touch "$w/client.conf" "$w/ssh"
+    local w; w=$(mktemp -d); touch "$w/client.conf" "$w/ssh"; mkdir "$w/clients"
+    # CLIENTS_DIR of its own: on a host with real relations (pve9, 2026-11-15) the stubbed
+    # record_load gave every one of them this peer, and delete-relation skipped the source's
+    # half as "shared with other relations" -- no SSH at all.
     ( source "$ZFSBACKUP" >/dev/null 2>&1
+      CLIENTS_DIR="$w/clients"
       client_conf_path() { printf '%s\n' "$w/client.conf"; }
       record_get() { printf '%s\n' backup; }
       record_load() {
