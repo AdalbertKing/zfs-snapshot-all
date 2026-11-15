@@ -24,9 +24,20 @@ At the start of every scheduled or manually-started work cycle, and **before say
 2. Derive the state from that fresh published `main`: `git fetch origin main`, then `./test/reviewctl.sh --derive origin/main` (add `--threads` for the routing view). Do not run it on this Windows box (minutes, E130). Read it from the CI job `ledger` of the newest run on `main` (its log lists every row that is somebody's move; the job summary has the whole table), or run `./test/remote-suite.sh derive origin/main` (`... threads`) on the pve9 clone, about 30 s.
 3. Every row whose derived state is `OPEN` and owner is `Claude` is an actionable reviewer handoff. Open the matching `docs/internal/reviews/REV-YYYYMMDD-NNN.md` and continue that REV from the reviewer's current requirements.
 4. `IMPLEMENTED -> Reviewer` means the submitted SHA is waiting for review. `APPROVED -> Reviewer` means closure is the reviewer's move. Do not continue modifying that submitted acceptance boundary behind its SHA merely because the implementer cycle is still running. `CLOSED` needs no implementer action.
-5. If there is no `OPEN | Claude` work and no earlier gate/submission whose current Reviewer ownership blocks functional expansion, read the current explicit Owner sequencing note and `docs/project/FINISZ-BACKLOG.md`, then start the next dependency-ready planned item without waiting for a new Owner message.
-6. While Reviewer owns a submitted functional boundary, only dependency-independent work explicitly permitted by the active plan may proceed, and it may not assume that the pending boundary will be accepted (PROTOCOL V3.9). That includes preparing the next batch on another branch. A rejection of that boundary is fixed under the same REV and response, not moved to the next batch. Do not jump to a later functional phase to fill the wait.
-7. Never claim "no reviewer work" while the fresh ledger contains an `OPEN | Claude` row, and never claim "nothing to do" without also checking the active product sequence when review routing is clear.
+5. After the **last reviewer-owned REV closure** is published (no `OPEN`,
+   `IMPLEMENTED` or `APPROVED` rows) and unpublished release changes exist,
+   **before starting another backlog batch**, follow `docs/project/WORKFLOW.md`
+   **W12**: prepare/update exactly one release-candidate PR, gather coverage,
+   CI and lab evidence, and route it to the Reviewer. Do not wait for a fresh
+   Owner prompt. NEVER publish, push to `zfsbackup` or update hosts from
+   this handoff. Only an explicit Owner **"publikuj"** for a reviewed candidate
+   permits W11 publication.
+6. If no review work is routed to Claude and no unpublished release candidate
+   needs preparation or updating under W12, read the current explicit Owner
+   sequencing note and `docs/project/FINISZ-BACKLOG.md`, then start the next
+   dependency-ready planned item without waiting for a new Owner message.
+7. While Reviewer owns a submitted functional boundary, only dependency-independent work explicitly permitted by the active plan may proceed, and it may not assume that the pending boundary will be accepted (PROTOCOL V3.9). That includes preparing the next batch on another branch. A rejection of that boundary is fixed under the same REV and response, not moved to the next batch. Do not jump to a later functional phase to fill the wait.
+8. Never claim "no reviewer work" while the fresh ledger contains an `OPEN | Claude` row, and never claim "nothing to do" without also checking the active product sequence when review routing is clear.
 
 A rejection/follow-up normally does **not** edit Claude's response file: the Reviewer advances the reviewer-owned `reviewed-implementation`/verdict fact, which deterministically changes the ledger from `IMPLEMENTED -> Reviewer` to `OPEN -> Claude`. Therefore an older response may still say `response-status: IMPLEMENTED`, may describe previous remaining work, or may contain an earlier request for reviewer input. **The fresh ledger plus the current reviewer file wins for pickup.** Claude updates the same response file only after producing the next implementation/evidence SHA.
 
