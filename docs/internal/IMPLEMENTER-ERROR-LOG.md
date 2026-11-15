@@ -38,7 +38,7 @@ Boundaries in this project: local vs remote host, branch vs `main`, index vs
 working tree, my lab residue vs the estate's real state, this process vs another.
 State the side you measured on. Never carry a conclusion across.
 
-*Evidence: E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
+*Evidence: E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
 
 ### R3 — A rule written in a comment is not applied by being written
 
@@ -2193,6 +2193,23 @@ reaches a medium. That gap cost two review rounds (F1a/F1b, then F1c/F2).
 isolated in snapsend and in every `remote-suite.sh` run, and `SUITE_ONLY` / `only=<word>` select
 sections. Measured after the fix on pve9: the whole snapsend suite took 7m46s, with the same
 result (466/2, the known P2 pair); `only=W5` took 101 s (31/0).
+
+### E134 — "pve1" read as Site-B; the incident was at another company (2026-11-15, R2)
+
+**Genesis.** The HANDOFF of the pvesr incident names only "pve1" and "pve0". I took
+them for Site-B (192.168.11.11) without reading the HANDOFF header, which says the
+source was the session of the third company. I wrote "Site-B, where the fault occurred"
+into two responses (REV-20261115-198, REV-20261115-B01) and into `docs/STAN.md`, and the
+Reviewer's files of both REVs repeated it. I also wrote "That host was unreachable from here
+on 2026-11-15 (ssh timeout)" about Site-B. When Site-B answered,
+`pvesr list` there showed no job for VM 102/105.
+
+**Cause.** The bare host name `pve1` exists at three sites; my own memory notes say so
+("the bare hostname `pve1` is AMBIGUOUS"). I resolved it by habit, not by the source.
+
+**Rule.** R2. A host is named by site and address from the document that reports it,
+never from its short name. The closed responses keep their text; `docs/STAN.md` carries
+the correction.
 
 ### E133 — two merged changes never submitted; "publikuj" hit the coverage gate (2026-11-15, R3)
 

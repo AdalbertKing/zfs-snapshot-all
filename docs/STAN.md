@@ -36,9 +36,11 @@ Odczyt 1.0.22: 2026-11-15 20:27–20:28 CET (zegary hostów: pve9b/pve11 19:27 U
 | pve11 (192.168.28.96) | lab | `fd6cf3c6` (root i konto) | tak |
 | site-A pve1 (192.168.28.9) | produkcja | `fd6cf3c` (root i konto) | tak |
 | site-A pve2 (192.168.28.8) | produkcja | `fd6cf3c` (root i konto) | tak |
-| Site-B pve0 (192.168.11.10) | produkcja | — | nie: ssh timeout 2026-11-15 |
-| Site-B pve1 (192.168.11.11) | produkcja | — | nie: ssh timeout 2026-11-15 |
+| Site-B pve0 (192.168.11.10) | produkcja | `fd6cf3c` (root); konto nieodczytane | tak, osobny odczyt (niżej) |
+| Site-B pve1 (192.168.11.11) | produkcja | `fd6cf3c` (root); konto nieodczytane | tak, osobny odczyt (niżej) |
 | trzecia firma | produkcja, osobny projekt | — | nie |
+
+Site-B odczytane osobno: 2026-11-15 20:40:55 CET (zegar hostów), przed publikacją 1.0.23.
 
 ## Znane czerwone
 
@@ -47,8 +49,11 @@ Brak. Pełna suita `test/snapsend` 494/0 na `ac79309d` (pve9, 2026-11-15); twins
 ## Otwarte
 
 - Backlog: `docs/project/FINISZ-BACKLOG.md`.
-- Site-B nieosiągalne z tego stanowiska od 2026-11-15 (ssh timeout): nie wiadomo, czy pve0/pve1 są na 1.0.22,
-  ani jaki jest harmonogram `pvesr` na pve1 (HANDOFF 6a.4).
+- SPROSTOWANIE 2026-11-15: awaria repliki z 2026-11-14 (poprawka pvesr w 1.0.23) była u trzeciej firmy (osobny projekt),
+  nie na Site-B (źródło: HANDOFF `2026-11-09-usb-media`, sekcja 6a). Na Site-B `pvesr list` (20:40 CET) pokazuje
+  zadania 100-0 i 106-0 z pve1 na pve0 oraz 101-0 z Enabled=No; żadnego dla VM 102/105. Odpowiedzi
+  REV-20261115-198 i REV-20261115-B01 oraz pliki recenzenta tych REV (zamknięte) nazywają Site-B; zostają bez
+  zmian, ten wpis je prostuje (E134).
 - Brakujące dowody kandydata 1.0.23: ponowienie pvesr sprawdzone na prawdziwym ZFS z atrapą `zfs` (kasuje zaplanowaną migawkę),
   nie z prawdziwym odbiorem `pvesr`; linia F6 (U190) nie przejdziona w GUI na żywo w tej rundzie.
 - Porządek na GitHubie przed kolejną firmą (właściciel, 2026-11-13): w historii zfsbackup nazwy
