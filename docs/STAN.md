@@ -1,7 +1,7 @@
 # STAN — bieżący stan projektu
 
 Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii.
-Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8). Każda pozycja ma źródło;
+Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
 Stan na: 2026-11-15, kandydat `main` = `4c5c134e`.
@@ -13,7 +13,7 @@ Stan na: 2026-11-15, kandydat `main` = `4c5c134e`.
 | ostatnia wersja (wydana) | 1.0.22 (wydana 2026-11-14), zfsbackup `fd6cf3c` = release of `8bde60a4` | `git ls-remote` zfsbackup |
 | kandydat, niewydany | 1.0.23: U190 (PR #1240), ponowienie celu pvesr i drugi wiersz błędu ZFS (PR #1242, REV-20261115-198 PR #1244, poprawki z `/code-review` PR #1248) | `CHANGELOG.md` `[1.0.23]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.3) | **READY FOR REVIEW** -- czeka na werdykt REV-20261115-B01; bez niego `coverage-gate` odmawia | ten PR |
+| gotowość kandydata (W12.3) | **READY FOR REVIEW** -- B01 CLOSED; wydanie tylko na „publikuj” właściciela | ten PR |
 
 ## Recenzje
 
@@ -22,18 +22,18 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV | stan 2026-11-15 | źródło |
 |---|---|---|
 | REV-20261115-198 (ponowienie pvesr, interwał czekania) | CLOSED (PR #1246) na `a3ffef94` | `remote-suite.sh derive origin/main` |
-| REV-20261115-B01 (paczka 1.0.23, `8bde60a4..4c5c134e`: U190, pvesr, poprawki z `/code-review`) | złożona (V3.14), czeka na recenzenta; bez niej `coverage-gate` odmawia (próba na sucho 2026-11-15: 6 plików) | `responses/REV-20261115-B01.md` |
+| REV-20261115-B01 (paczka 1.0.23, `8bde60a4..4c5c134e`: U190, pvesr, poprawki z `/code-review`) | CLOSED (PR #1251 werdykt APPROVED, PR #1252 zamknięcie) na `4c5c134e` | `docs/internal/reviews/REV-20261115-B01.md` |
 
 ## Hosty
 
-Odczyt 1.0.22: 2026-11-15 ~20:40, `git log -1` w `/root/scripts/zfs-snapshot-all` (root) i w checkoucie konta `zfsbackup`; na labie ścieżki konta nie znalazłem.
+Odczyt 1.0.22: 2026-11-15 20:27–20:28 CET (zegary hostów: pve9b/pve11 19:27 UTC, site-A 20:27 CET), `git log -1` w `/root/scripts/zfs-snapshot-all` (root) i w checkoucie konta `zfsbackup`.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
 | pve9b (192.168.28.98) | lab | `fd6cf3c6` (root; konta `zfsbackup` brak) | tak |
 | pve10 (192.168.28.97) | lab | — | nie: klucz ssh odrzucony |
-| pve11 (192.168.28.96) | lab | `fd6cf3c6` (root); konto nieodczytane | tak (root) |
+| pve11 (192.168.28.96) | lab | `fd6cf3c6` (root i konto) | tak |
 | site-A pve1 (192.168.28.9) | produkcja | `fd6cf3c` (root i konto) | tak |
 | site-A pve2 (192.168.28.8) | produkcja | `fd6cf3c` (root i konto) | tak |
 | Site-B pve0 (192.168.11.10) | produkcja | — | nie: ssh timeout 2026-11-15 |
