@@ -3111,7 +3111,15 @@ for dataset in "${DATASETS[@]}"; do
         }
     else
         stats_start=$(date +%s)
-        if process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST"; then
+        _pd_ok=0
+        process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
+        # A pvesr target as the source: one more plan after its receive ends (lib-zfs-snap.sh).
+        if [ $_pd_ok -eq 0 ] && is_pvesr_managed "$dataset"; then
+            log 0 "'$dataset' is a Proxmox replication (pvesr) target: its receive destroys snapshots a running copy planned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
+            pvesr_retry_wait "$dataset"
+            process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
+        fi
+        if [ $_pd_ok -eq 1 ]; then
             emit_stats "$dataset" "$tgt_path" "success" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"
         else
             emit_stats "$dataset" "$tgt_path" "failed" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"

@@ -3644,7 +3644,15 @@ for src_path in "${DATASETS[@]}"; do
         }
     else
         stats_start=$(date +%s)
-        if process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST"; then
+        _pd_ok=0
+        process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
+        # A pvesr target: one more plan after its receive ends (lib-zfs-snap.sh, pvesr_retry_wait).
+        if [ $_pd_ok -eq 0 ] && is_pvesr_managed "$src_path" "$REMOTE_USER" "$REMOTE_HOST"; then
+            log 0 "'$src_path' is a Proxmox replication (pvesr) target: its receive destroys snapshots a running copy planned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
+            pvesr_retry_wait "$src_path" "$REMOTE_USER" "$REMOTE_HOST"
+            process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
+        fi
+        if [ $_pd_ok -eq 1 ]; then
             emit_stats "$dataset" "$src_path" "success" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"
             # The copy is done and recorded as done; a mirror that then
             # refuses or leaves something behind fails the run on its own
