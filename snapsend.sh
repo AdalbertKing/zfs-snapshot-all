@@ -3117,7 +3117,8 @@ for dataset in "${DATASETS[@]}"; do
         stats_start=$(date +%s)
         _pd_ok=0; PD_TRANSFER_FAILED=0
         process_dataset "$dataset" "$tgt_path" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
-        # A pvesr target as the source: one more plan after its receive ends (lib-zfs-snap.sh).
+        # A pvesr target as the source whose transfer step failed: one more plan after its
+        # receive ends (lib-zfs-snap.sh). A refusal while planning would only repeat (W5-2).
         if [ $_pd_ok -eq 0 ] && [ "$PD_TRANSFER_FAILED" -eq 1 ] && is_pvesr_managed "$dataset"; then
             log 0 "'$dataset' is a Proxmox replication (pvesr) target: its receive destroys snapshots a running copy planned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
             pvesr_retry_wait "$dataset"
