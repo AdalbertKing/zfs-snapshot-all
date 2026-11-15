@@ -1026,6 +1026,7 @@ git() {
     esac
     return 0
 }
+pull_or_adopt() { printf 'pull_or_adopt %s\n' "$*" >> "$CALLS"; return 0; }
 STUB
       echo 'gate() {'
       awk '/# A HOLD STOPS THIS PULL/{f=1} f{print} f&&/^    fi$/{exit}' "$DEPLOY"
@@ -1035,7 +1036,7 @@ STUB
 }
 
 out="$(hold_gate 1)"
-if ! grep -q -- 'pull --ff-only' "$WORK/hg/calls" \
+if ! grep -q -- 'pull --ff-only' "$WORK/hg/calls" && ! grep -q '^pull_or_adopt ' "$WORK/hg/calls" \
    && printf '%s' "$out" | grep -q 'NOT pulling'; then
     ok "hold: phase 2 does NOT pull while updates are held"
 else
@@ -1046,7 +1047,7 @@ fi
 # THE POSITIVE CONTROL, and the reason the assertion above means anything: a
 # gate that never pulls would pass it just as well.
 out="$(hold_gate 0)"
-if grep -q -- 'pull --ff-only origin main' "$WORK/hg/calls"; then
+if grep -q '^pull_or_adopt ' "$WORK/hg/calls"; then
     ok "no hold: phase 2 pulls exactly as before"
 else
     bad "no hold: phase 2 pulls exactly as before" \
@@ -1196,7 +1197,7 @@ poa_case() {   # <tag> <ff|same|diff|dirty> <expected rc: 0|1>
         same)  want="$root" ;;
         *)     want="$before" ;;
     esac
-    if { [ "$3" -eq 0 ] && [ "$rc" -eq 0 ] || [ "$3" -ne 0 ] && [ "$rc" -ne 0 ]; } && [ "$(head_of "$c")" = "$want" ]; then
+    if [ "$(( rc != 0 ))" -eq "$3" ] && [ "$(head_of "$c")" = "$want" ]; then
         ok "pull_or_adopt ($2): rc $rc, head as expected"
     else
         bad "pull_or_adopt ($2)" "rc=$rc head=$(head_of "$c") want=$want" "$out"

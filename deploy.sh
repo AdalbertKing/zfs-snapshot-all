@@ -2475,8 +2475,7 @@ pull_or_adopt() {   # <repo dir> [account] -> 0 pulled or adopted, non-zero othe
     local d="$1" u="${2:-}" script
     script="cd '$d' || exit 1
 git fetch -q origin main || exit 1
-git merge --ff-only FETCH_HEAD && exit 0
-git merge-base HEAD FETCH_HEAD >/dev/null 2>&1 && exit 1
+if git merge-base HEAD FETCH_HEAD >/dev/null 2>&1; then git merge --ff-only FETCH_HEAD; exit \$?; fi
 [ -z \"\$(git status --porcelain)\" ] || exit 1
 [ \"\$(git rev-parse 'HEAD^{tree}')\" = \"\$(git rev-parse 'FETCH_HEAD^{tree}')\" ] || exit 1
 old=\$(git rev-parse --short HEAD)
