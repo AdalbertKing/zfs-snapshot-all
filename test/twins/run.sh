@@ -495,6 +495,35 @@ if [ "$pv_out" = "0 1 1 0 1 2" ]; then
 else
     FAIL=$((FAIL+1)); echo "FAIL F pvesr_recv_running" ; echo "     got: '$pv_out' (want '0 1 1 0 1 2')"
 fi
+# REV-20261115-198 F1: the real pvesr_retry_wait under a receive that never ends.
+# PVESR_WAIT_MAX=30 (0 and 007 as well); every step must end the wait at exactly 30 s slept -- "0"/"00"/
+# "000" fall back to 10, "08"/"09" are decimal and the last nap is cut at the bound.
+# A probe that cannot look (rc 2) waits PVESR_RETRY_DELAY once (default 60; "08" = 8).
+# Negative control (9ee2c264): "00" spins (SPIN), "08"/"09" die in $(( )) (empty).
+pw_case() {   # <step> [probe rc] [retry delay] [max, default 30] -> seconds slept, or SPIN
+    ( set +u; VERBOSE=0; . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+      n=0; slept=0
+      pvesr_recv_running() { n=$((n+1)); [ "$n" -lt 1000 ] || { printf 'SPIN'; exit 0; }; return "$PW_RC"; }
+      sleep() { slept=$((slept + $1)); }
+      log() { :; }
+      PVESR_WAIT_MAX="${4:-30}"; PVESR_WAIT_STEP="$1"; PW_RC="${2:-0}"; PVESR_RETRY_DELAY="${3:-}"
+      pvesr_retry_wait hdd/data/vm-102-disk-0
+      printf '%s' "$slept" ) 2>/dev/null
+}
+pw_out="$(pw_case 0) $(pw_case 00) $(pw_case 000) $(pw_case 08) $(pw_case 09) $(pw_case 10) $(pw_case 10 2) $(pw_case 10 2 08) $(pw_case 10 0 '' 0) $(pw_case 10 0 '' 007)"
+if [ "$pw_out" = "30 30 30 30 30 30 60 8 0 7" ]; then
+    PASS=$((PASS+1)); echo "PASS F pvesr_retry_wait: every step (0 00 000 08 09 10) ends at the 30 s bound; a blind probe waits the decimal delay once"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F pvesr_retry_wait bound (REV-20261115-198 F1)"; echo "     got: '$pw_out' (want '30 30 30 30 30 30 60 8 0 7')"
+fi
+# pvesr_secs: anything but 0..86400 in decimal digits is the default (9 here).
+ps_out=$( ( set +u; VERBOSE=0; . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+    for v in abc -1 +5 1e3 100000 86400 86401 007 0 ''; do printf '%s ' "$(pvesr_secs "$v" 9)"; done ) 2>/dev/null )
+if [ "$ps_out" = "9 9 9 9 9 86400 9 7 0 9 " ]; then
+    PASS=$((PASS+1)); echo "PASS F pvesr_secs: decimal 0..86400 kept (007 = 7); abc -1 +5 1e3 100000 86401 and empty give the default"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F pvesr_secs"; echo "     got: '$ps_out' (want '9 9 9 9 9 86400 9 7 0 9 ')"
+fi
 
 if grep -q 'Invalid argument' "$pg_tmp/stripped"; then
     PASS=$((PASS+1)); echo "PASS F the real diagnostic SURVIVES the stripping"

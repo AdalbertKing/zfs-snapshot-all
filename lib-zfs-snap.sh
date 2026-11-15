@@ -541,14 +541,30 @@ pvesr_recv_running() {
         END { exit !f }'
 }
 
+# pvesr_secs <value> <default> -- a count of seconds read as DECIMAL, 0..86400, else
+# <default>. REV-20261115-198 F1: a digits-only check let "00" through as a step that
+# never advanced the wait, and "08"/"09" reached $(( )) as invalid octal.
+pvesr_secs() {
+    local v="$1"
+    case "$v" in ''|*[!0-9]*) printf '%s' "$2"; return ;; esac
+    v="${v#"${v%%[!0]*}"}"
+    [ -n "$v" ] || v=0
+    if [ "${#v}" -gt 5 ] || [ "$v" -gt 86400 ]; then printf '%s' "$2"; return; fi
+    printf '%s' "$v"
+}
+
 # pvesr_retry_wait <dataset> [user host] -- waits until no receive into <dataset> runs,
-# at most $PVESR_WAIT_MAX s (default 900), looking every $PVESR_WAIT_STEP s (10). When
-# it cannot look, it waits $PVESR_RETRY_DELAY s (60) once instead.
+# at most $PVESR_WAIT_MAX s (default 900; 0 = do not wait), looking every
+# $PVESR_WAIT_STEP s (10; 0 is 10); the last nap is cut so this wait never sleeps past
+# the bound. When it cannot look, it waits $PVESR_RETRY_DELAY s (60) once instead --
+# a separate, fixed wait, not counted against PVESR_WAIT_MAX.
 pvesr_retry_wait() {
-    local ds="$1" remote_user="${2:-}" remote_host="${3:-}" waited=0 r
-    local max="${PVESR_WAIT_MAX:-900}" step="${PVESR_WAIT_STEP:-10}"
-    case "$max" in ''|*[!0-9]*) max=900 ;; esac
-    case "$step" in ''|*[!0-9]*|0) step=10 ;; esac
+    local ds="$1" remote_user="${2:-}" remote_host="${3:-}" waited=0 r nap
+    local max step delay
+    max=$(pvesr_secs "${PVESR_WAIT_MAX:-}" 900)
+    step=$(pvesr_secs "${PVESR_WAIT_STEP:-}" 10)
+    [ "$step" -gt 0 ] || step=10
+    delay=$(pvesr_secs "${PVESR_RETRY_DELAY:-}" 60)
     while :; do
         pvesr_recv_running "$ds" "$remote_user" "$remote_host"; r=$?
         [ "$r" -eq 0 ] || break
@@ -557,11 +573,12 @@ pvesr_retry_wait() {
             return 0
         fi
         [ "$waited" -gt 0 ] || log 1 "a receive into '$ds' (pvesr) is running -- waiting for it to end"
-        sleep "$step"; waited=$((waited + step))
+        nap=$step; [ $((max - waited)) -ge "$nap" ] || nap=$((max - waited))
+        sleep "$nap"; waited=$((waited + nap))
     done
     if [ "$r" -eq 2 ]; then
-        log 1 "could not see whether pvesr is receiving into '$ds' -- waiting ${PVESR_RETRY_DELAY:-60} s"
-        sleep "${PVESR_RETRY_DELAY:-60}"
+        log 1 "could not see whether pvesr is receiving into '$ds' -- waiting ${delay} s"
+        sleep "$delay"
     fi
     return 0
 }
