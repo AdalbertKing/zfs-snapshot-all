@@ -3116,8 +3116,8 @@ for dataset in "${DATASETS[@]}"; do
         # -e on a pvesr target whose failed step sent a snapshot that is now gone from it:
         # pvesr's forced receive destroyed it. Planned again once, after that receive ends
         # (lib-zfs-snap.sh). Not after a planning refusal (W5-2), nor after a failure whose
-        # snapshots are all still there; not without -e, where the run's own snapshot name
-        # would be made a second time (code review 2026-11-15).
+        # snapshots are all still there; not when this run makes its own snapshot (USE_EXISTING_SNAPSHOT
+        # is 1 under -e and after a quiesce), whose name would be made a second time (code review 2026-11-15).
         if [ $_pd_ok -eq 0 ] && [ "$USE_EXISTING_SNAPSHOT" -eq 1 ] && [ -n "$PD_FAILED_SEND" ] \
            && is_pvesr_managed "$dataset" \
            && pvesr_planned_gone "$PD_FAILED_SEND"; then
