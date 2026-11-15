@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95.*
+*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -2193,6 +2193,25 @@ reaches a medium. That gap cost two review rounds (F1a/F1b, then F1c/F2).
 isolated in snapsend and in every `remote-suite.sh` run, and `SUITE_ONLY` / `only=<word>` select
 sections. Measured after the fix on pve9: the whole snapsend suite took 7m46s, with the same
 result (466/2, the known P2 pair); `only=W5` took 101 s (31/0).
+
+### E133 — two merged changes never submitted; "publikuj" hit the coverage gate (2026-11-15, R3)
+
+**Genesis.** U190 (PR #1240) and the engine fixes from my own `/code-review` (PR #1248)
+were merged on green CI with no REV and no batch response. On the Owner's "publikuj" the
+dry run (`release/publish-via-pve9.sh --dry-run`) refused `4c5c134e`: `coverage-gate`,
+6 shipped files with no submitted range. The Owner asked whether this was another hole in
+the protocol. It was not: the gate caught it.
+
+**Cause.** I followed a memory note from 2026-11-11 ("no reviewer: merge on green, own
+gates, `/code-review` before release") as if it replaced submission. PROTOCOL V3.14 says the
+opposite in its own words: "When the Owner orders work without the Reviewer, the batch is
+still submitted." The Reviewer was active that same day (REV-20261115-198), and W12
+(PR #1247, the same day) routes the candidate to the Reviewer. I did not read section 1
+before the round.
+
+**Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
+response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
+memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
 
 ### E128 — the heredoc ate the backslashes three more times (2026-11-11, R16 point 4, repeat of E124)
 **2026-11-11, batch 1.0.18 (`batch/gui-1-0-18`).**
