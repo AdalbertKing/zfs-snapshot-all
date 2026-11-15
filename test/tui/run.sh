@@ -3653,25 +3653,6 @@ if has "$NRCW" '[polecany]' && has "$NRCW" 'resztki starej relacji' && has "$NRC
 else
     bad "new-relation: lancuch dla backupu" "$(printf '%s' "$NRCW" | grep -E 'polecany|ŁAŃCUCH' | cut -c1-200)" "$(printf '%s' "$NRCW0" | grep -E 'polecany|ŁAŃCUCH' | cut -c1-200)" "$NRCA"
 fi
-# U140 (2026-11-01): kopia pasywna nie zamraza (gen-cron zdejmuje -q z zakresu -e), wiec przy
-# odpowiedzi "lancuch" zaden szablon na liscie kroku 6 nie nosi [zamraża]; kontrola: odpowiedz
-# "own" (relacja robi wlasne migawki) -- d30 nosi [zamraża] jak dotad.
-u140_d30() {   # <wt.log> -> opis pozycji d30 na liscie szablonow (ostatnie wystapienie)
-    printf '%s' "$1" | grep -F 'Jak długo trzymać w celu' | head -1 > "$NR/u140.line"
-    "$PY" - "$NR/u140.line" <<'PYEOF'
-import sys
-parts = open(sys.argv[1], encoding="utf-8").read().split(" ~ ")
-for i in range(len(parts) - 2, -1, -1):
-    if parts[i] == "d30":
-        print(parts[i + 1]); break
-PYEOF
-}
-U140C="$(u140_d30 "$NRCW")"; U140O="$(u140_d30 "$NRCOW")"
-if [ -n "$U140C" ] && ! has "$U140C" '[zamraża]' && has "$U140O" '[zamraża]'; then
-    ok "new-relation: U140 -- kopia pasywna (lancuch): d30 bez [zamraża]; wlasne migawki: d30 z [zamraża]"
-else
-    bad "new-relation: U140 znacznik [zamraża] przy kopii pasywnej" "chain: $U140C" "own: $U140O"
-fi
 if has "$NRCO2" 'hdd/test-kreator,hdd/vm-disks' && has "$NRCO2" ' --own-snapshots '; then
     ok "new-relation: 'own' przy DWOCH datasetach -- komenda niesie --own-snapshots (build_argv z IFS=, nie gubi odpowiedzi)"
 else
@@ -4486,6 +4467,26 @@ if has "$NRLO" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kop
     ok "new-relation: kopia lokalna ze zrodla z rodzina, odpowiedz 'own' -- bez --passive, podsumowanie WŁASNE MIGAWKI ... kopia robi własne (kontrola 'chain' wyzej)"
 else
     bad "new-relation: kopia lokalna own -> bez --passive" "$NRLO" "$(printf '%s' "$NRLOW" | grep -E 'WŁASNE|PASYWNIE' | cut -c1-200)"
+fi
+# U140 (2026-11-01): kopia pasywna (--passive) nie zamraza -- gen-cron zdejmuje -q z zakresu
+# pasywnego -- wiec na liscie szablonow kopii lokalnej z odpowiedzia "chain" d30 nie nosi
+# [zamraża]. Kontrole: ta sama kopia z odpowiedzia "own" i backup z odpowiedzia "chain" (bez
+# --passive, robi wlasne migawki wg szablonu) -- d30 nosi [zamraża] jak dotad.
+u140_d30() {   # <wt.log> -> opis pozycji d30 na liscie szablonow (ostatnie wystapienie)
+    printf '%s' "$1" | grep -F 'Jak długo trzymać w celu' | head -1 > "$NR/u140.line"
+    "$PY" - "$NR/u140.line" <<'PYEOF'
+import sys
+parts = open(sys.argv[1], encoding="utf-8").read().split(" ~ ")
+for i in range(len(parts) - 2, -1, -1):
+    if parts[i] == "d30":
+        print(parts[i + 1]); break
+PYEOF
+}
+U140P="$(u140_d30 "$NRLW")"; U140O="$(u140_d30 "$NRLOW")"; U140B="$(u140_d30 "$NRCW")"
+if [ -n "$U140P" ] && ! has "$U140P" '[zamraża]' && has "$U140O" '[zamraża]' && has "$U140B" '[zamraża]'; then
+    ok "new-relation: U140 -- kopia lokalna pasywna (chain): d30 bez [zamraża]; ta sama z 'own' i backup z 'chain': d30 z [zamraża]"
+else
+    bad "new-relation: U140 znacznik [zamraża] przy kopii pasywnej" "passive: $U140P" "own: $U140O" "backup chain: $U140B"
 fi
 rm -rf "$NRL"
 
