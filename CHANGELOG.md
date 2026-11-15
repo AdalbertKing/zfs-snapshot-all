@@ -6,18 +6,22 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
-- **A copy of a Proxmox replication target is planned again when pvesr's receive took a snapshot from under it.** On a
-  dataset with `@__replicate_` snapshots (no holds there, by design), pvesr's `zfs recv -F` can
+## [1.0.23] — 2026-11-15
+
+- **A copy of a Proxmox replication target is planned again when pvesr's receive took a
+  snapshot from under it.** On a dataset with `@__replicate_` snapshots (no holds there, by design), pvesr's `zfs recv -F` can
   destroy a snapshot the copy already planned. When a copy of existing snapshots (`-e`, or after a
-  quiesce) fails at a step and a snapshot that step named is gone, both engines now plan the dataset once more, after no `zfs recv` into it
-  runs (at most 900 s). Other failures are not retried; a second failure stands.
+  quiesce) fails at a step and a snapshot that step named is gone, both engines now plan the
+  dataset once more, as soon as no `zfs recv` into it is running (waiting at most
+  `PVESR_WAIT_MAX` s, default 900). Other failures are not retried; a second failure stands.
+  `PVESR_WAIT_MAX`, `PVESR_WAIT_STEP` and `PVESR_RETRY_DELAY` are read as decimal seconds
+  (0..86400); any other value takes the default.
 - **ZFS's own reason is kept in the log.** The second line of "WARNING: could not send X@Y:" --
   "incremental source (...) does not exist" -- was stripped as progress; only `zfs send -v -P`
   lines (`size`/`full`/`incremental` or a time, then a tab) are progress now.
-
 - **F6 says why a disk is the wrong one (U190).** When the connected pool of a removable
   replica has the replica's pool name but an ID that is not one of its disks (re-formatted, or
-  another disk), the medium line names both IDs and the way to assign the disk: change replica,
+  another disk), the removable-disk line names both IDs and the way to assign the disk: change replica,
   step removable disk, the pool marked (current) -- adds its ID, no formatting. `list-replicas
   --json` carries `wrong_why` (`guid`, or `dataset` for the gate's other refusals) and
   `wrong_guid` (the pool's ID); both are empty in every other state.
