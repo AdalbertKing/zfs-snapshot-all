@@ -303,11 +303,16 @@ się przerwał, a replikacja pozostałaby zepsuta, dopóki ktoś nie zdejmie hol
 migawki o nazwie `recv-<pid>-1`: tak wymuszony odbiór traktuje migawkę celu, której nie udało mu
 się usunąć.
 
-Pominięcie niczego nie kosztuje. Hold istnieje, by `delsnaps.sh` nie robił prune w trakcie
-wysyłania, ale w datasecie zarządzanym przez `pvesr` zbiór migawek nie jest twoim do obrony, bo
-`pvesr` przepisuje go przy każdej synchronizacji, żeby odbijał źródło. Test nie odróżnia źródła
-replikacji od celu i nie próbuje; skłanianie się ku „pomiń” wymienia odrobinę ochrony przed prune
-na to, że replikacja nigdy się nie zablokuje.
+Pominięcie ma jeden koszt. Hold istnieje, by nikt nie skasował migawki w trakcie wysyłania, a w
+datasecie zarządzanym przez `pvesr` zbiór migawek nie jest twoim do obrony, bo `pvesr` przepisuje
+go przy każdej synchronizacji, żeby odbijał źródło. Odbiór `pvesr` może więc skasować migawkę, którą
+kopia już zaplanowała (źródło pvesr usunęło ją swoją retencją); krok tej migawki kończy się wtedy
+„cannot open …: dataset does not exist” (pve1, 2026-11-14, replika na nośnik). Dlatego oba silniki
+planują taki dataset po porażce jeszcze raz: gdy nie trwa żaden `zfs recv` do niego ani do jego
+rodzica (najdłużej 900 s, `PVESR_WAIT_MAX`; gdy nie da się tego sprawdzić -- `ps` lub ssh zawiodło -- 60 s), jeden raz, zwykłym
+biegiem po tym, co jest teraz na źródle. Druga porażka zostaje porażką. Sprawdzenie nie odróżnia źródła
+replikacji od celu i nie próbuje; skłanianie się ku „pomiń” wymienia odrobinę ochrony na to, że
+replikacja nigdy się nie zablokuje.
 
 ### Identyfikatory zadań
 
