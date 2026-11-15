@@ -2681,6 +2681,24 @@ pv_shim "$TMPD/pvshim3" "$POOL/pvn@h3"
 _pvout=$(PATH="$TMPD/pvshim3:$PATH" "$SNAPSEND" -e -E vzdump "$POOL/pvn" "$BK" 2>&1); RC=$?
 check "not a pvesr target: a vanished planned snapshot still fails the run" "1" "$RC"
 check "not a pvesr target: no retry" "0" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
+# Code review 2026-11-15: a pvesr target whose step fails while every planned snapshot
+# is still there (ENOSPC, the network) is NOT planned again -- that would only repeat
+# the failure. The shim fails the first `zfs send` naming @h7 and destroys nothing.
+# Negative control (bc7f518a): the retry runs and the run succeeds (rc 0).
+for _s in h6 __replicate_105-0_3 h7; do zfs snapshot "$POOL/pvs@$_s"; tick; done
+mkdir -p "$TMPD/pvshim4"; rm -f "$TMPD/pvshim4/fired"
+cat > "$TMPD/pvshim4/zfs" <<SH
+#!/bin/bash
+if [ "\$1" = send ] && [[ " \$* " == *" $POOL/pvs@h7 "* ]] && [ ! -e "$TMPD/pvshim4/fired" ]; then
+    touch "$TMPD/pvshim4/fired"; echo "cannot write: No space left on device" >&2; exit 1
+fi
+exec "$(command -v zfs)" "\$@"
+SH
+chmod +x "$TMPD/pvshim4/zfs"
+_pvout=$(PATH="$TMPD/pvshim4:$PATH" PVESR_WAIT_STEP=1 "$SNAPSEND" -e -E __replicate_ "$POOL/pvs" "$BK" 2>&1); RC=$?
+check "pvesr target, a failure with every snapshot still there: the shim fired" "yes" "$([ -e "$TMPD/pvshim4/fired" ] && echo yes)"
+check "pvesr target, a failure with every snapshot still there: the run fails" "1" "$RC"
+check "pvesr target, a failure with every snapshot still there: no retry" "0" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
 
 # --- summary ----------------------------------------------------------------
 
