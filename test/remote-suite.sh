@@ -86,6 +86,12 @@ fi
 # and not an argument: `foo; rm -rf /` names no suite, and neither does `../..`.
 # `gencron` is the one suite whose runner is test/run.sh (test/deps.conf; CI has the same case).
 runner="./test/$suite/run.sh"; [ "$suite" = gencron ] && runner="./test/run.sh"
+# NON-ROOT SUITES (owner 2026-11-15, pve9 battery): these model a delegated account or a
+# non-root caller and refuse, or assert the wrong thing, as root (measured on main the same
+# day: cleanclone, quiesce, restoregrant, restore, alertmail). They run as the lab user
+# `tester` on a copy of the clone; every other suite runs as root as before.
+asuser=""
+case " alertmail cleanclone quiesce restore restoregrant " in *" $suite "*) asuser=tester ;; esac
 [ -x "$REPO/${runner#./}" ] \
     || die "'$suite' is not a suite in this checkout (expected test/$suite/run.sh)"
 case "$suite" in
@@ -117,6 +123,13 @@ case "$budget" in ""|*[!0-9]*) die "REMOTE_SUITE_BUDGET is a number of seconds" 
 # fail for a reason that has nothing to do with the code under test.
 # The clone lives in /tmp and is gone after a reboot of the test host (2026-11-07):
 # recreate it instead of failing with an empty answer.
+if [ -n "$asuser" ]; then
+    runline="tdir=/home/$asuser/remote-suite; rm -rf /home/$asuser/remote-suite; cp -a $CLONE \$tdir
+chown -R $asuser: \$tdir; chown $asuser: \$pd
+su - $asuser -c \"cd \$tdir && ZFS_PROGRESS_DIR=\$pd ${only:+SUITE_ONLY=$only }$runner\" 2>&1 | tee \"\$cache.part\""
+else
+    runline="ZFS_PROGRESS_DIR=\$pd ${only:+SUITE_ONLY=$only }$runner 2>&1 | tee \"\$cache.part\""
+fi
 remote_cmd="set -e
 $DEVSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
 cd $CLONE
@@ -141,7 +154,7 @@ fi
 # A fresh progress directory per run (2026-11-13): suites left their records in the
 # host's real one, and 2999 of them made every engine call 9.7 s instead of 0.4 s.
 pd=\$(mktemp -d); t0=\$(date +%s)
-ZFS_PROGRESS_DIR=\$pd ${only:+SUITE_ONLY=$only }$runner 2>&1 | tee \"\$cache.part\"
+$runline
 rc=\${PIPESTATUS[0]}
 rm -rf \"\$pd\"
 mv -f \"\$cache.part\" \"\$cache.log\"; echo \$rc > \"\$cache.rc\"

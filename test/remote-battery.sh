@@ -26,6 +26,9 @@ fi
 
 rc=0; t0=$(date +%s)
 for s in $suites; do
+    # `remote` needs a SECOND host (test/deps.conf: --peer user@host); it is a manual
+    # obligation, run by hand and recorded in the PR, never an unattended FAIL.
+    if [ "$s" = remote ]; then echo "MANUAL $s  needs a second host (--peer), run by hand"; continue; fi
     out=$(./test/remote-suite.sh "$s" "$ref" 2>&1); r=$?
     tot=$(printf '%s\n' "$out" | grep -E '^PASS=|passed, [0-9]+ failed' | tail -n 1)
     if [ "$r" -eq 0 ]; then echo "PASS $s  $tot"
