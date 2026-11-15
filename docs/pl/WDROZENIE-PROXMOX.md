@@ -82,8 +82,9 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > Godzinowa aktualizacja (`--self-update`) ma od `--ff-only` jeden wyjątek: repozytorium
 > wydań założone od nowa z inną historią. Przyjmuje jego `main` tylko wtedy, gdy obie historie nie mają ani jednego
 > wspólnego commita, a pliki są identyczne z tymi na hoście; w logu pisze
-> „adopted the republished release history”. Każda inna obca historia nadal jest odrzucana,
-> a zwykłe uruchomienie `deploy.sh` (`git pull --ff-only`) takiego wyjątku nie ma.
+> „adopted the republished release history”. Ta sama reguła obowiązuje w `deploy.sh` dla
+> checkoutu roota i konta delegowanego, więc godzinowa aktualizacja roota przepina też konto.
+> Każda inna obca historia nadal jest odrzucana.
 
 ---
 
