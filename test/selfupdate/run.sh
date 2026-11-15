@@ -1026,6 +1026,7 @@ git() {
     esac
     return 0
 }
+pull_or_adopt() { printf 'pull_or_adopt %s\n' "$*" >> "$CALLS"; return 0; }
 STUB
       echo 'gate() {'
       awk '/# A HOLD STOPS THIS PULL/{f=1} f{print} f&&/^    fi$/{exit}' "$DEPLOY"
@@ -1035,7 +1036,7 @@ STUB
 }
 
 out="$(hold_gate 1)"
-if ! grep -q -- 'pull --ff-only' "$WORK/hg/calls" \
+if ! grep -q -- 'pull --ff-only' "$WORK/hg/calls" && ! grep -q '^pull_or_adopt ' "$WORK/hg/calls" \
    && printf '%s' "$out" | grep -q 'NOT pulling'; then
     ok "hold: phase 2 does NOT pull while updates are held"
 else
@@ -1046,7 +1047,7 @@ fi
 # THE POSITIVE CONTROL, and the reason the assertion above means anything: a
 # gate that never pulls would pass it just as well.
 out="$(hold_gate 0)"
-if grep -q -- 'pull --ff-only origin main' "$WORK/hg/calls"; then
+if grep -q '^pull_or_adopt ' "$WORK/hg/calls"; then
     ok "no hold: phase 2 pulls exactly as before"
 else
     bad "no hold: phase 2 pulls exactly as before" \
@@ -1172,6 +1173,43 @@ repub_case repub-uc-same "$UPDATE_CONTROL" same
 repub_case repub-uc-diff "$UPDATE_CONTROL" diff
 repub_case repub-dp-same "$DEPLOY" same
 repub_case repub-dp-diff "$DEPLOY" diff
+
+# The deploy-time half: deploy.sh's own pulls (Phase 2 root, Phase 8d the delegated account)
+# go through pull_or_adopt, so root's hourly apply re-points the account's checkout too
+# (text-checker 2026-11-16: the account's pull was a bare --ff-only). The function is cut
+# out of deploy.sh and run against the same scenarios: a normal update fast-forwards; an
+# identical tree with no common commit is adopted; a different tree, or the identical tree
+# on a dirty checkout, is refused and the checkout stays.
+eval "$(awk 'index($0, "pull_or_adopt() {")==1 {f=1} f{print} f&&/^\}$/{exit}' "$DEPLOY")"
+poa_case() {   # <tag> <ff|same|diff|dirty> <expected rc: 0|1>
+    local pair o c before tree root rc out want
+    pair=$(mk_scenario "$1"); o=${pair%%|*}; c=${pair#*|}
+    before="$(head_of "$c")"
+    if [ "$2" != ff ]; then
+        if [ "$2" = diff ]; then tree=$(git -C "$o" rev-parse "main^{tree}"); else tree=$(git -C "$c" rev-parse "HEAD^{tree}"); fi
+        root=$(git -C "$o" -c user.name=t -c user.email=t@t commit-tree "$tree" -m republished)
+        git -C "$o" update-ref refs/heads/main "$root"
+    fi
+    [ "$2" = dirty ] && echo "local edit" >> "$c/other_file"
+    out="$(pull_or_adopt "$c" 2>&1)"; rc=$?
+    case "$2" in
+        ff)    want="$(git -C "$o" rev-parse main)" ;;
+        same)  want="$root" ;;
+        *)     want="$before" ;;
+    esac
+    if [ "$(( rc != 0 ))" -eq "$3" ] && [ "$(head_of "$c")" = "$want" ]; then
+        ok "pull_or_adopt ($2): rc $rc, head as expected"
+    else
+        bad "pull_or_adopt ($2)" "rc=$rc head=$(head_of "$c") want=$want" "$out"
+    fi
+}
+poa_case poa-ff ff 0
+poa_case poa-same same 0
+poa_case poa-diff diff 1
+poa_case poa-dirty dirty 1
+_poa=$(grep -c 'pull_or_adopt "\$REPO_DIR" \\$\|pull_or_adopt "\$ACCOUNT_REPO_DIR" "\$USERNAME" \\$' "$DEPLOY")
+[ "$_poa" -eq 2 ] && ok "deploy.sh: Phase 2 and Phase 8d both pull through pull_or_adopt" \
+    || bad "deploy.sh: Phase 2 and Phase 8d both pull through pull_or_adopt" "call sites=$_poa"
 
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]

@@ -2464,6 +2464,26 @@ pregit_checkout() {
     }
 }
 
+# REPUBLISHED RELEASE HISTORY, the deploy-time half (owner 2026-11-15, the repository
+# split). do_self_update moves root's checkout; this moves the checkouts deploy.sh itself
+# pulls -- Phase 2 (root) and Phase 8d (the delegated account) -- by the same rule: a
+# fast-forward, or, when the fetched main shares no commit with HEAD, carries the
+# identical tree and the checkout is clean, a reset to it. Root's hourly apply re-runs
+# this deploy, so the account's checkout is re-pointed in the same hour as root's.
+# Every other history still fails, into explain_pull_failure as before.
+pull_or_adopt() {   # <repo dir> [account] -> 0 pulled or adopted, non-zero otherwise
+    local d="$1" u="${2:-}" script
+    script="cd '$d' || exit 1
+git fetch -q origin main || exit 1
+if git merge-base HEAD FETCH_HEAD >/dev/null 2>&1; then git merge --ff-only FETCH_HEAD; exit \$?; fi
+[ -z \"\$(git status --porcelain)\" ] || exit 1
+[ \"\$(git rev-parse 'HEAD^{tree}')\" = \"\$(git rev-parse 'FETCH_HEAD^{tree}')\" ] || exit 1
+old=\$(git rev-parse --short HEAD)
+git reset -q --hard FETCH_HEAD || exit 1
+echo \"adopted the republished release history at $d: \$old -> \$(git rev-parse --short HEAD), the same files\""
+    if [ -n "$u" ]; then su "$u" -s /bin/sh -c "$script"; else sh -c "$script"; fi
+}
+
 explain_pull_failure() {   # <repo dir> [account]
     local dir="$1" as="${2:-}" g dirty ahead
     if [ -n "$as" ]; then g="su $as -c"; else g="bash -c"; fi
@@ -5301,7 +5321,7 @@ if [ -d "$REPO_DIR/.git" ]; then
         log "$REPO_DIR is already a git repo, pulling..."
         git -C "$REPO_DIR" remote get-url origin 2>/dev/null | grep -qF "$REPO_URL" \
             || warn "existing repo's origin does not match $REPO_URL -- check manually"
-        git -C "$REPO_DIR" pull --ff-only origin main \
+        pull_or_adopt "$REPO_DIR" \
             || explain_pull_failure "$REPO_DIR"
     fi
 
@@ -8175,7 +8195,7 @@ else
         log "$ACCOUNT_REPO_DIR is already a git repo, pulling..."
         su "$USERNAME" -c "git -C '$ACCOUNT_REPO_DIR' remote get-url origin 2>/dev/null" | grep -qF "$REPO_URL" \
             || warn "existing repo's origin does not match $REPO_URL -- check manually"
-        su "$USERNAME" -c "git -C '$ACCOUNT_REPO_DIR' pull --ff-only origin main" \
+        pull_or_adopt "$ACCOUNT_REPO_DIR" "$USERNAME" \
             || explain_pull_failure "$ACCOUNT_REPO_DIR" "$USERNAME"
         fi
 

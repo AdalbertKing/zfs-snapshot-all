@@ -82,8 +82,9 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > The hourly update (`--self-update`) has one exception to `--ff-only`: a release
 > repository recreated with a different history. It takes its `main` only when the two histories share no commit and the
 > files are identical to the host's; the log says "adopted the republished release
-> history". Any other foreign history is still refused, and a plain `deploy.sh` run
-> (`git pull --ff-only`) has no such exception.
+> history". `deploy.sh` applies the same rule to root's and the delegated account's
+> checkouts, so root's hourly update re-points the account too. Any other foreign history
+> is still refused.
 
 ---
 
