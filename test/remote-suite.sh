@@ -88,10 +88,10 @@ fi
 runner="./test/$suite/run.sh"; [ "$suite" = gencron ] && runner="./test/run.sh"
 # NON-ROOT SUITES (owner 2026-11-15, pve9 battery): these model a delegated account or a
 # non-root caller and refuse, or assert the wrong thing, as root (measured on main the same
-# day: cleanclone, quiesce, restoregrant, restore, alertmail). They run as the lab user
+# day: cleanclone, quiesce, restoregrant, alertmail). They run as the lab user
 # `tester` on a copy of the clone; every other suite runs as root as before.
 asuser=""
-case " alertmail cleanclone quiesce restore restoregrant " in *" $suite "*) asuser=tester ;; esac
+case " alertmail cleanclone quiesce restoregrant " in *" $suite "*) asuser=tester ;; esac
 [ -x "$REPO/${runner#./}" ] \
     || die "'$suite' is not a suite in this checkout (expected test/$suite/run.sh)"
 case "$suite" in

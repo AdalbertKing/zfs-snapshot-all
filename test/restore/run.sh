@@ -99,7 +99,11 @@ out="$(run "$cfg" --plan --bogus)"; rc=$?
 # account's file, so it now calls restore_pick_config like every other path.
 # What is pinned is the substance -- it refuses, and it names what to pass --
 # rather than the sentence that used to carry it.
-out="$( ( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" cmd_restore --plan ) 2>&1 )"; rc=$?
+# The candidates are /etc/zfs-snapshot-all/jobs.<hostname>.conf: on a host with an install
+# (pve9, the suite host, 2026-11-15) the real file was found and the refusal never came.
+# A stand-in hostname that no config carries keeps this about "no config", not about the host.
+mkdir -p "$WORK/nohost"; printf '#!/bin/sh\necho restore-suite-no-such-host\n' > "$WORK/nohost/hostname"; chmod +x "$WORK/nohost/hostname"
+out="$( ( PATH="$WORK/nohost:$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" cmd_restore --plan ) 2>&1 )"; rc=$?
 { [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'no readable installed config'; } \
     && ok "no config and no server.conf refuses rather than guessing" \
     || bad "no config and no server.conf refuses rather than guessing" "rc=$rc"
