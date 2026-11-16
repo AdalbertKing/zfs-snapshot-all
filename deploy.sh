@@ -712,8 +712,9 @@ Peer pairing -- two hosts with NO prior trust (see PAIRING-DESIGN.md):
                           relationship or a pairing is still on this host --
                           each is removed with its own verb first. So is a
                           removed relationship whose record does not say its
-                          source's half was done (delete-relation could not
-                          reach the source, or a record from before 1.0.25):
+                          source's half was done (delete-relation's source
+                          half did not complete, a bare remove-client, or a
+                          record from an older release):
                           zfs-backup.sh delete-relation NAME --yes asks the
                           source and frees the name; --keep-source if that
                           host is gone for good. Datasets, snapshots,
