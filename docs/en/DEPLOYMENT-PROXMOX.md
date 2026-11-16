@@ -102,7 +102,7 @@ cd /root/scripts/zfs-snapshot-all
 
 What happens: dependencies are installed, the delegated account `zfsbackup` is
 created, and a cron entry with automatic updating is added. You pick the
-dataset for the copies (e.g. `rpool/backups`) when you create a relation (wizard: the Cel (target) field, CLI: `--target=`).
+dataset for the copies (e.g. `rpool/backups`) when you create a relation (wizard: the Target field, CLI: `--target=`).
 It prints the next step, `zfs-backup gui`: relations, replicas and their schedule are made by
 the package itself, so do not write cron lines by hand.
 
