@@ -1272,7 +1272,10 @@ for ln in rd("jobs.tsv").splitlines():
     elif f[0] == "S" and len(f) >= 2:
         relname, task, base, scope = parse_label(f[1])
         owner = relname or scope_rel.get(scope)
-        rel(owner or scope or task)["idle"].append(task + (" (" + scope + ")" if scope and owner else ""))
+        idle = rel(owner or scope or task)["idle"]
+        t = task + (" (" + scope + ")" if scope and owner else "")
+        if t not in idle:    # the same label in two cron lines is one missing job, not two
+            idle.append(t)
 
 # A relation with no copy has one side only: "(źródło)" on its prune says nothing there.
 for x in rels.values():
