@@ -1,6 +1,8 @@
 # Implementer instructions
 
-Read `docs/project/WORKFLOW.md` (Workflow V5, 2026-11-13) first: it is the rule text and it wins where an older file disagrees. Then the active reviewer file. `docs/AI_PROJECT_RULES.md` and `docs/internal/reviews/README.md` are the reference for roles, states and headers.
+Read **`docs/project/WORKFLOW.md` V5.1** first. It wins over conflicting historical rules;
+only inspect the relevant section of `PROTOCOL.md` / `reviews/README.md` for FSM, headers or release gates.
+Use **W13** to minimise token, tool and rerun cost without dropping W1 safety evidence.
 
 **Before every work round, read section 1 of `docs/internal/IMPLEMENTER-ERROR-LOG.md`.**
 Owner instruction, 2026-08-27. That section is the distilled rules, deliberately
@@ -30,8 +32,9 @@ At the start of every scheduled or manually-started work cycle, and **before say
    **W12**: prepare/update exactly one release-candidate PR, gather coverage,
    CI and lab evidence, and route it to the Reviewer. Do not wait for a fresh
    Owner prompt. NEVER publish, push to `zfsbackup` or update hosts from
-   this handoff. Only an explicit Owner **"publikuj"** for a reviewed candidate
-   permits W11 publication.
+   this handoff alone. An **explicit Owner instruction to publish the reviewed,
+   named version** permits W11 publication; see W12.4 (not a magic word, no
+   repeated consent for an unchanged-scope merge).
 6. If no review work is routed to Claude and no unpublished release candidate
    needs preparation or updating under W12, read the current explicit Owner
    sequencing note and `docs/project/FINISZ-BACKLOG.md`, then start the next
