@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.24] — 2026-11-16
+
 - Self-update takes a republished release history: when the release repository's `main`
   shares no commit with the host's checkout but has exactly the same files, the hourly
   update moves to it (rollback point recorded) instead of failing `--ff-only` forever.
