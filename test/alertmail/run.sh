@@ -716,6 +716,7 @@ for p in m.walk():
         print("ATTACH:", p.get_filename(), "alfa" in p.get_content(), "beta" in p.get_content())
 PYREL
 )
+            rm -f "$hb_dir/bin/hostname"   # the next cases read the real host name
             if printf '%s' "$_rm" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 2 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_rm" | grep -q '^FROM: zfs-backup ' \
                && printf '%s' "$_rm" | grep -qE '^beta +.*błąd biegu \(1 z 1 zadania\)' \
