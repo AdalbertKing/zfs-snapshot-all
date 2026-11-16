@@ -726,8 +726,8 @@ PYREL
                && printf '%s' "$_rm" | grep -q '^   przyczyna: Quiesce: powod braku zamrozenia$' \
                && ! printf '%s' "$_rm" | grep -q 'migawki lokalne' \
                && ! printf '%s' "$_rm" | grep -q 'delta' \
-               && printf '%s' "$_rm" | grep -q '^ATTACH: statystyka-.*\.html True True'; then
-                ok "digest U160: relations mail -- subject counts them, GUI verdicts, the failed job with its object and the cause from cron.log (rc=8: the Quiesce reason), a deleted relation absent, HTML attached"
+               && printf '%s' "$_rm" | grep -qF "ATTACH: statystyka-$(hostname -f 2>/dev/null || hostname)-$(date +%Y-%m-%d).html True True"; then
+                ok "digest U160: relations mail -- subject counts them, GUI verdicts, the failed job with its object and the cause from cron.log (rc=8: the Quiesce reason), a deleted relation absent, HTML attached under the full host name"
             else
                 bad "digest U160: relations mail" "$_rm" "stderr: $(head -5 "$hb_dir/rel.err")"
             fi
