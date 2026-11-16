@@ -41,7 +41,8 @@ A submission is what it was: merged to `main` on green CI, response ranges writt
 **Green CI on a private repository (Owner, 2026-11-15).** While the dev repository is
 private, CI runs only the gates (syntax, graph, `ledger`, `release`); the suite matrix
 runs only on a manual dispatch. "Green" then means both: the CI gates and
-`./test/remote-battery.sh <head> origin/main` on pve9 with rc 0. rc 3 means every suite
+`./test/remote-battery.sh <head> origin/main` on pve9 with rc 0 (also the answer when the
+change impacts no suite). rc 3 means every suite
 that ran passed but `remote` (second host) is still owed: run it by hand and record it
 in the Pull Request. rc 2 means the selection itself failed (REV-20261116-199) and is
 never green. The summary goes in the Pull Request body before the merge.
