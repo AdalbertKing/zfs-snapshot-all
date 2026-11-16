@@ -24,15 +24,16 @@ if printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
 fi
 [ -n "$suites" ] || { echo "remote-battery: no suite is impacted by $base...$ref"; exit 0; }
 
-rc=0; t0=$(date +%s)
+rc=0; ran=0; manual=""; t0=$(date +%s)
 for s in $suites; do
     # `remote` needs a SECOND host (test/deps.conf: --peer user@host); it is a manual
     # obligation, run by hand and recorded in the PR, never an unattended FAIL.
-    if [ "$s" = remote ]; then echo "MANUAL $s  needs a second host (--peer), run by hand"; continue; fi
+    if [ "$s" = remote ]; then echo "MANUAL $s  needs a second host (--peer), run by hand"; manual="$manual $s"; continue; fi
+    ran=$((ran + 1))
     out=$(./test/remote-suite.sh "$s" "$ref" 2>&1); r=$?
     tot=$(printf '%s\n' "$out" | grep -E '^PASS=|passed, [0-9]+ failed' | tail -n 1)
     if [ "$r" -eq 0 ]; then echo "PASS $s  $tot"
     else rc=1; echo "FAIL $s  $tot"; printf '%s\n' "$out" | grep -E '^FAIL ' | head -n 5 | sed 's/^/    /'; fi
 done
-echo "remote-battery: $(printf '%s\n' "$suites" | wc -w) suite(s) at $ref, $(( $(date +%s) - t0 ))s, rc=$rc"
+echo "remote-battery: $ran suite(s) run at $ref, $(( $(date +%s) - t0 ))s, rc=$rc${manual:+; NOT run (manual):$manual}"
 exit $rc

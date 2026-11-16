@@ -490,6 +490,18 @@ case "$MODE" in
     verify) verify; exit $? ;;
 esac
 
+# The changed files of one git range, or rc 2 with git's own first error line.
+range_names() {
+    local err out
+    err=$(mktemp) || { echo "impact.sh: mktemp failed" >&2; return 2; }
+    if ! out=$(git -C "$REPO" diff --name-only "$1" 2>"$err"); then
+        echo "impact.sh: git diff --name-only $1 failed: $(head -n 1 "$err")" >&2
+        echo "impact.sh: the change cannot be selected; refusing an empty selection" >&2
+        rm -f "$err"; return 2
+    fi
+    rm -f "$err"; printf '%s' "$out"
+}
+
 declare -a CHANGED=()
 case "$MODE" in
     all)
@@ -499,8 +511,19 @@ case "$MODE" in
     diff)
         command -v git >/dev/null || die "git not found (use -f to ask about files directly)"
         if [ -n "$RANGE" ]; then
-            mapfile -t CHANGED < <(git -C "$REPO" diff --name-only "$RANGE" 2>/dev/null)
-            [ ${#CHANGED[@]} -eq 0 ] && mapfile -t CHANGED < <(git -C "$REPO" diff --name-only "${RANGE}..HEAD" 2>/dev/null)
+            # REV-20261116-199: a range git cannot diff (a missing ref, histories with
+            # no common commit) is NOT an empty change. The old process substitution
+            # dropped git's status, so such a range selected no suite with rc 0 -- and
+            # the CI gate and the pve9 battery both read that as "nothing to run".
+            # Fail instead (rc 2); the CI gate turns an impact.sh failure into a full run.
+            # A single ref (no `..`) still falls back to <ref>..HEAD when the working
+            # tree matches it; a written range is diffed exactly as given.
+            names=$(range_names "$RANGE") || exit 2
+            case "$RANGE" in
+                *..*) ;;
+                *) [ -n "$names" ] || names=$(range_names "${RANGE}..HEAD") || exit 2 ;;
+            esac
+            [ -z "$names" ] || mapfile -t CHANGED <<<"$names"
         else
             # Working tree + index + untracked: everything not yet committed.
             mapfile -t CHANGED < <( { git -C "$REPO" diff --name-only HEAD;
