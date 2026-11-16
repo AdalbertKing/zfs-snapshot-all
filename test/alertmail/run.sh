@@ -698,7 +698,9 @@ CTREL
                 "'{\"relations\":[{\"name\":\"alfa\",\"state\":\"active\",\"mode\":\"local\",\"client_target\":\"\"},{\"name\":\"beta\",\"state\":\"active\",\"mode\":\"snaponly\"},{\"name\":\"gamma\",\"state\":\"active\",\"mode\":\"local\"}]}'" \
                 "'{\"monitors\":[{\"label\":\"alfa\",\"pattern\":\"automated_hourly\",\"verdict\":\"OK\",\"reason\":\"\"}]}'" > "$hb_dir/bin/zb"
             printf '#!/bin/sh\ncat > "$0.eml"\nexit 0\n' > "$hb_dir/bin/sm"
-            chmod +x "$hb_dir/bin/zb" "$hb_dir/bin/sm"
+            # a dotted host name, so the attachment check below tells the full name from the short one
+            printf '#!/bin/sh\nif [ "${1:-}" = -f ]; then echo pve1.site-a.test; else echo pve1; fi\n' > "$hb_dir/bin/hostname"
+            chmod +x "$hb_dir/bin/zb" "$hb_dir/bin/sm" "$hb_dir/bin/hostname"
             _relq() { printf '%s\tALERT\th profile__relacja-beta__daily snapshot (vm-2)\tpierwsza linia\001ostatnia linia bledu\n' "$(date +%s)" > "$hb_dir/q"; }
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/mail.out" "$hb_dir/bin/sm.eml"; _relq
             PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
@@ -726,7 +728,7 @@ PYREL
                && printf '%s' "$_rm" | grep -q '^   przyczyna: Quiesce: powod braku zamrozenia$' \
                && ! printf '%s' "$_rm" | grep -q 'migawki lokalne' \
                && ! printf '%s' "$_rm" | grep -q 'delta' \
-               && printf '%s' "$_rm" | grep -qF "ATTACH: statystyka-$(hostname -f 2>/dev/null || hostname)-$(date +%Y-%m-%d).html True True"; then
+               && printf '%s' "$_rm" | grep -qF "ATTACH: statystyka-pve1.site-a.test-$(date +%Y-%m-%d).html True True"; then
                 ok "digest U160: relations mail -- subject counts them, GUI verdicts, the failed job with its object and the cause from cron.log (rc=8: the Quiesce reason), a deleted relation absent, HTML attached under the full host name"
             else
                 bad "digest U160: relations mail" "$_rm" "stderr: $(head -5 "$hb_dir/rel.err")"
