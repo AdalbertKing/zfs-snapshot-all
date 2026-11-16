@@ -16249,16 +16249,6 @@ cmd_delete_relation() {
             log "!!! delete-relation: the source's half did NOT complete. The collector's half is done. On $peer, as root:"
             log "!!!     cd $SOURCE_REPO_DIR && ./deploy.sh --leave=$label"
         fi
-        # U1 (fresh install on pve10, 2026-11-16): the record already says STATE=removed
-        # after 1/4, so nothing in it told deploy.sh --uninstall that the source's half was
-        # still owed -- uninstall went on and took the record this verb keeps for its retry.
-        # The record says it now; an empty value (last assignment wins) clears it.
-        if [ "$source_failed" -eq 1 ]; then
-            write_client_field SOURCE_LEAVE_PENDING "$peer" >> "$(client_conf_path "$name")" \
-                || log "!!! delete-relation: could not mark the record of '$name' as waiting for the source's half"
-        elif [ -n "$(record_get "$(client_conf_path "$name")" SOURCE_LEAVE_PENDING)" ]; then
-            write_client_field SOURCE_LEAVE_PENDING "" >> "$(client_conf_path "$name")" || :
-        fi
     fi
     # The RECORD is the retry state (REV-144). Purging it after a failed source
     # half would delete the peer, the endpoint and the label this very command
