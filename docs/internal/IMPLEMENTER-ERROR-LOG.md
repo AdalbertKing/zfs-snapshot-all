@@ -55,7 +55,7 @@ that print an error and exit 0, string replacements that match nothing, helpers
 that do not exist — all of these continue the chain. Verify the intermediate
 state, then mutate.
 
-*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge).*
+*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit).*
 
 ### R5 — Do not modify state something else is reading
 
@@ -2229,6 +2229,21 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E136 — a merge ran after the edit before it had failed (2026-11-16, R4)
+
+**Genesis.** PR #1272 (response REV-20261116-B02). text-checker asked for one word
+("along" -> "following"). I sent one command: `sed` the word, `grep -c` it,
+`&& git commit && git push`, then `;` a CI wait and the merge. The `sed` matched
+nothing (the phrase wraps to the next line), `grep -c` printed 0, the commit and the
+push did not run, and the merge after `;` merged the old head `e428d495`. The merged
+text is the one CI checked, but it is not the text I meant to merge.
+
+**Cause.** R4: a mutation (the merge) chained with `;` behind a step that failed. The
+`&&` chain stopped, but `;` let the merge run anyway.
+
+**Rule.** R4. A merge is its own command, run only after the head it merges has been
+read back and matches what was meant. Never `edit && commit; merge`.
 
 ### E135 — five suite runs in parallel in one test clone (2026-11-16, R5)
 
