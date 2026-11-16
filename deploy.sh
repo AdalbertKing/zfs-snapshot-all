@@ -4953,6 +4953,9 @@ UNINSTALL_PEER_GECOS="zfs-snapshot-all peer account for "
 uninstall_last_state() {   # <record> -> the last STATE= value
     sed -n 's/^STATE=//p' "$1" 2>/dev/null | tail -1
 }
+uninstall_source_pending() {   # <record> -> the peer whose source half delete-relation still owes, or nothing
+    sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$1" 2>/dev/null | tail -1 | tr -d "'\""
+}
 do_uninstall() {
     local yes="$1" f st gecos blockers="" acct accounts="" peers="" p ds list acl
     local clients="${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}"
@@ -4968,6 +4971,14 @@ do_uninstall() {
     for f in "$clients"/*.conf; do
         [ -f "$f" ] || continue
         st=$(uninstall_last_state "$f")
+        # U1 (pve10, 2026-11-16): a delete-relation that stopped at its source half leaves
+        # STATE=removed AND the record it needs for the retry -- that is still a relationship.
+        p=$(uninstall_source_pending "$f")
+        if [ "$st" = removed ] && [ -n "$p" ]; then
+            blockers="$blockers
+    relationship $(basename "$f" .conf) (removed here, the source's half on $p is not done): zfs-backup.sh delete-relation $(basename "$f" .conf) --yes"
+            continue
+        fi
         case "$st" in removed|"") continue ;; esac
         blockers="$blockers
     relationship $(basename "$f" .conf) (STATE=$st): zfs-backup.sh delete-relation $(basename "$f" .conf) --yes"

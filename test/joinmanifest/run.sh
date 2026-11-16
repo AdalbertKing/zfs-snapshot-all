@@ -856,6 +856,7 @@ un_run() {   # <yes> -> rc; output in $UN/out, calls in $UN/calls
         revoke_quiesce_grant() { echo "revoke_quiesce_grant $*" >> "$UN/calls"; }
         leave_end_account_processes() { echo "end_processes $*" >> "$UN/calls"; }
         eval "$(product_fn "$DEPLOY_SRC" uninstall_last_state)"
+        eval "$(product_fn "$DEPLOY_SRC" uninstall_source_pending)"
         eval "$(product_fn "$DEPLOY_SRC" do_uninstall)"
         UNINSTALL_ACCOUNT_GECOS="zfs-snapshot-all delegated backup account"
         UNINSTALL_PEER_GECOS="zfs-snapshot-all peer account for "
@@ -909,6 +910,21 @@ if [ "$u1_ok$u2_ok$u3_ok$u4_ok" = 1111 ] && [ "$u5" -eq 0 ]; then
     ok "--uninstall: a live relationship or a joined peer refuses with its own verb and changes nothing; no --yes is the plan; --yes removes cron blocks, the account (grant, quiesce, home), files and state, keeps the checkout, datasets and foreign files; a re-run is a no-op"
 else
     bad "--uninstall" "refuse-rel=$u1_ok refuse-peer=$u2_ok plan=$u3_ok yes=$u4_ok rerun-rc=$u5" "$(cat "$UN/out")" "$(cat "$UN/calls")"
+fi
+# U1 (fresh install on pve10, 2026-11-16): delete-relation stopped at the source's half
+# keeps a STATE=removed record for its retry; --uninstall took it for history and
+# deleted it. Marked SOURCE_LEAVE_PENDING it refuses; cleared (empty, last wins) it does not.
+un_tree; rm -f "$UN/peer-account" "$UN/group-gone"
+printf "CLIENT_NAME=p9\nSTATE=active\nSTATE=removed\nSOURCE_LEAVE_PENDING=10.98.0.2\n" > "$UN/t/clients/p9.conf"
+u6=0; un_run 1 || u6=$?
+u6_ok=0; [ "$u6" -ne 0 ] && grep -q "relationship p9 (removed here, the source's half on 10.98.0.2 is not done): zfs-backup.sh delete-relation p9 --yes" "$UN/out" \
+    && grep -q 'Nothing was changed' "$UN/out" && [ ! -s "$UN/calls" ] && [ -e "$UN/t/clients/p9.conf" ] && u6_ok=1
+un_tree; printf "CLIENT_NAME=p9\nSTATE=removed\nSOURCE_LEAVE_PENDING=10.98.0.2\nSOURCE_LEAVE_PENDING=''\n" > "$UN/t/clients/p9.conf"
+u7=0; un_run 0 || u7=$?
+if [ "$u6_ok" = 1 ] && [ "$u7" -eq 0 ] && ! grep -q 'relationship p9' "$UN/out"; then
+    ok "--uninstall U1: a removed record whose source half delete-relation still owes refuses and keeps the record; once cleared it is history again"
+else
+    bad "--uninstall U1: pending source half" "refuse=$u6_ok rc=$u6 cleared-rc=$u7" "$(cat "$UN/out")"
 fi
 rm -rf "$UN"
 else

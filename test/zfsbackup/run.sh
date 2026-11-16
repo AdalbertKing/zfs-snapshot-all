@@ -14556,6 +14556,13 @@ if [ "$rc" -ne 0 ] && [ -f "$DR/clients/e.conf" ] && grep -q '^MANAGED_DATASETS=
 else
     bad "delrel: a failed source half still purged the record / destroyed copies" "rc=$rc" "$DROUT" "$(cat "$DR/err")" "zfs: $(cat "$DR/zfs.calls")"
 fi
+# U1 (pve10, 2026-11-16): the kept record says STATE=removed, so deploy.sh --uninstall
+# took it for history and deleted it. It now names the source whose half is owed.
+if [ "$(sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$DR/clients/e.conf" | tail -1)" = 10.0.0.9 ]; then
+    ok "delrel U1: a source half that did not complete marks the kept record SOURCE_LEAVE_PENDING=<peer> (deploy.sh --uninstall refuses on it)"
+else
+    bad "delrel U1: no SOURCE_LEAVE_PENDING in the kept record" "$(cat "$DR/clients/e.conf")"
+fi
 # The positive control: the same boundary with a source that is positively proven clean
 # (the probe's `[ -e manifest ] || id ...` answers 1 = nothing of ours there) is NOT a
 # failure and must still reach the purge -- the guard is about failure, not about caution.
