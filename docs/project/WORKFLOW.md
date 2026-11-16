@@ -1,17 +1,13 @@
-# Workflow V5
+# Workflow V5.1 — lean execution
 
-Status: **proposed by the Owner's instruction of 2026-11-13; active for the implementer
-from the merge of this file; W6 was accepted by the Reviewer in
-[PR #1216](https://github.com/AdalbertKing/zfs-snapshot-all/pull/1216#issuecomment-6853698121) and is active.** Where this file and `PROTOCOL.md`, `AI_PROJECT_RULES.md`,
-`reviews/README.md` or `CLAUDE.md` disagree, this file wins. Everything it does not
-mention stays as those files say.
+**Owner direction, 2026-11-16:** prioritise safe stage completion and token/tool cost together.
+This is the operative rule text, taking precedence over conflicting process instructions in
+`PROTOCOL.md`, `AI_PROJECT_RULES.md`, `reviews/README.md` and `CLAUDE.md`.
+The latter remain sources for the four-state review FSM, tool headers and release gates;
+read only their relevant section, not the full historical protocol, during routine work.
 
-Why: REV-197 took about 1 h of code and about 8 h of cycle, and was rejected four times
-for the same class of defect. Measured on 16 sampled reviews: 0 of 39 product defects
-were first found by a suite or CI; 33 were found by the Reviewer, 23 of them with a small
-isolated reproduction of one path. Measured on the error log (E1-E131): the status
-digest caused 14 recorded mistakes and the engine freeze 2; neither has a recorded catch
-of a product defect.
+**Why:** REV-197 spent ~1 h on code and ~8 h on review-cycle overhead; release 1.0.24
+added another avoidable review/dry-run loop. No weakened data, host or publication guards.
 
 ## W1. Not negotiable (product safety, unchanged)
 
@@ -20,8 +16,11 @@ of a product defect.
   what it should, and the old code shows the hole.
 - Host-key checking, delegated-account isolation, Proxmox-reserved snapshots.
 - Production: plan plus the Owner's consent. Lab: free.
-- Release: only on the Owner's "publikuj", from a fresh `main`, through `publish.sh`.
-  `release/review-gate.sh` and `release/coverage-gate.sh` are unchanged.
+- Release: only on an **explicit, version/scope-specific Owner instruction** to publish
+  (e.g. "publikuj 1.0.24" or "rozpocznij publikację 1.0.24"), from fresh `main` through
+  `publish.sh`. No permission from "check", silence or green CI. The two release gates stay.
+- Rewriting a public repository's history, changing visibility and production deployment
+  are **separate operations** requiring their own Owner authorisation and safety plan.
 - Config, manifest, host and dataset names are data: never `eval`, never `source`.
 - Backward compatibility of deployed configs and crontabs.
 - No suite on the Windows box.
@@ -32,8 +31,9 @@ of a product defect.
   `snapget.sh`, `delsnaps.sh`, `check-snap-age.sh`, `lib-zfs-snap.sh`) or anything in the
   V4.1 list (identity, history and retention, selection and scheduling, permissions,
   config as the only truth, release behaviour). Full evidence, W3.
-- **Lane Z (ordinary):** everything else. Regression case, green CI, merge. One response
-  per batch, reviewed before the release (the coverage gate requires it).
+- **Lane Z (ordinary):** everything else. A focused regression when behaviour changes,
+  green applicable CI, merge; one response/review per coherent shipped batch before release.
+  A text-only edit does not need an invented runtime reproducer or lifecycle REV.
 
 A submission is what it was: merged to `main` on green CI, response ranges written by
 `reviewctl respond`.
@@ -47,20 +47,25 @@ that ran passed but `remote` (second host) is still owed: run it by hand and rec
 in the Pull Request. rc 2 means the selection itself failed (REV-20261116-199) and is
 never green. The summary goes in the Pull Request body before the merge.
 
-## W3. A lane-D round: eight steps, budget 45 minutes from verdict to merge
+## W3. Lane-D round: one focused evidence set (target <=45 minutes, not a waiting period)
 
-| min | step |
-|---|---|
-| 0-5 | 1. Read the verdict. Write the **path map** (W4) into the response, before code. |
-| 5-25 | 2. Code plus the regression case in the suite. 3. A **reproduction script on real ZFS**, run on the rejected SHA (fails) and on the new one (passes). That is the negative control. |
-| 25-35 | 4. The touched suite sections on pve9 (`only=<word>`). 5. In parallel, the **adversarial pass** (W5). |
-| 35-45 | 6. The whole suite once, on the final head (second clone, alongside CI). 7. The response: a delta of at most 40 lines. 8. PR, green CI, merge; read the ledger from the CI job `ledger`. |
+1. Read the finding and map affected paths (W4, max 15 lines); fix **all known instances
+   of the same defect class in one round**. Write a discriminating regression and a
+   negative control on the rejected code (fails) and the corrected code (passes).
+2. Use **real ZFS** for destructive or ZFS-real contracts as required by W1; for non-ZFS
+   contracts use an isolated, exact-code-path fixture. Run focused pve9 sections and
+   the adversarial pass (W5) when relevant. Do not replay unrelated suites.
+3. Run the impacted final-head suites **once** in the required environment. Reuse an
+   already green exact-head CI suite result; a second full run is needed only when that
+   CI did not execute the relevant test (for example private-repo limited CI, real ZFS,
+   privileges or a second host). Record `MANUAL / NOT RUN` truthfully.
+4. One response delta <=40 lines with scope, result, reproducible failure and residual
+   risk. One implementation PR, exact-head applicable gates, merge and one CI-ledger
+   read-back. No redundant status digest, full retest or additional evidence document.
 
-Once per batch, before the release, not per round: CHANGELOG, `docs/pl`, `docs/en`,
-`--help`, `docs/STAN.md`.
-
-Nothing else is owed per round. In particular there is no status digest, no engine
-re-freeze, no freeze entry, and no `--bless` unless a twin's hash changed.
+Update CHANGELOG, affected operator docs, `--help` (only when changed), and `docs/STAN.md`
+**once per release**, not per technical correction. No engine freeze or `--bless` unless
+its actual twin hash changed.
 
 ## W4. The path map (replaces the V4.3 six-case matrix)
 
@@ -75,11 +80,10 @@ Four questions, answered in at most 15 lines, before the code:
 
 ## W5. The adversarial pass (lane D, before submission)
 
-An agent with a fresh context gets the diff and the path map and none of the author's
-reasoning. Its job is to write, for every path in the map, a small reproduction (a stub
-plus the real function cut out of the engine, or real ZFS on pve9), not an opinion. A
-reproduction that fails sends the round back to step 2. This moves the method that found
-most defects to the implementer's side of the boundary.
+For a lane-D change, send **only the diff, affected path map and relevant contract**
+to a fresh independent reviewer/agent. Seek a small executable counterexample per risky
+path, not a second broad review narrative. A reproduced failure goes back into the same
+implementation round; preserve W1 real-ZFS evidence where applicable.
 
 ## W6. The class rule (accepted by the Reviewer)
 
@@ -113,8 +117,10 @@ every run; it is the first to be fixed or marked.)
   headers and the release gates, and as history.
 - `docs/STAN.md` is the current state. `docs/PROJECT_STATUS.md` is frozen at 2026-11-13
   and kept as history.
-- `text-checker` runs on the response and on release notes.
-- The error log gets an entry when a mistake produces a new rule or repeats an old one.
+- Run `text-checker` on the final response or release notes; **reuse results for the
+  same unchanged content** instead of rerunning it for formatting-only repetition.
+- Add an error-log entry only when a mistake creates a new lesson or repeats a known one;
+  do not manufacture process work for a successful, unchanged stage.
 
 ## W10. A rule broken twice becomes a mechanism (Owner, 2026-11-13)
 
@@ -129,13 +135,13 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
 
 ## W11. Release path (Owner, 2026-11-13)
 
-1. **Before Owner approval:** Claude prepares the release-notes PR after the last
-   review closure, as W12 specifies. That PR includes CHANGELOG, `docs/pl`,
-   `docs/en`, `--help` and `docs/STAN.md` (state before the host read-back);
-   run `text-checker` on the release text. The Reviewer checks the candidate on
-   the PR. Neither opening nor reviewing that PR authorises publication.
-   Only after the Owner explicitly says **"publikuj"** for that candidate may
-   Claude merge an approved notes PR on green exact-head CI and execute step 2.
+1. **One candidate, one acceptance:** after the last technical closure, Claude prepares
+   **one** notes/status PR with the affected CHANGELOG, operator docs and STAN lines;
+   verify `--help` but edit it only if needed. Reviewer inspects the changed release
+   content **once in the PR**, not in a separate REV/PR. Green exact-head CI is required.
+   An explicit Owner instruction to publish **that version and scope** authorises merging
+   the accepted PR and continuing to step 2; it need not be the literal word "publikuj".
+   Do not request the same consent again for the expected post-merge SHA.
 2. Merge on green, then `release/publish-via-pve9.sh`: pve9 runs `publish.sh --push` with
    every gate into a staging repository (about 50 s; the name list goes over stdin and is
    deleted there), this PC fetches the commit as a bundle, checks it is one commit on top of
@@ -153,53 +159,62 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
    2026-11-13: "z PC"); only the push runs here. Running `publish.sh` here directly still
    works but costs 10+ minutes.
 
-## W12. Automatic release-candidate handoff after the last REV (Owner, 2026-11-15)
+## W12. One-pass release handoff (Owner, 2026-11-16)
 
-**Goal:** the Owner must not route routine work between Claude and the Reviewer.
-Preparing a release candidate is automatic **in the next active Claude work
-cycle**, not an unattended background daemon. Publication is never automatic.
+1. **Trigger.** On the next **active** Claude work cycle after all relevant REVs close,
+   compare current dev `main` against the last published `RELEASE-OF`. If there are
+   actual unpublished changes, prepare/refine one candidate PR before taking another
+   backlog batch. No unattended daemon or scheduled reviewer is created.
+2. **Evidence once.** The PR body carries only: version and candidate head, runtime
+   delta and review coverage, exact-head CI/ledger, required lab evidence, **material**
+   risks and `MANUAL / NOT RUN` items. Cite existing CI/REV/test results; don't duplicate
+   logs or rerun tests already valid for the same code. Missing mandatory evidence for
+   a safety-critical change blocks; missing optional GUI demonstration is disclosed,
+   not automatically a new round.
+3. **Review once.** Reviewer inspects only new release content and any *unreviewed*
+   runtime or release-gate change, then records `ACCEPTED`, `ACCEPTED WITH CHANGE` or
+   `REJECTED` **in this PR**. Do not open a process-only lifecycle REV. A typo/status
+   read-back edit after acceptance needs exact-head green CI and a **diff-only check**,
+   not another full review or repeat permission. A changed runtime/security/release
+   contract requires a real renewed review, with the reason recorded.
+4. **Owner consent persists for its scope.** One explicit Owner order to publish the
+   named version/candidate (including "rozpocznij publikację") remains valid through
+   an unchanged-scope PR update and its expected merge SHA. It never authorises a new
+   version, a material scope change, ignoring a failing gate or restructuring GitHub.
+   When no Owner order exists, ask **once** after Reviewer acceptance. "Check", silence
+   and green CI alone are not consent.
+5. **Publish, not rehearse repeatedly.** On accepted candidate + Owner instruction +
+   green exact-PR-head CI, merge once; read back **fresh merged dev main**; run W11's
+   existing publisher against that main with all built-in review/coverage/name gates
+   and pre-push freshness checks. A new merge SHA is expected, **not** a reason to
+   re-review unchanged code. A pre-merge `--dry-run` is optional unless a changed
+   release path or failed gate makes it material; never demand another dry-run solely
+   because the release-notes PR head changed. Verify the public `RELEASE-OF` and report
+   rc 0/1/3/4 exactly. If result is uncertain (rc 4), stop and inspect before retry.
+6. **After publication.** Report actual host read-backs; rc 3 means **published but lab
+   update incomplete**, not publication failure. Unreachable hosts and manual tests
+   remain named, not falsely green. A repository-history rewrite, access/visibility
+   change or production rollout is a separate Owner-approved stage and must not
+   inherit the release permission. Update `docs/STAN.md` in the next normal notes
+   change, not a standalone ceremonial PR.
 
-1. **Trigger.** After a review closure is merged and read back on canonical
-   `main`, Claude's normal work pickup checks the fresh derived review ledger
-   (CI `ledger` or `reviewctl --derive origin/main`), the last published
-   `zfsbackup/main` and its `RELEASE-OF`, plus the runtime delta and review
-   coverage for `last RELEASE-OF..main`. A release candidate is due only if
-   there are actual unpublished changes. Do **not** wait for another Owner
-   request. This handoff takes precedence over picking the next backlog batch.
-2. **Blockers.** If any REV is `OPEN`, `IMPLEMENTED` or `APPROVED`, or the
-   coverage gate lacks a submitted range, do not call the candidate ready.
-   Finish the role-owned review work first (or route it to the Reviewer).
-   Never treat green CI as proof that privileged/lab/second-host/manual checks ran;
-   enumerate missing material evidence and any host deployment unknowns.
-3. **Claude prepares, does not publish.** Create or refresh **one** release
-   preparation PR for the next version, with W11 release notes/status and a
-   short readiness report: candidate SHA, last release SHA, submitted-review
-   coverage, CI run and statuses, targeted lab evidence, unresolved risks and
-   explicit **READY FOR REVIEW** or **BLOCKED**. Refresh on a moving `main`;
-   do not open duplicate PRs or create empty releases. Run permitted preflight
-   checks (including dry-run where safe); no `--push`, host self-update,
-   production deploy or publication as part of candidate preparation.
-4. **Reviewer checks the candidate** in that PR, on its exact SHA, and
-   records **ACCEPTED**, **ACCEPTED WITH CHANGE**, or **REJECTED**, with the
-   reason and remaining evidence gaps. This is a release-readiness check; do
-   not open a redundant lifecycle REV for process-only notes. A real uncovered
-   runtime/safety defect is filed and fixed under the existing review protocol;
-   then return to step 1.
-5. **Owner is asked only for the final decision.** After Reviewer acceptance
-   and a fresh valid gate check, Claude presents the release SHA, changes,
-   material risks and one question: **"Publikować to wydanie?"**. Silence,
-   "check", a green CI run, a closed REV and an approved candidate PR are
-   **not** permission to publish.
-6. **Only "publikuj" authorises W11.2–W11.4.** Claude then rechecks fresh
-   `main`, exact-head CI, both release gates and the candidate before
-   performing the established publication path. A moved SHA invalidates the
-   old approval and must return to Reviewer. Any Owner release exception must
-   still be explicit and named under PROTOCOL V3.13.
-7. **If no Claude agent/session is running, no agent starts itself.** The
-   obligation remains durable in this workflow and in `CLAUDE.md`: the next
-   Claude work cycle must pick it up automatically. This rule does not enable
-   periodic ChatGPT review, create a second task ledger, or imply continuous
-   autonomous execution.
+## W13. Token and cycle budget (Owner priority, 2026-11-16)
 
-The Owner's standing instruction here is **prepare and seek review without
-another prompt; never release without an explicit "publikuj"**.
+- **One source of truth:** use fresh `main`, a pinned diff, CI `ledger` and a short
+  evidence summary. Reuse the same verified SHA/result; don't re-fetch entire histories,
+  quote long logs or reread unchanged protocol sections for each handoff.
+- **One consolidated answer:** report `SHA | verdict | actionable defect | next owner`
+  in roughly 5-15 lines. Link to the detailed PR/REV instead of copying it into chat.
+  Findings must name a concrete broken contract, reproduction or mandatory missing
+  proof; purely editorial preferences are non-blocking suggestions.
+- **One round when possible:** fix all known instances of a finding class, reuse
+  focused tests, and limit second passes to the actual changed delta. Separate
+  APPROVED/CLOSED commits stay only for functional REV states that require them;
+  process-only and release-readiness decisions live in the existing PR.
+- **No unnecessary routing:** after the recipient has a durable merged artifact or a
+  comment on its existing PR, the next active work cycle proceeds. No new question,
+  status document, review PR, time-based check or ceremonial proof for an unchanged
+  decision. The Owner resolves genuine risk/priority choices, not ordinary repairs.
+- **Safety wins over savings:** W1, actual destructive/real-ZFS proof, delegated-account
+  isolation, release review+coverage gates, exact-head CI and explicit scoped Owner
+  authorisation are never skipped to save tokens or minutes.
