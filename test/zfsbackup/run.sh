@@ -14594,6 +14594,23 @@ if [ "$krc" -eq 0 ] && [ -f "$DR/clients/k.conf" ] \
 else
     bad "delrel B02 F1: cleared marker" "rc=$krc" "$KOUT" "$(cat "$DR/err")" "$(cat "$DR/clients/k.conf")"
 fi
+# ...and a removed record from an older release (no SOURCE_LEAVE_PENDING at all) whose source
+# holds nothing of ours: delete-relation is the triage deploy.sh --uninstall names -- it reaches
+# the purge, so a genuinely completed legacy record is blocked only until this one run.
+printf 'CLIENT_NAME=l
+STATE=removed
+PEER_HOST=10.0.0.9
+ACTIVE_ENDPOINT=10.0.0.9:22
+CLIENT_TARGET=tank/b
+MANAGED_DATASETS=tank/b/10.0.0.9/p/l
+' > "$DR/clients/l.conf"
+LOUT=$( PATH="$DR/bink:$PATH" dr_run l --yes )
+if printf '%s%s' "$LOUT" "$(cat "$DR/err")" | grep -q "nothing of .* is left on 10.0.0.9" \
+   && printf '%s%s' "$LOUT" "$(cat "$DR/err")" | grep -q "3/4 purge the record of 'l'"; then
+    ok "delrel B02 F1: a legacy removed record (no marker) with a clean source goes through delete-relation to the purge -- the triage --uninstall names works"
+else
+    bad "delrel B02 F1: legacy triage" "$LOUT" "$(cat "$DR/err")"
+fi
 # The positive control: the same boundary with a source that is positively proven clean
 # (the probe's `[ -e manifest ] || id ...` answers 1 = nothing of ours there) is NOT a
 # failure and must still reach the purge -- the guard is about failure, not about caution.
