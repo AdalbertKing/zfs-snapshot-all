@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.25] — 2026-11-16
+
 - `deploy.sh --uninstall` refuses while a `delete-relation` is still waiting for its source
   half (it did not complete, e.g. the source was unreachable). Before, the relation record already said `removed`,
   so uninstall deleted the record the retry needs (U1). The record now says, before any
