@@ -52,8 +52,9 @@ The Owner revoked the temporary direct-main exception on 2026-08-14. The normal
 branch-and-Pull-Request workflow in `docs/AI_PROJECT_RULES.md` is mandatory.
 
 Create or update the matching response artifact, use logical commits, add the
-discriminating regression, run the targeted checks plus `./test/impact.sh
---verify`, and let CI run the broader battery as described below. Do not mark a
+discriminating regression, run the targeted checks plus `./test/ship.sh` (`--verify` on pve9), and reach
+green as `docs/project/WORKFLOW.md` W2 defines it: the CI gates plus
+`./test/remote-battery.sh <head> origin/main` on pve9 with rc 0 (below). Do not mark a
 finding `CLOSED`; the Reviewer owns technical closure. Never force-push or
 rewrite published history.
 
@@ -119,7 +120,8 @@ Three executors, and the choice is not a matter of taste.
 |---|---|---|
 | **targeted local check** | pure-text logic; the discriminator for the thing being debugged | seconds |
 | **a live host** (pve9 and the other lab machines) | anything bash-real or ZFS-real | seconds -- native bash, real `flock`/`logger`/`zfs` |
-| **CI** | the whole battery while the dev repository is public; only the gates while it is private (battery: `test/remote-battery.sh` on pve9) | ~1-2 min, in parallel, for free when public |
+| **CI** | the gates only (syntax, graph, `ledger`, `release`): the dev repository is private (Owner, 2026-11-15, W2); the suite matrix runs only on a manual dispatch | ~1-2 min |
+| **the pve9 battery** | every impacted suite: `./test/remote-battery.sh <head> origin/main`, summary in the PR body | runs on pve9, not here |
 
 **This Windows box is not on that list for full suites.** One suite costs 13-25
 minutes here against seconds on a runner (`test/ci-suites.sh` says so in its own
@@ -131,8 +133,8 @@ for the duration.
 
 1. **No suite runs on this Windows box at all** -- not even an edited one. Here:
    `bash -n`, and the new test cases cut out and run on their own (seconds, as for
-   the guest-split guard, 2026-11-03). The edited suite runs on the pve9 clone or
-   in CI. Measured that day: test/monitor 3m54s here; `impact.sh --verify` did not
+   the guest-split guard, 2026-11-03). The edited suite runs on the pve9 clone (CI
+   runs no suite unless dispatched by hand, W2). Measured that day: test/monitor 3m54s here; `impact.sh --verify` did not
    finish in 5 minutes here -- run it on pve9 too.
 2. **Batches, not rounds.** Several fixes ride one branch; the text-checker pass is
    done ONCE per batch, just before its PR. (The status digest and the engine re-freeze
@@ -145,17 +147,20 @@ job IDENTITY (relation, tier, kind, datasets) instead of line text -- after 1.0.
 
 So:
 
-- run an edited suite (or one whose subject you changed) on pve9/CI -- not
+- run an edited suite (or one whose subject you changed) on pve9 -- not
   running a test you just wrote is its own defect;
 - while the dev repository is private (Owner, 2026-11-15) CI runs only the gates; the
   battery is `./test/remote-battery.sh <head> origin/main` on pve9, summary in the PR
-  body (`docs/project/WORKFLOW.md` W2);
+  body (`docs/project/WORKFLOW.md` W2). "Green" means both: the CI gates and the battery
+  with rc 0, also when the change impacts no suite. rc 3 = every suite that ran passed
+  but `remote` (second host) is owed: run it by hand and record it in the PR. rc 1 = a
+  suite failed. rc 2 = the selection itself failed (REV-20261116-199), never green;
 - everything else: push, and read CI once. `./test/gh-api.sh GET
   "actions/runs?per_page=6"`, compare `head_sha`, move on;
 - **never block on the queue.** If GitHub has not scheduled the run, say so and
   keep working. A red check is information; a queued check is not;
-- `./test/impact.sh` (the suite list) and `--verify` run on the pve9 clone or in
-  CI -- `--verify` did not finish in 5 minutes here. Owner, 2026-11-07:
+- `./test/impact.sh` (the suite list) runs on the pve9 clone (in CI only on a manual
+  dispatch); `--verify` runs on pve9 (`ship.sh`) and in the CI `graph` gate -- `--verify` did not finish in 5 minutes here. Owner, 2026-11-07:
   `.claude/hooks/suites-on-pve9.sh` (PreToolUse on Bash) refuses a local suite or
   `impact.sh` call on Windows;
 - when a negative control needs the same suite three times, that is a signal the
@@ -211,14 +216,16 @@ exception for one night. One batch:
    the code fix and keeps the test. Push it and run `./test/remote-suite.sh <suite> origin/<branch>-negctl`.
    The new case must fail for the intended defect. Record the baseline SHA, the case, the expected
    failure and the observed failure, then delete the branch. The top-level
-   suite `test/run.sh` is not a `test/<suite>/` directory, so it goes to CI. Nothing else runs
-   by hand. The `impact.sh` list is what CI must show green.
+   suite `test/run.sh` is not a `test/<suite>/` directory; the battery runs it (`gencron`).
+   Nothing else runs by hand. The `impact.sh` list is what `remote-battery.sh` on pve9 must
+   show green; CI shows the gates (W2).
 3. **Delegate while you work.** Reading goes to haiku (`repo-greper` / `Explore`). Typing
    ≥150 lines goes to `simple-coder`. Prose gets `text-checker` before its commit. In a batch that is once, on the batch's final prose,
    not after each fix.
 4. **Close once.** Write the response, do the text-checker pass, commit,
-   then run `./test/ship.sh` (push, `--verify` on pve9; it refuses a dirty tree). Open the PR, read exact-head CI once,
-   and merge on green. A material defect or evidence gap found in this batch's scope is fixed
+   then run `./test/ship.sh` (push, `--verify` on pve9; it refuses a dirty tree). Open the PR, read the exact-head CI gates once,
+   run `./test/remote-battery.sh <head> origin/main` on pve9 (rc 0, summary in the PR body),
+   and merge on green (W2). A material defect or evidence gap found in this batch's scope is fixed
    under the same REV, and the batch is finalised once. There is no suite rerun per edit, only
    one targeted validation after the collected fixes. Only unrelated, non-blocking observations
    go to the next batch, as backlog notes (PROTOCOL V3.2). An independent finding gets a new
@@ -250,7 +257,7 @@ optymalnej pracy pod kątem zużywania tokenów").** Before the call, not after:
    fixtures, docs from notes) -> `simple-coder`, with files, functions, inputs and the
    expected result in the brief.
 3. **A red CI check** -> `ci-reader`. **Prose before commit** -> `text-checker`.
-4. **Suites** run on the pve9 clone or in CI, with output trimmed (`> file; grep FAIL;
+4. **Suites** run on the pve9 clone (`remote-suite.sh`, `remote-battery.sh`), with output trimmed (`> file; grep FAIL;
    tail -1`), never streamed into the session.
 5. The session keeps: design, diagnosis, guards, engines, git, hosts, merge.
 

@@ -66,7 +66,7 @@ Normal workflow:
 1. Use a branch and Pull Request rather than committing directly to `main`.
 2. One problem or review per branch and Pull Request.
 3. One commit must contain one logical change. Do not combine an implementation, unrelated cleanup, fixture refresh, and documentation rewrite in one commit.
-4. An implementation is merged into dev `main` on green exact-head CI; that merge is the submission, and the reviewer must inspect it. The reviewer's verdict gates **publication**: `release/publish.sh --push` refuses while any REV is `OPEN` or `IMPLEMENTED`, unless the owner names it (PROTOCOL V3.13, owner decision 2026-11-07).
+4. An implementation is merged into dev `main` on green (W2: the exact-head CI gates plus the pve9 battery with rc 0); that merge is the submission, and the reviewer must inspect it. The reviewer's verdict gates **publication**: `release/publish.sh --push` refuses while any REV is `OPEN` or `IMPLEMENTED`, unless the owner names it (PROTOCOL V3.13, owner decision 2026-11-07).
 5. Production should normally use a stable release tag or pinned commit. `main` is ordinarily development state, not an automatic release channel.
 6. Never rewrite published history or force-push a shared branch without the owner's explicit instruction.
 
@@ -188,9 +188,11 @@ Before declaring work complete:
 
 Owner, 2026-11-07 (fast mode): run only what is required, and no suite on the Windows box.
 
-1. `./test/impact.sh` for the actual diff runs on the test host (pve9 clone) or in CI, never on the
+1. `./test/impact.sh` for the actual diff runs on the test host (pve9 clone; in CI only on a manual dispatch), never on the
    Windows box (`.claude/hooks/suites-on-pve9.sh` refuses a direct call there). Its suite list says
-   **what CI must show green**; it is not a list to run by hand.
+   **what `./test/remote-battery.sh <head> origin/main` on pve9 must show green** (CI runs only
+   the gates while the repository is private, `docs/project/WORKFLOW.md` W2); it is not a list
+   to run suite by suite.
 2. By hand, on pve9, after pushing the branch (`./test/remote-suite.sh <suite> origin/<branch>`): only the
    suite you edited or whose subject you changed, plus its negative control. That control is
    the new test run against the old code: a throwaway branch that reverts only the fix, run
@@ -199,8 +201,8 @@ Owner, 2026-11-07 (fast mode): run only what is required, and no suite on the Wi
 3. Root/ZFS/remote obligations the graph names: run on a lab host when the change touches them;
    otherwise record them as not run.
 4. `./test/impact.sh --verify` runs in CI (the `graph` job) and in `./test/ship.sh` on pve9, once per
-   batch, just before the PR. The gate before a stage is CI on the exact head SHA, read once.
-   The CI-eligible battery (no root, ZFS or second host) runs on every push to `main`.
+   batch, just before the PR. The gate before a stage is the exact-head CI gates, read once, plus
+   the pve9 battery with rc 0 (W2). The suite matrix in CI runs only on a manual dispatch.
 5. Record any unperformed manual obligation explicitly; never imply that a green local suite covers remote SSH, delegated accounts, destructive force-full paths, or live cron installation.
 6. Do not use `--bless` merely to make golden tests pass. A fixture change must be reviewed as an intentional behavior change.
 
