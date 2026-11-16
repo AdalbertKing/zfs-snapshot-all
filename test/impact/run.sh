@@ -157,6 +157,46 @@ OUT="$("$IMPACT" --all 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
 check "--all lists every declared suite" "$(grep -c '^\[suite:' "$REPO/test/deps.conf")" \
       "$(echo "$OUT" | grep -cE '^  (sudo )?\./test/')"
 
+# --- REV-20261116-199: a range git cannot diff fails; never an empty selection -
+# A disposable repository: c1 (root) -> c2 edits snapsend.sh -> c3 adds README.md,
+# plus an unrelated root commit. The copy of impact.sh lives in it, because impact.sh
+# diffs the repository it sits in.
+SEL="$(mktemp -d)"
+mkdir -p "$SEL/test" && cp "$IMPACT" "$SEL/test/impact.sh"
+( cd "$SEL" && git init -q && git config user.email t@example.invalid && git config user.name t \
+  && echo a > snapsend.sh && git add . && git commit -qm c1 \
+  && echo b >> snapsend.sh && git commit -qam c2 \
+  && echo r > README.md && git add README.md && git commit -qm c3 ) >/dev/null 2>&1
+SEL_OTHER="$(git -C "$SEL" commit-tree "$(git -C "$SEL" mktree </dev/null)" -m other 2>/dev/null)"
+sel() { local o; o=$(IMPACT_CONF="$FIX/basic.conf" "$SEL/test/impact.sh" --suites "$1" 2>/dev/null); echo "${o:+$o }rc=$?"; }
+check "199: a code change still selects its suite"              "snapsend rc=0" "$(sel HEAD~2...HEAD~1)"
+check "199: a docs-only range is a legitimate empty selection"  "rc=0"          "$(sel HEAD~1...HEAD)"
+check "199: an equal range is an empty selection, not an error" "rc=0"          "$(sel HEAD...HEAD)"
+check "199: a single ref still falls back to <ref>..HEAD"       "snapsend rc=0" "$(sel HEAD~2)"
+check "199: a missing base fails (rc 2), never zero suites"     "rc=2"          "$(sel missing-ref...HEAD)"
+check "199: unrelated histories fail (rc 2), never zero suites" "rc=2"          "$(sel "$SEL_OTHER"...HEAD)"
+check "199: the failure says why" "1" \
+      "$(IMPACT_CONF="$FIX/basic.conf" "$SEL/test/impact.sh" --suites missing-ref...HEAD 2>&1 >/dev/null | grep -c 'refusing an empty selection')"
+rm -rf "$SEL"
+
+# remote-battery.sh over a stand-in remote-suite.sh: a selection that fails must not
+# end in rc 0, and a suite that only a person can run must not be counted as run.
+BATTERY="${BATTERY:-$REPO/test/remote-battery.sh}"
+BAT="$(mktemp -d)"; mkdir -p "$BAT/test" && cp "$BATTERY" "$BAT/test/remote-battery.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo "impact.sh: git diff failed" >&2; exit 2; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+chmod +x "$BAT/test/remote-battery.sh" "$BAT/test/remote-suite.sh"
+"$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
+check "199: battery: a failed selection is not rc 0" "1" "$(( rc != 0 ))"
+printf '#!/bin/bash\n[ "$1" = list ] && { printf "remote\\nsnapsend\\n"; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+OUT="$("$BAT/test/remote-battery.sh" somesha 2>&1)"; rc=$?
+check "199: battery: the manual suite is reported NOT run" "1" \
+      "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '1 suite(s) run at somesha.*rc=3; NOT run (manual): remote')"
+check "199: battery: a manual suite still owed is rc 3, not 0" "3" "$rc"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo remote; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+"$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
+check "199: battery: only the manual suite impacted -> rc 3, not 0" "3" "$rc"
+rm -rf "$BAT"
+
 # --- summary -----------------------------------------------------------------
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

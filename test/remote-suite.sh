@@ -77,6 +77,10 @@ cd $CLONE
 git remote set-url origin \$u
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
 git checkout -q -f -B remotesuite $ref
+# REV-20261116-199: a base that does not resolve, or that IS the ref, selects nothing
+# and proves nothing -- refuse it rather than report an empty, successful selection.
+b=\$(git rev-parse --verify -q '$base^{commit}') || { echo 'remote-suite: base $base does not resolve' >&2; exit 2; }
+[ \"\$b\" != \"\$(git rev-parse HEAD)\" ] || { echo 'remote-suite: base $base and ref $ref are the same commit; a regression run needs a distinct base' >&2; exit 2; }
 ./test/impact.sh --suites $base...$ref"
     MSYS_NO_PATHCONV=1 plink -batch "root@$HOST" "$remote_cmd"
     exit $?
