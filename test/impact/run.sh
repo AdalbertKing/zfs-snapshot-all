@@ -188,9 +188,13 @@ chmod +x "$BAT/test/remote-battery.sh" "$BAT/test/remote-suite.sh"
 "$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
 check "199: battery: a failed selection is not rc 0" "1" "$(( rc != 0 ))"
 printf '#!/bin/bash\n[ "$1" = list ] && { printf "remote\\nsnapsend\\n"; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
-OUT="$("$BAT/test/remote-battery.sh" somesha 2>&1 | tail -n 1)"
+OUT="$("$BAT/test/remote-battery.sh" somesha 2>&1)"; rc=$?
 check "199: battery: the manual suite is reported NOT run" "1" \
-      "$(printf '%s\n' "$OUT" | grep -c '1 suite(s) run at somesha.*rc=0; NOT run (manual): remote')"
+      "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '1 suite(s) run at somesha.*rc=3; NOT run (manual): remote')"
+check "199: battery: a manual suite still owed is rc 3, not 0" "3" "$rc"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo remote; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+"$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
+check "199: battery: only the manual suite impacted -> rc 3, not 0" "3" "$rc"
 rm -rf "$BAT"
 
 # --- summary -----------------------------------------------------------------

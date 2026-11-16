@@ -11,8 +11,11 @@
 # computed on the test host), and each runs through `remote-suite.sh`, so every
 # constraint of that script holds here too. One line per suite (a failing one adds up
 # to five failing cases); the full logs stay in the test host's remote-suite cache.
-# `gencron` runs test/run.sh, as in CI. rc 0 only when every suite passed. Put the
-# summary in the Pull Request body.
+# `gencron` runs test/run.sh, as in CI. rc 0 only when every impacted suite ran here
+# and passed; rc 3 when all that ran passed but a manual suite (`remote`) is still owed
+# by hand (REV-20261116-199: a suite nobody ran must not read as passed); rc 1 when a
+# suite failed; rc 2 when the selection itself failed. Put the summary in the Pull
+# Request body.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 ref="${1:?usage: $0 <ref> [base]}"; base="${2:-origin/main}"
@@ -35,5 +38,6 @@ for s in $suites; do
     if [ "$r" -eq 0 ]; then echo "PASS $s  $tot"
     else rc=1; echo "FAIL $s  $tot"; printf '%s\n' "$out" | grep -E '^FAIL ' | head -n 5 | sed 's/^/    /'; fi
 done
+[ "$rc" -eq 0 ] && [ -n "$manual" ] && rc=3
 echo "remote-battery: $ran suite(s) run at $ref, $(( $(date +%s) - t0 ))s, rc=$rc${manual:+; NOT run (manual):$manual}"
 exit $rc
