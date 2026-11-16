@@ -63,7 +63,7 @@ Bash reads a script incrementally while executing it. Editing a suite mid-run
 corrupts it from that offset. The same holds for a config another process is
 sourcing, and for a branch a running job has checked out.
 
-*Evidence: E11, E20, E33, E81, E89, E91 (2026-10-19: the same shortcut the day after E89), E100, E101 (the day after E100).*
+*Evidence: E11, E20, E33, E81, E89, E91 (2026-10-19: the same shortcut the day after E89), E100, E101 (the day after E100), E135 (2026-11-16, parallel suites in one test clone).*
 
 ### R6 — A green result is evidence only if you know what it should have printed
 
@@ -2229,6 +2229,24 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E135 — five suite runs in parallel in one test clone (2026-11-16, R5)
+
+**Genesis.** Batch U1+D1 (branch `fix/uninstall-pending-delete`). I started
+`test/remote-suite.sh` for joinmanifest and zfsbackup on the fix, joinmanifest on
+`main`, and then two more runs on a control commit, all at once. Every one uses
+the same clone on pve9 (`/tmp/tt/zfs-snapshot-all`). One run ended on
+`index.lock` and one with rc 143. Worse, the script caches a result by the code
+tree, so the serial reruns that followed returned the contaminated results as
+`CACHED`: a FAIL of the new U1 test (the fix passes it when run on its own) and two
+FAILs on the control that were not about U1 at all.
+
+**Cause.** R5: each run checks out its ref in the clone that the others are
+reading. The script names the clone in its own header (`REMOTE_SUITE_CLONE`).
+
+**Rule.** R5. Runs of `remote-suite.sh` on one clone go one after another. Run
+them in parallel only with a separate `REMOTE_SUITE_CLONE` for each. After a
+contaminated batch, rerun with `REMOTE_SUITE_FRESH=1` and never trust a `CACHED` line.
 
 ### E128 — the heredoc ate the backslashes three more times (2026-11-11, R16 point 4, repeat of E124)
 **2026-11-11, batch 1.0.18 (`batch/gui-1-0-18`).**
