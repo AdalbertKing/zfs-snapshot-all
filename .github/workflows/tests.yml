@@ -6,11 +6,12 @@
 # were -- see the reminder job at the bottom, which exists to keep that visible
 # rather than tucked in a comment.
 #
-# This does not gate merges. Production here is administered from a phone and
-# work lands directly on main by owner decision, so this runs on push as well as
-# on pull requests: the point is to find out that something broke, not to stand
-# in the way. That trade-off is the F4/F5 discussion, not something this file
-# settles on its own.
+# Work reaches main through Pull Requests (direct-main ended 2026-08-14,
+# docs/AI_PROJECT_RULES.md). The gates below -- syntax, graph, ledger, release --
+# are half of "green" before a merge; the other half is test/remote-battery.sh on
+# pve9 with rc 0 (docs/project/WORKFLOW.md W2). While the repository is private
+# the suite matrix runs only on a manual dispatch (see `discover`). This also runs
+# on push to main, to catch what a merge broke.
 name: tests
 
 on:
