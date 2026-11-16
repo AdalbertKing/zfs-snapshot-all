@@ -6,6 +6,12 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- `deploy.sh --uninstall` refuses while a `delete-relation` is still waiting for its source
+  half (the source was unreachable). Before, the relation record already said `removed`,
+  so uninstall deleted the record the retry needs (U1).
+- Deployment guide, step 1: a host without `rpool/data` (system on ext4 or LVM, data in
+  another pool) names its datasets with `--grant-datasets=` (D1).
+
 ## [1.0.24] — 2026-11-16
 
 - Self-update takes a republished release history: when the release repository's `main`
