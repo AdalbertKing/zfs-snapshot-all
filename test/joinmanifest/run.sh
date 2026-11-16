@@ -823,7 +823,7 @@ un_tree() {
     for s in alert-env notify-fail notify-warn alert-digest check-pool-capacity capacity-guard growth-guard; do : > "$UN/t/scripts/$s.sh"; done
     : > "$UN/t/scripts/someone-elses.sh"; : > "$UN/t/alert.conf"; : > "$UN/t/logrotate"; : > "$UN/t/logrotate-zfsbackup"
     : > "$UN/t/repo/zfs-backup.sh"; ln -s "$UN/t/repo/zfs-backup.sh" "$UN/t/link"
-    printf 'CLIENT_NAME=old\nSTATE=active\nSTATE=removed\n' > "$UN/t/clients/old.conf"
+    printf "CLIENT_NAME=old\nSTATE=active\nSOURCE_LEAVE_PENDING=10.0.0.7\nSTATE=removed\nSOURCE_LEAVE_PENDING=''\n" > "$UN/t/clients/old.conf"
 }
 un_run() {   # <yes> -> rc; output in $UN/out, calls in $UN/calls
     : > "$UN/calls"
@@ -925,6 +925,16 @@ if [ "$u6_ok" = 1 ] && [ "$u7" -eq 0 ] && ! grep -q 'relationship p9' "$UN/out";
     ok "--uninstall U1: a removed record whose source half delete-relation still owes refuses and keeps the record; once cleared it is history again"
 else
     bad "--uninstall U1: pending source half" "refuse=$u6_ok rc=$u6 cleared-rc=$u7" "$(cat "$UN/out")"
+fi
+# REV-20261116-B02 F1: a removed record WITHOUT the field (an older release, or a write that
+# never happened) proves nothing about the source -- it blocks with the triage command.
+un_tree; printf 'CLIENT_NAME=lg\nSTATE=active\nSTATE=removed\n' > "$UN/t/clients/lg.conf"
+u8=0; un_run 1 || u8=$?
+if [ "$u8" -ne 0 ] && grep -q "relationship lg (removed here; the record does not say whether the source's half was done): zfs-backup.sh delete-relation lg --yes  (it checks the source; if that host is gone for good: --keep-source)" "$UN/out" \
+   && grep -q 'Nothing was changed' "$UN/out" && [ ! -s "$UN/calls" ] && [ -e "$UN/t/clients/lg.conf" ] && ! grep -q 'relationship old' "$UN/out"; then
+    ok "--uninstall B02 F1: a removed record with no SOURCE_LEAVE_PENDING (older release) refuses, keeps the record and names delete-relation (--keep-source if the source is gone); a record saying its source half is done does not"
+else
+    bad "--uninstall B02 F1: legacy removed record" "rc=$u8" "$(cat "$UN/out")"
 fi
 rm -rf "$UN"
 else

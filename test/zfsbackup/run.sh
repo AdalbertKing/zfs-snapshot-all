@@ -14563,6 +14563,37 @@ if [ "$(sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$DR/clients/e.conf" | tail -1)" = 
 else
     bad "delrel U1: no SOURCE_LEAVE_PENDING in the kept record" "$(cat "$DR/clients/e.conf")"
 fi
+# REV-20261116-B02 F1: the marker is written BEFORE anything changes, and a write that
+# fails stops the verb there. The refusal is real: a file-size limit of 0 makes the append
+# fail for root too (SIGXFSZ ignored, so the write returns EFBIG); output goes through a
+# pipe, which the limit does not touch. The ssh stub records every call it gets.
+mkdir -p "$DR/binw"
+printf '#!/bin/sh\necho "$@" >>"%s"\nexit 255\n' "$DR/ssh-w.calls" > "$DR/binw/ssh"
+chmod +x "$DR/binw/ssh"; : > "$DR/ssh-w.calls"
+printf 'CLIENT_NAME=w\nSTATE=removed\nPEER_HOST=10.0.0.9\nACTIVE_ENDPOINT=10.0.0.9:22\nCLIENT_TARGET=tank/b\nMANAGED_DATASETS=tank/b/10.0.0.9/p/w\n' > "$DR/clients/w.conf"
+wsum=$(cksum < "$DR/clients/w.conf")
+WOUT=$( ( trap '' XFSZ; ulimit -f 0; CLIENTS_DIR="$DR/clients" PATH="$DR/binw:$PATH" bash "$ZFSBACKUP" delete-relation w --yes 2>&1; echo "rc=$?" ) | cat )
+if printf '%s' "$WOUT" | grep -q "could not record in $DR/clients/w.conf that the source's half on 10.0.0.9 is owed -- nothing was changed" \
+   && ! printf '%s' "$WOUT" | grep -q '^rc=0$' && [ ! -s "$DR/ssh-w.calls" ] \
+   && [ "$(cksum < "$DR/clients/w.conf")" = "$wsum" ] && ! printf '%s' "$WOUT" | grep -q '2/4 source side'; then
+    ok "delrel B02 F1: a record that cannot take the SOURCE_LEAVE_PENDING marker stops delete-relation before any step -- no ssh to the source, the record byte-identical, nonzero"
+else
+    bad "delrel B02 F1: marker write error" "$WOUT" "ssh: $(cat "$DR/ssh-w.calls")" "$(cat "$DR/clients/w.conf")"
+fi
+# ...and a source half that completes with the record kept (--keep-record) leaves it saying
+# so: the marker set before the source half, then cleared with an empty value -- the shape
+# deploy.sh --uninstall reads as history. (ssh exit 1 = the probe finds nothing of ours.)
+mkdir -p "$DR/bink"; printf '#!/bin/sh\nexit 1\n' > "$DR/bink/ssh"; chmod +x "$DR/bink/ssh"
+printf 'CLIENT_NAME=k\nSTATE=removed\nPEER_HOST=10.0.0.9\nACTIVE_ENDPOINT=10.0.0.9:22\nCLIENT_TARGET=tank/b\nMANAGED_DATASETS=tank/b/10.0.0.9/p/k\n' > "$DR/clients/k.conf"
+KOUT=$( PATH="$DR/bink:$PATH" dr_run k --keep-record --yes ); krc=$?
+if [ "$krc" -eq 0 ] && [ -f "$DR/clients/k.conf" ] \
+   && [ "$(grep -c '^SOURCE_LEAVE_PENDING=' "$DR/clients/k.conf")" -eq 2 ] \
+   && [ "$(sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$DR/clients/k.conf" | head -1)" = 10.0.0.9 ] \
+   && [ "$(sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$DR/clients/k.conf" | tail -1 | tr -d "'\"")" = "" ]; then
+    ok "delrel B02 F1: a completed source half with --keep-record leaves the marker set then cleared (peer, then empty)"
+else
+    bad "delrel B02 F1: cleared marker" "rc=$krc" "$KOUT" "$(cat "$DR/err")" "$(cat "$DR/clients/k.conf")"
+fi
 # The positive control: the same boundary with a source that is positively proven clean
 # (the probe's `[ -e manifest ] || id ...` answers 1 = nothing of ours there) is NOT a
 # failure and must still reach the purge -- the guard is about failure, not about caution.
