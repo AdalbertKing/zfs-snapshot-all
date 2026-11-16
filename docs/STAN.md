@@ -37,8 +37,8 @@ Odczyt 1.0.23: 2026-11-16 09:31 CET (zegary hostów: pve9b/pve11 08:31 UTC, site
 | pve11 (192.168.28.96) | lab | `c39baa08` (root i konto) | tak |
 | site-A pve1 (192.168.28.9) | produkcja | `c39baa0` (root i konto) | tak |
 | site-A pve2 (192.168.28.8) | produkcja | `c39baa0` (root i konto) | tak |
-| Site-B pve0 (192.168.11.10) | produkcja | — | nie: brak połączenia (ssh timeout, ping 100% strat, przy odczycie 2026-11-16 09:31 CET); ostatni odczyt 1.0.22 `fd6cf3c` 2026-11-15 |
-| Site-B pve1 (192.168.11.11) | produkcja | — | nie: brak połączenia, jak wyżej |
+| Site-B pve0 (192.168.11.10) | produkcja | `c39baa0` (root i konto) | tak, osobny odczyt 2026-11-16 09:57 CET (o 09:31 brak połączenia) |
+| Site-B pve1 (192.168.11.11) | produkcja | `c39baa0` (root i konto) | tak, jak wyżej |
 | trzecia firma | produkcja, osobny projekt | — | nie |
 
 Żaden odczytany host nie ma blokady aktualizacji (`update-hold`).
