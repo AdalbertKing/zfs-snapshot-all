@@ -1490,7 +1490,9 @@ out.append(u"%s: %d %s, %d %s%s%s." % (
     span, runs, plural(runs, "bieg", "biegi", u"biegów"), fails, plural(fails, u"błąd", u"błędy", u"błędów"),
     (" (%d %s)" % (frel, plural(frel, "relacja", "relacje", "relacji"))) if frel else "",
     (", dopisane %s" % human(vol)) if copies else ""))
-fname = "statystyka-%s-%s.html" % (SHORT, time.strftime("%Y-%m-%d", NOW))
+# the full host name, as in the subject: two sites can each have a "pve1", and the
+# reader saving both attachments must not overwrite one with the other
+fname = "statystyka-%s-%s.html" % (HOST, time.strftime("%Y-%m-%d", NOW))
 out.append(u"Pełna statystyka: załącznik %s." % fname)
 if E.get("DG_QUIET") == "1":
     out.append("")
