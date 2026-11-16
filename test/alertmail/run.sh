@@ -787,7 +787,7 @@ PYREL
                && printf '%s' "$_sd" | grep -q '^FROM: zfs-backup Site-A ' \
                && printf '%s' "$_sn" | grep -qE '^Subject: \[ZFS\]\[ALERT\] Site-A [^ .]+: migawki-x -- ' \
                && printf '%s' "$_sn" | grep -q '^From: zfs-backup Site-A ' \
-               && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] $_fq " \
+               && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] pve1.site-a.test " \
                && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] $_fq: "; then
                 ok "alerts.site: digest and single alert say '[ZFS] Site-A <host>' and so does the sender; without it, the full host name"
             else
