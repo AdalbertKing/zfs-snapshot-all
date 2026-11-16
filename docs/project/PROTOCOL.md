@@ -1,10 +1,11 @@
-# REVIEW PROTOCOL V4
+# REVIEW PROTOCOL V4 — state machine and release gates
 
-> **Workflow V5 (2026-11-13): `docs/project/WORKFLOW.md` is the rule text for a round and wins where
-> this file disagrees.** This file remains the definition of the states, the headers, the
-> submission boundary and the release gates. Removed by V5: the PROJECT_STATUS digest, the
-> engine freeze and its `twin:` line, the `file:line` in a twins reason (WORKFLOW W8). The
-> Reviewer-side rule W6 is active once the Reviewer accepts it.
+> **Workflow V5.1 (Owner, 2026-11-16): `docs/project/WORKFLOW.md` controls the live
+> work cadence, release handoff, Owner consent scope and token budget (W11-W13).** If an
+> older section below conflicts, Workflow V5.1 wins. Read only the relevant sections;
+> this historical document still defines REV identities/headers, the four-state FSM,
+> role ownership and the unchanged release/coverage gates. Do not create a separate
+> lifecycle REV or approval PR for a process-only amendment or release-notes review.
 
 ## Claude + Reviewer + Owner workflow
 
