@@ -794,6 +794,65 @@ PYREL
                 bad "alerts.site in the subject" "digest: $_sd" "alert: $(printf '%s' "$_sn" | head -3)" "no site: $(printf '%s' "$_rm" | head -1) / $(printf '%s' "$_na" | grep '^Subject')" "hostname -f: $_fq"
             fi
 
+            # THE STATISTICS PAGE ON A COLLECTOR (owner, 2026-11-16, pve0 / pve2 pages): a
+            # snaponly relation's prune is snaponly_src__<rel>__<tier>, its snapshot only
+            # "<tier> snapshot (<label>)". Both rendered as the raw name, every tier the
+            # same row, "bez biegu w oknie: snapshot (x), snapshot (x)", and the relation
+            # itself "0 biegów". A passive copy took the newest snapshot whatever its tier,
+            # so the daily row got the daily family's bytes in 0 s ("22G/s"). A host with
+            # no job of its own sent a page reading only "okno: -".
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"; cp "$hb_dir/bin/zb" "$hb_dir/zb.keep"
+            cat > "$hb_dir/bin/crontab" <<'CTSO'
+#!/bin/sh
+echo '4 * * * * /x/zfs-job.sh "h snaponly_src__so1__hourly prune (so1-src-data)" -- /x/delsnaps.sh -L so1 "u@10.0.0.9:rpool/data" "h_automated_hourly" -H24'
+echo '24 * * * * /x/zfs-job.sh "h hourly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_hourly_" -R "u@10.0.0.9:rpool/data"'
+echo '34 3 1 * * /x/zfs-job.sh "h monthly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_monthly_" -R "u@10.0.0.9:rpool/data"'
+echo '7 2 * * * /x/zfs-job.sh "h profile__relacja-pas__lsrc_daily snapshot (local-vm-1)" -- /x/snapget.sh -m "h_automated_daily_" -e "rpool/data/vm-1" "hdd/b"'
+CTSO
+            printf '#!/bin/sh\ncase "$1" in\n status) echo %s ;;\n monitor) echo %s ;;\nesac\n' \
+                "'{\"relations\":[{\"name\":\"so1\",\"state\":\"active\",\"mode\":\"snaponly\",\"sources\":[\"u@10.0.0.9:rpool/data\"]},{\"name\":\"pas\",\"state\":\"active\",\"mode\":\"local\",\"client_target\":\"hdd/b\",\"passive\":\"yes\",\"sources\":[\"rpool/data/vm-1\"]}]}'" \
+                "'{\"monitors\":[]}'" > "$hb_dir/bin/zb"
+            _sl="$hb_dir/so.log"
+            for _r in "snaponly_src__so1__hourly prune (so1-src-data)" "hourly snapshot (so1-data)" \
+                      "profile__relacja-pas__lsrc_daily snapshot (local-vm-1)"; do
+                printf '%sT10:00:00+00:00 ZFS-JOB BEGIN h %s\n%sT10:00:00+00:00 ZFS-JOB END h %s rc=0\n' "$_yd" "$_r" "$_yd" "$_r"
+            done > "$_sl"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_sl" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/so.err"
+            _so=$(python3 - "$hb_dir/bin/sm.eml" <<'PYSO' 2>&1
+import sys, re, html, email, email.policy
+m = email.message_from_binary_file(open(sys.argv[1], "rb"), policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type() == "text/html":
+        t = p.get_content()
+        t = re.sub(r"<h2>", "\nH2 ", t); t = re.sub(r"<tr[^>]*>", "\nTR ", t); t = re.sub(r"<p[^>]*>", "\nP ", t)
+        t = re.sub(r"</td><td[^>]*>", " | ", t)
+        print(html.unescape(re.sub(r"<[^>]+>", "", t)))
+PYSO
+)
+            # the host with no job of its own: an empty crontab and no relation
+            printf '#!/bin/sh\nexit 0\n' > "$hb_dir/bin/crontab"
+            printf '#!/bin/sh\necho %s\n' "'{\"relations\":[],\"monitors\":[]}'" > "$hb_dir/bin/zb"
+            : > "$hb_dir/empty.log"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/empty.log" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>&1
+            _em=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("".join(p.get_content() for p in m.walk() if p.get_content_type()=="text/html"))' "$hb_dir/bin/sm.eml" 2>&1)
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
+            if printf '%s' "$_so" | grep -q '^H2 ▸ so1 (migawki zdalne)2 biegi, 0 błędów' \
+               && printf '%s' "$_so" | grep -q '^TR czyszczenie, szczebel godzinowy | u@10.0.0.9:rpool/data' \
+               && printf '%s' "$_so" | grep -q '^TR migawka godzinowa | u@10.0.0.9:rpool/data' \
+               && printf '%s' "$_so" | grep -q '^P bez biegu w oknie: migawka miesięczna (so1-data)$' \
+               && ! printf '%s' "$_so" | grep -q 'H2 ▸ \(snapshot\|prune\|so1-data\|hourly\)' \
+               && printf '%s' "$_so" | grep -q '^TR migawka dobowa | rpool/data/vm-1 -> hdd/b | [^|]* | 1 | 0 | - | - |' \
+               && printf '%s' "$_so" | grep -q '^P kopia pasywna: każdy bieg bierze najnowszą migawkę' \
+               && printf '%s' "$_em" | grep -q 'Brak relacji i zadań na tym hoście'; then
+                ok "statistics page: a snaponly relation's prune and tier-only snapshot rows sit under the relation with their tier, the idle line names the tier; a passive copy shows no per-tier volume; an empty host says why it is empty"
+            else
+                bad "statistics page on a collector" "$_so" "empty host: $(printf '%s' "$_em" | tail -c 400)" "stderr: $(head -5 "$hb_dir/so.err")"
+            fi
+
             # THE OTHER CRON FORMAT, and this one shipped broken.
             #
             # v11 looked for zfs-job.sh "<label>", which is what a host
