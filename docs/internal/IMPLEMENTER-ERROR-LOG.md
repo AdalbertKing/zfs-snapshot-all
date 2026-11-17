@@ -187,7 +187,8 @@ cost data rather than an argument:
 - **R9** — no suite runs on the Windows box, not even an edited one (Owner, 2026-11-03): here only
   `bash -n` and the new cases cut out and run alone; the edited suite runs on pve9 or in CI. A whole
   `reviewctl --derive` took 11.5 minutes here and 31 s on pve9 (E130); `--generate` and `--verify`
-  run the same generator, so all three go to pve9 (`remote-suite.sh derive`) or CI. *(E120, E130)*
+  run the same generator, so all three go to pve9 (`remote-suite.sh derive`) or CI. A battery's base is
+  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. *(E120, E130, E139)*
 - **R10** — verify a suite's targeted mode works before paying for the full run.
 - **R11** — never edit a suite that is running, or run one you are still editing. *(E11, E61, E81)*
 
@@ -2229,6 +2230,22 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E139 — ten suites rerun for a one-file fix; `--generate` run here (2026-11-17, R9)
+
+**Genesis.** After REV-20261117-B01 F1 (`zfs-backup.sh` and its test only), pve9 came back
+and I ran `remote-battery.sh 0d341c9d 0c0d72f0`: the base was the start of the batch, so
+`impact.sh` chose the same 11 suites that had passed on `d3e7d88c`, 811 s. With base
+`d3e7d88c` only zfsbackup was due, and it had passed on pve10 already. The Owner: "we have
+strict rules on the number of dependent suites". In the same round `reviewctl.sh --generate`
+ran twice on this PC, over two minutes each time.
+
+**Cause.** R9 known, not applied: I took the base from the response header instead of W2's
+`origin/main`. `--generate` was a habit from the response recipe.
+
+**Rule.** R9. The battery base is the one W2 names, `origin/main` before the merge: the
+change's own delta. Show the `--suites` list before the run. The batch range is not a
+battery base. `--generate` is not run on this PC.
 
 ### E138 — two merges on gate-only CI, reported as "the suites ran" (2026-11-17, R6)
 
