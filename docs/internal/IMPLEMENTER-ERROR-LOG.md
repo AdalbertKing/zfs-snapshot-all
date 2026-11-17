@@ -137,7 +137,7 @@ The same holds for a flag: before running a command "only to see the plan", read
 its own help or code which form plans and which executes. Leaving out `--yes` is not
 a dry run unless the command says so.
 
-*Evidence: E102, E103, E106 (2026-10-28, Tab+Enter on the restore summary -- the rule known and not applied).*
+*Evidence: E102, E103, E106 (2026-10-28, Tab+Enter on the restore summary -- the rule known and not applied), E137 (2026-11-17, a recipe Enter after the plan pressed Uruchom).*
 
 ### R15 — A shipped file names no customer and no lab host
 
@@ -2229,6 +2229,23 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E137 — a recipe Enter after the plan pressed Uruchom (2026-11-17, R14, repeat)
+
+**Genesis.** Tutorial screens for 1.0.25 (branch `docs/tutorial-1-0-25`). The
+capture recipes replay `tmux send-keys` sequences on the lab GUI. In the Polish
+local-copy (passive) recipe on pve11 one step too many sent Enter while the plan
+window was open; the focus was on `<Uruchom>`, and the wizard installed the relation
+`lokalna-hdd-vm`. Lab only, no copy had run yet. I removed it with
+`zfs-backup.sh delete-relation lokalna-hdd-vm --yes` (rc 0, no copies, root crontab
+unchanged) and sent the remaining wizard keys one at a time, reading each screen.
+
+**Cause.** R14: a recipe is a blind key sequence. It was written for the old wizard,
+which had fewer steps, so its last Enter landed on the plan instead of a step.
+
+**Rule.** R14. A recipe for a wizard stops at the plan window and never sends a key
+after it; when the step count changes, the recipe is replayed key by key, reading
+each screen, before it runs unattended again.
 
 ### E136 — a merge ran after the edit before it had failed (2026-11-16, R4)
 
