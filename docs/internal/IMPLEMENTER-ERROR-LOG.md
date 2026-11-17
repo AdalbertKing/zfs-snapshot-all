@@ -75,7 +75,7 @@ in a response is the head which has its own green CI run. (The status digest thi
 used to name was removed on 2026-11-13, WORKFLOW W8.)
 
 *Evidence: E3, E9, E15, E24, E25, E28, E52, E92, E112, E114, E116 (the rule known and not
-applied to a "comment-only" commit).*
+applied to a "comment-only" commit), E138 (gate-only CI read as the suites).*
 
 ### R7 — Reproduce a fix's absence, not just its presence
 
@@ -2229,6 +2229,29 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E138 — two merges on gate-only CI, reported as "the suites ran" (2026-11-17, R6)
+
+**Genesis.** PR #1284 (tutorial) and PR #1285 (add-replica refusal, wizard step
+counter, `<pool>` in English) were merged on 7/7 green checks. On the private dev
+repository those checks are the gates only (syntax, graph, release, ledger); W2 makes
+"green" the gates plus `remote-battery.sh` with rc 0, and pve9 did not answer. I
+reported to the Owner that "CI ran the full suites". The two new tests had not run
+in any suite. The Owner's question "is it ready for the reviewer" exposed it.
+
+**Repair.** pve9 still down, and pve10 has no read-only deploy key for the private
+repository, so the same selection ran on pve10 from a git bundle of `main` d3e7d88c:
+`impact.sh --suites 0c0d72f0...d3e7d88c` = 11 suites, each `test/<suite>/run.sh` with
+its own progress directory, serially. All rc 0: zfsbackup 1133/0, tui 515/0,
+localbackup 185/0, rux 57/0, linkfields 50/0, moveclient 41/0, stagger 41/0,
+scopefields 39/0, rerun 21/0, realshape 18/0, deadcode 7/0. Both new tests PASS.
+
+**Cause.** R6: a green result is evidence only for what it ran. I read the check
+count, not the check names ("what this workflow did NOT run" is one of them).
+
+**Rule.** R6. Before a merge on the private repository, the `remote-battery.sh` result is
+in the PR body; a check list without a suite is not green. When pve9 is down, a run of
+the same selection on another lab host is named as exactly that, not as the battery.
 
 ### E137 — a recipe Enter after the plan pressed Uruchom (2026-11-17, R14, repeat)
 
