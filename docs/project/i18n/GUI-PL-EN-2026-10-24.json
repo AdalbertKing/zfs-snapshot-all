@@ -15226,7 +15226,7 @@
    "k": "u1326",
    "pl_code": "Katalog na $TARGET, pod którym lądują odtworzone datasety (każdy pod swoją nazwą). Musi leżeć w <pula>/restore -- tylko tam zgoda na odzysk pozwala kolektorowi tworzyć.",
    "pl": "Katalog na $TARGET, pod którym lądują odtworzone datasety (każdy pod swoją nazwą). Musi leżeć w <pula>/restore -- tylko tam zgoda na odzysk pozwala kolektorowi tworzyć.",
-   "en": "The directory at $TARGET where the restored datasets are stored (each under its own name). It must be located in <pula>/restore—only there does the restore permission allow the collector to create it.",
+   "en": "The directory at $TARGET where the restored datasets are stored (each under its own name). It must be located in <pool>/restore—only there does the restore permission allow the collector to create it.",
    "origin": "owner-edit",
    "unclear": false,
    "where": [

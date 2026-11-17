@@ -50,3 +50,10 @@ reg = re.search(r"SETTINGS_REGISTRY='(.*?)'\n", open(os.path.join(repo, "zfs-bac
 nohelp = [f[0] for f in (l.split("|", 4) for l in (reg.group(1).splitlines() if reg else [])) if len(f) == 5 and f[4] not in cat]
 print("ok every-setting-help-has-an-entry" if reg and not nohelp
       else "bad every-setting-help-has-an-entry %s" % (", ".join(nohelp) if reg else "no SETTINGS_REGISTRY"))
+
+# Tutorial 1.0.25 (2026-11-17): "<pula>/restore" stood in the English GUI -- the Polish
+# placeholder copied into the English value. A value with a Polish word in <...> is refused.
+PLW = re.compile(r"<[^<>]{0,40}?(?:\bpula\b|ścieżk|nośnik|źródła|[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ])[^<>]{0,40}?>")
+plph = ["%r" % v[:70] for v in cat.values() if PLW.search(v)]
+print("ok no-polish-placeholder-in-english" if not plph
+      else "bad no-polish-placeholder-in-english %s" % "; ".join(plph[:5]))

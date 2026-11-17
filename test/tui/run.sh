@@ -4462,6 +4462,18 @@ if has "$NRLA" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kop
 else
     bad "new-relation: kopia lokalna chain -> --passive" "$NRLA" "$(printf '%s' "$NRLW" | grep -E 'PASYWNIE|polecany|Retencja' | cut -c1-200)" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -12 | tr '\n' ';')"
 fi
+# Tutorial 1.0.25 (2026-11-17): licznik kroków szedł 2 z 7, 3 z 8 (okno rodziny liczyło jeszcze
+# retencję źródła), 4 z 7; krok 1 mówił „z 8” (backup), zanim wybrano rodzaj. Teraz: krok 1 bez
+# licznika, w przebiegu „przyjmuję” jedna suma na wszystkich krokach; przy „own” retencja
+# źródła dochodzi po odpowiedzi (suma rośnie o ten krok, kontrola).
+nrl_tot() { printf '%s\n' "$1" | grep -o 'Nowa relacja -- krok [0-9]* z [0-9]*' | sed 's/.* z //' | sort -u | tr '\n' ' '; }
+if has "$NRLW" '--title ~ Nowa relacja: Jaka relacja?' && ! has "$NRLW" 'krok 1 z' \
+   && [ "$(nrl_tot "$NRLW")" = "7 " ] && has "$NRLW" 'Nowa relacja -- krok 3 z 7: Migawki naszej rodziny' \
+   && [ "$(nrl_tot "$NRLOW")" = "7 8 " ] && has "$NRLOW" 'Retencja źródła'; then
+    ok "new-relation: licznik kroków -- krok 1 bez sumy; kopia lokalna 'chain': 7 na każdym kroku (okno rodziny 3 z 7); 'own': retencja źródła dochodzi po odpowiedzi"
+else
+    bad "new-relation: licznik kroków" "chain: $(nrl_tot "$NRLW")" "own: $(nrl_tot "$NRLOW")" "$(printf '%s' "$NRLW" | grep -o 'Nowa relacja[^~]*' | head -10 | tr '\n' ';')"
+fi
 if has "$NRLO" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie ' && ! has "$NRLO" '--passive' \
    && has "$NRLOW" 'WŁASNE MIGAWKI: stare migawki naszej rodziny na źródle to resztki -- kopia robi własne,' && ! has "$NRLOW" 'PASYWNIE:'; then
     ok "new-relation: kopia lokalna ze zrodla z rodzina, odpowiedz 'own' -- bez --passive, podsumowanie WŁASNE MIGAWKI ... kopia robi własne (kontrola 'chain' wyzej)"
@@ -7569,7 +7581,7 @@ t_pl="$(ZFS_TUI_LANG=pl WHIPTAIL=true bash -c '. "$1/tui/wt-lib.sh"; T Dalej; T 
 t_en="$(env -u ZFS_TUI_LANG SETTINGS_FILE=/nonexistent WHIPTAIL=true bash -c '. "$1/tui/wt-lib.sh"; T Dalej; T "Nowa relacja -- krok %s z %s: %s" 1 6 X; T "tekst bez wpisu"' x "$REPO")"
 t_set="$(env -u ZFS_TUI_LANG SETTINGS_FILE="$LGS/settings.ini" WHIPTAIL=true bash -c '. "$1/tui/wt-lib.sh"; T Wstecz' x "$REPO")"
 rm -rf "$LGS"
-if [ "$(printf '%s\n' "$lc_out" | grep -c '^ok ')" -eq 3 ] \
+if [ "$(printf '%s\n' "$lc_out" | grep -c '^ok ')" -eq 4 ] \
    && has "$bar_pl" '3Relacje' && has "$bar_pl" '12Wyjście' \
    && has "$bar_en" '3Relations' && has "$bar_en" '12Quit' && ! has "$bar_en" 'Relacje' \
    && has "$bar_set" '3Relacje' \
