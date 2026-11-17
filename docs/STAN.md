@@ -4,16 +4,16 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-16, `main` = `2e216afe`; kandydat 1.0.25 = `main` po scaleniu tego PR-a.
+Stan na: 2026-11-17, `main` = `9152bfb9`; 1.0.25 wydana.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.24 (wydana 2026-11-16), nowe publiczne zfsbackup `7d3d91ca` (jeden commit, drzewo wydania `518bc96`, release of `f72c77cd`) | `git ls-remote` zfsbackup, 2026-11-16 |
-| kandydat, niewydany | 1.0.25: `--uninstall` odmawia przy niedokończonym `delete-relation` i przy usuniętym rekordzie bez dowodu (U1, REV-20261116-B02, PR #1270, #1277); instrukcja wdrożenia, krok 1: `--grant-datasets` (D1); statystyka w mailu z raportem (REV-20261116-B03, PR #1271, #1273) | `CHANGELOG.md` `[1.0.25]` |
+| ostatnia wersja (wydana) | 1.0.25 (wydana 2026-11-16), zfsbackup `18d10bcf`, release of `0c0d72f0` | `RELEASE-OF` w zfsbackup `main`, 2026-11-17 |
+| niewydane w `main` | `add-replica` odmawia zaszyfrowanego datasetu bez klucza bez `--raw`; stały licznik kroków kreatora; `<pool>` w GUI EN; tutorial 1.0.25 + porównanie z syncoid (REV-20261117-B01, PR #1284, #1285, #1286) | `CHANGELOG.md` `[Unreleased]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | wszystkie REV CLOSED; `publish-via-pve9.sh --dry-run` na `2e216afe`: rc 0; recenzent ogląda treść wydania raz, w tym PR; wydanie po wyraźnym poleceniu właściciela dla tej wersji (W12.4) | ten PR |
+| gotowość następnego wydania (W12.1) | czeka werdykt recenzenta na REV-20261117-B01 i polecenie właściciela; `publish-via-pve9.sh` wymaga pve9, który 2026-11-17 nie odpowiadał | REV-20261117-B01, sprawdzenie 2026-11-17 |
 
 ## Recenzje
 
