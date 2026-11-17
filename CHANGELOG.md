@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.26] — 2026-11-17
+
 - `add-replica` refuses a source with an encrypted dataset whose key is not loaded unless
   `--raw` is given (or the dataset is left out with `--exclude-child`). A plain send of it
   fails ("dataset key must be loaded"), so such a replica failed on its first run. The GUI
