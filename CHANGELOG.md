@@ -10,6 +10,8 @@ when they change how the tool is used.
   `--raw` is given (or the dataset is left out with `--exclude-child`). A plain send of it
   fails ("dataset key must be loaded"), so such a replica failed on its first run. The GUI
   wizard already adds `--raw` for an encrypted source.
+  When `zfs list` cannot answer (an error, an empty or malformed answer), `add-replica`
+  refuses as well and shows the error, instead of taking it as "no locked key".
 - New relation wizard: the step counter no longer jumps. Step 1 (the kind) shows no total,
   since the total depends on the kind; the window "snapshots of our family are already on
   the source" no longer counts the source-retention step before it is answered (a local copy

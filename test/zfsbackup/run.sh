@@ -15035,7 +15035,15 @@ ulock() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data") return 0 ;;
         "list -H -o name,encryption,keystatus -r hdd/data")
-            printf 'hdd/data\toff\t-\nhdd/data/enc\taes-256-gcm\t%s\nhdd/data/enc/docs\taes-256-gcm\t%s\n' "$ULOCK_KS" "$ULOCK_KS" ;;
+            case "${ULOCK_MODE:-}" in
+                fail)    echo "cannot open 'hdd/data': permission denied" >&2; return 1 ;;
+                partial) printf 'hdd/data\toff\t-\n'; return 1 ;;
+                empty)   return 0 ;;
+                short)   printf 'hdd/data\toff\t-\nhdd/data/enc\taes-256-gcm\n'; return 0 ;;
+                alien)   printf 'other/x\toff\t-\n'; return 0 ;;
+            esac
+            printf 'hdd/data\toff\t-\nhdd/data/enc\taes-256-gcm\t%s\nhdd/data/enc/docs\taes-256-gcm\t%s\n' "$ULOCK_KS" "$ULOCK_KS"
+            return 0 ;;
         esac; return 1; }
     zpool() { return 1; }
     cmd_add_replica lk --source=hdd/data --dst=repl/replica --config="$MG/u.conf" --plan "$@" ) 2>&1; }
@@ -15048,6 +15056,25 @@ if [ "$r1" -ne 0 ] && printf '%s' "$o1" | grep -q 'key not loaded: hdd/data/enc 
     ok "addreplica: encrypted child without its key and no --raw is refused; --raw, --exclude-child over it, a loaded key pass"
 else
     bad "addreplica: locked encrypted child" "no raw rc=$r1: $o1" "raw: $o2" "excluded: $o3" "loaded: $o4"
+fi
+# REV-20261117-B01 F1: the encryption read fails closed. rc != 0 (with or without a partial
+# answer), an empty answer, a row with two fields and a row outside the source each refuse
+# and name the source; the passing cases above show none of these refusals.
+ULOCK_REF='cannot read the encryption|no encryption row|unexpected encryption row'
+of=$(ULOCK_KS=available ULOCK_MODE=fail ulock); rf=$?
+op=$(ULOCK_KS=available ULOCK_MODE=partial ulock); rp=$?
+oe=$(ULOCK_KS=available ULOCK_MODE=empty ulock); re=$?
+os=$(ULOCK_KS=available ULOCK_MODE=short ulock); rs=$?
+oa=$(ULOCK_KS=available ULOCK_MODE=alien ulock); ra=$?
+if [ "$rf" -ne 0 ] && printf '%s' "$of" | grep -q "cannot read the encryption of 'hdd/data' (zfs list rc 1: cannot open 'hdd/data': permission denied" \
+   && [ "$rp" -ne 0 ] && printf '%s' "$op" | grep -q "cannot read the encryption of 'hdd/data' (zfs list rc 1" \
+   && [ "$re" -ne 0 ] && printf '%s' "$oe" | grep -q "no encryption row for 'hdd/data'" \
+   && [ "$rs" -ne 0 ] && printf '%s' "$os" | grep -q "unexpected encryption row for 'hdd/data'" \
+   && [ "$ra" -ne 0 ] && printf '%s' "$oa" | grep -q "unexpected encryption row for 'hdd/data'" \
+   && ! printf '%s' "$o2$o3$o4" | grep -Eq "$ULOCK_REF"; then
+    ok "addreplica: an unreadable, empty, partial or malformed encryption answer refuses; the passing cases do not"
+else
+    bad "addreplica: encryption read fails closed" "fail rc=$rf: $of" "partial rc=$rp: $op" "empty rc=$re: $oe" "short rc=$rs: $os" "alien rc=$ra: $oa" "pass: $o3 / $o4"
 fi
 # U183 (Site-A 2026-11-09): the plan says how big the first copy is, next to the medium's
 # free space -- the wizard shows it before EXECUTE. Too small: "!!!" with both numbers.
