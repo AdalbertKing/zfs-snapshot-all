@@ -15028,6 +15028,27 @@ if ! printf '%s' "$o1" | grep -q 'is in the slot but not imported' && printf '%s
 else
     bad "addreplica: not-checked warning (U179-6)" "named: $o1" "unnamed: $o2"
 fi
+# Tutorial lab 2026-11-17: a replica added without --raw over an encrypted child whose key
+# is not loaded failed on its first run ("dataset key must be loaded"). The command now
+# refuses it. Controls: --raw, --exclude-child over that child, a loaded key -- no refusal.
+ulock() { ( source "$ZFSBACKUP"
+    zfs() { case "$*" in
+        "list -H -o name hdd/data") return 0 ;;
+        "list -H -o name,encryption,keystatus -r hdd/data")
+            printf 'hdd/data\toff\t-\nhdd/data/enc\taes-256-gcm\t%s\nhdd/data/enc/docs\taes-256-gcm\t%s\n' "$ULOCK_KS" "$ULOCK_KS" ;;
+        esac; return 1; }
+    zpool() { return 1; }
+    cmd_add_replica lk --source=hdd/data --dst=repl/replica --config="$MG/u.conf" --plan "$@" ) 2>&1; }
+o1=$(ULOCK_KS=unavailable ulock); r1=$?
+o2=$(ULOCK_KS=unavailable ulock --raw)
+o3=$(ULOCK_KS=unavailable ulock --exclude-child=/enc)
+o4=$(ULOCK_KS=available ulock)
+if [ "$r1" -ne 0 ] && printf '%s' "$o1" | grep -q 'key not loaded: hdd/data/enc hdd/data/enc/docs --' \
+   && ! printf '%s' "$o2$o3$o4" | grep -q 'key not loaded'; then
+    ok "addreplica: encrypted child without its key and no --raw is refused; --raw, --exclude-child over it, a loaded key pass"
+else
+    bad "addreplica: locked encrypted child" "no raw rc=$r1: $o1" "raw: $o2" "excluded: $o3" "loaded: $o4"
+fi
 # U183 (Site-A 2026-11-09): the plan says how big the first copy is, next to the medium's
 # free space -- the wizard shows it before EXECUTE. Too small: "!!!" with both numbers.
 # Controls: room enough -> ">>>" line, no "!!!"; pool not imported -> size only, free checked

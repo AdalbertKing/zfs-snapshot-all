@@ -8683,6 +8683,30 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
             || die "add-replica: '$_s2' is not a dataset on this host. A replica copies what this machine already holds."
     done
 
+    # AN ENCRYPTED DATASET WITHOUT ITS KEY GOES ONLY RAW (tutorial lab, 2026-11-17).
+    # A plain `zfs send` of it fails with "dataset key must be loaded", so a replica
+    # installed without --raw over such a child failed on its first run. The GUI sets
+    # --raw itself when it sees encryption; here it is refused, not guessed. A child
+    # left out by --exclude-child is not checked; a loaded key sends plain, as before.
+    if [ "$rraw" -eq 0 ]; then
+        local _locked="" _ln _le _lk _x _skip _rl=()
+        [ "$rec" -eq 1 ] && _rl=(-r)
+        for _s2 in "${sources[@]}"; do
+            while IFS="$(printf '\t')" read -r _ln _le _lk; do
+                case "$_le" in off|-|'') continue ;; esac
+                [ "$_lk" = available ] && continue
+                _skip=0
+                for _x in ${xchild[@]+"${xchild[@]}"}; do
+                    printf '%s\n' "$_ln" | grep -Eq -- "$_x" && { _skip=1; break; }
+                done
+                [ "$_skip" -eq 1 ] || _locked="$_locked $_ln"
+            done <<LOCKEOF
+$(zfs list -H -o name,encryption,keystatus ${_rl[@]+"${_rl[@]}"} "$_s2" 2>/dev/null)
+LOCKEOF
+        done
+        [ -z "$_locked" ] || die "add-replica: encrypted, key not loaded:$_locked -- a plain send of these fails ('dataset key must be loaded'). Add --raw (the copy goes encrypted and needs no key), leave them out with --exclude-child, or load the key (zfs load-key) and run this again. Nothing was changed."
+    fi
+
     # THE MEDIUM MAY BE IN A SAFE, AND THAT IS NOT AN ERROR.
     #
     # The base dataset on the target is what tells the gate the RIGHT disk is in

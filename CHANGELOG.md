@@ -6,6 +6,16 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- `add-replica` refuses a source with an encrypted dataset whose key is not loaded unless
+  `--raw` is given (or the dataset is left out with `--exclude-child`). A plain send of it
+  fails ("dataset key must be loaded"), so such a replica failed on its first run. The GUI
+  wizard already adds `--raw` for an encrypted source.
+- New relation wizard: the step counter no longer jumps. Step 1 (the kind) shows no total,
+  since the total depends on the kind; the window "snapshots of our family are already on
+  the source" no longer counts the source-retention step before it is answered (a passive
+  local copy showed 7, 8, 7).
+- English GUI, restore window: `<pool>/restore` instead of the Polish `<pula>/restore`.
+
 ## [1.0.25] — 2026-11-16
 
 - `deploy.sh --uninstall` refuses while a `delete-relation` is still waiting for its source
