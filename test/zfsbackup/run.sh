@@ -15018,7 +15018,8 @@ fi
 # must not warn "in the slot but not imported ... not checked" about its own work.
 # Control: the same disk in the slot, not named by GUID, is still warned about.
 u1796() { ( source "$ZFSBACKUP"
-    zfs() { case "$*" in "list -H -o name hdd/data") return 0 ;; esac; return 1; }
+    zfs() { case "$*" in "list -H -o name hdd/data") return 0 ;;
+        "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;; esac; return 1; }
     zpool() { case "$1" in list) return 1 ;; import) printf '   pool: repl\n     id: 999\n' ;; esac; }
     cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" "$@" ) 2>&1; }
 printf '[defaults]\n\thost_label = h\n' > "$MG/u.conf"
@@ -15086,6 +15087,7 @@ u183p() { ( source "$ZFSBACKUP"
         "list -H -o name repl/replica/hdd/data") [ -n "${U183_ON:-}" ] ;;
         "get -H -p -o value used hdd/data") echo 2147483648 ;;
         "get -H -p -o value available repl/replica") echo "$U183_FREE" ;;
+        "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
         *) return 1 ;; esac; }
     zpool() { case "$1" in list) [ -n "${U183_IMP:-}" ] ;; *) return 1 ;; esac; }
     cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ) 2>&1; }
