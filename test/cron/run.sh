@@ -1065,6 +1065,26 @@ check "X9b exit 8 calls notify-warn.sh (without quiescing), never notify-fail" \
 ZFS_JOB_PROPAGATE_RC=1 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/engine.sh" 3; x10=$?
 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/engine.sh" 3; x10c=$?
 check "X10 ZFS_JOB_PROPAGATE_RC=1 exits with the command's rc; unset (cron) exits 0" "3:0" "$x10:$x10c"
+# X11 (U18, 2026-11-18): cron starts every job with PATH=/usr/bin:/bin, and ZFS before
+# 2.1 (PVE 6.4, Debian 10) has zfs/zpool only in /sbin and /usr/sbin -- every job of the
+# delegated account died "zfs: command not found". The wrapper must hand its command a
+# PATH holding both; an already complete PATH is left as it was.
+printf '#!/bin/sh\necho "$PATH" > %s/path\n' "$X_N" > "$X_N/showpath.sh"; chmod +x "$X_N/showpath.sh"
+env -i PATH=/usr/bin:/bin HOME="$X_N" /bin/bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/showpath.sh"
+check "X11 zfs-job.sh under cron's PATH gives its command /usr/sbin and /sbin" \
+      "/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" "$(cat "$X_N/path")"
+env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin HOME="$X_N" /bin/bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/showpath.sh"
+check "X11b a PATH that already holds them is not changed" \
+      "/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin" "$(cat "$X_N/path")"
+# X11c: the scripts cron calls directly (not through zfs-job.sh) carry the same line.
+# A new script called straight from a crontab line belongs on this list.
+U18_LINE='for _u18 in /usr/local/sbin /usr/sbin /sbin; do case ":${PATH:-}:" in *":$_u18:"*) ;; *) PATH="${PATH:-/usr/bin:/bin}:$_u18" ;; esac; done; unset _u18; export PATH'
+u18_miss=""
+for f in zfs-job.sh check-snap-age.sh zfs-media-gate.sh update-control.sh hostscripts/alert-digest.sh \
+         hostscripts/capacity-guard.sh hostscripts/growth-guard.sh hostscripts/check-pool-capacity.sh; do
+    grep -qxF -- "$U18_LINE" "$REPO/$f" || u18_miss="$u18_miss $f"
+done
+check "X11c every script cron starts directly widens PATH for zfs/zpool" "" "$u18_miss"
 
 # ===========================================================================
 # PG. PVE GUEST GUARD (owner 2026-10-28, 1.0.x). zfs-job.sh --pve-guests=HOST:IDS
