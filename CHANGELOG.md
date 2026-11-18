@@ -18,7 +18,9 @@ First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
   same data with a common snapshot lie under another dataset asks "To <that one> / To
   <chosen>"; copies with a common snapshot in another layout than `<target>/<source>` are
   listed with the `zfs rename -p` that makes them usable. Before, this showed only in the
-  side panel, which appears from 110 columns.
+  side panel, which appears from 110 columns. The question also follows Ins (a new
+  dataset). The full-copy estimate no longer counts a child dataset twice (its parent's USED
+  already holds it).
 - `deploy.sh` installs `ntfs-3g` (optional): browsing a Windows guest's copy refused "no
   NTFS driver" on a kernel without `ntfs3` (PVE 6.4).
 - Local copy for an account (`--local-user`, `--install`): the guest-freeze grant is added

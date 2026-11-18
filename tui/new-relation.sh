@@ -361,10 +361,10 @@ json.dump(anyd, open(sys.argv[1] + ".any", "w", encoding="utf-8"))' "$TMPD/fs.al
         if [ -s "$TMPD/fs.all" ]; then
             browse_target; rc=$?
             case "$rc" in
-                0) target_ok || continue
+                0|2) if [ "$rc" = 2 ]; then new_target_name "$NEW_UNDER" || continue; fi
+                   target_ok || continue
                    check_target_hints
                    case "$?" in 0) return 0 ;; 2) rm -f "$TMPD/snaps.all"; return 1 ;; *) continue ;; esac ;;
-                2) new_target_name "$NEW_UNDER" || continue; target_ok && return 0; continue ;;
                 *) return 1 ;;
             esac
         fi
@@ -374,7 +374,9 @@ json.dump(anyd, open(sys.argv[1] + ".any", "w", encoding="utf-8"))' "$TMPD/fs.al
            --inputbox "$(Tv 'Dataset na TYM hoście, pod którym mają lądować kopie (np. hdd/backups).\nKopie trafią pod:  <to>$lv/<dataset źródła>' '$lv' "$lv")" 11 "$W" "$TARGET" || return 1
         t="${WT_OUT// /}"
         case "$t" in ''|/*|*/|*[!A-Za-z0-9._:/-]*) wt --title "$(T 'Zła ścieżka')" --msgbox "$(Tv ''\''$WT_OUT'\'' nie wygląda na nazwę datasetu (pula/nazwa, bez / na początku i końcu).' '$WT_OUT' "$WT_OUT")" 9 "$W"; continue ;; esac
-        TARGET="$t"; target_ok && return 0
+        TARGET="$t"; target_ok || continue
+        check_target_hints
+        case "$?" in 0) return 0 ;; 2) rm -f "$TMPD/snaps.all"; return 1 ;; esac
     done
 }
 # Ins w drzewie „Dokąd”: nowy dataset pod podświetlonym (powstanie przy instalacji). 0 = TARGET.
@@ -403,7 +405,7 @@ d = json.load(open(sys.argv[1], encoding="utf-8")); t = sys.argv[2]
 b = d.get("best") or ""
 inc = d.get("inc", {})
 if b and b != t and inc.get(t, 0) < inc.get(b, 0):
-    print("best\t%s\t%s" % (b, d.get("human", {}).get(t, "?")))
+    print("best\t%s\t%s" % (b, d.get("human", {}).get(t) or d.get("all", "?")))
 for s, nc in sorted(d.get("moved", {}).items()):
     print("moved\t%s\t%s\t%s" % (s, nc[0], nc[1]))
 PYEOF
@@ -527,6 +529,11 @@ def plan(t):
     return out
 def size(sname):
     return (anyd.get(sname) or [None, None])[1]
+# USED rodzica zawiera dzieci: sumuj tylko źródła bez przodka w tym samym zbiorze.
+def fullsize(srcs):
+    srcs = set(srcs)
+    return sum(float(size(s) or 0) for s in srcs
+               if not any(s.startswith(p + "/") for p in srcs))
 plans = dict((t, plan(t)) for t in names)
 inc_count = dict((t, sum(1 for x in plans[t] if x[2] == "inc")) for t in names)
 best = max(names, key=lambda t: (inc_count[t], t.count("/"))) if names else ""
@@ -599,7 +606,7 @@ for t in names:
             elif inc:
                 f.append(["g", _("Tryb      PRZYROSTOWO, %d z %d") % (len(inc), len(pl))])
             else:
-                tot = sum(float(size(x[0]) or 0) for x in full)
+                tot = fullsize(x[0] for x in full)
                 f.append(["w", _("Tryb      PEŁNA, ok. %s") % human(tot)])
             if inc:
                 f.append(["", _("Wspólna   %s") % inc[0][3]])
@@ -642,9 +649,11 @@ spec = {"title": title, "single": True, "selectable": names, "fit": True, "curso
 json.dump(spec, open(os.path.join(D, "tree-spec.json"), "w", encoding="utf-8"), ensure_ascii=False)
 # Dla potwierdzenia po wyborze (check_target_hints): panel faktów jest tylko w szerokim oknie.
 hints = {"best": best, "inc": inc_count,
-         "full": dict((t, sum(float(size(x[0]) or 0) for x in plans[t] if x[2] != "inc")) for t in names),
-         "human": dict((t, human(sum(float(size(x[0]) or 0) for x in plans[t] if x[2] != "inc"))) for t in names),
-         "moved": dict((s, [n, c]) for s, (n, c) in moved.items())}
+         "full": dict((t, fullsize(x[0] for x in plans[t] if x[2] != "inc")) for t in names),
+         "human": dict((t, human(fullsize(x[0] for x in plans[t] if x[2] != "inc"))) for t in names),
+         "moved": dict((s, [n, c]) for s, (n, c) in moved.items()),
+         # nowy dataset (Ins) nie ma planu: pełna kopia wszystkich źródeł
+         "all": human(fullsize(x[0] for t in names for x in plans[t]))}
 json.dump(hints, open(os.path.join(D, "target-hints.json"), "w", encoding="utf-8"), ensure_ascii=False)
 PYEOF
     ${ZFS_TREE:-$PY $HERE/tui/tree.py} --spec "$TMPD/tree-spec.json" --out "$TMPD/tree-out.json" || return 1
