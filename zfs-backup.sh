@@ -250,7 +250,7 @@ Usage:
                                     The cleanest source preset creates NOTHING: drop
                                     [dataset], keep [prune]. See profiles/README.md,
                                     "A profile that only prunes".
-                [--local-user=NAME] [--recursive=flat|atomic] [--install] [--yes|-y]
+                [--local-user=NAME] [--recursive=flat|atomic|no] [--install] [--yes|-y]
                 [--name=NAME] [--exclude-child=REGEX]... [--exclude-family=A,B]
                                     LOCAL backup ('local-backup ...' is an alias).
                                     --name=NAME:       a LOCAL RELATIONSHIP -- a record
@@ -9566,7 +9566,7 @@ cmd_local_backup() {
                 case "$lb_recursion" in
                     flat|atomic) ;;
                     no) lb_recursion="" ;;
-                    *) die "local-backup: --recursive must be 'flat' (each descendant its own snapshot and prune) or 'atomic' (one zfs snapshot -r of the subtree), got '$lb_recursion'" ;;
+                    *) die "local-backup: --recursive must be 'flat' (each descendant its own snapshot and prune) or 'atomic' (one zfs snapshot -r of the subtree) or 'no' (the source alone), got '$lb_recursion'" ;;
                 esac ;;
             *) die "local-backup: unknown option $a" ;;
         esac
@@ -9807,7 +9807,7 @@ cmd_local_backup() {
         for _r in "${roots[@]}"; do
             _kids="$(zfs list -H -o name -t filesystem,volume -r -d 1 -- "$_r" 2>/dev/null | grep -F -- "$_r/" | head -5)"
             [ -n "$_kids" ] || continue
-            die "local-backup: source '$_r' has children (for example: $(printf '%s' "$_kids" | tr '\n' ' ')) and no --recursive was given -- without it only '$_r' itself is copied, not its children. Choose: --recursive=flat (each child its own snapshot, copy and prune; what the wizard uses), --recursive=atomic (one zfs snapshot -r of the subtree), or --recursive=no (only '$_r' itself). Nothing was changed."
+            die "local-backup: source '$_r' has children (for example: $(printf '%s' "$_kids" | tr '\n' ' ')) and no --recursive was given -- without it only '$_r' itself is copied, not its children. Choose: --recursive=flat (each child its own snapshot, copy and prune; what the wizard uses), --recursive=atomic (one zfs snapshot -r of the subtree), or --recursive=no (only '$_r' itself). The relation was not created."
         done
     fi
 
