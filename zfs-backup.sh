@@ -6463,18 +6463,54 @@ quiesce_whitelist_gaps() {
 # an empty container an older root job left mounted. The first copy into it is a full
 # `zfs recv -F`, which must unmount it, and on Linux a delegated account cannot (U16,
 # first install 2026-11-18: "cannot unmount ... unmount failed" on the parent only).
+#
+# REV-20261118-B01 F1: this answer makes --install run `zfs unmount` as root, so a read that
+# failed is never "empty". rc 0 = the list is complete; rc 1 = some read failed or answered
+# something unexpected, the reason on stderr, and the caller must not unmount anything.
+# A landing that does not exist yet (the first copy creates it) is the one non-zero answer
+# taken as "nothing here": rc 1 with zfs's own "dataset does not exist", read under LC_ALL=C.
 lb_mounted_empty_landings() {
-    local t="$1" r n ty m ref; shift
+    local t="$1" r out rc err n ty m ref v; shift
     [ -n "$t" ] || return 0
     for r in "$@"; do
+        err=$(mktemp) || { echo "mktemp failed" >&2; return 1; }
+        out=$(LC_ALL=C zfs list -H -p -r -o name,type,mounted,referenced -- "$t/$r" 2>"$err"); rc=$?
+        if [ "$rc" -ne 0 ]; then
+            if [ "$rc" -eq 1 ] && [ -z "$out" ] && [ "$(cat "$err")" = "cannot open '$t/$r': dataset does not exist" ]; then
+                rm -f "$err"; continue
+            fi
+            echo "zfs list -r '$t/$r' failed (rc=$rc): $(head -c 300 "$err")" >&2; rm -f "$err"; return 1
+        fi
+        rm -f "$err"
         while IFS=$'\t' read -r n ty m ref; do
-            [ "$ty" = filesystem ] && [ "$m" = yes ] || continue
-            case "$ref" in ''|*[!0-9]*) continue ;; esac
-            [ "$ref" -lt 1048576 ] || continue
-            [ -z "$(local_newest_snapshot "$n")" ] || continue
-            printf '%s\n' "$n"
-        done < <(zfs list -H -p -r -o name,type,mounted,referenced -- "$t/$r" 2>/dev/null)
+            [ -n "$n$ty$m$ref" ] || continue
+            case "$n" in "$t/$r"|"$t/$r"/*) ;; *) echo "zfs list -r '$t/$r' answered an unexpected row: '$n'" >&2; return 1 ;; esac
+            case "$ref" in ''|*[!0-9]*) echo "zfs list -r '$t/$r': unexpected referenced='$ref' for '$n'" >&2; return 1 ;; esac
+            # Only a row that could be a candidate is asked again, one by one.
+            [ "$ty" = filesystem ] && [ "$m" = yes ] && [ "$ref" -lt 1048576 ] || continue
+            lb_landing_state "$n"; v=$?
+            case "$v" in 0) printf '%s\n' "$n" ;; 1) ;; *) return 1 ;; esac
+        done <<<"$out"
     done
+}
+
+# lb_landing_state <dataset> -> 0 = mounted file system, under 1 MiB referenced, no snapshot
+# of its own (an unmount candidate); 1 = not one; 2 = unreadable or unexpected (reason on
+# stderr). --install asks again right before it unmounts, so a dataset that changed after
+# the plan's listing is not touched on the old answer.
+lb_landing_state() {
+    local n="$1" row rc ty m ref snaps
+    row=$(LC_ALL=C zfs get -H -p -o value type,mounted,referenced -- "$n" 2>/dev/null); rc=$?
+    [ "$rc" -eq 0 ] || { echo "zfs get on '$n' failed (rc=$rc)" >&2; return 2; }
+    { IFS= read -r ty; IFS= read -r m; IFS= read -r ref; } <<<"$row"
+    case "$ty" in filesystem) ;; volume|snapshot|bookmark) return 1 ;; *) echo "zfs get on '$n': unexpected type '$ty'" >&2; return 2 ;; esac
+    case "$m" in yes) ;; no) return 1 ;; *) echo "zfs get on '$n': unexpected mounted='$m'" >&2; return 2 ;; esac
+    case "$ref" in ''|*[!0-9]*) echo "zfs get on '$n': unexpected referenced='$ref'" >&2; return 2 ;; esac
+    [ "$ref" -lt 1048576 ] || return 1
+    snaps=$(LC_ALL=C zfs list -H -t snapshot -o name -d 1 -- "$n" 2>/dev/null); rc=$?
+    [ "$rc" -eq 0 ] || { echo "zfs list -t snapshot on '$n' failed (rc=$rc)" >&2; return 2; }
+    [ -z "$snaps" ] || return 1
+    return 0
 }
 
 # lb_quiesce_gaps_here <account> <block file> <root>... -> the quiesce_whitelist_gaps rows
@@ -9802,10 +9838,20 @@ cmd_local_backup() {
     # WARNING in the account's log (clean Debian 12, lab 2026-11-18). Recursion is a
     # choice the operator has to make, not a default this path may guess: refuse, and
     # name the three answers. --recursive=no keeps the old behaviour on purpose.
+    # REV-20261118-B02 F1: an unreadable listing is not "no children" -- that was the old
+    # silent partial copy again. rc != 0, a listing without the source's own row, or a row
+    # that is neither the source nor a direct child refuses; no pipeline, so no pipefail
+    # status to lose.
     if [ "$lb_recursion_given" -eq 0 ]; then
-        local _kids _r
+        local _kids _r _kl _krc _kbad
         for _r in "${roots[@]}"; do
-            _kids="$(zfs list -H -o name -t filesystem,volume -r -d 1 -- "$_r" 2>/dev/null | grep -F -- "$_r/" | head -5)"
+            _kl="$(zfs list -H -o name -t filesystem,volume -r -d 1 -- "$_r" 2>/dev/null)"; _krc=$?
+            _kbad=$(awk -v s="$_r" '$0 == s { self = 1; next } index($0, s "/") != 1 || index(substr($0, length(s) + 2), "/") { bad = 1 }
+                END { print (self && !bad) ? "" : "x" }' <<<"$_kl")
+            if [ "$_krc" -ne 0 ] || [ -n "$_kbad" ]; then
+                die "local-backup: could not read whether source '$_r' has children (zfs list -r -d 1: rc=$_krc$([ "$_krc" -eq 0 ] && printf ', unexpected listing')) -- without knowing, the copy could leave its children out. Fix the read, or say it yourself: --recursive=flat, --recursive=atomic, or --recursive=no (only '$_r' itself). The relation was not created."
+            fi
+            _kids=$(awk -v s="$_r" 'index($0, s "/") == 1 && n < 5 { print; n++ }' <<<"$_kl")
             [ -n "$_kids" ] || continue
             die "local-backup: source '$_r' has children (for example: $(printf '%s' "$_kids" | tr '\n' ' ')) and no --recursive was given -- without it only '$_r' itself is copied, not its children. Choose: --recursive=flat (each child its own snapshot, copy and prune; what the wizard uses), --recursive=atomic (one zfs snapshot -r of the subtree), or --recursive=no (only '$_r' itself). The relation was not created."
         done
@@ -10384,11 +10430,17 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     if [ "$do_install" -ne 1 ]; then
         # U16/U13: what --install will do as root for the account, said in the plan.
         if [ -n "$LOCAL_USER" ]; then
-            local _pm _pq
+            local _pm _pq _pl _plerr
             if [ "$no_copy" -eq 0 ]; then
-                while IFS= read -r _pm; do
-                    [ -n "$_pm" ] && echo "  Landing dataset:  $_pm is mounted, empty, without snapshots -- --install unmounts it and sets canmount=noauto ('$LOCAL_USER' cannot unmount it for the first full receive)"
-                done < <(lb_mounted_empty_landings "$target" "${roots[@]}")
+                _plerr=$(mktemp)
+                if _pl=$(lb_mounted_empty_landings "$target" "${roots[@]}" 2>"$_plerr"); then
+                    while IFS= read -r _pm; do
+                        [ -n "$_pm" ] && echo "  Landing dataset:  $_pm is mounted, empty, without snapshots -- --install unmounts it and sets canmount=noauto ('$LOCAL_USER' cannot unmount it for the first full receive; zfs unmount itself refuses a busy file system, this is no proof that nothing uses the mount)"
+                    done <<<"$_pl"
+                else
+                    echo "  Landing dataset:  could not be read under '$target' ($(cat "$_plerr")) -- --install will refuse until it can, rather than unmount on a guess"
+                fi
+                rm -f "$_plerr"
             fi
             _pq=$(mktemp) && gencron_as_target -c "$cand" > "$_pq" 2>/dev/null \
                 && [ -n "$(lb_quiesce_gaps_here "$LOCAL_USER" "$_pq" "${roots[@]}")" ] \
@@ -10538,15 +10590,23 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
         # and on Linux only root can unmount it, so the account's receive failed with
         # "cannot unmount". Root does it here, once, and only on an empty container.
         if [ "$no_copy" -eq 0 ]; then
-            local _um
+            local _um _uml _umerr _umv
+            _umerr=$(mktemp) || { rm -f "$cand"; die "mktemp failed for the landing check"; }
+            _uml=$(lb_mounted_empty_landings "$target" "${roots[@]}" 2>"$_umerr") \
+                || { _umv=$(cat "$_umerr"); rm -f "$_umerr" "$cand"; die "local-backup: could not read the landing datasets under '$target' ($_umv) -- an unreadable answer is not 'empty', so nothing is unmounted on a guess. NOTHING was installed and $config is untouched; fix the read and run again."; }
+            rm -f "$_umerr"
             while IFS= read -r _um; do
                 [ -n "$_um" ] || continue
+                # Asked again right before the unmount: the answer above may be stale.
+                lb_landing_state "$_um" 2>/dev/null; _umv=$?
+                [ "$_umv" -eq 0 ] \
+                    || { rm -f "$cand"; die "local-backup: '$_um' is no longer a mounted, empty landing without snapshots (or could not be read again, state $_umv) -- not unmounting it. NOTHING was installed and $config is untouched; run again."; }
                 # No `--` after `zfs set`: it reads it as a second dataset name and fails
                 # having set the first (lab, 2026-11-18). A listed name never starts with -.
                 zfs unmount -- "$_um" && zfs set canmount=noauto "$_um" \
                     || { rm -f "$cand"; die "local-backup: could not unmount the empty landing dataset '$_um' (or set canmount=noauto) -- '$LOCAL_USER' cannot receive into it while it is mounted. NOTHING was installed and $config is untouched."; }
                 log "local-backup: unmounted '$_um' and set canmount=noauto (empty, no snapshots, mounted: '$LOCAL_USER' could not have received into it)"
-            done < <(lb_mounted_empty_landings "$target" "${roots[@]}")
+            done <<<"$_uml"
         fi
         # U13 (first install, 2026-11-18): a template that freezes guests (-q) on an account
         # without the freeze grant failed every frozen tier (exit 3) or took them unfrozen.

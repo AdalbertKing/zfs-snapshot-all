@@ -46,8 +46,20 @@ mkdir -p "$WORK/bin"
 # `zfs list -H -o name -- <ds>`.
 cat > "$WORK/bin/zfs" <<'EOF'
 #!/bin/sh
-# 2026-11-18: `-r -d 1` (children of a source) answers LB_KIDS, else nothing.
-case " $* " in *" filesystem,volume -r -d 1 "*) [ -n "${LB_KIDS:-}" ] && printf '%s\n' $LB_KIDS; exit 0 ;; esac
+# 2026-11-18: `-r -d 1` (children of a source) answers LB_KIDS, else the source alone
+# (zfs lists the dataset itself first). LB_KIDS_RC set: LB_KIDS (maybe empty) with that rc.
+case " $* " in *" filesystem,volume -r -d 1 "*)
+    for a in "$@"; do ds="$a"; done
+    if [ -n "${LB_KIDS_RC:-}" ]; then [ -n "${LB_KIDS:-}" ] && printf '%s\n' $LB_KIDS; exit "$LB_KIDS_RC"; fi
+    printf '%s\n' ${LB_KIDS:-$ds}; exit 0 ;; esac
+# REV-20261118-B01: the landing listing answers LB_LAND (%b rows) with rc LB_LAND_RC; unset
+# -> falls through to "does not exist". `zfs get type,mounted,referenced` answers LB_GET
+# (%b, one value per line) with rc LB_GET_RC.
+case " $* " in *" name,type,mounted,referenced "*)
+    [ -n "${LB_LAND+x}" ] && { [ -n "$LB_LAND" ] && printf '%b\n' "$LB_LAND"; [ -n "${LB_LAND_ERR:-}" ] && echo "$LB_LAND_ERR" >&2; exit "${LB_LAND_RC:-0}"; } ;; esac
+case " $* " in *" type,mounted,referenced "*) [ -n "${LB_GET:-}" ] && printf '%b\n' "$LB_GET"; exit "${LB_GET_RC:-0}" ;; esac
+# LB_SNAPS_RC: the snapshot listing fails with that rc.
+case " $* " in *" snapshot "*) [ -n "${LB_SNAPS_RC:-}" ] && exit "$LB_SNAPS_RC" ;; esac
 # Site-B 2026-11-04: `-o name,createtxg` answers LB_TXG ("name<TAB>txg" lines), for the
 # rehearsal's history rule (probe_conflicts_are_history).
 case " $* " in *" name,createtxg "*) [ -n "${LB_TXG:-}" ] && printf '%b\n' "$LB_TXG"; exit 0 ;; esac
@@ -436,6 +448,48 @@ done
 out="$(LB_KIDS="rpool/data" run --source=rpool/data --target=hdd/backups --config="$WORK/kids0.conf")"; rc=$?
 [ "$rc" -eq 0 ] && ok "kids: a source without children needs no --recursive" \
     || bad "kids: a source without children needs no --recursive" "rc=$rc $(printf '%s' "$out" | tail -1)"
+# REV-20261118-B02 F1: an unreadable children listing is not "no children".
+for _kc in "1||rc1, no output" "1|rpool/data|rc1, the source row only" "0|rpool/data rpool/other|a row outside the source" \
+           "0|rpool/data/vm-1/deep|no source row, a grandchild"; do
+    IFS='|' read -r _krc _kls _klabel <<<"$_kc"
+    out="$(LB_KIDS_RC=$_krc LB_KIDS="$_kls" run --source=rpool/data --target=hdd/backups --config="$WORK/kidsE.conf")"; rc=$?
+    { [ "$rc" -ne 0 ] && grep -q "could not read whether source 'rpool/data' has children" <<<"$out" && grep -q -- '--recursive=no' <<<"$out"; } \
+        && ok "kids B02: $_klabel -> refused, not taken as no children" \
+        || bad "kids B02: $_klabel -> refused" "rc=$rc $(printf '%s' "$out" | tail -1)"
+done
+out="$(LB_KIDS_RC=1 LB_KIDS="" run --source=rpool/data --target=hdd/backups --recursive=no --config="$WORK/kidsEno.conf")"; rc=$?
+[ "$rc" -eq 0 ] && ok "kids B02: --recursive=no is the operator's answer, no listing needed" \
+    || bad "kids B02: --recursive=no with an unreadable listing" "rc=$rc $(printf '%s' "$out" | tail -1)"
+
+# ---- REV-20261118-B01 F1: the landing probe that lets --install unmount as root ----
+# rc 0 + the list when every read worked; rc 1 + a reason when any read failed.
+lbl() {   # env... -> "rc|stdout|stderr" of lb_mounted_empty_landings hdd/backups rpool/data
+    local o e r
+    e=$(mktemp)
+    o=$( PATH="$WORK/bin:$PATH" lb_mounted_empty_landings hdd/backups rpool/data 2>"$e" ); r=$?
+    printf '%s|%s|%s' "$r" "$o" "$(cat "$e")"; rm -f "$e"
+}
+L_ROW='hdd/backups/rpool/data\tfilesystem\tyes\t98304'
+_l=$(unset LB_LAND; lbl)
+[ "$_l" = "0||" ] && ok "landing B01: no landing yet (zfs: does not exist) -> nothing to unmount, rc 0" || bad "landing B01: absent" "$_l"
+_l=$(LB_LAND="$L_ROW" LB_GET='filesystem\nyes\n98304' lbl)
+[ "$_l" = "0|hdd/backups/rpool/data|" ] && ok "landing B01: mounted, empty, no snapshot -> the one candidate" || bad "landing B01: empty" "$_l"
+_l=$(LB_LAND="$L_ROW" LB_GET='filesystem\nyes\n98304' LB_SNAPS="hdd/backups/rpool/data@a" lbl)
+[ "$_l" = "0||" ] && ok "landing B01: with a snapshot -> not a candidate" || bad "landing B01: with snapshots" "$_l"
+_l=$(LB_LAND="" LB_LAND_RC=2 LB_LAND_ERR="permission denied" lbl)
+case "$_l" in "1||"*"rc=2"*"permission denied"*) ok "landing B01: the listing fails -> rc 1 with the reason, no candidate" ;; *) bad "landing B01: listing error" "$_l" ;; esac
+_l=$(LB_LAND="" LB_LAND_RC=1 LB_LAND_ERR="cannot open 'hdd/backups/rpool/data': I/O error" lbl)
+case "$_l" in "1||"*) ok "landing B01: rc 1 with another error than 'does not exist' -> unreadable, not absent" ;; *) bad "landing B01: rc1 other error" "$_l" ;; esac
+_l=$(LB_LAND="$L_ROW" LB_GET='filesystem\nyes\n98304' LB_SNAPS_RC=1 lbl)
+case "$_l" in "1||"*"snapshot"*"rc=1"*) ok "landing B01: the snapshot query fails -> rc 1, not 'no snapshots'" ;; *) bad "landing B01: snapshot query error" "$_l" ;; esac
+_l=$(LB_LAND="$L_ROW" LB_GET_RC=1 lbl)
+case "$_l" in "1||"*) ok "landing B01: the per-dataset re-read fails -> rc 1" ;; *) bad "landing B01: zfs get error" "$_l" ;; esac
+_l=$(LB_LAND='hdd/other\tfilesystem\tyes\t1' lbl)
+case "$_l" in "1||"*"unexpected row"*) ok "landing B01: a row outside the landing -> rc 1" ;; *) bad "landing B01: foreign row" "$_l" ;; esac
+_l=$(LB_LAND="$L_ROW" LB_GET='filesystem\nno\n98304' lbl)
+[ "$_l" = "0||" ] && ok "landing B01: unmounted since the listing (re-read) -> not a candidate" || bad "landing B01: changed state" "$_l"
+_l=$(LB_LAND='hdd/backups/rpool/data\tfilesystem\tyes\t5000000' lbl)
+[ "$_l" = "0||" ] && ok "landing B01: 1 MiB or more referenced -> not a candidate, not re-read" || bad "landing B01: big" "$_l"
 
 # ---- accepted: planning installs NOTHING (no crontab WRITE across every plan) --
 if [ ! -e "$WORK/crontab-writes" ]; then
@@ -1570,6 +1624,13 @@ cat > "$WORK/bin3/zfs" <<'EOF'
 # inventory query; INVENTORY holds the answer. Everything else falls through to
 # the existence stub, which is what every other assertion in this suite uses.
 case " $* " in
+  *" -t filesystem,volume -r -d 1 "*)
+      # A source's children (REV-20261118-B02): zfs lists the source itself, then its
+      # direct children -- here, those of the inventory.
+      for a in "$@"; do ds="$a"; done
+      printf '%s\n' ${INVENTORY:-rpool rpool/ROOT rpool/ROOT/pve-1 rpool/swap rpool/vmstore rpool/db hdd hdd/store} \
+          | awk -v s="$ds" 'BEGIN { print s } index($0, s "/") == 1 && !index(substr($0, length(s) + 2), "/")'
+      exit 0 ;;
   *" -t filesystem,volume "*)
       printf '%s\n' ${INVENTORY:-rpool rpool/ROOT rpool/ROOT/pve-1 rpool/swap rpool/vmstore rpool/db hdd hdd/store}
       exit 0 ;;

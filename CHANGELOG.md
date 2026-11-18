@@ -48,7 +48,9 @@ First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
 - Local copy for an account (`--local-user`, `--install`): the guest-freeze grant is added
   when the template freezes guests the account may not freeze; a mounted landing dataset
   with no snapshots and under 1 MiB of its own data is unmounted and set `canmount=noauto` (the account cannot
-  unmount it for the first full receive). The plan names both. The install-time freeze
+  unmount it for the first full receive). If any read of the landing fails, `--install`
+  refuses instead of unmounting, and it reads each dataset again right before the unmount.
+  The plan names both. The install-time freeze
   check now reads local copies too (it read only `snapsend.sh` and `snapget.sh -s`).
 - `deploy.sh` creates the account's `cron.log` and stats log as the account's and hands a
   root-owned one back; `zfs-job.sh` says in words (stderr, syslog) when it cannot write the
@@ -62,6 +64,7 @@ Clean Debian 12 from zero (2026-11-18):
   nothing and every run ended rc 0 with only a warning in the log. The refusal names
   `--recursive=flat` (what the wizard uses), `atomic` (one recursive snapshot of the
   subtree) and `no` (the source alone, the old behaviour). The wizard always passes `--recursive=flat` and is not affected.
+  A children listing that cannot be read is refused too; it no longer counts as "no children".
 - `local-backup --install` for an account that exists but has no checkout of its own (its
   first creation died after `useradd`, e.g. at `git clone`) finishes its deployment
   (`deploy.sh --backup-user`) instead of refusing with "run deploy.sh --backup-user".
