@@ -944,5 +944,8 @@
 "datasetów": "datasets",
 "BŁĄD %d/%d": "FAILED %d/%d",
 "dysk podłączony, kopia za ~%s": "disk connected, copy in ~%s",
-"%s -- szczegóły w F6": "%s -- details in F6"
+"%s -- szczegóły w F6": "%s -- details in F6",
+"Konta $ACCT nie ma na tym hoście, a bez niego plan nie pokaże linii crona. Założyć je teraz (deploy.sh --backup-user=$ACCT)?": "Account $ACCT does not exist on this host, and without it the plan cannot show its cron lines. Create it now (deploy.sh --backup-user=$ACCT)?",
+"Zakładam konto $ACCT...": "Creating account $ACCT...",
+"Nie udało się założyć konta. Koniec dziennika deploy.sh:": "The account could not be created. End of the deploy.sh log:"
 }

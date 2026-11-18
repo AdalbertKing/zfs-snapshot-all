@@ -1418,6 +1418,21 @@ step_summary() {    # 0 = wykonano (RC_RUN), 1 = wstecz, 2 = do datasetów, 3 = 
         check_pruners; rc=$?
         case "$rc" in 0) ;; 1) return 1 ;; *) return "$rc" ;; esac     # Wstecz = karta (okna podsumowania już nie ma)
         build_argv
+        # U9 (pierwsza instalacja, 2026-11-18): domyślne konto zfsbackup nie istniało, plan
+        # czasownika odmawiał (bez konta nie pokaże jego linii crona), a okno odmowy nie dawało
+        # Uruchom. Konto zakłada się tutaj, na jedno pytanie, i dopiero potem plan.
+        local _acct; _acct="$(account_name)"
+        if [ -n "$_acct" ] && ! id -u "$_acct" >/dev/null 2>&1; then
+            wt --title "$(title 10 "$(T 'Konto')")" --yesno "$(Tv 'Konta $ACCT nie ma na tym hoście, a bez niego plan nie pokaże linii crona. Założyć je teraz (deploy.sh --backup-user=$ACCT)?' '$ACCT' "$_acct")" "$H" "$W" || return 4
+            local -a _dargs=("--backup-user=$_acct")
+            [ "$MODE" = local ] && _dargs+=("--grant-datasets=$(IFS=,; printf '%s' "${B_ROOT[*]}")")
+            info "$(title 10 "$(T 'Konto')")" "$(Tv 'Zakładam konto $ACCT...' '$ACCT' "$_acct")"
+            if ! bash "$(dirname "$ZB")/deploy.sh" "${_dargs[@]}" </dev/null >"$TMPD/account.log" 2>&1 || ! id -u "$_acct" >/dev/null 2>&1; then
+                wt --title "$(title 10 "$(T 'Konto')")" --scrolltext --msgbox "$(T 'Nie udało się założyć konta. Koniec dziennika deploy.sh:')
+$(tail -n 15 "$TMPD/account.log")" "$H" "$W"
+                return 4
+            fi
+        fi
         info "$(title 10 "$(T 'Plan')")" "$(T 'Pytam polecenie o plan (nic nie zmienia)...')"
         "${ARGV[@]}" >"$TMPD/plan.txt" 2>&1; rc=$?
         # R2-2 (właściciel, 2026-09-24): to okno ma pokazać, CO się wykona po Uruchom -- pełną

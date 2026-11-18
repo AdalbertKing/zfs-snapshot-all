@@ -6451,6 +6451,35 @@ quiesce_whitelist_gaps() {
     done
 }
 
+# lb_mounted_empty_landings <target> <root>... -> one per line: every MOUNTED file system
+# at or under <target>/<root> with no snapshot of its own and under 1 MiB referenced --
+# an empty container an older root job left mounted. The first copy into it is a full
+# `zfs recv -F`, which must unmount it, and on Linux a delegated account cannot (U16,
+# first install 2026-11-18: "cannot unmount ... unmount failed" on the parent only).
+lb_mounted_empty_landings() {
+    local t="$1" r n ty m ref; shift
+    [ -n "$t" ] || return 0
+    for r in "$@"; do
+        while IFS=$'\t' read -r n ty m ref; do
+            [ "$ty" = filesystem ] && [ "$m" = yes ] || continue
+            case "$ref" in ''|*[!0-9]*) continue ;; esac
+            [ "$ref" -lt 1048576 ] || continue
+            [ -z "$(zfs list -H -t snapshot -d 1 -o name -- "$n" 2>/dev/null | head -1)" ] || continue
+            printf '%s\n' "$n"
+        done < <(zfs list -H -p -r -o name,type,mounted,referenced -- "$t/$r" 2>/dev/null)
+    done
+}
+
+# lb_quiesce_gaps_here <account> <block file> <root>... -> the quiesce_whitelist_gaps rows
+# (and "?" rows) for guests at or under one of these roots: the block holds every
+# relation of the account, and only this relation's guests are its install's business.
+lb_quiesce_gaps_here() {
+    local acct="$1" blk="$2"; shift 2
+    quiesce_whitelist_gaps "$acct" "$blk" | awk -v roots="$*" '
+        BEGIN { n = split(roots, r, " ") }
+        { for (i = 1; i <= n; i++) if ($2 == r[i] || index($2, r[i] "/") == 1) { print; next } }'
+}
+
 # quiesce_whitelist_warn <account> <block file> -- the install-time warnings from
 # quiesce_whitelist_gaps: guests the whitelist misses, and (REV-20261105-188) a
 # coverage that could not be established, named per dataset with its reason.
@@ -9582,8 +9611,13 @@ cmd_local_backup() {
     #               display something untrue.
     if [ -n "$LOCAL_USER" ] && ! id -u "$LOCAL_USER" >/dev/null 2>&1; then
         if [ "$do_install" -eq 1 ]; then
-            log "local-backup: account '$LOCAL_USER' does not exist -- creating it now (deploy.sh --backup-user=$LOCAL_USER)"
-            bash "$DEPLOY" --backup-user="$LOCAL_USER" \
+            # First install from zero (2026-11-18): without --grant-datasets deploy.sh grants
+            # its Proxmox default and dies on a host whose pools are named otherwise; the
+            # relation's own sources are what the account will snapshot.
+            local -a _lb_gd=()
+            [ "${#source_flags[@]}" -gt 0 ] && _lb_gd=(--grant-datasets="$(IFS=,; printf '%s' "${source_flags[*]}")")
+            log "local-backup: account '$LOCAL_USER' does not exist -- creating it now (deploy.sh --backup-user=$LOCAL_USER${_lb_gd[*]:+ ${_lb_gd[*]}})"
+            bash "$DEPLOY" --backup-user="$LOCAL_USER" ${_lb_gd[@]+"${_lb_gd[@]}"} \
                 || die "local-backup: deploy.sh --backup-user=$LOCAL_USER failed -- see above; nothing was installed"
         else
             die "local-backup: --local-user='$LOCAL_USER' names an account that does not exist on this host, so this plan cannot show you the block that would actually be installed -- gen-cron writes the running copy's paths into every line, and only that account's own checkout produces the right ones. Nothing was created. Either create it first (deploy.sh --backup-user=$LOCAL_USER) and re-run this plan, or run the same command with --install, which creates it as part of the deployment."
@@ -10311,6 +10345,19 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     echo "--- generated cron block (gen-cron.sh -c, full) ---"
     gencron_as_target -c "$cand"
     if [ "$do_install" -ne 1 ]; then
+        # U16/U13: what --install will do as root for the account, said in the plan.
+        if [ -n "$LOCAL_USER" ]; then
+            local _pm _pq
+            if [ "$no_copy" -eq 0 ]; then
+                while IFS= read -r _pm; do
+                    [ -n "$_pm" ] && echo "  Landing dataset:  $_pm is mounted, empty, without snapshots -- --install unmounts it and sets canmount=noauto ('$LOCAL_USER' cannot unmount it for the first full receive)"
+                done < <(lb_mounted_empty_landings "$target" "${roots[@]}")
+            fi
+            _pq=$(mktemp) && gencron_as_target -c "$cand" > "$_pq" 2>/dev/null \
+                && [ -n "$(lb_quiesce_gaps_here "$LOCAL_USER" "$_pq" "${roots[@]}")" ] \
+                && echo "  Guest freeze:     the template freezes guests and '$LOCAL_USER' has no grant for them -- --install adds it (deploy.sh --add-quiesce)"
+            rm -f "$_pq"
+        fi
         echo
         echo "This is a plan only -- nothing was installed."
         # U162 (customer site 2026-11-04): edit-relation reaches this plan through --replace and
@@ -10448,6 +10495,35 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             log "local-backup: delegated ($ZFS_PERMS_LOCAL_RECEIVE) to '$LOCAL_USER' on ${#roots[@]} source(s) and on '$target'"
         else
             log "local-backup: delegated ($ZFS_PERMS_LOCAL_RECEIVE) to '$LOCAL_USER' on ${#roots[@]} source(s); no target -- nothing is copied"
+        fi
+        # U16 (first install, 2026-11-18): a landing dataset an older root job created and
+        # mounted, with no snapshot of its own, gets a FULL `zfs recv -F` on the first run --
+        # and on Linux only root can unmount it, so the account's receive failed with
+        # "cannot unmount". Root does it here, once, and only on an empty container.
+        if [ "$no_copy" -eq 0 ]; then
+            local _um
+            while IFS= read -r _um; do
+                [ -n "$_um" ] || continue
+                zfs unmount -- "$_um" && zfs set canmount=noauto -- "$_um" \
+                    || { rm -f "$cand"; die "local-backup: could not unmount the empty landing dataset '$_um' (or set canmount=noauto) -- '$LOCAL_USER' cannot receive into it while it is mounted. NOTHING was installed and $config is untouched."; }
+                log "local-backup: unmounted '$_um' and set canmount=noauto (empty, no snapshots, mounted: '$LOCAL_USER' could not have received into it)"
+            done < <(lb_mounted_empty_landings "$target" "${roots[@]}")
+        fi
+        # U13 (first install, 2026-11-18): a template that freezes guests (-q) on an account
+        # without the freeze grant failed every frozen tier (exit 3) or took them unfrozen.
+        # The grant is merged (--add-quiesce) over this relation's sources plus the list
+        # deploy.sh recorded, so the hourly self-update keeps granting what it granted before.
+        local _qblk _qgap _rec _gd
+        _qblk=$(mktemp) || { rm -f "$cand"; die "mktemp failed for the quiesce grant check"; }
+        gencron_as_target -c "$cand" > "$_qblk" 2>/dev/null
+        _qgap=$(lb_quiesce_gaps_here "$LOCAL_USER" "$_qblk" "${roots[@]}")
+        rm -f "$_qblk"
+        if [ -n "$_qgap" ]; then
+            _rec=$(cat "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}/grant-datasets" 2>/dev/null)
+            _gd=$(printf '%s\n' $_rec "${roots[@]}" | awk 'NF && !s[$0]++' | paste -sd, -)
+            log "local-backup: the template freezes guests and '$LOCAL_USER' has no freeze grant for them -- granting it (deploy.sh --backup-user=$LOCAL_USER --add-quiesce --grant-datasets=$_gd)"
+            bash "$DEPLOY" --backup-user="$LOCAL_USER" --add-quiesce --grant-datasets="$_gd" \
+                || { rm -f "$cand"; die "local-backup: deploy.sh --add-quiesce for '$LOCAL_USER' failed -- see above. NOTHING was installed and $config is untouched; without the grant every frozen tier fails or runs unfrozen."; }
         fi
     fi
 
