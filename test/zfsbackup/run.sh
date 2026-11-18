@@ -16776,6 +16776,34 @@ fi
 fi   # --- koniec sekcji snaponly ---
 
 
+# --- restore --plan: connection loaded control-only (2026-11-18) ---------------
+# F9 Restore opened in 2.5 s for a pull relation (pve10 -> pve9b): the restore
+# dispatch loads the relation twice (probe + real) and each load read the source's
+# signed scope over three ssh calls -- six ssh, 1.9 s, for a plan that needs only
+# the key/host/account. --plan now loads with PAIR_CONTROL_ONLY=1; a real restore
+# still resolves the scope (control: same function, without --plan).
+RDC="$WORK/restore-dispatch"; mkdir -p "$RDC/clients"
+printf 'RUX_MODE=pull\n' > "$RDC/clients/rel1.conf"
+for _m in plan real; do
+    : > "$RDC/log.$_m"
+    _a="rel1 --ask"; [ "$_m" = plan ] && _a="rel1 --plan --json"
+    out=$( bash -c "
+        source '$ZFSBACKUP'
+        CLIENTS_DIR='$RDC/clients'
+        load_client_and_connection() { echo \"load:\${PAIR_CONTROL_ONLY:-0}\" >> '$RDC/log.$_m'; LOAD_ACCOUNT=acc; LOAD_HOST=h1; }
+        load_ssh_opts() { LOAD_SSH_OPTS=(-o BatchMode=yes); }
+        restore_dispatch_connection $_a
+        echo \"peer=\$RESTORE_DEST_PEER opts=\$RESTORE_SSH_OPTS\"
+    " 2>&1 )
+    printf '%s\n' "$out" > "$RDC/out.$_m"
+done
+if [ "$(tr '\n' ' ' < "$RDC/log.plan")" = "load:1 load:1 " ] && [ "$(tr '\n' ' ' < "$RDC/log.real")" = "load:0 load:0 " ] \
+   && grep -q 'peer=acc@h1 opts=-o BatchMode=yes' "$RDC/out.plan" && grep -q 'peer=acc@h1 opts=-o BatchMode=yes' "$RDC/out.real"; then
+    ok "restore dispatch: --plan loads the connection control-only (no signed-scope ssh), a real restore resolves the scope; both hand on the same connection"
+else
+    bad "restore dispatch: --plan control-only load" "plan: $(cat "$RDC/log.plan" | tr '\n' ' ') / $(cat "$RDC/out.plan")" "real: $(cat "$RDC/log.real" | tr '\n' ' ') / $(cat "$RDC/out.real")"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
