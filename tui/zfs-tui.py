@@ -3305,7 +3305,10 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
                  "empty": _(u"brak datasetów tego zadania")}
     empty = [_(u"Brak zadań zfs-backup na tym hoście (nie ma relacji albo jej config jest nieczytelny)."),
              _(u"Nową relację zakładasz na F3 Relacje: Ins.")]
-    foot = (_(u"Enter pełne okno zadania   Tab do źródło → cel")) if n_runs else ""
+    # Wlasciciel 2026-11-18: przelaczniki WIDOKU listy (wykonane, grupowanie) nie sa akcjami
+    # okna -- schodza z paska F na ramke listy, Ctrl-W i Ctrl-G (jak Ctrl-R, Ctrl-O).
+    foot = (_(u"Enter pełne okno zadania  Tab do źródło → cel") + u"  Ctrl-G " + (_(u"oś czasu") if grouped else _(u"grupuj"))
+            + u"  Ctrl-W " + (_(u"ukryj wykonane") if show_done else _(u"pokaż wykonane"))) if n_runs else ""
     return render_tabbed(data, width, height, now, ch, "zadania", title,
                          [_(u"Kiedy"), _(u"Zadanie") if grouped else _(u"Relacja"), _(u"Co"), _(u"Wynik"), _(u"Czas"), _(u"Dane")], cells, cursor, foot,
                          det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 1, 3, 2, 5, 4], flex=1)
@@ -3471,8 +3474,7 @@ def screen_actions(active, hide_gone=False, paused=False, show_done=True, groupe
     Na F3 podpis F7 mowi, co klawisz ZROBI z zaznaczona relacja: na
     wstrzymanej -- Wznow (tester R4, B6: listwa mowila Pauza, a F7 wznawial)."""
     if active == "zadania":
-        return [("F7", u"Uruchom teraz", u"Uruchom"), ("F8", u"Schowaj wykonane" if show_done else u"Pokaż wykonane", u"Wykonane"),
-                ("F9", u"Jedna oś czasu" if grouped else u"Grupuj po relacji", u"Grupuj")]
+        return [("F7", u"Uruchom teraz", u"Uruchom")]
     if active == "relacje":
         # JEDNOLICIE (wlasciciel 2026-10-17): F7 to wszedzie "Uruchom teraz" -- na F3
         # kopia kazdego datasetu relacji jej najdrobniejszym zadaniem (run-relation).
@@ -3483,8 +3485,7 @@ def screen_actions(active, hide_gone=False, paused=False, show_done=True, groupe
         # KOPIE (U82): Enter przeglada (migawka RO + mc), F9 przywraca -- ten sam wybor zrodla.
         # F8 grupuje po relacji jak F9 na F2 (wlasciciel 2026-10-29: „tak jak F2 -- wszystkie
         # mozliwosci”); F9 zostaje Przywroc, wiec grupowanie jest tu pod F8.
-        return [("F7", u"Przeglądaj", u"Przeglądaj"), ("F8", u"Jedna lista" if grouped else u"Grupuj po relacji", u"Grupuj"),
-                ("F9", u"Przywróć", u"Przywróć")]
+        return [("F7", u"Przeglądaj", u"Przeglądaj"), ("F9", u"Przywróć", u"Przywróć")]
     if active == "nosniki":
         # Krótkie (3. pole) tylko, gdy pasek się nie mieści: przy 80 kolumnach F9 wypychał F10.
         # "Przywróć z dysku" przeszedł na F11 Odzysk (właściciel 2026-10-18).
@@ -5157,7 +5158,7 @@ def render_kopie_tab(data, items, selix, cursor, focus, scur, snaps, snaps_err, 
     heads = ([_(u"Kopia"), _(u"Migawek"), _(u"Najnowsza")] if grouped
              else [_(u"Relacja"), _(u"Rodzaj"), _(u"Kopia"), _(u"Migawek"), _(u"Najnowsza")])
     return render_tabbed(data, width, height, now, ch, "odzysk", title, heads, cells, ccur,
-                         _(u"Enter/Tab do migawek"), det_title, det, child, focus, scur, screen_actions("odzysk", grouped=grouped),
+                         _(u"Enter/Tab do migawek") + u"  Ctrl-G " + (_(u"jedna lista") if grouped else _(u"grupuj")), det_title, det, child, focus, scur, screen_actions("odzysk", grouped=grouped),
                          prio=([0, 2, 1] if grouped else [0, 2, 4, 3, 1]),
                          pinned=pinned)
 
@@ -5281,8 +5282,8 @@ HELP = [
     u"                 nadchodzące (6 h), pod nią wykonane z 72 h (wynik, błąd).",
     u"                 Panel: ten bieg i ustawienia zadania (kierunek, źródło i cel,",
     u"                 kiedy, ile trzyma, czasy, strażnik); na dole źródło → cel.",
-    u"                 F7 uruchamia zadanie z wiersza nadchodzącego, F8 chowa wykonane,",
-    u"                 F9 grupuje po relacji. F4 tu = Kopie od razu na tym biegu.",
+    u"                 F7 uruchamia zadanie z wiersza nadchodzącego, Ctrl-W chowa wykonane,",
+    u"                 Ctrl-G grupuje po relacji. F4 tu = Kopie od razu na tym biegu.",
     u"  F3  Relacje    zarządzanie: Enter szczegóły (opis, CONFIG i CRON; tam 'e'",
     u"                 = Zmień relację: adres hosta, datasety, szablon, retencja",
     u"                 ile trzyma źródło, program kopiujący; 's' zapisuje ustawienia",
@@ -5305,8 +5306,8 @@ HELP = [
     u"  F4  Kopie      kopie relacji i dysk z repliką: Enter przegląda (migawka",
     u"                 tylko do odczytu, mc, potem odmontowanie; dysk VM: partycja),",
     u"                 F9 przywraca (okna Przywróć -- dataset, cel, migawka, plan,",
-    u"                 Uruchom). Z Przebiegów albo z datasetu relacji F4 otwiera od",
-    u"                 razu tę kopię i tę chwilę.",
+    u"                 Uruchom), Ctrl-G grupuje po relacji. Z Przebiegów albo",
+    u"                 z datasetu relacji F4 otwiera od razu tę kopię i tę chwilę.",
     u"  F5  Szablony   szablony retencji: Ins nowy na podstawie zaznaczonego,",
     u"                 Enter szczegóły ('e' zmienia własny), Del usuwa własny",
     u"  F6  Replika    repliki i 4 stany nośnika; Ins/Del/F7 uruchom/F8 klucz,",
@@ -5344,6 +5345,7 @@ HELP = [
     u"  F1-F6             główne okna (F4 Kopie: przeglądanie i odzysk); F12 wyjście",
     u"  F7 F8 F9          akcje BIEŻĄCEGO okna -- podpisane TYLKO na pasku na dole",
     u"                    (wąski terminal: zapis skrócony, cyfra = klawisz F)",
+    u"  Ctrl-G Ctrl-W     widok listy (F2, F4): grupuj po relacji, ukryj wykonane -- na ramce listy",
     "",
     u"  strzałki          ruch po liście     PgUp PgDn Home End   szybciej",
     u"  Ctrl-R            odśwież źródła (monitor liczy na żywo, to chwilę trwa)",
@@ -7045,13 +7047,13 @@ class UI(object):
         if k == "F7" and self.screen == "zadania":
             self.run_job_now()
             return "stay"
-        if k == "F8" and self.screen == "odzysk":
+        if k == "ctrl-g" and self.screen == "odzysk":
             self.kopie_group = not self.kopie_group    # kursor zostaje na tej samej kopii
             return "stay"
-        if k in ("F8", "F9") and self.screen == "zadania":
+        if k in ("ctrl-w", "ctrl-g") and self.screen == "zadania":
             c0 = self.cursor["zadania"]
             cur_row = self.runrows[c0] if 0 <= c0 < len(self.runrows) else None
-            if k == "F8":
+            if k == "ctrl-w":
                 self.prz_done = not self.prz_done
             else:
                 self.prz_group = not self.prz_group
@@ -7072,7 +7074,7 @@ class UI(object):
             return "stay"
         # Klawisz F dziala takze przy tekscie w linii -- nie jest tekstem. Ctrl-R
         # (odswiez, od 2026-10-09 jedyny -- F5 to Szablony) tez: przy F5 dzialalo.
-        FKEYS = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "ctrl-r")
+        FKEYS = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "ctrl-r", "ctrl-g", "ctrl-w")
         if self.focus == "cmd" and not self.cmd and k not in FKEYS:
             if k in ("esc", "tab"):
                 self.focus = "list"
@@ -7598,7 +7600,7 @@ def curses_loop(ui):
                        curses.KEY_F7: "F7", curses.KEY_F8: "F8", curses.KEY_IC: "ins", curses.KEY_DC: "del",
                        curses.KEY_BACKSPACE: "bs", 127: "bs", 8: "bs", curses.KEY_ENTER: "enter",
                        10: "enter", 13: "enter", 27: "esc", curses.KEY_F10: "F10", curses.KEY_F9: "F9", curses.KEY_F11: "F11", curses.KEY_F12: "F12", 9: "tab",
-                       21: "ctrl-u", 18: "ctrl-r", 15: "ctrl-o"})
+                       21: "ctrl-u", 18: "ctrl-r", 15: "ctrl-o", 7: "ctrl-g", 23: "ctrl-w"})
         stdscr.keypad(True)
         # OBA DIALEKTY STRZALEK I F-KLAWISZY, CZYTANE WPROST. keypad() wlacza w
         # terminalu tryb aplikacyjny (ESC O B), a terminal, ktory go nie honoruje

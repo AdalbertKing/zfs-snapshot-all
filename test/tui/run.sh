@@ -756,7 +756,8 @@ else
     bad "zadania: brak biegow" "$ZH3_LINE" "$ZH3"
 fi
 
-# F8/F9 NA F2 PRZEBIEGI (U79/U80). Trzytrybowe sortowanie (F8: relacje / os czasu / ostatni
+# Ctrl-W/Ctrl-G NA F2 PRZEBIEGI (U79/U80; do 2026-11-18 F8/F9, wlasciciel: przelaczniki widoku
+# listy schodza z paska F na ramke listy). Trzytrybowe sortowanie (F8: relacje / os czasu / ostatni
 # bieg, 'sort: ...' w tytule) ZNIKLO razem z kolumnami Prefiks/Nastepny/Kopie: lista to
 # jedna os czasu. F8 = Schowaj/Pokaz wykonane (przelacznik), F9 = Grupuj po relacji /
 # Jedna os czasu (przelacznik). Fikstura hostA nie ma wykonanych biegow (brak --stats),
@@ -769,13 +770,15 @@ fi
 # jest wiec DETERMINISTYCZNA niezaleznie od dokladnej minuty NOW.
 ZJARGS="--jobs $FIX/jobs.json --monitors $FIX/monitors.json"
 ZSORT0="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --width 200 --height 100 2>&1)"
-ZSORT1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F8 --width 200 2>&1)"
-if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" 'wykonane 72h i nadchodzące 6h' && has "$ZSORT0" 'F8 Schowaj wykonane' \
-   && has "$ZSORT1" 'Przebiegi na ' && has "$ZSORT1" '-- tylko nadchodzące' && ! has "$ZSORT1" 'wykonane 72h' && has "$ZSORT1" 'F8 Pokaż wykonane' \
-   && ! has "$ZSORT1" 'sort:' && ! has "$ZSORT1" 'Sortuj'; then
-    ok "zadania: F8 raz -- tytul 'tylko nadchodzące', podpis na pasku 'Pokaż wykonane' (bylo: sort: oś czasu)"
+ZSORT1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-w --width 200 2>&1)"
+ZSORTF="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F8,F9 --width 200 2>&1)"
+if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" 'wykonane 72h i nadchodzące 6h' && has "$ZSORT0" 'Ctrl-W ukryj wykonane' \
+   && has "$ZSORT1" 'Przebiegi na ' && has "$ZSORT1" '-- tylko nadchodzące' && ! has "$ZSORT1" 'wykonane 72h' && has "$ZSORT1" 'Ctrl-W pokaż wykonane' \
+   && ! has "$ZSORT1" 'sort:' && ! has "$ZSORT1" 'Sortuj' && ! has "$(printf '%s\n' "$ZSORT0" | tail -1)" 'wykonane' \
+   && has "$ZSORTF" 'wykonane 72h i nadchodzące 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-G grupuj  Ctrl-W ukryj wykonane'; then
+    ok "zadania: Ctrl-W raz -- tytul 'tylko nadchodzące', podpis na ramce 'Ctrl-W pokaż wykonane'; pasek F bez przelacznikow, F8/F9 na F2 niczego nie przelaczaja"
 else
-    bad "zadania: F8 raz -- tytul" "$ZSORT0" "$ZSORT1"
+    bad "zadania: Ctrl-W raz -- tytul" "$ZSORT0" "$ZSORT1" "$ZSORTF"
 fi
 L1=$(lst "$ZSORT0" | grep -nE "^║ $KD .*wysyłka .*nadchodzący" | head -1 | cut -d: -f1)
 L2=$(lst "$ZSORT0" | grep -nE "^║ $KD .*kopia .*nadchodzący" | head -1 | cut -d: -f1)
@@ -786,11 +789,11 @@ if [ -n "$L1" ] && [ -z "$L2" ] && [ "$TW" = "$(printf '%s\n' $TW | sort -r | tr
 else
     bad "zadania: kolejnosc wierszy na osi czasu" "L1=$L1 L2=$L2" "$ZSORT0"
 fi
-ZSORT2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F8,F8 --width 200 2>&1)"
-if has "$ZSORT2" 'wykonane 72h i nadchodzące 6h' && ! has "$ZSORT2" 'tylko nadchodzące' && has "$ZSORT2" 'F8 Schowaj wykonane'; then
-    ok "zadania: F8 dwa razy -- wykonane wracaja (tytul 'wykonane 72h i nadchodzące 6h', pasek 'Schowaj wykonane')"
+ZSORT2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-w,ctrl-w --width 200 2>&1)"
+if has "$ZSORT2" 'wykonane 72h i nadchodzące 6h' && ! has "$ZSORT2" 'tylko nadchodzące' && has "$ZSORT2" 'Ctrl-W ukryj wykonane'; then
+    ok "zadania: Ctrl-W dwa razy -- wykonane wracaja (tytul 'wykonane 72h i nadchodzące 6h', ramka 'Ctrl-W ukryj wykonane')"
 else
-    bad "zadania: F8 dwa razy -- tytul" "$ZSORT2"
+    bad "zadania: Ctrl-W dwa razy -- tytul" "$ZSORT2"
 fi
 ZSORTS="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys s --width 200 2>&1)"
 if has "$ZSORTS" 'wykonane 72h i nadchodzące 6h' && has "$ZSORTS" '$ s_ '; then
@@ -798,18 +801,18 @@ if has "$ZSORTS" 'wykonane 72h i nadchodzące 6h' && has "$ZSORTS" '$ s_ '; then
 else
     bad "zadania: 's' jako tekst" "$ZSORTS"
 fi
-ZSORT3="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F8,F8,F8 --width 200 2>&1)"
+ZSORT3="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-w,ctrl-w,ctrl-w --width 200 2>&1)"
 if has "$ZSORT3" '-- tylko nadchodzące' && ! has "$ZSORT3" 'wykonane 72h' && ! has "$ZSORT3" 'po relacjach'; then
-    ok "zadania: F8 trzy razy -- to przelacznik, nie cykl: znowu 'tylko nadchodzące'"
+    ok "zadania: Ctrl-W trzy razy -- to przelacznik, nie cykl: znowu 'tylko nadchodzące'"
 else
     bad "zadania: F8 trzy razy -- przelacznik" "$ZSORT3"
 fi
-ZG9="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F9 --width 200 2>&1)"   # U84: wciecie wiersza grupy = 4 spacje + kreska
-ZG99="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F9,F9 --width 200 2>&1)"
+ZG9="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-g --width 200 2>&1)"   # U84: wciecie wiersza grupy = 4 spacje + kreska
+ZG99="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-g,ctrl-g --width 200 2>&1)"
 if has "$ZG9" 'wykonane 72h i nadchodzące 6h, po relacjach' && hasE "$ZG9" '^║ Kiedy +Zadanie +Co +Wynik' && hasE "$ZG9" '^║ ▸ ' \
-   && hasE "$ZG9" "^║     │ $KD " && has "$ZG9" 'F9 Jedna oś czasu' \
-   && ! has "$ZG99" 'po relacjach' && hasE "$ZG99" '^║ Kiedy +Relacja +Co +Wynik' && ! hasE "$ZG99" '^║ ▸ ' && has "$ZG99" 'F9 Grupuj po relacji'; then
-    ok "zadania: F9 grupuje po relacji (naglowki '▸ NAZWA', wiersze '│ dd.mm HH:MM', kolumna Zadanie, tytul ', po relacjach'); drugi F9 wraca do jednej osi czasu"
+   && hasE "$ZG9" "^║     │ $KD " && has "$ZG9" 'Ctrl-G oś czasu' \
+   && ! has "$ZG99" 'po relacjach' && hasE "$ZG99" '^║ Kiedy +Relacja +Co +Wynik' && ! hasE "$ZG99" '^║ ▸ ' && has "$ZG99" 'Ctrl-G grupuj'; then
+    ok "zadania: Ctrl-G grupuje po relacji (naglowki '▸ NAZWA', wiersze '│ dd.mm HH:MM', kolumna Zadanie, tytul ', po relacjach'); drugi Ctrl-G wraca do jednej osi czasu"
 else
     bad "zadania: F9 grupowanie" "$ZG9" "$ZG99"
 fi
@@ -818,10 +821,10 @@ fi
 panel_id() { printf '%s\n' "$1" | sed -n 2p | sed 's/^.*╗//'; printf '%s\n' "$1" | grep -oE 'Kiedy +20[0-9]{2}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:[0-9]{2}' | head -1; }
 ZCK="$(zkeys "^║ $KD +pve9 +wysyłka " $ZJARGS)"
 ZC0="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "$ZCK" --width 200 --height 60 2>&1)")"
-ZC8="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "${ZCK:+$ZCK,}F8" --width 200 --height 60 2>&1)")"
-ZC9="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "${ZCK:+$ZCK,}F9" --width 200 --height 60 2>&1)")"
+ZC8="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "${ZCK:+$ZCK,}ctrl-w" --width 200 --height 60 2>&1)")"
+ZC9="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "${ZCK:+$ZCK,}ctrl-g" --width 200 --height 60 2>&1)")"
 if [ -n "$ZC0" ] && has "$ZC0" 'Kiedy' && [ "$ZC0" = "$ZC8" ] && [ "$ZC0" = "$ZC9" ]; then
-    ok "zadania: po F8 i po F9 kursor zostaje na tym samym biegu (ten sam panel: tytul i termin)"
+    ok "zadania: po Ctrl-W i po Ctrl-G kursor zostaje na tym samym biegu (ten sam panel: tytul i termin)"
 else
     bad "zadania: kursor po F8/F9" "przed: $ZC0" "F8: $ZC8" "F9: $ZC9"
 fi
@@ -1268,7 +1271,7 @@ json.dump(st, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
 PRWARGS="--status $GS --jobs $GEJ --monitors $GM --stats $PRW"
 PRW1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRWARGS --screen zadania --keys home --width 200 --height 60 2>&1)"
-PRW2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRWARGS --screen zadania --keys home,F8 --width 200 --height 60 2>&1)"
+PRW2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRWARGS --screen zadania --keys home,ctrl-w --width 200 --height 60 2>&1)"
 rm -f "$PRW"
 PRW1L="$(lst "$PRW1")"; PRW2L="$(lst "$PRW2")"
 # wiersz wykonanego OK = data w Kiedy i wynik 'OK' na koncu wiersza (nadchodzace maja 'nadchodzący')
@@ -1293,7 +1296,7 @@ st["runs"] = [{"label": "hourly backup (sync-test-%s)" % d, "start": iso(now - 7
 json.dump(st, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
 PRX1L="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$PRX" --screen zadania --keys home --width 200 --height 60 2>&1)")"
-PRX2L="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$PRX" --screen zadania --keys home,F8 --width 200 --height 60 2>&1)")"
+PRX2L="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$PRX" --screen zadania --keys home,ctrl-w --width 200 --height 60 2>&1)")"
 rm -f "$PRX"
 if [ "$(printf '%s\n' "$PRX1L" | grep -cE "^║ $KD .* PRZERWANY( |$)")" = 1 ] && ! printf '%s\n' "$PRX1L" | grep -qE "^║ $KD .* trwa( |$)" \
    && ! printf '%s\n' "$PRX2L" | grep -q 'PRZERWANY'; then
@@ -1367,8 +1370,8 @@ rm -f "$PKX"
 # (run_cursor_for: ten sam bieg -- zadanie i chwila; wykonanego, ktory zniknal, zastepuje
 # pierwszy nadchodzacy). F9 przeklada wiersze do grup, a bieg pod kursorem sie nie zmienia.
 pr_when() { printf '%s\n' "$1" | grep -oE 'Kiedy +20[0-9]{2}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:[0-9]{2}' | head -1; }
-PRH="$(prz F8)"; PRHH="$(prz up,F8)"; PRHR="$(prz up,F8,F8)"; PRN="$(prz up)"
-PRG9="$(prz up,F9)"
+PRH="$(prz ctrl-w)"; PRHH="$(prz up,ctrl-w)"; PRHR="$(prz up,ctrl-w,ctrl-w)"; PRN="$(prz up)"
+PRG9="$(prz up,ctrl-g)"
 PRHL="$(lst "$PRH")"; PRHRL="$(lst "$PRHR")"; PRG9L="$(lst "$PRG9")"
 if ! hasE "$PRHL" "^║ $KD +sync-test +pobranie .* OK( |$)" && ! hasE "$PRHL" '^║ ── teraz' && has "$PRH" '-- tylko nadchodzące' && has "$PRH" 'Nadchodzący przebieg' \
    && [ -n "$(pr_when "$PRN")" ] && [ "$(pr_when "$PRN")" = "$(pr_when "$PRH")" ] && [ "$(pr_when "$PRN")" = "$(pr_when "$PRHH")" ] \
@@ -2026,13 +2029,15 @@ else
     bad "kopie: kursor po odczycie w dwoch etapach" "got=$F4R" "log: $(cat "$F4RXL")"
 fi
 rm -f "$F4RXL"
-# GRUPY jak F2 (F8, wlasciciel 2026-10-29 „tak jak F2 -- wszystkie mozliwosci”): naglowek
-# relacji z rodzajem, pod nim jej kopie z wcieciem; pasek mowi „F8 Jedna lista”.
+# GRUPY jak F2 (Ctrl-G; do 2026-11-18 F8, wlasciciel 2026-10-29 „tak jak F2 -- wszystkie mozliwosci”): naglowek
+# relacji z rodzajem, pod nim jej kopie z wcieciem; ramka mowi „Ctrl-G jedna lista”, a F8 niczego juz nie grupuje.
 # 150 kolumn: od 2026-10-29 Najnowsza ma pelna date (+5 znakow); w grupach nie ma juz kolumny
 # Rodzaj (pusta w wierszach kopii), rodzaj i kierunek stoja w naglowku -- pelna nazwa VM101 wchodzi.
-A="$(od F8)"
-if has "$A" 'Kopie na pve10, po relacjach' && hasE "$A" '▸ duplikat +backup' && hasE "$A" "│ $VM101 +3 " && has "$A" 'F8 Jedna lista'; then
-    ok "kopie: F8 grupuje po relacji jak F9 na F2 -- naglowek '▸ duplikat  backup', pod nim '│ VM101  3', pasek 'F8 Jedna lista'"
+A="$(od ctrl-g)"
+AF8="$(od F8)"
+if has "$A" 'Kopie na pve10, po relacjach' && hasE "$A" '▸ duplikat +backup' && hasE "$A" "│ $VM101 +3 " && has "$A" 'Ctrl-G jedna lista' \
+   && ! has "$AF8" 'po relacjach' && has "$AF8" 'Ctrl-G grupuj' && ! has "$(printf '%s\n' "$AF8" | tail -1)" 'Grupuj'; then
+    ok "kopie: Ctrl-G grupuje po relacji jak na F2 -- naglowek '▸ duplikat  backup', pod nim '│ VM101  3', ramka 'Ctrl-G jedna lista'; F8 nic nie robi"
 else
     bad "kopie: grupowanie F8" "$(printf '%s\n' "$A" | head -12)"
 fi
@@ -2378,16 +2383,16 @@ fi
 # R4-1/R4-2 PRZEZ PRAWDZIWA PETLE CURSES (pty), nie przez --keys: runda 3
 # miala 'u' i 's' zielone tutaj i martwe na zywo. Klawisze ida jako bajty
 # terminala (ESC [ 18 ~ = F7, ESC [ 19 ~ = F8); kazdy blok to to, co program narysowal po nim.
-PK="$("$PY" "$REPO/test/tui/pty-keys.py" "$TUI" 's,F8,F3,F4,u,ctrl-r' -- --offline --utf8 --now "$NOW" --jobs "$FIX/jobs.json" --monitors "$FIX/monitors.json" 2>&1)"; PKRC=$?
+PK="$("$PY" "$REPO/test/tui/pty-keys.py" "$TUI" 's,ctrl-w,F3,F4,u,ctrl-r' -- --offline --utf8 --now "$NOW" --jobs "$FIX/jobs.json" --monitors "$FIX/monitors.json" 2>&1)"; PKRC=$?
 pkb() { printf '%s\n' "$PK" | awk -v k="=== $1" -v n="$2" '$0 ~ /^=== / { i++; on = ($0 == k && i == n) ; next } on'; }
 if [ "$PKRC" -eq 2 ]; then
     echo "SKIP pty: brak modulu pty (Windows) -- klawisze przez petle curses sprawdza CI"
-elif has "$(pkb s 2)" 's_' && ! has "$(pkb s 2)" 'tylko nadchodzące' && has "$(pkb F8 3)" 'tylko nadchodzące' \
+elif has "$(pkb s 2)" 's_' && ! has "$(pkb s 2)" 'tylko nadchodzące' && has "$(pkb ctrl-w 3)" 'tylko nadchodzące' \
      && has "$(pkb F4 5)" 'Kopie na' && ! has "$(pkb F4 5)" 'POTWIERDZENIE' \
      && has "$(pkb u 6)" 'u_' && has "$(pkb ctrl-r 7)" 'odświeżam'; then
     # U85: F7 na Kopiach to teraz Przeglądaj (oddaje terminal prawdziwemu `browse`) -- w petli pty
     # tego klawisza nie wciskamy; jego droge sprawdza 'odzysk: F7 na Kopiach' przez --exec-log.
-    ok "pty: 's' i 'u' to tekst linii, F8 chowa wykonane na F2 Przebiegi (tytul 'tylko nadchodzące'), F4 na F3 otwiera Kopie (petla curses, R4-1/R4-2)"
+    ok "pty: 's' i 'u' to tekst linii, Ctrl-W (bajt 0x17) chowa wykonane na F2 Przebiegi (tytul 'tylko nadchodzące'), F4 na F3 otwiera Kopie (petla curses, R4-1/R4-2)"
 else
     bad "pty: klawisze przez petle curses" "$PK"
 fi
@@ -2814,7 +2819,7 @@ PYEOF
 A2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$NCJ" --screen zadania --keys F7 --width 200 2>&1)"
 rm -f "$NCJ"
 if has "$A" 'brak zadań -- nie ma czego uruchomić' && ! has "$A" 'ten bieg już był' \
-   && has "$A2" 'strażnik albo replika, bez harmonogramu, lub osierocony wpis' && has "$A" 'F7 Uruchom teraz F8 Schowaj wykonane F9 Grupuj po relacji' && ! has "$A" 'Sortuj'; then
+   && has "$A2" 'strażnik albo replika, bez harmonogramu, lub osierocony wpis' && has "$A" 'F7 Uruchom teraz F10 Ustawienia' && ! has "$A" 'Sortuj'; then
     ok "zadania: X14 -- F7 na strażniku bez zadania: 'brak zadań'; na biegu bez linii w cronie: komunikat nazywa strażnika, replikę bez harmonogramu i osierocony wpis; listwa F7 Uruchom teraz / F8 Schowaj wykonane / F9 Grupuj po relacji"
 else
     bad "zadania: X14 komunikat" "$(printf '%s' "$A" | tail -4)" "$(printf '%s' "$A2" | tail -4)"
@@ -3274,7 +3279,7 @@ for _sc in zadania relacje szablony nosniki; do
         case "$_sc" in
             # F2 Przebiegi: F8 'Schowaj wykonane'/'Pokaż wykonane' (krotko 'Wykonane'), F9 'Grupuj po relacji'
             # (krotko 'Grupuj') -- wspolny rdzen 'ykonane' i 'Grupuj' jest na pasku raz przy kazdej szerokosci.
-            zadania) _acts="Uruchom ykonane Grupuj" ;; relacje) _acts="Uruchom Pauza" ;;
+            zadania) _acts="Uruchom" ;; relacje) _acts="Uruchom Pauza" ;;
             nosniki) _acts="Uruchom" ;; *) _acts="" ;;
         esac
         # Przeb/Kopie/Szabl/Wyj: pelne slowo albo najciasniejszy skrot (80 kolumn); bez Historii i Odzysku (F11 wolny).
