@@ -31,7 +31,7 @@ except ImportError:
 SEQ = {"F1": "\x1bOP", "F2": "\x1bOQ", "F3": "\x1bOR", "F4": "\x1bOS", "F5": "\x1b[15~", "F6": "\x1b[17~",
        "F7": "\x1b[18~", "F8": "\x1b[19~", "F9": "\x1b[20~", "F10": "\x1b[21~", "F11": "\x1b[23~", "F12": "\x1b[24~",
        "tab": "\t", "esc": "\x1b", "enter": "\r",
-       "ctrl-r": "\x12",
+       "ctrl-r": "\x12", "ctrl-g": "\x07", "ctrl-w": "\x17",
        # X12 (drzewo z kratkami): strzalki w trybie aplikacyjnym (curses keypad wlacza smkx,
        # wiec xterm wysyla ESC O A..D, nie ESC [ A..D -- to drugie curses czyta jako Esc + znaki)
        "up": "\x1bOA", "down": "\x1bOB", "right": "\x1bOC", "left": "\x1bOD", "space": " ",
