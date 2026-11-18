@@ -2231,6 +2231,20 @@ before the round.
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
 
+### E142 — the from-zero lab passed a flag the operator would not know (2026-11-18, R12)
+
+**Genesis.** On the Debian 10 lab I ran `local-backup` with `--recursive=flat` and reported
+"all 5 datasets". On the clean Debian 12 lab the same command without it copied
+`rpool/data` alone, without its VM disks, rc 0 on every run, the plan silent. The wizard
+always passes the flag; a CLI operator does not know it exists.
+
+**Cause.** I typed the command that works instead of the one an operator types from the
+docs. The from-zero test inherited my knowledge of the tool.
+
+**Rule.** R12: a from-zero test types the documented command with the fewest flags first,
+and only then the variants. Fixed in the product: a source with children needs an explicit
+`--recursive`.
+
 ### E141 — a code edit made with a Python string patch (2026-11-18, R16)
 
 **Genesis.** In the first-install batch (PR #1294) I replaced two call sites and added a

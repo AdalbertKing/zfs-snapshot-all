@@ -47,7 +47,7 @@ mkdir -p "$WORK/bin"
 cat > "$WORK/bin/zfs" <<'EOF'
 #!/bin/sh
 # 2026-11-18: `-r -d 1` (children of a source) answers LB_KIDS, else nothing.
-case " $* " in *" -d 1 "*) [ -n "${LB_KIDS:-}" ] && printf '%s\n' $LB_KIDS; exit 0 ;; esac
+case " $* " in *" filesystem,volume -r -d 1 "*) [ -n "${LB_KIDS:-}" ] && printf '%s\n' $LB_KIDS; exit 0 ;; esac
 # Site-B 2026-11-04: `-o name,createtxg` answers LB_TXG ("name<TAB>txg" lines), for the
 # rehearsal's history rule (probe_conflicts_are_history).
 case " $* " in *" name,createtxg "*) [ -n "${LB_TXG:-}" ] && printf '%b\n' "$LB_TXG"; exit 0 ;; esac
@@ -424,7 +424,7 @@ printf '%s\n' "$out" | grep -q 'dziela pule' \
 
 # ---- children and no --recursive (lab 2026-11-18: rpool/data copied without its zvols) ----
 out="$(LB_KIDS="rpool/data rpool/data/vm-100-disk-0" run --source=rpool/data --target=hdd/backups --config="$WORK/kids1.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && grep -q "has children (for example: rpool/data/vm-100-disk-0 )" <<<"$out" && grep -q -- '--recursive=no' <<<"$out"; } \
+{ [ "$rc" -ne 0 ] && grep -q "has children (for example: rpool/data/vm-100-disk-0)" <<<"$out" && grep -q -- '--recursive=no' <<<"$out"; } \
     && ok "kids: a source with children and no --recursive is refused, the three answers named" \
     || bad "kids: a source with children and no --recursive is refused" "rc=$rc $(printf '%s' "$out" | tail -1)"
 for _rv in flat no; do

@@ -112,7 +112,7 @@ okna. Zobacz [snapsend.sh](#snapsendsh-wysyłka).
 
 | Cel | Czasowniki |
 |---|---|
-| Tworzenie | `--source=HOST:DATASET --target=DATASET [--install]` (zdalny backup; bez `--install` tylko planuje), `--mode=sync` (lustro), `--source=DATASET --target=DATASET` (kopia lokalna), `--target=''` (migawki lokalne), `new-relation` (kreator), `add-client`, `seed`, `activate` |
+| Tworzenie | `--source=HOST:DATASET --target=DATASET [--install]` (zdalny backup; bez `--install` tylko planuje), `--mode=sync` (lustro), `--source=DATASET --target=DATASET` (kopia lokalna; źródło z dziećmi wymaga `--recursive=flat`, `atomic` albo `no`), `--target=''` (migawki lokalne), `new-relation` (kreator), `add-client`, `seed`, `activate` |
 | Zmiana | `edit-relation`, `set-tiers`, `show-tiers`, `set-transfer`, `set-bandwidth`, `add-source`, `remove-source`, `save-profile`, `list-profiles`, `delete-profile`, `edit-config` |
 | Stan | `pause-client` / `resume-client` (pauza logiczna, `-L` w liniach zadań), `disable-client` / `enable-client` (partner odmawia relacji), `move-to-client`, `set-endpoint`, `verify-endpoint`, `final-catchup` |
 | Usuwanie | `remove-client`, `delete-relation` (całe usunięcie jedną komendą) |

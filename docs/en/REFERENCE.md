@@ -112,7 +112,7 @@ window for it. See [snapsend.sh](#snapsendsh-push-replication).
 
 | Purpose | Verbs |
 |---|---|
-| Create | `--source=HOST:DATASET --target=DATASET [--install]` (remote backup; without `--install` it only plans), `--mode=sync` (mirror), `--source=DATASET --target=DATASET` (local copy), `--target=''` (local snapshots), `new-relation` (wizard), `add-client`, `seed`, `activate` |
+| Create | `--source=HOST:DATASET --target=DATASET [--install]` (remote backup; without `--install` it only plans), `--mode=sync` (mirror), `--source=DATASET --target=DATASET` (local copy; a source with children needs `--recursive=flat`, `atomic` or `no`), `--target=''` (local snapshots), `new-relation` (wizard), `add-client`, `seed`, `activate` |
 | Change | `edit-relation`, `set-tiers`, `show-tiers`, `set-transfer`, `set-bandwidth`, `add-source`, `remove-source`, `save-profile`, `list-profiles`, `delete-profile`, `edit-config` |
 | State | `pause-client` / `resume-client` (logical pause, `-L` on the job lines), `disable-client` / `enable-client` (the peer refuses the relation), `move-to-client`, `set-endpoint`, `verify-endpoint`, `final-catchup` |
 | Remove | `remove-client`, `delete-relation` (the whole removal as one command) |

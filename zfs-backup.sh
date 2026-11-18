@@ -261,7 +261,10 @@ Usage:
                                                        own landing prune <target>/<source>.
                                     --recursive=flat with a target: the tree is copied
                                                        to <target>/<source path>, children
-                                                       created later included.
+                                                       created later included. A source
+                                                       with children needs --recursive=
+                                                       flat, atomic or no (no = the source
+                                                       alone); without it: refused.
                                     --exclude-child / --exclude-family: as in the remote
                                                        form (-X / -E); --exclude-child
                                                        needs --recursive=flat.
@@ -9802,7 +9805,7 @@ cmd_local_backup() {
     if [ "$lb_recursion_given" -eq 0 ]; then
         local _kids _r
         for _r in "${roots[@]}"; do
-            _kids="$(zfs list -H -o name -t filesystem,volume -r -d 1 -- "$_r" 2>/dev/null | grep -vxF -- "$_r" | head -5)"
+            _kids="$(zfs list -H -o name -t filesystem,volume -r -d 1 -- "$_r" 2>/dev/null | grep -F -- "$_r/" | head -5)"
             [ -n "$_kids" ] || continue
             die "local-backup: source '$_r' has children (for example: $(printf '%s' "$_kids" | tr '\n' ' ')) and no --recursive was given -- without it only '$_r' itself is copied, not its children. Choose: --recursive=flat (each child its own snapshot, copy and prune; what the wizard uses), --recursive=atomic (one zfs snapshot -r of the subtree), or --recursive=no (only '$_r' itself). Nothing was changed."
         done
