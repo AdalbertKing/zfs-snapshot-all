@@ -128,6 +128,9 @@ założenie wybranego w nim konta (np. `zfsbackup`). Instalacja kopii lokalnej d
 też zgodę na zamrażanie gości, gdy szablon zamraża, i odmontowuje (`canmount=noauto`)
 zamontowany przez dawne zadanie dataset celu bez migawek i z mniej niż 1 MiB danych -- konto nie odmontuje go
 przy pierwszym pełnym odbiorze. Plan mówi o obu.
+Gdy na hoście leżą już kopie tych danych (reinstalacja, przyniesione dyski), kreator
+proponuje cel, pod którym pójdą przyrostowo, a dla kopii w innym układzie pokazuje
+`zfs rename -p`, które przenosi je tam, dokąd kopiuje relacja.
 
 Sprawdź, że jest czysto:
 

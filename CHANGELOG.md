@@ -13,6 +13,14 @@ First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
   relation ("has no 'tiers'") while the dependency table said `[ok] awk`.
 - New relation wizard: when the chosen account does not exist, it asks to create it
   (`deploy.sh --backup-user`) before the plan, instead of a rejected plan without Run.
+- New relation wizard, local copy, existing copies (a reinstall, or disks brought in with
+  large copies): choosing a target where the first copy would be full while copies of the
+  same data with a common snapshot lie under another dataset asks "To <that one> / To
+  <chosen>"; copies with a common snapshot in another layout than `<target>/<source>` are
+  listed with the `zfs rename -p` that makes them usable. Before, this showed only in the
+  side panel, which appears from 110 columns.
+- `deploy.sh` installs `ntfs-3g` (optional): browsing a Windows guest's copy refused "no
+  NTFS driver" on a kernel without `ntfs3` (PVE 6.4).
 - Local copy for an account (`--local-user`, `--install`): the guest-freeze grant is added
   when the template freezes guests the account may not freeze; a mounted landing dataset
   with no snapshots and under 1 MiB of its own data is unmounted and set `canmount=noauto` (the account cannot

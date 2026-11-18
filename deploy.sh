@@ -5274,6 +5274,10 @@ fi
 # Owner 2026-10-26: browsing a copy (GUI: Przeglądaj) opens it in mc; without mc it falls
 # back to a plain shell in the copy directory. Installed with the package, not required.
 check_dep mc       mc               optional    "browsing a copy in the GUI (without it a plain shell)"
+# First install on PVE 6.4 / Debian 10, 2026-11-18: browsing a Windows guest's copy refused
+# "no NTFS driver" -- kernel 5.4 has no ntfs3 module, and nothing installed ntfs-3g, which
+# tui/browse.sh falls back to. Installed with the package, not required.
+check_dep ntfs-3g  ntfs-3g          optional    "browsing a Windows guest's copy (NTFS) in the GUI where the kernel has no ntfs3"
 # REV-20261027-176: restore proves a mounted file system idle with fuser before an in-place
 # restore, and refuses without it. Installed here; the refusal stays as the runtime guard.
 check_dep fuser    psmisc           optional    "restore: proving a mounted file system idle (without it an in-place restore is refused)"
