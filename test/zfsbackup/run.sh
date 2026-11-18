@@ -7129,9 +7129,10 @@ fi
 # remote one cannot serve the local case -- it always opens ssh to
 # LOAD_ACCOUNT@LOAD_HOST. Both are NAMED functions with their callers counted
 # below, so a third, hand-rolled one still trips this.
+# The third is lb_landing_state (REV-20261118-B01 F1): its answer lets root unmount, so it
+# must see the probe's rc, which local_newest_snapshot's pipeline drops. Named, rc-checked.
 n_impl=$(grep -c 'zfs list -H -t snapshot' "$ZFSBACKUP")
-# move-to-client's guid proof, local-backup's passive rehearsal (U138: is the family there yet)
-# and lb_mounted_empty_landings (U16, 2026-11-18: does a mounted landing have any snapshot).
+# move-to-client's guid proof and local-backup's passive rehearsal (U138: is the family there yet).
 n_local=$(grep -c 'local_newest_snapshot "\$' "$ZFSBACKUP")
 # The old idiom must be gone entirely, not merely reduced -- a lingering
 # `grep -q '@automated_'` would be a second existence test with its own depth.
@@ -7141,7 +7142,7 @@ n_calls=$(grep -c 'source_family_exists "\$' "$ZFSBACKUP")
 # the wrapper itself, activate-client's rehearsal (the ex-copy), and the plain-family
 # guard of a snaponly relationship (U141: does the family already exist on the source).
 n_newest=$(grep -c 'source_family_newest "\$' "$ZFSBACKUP")
-if [ "$n_impl" -eq 2 ] && [ "$n_local" -eq 3 ] && [ "$n_inline" -eq 0 ] &&    [ "$n_calls" -eq 3 ] && [ "$n_newest" -eq 3 ]; then
+if [ "$n_impl" -eq 3 ] && [ "$n_local" -eq 2 ] && [ "$n_inline" -eq 0 ] &&    [ "$n_calls" -eq 3 ] && [ "$n_newest" -eq 3 ]; then
     ok "67c: one probe implementation, every consumer through it (seed, catch-up, emit, activation rehearsal, snaponly plain-family guard)"
 else
     bad "67c: one probe implementation, every consumer through it (seed, catch-up, emit, activation rehearsal)"         "impl=$n_impl local-callers=$n_local inline=$n_inline exists-callers=$n_calls newest-callers=$n_newest"
