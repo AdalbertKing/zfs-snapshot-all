@@ -1624,6 +1624,13 @@ cat > "$WORK/bin3/zfs" <<'EOF'
 # inventory query; INVENTORY holds the answer. Everything else falls through to
 # the existence stub, which is what every other assertion in this suite uses.
 case " $* " in
+  *" -t filesystem,volume -r -d 1 "*)
+      # A source's children (REV-20261118-B02): zfs lists the source itself, then its
+      # direct children -- here, those of the inventory.
+      for a in "$@"; do ds="$a"; done
+      printf '%s\n' ${INVENTORY:-rpool rpool/ROOT rpool/ROOT/pve-1 rpool/swap rpool/vmstore rpool/db hdd hdd/store} \
+          | awk -v s="$ds" 'BEGIN { print s } index($0, s "/") == 1 && !index(substr($0, length(s) + 2), "/")'
+      exit 0 ;;
   *" -t filesystem,volume "*)
       printf '%s\n' ${INVENTORY:-rpool rpool/ROOT rpool/ROOT/pve-1 rpool/swap rpool/vmstore rpool/db hdd hdd/store}
       exit 0 ;;
