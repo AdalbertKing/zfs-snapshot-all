@@ -8750,7 +8750,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
                 [ "$_lk" = available ] && continue
                 _skip=0
                 for _x in ${xchild[@]+"${xchild[@]}"}; do
-                    printf '%s\n' "$_ln" | grep -Eq -- "$_x" && { _skip=1; break; }
+                    grep -Eq -- "$_x" <<<"$_ln" && { _skip=1; break; }
                 done
                 [ "$_skip" -eq 1 ] || _locked="$_locked $_ln"
             done <<<"$_zo"
