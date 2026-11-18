@@ -1701,8 +1701,10 @@ rpool/swap" --target=hdd/store --config="$WORK/k5b.conf")"
 
 # ---- EXPLICIT-SOURCE-BEATS-DISCOVERY: a named source is never second-guessed -
 out4="$(runp "-" --source=rpool/db --target=hdd/store --config="$WORK/k5c.conf")"
-{ printf '%s' "$out4" | grep -qv 'PROPOSAL from this host' \
-  && ! printf '%s' "$out4" | grep -q 'rpool/a/child'; } \
+# Here-strings, not `printf | grep -q`: under pipefail an early grep exit is a SIGPIPE for
+# printf on a large plan, and the pipeline reads as false (flaked 2026-11-18, see l.1216).
+{ ! grep -q 'PROPOSAL from this host' <<<"$out4" \
+  && ! grep -q 'rpool/a/child' <<<"$out4"; } \
     && ok "krok5: an explicit --source is used as given -- no proposal is consulted" \
     || bad "krok5: an explicit --source is used as given" "$(printf '%s' "$out4"|head -6)"
 
