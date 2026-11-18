@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- GUI, browsing a copy: Esc and failures go back to where the browse was started. Enter on
+  a snapshot in F4 Copies returns to F4 on Esc, after a failed mount and when the snapshot
+  is gone; it never opens the snapshot list or the tree of all datasets. A failed mount
+  returns to the partition list when the VM disk has more than one partition. Opened for a
+  given copy (F4 from Runs or a relation), Esc in the snapshot list returns to F4. The row
+  "from another disk" keeps the full chain (tree, snapshot, partition), one step back at a
+  time.
+
 ## [1.0.26] — 2026-11-17
 
 - `add-replica` refuses a source with an encrypted dataset whose key is not loaded unless

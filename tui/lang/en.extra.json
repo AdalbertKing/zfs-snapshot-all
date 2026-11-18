@@ -737,7 +737,7 @@
 "Szczegóły": "Details",
 "tryb offline: zfs-tree nie uruchomiono": "offline mode: zfs-tree not run",
 "tryb offline: zfs-snapshots nie uruchomiono": "offline mode: zfs-snapshots not run",
-"Migawki $SNAP już nie ma -- wybierz z listy.": "Snapshot $SNAP is gone -- pick one from the list.",
+"Migawki $SNAP już nie ma.": "Snapshot $SNAP is gone.",
 "nie mogę utworzyć $DIR": "cannot create $DIR",
 "  prawy panel: $ODZ -- jedyne miejsce zapisu; reszta systemu tylko do odczytu.": "  right panel: $ODZ -- the only writable place; the rest of the system is read-only.",
 "Nie udało się zbudować przestrzeni tylko do odczytu (unshare/mount) -- mc nie zostanie uruchomiony.": "Could not build the read-only namespace (unshare/mount) -- mc will not be started.",

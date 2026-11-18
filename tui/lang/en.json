@@ -831,7 +831,7 @@
 "Migawki   %d": "Snapshots %d",
 "Migawki   %s": "Snapshots %s",
 "Migawki $DS (zfs list -t snapshot), najnowsza na górze.": "Snapshots of $DS (zfs list -t snapshot), newest on top.",
-"Migawki $SNAP już nie ma -- wybierz z listy.": "Snapshot $SNAP is gone -- pick one from the list.",
+"Migawki $SNAP już nie ma.": "Snapshot $SNAP is gone.",
 "Migawki $SNAPN nie ma w $SNAPDS -- wybierz z listy.": "Snapshot $SNAPN is not in $SNAPDS -- pick one from the list.",
 "Migawki kopii $DS, najnowsza na górze (czas utworzenia, strefa tego hosta: $TZN). Datasety potomne dostają swoją ostatnią migawkę z tej chwili lub wcześniejszą.": "Snapshots of the copy $DS, newest on top (creation time, this host time zone: $TZN). Child datasets get their last snapshot at or before that moment.",
 "Migawki lokalne  (na tym hoście, bez kopii)": "Local snapshots  (on this host, no copies)",

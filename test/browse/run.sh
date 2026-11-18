@@ -164,7 +164,9 @@ mkfake lsblk <<'EOF'
 #!/bin/bash
 echo "lsblk $*" >>"$D/log"
 fs="$(cat "$D/partfs")"
-printf '{"blockdevices":[{"name":"/dev/zd0","fstype":null,"size":"1G","label":null,"children":[{"name":"/dev/zd0p1","fstype":"%s","size":"1G","label":null}]}]}\n' "$fs"
+# $D/partfs2 = druga partycja (/dev/zd0p2) z tym systemem plikow -- menu partycji (cofanie 2026-11-18).
+p2=""; [ -e "$D/partfs2" ] && p2="$(printf ',{"name":"/dev/zd0p2","fstype":"%s","size":"1G","label":null}' "$(cat "$D/partfs2")")"
+printf '{"blockdevices":[{"name":"/dev/zd0","fstype":null,"size":"1G","label":null,"children":[{"name":"/dev/zd0p1","fstype":"%s","size":"1G","label":null}%s]}]}\n' "$fs" "$p2"
 EOF
 mkfake blkid <<'EOF'
 #!/bin/bash
@@ -182,6 +184,7 @@ mkfake tree <<'EOF'
 spec=""; out=""
 while [ $# -gt 0 ]; do case "$1" in --spec) spec="$2"; shift 2 ;; --out) out="$2"; shift 2 ;; *) shift ;; esac; done
 cp "$spec" "$D/tree-spec.last" 2>/dev/null
+echo "tree" >>"$D/log"
 line="$(head -n 1 "$D/answers")"; tail -n +2 "$D/answers" >"$D/answers.new"; mv -f "$D/answers.new" "$D/answers"
 case "$line" in "OK d"*) k="${line#OK d}" ;; *) printf '{"action":"back","roots":[]}' >"$out"; exit 1 ;; esac
 python3 - "$spec" "$out" "$k" <<'P'
@@ -726,22 +729,23 @@ lg '^zfs set snapdev=visible tank/vol'; lg '^mount .* /dev/zd0p1 '
 [ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev po wszystkim: $(cat "$D/snapdev_value") (bylo hidden)")
 fin
 
-new_case "45 --snapshot= migawka, ktorej juz nie ma -> komunikat 'już nie ma', potem menu migawek TEGO datasetu"
+# Cofanie (wlasciciel 2026-11-18, "Cofanie powinno wracać do punktu wyjścia"): wejscie z migawki
+# w F4 konczy sie w F4 -- ani menu migawek, ani drzewo, takze gdy migawki juz nie ma.
+new_case "45 --snapshot= migawka, ktorej juz nie ma -> komunikat 'już nie ma' i wyjscie do GUI (bez menu migawek)"
 fs_case; printf 'OK p0\n' >"$D/answers"; run_any --snapshot=tank/fs@gone
 rc0; has msgs "już nie ma"; has msgs "tank/fs@gone"
-[ -s "$D/menus" ] || errs+=("brak menu migawek po komunikacie")
-has menus "s1"
-[ ! -e "$D/tree-spec.last" ] || errs+=("drzewo uruchomione, choc dataset istnieje (powinno byc menu migawek)")
+[ ! -s "$D/menus" ] || errs+=("menu migawek po komunikacie: $(cat "$D/menus")")
+[ ! -e "$D/tree-spec.last" ] || errs+=("drzewo uruchomione po komunikacie")
 lg '^zfs list -H -o name -t snapshot -- tank/fs@gone$'
-lg '^zfs list -H -p -t snapshot -o name,creation,used,written -s creation -d 1 -- tank/fs$'; lg '^mount -t zfs -o ro tank/fs@s1 '
+nolg '^zfs list -H -p -t snapshot'; nolg '^mount '
 fin
 
-new_case "46 --snapshot= dataset, ktorego juz nie ma -> komunikat 'już nie ma', potem drzewo wyboru datasetu"
+new_case "46 --snapshot= dataset, ktorego juz nie ma -> komunikat 'już nie ma' i wyjscie do GUI (bez drzewa)"
 fs_case; run_any --snapshot=tank/gone@s1
 rc0; has msgs "już nie ma"
-[ -e "$D/tree-spec.last" ] || errs+=("drzewo nie uruchomione po komunikacie o brakujacym datasecie")
+[ ! -e "$D/tree-spec.last" ] || errs+=("drzewo uruchomione po komunikacie o brakujacym datasecie")
 lg '^zfs get -H -o value type -- tank/gone$'; nolg '^zfs list -H -o name -t snapshot -- tank/gone@s1$'
-lg '^mount -t zfs -o ro tank/fs@s1 '
+nolg '^mount '; nolg '^tree$'
 fin
 
 new_case "47 --snapshot=bad (bez @) -> rc 2, komunikat, nic nie zamontowane"
@@ -853,6 +857,62 @@ enc_case hex "OK d0" "OK p0" "OK k1"
 run_bg S; waitf "$D/inmc.S" && kill -TERM "$(cat "$D/mpid.S")"; touch "$D/go.S"; waitf "$D/rc.S"
 [ "$(cat "$D/rc.S" 2>/dev/null)" != 0 ] || errs+=("rc po SIGTERM = 0, oczekiwano != 0")
 lg '^zfs unload-key -- tank/c1$'; ksis keystatus unavailable; nomarker
+fin
+
+# ---- Cofanie do punktu wyjscia (wlasciciel 2026-11-18) -------------------------------------------
+# --snapshot= (Enter na migawce w F4): Esc i porazki koncza w GUI; menu partycji wraca tylko, gdy
+# bylo z czego wybierac. --dataset= (F4 z Przebiegow/Relacji): Esc w menu migawek = GUI, nie drzewo.
+# --any (wiersz "z innego dysku"): drzewo -> migawki -> partycja, krok po kroku wstecz (kontrola).
+tcount(){ grep -cF -- "$1" "$D/titles" 2>/dev/null; }
+new_case "57 --snapshot= (fs): montaz pada -> komunikat i wyjscie do GUI; bez menu migawek i bez drzewa"
+fs_case; : >"$D/answers"; : >"$D/titles"; touch "$D/mount_fail_once"; run_any --snapshot=tank/fs@s1
+rc0; has msgs "Nie udało się zamontować"
+[ ! -s "$D/menus" ] || errs+=("menu po nieudanym montazu: $(cat "$D/menus")")
+nolg '^tree$'; [ "$(cnt '^mount ')" = 1 ] || errs+=("mount: $(cnt '^mount ') razy, oczekiwano 1")
+fin
+
+new_case "58 --snapshot= (zvol, jedna partycja): montaz pada -> komunikat i wyjscie do GUI; snapdev wraca"
+vol_case ext4; : >"$D/answers"; : >"$D/titles"; touch "$D/mount_fail_once"; run_any --snapshot=tank/vol@s1
+rc0; has msgs "Nie udało się zamontować"
+[ ! -s "$D/menus" ] || errs+=("menu po nieudanym montazu: $(cat "$D/menus")")
+nolg '^tree$'; [ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev: $(cat "$D/snapdev_value") (bylo hidden)")
+fin
+
+new_case "59 --snapshot= (zvol, dwie partycje): Esc w menu partycji -> wyjscie do GUI; bez 'z kiedy?' i bez drzewa"
+vol_case ext4; printf 'ext4\n' >"$D/partfs2"; : >"$D/answers"; : >"$D/titles"; run_any --snapshot=tank/vol@s1
+rc0; [ "$(tcount 'która partycja?')" = 1 ] || errs+=("okno partycji: $(tcount 'która partycja?') razy, oczekiwano 1")
+[ "$(tcount 'z kiedy?')" = 0 ] || errs+=("menu migawek po Esc z partycji")
+nolg '^tree$'; nolg '^mount '
+[ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev: $(cat "$D/snapdev_value") (bylo hidden)")
+fin
+
+new_case "60 --snapshot= (zvol, dwie partycje): montaz q0 pada -> komunikat, znow menu partycji; q1 montuje"
+vol_case ext4; printf 'ext4\n' >"$D/partfs2"; printf 'OK q0\nOK q1\n' >"$D/answers"; : >"$D/titles"
+touch "$D/mount_fail_once"; run_any --snapshot=tank/vol@s1
+rc0; has msgs "Nie udało się zamontować"; has out "=== Odmontowane"
+[ "$(tcount 'która partycja?')" = 2 ] || errs+=("okno partycji: $(tcount 'która partycja?') razy, oczekiwano 2")
+[ "$(tcount 'z kiedy?')" = 0 ] || errs+=("menu migawek po nieudanym montazu")
+nolg '^tree$'; lg '^mount .* /dev/zd0p1 '; lg '^mount .* /dev/zd0p2 '
+fin
+
+new_case "61 --dataset= (relacja): Esc w menu migawek -> wyjscie do GUI, nie drzewo"
+rel_case tank/c1 tank/c2; snaps3; : >"$D/answers"; : >"$D/titles"; run_rel --dataset=tank/c1
+rc0; [ "$(tcount 'z kiedy?')" = 1 ] || errs+=("menu migawek: $(tcount 'z kiedy?') razy, oczekiwano 1")
+nolg '^tree$'; [ ! -e "$D/tree-spec.last" ] || errs+=("drzewo uruchomione po Esc z menu migawek")
+nolg '^mount '
+fin
+
+new_case "62 kontrola --any: Esc w menu migawek -> z powrotem drzewo (krok wstecz), potem Esc = wyjscie"
+fs_case; printf 'OK d0\n' >"$D/answers"; : >"$D/titles"; run_script
+rc0; [ "$(cnt '^tree$')" = 2 ] || errs+=("drzewo: $(cnt '^tree$') razy, oczekiwano 2")
+nolg '^mount '
+fin
+
+new_case "63 kontrola --any (zvol, dwie partycje): Esc w partycji -> menu migawek -> Esc -> drzewo"
+vol_case ext4; printf 'ext4\n' >"$D/partfs2"; printf 'OK d0\nOK p0\nNIE\n' >"$D/answers"; : >"$D/titles"; run_script
+rc0; [ "$(tcount 'z kiedy?')" = 2 ] || errs+=("menu migawek: $(tcount 'z kiedy?') razy, oczekiwano 2")
+[ "$(tcount 'która partycja?')" = 1 ] || errs+=("okno partycji: $(tcount 'która partycja?') razy, oczekiwano 1")
+[ "$(cnt '^tree$')" = 2 ] || errs+=("drzewo: $(cnt '^tree$') razy, oczekiwano 2"); nolg '^mount '
 fin
 
 echo "browse: PASS=$PASS FAIL=$FAIL"
