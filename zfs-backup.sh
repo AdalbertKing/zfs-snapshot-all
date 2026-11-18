@@ -12012,6 +12012,96 @@ Dropping --yes shows you the list and lets you consent to it deliberately."
 # alias, and resolves the CURRENTLY ACTIVE endpoint's host/port. Sets:
 # label, mpath (unused after sourcing), account, keyfile, alias, alias_kh,
 # host, port, flags.
+# restore_dispatch_connection <restore args...>: the connection the restore dispatch
+# hands to zfs-restore.sh (RESTORE_SSH_OPTS, RESTORE_ENGINE_SSH, RESTORE_DEST_PEER).
+restore_dispatch_connection() {
+    # (Moved into this function 2026-11-18 so a suite can drive it; the variables stay
+    # global on purpose -- the exports below are read by the exec'd zfs-restore.sh.)
+    # NOT `local` (history): this dispatch was at top level, not inside a
+    # function, and bash refuses `local` there -- "can only be used in a
+    # function", printed on every restore run. It did not break the
+    # connection resolution (the assignments below still happened), so
+    # the only symptom was a line of noise in front of a recovery, which
+    # is exactly where noise costs the most.
+    _rc_conn=""; _rc_a=""; _rc_ctl=0
+    for _rc_a in "$@"; do
+        case "$_rc_a" in
+            # A PLAN reads the installed config and this host's copies; it
+            # needs the connection (key, host, account), never the source's
+            # signed scope. Resolving the scope cost three ssh calls per load,
+            # and this dispatch loads twice (probe + real): six calls, 1.9 s of
+            # the 2.5 s F9 Restore took to open for a pull relation (pve10 ->
+            # pve9b, measured 2026-11-18). Control-only load for --plan, exactly
+            # as disable-client/status do; a real restore still resolves it.
+            --plan|--plan=*) _rc_ctl=1; continue ;;
+            -*) continue ;;
+        esac
+        [ -r "$CLIENTS_DIR/${_rc_a%%:*}.conf" ] && _rc_conn="$_rc_a"
+    done
+    # A LOCAL relationship (RUX_MODE=local) has no peer and needs no
+    # connection -- and load_client_and_connection DIES on it. That die is
+    # an exit in THIS shell with its output thrown away below, so
+    # `restore <local relation> --plan` ended rc=1 without a word (measured
+    # on pve9b, 2026-10-15). Local ones are skipped; for the rest the load
+    # is probed first in a subshell with die_confine_to_subshell (the same
+    # opt-out cmd_status uses: with die_arm_fatal a plain subshell die
+    # still TERMs this shell), so a refusal inside it can no longer end
+    # the dispatch silently -- zfs-restore.sh then speaks for itself.
+    if [ -n "$_rc_conn" ] \
+       && [ "$(record_get "$CLIENTS_DIR/${_rc_conn%%:*}.conf" RUX_MODE 2>/dev/null)" != local ] \
+       && ( die_confine_to_subshell; PAIR_CONTROL_ONLY="$_rc_ctl" load_client_and_connection "$CLIENTS_DIR/${_rc_conn%%:*}.conf" ) >/dev/null 2>&1; then
+        if PAIR_CONTROL_ONLY="$_rc_ctl" load_client_and_connection "$CLIENTS_DIR/${_rc_conn%%:*}.conf" >/dev/null 2>&1; then
+            # The same pinning the engines get, spelled as raw ssh
+            # flags because zfs-restore.sh calls ssh directly rather than
+            # through an engine -- and BUILT BY THE ONE BUILDER, not by
+            # a second hand-written copy of the same option set.
+            #
+            # This WAS a hand-written string, and it shipped without
+            # ConnectTimeout or ServerAlive* -- so a restore aimed at a
+            # peer that never answers the SYN would have sat ~130s per
+            # call, which is the hang this estate already paid for
+            # (#44/#45/#46) and built a counting assertion against.
+            # test/zfsbackup counts those options against the BatchMode
+            # groups, and that count is what caught it.
+            #
+            # Adding the three missing options would have fixed the
+            # instance. Using load_ssh_opts removes the class: there is
+            # one place that decides how this host reaches a peer, every
+            # other caller already uses it, and a fourth opinion about
+            # ssh flags cannot drift from the other three if it does not
+            # exist.
+            #
+            # Joined with "*" rather than passed as an array because it
+            # crosses an exec boundary into zfs-restore.sh, which
+            # word-splits it back -- see that file's own note on why
+            # that is safe here (these are flags and paths, and neither
+            # carries a space by this installer's own rules).
+            load_ssh_opts
+            RESTORE_SSH_OPTS="${LOAD_SSH_OPTS[*]}"
+            # The engine speaks its OWN flags for the same pinning
+            # (-K/-k/-O), not raw ssh flags. Both forms are exported from
+            # the one place that knows the paths, so they cannot disagree
+            # about which key reaches which host.
+            RESTORE_ENGINE_SSH="-K ${LOAD_KEYFILE:-} -k ${LOAD_ALIAS_KH:-} -O HostKeyAlias=${LOAD_ALIAS:-} -O GlobalKnownHostsFile=/dev/null -O CheckHostIP=no"
+            [ -n "${LOAD_PORT:-}" ] && RESTORE_ENGINE_SSH="$RESTORE_ENGINE_SSH -p $LOAD_PORT"
+            # AND WHO IT IS. A destination relationship only has to be
+            # PAIRED, not activated: it contributes a machine to write
+            # to, and that is in its client record, not in the config.
+            #
+            # Reading it from the config instead would force the twin to
+            # be activated first -- and an activated twin owns its own
+            # (empty) copy sections, so after move-to-client it would own
+            # two sets: the real copy it took over and the empty one it
+            # was born with, both pulling the same source into different
+            # places. Found by walking the lab setup on paper before
+            # running it.
+            RESTORE_DEST_PEER="${LOAD_ACCOUNT:-}@${LOAD_HOST:-}"
+            [ "$RESTORE_DEST_PEER" = "@" ] && RESTORE_DEST_PEER=""
+            export RESTORE_SSH_OPTS RESTORE_ENGINE_SSH RESTORE_DEST_PEER
+        fi
+    fi
+}
+
 load_client_and_connection() {
     local cpath="$1"
     # Reset before sourcing: records predating a field must not inherit the
@@ -24004,81 +24094,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
             # MEAN. If this picks a connection the parser then disagrees with,
             # the failure is a refused ssh against a named host, not a silent
             # recovery aimed somewhere else.
-            # NOT `local`: this dispatch is at top level, not inside a
-            # function, and bash refuses `local` there -- "can only be used in a
-            # function", printed on every restore run. It did not break the
-            # connection resolution (the assignments below still happened), so
-            # the only symptom was a line of noise in front of a recovery, which
-            # is exactly where noise costs the most.
-            _rc_conn=""; _rc_a=""
-            for _rc_a in "$@"; do
-                case "$_rc_a" in
-                    -*) continue ;;
-                esac
-                [ -r "$CLIENTS_DIR/${_rc_a%%:*}.conf" ] && _rc_conn="$_rc_a"
-            done
-            # A LOCAL relationship (RUX_MODE=local) has no peer and needs no
-            # connection -- and load_client_and_connection DIES on it. That die is
-            # an exit in THIS shell with its output thrown away below, so
-            # `restore <local relation> --plan` ended rc=1 without a word (measured
-            # on pve9b, 2026-10-15). Local ones are skipped; for the rest the load
-            # is probed first in a subshell with die_confine_to_subshell (the same
-            # opt-out cmd_status uses: with die_arm_fatal a plain subshell die
-            # still TERMs this shell), so a refusal inside it can no longer end
-            # the dispatch silently -- zfs-restore.sh then speaks for itself.
-            if [ -n "$_rc_conn" ] \
-               && [ "$(record_get "$CLIENTS_DIR/${_rc_conn%%:*}.conf" RUX_MODE 2>/dev/null)" != local ] \
-               && ( die_confine_to_subshell; load_client_and_connection "$CLIENTS_DIR/${_rc_conn%%:*}.conf" ) >/dev/null 2>&1; then
-                if load_client_and_connection "$CLIENTS_DIR/${_rc_conn%%:*}.conf" >/dev/null 2>&1; then
-                    # The same pinning the engines get, spelled as raw ssh
-                    # flags because zfs-restore.sh calls ssh directly rather than
-                    # through an engine -- and BUILT BY THE ONE BUILDER, not by
-                    # a second hand-written copy of the same option set.
-                    #
-                    # This WAS a hand-written string, and it shipped without
-                    # ConnectTimeout or ServerAlive* -- so a restore aimed at a
-                    # peer that never answers the SYN would have sat ~130s per
-                    # call, which is the hang this estate already paid for
-                    # (#44/#45/#46) and built a counting assertion against.
-                    # test/zfsbackup counts those options against the BatchMode
-                    # groups, and that count is what caught it.
-                    #
-                    # Adding the three missing options would have fixed the
-                    # instance. Using load_ssh_opts removes the class: there is
-                    # one place that decides how this host reaches a peer, every
-                    # other caller already uses it, and a fourth opinion about
-                    # ssh flags cannot drift from the other three if it does not
-                    # exist.
-                    #
-                    # Joined with "*" rather than passed as an array because it
-                    # crosses an exec boundary into zfs-restore.sh, which
-                    # word-splits it back -- see that file's own note on why
-                    # that is safe here (these are flags and paths, and neither
-                    # carries a space by this installer's own rules).
-                    load_ssh_opts
-                    RESTORE_SSH_OPTS="${LOAD_SSH_OPTS[*]}"
-                    # The engine speaks its OWN flags for the same pinning
-                    # (-K/-k/-O), not raw ssh flags. Both forms are exported from
-                    # the one place that knows the paths, so they cannot disagree
-                    # about which key reaches which host.
-                    RESTORE_ENGINE_SSH="-K ${LOAD_KEYFILE:-} -k ${LOAD_ALIAS_KH:-} -O HostKeyAlias=${LOAD_ALIAS:-} -O GlobalKnownHostsFile=/dev/null -O CheckHostIP=no"
-                    [ -n "${LOAD_PORT:-}" ] && RESTORE_ENGINE_SSH="$RESTORE_ENGINE_SSH -p $LOAD_PORT"
-                    # AND WHO IT IS. A destination relationship only has to be
-                    # PAIRED, not activated: it contributes a machine to write
-                    # to, and that is in its client record, not in the config.
-                    #
-                    # Reading it from the config instead would force the twin to
-                    # be activated first -- and an activated twin owns its own
-                    # (empty) copy sections, so after move-to-client it would own
-                    # two sets: the real copy it took over and the empty one it
-                    # was born with, both pulling the same source into different
-                    # places. Found by walking the lab setup on paper before
-                    # running it.
-                    RESTORE_DEST_PEER="${LOAD_ACCOUNT:-}@${LOAD_HOST:-}"
-                    [ "$RESTORE_DEST_PEER" = "@" ] && RESTORE_DEST_PEER=""
-                    export RESTORE_SSH_OPTS RESTORE_ENGINE_SSH RESTORE_DEST_PEER
-                fi
-            fi
+            restore_dispatch_connection "$@"
             exec bash "$SCRIPT_DIR/zfs-restore.sh" "$@" ;;
         add-client)       shift; cmd_add_client "$@" ;;
         seed)             shift; cmd_seed "$@" ;;
