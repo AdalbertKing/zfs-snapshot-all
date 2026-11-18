@@ -2228,7 +2228,7 @@ def render_tabbed(data, width, height, now, ch, screen, title, heads, cells, cur
         # zostawialo szczeblom jedna linie).
         # "rows" (U97): dol o stalej wysokosci -- wiecej pozycji przewija sie po Tab.
         need_child = (child.get("rows") or max(1, len(items))) + 4
-        top_h = max(len(cells) + 4, 7, min(panel_need, avail - need_child))
+        top_h = max(len(cells) + len(pinned) + 4, 7, min(panel_need, avail - need_child))
         top_h = min(top_h, avail - min(need_child, max(5, avail // 3)))
     inner = lbw - 4
     hdr, rest = table_fit(heads, cells, inner, ch, prio, flex)
