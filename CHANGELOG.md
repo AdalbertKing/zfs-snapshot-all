@@ -21,6 +21,9 @@ when they change how the tool is used.
   F2, F8 on F4), hiding past runs is Ctrl-W on F2 (was F8). Both are labelled on the list's
   bottom frame; the F-key bar keeps only windows and actions on the selected row. F8 and F9
   on F2, and F8 on F4, now do nothing.
+- GUI, F4 `.. [browse]` opens about three times faster: the list of datasets with snapshots
+  is read with two `zfs list -r` calls per pool instead of two calls per dataset (pve10, 115
+  datasets: 12 s -> 4 s; the rest is listing the host's snapshots).
 
 First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
 

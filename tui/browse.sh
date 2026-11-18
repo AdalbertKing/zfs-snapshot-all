@@ -359,14 +359,20 @@ if ! [ -s "$TMPD/roots" ]; then
     wt --title "$TITLE" --msgbox "$_m" 8 "$W"
     exit 1
 fi
-# każdy korzeń z dziećmi; tylko te, które mają choć jedną migawkę
-sort -u "$TMPD/roots" | while IFS= read -r r; do
-    [ -n "$r" ] || continue
+# każdy korzeń z dziećmi; tylko te, które mają choć jedną migawkę.
+# Właściciel 2026-11-18 („.. za długo się wczytuje”): było `zfs list -r` na KAŻDY korzeń i
+# `zfs list -t snapshot` na KAŻDY dataset -- przy `..` korzeniem jest każdy dataset hosta
+# (pve10: 115 datasetów, ok. 230 wywołań, 12 s). Teraz korzeń leżący pod innym korzeniem
+# odpada, a na każdy pozostały idą dwa wywołania: datasety (-r) i migawki (-r).
+# Pomiar pve10 przy tych samych 93 kandydatach: 12,1 s -> ok. 4,2 s (głównie lista 3274 migawek).
+sort -u "$TMPD/roots" | awk 'NF { for (i = 1; i <= n; i++) if (index($0, k[i] "/") == 1) next; k[++n] = $0; print }' >"$TMPD/roots.top"
+while IFS= read -r r; do
     zfs list -H -o name,type -r -- "$r" 2>/dev/null | tr -d '\r'
-done | sort -u | while IFS=$'\t' read -r n t; do
-    [ -n "$n" ] || continue
-    zfs list -H -t snapshot -o name -d 1 -- "$n" 2>/dev/null | grep -q . && printf '%s\t%s\n' "$n" "$t"
-done >"$TMPD/cand.tsv"
+done <"$TMPD/roots.top" | sort -u >"$TMPD/all.tsv"
+while IFS= read -r r; do
+    zfs list -H -t snapshot -o name -r -- "$r" 2>/dev/null | tr -d '\r'
+done <"$TMPD/roots.top" | sed 's/@.*//' | sort -u >"$TMPD/hassnap"
+awk -F'\t' 'NR == FNR { h[$0] = 1; next } $1 != "" && ($1 in h)' "$TMPD/hassnap" "$TMPD/all.tsv" >"$TMPD/cand.tsv"
 if ! [ -s "$TMPD/cand.tsv" ]; then
     wt --title "$TITLE" --msgbox "$(T 'Kopie nie mają żadnej migawki -- nie ma czego przeglądać.')" 8 "$W"
     exit 1

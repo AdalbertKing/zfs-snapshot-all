@@ -69,7 +69,11 @@ SV="$D/snapdev_value"; SS="$D/snapdev_source"
 if [ -e "$D/per_ds" ]; then k="${last%%@*}"; k="${k//\//%}"; SV="$D/sdv.$k"; SS="$D/sds.$k"; fi
 case "$*" in
     "list -H -o name -t filesystem,volume") awk '{ print $1 }' "$D/datasets" ;;
-    "list -H -o name,type -r -- "*) awk -v x="$last" '$1 == x { printf "%s\t%s\n", $1, $2 }' "$D/datasets" ;;
+    "list -H -o name,type -r -- "*) awk -v x="$last" '$1 == x || index($1, x "/") == 1 { printf "%s\t%s\n", $1, $2 }' "$D/datasets" ;;
+    # migawki pod korzeniem (s1 kazdego datasetu); $D/nosnap = datasety BEZ migawek
+    "list -H -t snapshot -o name -r -- "*)
+        awk -v x="$last" 'NR == FNR { no[$1] = 1; next } ($1 == x || index($1, x "/") == 1) && !($1 in no) { print $1 "@s1" }' \
+            "$( [ -e "$D/nosnap" ] && echo "$D/nosnap" || echo /dev/null )" "$D/datasets" ;;
     "list -H -t snapshot -o name -d 1 -- "*) echo "$last@s1" ;;
     "list -H -p -t snapshot -o name,creation,used,written -s creation -d 1 -- "*)
         # $D/snaps (nazwa<TAB>creation<TAB>used<TAB>written, rosnaco po creation) = wlasne migawki testu
@@ -913,6 +917,22 @@ vol_case ext4; printf 'ext4\n' >"$D/partfs2"; printf 'OK d0\nOK p0\nNIE\n' >"$D/
 rc0; [ "$(tcount 'z kiedy?')" = 2 ] || errs+=("menu migawek: $(tcount 'z kiedy?') razy, oczekiwano 2")
 [ "$(tcount 'która partycja?')" = 1 ] || errs+=("okno partycji: $(tcount 'która partycja?') razy, oczekiwano 1")
 [ "$(cnt '^tree$')" = 2 ] || errs+=("drzewo: $(cnt '^tree$') razy, oczekiwano 2"); nolg '^mount '
+fin
+
+new_case "64 '..' wczytuje sie od razu: na pule dwa 'zfs list -r' (datasety, migawki), nie wywolanie na dataset; bez migawek = nie do wyboru"
+# Wlasciciel 2026-11-18 ('.. za dlugo sie wczytuje'): na pve10 bylo ok. 230 wywolan zfs (12 s).
+printf 'tank filesystem\ntank/a filesystem\ntank/a/b filesystem\np2 filesystem\np2/x volume\n' >"$D/datasets"
+printf 'tank\np2\n' >"$D/nosnap"; : >"$D/answers"; run_script
+rc0
+python3 - "$D/tree-spec.last" <<'P' >"$D/spec.chk" 2>&1
+import json, sys
+s = json.load(open(sys.argv[1], encoding="utf-8"))
+assert sorted(s["selectable"]) == ["p2/x", "tank/a", "tank/a/b"], s["selectable"]
+P
+[ -s "$D/spec.chk" ] && errs+=("wybieralne: $(cat "$D/spec.chk")")
+[ "$(cnt '^zfs list -H -o name,type -r -- ')" = 2 ] || errs+=("zfs list -r datasetow: $(cnt '^zfs list -H -o name,type -r -- ') razy, oczekiwano 2 (tank, p2)")
+[ "$(cnt '^zfs list -H -t snapshot -o name -r -- ')" = 2 ] || errs+=("zfs list -r migawek: $(cnt '^zfs list -H -t snapshot -o name -r -- ') razy, oczekiwano 2")
+nolg '^zfs list -H -t snapshot -o name -d 1 '
 fin
 
 echo "browse: PASS=$PASS FAIL=$FAIL"
