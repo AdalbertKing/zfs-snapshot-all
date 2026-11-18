@@ -5833,7 +5833,13 @@ class UI(object):
             # 2026-10-29). Drzewo czyta prefetch_kopie w tle, kursor F4 przycina kopie_state.
             if k == "odzysk" and self.screen != "odzysk":
                 continue
-            self.cursor[k] = min(self.cursor[k], max(0, self.count(k) - 1))
+            n_ = self.count(k)
+            # F4: sam ".. [przegląd]" (pierwszy etap odczytu, relacji jeszcze nie ma) nie przycina
+            # kursora -- inaczej po kazdym oknie stal na '..' i F9/Enter szly w pule spoza
+            # relacji (wlasciciel 2026-11-18).
+            if k == "odzysk" and n_ <= 1:
+                continue
+            self.cursor[k] = min(self.cursor[k], max(0, n_ - 1))
         if full:
             self.prefetch_kopie()
 
@@ -6153,7 +6159,7 @@ class UI(object):
 
     def kopie_current(self):
         items, selix = self.kopie_state()
-        c = self.cursor.get("odzysk", 0)
+        c = min(self.cursor.get("odzysk", 0), max(0, len(selix) - 1))   # jak w rysowaniu: akcja = to, co widac
         return items[selix[c]] if 0 <= c < len(selix) else {}
 
     def kopie_snaps(self, it):
@@ -7342,7 +7348,10 @@ def _ui_render(self, width, height):
     elif self.screen == "odzysk":
         items, selix = self.kopie_state()
         # przyciecie tutaj, nie w apply_data (tam drzewa kopii nie czytamy poza F4)
-        c = self.cursor["odzysk"] = min(self.cursor["odzysk"], max(0, len(selix) - 1))
+        # Sam '..' (odczyt w toku albo brak kopii): pokazany na nim, ale zapamietany kursor zostaje.
+        c = min(self.cursor["odzysk"], max(0, len(selix) - 1))
+        if len(selix) > 1:
+            self.cursor["odzysk"] = c
         it = items[selix[c]] if 0 <= c < len(selix) else {}
         snaps, serr = self.kopie_snaps(it) if it.get("ds") else ([], None)
         base = render_kopie_tab(self.data, items, selix, c, self.focus, self.pair_cursor,

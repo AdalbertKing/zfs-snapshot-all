@@ -1989,6 +1989,43 @@ if ! has "$A" 'przegląd]' && has "$A" '╔═ Przebiegi'; then
 else
     bad "F2: przypieta linia poza F4" "$(printf '%s\n' "$A" | sed -n 2,5p)"
 fi
+# Wlasciciel 2026-11-18 (blad po #1298): "F9 restore -- od razu staje na pierwszej pozycji ...
+# pierwsza jest .. i wchodzi do nawigowania po dysku". Pierwszy etap odczytu po oknie nie ma
+# relacji: lista F4 = sam '..', a przyciecie zapisywalo kursor 0 na stale. Po pelnym odczycie
+# kursor ma stac na tej samej kopii, a F9 = restore tej relacji, nie --from-copy.
+F4RXL="$(mktemp)"
+F4R="$("$PY" - "$TUI" "$P10" "$NOW" "$F4RXL" <<'PYEOF'
+import sys, os, importlib.util
+spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+p10, now, xl = sys.argv[2], int(sys.argv[3]), sys.argv[4]
+m.load_lang("pl")
+f = lambda n: os.path.join(p10, n)
+files = {"status": f("status.json"), "jobs": f("list-jobs.json"), "monitors": f("monitor.json"), "progress": f("progress.json"),
+         "replicas": f("replicas.json"), "stats": f("job-stats.json"), "config": f("show-config.json"), "profiles": None,
+         "offline": True, "datasets_local": None, "datasets_remote": None, "check_source": None,
+         "zfs_tree": f("zfs-tree.json"), "zfs_snapshots": f("zfs-snapshots.json"), "host_ip": None}
+repo = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[1])))
+ui = m.UI(repo, files, m.Chars(False), now, xl)
+ui.screen = "odzysk"
+def cur():
+    it = ui.kopie_current()
+    return "any" if it.get("any") else (it.get("ds") or "?")
+ui.render(150, 30); before = cur()
+empty = dict(files, status=None, jobs=None, replicas=None, stats=None, config=None, progress=None, monitors=None)
+ui.apply_data(m.collect(repo, empty), full=False); ui.render(150, 30); during = cur()
+ui.apply_data(m.collect(repo, files), full=False); ui.render(150, 30); after = cur()
+ui.key("F9", 30); ui.run_pending()
+print("%s|%s|%s" % (before, during, after))
+PYEOF
+)"
+if [ "$F4R" = "$VM101|any|$VM101" ] && grep -Eq "zfs-backup.sh'? restore duplikat --ask --dataset=$VM101\$" "$F4RXL" && ! grep -q -- '--from-copy' "$F4RXL"; then
+    ok "kopie: odczyt w dwoch etapach (sam '..' w pierwszym) nie przestawia kursora na '..' -- po nim ta sama kopia, F9 = restore duplikat, nie --from-copy"
+else
+    bad "kopie: kursor po odczycie w dwoch etapach" "got=$F4R" "log: $(cat "$F4RXL")"
+fi
+rm -f "$F4RXL"
 # GRUPY jak F2 (F8, wlasciciel 2026-10-29 „tak jak F2 -- wszystkie mozliwosci”): naglowek
 # relacji z rodzajem, pod nim jej kopie z wcieciem; pasek mowi „F8 Jedna lista”.
 # 150 kolumn: od 2026-10-29 Najnowsza ma pelna date (+5 znakow); w grupach nie ma juz kolumny
