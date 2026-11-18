@@ -372,7 +372,8 @@ done <"$TMPD/roots.top" | sort -u >"$TMPD/all.tsv"
 while IFS= read -r r; do
     zfs list -H -t snapshot -o name -r -- "$r" 2>/dev/null | tr -d '\r'
 done <"$TMPD/roots.top" | sed 's/@.*//' | sort -u >"$TMPD/hassnap"
-awk -F'\t' 'NR == FNR { h[$0] = 1; next } $1 != "" && ($1 in h)' "$TMPD/hassnap" "$TMPD/all.tsv" >"$TMPD/cand.tsv"
+# getline, nie NR == FNR: przy pustym hassnap awk wziąłby all.tsv za pierwszy plik.
+awk -F'\t' -v hf="$TMPD/hassnap" 'BEGIN { while ((getline l < hf) > 0) h[l] = 1 } $1 != "" && ($1 in h)' "$TMPD/all.tsv" >"$TMPD/cand.tsv"
 if ! [ -s "$TMPD/cand.tsv" ]; then
     wt --title "$TITLE" --msgbox "$(T 'Kopie nie mają żadnej migawki -- nie ma czego przeglądać.')" 8 "$W"
     exit 1

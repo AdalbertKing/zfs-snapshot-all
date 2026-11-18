@@ -72,8 +72,9 @@ case "$*" in
     "list -H -o name,type -r -- "*) awk -v x="$last" '$1 == x || index($1, x "/") == 1 { printf "%s\t%s\n", $1, $2 }' "$D/datasets" ;;
     # migawki pod korzeniem (s1 kazdego datasetu); $D/nosnap = datasety BEZ migawek
     "list -H -t snapshot -o name -r -- "*)
-        awk -v x="$last" 'NR == FNR { no[$1] = 1; next } ($1 == x || index($1, x "/") == 1) && !($1 in no) { print $1 "@s1" }' \
-            "$( [ -e "$D/nosnap" ] && echo "$D/nosnap" || echo /dev/null )" "$D/datasets" ;;
+        # (getline, nie NR == FNR: pusty pierwszy plik przelaczylby awk na drugi i wszystko bylo "bez migawek")
+        awk -v x="$last" -v nf="$D/nosnap" 'BEGIN { while ((getline l < nf) > 0) no[l] = 1 }
+            ($1 == x || index($1, x "/") == 1) && !($1 in no) { print $1 "@s1" }' "$D/datasets" ;;
     "list -H -t snapshot -o name -d 1 -- "*) echo "$last@s1" ;;
     "list -H -p -t snapshot -o name,creation,used,written -s creation -d 1 -- "*)
         # $D/snaps (nazwa<TAB>creation<TAB>used<TAB>written, rosnaco po creation) = wlasne migawki testu
