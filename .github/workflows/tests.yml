@@ -97,7 +97,7 @@ jobs:
   # not match [[:space:]], gen-cron rendered relations without tiers, and deploy.sh said
   # "[ok] awk". Every lab and fleet host was Debian 11+, so nothing here had ever run the
   # package under that awk. test/awkcompat in the real images: buster's stock mawk must be
-  # reported broken by deploy.sh's probe (and break gen-cron), buster with gawk and
+  # reported broken by deploy.sh's probe (and break profile_prune_ref_ids), buster with gawk and
   # bookworm's stock mawk must pass. One job, both images, and only when the diff reaches
   # what reads config with awk (deploy, gen-cron, the libraries, the wizard).
   awk-from-zero:
