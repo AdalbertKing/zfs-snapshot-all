@@ -17,6 +17,8 @@ when they change how the tool is used.
   last row, visible only after scrolling to the end) is now `.. [browse]`, the first row,
   pinned above the list: it stays in place while the list scrolls. F4 still opens on the
   first copy; Up or Home reaches `..`. Enter, F7 and F9 on it work as before.
+- GUI, F4 Copies: a reload that first showed only `..` (the two-stage read) left the cursor
+  on `..`, so F9 offered the restore of a different row; the cursor now stays on its copy.
 - GUI, list view keys: grouping by relation is Ctrl-G on F2 Runs and F4 Copies (was F9 on
   F2, F8 on F4), hiding past runs is Ctrl-W on F2 (was F8). Both are labelled on the list's
   bottom frame; the F-key bar keeps only windows and actions on the selected row. F8 and F9
