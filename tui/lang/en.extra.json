@@ -957,5 +957,9 @@
 "wspólna": "common",
 "%s leży w %s (wspólna %s)": "%s lies in %s (common %s)",
 "Na tym hoście są kopie tych danych ze wspólną migawką, ale nie na ścieżce, w którą trafia relacja. Pakiet ich nie użyje: pójdzie pełna kopia.": "This host has copies of this data with a common snapshot, but not at the path the relation copies to. The package will not use them: a full copy goes.",
-"Żeby iść przyrostowo: wykonaj te komendy jako root (drugi terminal), potem Wstecz i wybierz cel jeszcze raz.": "To go incrementally: run these commands as root (a second terminal), then Back and choose the target again."
+"Żeby iść przyrostowo: wykonaj te komendy jako root (drugi terminal), potem Wstecz i wybierz cel jeszcze raz.": "To go incrementally: run these commands as root (a second terminal), then Back and choose the target again.",
+".. [przegląd]": ".. [browse]",
+"pula spoza relacji i replik": "a pool outside relations and replicas",
+"Pula": "Pool",
+"spoza relacji i replik (np. dysk przyniesiony po awarii); najpierw zaimportuj ją (zpool import)": "outside relations and replicas (e.g. a disk brought in after a failure); import it first (zpool import)"
 }
