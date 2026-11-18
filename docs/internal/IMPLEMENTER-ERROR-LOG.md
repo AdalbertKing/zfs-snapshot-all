@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead).*
+*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -115,7 +115,7 @@ watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
 
-*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119.*
+*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix).*
 
 ### R13 — Stage files by name, never by directory
 
@@ -168,7 +168,7 @@ A guard in front of an irreversible step refuses on its own failure, and a value
 written into a cron line is checked against a whitelist of characters, from the first
 version -- not after the review.
 
-*Evidence: E123, E124, E131.*
+*Evidence: E123, E124, E131, E141.*
 
 ### R17 — On production a test has no lasting effect; on the lab it does not nest ZFS
 
@@ -2230,6 +2230,46 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E141 — a code edit made with a Python string patch (2026-11-18, R16)
+
+**Genesis.** In the first-install batch (PR #1294) I replaced two call sites and added a
+helper in `zfs-backup.sh` with a `python - <<EOF` string replace, after an Edit had matched
+three places. The result was right (count asserted, diff read), but R16.4 says Edit only.
+
+**Cause.** Speed over the rule: one script for three changes looked cheaper than three Edits
+with more context.
+
+**Rule.** R16.4. When an Edit matches several places, widen its `old_string`; a script is
+not the way out. (Repeated once in the same round, on prose, and stopped before it changed
+anything.)
+
+### E140 — the package was never installed from zero; a customer did it (2026-11-18, R12, R3)
+
+**Genesis.** The Owner deployed 1.0.26 on a customer PVE 6.4 / Debian 10 host. A bare
+`deploy.sh` and the wizard's default relation needed five manual repairs: gawk (mawk 1.3.3
+matched no `[[:space:]]`, gen-cron refused every relation ("has no 'tiers'") while deploy said
+`[ok] awk`, U11); the account `zfsbackup`, which the wizard offers as "created if missing" and whose
+absence only the plan refused (U9); the freeze grant that the default template needs (U13);
+`chown` of the account's `cron.log` (root:root, every job reported rc=unknown, U15);
+`zfs unmount` + `canmount=noauto` on an empty landing an older root job had mounted (the
+account cannot unmount it for `recv -F`, U16). The Owner: practically not deployable from
+zero, and surprised the tests and the review let it through.
+
+**Cause.** Every lab and fleet host was Debian 11+ with mawk 1.3.4; the accounts had been
+created long ago, the landings had no mount collisions, and the local-relation tests run as
+root or on stubs. Ownership of a log and the right to unmount show only for a real account
+on a real pool. The review read diffs; nobody walked an install from zero. And one rule was
+written and not applied (R3): U149-c says a local relationship's guests are checked against
+the freeze whitelist, but `quiesce_whitelist_gaps` read only `snapsend.sh` and
+`snapget.sh -s` lines -- a local copy is `snapget.sh -m`, so it was never checked. The lab
+pass of this batch found that, and `zfs set canmount=noauto -- ds` failing on `--`.
+
+**Rule.** R12: a pass proves the shapes it ran -- "installs from zero" was never one of
+them. A change to deploy, the wizard or gen-cron is proven on a fresh account and pool
+(lab: loop pool, new account, the branch's verb, two runs as the account) and on the oldest
+supported awk (CI `awk-from-zero`, debian:buster). The full VM install from zero is the
+remaining gap.
 
 ### E139 — ten suites rerun for a one-file fix; `--generate` run here (2026-11-17, R9)
 

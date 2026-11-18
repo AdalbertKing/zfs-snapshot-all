@@ -2195,5 +2195,18 @@
 "datasetów": "datasets",
 "dysk podłączony, kopia za ~%s": "disk connected, copy in ~%s",
 "%s -- szczegóły w F6": "%s -- details in F6",
-"pula %s ma ID %s, a dyski tej repliki: %s. Dysk sformatowany ponownie albo inny. Przypisanie go do repliki: zmiana repliki, krok nośnik, pula oznaczona (obecny) -- dopisze jej ID, bez formatowania": "pool %s has ID %s, this replica's disks: %s. The disk was re-formatted, or it is another one. To assign it to the replica: change replica, step removable disk, the pool marked (current) -- adds its ID, no formatting"
+"pula %s ma ID %s, a dyski tej repliki: %s. Dysk sformatowany ponownie albo inny. Przypisanie go do repliki: zmiana repliki, krok nośnik, pula oznaczona (obecny) -- dopisze jej ID, bez formatowania": "pool %s has ID %s, this replica's disks: %s. The disk was re-formatted, or it is another one. To assign it to the replica: change replica, step removable disk, the pool marked (current) -- adds its ID, no formatting",
+"Konta $ACCT nie ma na tym hoście, a bez niego plan nie pokaże linii crona. Założyć je teraz (deploy.sh --backup-user=$ACCT)?": "Account $ACCT does not exist on this host, and without it the plan cannot show its cron lines. Create it now (deploy.sh --backup-user=$ACCT)?",
+"Zakładam konto $ACCT...": "Creating account $ACCT...",
+"Nie udało się założyć konta. Koniec dziennika deploy.sh:": "The account could not be created. End of the deploy.sh log:",
+"Zastane kopie": "Existing copies",
+"Do $B": "To $B",
+"Do $T": "To $T",
+"Pod $B leżą już kopie tych danych ze wspólną migawką: tam pierwsza kopia pójdzie PRZYROSTOWO.\\n\\nDo $T pójdzie PEŁNA kopia (ok. $SZ).\\n\\nGdzie kopiować?": "Under $B there are already copies of this data with a common snapshot: the first copy goes there INCREMENTALLY.\\n\\nTo $T a FULL copy goes (about $SZ).\\n\\nWhere to copy?",
+"Kopie w innym układzie": "Copies in another layout",
+"Dalej: pełna kopia": "Next: full copy",
+"wspólna": "common",
+"%s leży w %s (wspólna %s)": "%s lies in %s (common %s)",
+"Na tym hoście są kopie tych danych ze wspólną migawką, ale nie na ścieżce, w którą trafia relacja. Pakiet ich nie użyje: pójdzie pełna kopia.": "This host has copies of this data with a common snapshot, but not at the path the relation copies to. The package will not use them: a full copy goes.",
+"Żeby iść przyrostowo: wykonaj te komendy jako root (drugi terminal), potem Wstecz i wybierz cel jeszcze raz.": "To go incrementally: run these commands as root (a second terminal), then Back and choose the target again."
 }

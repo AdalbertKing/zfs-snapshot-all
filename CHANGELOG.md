@@ -14,6 +14,33 @@ when they change how the tool is used.
   "from another disk" keeps the full chain (tree, snapshot, partition), one step back at a
   time.
 
+First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
+
+- `deploy.sh` checks that `awk` matches POSIX character classes and installs `gawk` when it
+  does not. Debian 10's mawk 1.3.3 matched no `[[:space:]]`, and gen-cron refused every
+  relation ("has no 'tiers'") while the dependency table said `[ok] awk`.
+- New relation wizard: when the chosen account does not exist, it asks to create it
+  (`deploy.sh --backup-user`) before the plan, instead of a rejected plan without Run.
+- New relation wizard, local copy, existing copies (a reinstall, or disks brought in with
+  large copies): choosing a target where the first copy would be full while copies of the
+  same data with a common snapshot lie under another dataset asks "To <that one> / To
+  <chosen>"; copies with a common snapshot in another layout than `<target>/<source>` are
+  listed with the `zfs rename -p` that makes them usable. Before, this showed only in the
+  side panel, which appears from 110 columns. The question also follows Ins (a new
+  dataset). The full-copy estimate no longer counts a child dataset twice (its parent's USED
+  already holds it).
+- `deploy.sh` installs `ntfs-3g` (optional): browsing a Windows guest's copy refused "no
+  NTFS driver" on a kernel without `ntfs3` (PVE 6.4).
+- Local copy for an account (`--local-user`, `--install`): the guest-freeze grant is added
+  when the template freezes guests the account may not freeze; a mounted landing dataset
+  with no snapshots and under 1 MiB of its own data is unmounted and set `canmount=noauto` (the account cannot
+  unmount it for the first full receive). The plan names both. The install-time freeze
+  check now reads local copies too (it read only `snapsend.sh` and `snapget.sh -s`).
+- `deploy.sh` creates the account's `cron.log` and stats log as the account's and hands a
+  root-owned one back; `zfs-job.sh` says in words (stderr, syslog) when it cannot write the
+  first line of its log -- before, bash printed only "Permission denied" and the GUI
+  showed rc=unknown.
+
 ## [1.0.26] — 2026-11-17
 
 - `add-replica` refuses a source with an encrypted dataset whose key is not loaded unless
