@@ -1861,10 +1861,10 @@ else
     bad "akcje: Del -> delete-relation --ask" "$(cat "$XL")"
 fi
 # F4 KOPIE (U82; dawny F11 Odzysk danych), DWA PANELE jak mc: lewy = datasety kopii w grupach
-# "▸ relacja NAZWA" i "▸ replika NAZWA" (+ wiersz 'inny dysk'), prawy = `zfs list -t snapshot DATASET`
+# "▸ relacja NAZWA" i "▸ replika NAZWA" (+ przypiety na gorze '.. [przegląd]'), prawy = `zfs list -t snapshot DATASET`
 # (NAME USED REFER CREATION), dol = Szczegoly. Enter/F7 na MIGAWCE = PRZEGLADAJ (browse NAZWA --ask
 # --snapshot=PELNA_NAZWA), F9 = PRZYWROC (restore NAZWA --ask --dataset=DS [--snapshot=KROTKA]);
-# na 'inny dysk' stare okna wyboru (browse --any --ask, restore --from-copy --ask). 'p' w oknie
+# na '.. [przegląd]' stare okna wyboru (browse --any --ask, restore --from-copy --ask). 'p' w oknie
 # relacji niczego nie robi. Offline nie uruchamia czasownikow: datasety i migawki ida z fikstur
 # --zfs-tree / --zfs-snapshots. Ekran osiagamy KLAWISZEM F4 z F3 (kursor na pierwszej relacji).
 # Godziny w CREATION zaleza od TZ biegacza -- asercje nie nazywaja godziny, tylko migawke i slowo.
@@ -1889,11 +1889,11 @@ else
 fi
 A="$(od "" --width 200 --height 50)"
 if hasE "$A" 'sejf-a .*nośnik niepodłączony -- podłącz go, potem Ctrl-R' && hasE "$A" 'sejf-b .*nośnik niepodłączony -- podłącz go, potem Ctrl-R' \
-   && hasE "$A" 'inny dysk +pula spoza relacji i replik' \
+   && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' \
    && hasE "$A" "Dataset +$VM101" && hasE "$A" 'Relacja +duplikat +backup' && hasE "$A" 'Migawek +3' && ! hasE "$A" 'Migawka +@'; then
-    ok "kopie: repliki z nosnikiem niepodlaczonym -- wiersz z uwaga 'podłącz go, potem Ctrl-R'; ostatni wiersz 'inny dysk'; panel: Dataset/Relacja/Migawek, bez Migawki gdy fokus na liscie"
+    ok "kopie: repliki z nosnikiem niepodlaczonym -- wiersz z uwaga 'podłącz go, potem Ctrl-R'; pierwszy wiersz '.. [przegląd]'; panel: Dataset/Relacja/Migawek, bez Migawki gdy fokus na liscie"
 else
-    bad "kopie: repliki, 'inny dysk', Szczegoly" "$A"
+    bad "kopie: repliki, '.. [przegląd]', Szczegoly" "$A"
 fi
 A="$(od "" --width 140 | tail -1)"
 if has "$A" 'F4 Kopie' && has "$A" 'F9 Przywróć' && has "$A" 'F12 Wyjście' && ! has "$A" 'F11' && ! has "$A" 'Odzysk' && ! has "$A" 'Historia' && has "$A" 'F7 Przeglądaj'; then
@@ -1931,23 +1931,63 @@ if grep -Eq "zfs-backup.sh'? restore lab-ct201 --ask --dataset=$CT201\$" "$XL" &
 else
     bad "kopie: F9 na datasecie" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
-A="$(od end,enter)"
+A="$(od home,enter)"
 if grep -Eq "zfs-backup.sh'? browse --any --ask\$" "$XL" && [ "$(grep -c . "$XL")" = 1 ]; then
-    ok "kopie: Enter na 'inny dysk' -- browse --any --ask (dowolny dataset tego hosta)"
+    ok "kopie: Enter na '.. [przegląd]' (Home) -- browse --any --ask (dowolny dataset tego hosta)"
 else
-    bad "kopie: Enter na inny dysk" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
+    bad "kopie: Enter na .. [przegląd]" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
-A="$(od end,F9)"
+A="$(od home,F9)"
 if grep -Eq "zfs-backup.sh'? restore --from-copy --ask\$" "$XL" && [ "$(grep -c . "$XL")" = 1 ]; then
-    ok "kopie: F9 na 'inny dysk' oddaje terminal oknu 'Przywróć z dysku' (restore --from-copy --ask)"
+    ok "kopie: F9 na '.. [przegląd]' (Home) oddaje terminal oknu 'Przywróć z dysku' (restore --from-copy --ask)"
 else
-    bad "kopie: F9 na inny dysk" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
+    bad "kopie: F9 na .. [przegląd]" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
-A="$(od end)"
-if hasE "$A" 'inny dysk +pula spoza relacji i replik' && has "$A" 'zpool import'; then
-    ok "kopie: kursor na 'inny dysk' -- prawy panel i Szczegoly mowia o puli spoza relacji (zpool import)"
+A="$(od home)"
+if has "$A" '─ .. [przegląd]' && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' && has "$A" 'najpierw zaimportuj'; then
+    ok "kopie: kursor na '.. [przegląd]' (Home): tytul panelu '.. [przegląd]', panel mowi o puli spoza relacji (zpool import)"
 else
-    bad "kopie: panel 'inny dysk'" "$A"
+    bad "kopie: panel '.. [przegląd]'" "$A"
+fi
+# '.. [przegląd]' (wlasciciel 2026-11-18): pierwsza pozycja F4, przypieta nad tabela -- nie
+# przewija sie; start na pierwszej KOPII, nie na '..'. Wspolny wzor (render_tabbed) w innych
+# oknach bez przypietej linii.
+PZ='^║ \.\. \[przegląd\]  pula spoza relacji i replik'
+A="$(od "")"
+if [ "$(printf '%s\n' "$A" | grep -nE "$PZ" | cut -d: -f1)" = 5 ] && hasE "$A" "Dataset +$VM101" && ! has "$A" '─ .. [przegląd]'; then
+    ok "kopie: '.. [przegląd]' pierwsza linia pod naglowkiem tabeli; kursor startowy na pierwszej kopii (panel = $VM101)"
+else
+    bad "kopie: '.. [przegląd]' na gorze, start na kopii" "$(printf '%s\n' "$A" | sed -n 2,6p)"
+fi
+A="$(od end --height 13)"
+if hasE "$A" "$PZ" && hasE "$A" '^║ sejf-b ' && ! hasE "$A" '^║ duplikat '; then
+    ok "kopie: End w niskim oknie -- lista przewinieta (sejf-b widac, duplikat nie), '.. [przegląd]' zostaje na gorze"
+else
+    bad "kopie: '.. [przegląd]' przy przewinieciu" "$(printf '%s\n' "$A" | sed -n 2,10p)"
+fi
+A="$(od "" --height 13)"
+if hasE "$A" "^║ duplikat +$VM101" && ! hasE "$A" "$PZ" && ! hasE "$A" '^║ lab-ct201 '; then
+    ok "kopie: okno z jedna linia listy -- widac kopie pod kursorem (duplikat), nie przesunieta o przypieta linie"
+else
+    bad "kopie: jedna linia listy" "$(printf '%s\n' "$A" | sed -n 2,6p)"
+fi
+A="$(od F8,home)"
+if [ "$(printf '%s\n' "$A" | grep -nE "$PZ" | cut -d: -f1)" = 5 ] && hasE "$A" '^║ ▸ duplikat '; then
+    ok "kopie F8 (po relacjach): '.. [przegląd]' przypiety nad pierwsza grupa"
+else
+    bad "kopie F8: '.. [przegląd]'" "$(printf '%s\n' "$A" | sed -n 2,7p)"
+fi
+A="$(ZFS_TUI_LANG=en od home)"
+if hasE "$A" '^║ \.\. \[browse\]  a pool outside relations and replicas'; then
+    ok "kopie EN: '.. [browse]  a pool outside relations and replicas'"
+else
+    bad "kopie EN: '.. [browse]'" "$(printf '%s\n' "$A" | sed -n 2,6p)"
+fi
+A="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --zfs-tree "$P10/zfs-tree.json" --zfs-snapshots "$P10/zfs-snapshots.json" --screen relacje --keys F2 --width 150 --height 30 2>&1)"
+if ! has "$A" 'przegląd]' && has "$A" '╔═ Przebiegi'; then
+    ok "F2: bez przypietej linii '.. [przegląd]' (render_tabbed bez pinned = jak dotad)"
+else
+    bad "F2: przypieta linia poza F4" "$(printf '%s\n' "$A" | sed -n 2,5p)"
 fi
 # GRUPY jak F2 (F8, wlasciciel 2026-10-29 „tak jak F2 -- wszystkie mozliwosci”): naglowek
 # relacji z rodzajem, pod nim jej kopie z wcieciem; pasek mowi „F8 Jedna lista”.
@@ -2957,7 +2997,7 @@ fi
 rm -f "$RRS"
 # U170 (teren 2026-11-09): F4 w trakcie pierwszej kopii repliki -- datasety bez migawki mowia
 # "kopia trwa" (bieg z list-replicas), a bez biegu, z tokenem wznowienia, "przerwana, wznowi się";
-# panel: Stan i zajetosc nosnika. Wiersz "inny dysk" ma wlasna nazwe w kolumnie Relacja.
+# panel: Stan i zajetosc nosnika. Wiersz '.. [przegląd]' przypiety nad tabela.
 # Kontrola: dataset bez tokenu i bez biegu -- '-' jak dotad.
 U170D="$(mktemp -d)"
 "$PY" - "$P10/replicas.json" "$P10/zfs-tree.json" "$U170D" <<'PYEOF'
@@ -2981,11 +3021,11 @@ K1="$(u170 rep-run.json end)"; K2="$(u170 rep-idle.json end)"
 K3="$(u170 rep-run.json "down,down,down,down,down,down")"   # kursor na parze sejf-a: panel
 if hasE "$K1" 'sejf-a .*bkp/sejf-a/hdd/lab  .* kopia trwa' && hasE "$K1" 'vm-1  \(zvol\) .* kopia trwa' \
    && hasE "$K2" 'vm-1  \(zvol\) .* przerwana, wznowi się' && ! hasE "$K2" 'bkp/sejf-a/hdd/lab  .*(kopia trwa|przerwana)' \
-   && hasE "$K1" '║ inny dysk +pula spoza relacji i replik -- Enter wybiera' \
+   && hasE "$K1" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' \
    && hasE "$K3" 'Stan +kopia trwa od 2026\.11\.09 20:22' && hasE "$K3" 'Nośnik +zajęte 25% \(1,0 TiB z 4,0 TiB\)'; then
-    ok "F4 U170: replika w trakcie kopii -- 'kopia trwa'; bez biegu z tokenem 'przerwana, wznowi się'; bez tokenu '-'; inny dysk z wlasna nazwa"
+    ok "F4 U170: replika w trakcie kopii -- 'kopia trwa'; bez biegu z tokenem 'przerwana, wznowi się'; bez tokenu '-'; '.. [przegląd]' przypiety na gorze"
 else
-    bad "F4 U170: kopia w toku" "$(printf '%s\n' "$K1" | grep -E 'sejf-a|vm-1|inny dysk' | head -6)" "$(printf '%s\n' "$K2" | grep -E 'sejf-a|vm-1' | head -4)"
+    bad "F4 U170: kopia w toku" "$(printf '%s\n' "$K1" | grep -E 'sejf-a|vm-1|przegląd' | head -6)" "$(printf '%s\n' "$K2" | grep -E 'sejf-a|vm-1' | head -4)"
 fi
 # L6 (lab pve11 2026-11-11): F4 mowilo "nośnik niepodłączony" przy podlaczonym ZLYM dysku
 # (F6: NIE TEN DYSK) i przy dysku z niezaimportowana pula. Mowi to samo co F6.

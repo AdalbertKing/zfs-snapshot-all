@@ -2206,7 +2206,7 @@ def table_fit(heads, rows, inner, ch, prio=None, flex=0):
 
 
 def render_tabbed(data, width, height, now, ch, screen, title, heads, cells, cursor, list_foot,
-                  det_title, det_pairs, child, focus, pair_cursor, actions, empty_lines=(), prio=None, flex=0):
+                  det_title, det_pairs, child, focus, pair_cursor, actions, empty_lines=(), prio=None, flex=0, pinned=()):
     """Ekran wg reguly U21: u gory lista (lewo) i szczegoly (prawo), na dole
     zakladki z dziecmi wiersza. `child` = None: bez dolnego panelu (F4) -- wtedy
     ponizej 150 kolumn panel idzie pod liste, jak dotad."""
@@ -2228,26 +2228,42 @@ def render_tabbed(data, width, height, now, ch, screen, title, heads, cells, cur
         # zostawialo szczeblom jedna linie).
         # "rows" (U97): dol o stalej wysokosci -- wiecej pozycji przewija sie po Tab.
         need_child = (child.get("rows") or max(1, len(items))) + 4
-        top_h = max(len(cells) + 4, 7, min(panel_need, avail - need_child))
+        top_h = max(len(cells) + len(pinned) + 4, 7, min(panel_need, avail - need_child))
         top_h = min(top_h, avail - min(need_child, max(5, avail // 3)))
     inner = lbw - 4
-    hdr, lines = table_fit(heads, cells, inner, ch, prio, flex)
+    hdr, rest = table_fit(heads, cells, inner, ch, prio, flex)
     list_h = max(1, top_h - 4)
-    first = max(0, cursor - list_h + 1)
+    # pinned (F4, wlasciciel 2026-11-18: ".. [przegląd]" zawsze na gorze, nie przewija sie):
+    # cale linie pod naglowkiem, poza kolumnami tabeli (nie obcina ich szerokosc kolumny i nie
+    # poszerzaja kolumn). Kursor 0..len(pinned)-1 = one, dalej wiersze `cells`. () = jak dotad.
+    # Za niskie okno (lista bez miejsca na przypiete i choc jeden wiersz): przypiete znikaja,
+    # a kursor na nich pokazuje tylko je.
+    npin = len(pinned)
+    pin = npin if list_h > npin else 0
+    rc, sh_h = cursor - npin, list_h - pin
+    first = max(0, rc - sh_h + 1)
     # Ostatni wiersz okna zajmuje "... jeszcze N", gdy nizej sa dalsze -- kursor na nim
     # znikal (F2 otwarte przy "teraz": panel mowil o biegu, ktorego lista nie pokazywala).
-    if list_h > 1 and cursor == first + list_h - 1 and len(lines) > first + list_h:
+    if sh_h > 1 and rc == first + sh_h - 1 and len(rest) > first + sh_h:
         first += 1
     body = [hdr, ch.dash * inner]
     cur_y = None
-    for i in range(first, min(len(lines), first + list_h)):
+    for i in range(pin):
         if i == cursor:
             cur_y = len(body)
-        body.append(lines[i])
+        body.append(fit(pinned[i], inner))
+    if rc < 0 and not pin:
+        cur_y = len(body)
+        body.append(fit(pinned[cursor], inner))
+    else:
+        for i in range(first, min(len(rest), first + sh_h)):
+            if i + npin == cursor:
+                cur_y = len(body)
+            body.append(rest[i])
+        if len(rest) > first + sh_h and sh_h > 1:
+            body[-1] = fit(_(u"... jeszcze %d") % (len(rest) - first - sh_h + 1), inner)
     if not cells:
         body += list(empty_lines)
-    if len(lines) > first + list_h and list_h > 1:
-        body[-1] = fit(_(u"... jeszcze %d") % (len(lines) - first - list_h + 1), inner)
     while len(body) < list_h + 2:
         body.append("")
     body = body[:list_h + 2]
@@ -4860,7 +4876,7 @@ def odzysk_rows(rows, data=None, now=None):
                 newest = e if newest is None or e > newest else newest
         out.append({"kind": "relation", "name": r["name"], "typ": r.get("typ") or "?", "dir": r.get("dir") or "?",
                     "stan": state_word(rel), "rel": rel, "newest": newest})
-    out.append({"kind": "disk", "name": _(u"z innego dysku"), "typ": _(u"nośnik"), "dir": _(u"dysk podłączony do tego hosta"), "stan": "",
+    out.append({"kind": "disk", "name": _(u".. [przegląd]"), "typ": _(u"nośnik"), "dir": _(u"dysk podłączony do tego hosta"), "stan": "",
                 "newest": None})
     return out
 
@@ -5014,9 +5030,10 @@ def kopie_copy_state(it, long=False):
 
 
 def kopie_items(groups, tree):
-    """Wiersze lewego panelu: naglowki grup (nie do wyboru), datasety (do wyboru) i na
-    koncu 'inny dysk' -- pula spoza relacji i replik (stare okna wyboru)."""
-    out = []
+    """Wiersze lewego panelu: NA POCZATKU '.. [przegląd]' -- pula spoza relacji i replik
+    (stare okna wyboru; wlasciciel 2026-11-18: na gorze, przypiety, jak '..' w mc), potem
+    naglowki grup (nie do wyboru) i datasety (do wyboru)."""
+    out = [{"any": True, "label": _(u".. [przegląd]")}]
     for g in groups:
         base = common_base(g["roots"])
         out.append({"hdr": True, "g": g, "base": base})
@@ -5036,7 +5053,6 @@ def kopie_items(groups, tree):
                             "resume": bool(d.get("resume"))})
         if len(out) == n0:
             out.append({"g": g, "note": g.get("note") or _(u"brak datasetów kopii na tym hoście")})
-    out.append({"any": True, "label": _(u"inny dysk -- pula spoza relacji i replik")})
     return out
 
 
@@ -5059,26 +5075,29 @@ def render_kopie_tab(data, items, selix, cursor, focus, scur, snaps, snaps_err, 
     (render_tabbed): u gory TABELA kopii -- jeden wiersz = jeden dataset kopii -- z prawej
     fakty o wierszu, na dole zakladka Migawki (kolumny jak `zfs list -t snapshot`). Stan i
     klawisze bez zmian: Tab/Enter do migawek, Enter na migawce przeglada, F9 przywraca."""
-    cells, rows = [], []
+    cells, rows, pinned = [], [], []
     bar = u"|" if ch.ascii else u"│"
     last_g, ccur = None, 0
     for i in selix:
         it = items[i]
         g = it.get("g")
+        # ".. [przegląd]" (wlasciciel 2026-11-18, dawniej "inny dysk" na KONCU listy): pierwsza
+        # pozycja, przypieta nad tabela -- cala linia, nie komorki (kolumna Relacja ucinala nazwe).
+        if it.get("any"):
+            if len(rows) == cursor:
+                ccur = len(pinned)
+            rows.append(it)
+            pinned.append(_(u".. [przegląd]") + u"  " + _(u"pula spoza relacji i replik"))
+            continue
         # GRUPY jak F2 po F9: naglowek relacji z rodzajem i kierunkiem (tylko do czytania),
-        # pod nim jej kopie z wcieciem. Kursor chodzi po kopiach; ccur = jego wiersz w tabeli.
+        # pod nim jej kopie z wcieciem. Kursor chodzi po kopiach; ccur = jego wiersz w tabeli
+        # (po przypietych liniach).
         if grouped and g is not None and g is not last_g:
             cells.append([u"%s%s  %s  %s" % (u"> " if ch.ascii else u"▸ ", g["name"], g.get("typ") or u"", g.get("dir") or u""), u" ", u" "])
             last_g = g
         if len(rows) == cursor:
-            ccur = len(cells)
+            ccur = len(pinned) + len(cells)
         rows.append(it)
-        if it.get("any"):
-            # U170: w ukladzie plaskim pusta kolumna Relacja czytala sie jak ciag dalszy repliki
-            # nad nim ("nosnik repliki nazwany obca pula") -- wiersz ma wlasna nazwe.
-            cells.append([_(u"inny dysk -- pula spoza relacji i replik"), u" ", u" "] if grouped
-                         else [_(u"inny dysk"), u" ", _(u"pula spoza relacji i replik -- Enter wybiera"), u" ", u" "])
-            continue
         if it.get("note"):
             cells.append([u"  %s %s" % (bar, it["note"]), u" ", u" "] if grouped
                          else [g["name"], g.get("typ") or u" ", it["note"], u" ", u" "])
@@ -5131,15 +5150,16 @@ def render_kopie_tab(data, items, selix, cursor, focus, scur, snaps, snaps_err, 
         det = [(_(u"Relacja"), u"%s  %s" % (g["name"], g.get("typ") or u"")), (_(u"Kierunek"), g.get("dir") or u"-"),
                (_(u"Uwaga"), cur["note"])]
     elif cur.get("any"):
-        det_title = _(u"inny dysk")
-        det = [(_(u"Inny dysk"), _(u"najpierw zaimportuj pulę (zpool import), potem Enter"))]
+        det_title = _(u".. [przegląd]")
+        det = [(_(u"Pula"), _(u"spoza relacji i replik (np. dysk przyniesiony po awarii); najpierw zaimportuj ją (zpool import)"))]
     host = (data.jobs or {}).get("host") if data is not None and data.jobs else ""
     title = (_(u"Kopie na %s") % (host or u"")).strip() + (_(u", po relacjach") if grouped else u"")
     heads = ([_(u"Kopia"), _(u"Migawek"), _(u"Najnowsza")] if grouped
              else [_(u"Relacja"), _(u"Rodzaj"), _(u"Kopia"), _(u"Migawek"), _(u"Najnowsza")])
     return render_tabbed(data, width, height, now, ch, "odzysk", title, heads, cells, ccur,
                          _(u"Enter/Tab do migawek"), det_title, det, child, focus, scur, screen_actions("odzysk", grouped=grouped),
-                         prio=([0, 2, 1] if grouped else [0, 2, 4, 3, 1]))
+                         prio=([0, 2, 1] if grouped else [0, 2, 4, 3, 1]),
+                         pinned=pinned)
 
 
 def render_kopie(data, items, sel, focus, scur, snaps, snaps_err, width, height, now, ch, ctx=None):
@@ -5363,7 +5383,7 @@ class UI(object):
         self.now_fixed = now
         self.exec_log = exec_log   # testy: zamiast uruchamiac, zapisz komende tutaj
         self.screen = "zadania"
-        self.cursor = {"zadania": 0, "relacje": 0, "monitor": 0, "szablony": 0, "nosniki": 0, "odzysk": 0}
+        self.cursor = {"zadania": 0, "relacje": 0, "monitor": 0, "szablony": 0, "nosniki": 0, "odzysk": 1}   # F4: 0 = ".. [przegląd]", start na pierwszej kopii
         self.window = None        # ("relacja", row) | ("pomoc", None) | ("prompt"|"confirm"|"output", dict)
         self.scroll = 0
         self.message = ""

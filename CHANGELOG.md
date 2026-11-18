@@ -13,6 +13,10 @@ when they change how the tool is used.
   given copy (F4 from Runs or a relation), Esc in the snapshot list returns to F4. The row
   "from another disk" keeps the full chain (tree, snapshot, partition), one step back at a
   time.
+- GUI, F4 Copies: the row for a pool outside relations and replicas (was "other disk", the
+  last row, visible only after scrolling to the end) is now `.. [browse]`, the first row,
+  pinned above the list: it stays in place while the list scrolls. F4 still opens on the
+  first copy; Up or Home reaches `..`. Enter, F7 and F9 on it work as before.
 
 First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
 
