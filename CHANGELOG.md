@@ -65,6 +65,14 @@ Clean Debian 12 from zero (2026-11-18):
 - `local-backup --install` for an account that exists but has no checkout of its own (its
   first creation died after `useradd`, e.g. at `git clone`) finishes its deployment
   (`deploy.sh --backup-user`) instead of refusing with "run deploy.sh --backup-user".
+- ZFS before 2.1 (PVE 6.4, Debian 10): every job started by cron failed with
+  `zfs: command not found`, because cron gives `PATH=/usr/bin:/bin` and those ZFS versions
+  have `zfs` and `zpool` only in `/sbin` and `/usr/sbin` (ZFS 2.1+ adds `/usr/bin/zfs`).
+  The delegated account's jobs all failed. Root's pool check sent "the pool probe failed"
+  every day. A manual `run-relation` worked because it inherits the login shell's PATH.
+  Each script that a crontab line starts directly now adds `/usr/local/sbin`, `/usr/sbin`
+  and `/sbin` to its PATH. An installed host is repaired by its ordinary update; no crontab
+  edit is needed.
 
 ## [1.0.26] — 2026-11-17
 

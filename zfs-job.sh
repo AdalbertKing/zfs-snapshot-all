@@ -55,6 +55,8 @@
 # wrapper exit with the command's status; cron never sets it, so cron's contract
 # above is unchanged.
 # ------------------------------------------------------------------------------
+# cron starts jobs with PATH=/usr/bin:/bin; ZFS before 2.1 has zfs/zpool only in /sbin and /usr/sbin (U18).
+for _u18 in /usr/local/sbin /usr/sbin /sbin; do case ":${PATH:-}:" in *":$_u18:"*) ;; *) PATH="${PATH:-/usr/bin:/bin}:$_u18" ;; esac; done; unset _u18; export PATH
 set -u
 
 VERSION='v1.2'
