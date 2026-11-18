@@ -9497,7 +9497,7 @@ cmd_local_backup() {
     # yesterday gets byte-identical behaviour today; installing is an explicit verb.
     local do_install=0 assume_yes=0 lb_no_copy=0
     local local_user="" local_user_given=0 resolver_user=""
-    local lb_recursion=""
+    local lb_recursion="" lb_recursion_given=0
     # --name (2026-10-09, owner: a copy on THIS host is a relationship like any
     # other -- on F3, paused, deleted the same way). With a name the sections
     # carry pair_label (so the engine lines carry -L and the pause gate reaches
@@ -9559,7 +9559,7 @@ cmd_local_backup() {
             # (pve10 <> pve9, dead from 2026-09-20). The generator already
             # scopes all three lines from one `recursive =` on the section;
             # this only lets the composer write it. Same grammar as add-client.
-            --recursive=*) lb_recursion="${a#*=}"
+            --recursive=*) lb_recursion="${a#*=}"; lb_recursion_given=1
                 case "$lb_recursion" in
                     flat|atomic) ;;
                     no) lb_recursion="" ;;
@@ -9628,6 +9628,20 @@ cmd_local_backup() {
                 || die "local-backup: deploy.sh --backup-user=$LOCAL_USER failed -- see above; nothing was installed"
         else
             die "local-backup: --local-user='$LOCAL_USER' names an account that does not exist on this host, so this plan cannot show you the block that would actually be installed -- gen-cron writes the running copy's paths into every line, and only that account's own checkout produces the right ones. Nothing was created. Either create it first (deploy.sh --backup-user=$LOCAL_USER) and re-run this plan, or run the same command with --install, which creates it as part of the deployment."
+        fi
+    elif [ -n "$LOCAL_USER" ] && [ "$do_install" -eq 1 ]; then
+        # The account exists but its own checkout does not: a first creation that died after
+        # useradd (git clone failed, lab 2026-11-18). Re-running --install only said "run
+        # deploy.sh --backup-user"; it now finishes that deployment itself, as for a missing
+        # account. deploy.sh is idempotent for an existing account.
+        local _lb_home; _lb_home="$(getent passwd "$LOCAL_USER" | cut -d: -f6)"
+        if [ -n "$_lb_home" ] && ! runuser_test_r "$LOCAL_USER" "$_lb_home/zfs-snapshot-all/gen-cron.sh"; then
+            local -a _lb_gd=()
+            [ "${#source_flags[@]}" -gt 0 ] && [ ! -s "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}/grant-datasets" ] \
+                && _lb_gd=(--grant-datasets="$(IFS=,; printf '%s' "${source_flags[*]}")")
+            log "local-backup: account '$LOCAL_USER' has no checkout of its own ($_lb_home/zfs-snapshot-all) -- finishing its deployment now (deploy.sh --backup-user=$LOCAL_USER${_lb_gd[*]:+ ${_lb_gd[*]}})"
+            bash "$DEPLOY" --backup-user="$LOCAL_USER" ${_lb_gd[@]+"${_lb_gd[@]}"} \
+                || die "local-backup: deploy.sh --backup-user=$LOCAL_USER failed -- see above; nothing was installed"
         fi
     fi
 
@@ -9780,6 +9794,19 @@ cmd_local_backup() {
                 && die "local-backup: sources '${roots[i]}' and '${roots[j]}' overlap (equal or parent/child) -- refusing; the high-level path will not invent precedence between overlapping roots."
         done
     done
+    # A source with children and no --recursive copied the parent alone: rpool/data went
+    # without its VM disks, the plan said nothing, and every run ended rc 0 with only a
+    # WARNING in the account's log (clean Debian 12, lab 2026-11-18). Recursion is a
+    # choice the operator has to make, not a default this path may guess: refuse, and
+    # name the three answers. --recursive=no keeps the old behaviour on purpose.
+    if [ "$lb_recursion_given" -eq 0 ]; then
+        local _kids _r
+        for _r in "${roots[@]}"; do
+            _kids="$(zfs list -H -o name -t filesystem,volume -r -d 1 -- "$_r" 2>/dev/null | grep -vxF -- "$_r" | head -5)"
+            [ -n "$_kids" ] || continue
+            die "local-backup: source '$_r' has children (for example: $(printf '%s' "$_kids" | tr '\n' ' ')) and no --recursive was given -- without it only '$_r' itself is copied, not its children. Choose: --recursive=flat (each child its own snapshot, copy and prune; what the wizard uses), --recursive=atomic (one zfs snapshot -r of the subtree), or --recursive=no (only '$_r' itself). Nothing was changed."
+        done
+    fi
 
     # Choose the preset. load_active_profile calls profile_validate_file, which
     # refuses a profile carrying any relationship-owned field before it can reach
