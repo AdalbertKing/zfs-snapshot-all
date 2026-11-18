@@ -115,7 +115,7 @@ watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
 
-*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not).*
+*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron).*
 
 ### R13 — Stage files by name, never by directory
 
@@ -2230,6 +2230,20 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E143 — the from-zero test ran the job by hand, not from cron (2026-11-18, R12)
+
+**Genesis.** Both from-zero labs (Debian 10, Debian 12) ended with `run-relation` rc 0 and
+I reported the relation working. On PAGOK (PVE 6.4, ZFS 2.0.7) every job cron started
+for the account died `zfs: command not found`: cron's PATH is `/usr/bin:/bin`, and ZFS
+2.0 has no `/usr/bin/zfs`. A run by hand inherits root's login PATH and hides this.
+
+**Cause.** I took the hand run as standing in for the scheduled run. The Debian 12 lab
+(ZFS 2.1, `/usr/bin/zfs` present) could not show it at all.
+
+**Rule.** R12 (evidence): the operator's path for a backup is cron, not `run-relation`.
+A from-zero test waits for one real cron run, or runs the crontab line under
+`env -i PATH=/usr/bin:/bin`.
 
 ### E142 — the from-zero lab passed a flag the operator would not know (2026-11-18, R12)
 
