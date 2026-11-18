@@ -46,6 +46,8 @@ mkdir -p "$WORK/bin"
 # `zfs list -H -o name -- <ds>`.
 cat > "$WORK/bin/zfs" <<'EOF'
 #!/bin/sh
+# 2026-11-18: `-r -d 1` (children of a source) answers LB_KIDS, else nothing.
+case " $* " in *" filesystem,volume -r -d 1 "*) [ -n "${LB_KIDS:-}" ] && printf '%s\n' $LB_KIDS; exit 0 ;; esac
 # Site-B 2026-11-04: `-o name,createtxg` answers LB_TXG ("name<TAB>txg" lines), for the
 # rehearsal's history rule (probe_conflicts_are_history).
 case " $* " in *" name,createtxg "*) [ -n "${LB_TXG:-}" ] && printf '%b\n' "$LB_TXG"; exit 0 ;; esac
@@ -117,27 +119,27 @@ for pair in "rpool/data|rpool/data/backups|target-under-source" \
             "rpool/data|rpool/data|equal"; do
     IFS='|' read -r s t label <<<"$pair"
     out="$(run --source="$s" --target="$t")"; rc=$?
-    { [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'overlaps'; } \
+    { [ "$rc" -ne 0 ] && grep -qi 'overlaps' <<<"$out"; } \
         && ok "selfref/$label refuses" || bad "selfref/$label refuses" "rc=$rc"
 done
 
 # ---- accepted: LOCAL only, missing args, unknown profile ----
 out="$(run --source="remotehost:rpool/data" --target=hdd/backups)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'LOCAL only'; } \
+{ [ "$rc" -ne 0 ] && grep -q 'LOCAL only' <<<"$out"; } \
     && ok "local-only/remote refused" || bad "local-only/remote refused" "rc=$rc"
 # capture-then-grep: this suite runs under pipefail, so `run | grep -q` would
 # report SIGPIPE (run killed when grep short-circuits) as a pipeline failure.
-out="$(run --target=hdd/backups)"; printf '%s' "$out" | grep -q -- '--source' \
+out="$(run --target=hdd/backups)"; grep -q -- '--source' <<<"$out" \
     && ok "args/missing-source" || bad "args/missing-source" ""
-out="$(run --source=rpool/data)"; printf '%s' "$out" | grep -q -- '--target' \
+out="$(run --source=rpool/data)"; grep -q -- '--target' <<<"$out" \
     && ok "args/missing-target" || bad "args/missing-target" ""
 
 # ---- F1: source existence ----
 out="$(run --source=rpool/dtaa --target=hdd/backups)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'does not exist'; } \
+{ [ "$rc" -ne 0 ] && grep -qi 'does not exist' <<<"$out"; } \
     && ok "F1/missing-source hard-refuses" || bad "F1/missing-source hard-refuses" "rc=$rc out=$(printf '%s' "$out"|tail -1)"
 out="$(run --source=rpool/data --target=hdd/backups --config="$WORK/f1.conf")"; rc=$?
-{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; } \
+{ [ "$rc" -eq 0 ] && grep -q '^\[dataset:rpool/data\]' <<<"$out"; } \
     && ok "F1/existing-source proceeds" || bad "F1/existing-source proceeds" "rc=$rc"
 # negative control: the existence gate is load-bearing -- the ONLY difference
 # between the two runs above is the zfs stub's verdict on the same code path.
@@ -162,8 +164,8 @@ out="$(run --source=rpool/data,rpool/vmstore --target=hdd/backups --config="$WOR
 # they ride one send line per tier -- the comma list is snapsend's own argument.
 mc_both="$(printf '%s\n' "$out" | grep -cE 'snapget.sh -m "automated_hourly_" -L lb "rpool/data,rpool/vmstore" "hdd/backups"')"
 if [ "$rc" -eq 0 ] \
-        && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]' \
-        && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/vmstore\]' \
+        && grep -q '^\[dataset:rpool/data\]' <<<"$out" \
+        && grep -q '^\[dataset:rpool/vmstore\]' <<<"$out" \
         && [ "$mc_both" -eq 1 ]; then
     ok "101/comma-list: two independent source entries, both in the rendered cron"
 else
@@ -182,7 +184,7 @@ mcm_tp="$(printf '%s\n' "$out" | grep -E 'delsnaps' | grep 'automated_hourly' | 
 mcm_sp="$(printf '%s\n' "$out" | grep -E 'delsnaps' | grep 'automated_hourly' | grep -E '"rpool/(data|vmstore)"' | awk '{print $1}' | sort -u | tr '\n' ' ')"
 if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$mcm_copy" | grep -c .)" -eq 1 ] \
         && [ "$(printf '%s' "$mcm_tp" | wc -w)" -eq 2 ] && [ "$(printf '%s' "$mcm_sp" | wc -w)" -eq 2 ] \
-        && ! printf ' %s %s ' "$mcm_tp" "$mcm_sp" | grep -q " $mcm_copy "; then
+        && ! grep -q " $mcm_copy " <<<"$(printf ' %s %s ' "$mcm_tp" "$mcm_sp")"; then
     ok "X27 local: one copy minute, each source's prunes on their own minutes, none on the copy's"
 else
     bad "X27 local: one copy minute, each source's prunes on their own minutes, none on the copy's" \
@@ -194,15 +196,15 @@ fi
 # relationship's own line on purpose, and another relationship is another block.
 # one missing member in a 3-root request -> hard refuse, NO partial candidate.
 out="$(run --source=rpool/data,rpool/nope,hdd/dokumenty --target=hdd/backups --config="$WORK/m3.conf")"; rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'does not exist' \
-        && ! printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; then
+if [ "$rc" -ne 0 ] && grep -qi 'does not exist' <<<"$out" \
+        && ! grep -q '^\[dataset:rpool/data\]' <<<"$out"; then
     ok "101/one missing member refuses the whole request, no partial candidate"
 else
     bad "101/one missing member refuses the whole request, no partial candidate" "rc=$rc"
 fi
 # parent/child pair in the explicit set -> refuse (no invented precedence).
 out="$(run --source=rpool/a,rpool/a/child --target=hdd/backups --config="$WORK/mpc.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'overlap'; } \
+{ [ "$rc" -ne 0 ] && grep -qi 'overlap' <<<"$out"; } \
     && ok "101/parent-child pair in the set refuses" || bad "101/parent-child pair in the set refuses" "rc=$rc"
 # exact duplicate root -> canonicalized to exactly one entry (no duplicate ownership).
 out="$(run --source=rpool/data,rpool/data --target=hdd/backups --config="$WORK/mdup.conf")"; rc=$?
@@ -213,8 +215,8 @@ out="$(run --source=rpool/data,rpool/data --target=hdd/backups --config="$WORK/m
 # (Discriminating against 9b4a6e5: the old scalar parser kept only the last flag,
 # so rpool/data would be absent here.)
 out="$(run --source=rpool/data --source=rpool/vmstore --target=hdd/backups --config="$WORK/mrep.conf")"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]' \
-        && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/vmstore\]'; then
+if [ "$rc" -eq 0 ] && grep -q '^\[dataset:rpool/data\]' <<<"$out" \
+        && grep -q '^\[dataset:rpool/vmstore\]' <<<"$out"; then
     ok "101/repeated --source flags normalize into the set (not last-one-wins)"
 else
     bad "101/repeated --source flags normalize into the set (not last-one-wins)" "rc=$rc"
@@ -228,8 +230,8 @@ out="$(run --source=rpool/data --target=hdd/backups --config="$WORK/ret.conf")";
 # X27: the source side is the [dataset:] section itself (its tiers prune the source,
 # family per tier), the target side is the landing [prune:<target>/<source>].
 if [ "$rc" -eq 0 ] \
-        && printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p' | grep -qE '^\s*side\s*=\s*source$' \
-        && printf '%s\n' "$out" | sed -n '/^\[prune:hdd\/backups\/rpool\/data\]/,/^\[/p' | grep -qE '^\s*side\s*=\s*target$'; then
+        && grep -qE '^\s*side\s*=\s*source$' <<<"$(printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p')" \
+        && grep -qE '^\s*side\s*=\s*target$' <<<"$(printf '%s\n' "$out" | sed -n '/^\[prune:hdd\/backups\/rpool\/data\]/,/^\[/p')"; then
     ok "102/candidate carries BOTH a source side ([dataset:root]) and a target side ([prune:target/root])"
 else
     bad "102/candidate carries BOTH a source side and a target side" \
@@ -264,18 +266,18 @@ else
 fi
 # only the tool-owned pattern is matched -> manual/foreign snapshots survive
 # (the source prune's delsnaps pattern is "automated_", never "*").
-if printf '%s\n' "$out" | grep -qE 'delsnaps\.sh .*"rpool/data" "automated_hourly"' \
-        && ! printf '%s\n' "$out" | grep -qE 'delsnaps\.sh[^\n]*"rpool/data" "\*"'; then
+if grep -qE 'delsnaps\.sh .*"rpool/data" "automated_hourly"' <<<"$out" \
+        && ! grep -qE 'delsnaps\.sh[^\n]*"rpool/data" "\*"' <<<"$out"; then
     ok "102/source prune is bounded to automated_ -- manual snapshots survive"
 else
     bad "102/source prune is bounded to automated_ -- manual snapshots survive" ""
 fi
 # each root gets its OWN source prune (multi-source), plus one target prune.
 out="$(run --source=rpool/data,rpool/vmstore --target=hdd/backups --config="$WORK/retm.conf")"
-if printf '%s\n' "$out" | grep -qE 'delsnaps\.sh .*"rpool/data" "automated_hourly"' \
-        && printf '%s\n' "$out" | grep -qE 'delsnaps\.sh .*"rpool/vmstore" "automated_hourly"' \
-        && printf '%s\n' "$out" | grep -q '^\[prune:hdd/backups/rpool/data\]' \
-        && printf '%s\n' "$out" | grep -q '^\[prune:hdd/backups/rpool/vmstore\]'; then
+if grep -qE 'delsnaps\.sh .*"rpool/data" "automated_hourly"' <<<"$out" \
+        && grep -qE 'delsnaps\.sh .*"rpool/vmstore" "automated_hourly"' <<<"$out" \
+        && grep -q '^\[prune:hdd/backups/rpool/data\]' <<<"$out" \
+        && grep -q '^\[prune:hdd/backups/rpool/vmstore\]' <<<"$out"; then
     ok "102/each root gets its own source prune, and its own landing prune on the target"
 else
     bad "102/each root gets its own source prune, plus one target prune" \
@@ -344,7 +346,7 @@ a_before="$(sed -n '/^\[relation:inna\]/,$p' "$WORK/existing.conf")"
 out="$(run --source=rpool/data --target=hdd/store --config="$WORK/existing.conf")"; rc=$?
 a_after="$(printf '%s\n' "$out" | sed -n '/^--- candidate CONFIG v4/,/^--- generated/p' | sed -n '/^\[relation:inna\]/,/^\[relation:lb\]/p' | sed '$d')"
 if [ "$rc" -eq 0 ] && [ -n "$a_before" ] && [ "$(printf '%s' "$a_before" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" = "$(printf '%s' "$a_after" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" ] \
-        && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; then
+        && grep -q '^\[dataset:rpool/data\]' <<<"$out"; then
     ok "F2/additive: existing A is byte-unchanged and B is added"
 else
     bad "F2/additive: existing A is byte-unchanged and B is added" "rc=$rc" "$(diff <(printf '%s\n' "$a_before") <(printf '%s\n' "$a_after") | head -6)"
@@ -360,7 +362,7 @@ cmp -s "$WORK/existing.conf" "$WORK/existing.orig" \
 
 # overlap with existing coverage refuses (source overlaps A's own dataset)
 out="$(run --source=rpool/other --target=hdd/fresh --config="$WORK/existing.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'overlap'; } \
+{ [ "$rc" -ne 0 ] && grep -qi 'overlap' <<<"$out"; } \
     && ok "F2/overlap with existing coverage refuses" || bad "F2/overlap with existing coverage refuses" "rc=$rc"
 
 # REV-20260811-098: a section scope may be a comma-separated list; the overlap
@@ -380,36 +382,36 @@ cat > "$WORK/multi.conf" <<'EOF'
 EOF
 # overlap with the SECOND member (rpool/data) must refuse
 out="$(run --source=rpool/data --target=hdd/fresh2 --config="$WORK/multi.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'overlap'; } \
+{ [ "$rc" -ne 0 ] && grep -qi 'overlap' <<<"$out"; } \
     && ok "098/overlap with a non-first member of a comma-list scope refuses" \
     || bad "098/overlap with a non-first member of a comma-list scope refuses" "rc=$rc out=$(printf '%s' "$out"|tail -1)"
 # a genuinely disjoint request beside the same multi-path section still proceeds
 # (guards against a lazy "any comma means conflict" implementation)
 out="$(run --source=rpool/db --target=hdd/disjoint --config="$WORK/multi.conf")"; rc=$?
-{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/db\]'; } \
+{ [ "$rc" -eq 0 ] && grep -q '^\[dataset:rpool/db\]' <<<"$out"; } \
     && ok "098/disjoint request beside a comma-list scope still proceeds" \
     || bad "098/disjoint request beside a comma-list scope still proceeds" "rc=$rc out=$(printf '%s' "$out"|tail -2)"
 
 # missing config CLAIMED by an installed managed block refuses (fail-closed)
 out="$(run --source=rpool/data --target=hdd/backups --config="$WORK/claimed.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qiE 'refusing to create|installed crontab block'; } \
+{ [ "$rc" -ne 0 ] && grep -qiE 'refusing to create|installed crontab block' <<<"$out"; } \
     && ok "F2/missing config claimed by an installed block refuses" \
     || bad "F2/missing config claimed by an installed block refuses" "rc=$rc out=$(printf '%s' "$out"|tail -1)"
 
 # missing config NOT claimed -> fresh candidate is allowed
 out="$(run --source=rpool/data --target=hdd/backups --config="$WORK/brandnew.conf")"; rc=$?
-{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; } \
+{ [ "$rc" -eq 0 ] && grep -q '^\[dataset:rpool/data\]' <<<"$out"; } \
     && ok "F2/missing unclaimed config gets a fresh candidate" || bad "F2/missing unclaimed config gets a fresh candidate" "rc=$rc"
 
 # ---- F3: the bare public entrypoint reaches the same planning logic ----
 out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" \
         CLIENTS_DIR="$(mktemp -d)" bash "$ZB" --source=rpool/data --target=hdd/backups --name=lb --config="$WORK/bare.conf" 2>&1 )"; rc=$?
-{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; } \
+{ [ "$rc" -eq 0 ] && grep -q '^\[dataset:rpool/data\]' <<<"$out"; } \
     && ok "F3/bare --source/--target reaches the planning logic" || bad "F3/bare --source/--target reaches the planning logic" "rc=$rc"
 # the alias still works too
 out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" \
         CLIENTS_DIR="$(mktemp -d)" bash "$ZB" local-backup --name=lb --source=rpool/data --target=hdd/backups --config="$WORK/alias.conf" 2>&1 )"; rc=$?
-{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; } \
+{ [ "$rc" -eq 0 ] && grep -q '^\[dataset:rpool/data\]' <<<"$out"; } \
     && ok "F3/local-backup alias still reaches the same logic" || bad "F3/local-backup alias still reaches the same logic" "rc=$rc"
 
 # ---- accepted: same-pool note vs cross-pool ----
@@ -417,8 +419,23 @@ out="$(run --source=rpool/data --target=rpool/store --config="$WORK/sp.conf")"
 [ "$(printf '%s\n' "$out" | grep -c 'share pool')" -eq 1 ] \
     && ok "same-pool prints one factual note" || bad "same-pool prints one factual note" ""
 out="$(run --source=rpool/data --target=hdd/backups --config="$WORK/xp.conf")"
-printf '%s\n' "$out" | grep -q 'dziela pule' \
+grep -q 'dziela pule' <<<"$out" \
     && bad "cross-pool prints no note" "" || ok "cross-pool prints no note"
+
+# ---- children and no --recursive (lab 2026-11-18: rpool/data copied without its zvols) ----
+out="$(LB_KIDS="rpool/data rpool/data/vm-100-disk-0" run --source=rpool/data --target=hdd/backups --config="$WORK/kids1.conf")"; rc=$?
+{ [ "$rc" -ne 0 ] && grep -q "has children (for example: rpool/data/vm-100-disk-0)" <<<"$out" && grep -q -- '--recursive=no' <<<"$out"; } \
+    && ok "kids: a source with children and no --recursive is refused, the three answers named" \
+    || bad "kids: a source with children and no --recursive is refused" "rc=$rc $(printf '%s' "$out" | tail -1)"
+for _rv in flat no; do
+    out="$(LB_KIDS="rpool/data rpool/data/vm-100-disk-0" run --source=rpool/data --target=hdd/backups --recursive=$_rv --config="$WORK/kids-$_rv.conf")"; rc=$?
+    { [ "$rc" -eq 0 ] && ! grep -q 'has children' <<<"$out"; } \
+        && ok "kids: --recursive=$_rv answers it, the plan goes on" \
+        || bad "kids: --recursive=$_rv answers it" "rc=$rc $(printf '%s' "$out" | tail -1)"
+done
+out="$(LB_KIDS="rpool/data" run --source=rpool/data --target=hdd/backups --config="$WORK/kids0.conf")"; rc=$?
+[ "$rc" -eq 0 ] && ok "kids: a source without children needs no --recursive" \
+    || bad "kids: a source without children needs no --recursive" "rc=$rc $(printf '%s' "$out" | tail -1)"
 
 # ---- accepted: planning installs NOTHING (no crontab WRITE across every plan) --
 if [ ! -e "$WORK/crontab-writes" ]; then
@@ -507,7 +524,7 @@ seed_cfg
 # ---- slice-1 compatibility: without --install the command still only plans ----
 rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 out="$(runi snapsend-ok "" --source=rpool/data --target=hdd/backups --config="$CFG")"
-{ [ ! -e "$WORK/order" ] && [ "$(wc -l < "$CFG")" -eq 2 ] && printf '%s' "$out" | grep -q -- '--install'; } \
+{ [ ! -e "$WORK/order" ] && [ "$(wc -l < "$CFG")" -eq 2 ] && grep -q -- '--install' <<<"$out"; } \
     && ok "slice2: no --install still plans only, and says how to install" \
     || bad "slice2: no --install still plans only, and says how to install" "order=$(cat "$WORK/order" 2>/dev/null)"
 
@@ -524,7 +541,7 @@ out="$(runi snapsend-fail "t" --install --yes --source=rpool/data --target=hdd/b
 { grep -q SEED "$WORK/order" 2>/dev/null && ! grep -q INSTALL "$WORK/order" 2>/dev/null && [ "$(wc -l < "$CFG")" -eq 2 ]; } \
     && ok "slice2: a FAILED seed installs no cron and leaves the config untouched" \
     || bad "slice2: a FAILED seed installs no cron and leaves the config untouched" "order=$(cat "$WORK/order" 2>/dev/null)"
-printf '%s' "$out" | grep -qi 'NOTHING installed' \
+grep -qi 'NOTHING installed' <<<"$out" \
     && ok "slice2: the failed-seed refusal says plainly that nothing was installed" \
     || bad "slice2: the failed-seed refusal says plainly that nothing was installed" "$(printf '%s' "$out" | tail -2)"
 
@@ -539,8 +556,8 @@ arc_old="$(grep -c INSTALL "$WORK/order" 2>/dev/null)"; arc_old_out="$out"
 rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 out="$(LB_TXG="$LB_TXG" LB_CONFLICT=new1 runi snapget-history "t" --install --yes --source=rpool/data --target=hdd/backups --config="$CFG")"
 arc_new="$(grep -c INSTALL "$WORK/order" 2>/dev/null)"
-if [ "${arc_old:-0}" -ge 1 ] && printf '%s' "$arc_old_out" | grep -q 'older snapshot(s) exist only on this host -- history, not a conflict' \
-   && [ "${arc_new:-0}" -eq 0 ] && printf '%s' "$out" | grep -q 'failed the dry-run'; then
+if [ "${arc_old:-0}" -ge 1 ] && grep -q 'older snapshot(s) exist only on this host -- history, not a conflict' <<<"$arc_old_out" \
+   && [ "${arc_new:-0}" -eq 0 ] && grep -q 'failed the dry-run' <<<"$out"; then
     ok "archive: target-only snapshots OLDER than the base are history -- installs; a NEWER one still refuses"
 else
     bad "archive: rehearsal history rule" "old: installs=$arc_old $(printf '%s' "$arc_old_out" | grep -E 'FAILED|history|FATAL' | head -3)" "new: installs=$arc_new $(printf '%s' "$out" | grep -E 'FAILED|history|FATAL' | head -3)"
@@ -578,7 +595,7 @@ grep -q -- '-m automated_hourly_' "$WORK/seed-calls" 2>/dev/null \
 for _r in flat:-R atomic:-r; do
     rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
     out="$(runi snapsend-ok "t" --install --source=rpool/data --target='' --recursive="${_r%%:*}" --config="$CFG")"
-    if [ ! -s "$WORK/seed-calls" ] && printf '%s' "$out" | grep -q "nothing was snapshotted or sent now"; then
+    if [ ! -s "$WORK/seed-calls" ] && grep -q "nothing was snapshotted or sent now" <<<"$out"; then
         ok "U137: --target='' --recursive=${_r%%:*} installs WITHOUT a first snapshot (first one at its cron time)"
     else
         bad "U137: --target='' --recursive=${_r%%:*} installs WITHOUT a first snapshot" "calls=$(cat "$WORK/seed-calls" 2>/dev/null) :: $(printf '%s' "$out" | tail -3)"
@@ -612,7 +629,7 @@ rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-sto
 iso1="$(runi snapsend-ok "t" --install --yes --source=rpool/data --target=hdd/backups --profile=d7h24 --config="$CFG")"; iso1r=$?
 rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 iso2="$(runi snapsend-ok "t" --install --yes --source=rpool/data --target=hdd/backups --profile=d7h24 --config="$CFG")"; iso2r=$?
-if [ "$iso1r" -eq 0 ] && [ "$iso2r" -eq 0 ] && ! printf '%s' "$iso2" | grep -q "already exists"    && grep -q INSTALL "$WORK/order" 2>/dev/null && [ -z "$(ls -A "$LB_DEFAULT_CLIENTS")" ]; then
+if [ "$iso1r" -eq 0 ] && [ "$iso2r" -eq 0 ] && ! grep -q "already exists" <<<"$iso2"   && grep -q INSTALL "$WORK/order" 2>/dev/null && [ -z "$(ls -A "$LB_DEFAULT_CLIENTS")" ]; then
     ok "REV-169: two one-shot --name=lb installs each get their own record directory; the suite default stays empty"
 else
     bad "REV-169: one-shot record isolation" "rc=$iso1r/$iso2r default=[$(ls -A "$LB_DEFAULT_CLIENTS")] $(printf '%s' "$iso2" | grep -m1 'already exists\|FATAL')"
@@ -651,9 +668,9 @@ else
 fi
 sec_ds="$(awk '/^\[dataset:rpool\/data\]/{f=1;next} /^\[/{f=0} f' "$CFG")"
 sec_pr="$(awk '/^\[prune:hdd\/backups\/rpool\/data\]/{f=1;next} /^\[/{f=0} f' "$CFG")"
-if printf '%s' "$sec_ds" | grep -qE '^\s*pair_label\s*=\s*lok$' && printf '%s' "$sec_ds" | grep -qE '^\s*recursive\s*=\s*flat$' \
-   && printf '%s' "$sec_ds" | grep -qF 'exclude_child_1 = ^rpool/data/vm-9$' \
-   && printf '%s' "$sec_pr" | grep -qE '^\s*pair_label\s*=\s*lok$' && ! grep -qxF '[prune:hdd/backups]' "$CFG"; then
+if grep -qE '^\s*pair_label\s*=\s*lok$' <<<"$sec_ds" && grep -qE '^\s*recursive\s*=\s*flat$' <<<"$sec_ds" \
+   && grep -qF 'exclude_child_1 = ^rpool/data/vm-9$' <<<"$sec_ds" \
+   && grep -qE '^\s*pair_label\s*=\s*lok$' <<<"$sec_pr" && ! grep -qxF '[prune:hdd/backups]' "$CFG"; then
     ok "local relationship: the sections carry pair_label, -R and the exclusion; the landing prune is <target>/<source>, not the whole target"
 else
     bad "local relationship: sections" "$sec_ds" "$sec_pr"
@@ -664,7 +681,7 @@ else
     bad "local relationship: seed" "$(cat "$WORK/seed-calls" 2>/dev/null)"
 fi
 out="$(CLIENTS_DIR="$LC" runi snapsend-ok "t" --install --yes --source=rpool/db --target=hdd/backups --name=lok --profile=d7h24 --config="$CFG")"
-printf '%s' "$out" | grep -q "relationship 'lok' already exists on this host" \
+grep -q "relationship 'lok' already exists on this host" <<<"$out" \
     && ok "local relationship: a second --name=lok is refused while the first is live" \
     || bad "local relationship: name taken" "$(printf '%s' "$out" | tail -3)"
 fi   # flock present
@@ -674,7 +691,7 @@ fi   # flock present
 # relationship is the normal shape now -- see "named snapshots-only" below.)
 rm -f "$WORK/crontab-store"; seed_cfg
 out="$(CLIENTS_DIR="$LC" runi snapsend-ok "t" --source=rpool/data --target=hdd/backups --exclude-child='^x$' --config="$CFG")"
-printf '%s' "$out" | grep -q -- '--exclude-child needs --recursive=flat' \
+grep -q -- '--exclude-child needs --recursive=flat' <<<"$out" \
     && ok "local relationship: --exclude-child without --recursive=flat is refused" \
     || bad "local relationship: exclusion without recursion" "$(printf '%s' "$out" | tail -3)"
 
@@ -707,7 +724,7 @@ out="$( ( CLIENTS_DIR="$RL/clients" RELATIONSHIPS_DIR="$RL/rel"
           cmd_remove_client lok ) 2>&1 )"
 if ! grep -qxF '[dataset:rpool/data]' "$RL/c.conf" && ! grep -qxF '[prune:hdd/backups/rpool/data]' "$RL/c.conf" \
    && grep -qxF '[dataset:rpool/db]' "$RL/c.conf" && grep -qxF '[dataset:tank/hand]' "$RL/c.conf" \
-   && grep -qx 'STATE=removed' "$RL/clients/lok.conf" && ! printf '%s' "$out" | grep -q 'unpair'; then
+   && grep -qx 'STATE=removed' "$RL/clients/lok.conf" && ! grep -q 'unpair' <<<"$out"; then
     ok "local relationship: remove-client takes only its own marked + labelled sections, closes the record, never unpairs"
 else
     bad "local relationship: remove-client" "$out" "$(cat "$RL/c.conf")"
@@ -718,7 +735,7 @@ fi
 printf 'CLIENT_NAME=x2\nRUX_MODE=local\nSTATE=active\nCLIENT_TARGET=hdd/backups\nREQUESTED_DATASETS=rpool/a\n' > "$RL/clients/x2.conf"
 x2c=$( ( CLIENTS_DIR="$RL/clients"; cmd_set_transfer x2 --compression=zstd ) 2>&1 ); x2r=$?
 x2h=$( ( CLIENTS_DIR="$RL/clients"; cmd_set_transfer x2 --history=newest ) 2>&1 )
-if [ "$x2r" -ne 0 ] && printf '%s' "$x2c" | grep -qF "'x2' is a LOCAL copy -- there is no link, so --compression has nothing to act on"    && ! printf '%s' "$x2h" | grep -qF 'is a LOCAL copy'; then
+if [ "$x2r" -ne 0 ] && grep -qF "'x2' is a LOCAL copy -- there is no link, so --compression has nothing to act on" <<<"$x2c"    && ! grep -qF 'is a LOCAL copy' <<<"$x2h"; then
     ok "local relationship: set-transfer refuses --compression (X2), --history is not refused for it"
 else
     bad "local relationship: set-transfer --compression on a local copy" "rc=$x2r" "$x2c" "$x2h"
@@ -747,9 +764,9 @@ ek_out=$( ( declare -A RB=(); RB_TIERS=(); RB_KEYS=()
             relblock_engine_keep "$EK" el; printf 'el=[%s]\n' "$RB_ENGINE_KEEP"
             relblock_engine_keep "$EK" zz; printf 'zz=[%s]\n' "$RB_ENGINE_KEEP"
             relblock_load "$EK" ek; relblock_render ek 1 0 ) 2>&1 )
-if printf '%s' "$ek_out" | grep -qF "el=[history"$'\t'"newest"$'\n]' \
-   && printf '%s' "$ek_out" | grep -qF 'zz=[]' \
-   && printf '%s' "$ek_out" | grep -qxF $'\thistory = newest'; then
+if grep -qF "el=[history"$'\t'"newest"$'\n]' <<<"$ek_out" \
+   && grep -qF 'zz=[]' <<<"$ek_out" \
+   && grep -qxF $'\thistory = newest' <<<"$ek_out"; then
     ok "relationship engine fields (history) survive a rewrite: read from the block and from a legacy section; render keeps them"
 else
     bad "relationship engine fields survive a rewrite" "$ek_out"
@@ -773,9 +790,9 @@ ek2=$( ( relblock_engine_keep "$EK" er; printf 'er=[%s]\n' "$RB_ENGINE_KEEP"
          relblock_engine_keep "$EK" es; printf 'es=[%s]\n' "$RB_ENGINE_KEEP"
          relblock_from_profile() { printf 'RENDER KEEP=[%s]\n' "$RB_ENGINE_KEEP"; }
          cp "$EK" "$EK.wf"; relblock_adopt_remote "$EK.wf" er 1; grep -F 'RENDER KEEP' "$EK.wf" ) 2>&1 )
-if printf '%s' "$ek2" | grep -qF "er=[raw"$'\t'"yes"$'\n'"cipher"$'\t' \
-   && printf '%s' "$ek2" | grep -qF 'es=[]' \
-   && printf '%s' "$ek2" | grep -qF "RENDER KEEP=[raw"$'\t'"yes"; then
+if grep -qF "er=[raw"$'\t'"yes"$'\n'"cipher"$'\t' <<<"$ek2" \
+   && grep -qF 'es=[]' <<<"$ek2" \
+   && grep -qF "RENDER KEEP=[raw"$'\t'"yes" <<<"$ek2"; then
     ok "relationship engine fields: raw kept from the block (not from a local section); a remote rebuild renders with them"
 else
     bad "relationship engine fields: raw / remote rebuild" "$ek2"
@@ -797,7 +814,7 @@ rdr=$(CLIENTS_DIR="$RD/clients" bash "$ZB" restore rdr --plan --config="$RD/c.co
 # naming the label. Silence is the defect.
 # NOTE: on Git Bash the fatal-die TERM does not reach the parent, so the remote case
 # only discriminates on Linux (CI) -- measured 2026-10-15.
-if printf '%s' "$rdl" | grep -qE 'Restore plan|^FATAL: restore:' && printf '%s' "$rdr" | grep -qF "'rdr' is not a relation label"; then
+if grep -qE 'Restore plan|^FATAL: restore:' <<<"$rdl" && grep -qF "'rdr' is not a relation label" <<<"$rdr"; then
     ok "restore dispatch: a local relationship, and one whose connection cannot be loaded, reach zfs-restore.sh -- no silent rc=1"
 else
     bad "restore dispatch: silent exit" "local: [$rdl]" "remote, no connection: [$rdr]"
@@ -817,10 +834,10 @@ cv1=$( ( CLIENTS_DIR="$CV/clients"; coverage_conflicts new rpool/ct/sub rpool/da
 cv2=$( ( CLIENTS_DIR="$CV/clients"; coverage_conflicts loc rpool/ct ) 2>&1 )
 cv3=$( ( PEER_STATE_DIR="$CV/peers"; warn_remote_collector_scope rpool/sh/a/b rpool/other ) 2>&1 )
 cv4=$( ( PEER_STATE_DIR="$CV/peers"; warn_remote_collector_scope rpool/other ) 2>&1 )
-if printf '%s' "$cv1" | grep -qF "loc"$'\t'"rpool/ct"$'\t'"rpool/ct/sub" \
-   && ! printf '%s' "$cv1" | grep -qF "rpool/data" && ! printf '%s' "$cv1" | grep -qF "rpool/kr2" \
+if grep -qF "loc"$'\t'"rpool/ct"$'\t'"rpool/ct/sub" <<<"$cv1" \
+   && ! grep -qF "rpool/data" <<<"$cv1" && ! grep -qF "rpool/kr2" <<<"$cv1" \
    && [ -z "$cv2" ] \
-   && printf '%s' "$cv3" | grep -qF "collector 'pve9'" && ! printf '%s' "$cv3" | grep -qF "rpool/other" \
+   && grep -qF "collector 'pve9'" <<<"$cv3" && ! grep -qF "rpool/other" <<<"$cv3" \
    && [ -z "$cv4" ]; then
     ok "collision guard: a local relationship's source counts on this host (not a remote one's, not its own); a shared dataset only warns"
 else
@@ -839,12 +856,12 @@ svo=$( ( CLIENTS_DIR="$SV/clients"
          crontab() { printf '1 * * * * /x/zfs-job.sh "h snap" -- /x/snapsend.sh -m auto_ -L svl "rpool/a" ""\n21 * * * * /x/delsnaps.sh -L svl "rpool/a" auto_ -H24\n1 * * * * /x/snapsend.sh -L other "rpool/z"\n'; }
          cmd_status svl; echo "---"; cmd_status
          echo "--- unreadable:"; crontab() { echo "crontab: permission denied" >&2; return 1; }; cmd_status svl ) 2>&1 )
-if printf '%s' "$svo" | grep -qF "local, snapshots only" && printf '%s' "$svo" | grep -qF "Sources:           rpool/a, rpool/b" \
-   && printf '%s' "$svo" | grep -qF "Cron:              2 lines" \
-   && ! printf '%s' "$svo" | grep -qE "Peer lock|Target endpoint|Cron runs via" \
-   && printf '%s' "$svo" | grep -qE "^svl +state=active +endpoint=\(local\)" \
-   && printf '%s' "${svo#*--- unreadable:}" | grep -qF "Cron:              ? (crontab" \
-   && ! printf '%s' "${svo#*--- unreadable:}" | grep -qF "NO line"; then
+if grep -qF "local, snapshots only" <<<"$svo" && grep -qF "Sources:           rpool/a, rpool/b" <<<"$svo" \
+   && grep -qF "Cron:              2 lines" <<<"$svo" \
+   && ! grep -qE "Peer lock|Target endpoint|Cron runs via" <<<"$svo" \
+   && grep -qE "^svl +state=active +endpoint=\(local\)" <<<"$svo" \
+   && grep -qF "Cron:              ? (crontab" <<<"${svo#*--- unreadable:}" \
+   && ! grep -qF "NO line" <<<"${svo#*--- unreadable:}"; then
     ok "status: a local relationship has its own view (type, sources, its cron lines; no peer, no endpoint; unreadable crontab = ?)"
 else
     bad "status of a local relationship" "$svo"
@@ -940,7 +957,7 @@ st_conf; o4=$(st_run --drop-tier=hourly --drop-tier=daily --yes); r4=$?
 # U137 C2: the added tier gets its start (monitor_since = now) -- it takes no snapshot now.
 case "$w_since" in ''|*[!0-9]*) w_since_ok=0 ;; *) [ "$w_since" -ge "$w_t0" ] && w_since_ok=1 || w_since_ok=0 ;; esac
 if [ "$w_tiers" = "hourly, daily, weekly" ] && [ "$w_ret" = -W4 ] && [ "$w_pre" = automated_weekly_ ] && [ "$w_mon" = "8d 10d" ] && [ "$w_since_ok" = 1 ] \
-   && [ "$d_tiers" = "daily, weekly" ] && [ "$d_left" = 0 ] && [ "$r4" -ne 0 ] && printf '%s' "$o4" | grep -q 'is the last tier'; then
+   && [ "$d_tiers" = "daily, weekly" ] && [ "$d_left" = 0 ] && [ "$r4" -ne 0 ] && grep -q 'is the last tier' <<<"$o4"; then
     ok "set-tiers: --add-tier in cadence order (weekly -W4, its own family and monitor), --drop-tier takes every field of the tier, the last tier refused"
 else
     bad "set-tiers: add / drop" "add: tiers=[$w_tiers] ret=$w_ret pre=$w_pre mon=[$w_mon] since=[$w_since]" "drop: tiers=[$d_tiers] left=$d_left rc4=$r4" "$o2" "$o3" "$o4"
@@ -949,7 +966,7 @@ st_conf; o5=$(st_run --drop-src-tier=daily --method=age --yes)
 r5off=$(st_f relation:sl daily.source); r5h=$(st_f relation:sl hourly.retain); r5d=$(st_f relation:sl daily.retain)
 r5cron=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1)
 if [ "$r5off" = no ] && [ "$r5h" = -h24 ] && [ "$r5d" = -d7 ] \
-   && ! printf '%s' "$r5cron" | grep -q 'lsrc_daily' && printf '%s' "$r5cron" | grep -q 'profile__relacja-sl__daily prune'; then
+   && ! grep -q 'lsrc_daily' <<<"$r5cron" && grep -q 'profile__relacja-sl__daily prune' <<<"$r5cron"; then
     ok "set-tiers: --drop-src-tier writes daily.source = no (the source runs no daily, the target still prunes it); --method=age turns every count into an age"
 else
     bad "set-tiers: source off / method" "off=[$r5off] hourly=$r5h daily=$r5d" "$o5" "$(printf '%s' "$r5cron" | grep -E 'daily' | head -4)"
@@ -959,9 +976,9 @@ fi
 st_conf; o9=$(st_run --src-tier=daily --keep=0 --yes); r9s=$(st_f relation:sl daily.source_retain); r9cron=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1)
 st_conf; o10=$(st_run --tier=daily --keep=0 --yes); r10=$?
 st_conf; o11=$(st_run --src-tier=daily --keep=0 --src-tier=hourly --keep=0 --yes); r11=$?
-if [ "$r9s" = -D0 ] && printf '%s' "$r9cron" | grep -q -- '-D0' \
-   && [ "$r10" -ne 0 ] && printf '%s' "$o10" | grep -q 'only at the source' \
-   && [ "$r11" -ne 0 ] && printf '%s' "$o11" | grep -q 'every tier would keep 0 at the source'; then
+if [ "$r9s" = -D0 ] && grep -q -- '-D0' <<<"$r9cron" \
+   && [ "$r10" -ne 0 ] && grep -q 'only at the source' <<<"$o10" \
+   && [ "$r11" -ne 0 ] && grep -q 'every tier would keep 0 at the source' <<<"$o11"; then
     ok "set-tiers: 0 at the source writes daily.source_retain = -D0 (rendered -D0); 0 on the target and 0 on every source tier are refused"
 else
     bad "set-tiers: 0 at the source" "src=[$r9s] rc10=$r10 rc11=$r11" "$o9" "$o10" "$o11" "$(printf '%s' "$r9cron" | grep -E 'daily' | head -3)"
@@ -975,8 +992,8 @@ r7same=0; cmp -s "$ST/c.conf" "$ST/before" && r7same=1
 printf '[defaults]\n\thost_label = t\n[template:x]\n\tretain = -H1\n[dataset:rpool/a]\n\tuse_template = x\n\tpair_label = sl\n' > "$ST/c.conf"
 o8=$(st_run --tier=x --keep=2 --yes); r8=$?
 if [ "$ov" = "27 * * * *" ] && [ "$bp" = "21 * * * *" ] && [ "$r7" -ne 0 ] && [ "$r7same" = 1 ] \
-   && printf '%s' "$o7" | grep -q 'gen-cron.sh rejected the changed config' && ! ls "$ST"/.zfsbackup-work.* >/dev/null 2>&1 \
-   && [ "$r8" -ne 0 ] && printf '%s' "$o8" | grep -q 'still in the OLD config shape.*recreate it from a profile'; then
+   && grep -q 'gen-cron.sh rejected the changed config' <<<"$o7" && ! ls "$ST"/.zfsbackup-work.* >/dev/null 2>&1 \
+   && [ "$r8" -ne 0 ] && grep -q 'still in the OLD config shape.*recreate it from a profile' <<<"$o8"; then
     ok "set-tiers: a per-section override is changed where it runs (the block keeps 21); a rejected config leaves no working copy; the old shape is refused, naming the way out"
 else
     bad "set-tiers: override / rejected / old shape" "override=[$ov] block=[$bp] rc7=$r7 rc8=$r8" "$o6" "$o7" "$o8"
@@ -1008,8 +1025,8 @@ lb_spy() {   # <verb args...> -> the local-backup arguments the verb handed on
     ( CLIENTS_DIR="$RL/clients"; cmd_local_backup() { printf '%s\n' "$@"; }; log() { :; }; "$@" ) 2>&1
 }
 got=$(lb_spy cmd_edit_relation l2 --profile=d30 --plan)
-if printf '%s\n' "$got" | grep -qx -- '--profile=d30' && printf '%s\n' "$got" | grep -qx -- '--replace' \
-   && ! printf '%s\n' "$got" | grep -qx -- '--install' && [ "$(printf '%s\n' "$got" | grep -c -- '^--profile=')" = 2 ]; then
+if grep -qx -- '--profile=d30' <<<"$got" && grep -qx -- '--replace' <<<"$got" \
+   && ! grep -qx -- '--install' <<<"$got" && [ "$(printf '%s\n' "$got" | grep -c -- '^--profile=')" = 2 ]; then
     ok "local relationship: edit-relation --profile=P --plan hands local-backup the relationship plus the new profile (last wins) and --replace, no install"
 else
     bad "local relationship: edit-relation on a local one" "$got"
@@ -1087,10 +1104,10 @@ ap=$(ls_run cmd_add_source ls rpool/c); ap_same=$(cmp -s "$LS/c.conf" "$LS/befor
 ao=$(ls_run cmd_add_source ls rpool/c --yes)
 nd=$(ls_sec dataset:rpool/c); np=$(ls_sec prune:hdd/backups/rpool/c)
 keep_a=$(ls_sec dataset:rpool/a); keep_t=$(ls_sec template:profile__relacja-ls__daily)
-if [ "$ap_same" = yes ] && printf '%s' "$nd" | grep -q 'use_template = profile__relacja-ls__lsrc_daily' && printf '%s' "$nd" | grep -q 'source=rpool/c' \
-   && ! printf '%s' "$nd" | grep -q 'exclude_child' && printf '%s' "$nd" | grep -q 'exclude_family = vzdump' && printf '%s' "$nd" | grep -q 'notify       = local-c' \
-   && printf '%s' "$np" | grep -q 'target=hdd/backups/rpool/c' && printf '%s' "$np" | grep -q 'use_template = profile__relacja-ls__daily' \
-   && printf '%s' "$keep_a" | grep -q 'exclude_child_1 = ^rpool/a/tmp\$' && printf '%s' "$keep_t" | grep -q 'retain         = -D5' \
+if [ "$ap_same" = yes ] && grep -q 'use_template = profile__relacja-ls__lsrc_daily' <<<"$nd" && grep -q 'source=rpool/c' <<<"$nd" \
+   && ! grep -q 'exclude_child' <<<"$nd" && grep -q 'exclude_family = vzdump' <<<"$nd" && grep -q 'notify       = local-c' <<<"$nd" \
+   && grep -q 'target=hdd/backups/rpool/c' <<<"$np" && grep -q 'use_template = profile__relacja-ls__daily' <<<"$np" \
+   && grep -q 'exclude_child_1 = ^rpool/a/tmp\$' <<<"$keep_a" && grep -q 'retain         = -D5' <<<"$keep_t" \
    && grep -q 'REQUESTED_DATASETS=rpool/a\\,rpool/b\\,rpool/c' "$LS/clients/ls.conf" \
    && grep -qx 'MANAGED_DATASETS=hdd/backups/rpool/a\\ hdd/backups/rpool/b\\ hdd/backups/rpool/c' "$LS/clients/ls.conf"; then
     ok "local relationship: add-source clones a sibling's two sections for the new source (its exceptions left behind); the tiers stay as set (-D5); a plan writes nothing; the record follows"
@@ -1102,7 +1119,7 @@ ro=$(ls_run cmd_remove_source ls rpool/a --yes)
 if ! grep -qxF '[dataset:rpool/a]' "$LS/c.conf" && ! grep -qxF '[prune:hdd/backups/rpool/a]' "$LS/c.conf" && ! grep -q 'rpool/a/tmp' "$LS/c.conf" \
    && grep -qxF '[dataset:rpool/b]' "$LS/c.conf" && grep -qxF '[dataset:rpool/other]' "$LS/c.conf" && grep -q 'retain         = -D5' "$LS/c.conf" \
    && grep -qx 'REQUESTED_DATASETS=rpool/b' "$LS/clients/ls.conf" && grep -qx 'MANAGED_DATASETS=hdd/backups/rpool/b' "$LS/clients/ls.conf" \
-   && printf '%s' "$ro" | grep -q 'stays on this host'; then
+   && grep -q 'stays on this host' <<<"$ro"; then
     ok "local relationship: remove-source drops that source's two sections (and its exception) and nothing else; the copy stays; the record follows"
 else
     bad "local relationship: remove-source in the config" "$ro" "$(cat "$LS/c.conf")" "$(cat "$LS/clients/ls.conf")"
@@ -1112,8 +1129,8 @@ g1=$(ls_run cmd_remove_source ls rpool/zz); g2=$(ls_run cmd_add_source ls rpool/
 g4=$(ls_run cmd_add_source ls rpool/other/x); g5=$(ls_run cmd_add_source ls rpool/none)
 ls_run cmd_remove_source ls rpool/a --yes >/dev/null; g6=$(ls_run cmd_remove_source ls rpool/b)
 ls_conf
-if printf '%s' "$g1" | grep -q 'is not a source' && printf '%s' "$g2" | grep -q 'is already in' && printf '%s' "$g3" | grep -q 'overlaps' \
-   && printf '%s' "$g4" | grep -q "overlaps 'rpool/other'" && printf '%s' "$g5" | grep -q 'does not exist' && printf '%s' "$g6" | grep -q 'is the last source' \
+if grep -q 'is not a source' <<<"$g1" && grep -q 'is already in' <<<"$g2" && grep -q 'overlaps' <<<"$g3" \
+   && grep -q "overlaps 'rpool/other'" <<<"$g4" && grep -q 'does not exist' <<<"$g5" && grep -q 'is the last source' <<<"$g6" \
    && cmp -s "$LS/c.conf" "$LS/before"; then
     ok "local relationship: a non-source, one already there, one inside a source or another relationship's dataset, a missing one, and the last one -- refused before anything is written"
 else
@@ -1157,7 +1174,7 @@ ln_run() {   # <verb> <args...>
 ln_rec; ln_conf
 lna=$(ln_run cmd_add_source ln rpool/c --yes)
 lnd=$(awk '$0=="[dataset:rpool/c]"{f=1;print;next} /^\[/{f=0} f' "$LN/c.conf")
-if printf '%s' "$lnd" | grep -q 'source=rpool/c' && printf '%s' "$lnd" | grep -q 'side         = source' && printf '%s' "$lnd" | grep -q 'notify       = local-c' \
+if grep -q 'source=rpool/c' <<<"$lnd" && grep -q 'side         = source' <<<"$lnd" && grep -q 'notify       = local-c' <<<"$lnd" \
    && ! grep -q '^\[prune:' "$LN/c.conf" && grep -q 'REQUESTED_DATASETS=rpool/a\\,rpool/b\\,rpool/c' "$LN/clients/ln.conf" \
    && ! grep -q '^MANAGED_DATASETS=.*/rpool/c' "$LN/clients/ln.conf"; then
     ok "migawki lokalne: add-source clones the sibling's [dataset:] for the new source, no [prune:] and no copy recorded"
@@ -1167,7 +1184,7 @@ fi
 ln_rec; ln_conf
 lnr=$(ln_run cmd_remove_source ln rpool/a --yes)
 if ! grep -qxF '[dataset:rpool/a]' "$LN/c.conf" && grep -qxF '[dataset:rpool/b]' "$LN/c.conf" && grep -qx 'REQUESTED_DATASETS=rpool/b' "$LN/clients/ln.conf" \
-   && printf '%s' "$lnr" | grep -q 'no copy: they are the data'; then
+   && grep -q 'no copy: they are the data' <<<"$lnr"; then
     ok "migawki lokalne: remove-source drops that source's section only; its snapshots stay (they are the data)"
 else
     bad "migawki lokalne: remove-source" "$lnr" "$(cat "$LN/c.conf")"
@@ -1175,8 +1192,8 @@ fi
 ln_rec; ln_conf
 got=$( ( CLIENTS_DIR="$LN/clients"; cmd_local_backup() { echo "FROMFILE=${LB_TARGET_FROM_FILE:-0}"; printf '%s\n' "$@"; }; log() { :; }
          cmd_edit_relation ln --profile=d7h24 --yes ) 2>&1 )
-if printf '%s\n' "$got" | grep -qx -- '--target=' && printf '%s\n' "$got" | grep -qx -- '--profile=d7h24' && printf '%s\n' "$got" | grep -qx 'FROMFILE=1' \
-   && printf '%s\n' "$got" | grep -qx -- '--install' && printf '%s\n' "$got" | grep -qx -- '--yes'; then
+if grep -qx -- '--target=' <<<"$got" && grep -qx -- '--profile=d7h24' <<<"$got" && grep -qx 'FROMFILE=1' <<<"$got" \
+   && grep -qx -- '--install' <<<"$got" && grep -qx -- '--yes' <<<"$got"; then
     ok "migawki lokalne: edit-relation --profile hands local-backup the record's blank --target= (confirmed as the record's own) with the new profile"
 else
     bad "migawki lokalne: edit-relation --profile" "$got"
@@ -1194,7 +1211,7 @@ rm -f "$WORK/crontab-store"; seed_cfg
 out="$( ( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" CLIENTS_DIR="$LC"
           cmd_local_backup --source=rpool/data --target=hdd/backups --replace --config="$CFG" ) 2>&1 )"
 out2="$(CLIENTS_DIR="$LC" runi snapsend-ok "t" --source=rpool/data --target=hdd/backups --name=nosuch --replace --config="$CFG")"
-if printf '%s' "$out" | grep -qE -- '--replace needs --name|--name=NAME is required' && printf '%s' "$out2" | grep -q "'nosuch' is not an active local relationship"; then
+if grep -qE -- '--replace needs --name|--name=NAME is required' <<<"$out" && grep -q "'nosuch' is not an active local relationship" <<<"$out2"; then
     ok "local relationship: --replace without --name, or for a relationship that does not exist, is refused"
 else
     bad "local relationship: --replace refusals" "$(printf '%s' "$out" | tail -2)" "$(printf '%s' "$out2" | tail -2)"
@@ -1248,13 +1265,13 @@ printf 'DEFAULT_TARGET=hdd/store\nCRON_CONFIG=%s/d.conf\n' "$WORK" > "$WORK/serv
 
 # ---- provenance: default (server.conf) ----
 out="$(rund "$WORK/server.conf" "rpool hdd" --source=rpool/data --config="$WORK/d1.conf")"
-{ printf '%s' "$out" | grep -q 'configured default' && printf '%s\n' "$out" | grep -q 'hdd/store'; } \
+{ grep -q 'configured default' <<<"$out" && grep -q 'hdd/store' <<<"$out"; } \
     && ok "slice3: an omitted --target uses server.conf's DEFAULT_TARGET and says so" \
     || bad "slice3: an omitted --target uses server.conf's DEFAULT_TARGET and says so" "$(printf '%s' "$out"|head -3)"
 
 # ---- provenance: heuristic (one candidate pool) ----
 out="$(rund "$WORK/none.conf" "rpool hdd" --source=rpool/data --config="$WORK/d2.conf")"
-{ printf '%s' "$out" | grep -q 'PROPOSING' && printf '%s' "$out" | grep -q 'hdd/backups'; } \
+{ grep -q 'PROPOSING' <<<"$out" && grep -q 'hdd/backups' <<<"$out"; } \
     && ok "slice3: with no default, one candidate pool is PROPOSED and labelled a guess" \
     || bad "slice3: with no default, one candidate pool is PROPOSED and labelled a guess" "$(printf '%s' "$out"|head -3)"
 
@@ -1263,8 +1280,8 @@ out="$(rund "$WORK/none.conf" "rpool hdd" --source=rpool/data --config="$WORK/d2
 # that ignored the status would sail past it with an empty target. This asserts
 # the refusal is terminal, not just printed.
 out="$(rund "$WORK/none.conf" "rpool hdd tank" --source=rpool/data --config="$WORK/d3.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qi 'multiple candidate pools' \
-  && ! printf '%s\n' "$out" | grep -q '^\[dataset:rpool/data\]'; } \
+{ [ "$rc" -ne 0 ] && grep -qi 'multiple candidate pools' <<<"$out" \
+  && ! grep -q '^\[dataset:rpool/data\]' <<<"$out"; } \
     && ok "slice3: ambiguous pools refuse terminally -- no plan is produced" \
     || bad "slice3: ambiguous pools refuse terminally -- no plan is produced" "rc=$rc $(printf '%s' "$out"|head -2)"
 
@@ -1273,7 +1290,7 @@ rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-sto
 out="$( ( PATH="$WORK/bin2:$WORK/bin:$PATH" SERVER_CONF="$WORK/none.conf" POOLS="rpool hdd" \
           PROFILE_ROOT="$REPO/profiles" SNAPSEND="$WORK/seedbin/snapsend-ok" SNAPGET="$WORK/seedbin/snapsend-ok" \
           CLIENTS_DIR="$(mktemp -d)" cmd_local_backup --name=lb --source=rpool/data --install --yes --config="$CFG" ) 2>&1 )"
-{ printf '%s' "$out" | grep -qi 'cannot confirm a target this run GUESSED' && [ ! -e "$WORK/order" ]; } \
+{ grep -qi 'cannot confirm a target this run GUESSED' <<<"$out" && [ ! -e "$WORK/order" ]; } \
     && ok "slice3: --yes refuses a guessed target and installs nothing" \
     || bad "slice3: --yes refuses a guessed target and installs nothing" "order=$(cat "$WORK/order" 2>/dev/null)"
 
@@ -1406,7 +1423,7 @@ fi
 # into every line, so a preview for a non-existent account could only come from
 # root's copy and would show a block that will never be installed.
 out="$(run --source=rpool/data --target=hdd/backups --local-user=nosuchacct_zz --config="$WORK/lu1.conf")"; rc=$?
-if [ "$rc" -ne 0 ]    && printf '%s' "$out" | grep -q 'does not exist on this host'    && printf '%s' "$out" | grep -q 'Nothing was created'    && ! printf '%s' "$out" | grep -q 'unknown option'; then
+if [ "$rc" -ne 0 ]    && grep -q 'does not exist on this host' <<<"$out"    && grep -q 'Nothing was created' <<<"$out"    && ! grep -q 'unknown option' <<<"$out"; then
     ok "local-user: the local form accepts the flag, and a plan for a missing account refuses without creating it"
 else
     bad "local-user: the local form accepts the flag, and a plan for a missing account refuses without creating it" "rc=$rc $(printf '%s' "$out" | tail -2)"
@@ -1459,21 +1476,21 @@ fi
 # Same grammar as add-client, so the two forms cannot drift into disagreeing
 # about what an account name is.
 out="$(run --source=rpool/data --target=hdd/backups --local-user=9bad --config="$WORK/lu2.conf")"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'not a valid account name'; } \
+{ [ "$rc" -ne 0 ] && grep -q 'not a valid account name' <<<"$out"; } \
     && ok "local-user: an invalid account name is refused, in add-client's words" \
     || bad "local-user: an invalid account name is refused, in add-client's words" "rc=$rc"
 
 # Omitted means root, and says so -- the same sentence the remote form prints,
 # because it is the same decision.
 out="$(run --source=rpool/data --target=hdd/backups --config="$WORK/lu3.conf")"
-printf '%s' "$out" | grep -q 'will run as root' \
+grep -q 'will run as root' <<<"$out" \
     && ok "local-user: omitted means root, and the run says so" \
     || bad "local-user: omitted means root, and the run says so" "$(printf '%s' "$out" | head -3)"
 
 # `root` written literally is accepted and means root -- not an account called
 # "root" to be created and delegated to.
 out="$(run --source=rpool/data --target=hdd/backups --local-user=root --config="$WORK/lu4.conf")"; rc=$?
-{ [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q 'not a valid account name'; } \
+{ [ "$rc" -eq 0 ] && ! grep -q 'not a valid account name' <<<"$out"; } \
     && ok "local-user: an explicit 'root' is accepted and is not treated as an account to create" \
     || bad "local-user: an explicit 'root' is accepted and is not treated as an account to create" "rc=$rc"
 
@@ -1528,7 +1545,7 @@ else
 ' ' ')"
 fi
 # And the previewing path itself, named rather than located.
-if ! product_fn "$ZB" show_activation_proposal | grep -q 'bash "\$GENCRON"'; then
+if ! grep -q 'bash "\$GENCRON"' <<<"$(product_fn "$ZB" show_activation_proposal)"; then
     ok "local-user: show_activation_proposal renders through gencron_as_target, not gen-cron directly"
 else
     bad "local-user: show_activation_proposal renders through gencron_as_target, not gen-cron directly"         "$(product_fn "$ZB" show_activation_proposal | grep -n 'bash "\$GENCRON"')"
@@ -1587,9 +1604,9 @@ runp() {   # <INVENTORY or -> args... ; inventory stub, no server.conf
 
 # ---- the proposal happens at all, and reaches the plan ----------------------
 out="$(runp "-" --target=hdd/store --config="$WORK/k5a.conf")"
-{ printf '%s' "$out" | grep -q 'PROPOSAL from this host' \
-  && printf '%s' "$out" | grep -q 'rpool/vmstore' \
-  && printf '%s' "$out" | grep -q 'rpool/db'; } \
+{ grep -q 'PROPOSAL from this host' <<<"$out" \
+  && grep -q 'rpool/vmstore' <<<"$out" \
+  && grep -q 'rpool/db' <<<"$out"; } \
     && ok "krok5: an omitted --source is PROPOSED from the ZFS inventory and reaches the plan" \
     || bad "krok5: an omitted --source is PROPOSED from the ZFS inventory and reaches the plan" "$(printf '%s' "$out"|head -8)"
 
@@ -1604,20 +1621,20 @@ for pair in "rpool|a pool, not a dataset" \
             "rpool/swap|swap" \
             "hdd/store|the backup target"; do
     ds="${pair%%|*}"; why="${pair##*|}"
-    if printf '%s' "$out" | grep -q "skipped $ds -- $why"; then
+    if grep -q "skipped $ds -- $why" <<<"$out"; then
         ok "krok5: '$ds' is excluded from the proposal, and the reason is printed"
     else
         bad "krok5: '$ds' is excluded from the proposal, and the reason is printed" \
             "$(printf '%s' "$out" | grep skipped | head -8)"
     fi
-    printf '%s' "$out" | grep -qE "^>>>   $ds\$" \
+    grep -qE "^>>>   $ds\$" <<<"$out" \
         && bad "krok5: '$ds' must not be proposed" "it appears in the candidate list"
 done
 
 # ---- a dataset an installed section already covers is not proposed ----------
 printf '[defaults]\n\thost_label = t\n\n[dataset:rpool/db]\n\tuse_template = x\n' > "$WORK/k5cov.conf"
 out2="$(runp "-" --target=hdd/store --config="$WORK/k5cov.conf")"
-printf '%s' "$out2" | grep -q 'skipped rpool/db -- already covered' \
+grep -q 'skipped rpool/db -- already covered' <<<"$out2" \
     && ok "krok5: a dataset the installed config already covers is skipped, naming the section" \
     || bad "krok5: a dataset the installed config already covers is skipped" "$(printf '%s' "$out2"|grep skipped|head -5)"
 
@@ -1630,13 +1647,13 @@ printf '%s' "$out2" | grep -q 'skipped rpool/db -- already covered' \
 printf '[defaults]\n\thost_label = t\n\n[dataset:rpool/a]\n\tuse_template = x\n' > "$WORK/k5par.conf"
 outp="$(runp "rpool/a
 rpool/a/child" --target=hdd/store --config="$WORK/k5par.conf")"
-{ ! printf '%s' "$outp" | grep -q 'skipped rpool/a/child -- already covered'; } \
+{ ! grep -q 'skipped rpool/a/child -- already covered' <<<"$outp"; } \
     && ok "krok5/flat: a NEW CHILD under an installed flat parent is not called 'already covered'" \
     || bad "krok5/flat: a new child under an installed flat parent is not 'already covered'" "$(printf '%s' "$outp"|grep skipped|head -4)"
 printf '[defaults]\n\thost_label = t\n\n[dataset:rpool/a/child]\n\tuse_template = x\n' > "$WORK/k5chi.conf"
 outc2="$(runp "rpool/a
 rpool/a/child" --target=hdd/store --config="$WORK/k5chi.conf")"
-{ ! printf '%s' "$outc2" | grep -q 'skipped rpool/a -- already covered'; } \
+{ ! grep -q 'skipped rpool/a -- already covered' <<<"$outc2"; } \
     && ok "krok5/flat: a PARENT candidate is not called 'already covered' by an installed child" \
     || bad "krok5/flat: a parent candidate is not 'already covered' by an installed child" "$(printf '%s' "$outc2"|grep skipped|head -4)"
 # CONTROL: a section that really IS recursive does cover its descendants, and
@@ -1645,7 +1662,7 @@ rpool/a/child" --target=hdd/store --config="$WORK/k5chi.conf")"
 printf '[defaults]\n\thost_label = t\n\n[dataset:rpool/a]\n\tuse_template = x\n\trecursive    = yes\n' > "$WORK/k5rec.conf"
 outr="$(runp "rpool/a
 rpool/a/child" --target=hdd/store --config="$WORK/k5rec.conf")"
-printf '%s' "$outr" | grep -q 'skipped rpool/a/child -- already covered by the recursive' \
+grep -q 'skipped rpool/a/child -- already covered by the recursive' <<<"$outr" \
     && ok "krok5/flat control: a RECURSIVE installed section does cover its descendants" \
     || bad "krok5/flat control: a recursive installed section covers its descendants" "$(printf '%s' "$outr"|grep skipped|head -4)"
 
@@ -1661,41 +1678,41 @@ outh="$(runp "rpool/a
 rpool/a/child
 rpool/db" --target=hdd/store --config="$WORK/k5h.conf")"
 # 1. the ambiguous subtree is refused, with the pair named
-{ printf '%s' "$outh" | grep -q 'ambiguous subtree' \
-  && printf '%s' "$outh" | grep -q 'rpool/a  ->  rpool/a/child'; } \
+{ grep -q 'ambiguous subtree' <<<"$outh" \
+  && grep -q 'rpool/a  ->  rpool/a/child' <<<"$outh"; } \
     && ok "krok5/hierarchia: a parent/child pair is refused as an ambiguous subtree, named" \
     || bad "krok5/hierarchia: a parent/child pair is refused as an ambiguous subtree" "$(printf '%s' "$outh"|head -10)"
 # 2. BOTH members leave the proposal. The parent alone would be the original
 #    defect; the children alone would be the same claim in the other direction.
-{ ! printf '%s' "$outh" | grep -qE '^>>>   rpool/a$' \
-  && ! printf '%s' "$outh" | grep -qE '^>>>   rpool/a/child$'; } \
+{ ! grep -qE '^>>>   rpool/a$' <<<"$outh" \
+  && ! grep -qE '^>>>   rpool/a/child$' <<<"$outh"; } \
     && ok "krok5/hierarchia: neither the parent nor the child is proposed as if it covered the other" \
     || bad "krok5/hierarchia: neither the parent nor the child is proposed" "$(printf '%s' "$outh"|grep '>>>   '|head -5)"
 # 3. the parent is NAMED -- it may not disappear without the operator being told,
 #    which is the whole finding, and the explanation must be actionable.
-{ printf '%s' "$outh" | grep -q -- '--source=rpool/a$' \
-  && printf '%s' "$outh" | grep -q 'so the children do NOT'; } \
+{ grep -q -- '--source=rpool/a$' <<<"$outh" \
+  && grep -q 'so the children do NOT' <<<"$outh"; } \
     && ok "krok5/hierarchia: the parent is named with a copyable --source= and the reason why" \
     || bad "krok5/hierarchia: the parent is named with a copyable --source=" "$(printf '%s' "$outh"|head -10)"
 # 4. the REST of the host is still proposed -- one hierarchy says nothing about
 #    the datasets outside it, so refusing everything would be its own defect.
-printf '%s' "$outh" | grep -qE '^>>>   rpool/db$' \
+grep -qE '^>>>   rpool/db$' <<<"$outh" \
     && ok "krok5/hierarchia: datasets outside the ambiguous subtree are still proposed" \
     || bad "krok5/hierarchia: datasets outside the ambiguous subtree are still proposed" "$(printf '%s' "$outh"|grep '>>>   '|head -5)"
 # 5. CONTROL: the same inventory without the child proposes the parent happily,
 #    so the refusal keys on the PAIR and not on the name or on some other rule.
 outc="$(runp "rpool/a
 rpool/db" --target=hdd/store --config="$WORK/k5i.conf")"
-{ printf '%s' "$outc" | grep -q 'PROPOSAL from this host' \
-  && printf '%s' "$outc" | grep -qE '^>>>   rpool/a$'; } \
+{ grep -q 'PROPOSAL from this host' <<<"$outc" \
+  && grep -qE '^>>>   rpool/a$' <<<"$outc"; } \
     && ok "krok5/hierarchia control: without the child, the same parent IS proposed" \
     || bad "krok5/hierarchia control: without the child, the same parent IS proposed" "$(printf '%s' "$outc"|head -6)"
 
 # ---- nothing sensible left: refuse, and say what to do ---------------------
 out3="$(runp "rpool
 rpool/swap" --target=hdd/store --config="$WORK/k5b.conf")"
-{ printf '%s' "$out3" | grep -q 'nothing on this host is a sensible candidate' \
-  && printf '%s' "$out3" | grep -q -- '--source='; } \
+{ grep -q 'nothing on this host is a sensible candidate' <<<"$out3" \
+  && grep -q -- '--source=' <<<"$out3"; } \
     && ok "krok5: an inventory with no candidate refuses and names the flag to use" \
     || bad "krok5: an inventory with no candidate refuses and names the flag to use" "$(printf '%s' "$out3"|tail -3)"
 
@@ -1711,7 +1728,7 @@ out4="$(runp "-" --source=rpool/db --target=hdd/store --config="$WORK/k5c.conf")
 # ---- the acceptance gate: a PROPOSED set never installs unattended ----------
 rm -f "$WORK/crontab-writes"
 out5="$(runp "-" --target=hdd/store --config="$WORK/k5d.conf" --install --yes)"
-{ printf '%s' "$out5" | grep -q 'cannot confirm a source set this run PROPOSED' \
+{ grep -q 'cannot confirm a source set this run PROPOSED' <<<"$out5" \
   && [ ! -f "$WORK/crontab-writes" ]; } \
     && ok "krok5: --yes cannot confirm a PROPOSED source set, and nothing is installed" \
     || bad "krok5: --yes cannot confirm a PROPOSED source set" "$(printf '%s' "$out5"|tail -3)" "writes: $(cat "$WORK/crontab-writes" 2>/dev/null)"
@@ -1721,7 +1738,7 @@ out5="$(runp "-" --target=hdd/store --config="$WORK/k5d.conf" --install --yes)"
 # refused every --yes install, which is a different (and wrong) behaviour.
 rm -f "$WORK/crontab-writes"
 out6="$(runp "-" --source=rpool/db --target=hdd/store --config="$WORK/k5e.conf" --install --yes)"
-printf '%s' "$out6" | grep -q 'cannot confirm a source set this run PROPOSED' \
+grep -q 'cannot confirm a source set this run PROPOSED' <<<"$out6" \
     && bad "krok5 control: a NAMED source set is still allowed to install under --yes" \
            "the proposal gate fired on an explicit --source" \
     || ok "krok5 control: a NAMED source set is still allowed to install under --yes"
@@ -1748,7 +1765,7 @@ K5C="$WORK/k5clients"; rm -rf "$K5C"; mkdir -p "$K5C"; CLIENTS_DIR="$K5C"
 
 # ---- first install, so there is something to repeat and to extend ----------
 out="$(runi snapsend-ok "" --source=rpool/data --target=hdd/backups --config="$CFG" --install --yes)"
-{ printf '%s' "$out" | grep -q 'Local backup ACTIVE' && grep -qxF '[dataset:rpool/data]' "$CFG"; } \
+{ grep -q 'Local backup ACTIVE' <<<"$out" && grep -qxF '[dataset:rpool/data]' "$CFG"; } \
     && ok "krok5/blocker: the first install lands (precondition)" \
     || bad "krok5/blocker: the first install lands (precondition)" "$(printf '%s' "$out"|tail -4)"
 
@@ -1760,7 +1777,7 @@ out="$(runi snapsend-ok "" --source=rpool/data --target=hdd/backups --config="$C
 seeds_after="$(wc -l < "$WORK/seed-calls" 2>/dev/null || echo 0)"
 writes_after="$(wc -l < "$WORK/crontab-writes" 2>/dev/null || echo 0)"
 cfg_after="$(md5sum < "$CFG")"
-{ [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'ALREADY ACTIVE'; } \
+{ [ "$rc" -eq 0 ] && grep -q 'ALREADY ACTIVE' <<<"$out"; } \
     && ok "krok5/blocker1: the identical successful command repeats with rc=0, not a FATAL overlap" \
     || bad "krok5/blocker1: the identical successful command repeats with rc=0" "rc=$rc $(printf '%s' "$out"|tail -3)"
 # A no-op that re-seeds or rewrites cron is not a no-op: it takes a fresh
@@ -1774,8 +1791,8 @@ cfg_after="$(md5sum < "$CFG")"
 # 'lb'. import-relation --name=NEW reported success with no record (pve9 2026-10-18).
 cfg_before="$(md5sum < "$CFG")"
 out="$(runi snapsend-ok "" --name=lbx --source=rpool/data --target=hdd/backups --config="$CFG" --install --yes)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "already belong to another relationship" && printf '%s' "$out" | grep -q 'rpool/data (lb)' \
-  && ! printf '%s' "$out" | grep -q 'ALREADY ACTIVE' && [ "$(md5sum < "$CFG")" = "$cfg_before" ] && [ ! -e "$K5C/lbx.conf" ]; } \
+{ [ "$rc" -ne 0 ] && grep -q "already belong to another relationship" <<<"$out" && grep -q 'rpool/data (lb)' <<<"$out" \
+  && ! grep -q 'ALREADY ACTIVE' <<<"$out" && [ "$(md5sum < "$CFG")" = "$cfg_before" ] && [ ! -e "$K5C/lbx.conf" ]; } \
     && ok "krok5/blocker1: the same sources under another --name are refused by the owning relationship's name, nothing written" \
     || bad "krok5/blocker1: another --name over installed sources" "rc=$rc $(printf '%s' "$out"|tail -3)"
 
@@ -1811,7 +1828,7 @@ rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-sto
 # way to copy a parent with its children is ONE relationship with --recursive=flat.
 out="$(runi snapsend-ok "" --name=lbp --source=rpool/a --target=hdd/backups --config="$CFG" --install --yes)"
 out="$(runi snapsend-ok "" --name=lbc --source=rpool/a/child --target=hdd/backups --config="$CFG" --install --yes)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF '[prune:hdd/backups/rpool/a] (hdd/backups/rpool/a, recursive=yes) covers requested hdd/backups/rpool/a/child' \
+{ [ "$rc" -ne 0 ] && grep -qF '[prune:hdd/backups/rpool/a] (hdd/backups/rpool/a, recursive=yes) covers requested hdd/backups/rpool/a/child' <<<"$out" \
   && grep -qxF '[dataset:rpool/a]' "$CFG" && ! grep -qxF '[dataset:rpool/a/child]' "$CFG"; } \
     && ok "krok5/F3: a CHILD relationship under an installed parent's landing prune is refused, the parent intact" \
     || bad "krok5/F3: a child relationship under the parent's landing prune is refused" "rc=$rc $(printf '%s' "$out"|tail -4)"
@@ -1820,7 +1837,7 @@ out="$(runi snapsend-ok "" --name=lbc --source=rpool/a/child --target=hdd/backup
 rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 out="$(runi snapsend-ok "" --name=lbc2 --source=rpool/a/child --target=hdd/backups --config="$CFG" --install --yes)"
 out="$(runi snapsend-ok "" --name=lbp2 --source=rpool/a --target=hdd/backups --config="$CFG" --install --yes)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF '[prune:hdd/backups/rpool/a/child] (hdd/backups/rpool/a/child) lies under requested hdd/backups/rpool/a' \
+{ [ "$rc" -ne 0 ] && grep -qF '[prune:hdd/backups/rpool/a/child] (hdd/backups/rpool/a/child) lies under requested hdd/backups/rpool/a' <<<"$out" \
   && grep -qxF '[dataset:rpool/a/child]' "$CFG" && ! grep -qxF '[dataset:rpool/a]' "$CFG"; } \
     && ok "krok5/F3: a PARENT relationship over an installed child's copy is refused, the child intact" \
     || bad "krok5/F3: a parent relationship over an installed child's copy is refused" "rc=$rc $(printf '%s' "$out"|tail -4)"
@@ -1830,7 +1847,7 @@ out="$(runi snapsend-ok "" --name=lbp2 --source=rpool/a --target=hdd/backups --c
 rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 printf '\n[dataset:rpool/a]\n\t# managed-by: zfs-backup.sh local-backup source=rpool/a\n\tuse_template = profile__default__standard_hourly\n\tdst          = hdd/backups\n\trecursive    = yes\n' >> "$CFG"
 out="$(runi snapsend-ok "" --source=rpool/a/child --target=hdd/backups --config="$CFG" --install --yes)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'recursive'; } \
+{ [ "$rc" -ne 0 ] && grep -q 'recursive' <<<"$out"; } \
     && ok "krok5/F3: a child under a RECURSIVE installed section still refuses, naming why" \
     || bad "krok5/F3: a child under a recursive installed section still refuses" "rc=$rc $(printf '%s' "$out"|tail -3)"
 seed_cfg
@@ -1839,7 +1856,7 @@ seed_cfg
 # FOREIGN coverage at the same path is not ours, whatever it is called.
 printf '\n[dataset:rpool/db]\n\tuse_template = whatever\n\tdst          = hdd/backups\n' >> "$CFG"
 out="$(runi snapsend-ok "" --source=rpool/db --target=hdd/backups --config="$CFG" --install --yes)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'overlap'; } \
+{ [ "$rc" -ne 0 ] && grep -q 'overlap' <<<"$out"; } \
     && ok "krok5/refusal: an unmarked (foreign) section at the same path still refuses" \
     || bad "krok5/refusal: an unmarked (foreign) section at the same path still refuses" "rc=$rc $(printf '%s' "$out"|tail -3)"
 
@@ -1853,7 +1870,7 @@ out="$(runi snapsend-ok "" --source=rpool/db --target=hdd/backups --config="$CFG
 seed_cfg
 printf '\n[dataset:rpool/data]\n\t# managed-by: zfs-backup.sh local-backup source=rpool/data\n\tuse_template = profile__default__standard_hourly\n\tdst          = hdd/backups\n' >> "$CFG"
 out="$(runi snapsend-ok "" --source=rpool/data --target=hdd/dokumenty --config="$CFG" --install --yes)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'overlap'; } \
+{ [ "$rc" -ne 0 ] && grep -q 'overlap' <<<"$out"; } \
     && ok "krok5/refusal: our own section with a different target still refuses (not a no-op)" \
     || bad "krok5/refusal: our own section with a different target still refuses" "rc=$rc $(printf '%s' "$out"|tail -3)"
 
@@ -1983,7 +2000,7 @@ fi
 # had stopped emitting them altogether -- identical, and identically wrong.
 missing=""
 for fam in __replicate_ vzdump __migration__; do
-    printf '%s\n' "$imp" | grep -qF "[excluded:$fam]" || missing="$missing $fam"
+    grep -qF "[excluded:$fam]" <<<"$imp" || missing="$missing $fam"
 done
 if [ -z "$missing" ] && [ "$(printf '%s\n' "$imp" | grep -c 'keep = 2')" -ge 3 ]; then
     ok "default: the reserved families come from the PROFILE and keep the values the code used to hardwire"
@@ -2000,7 +2017,7 @@ mkdir -p "$NOFLOOR/bare"
 sed '/^\[excluded:/,$d' "$REPO/profiles/default.conf" > "$NOFLOOR/bare.conf"
 bare="$( PROFILE_ROOT="$NOFLOOR" run --source=rpool/data --target=hdd/backups \
             --config="$WORK/id3.conf" --profile=bare 2>&1 )"
-if printf '%s' "$bare" | grep -qF '[excluded:__replicate_]'; then
+if grep -qF '[excluded:__replicate_]' <<<"$bare"; then
     bad "default: a profile that declares no reserved family gets no floor" \
         "the floors appeared anyway -- they are still coming from somewhere other than the profile"
 else
@@ -2040,7 +2057,7 @@ for _p in default y5m12d31h24-gfs; do
     fi
     # ...and nothing that copies: no dst on the section this run writes, and no
     # target-side prune section, because there is no target to bound.
-    if printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p' | grep -q 'dst'; then
+    if grep -q 'dst' <<<"$(printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p')"; then
         bad "132/$_p: the no-copy section carries no dst" "$(printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p')"
     else
         ok "132/$_p: the no-copy section carries no dst"
@@ -2065,7 +2082,7 @@ else
     bad "A': --target='' --recursive=flat snapshots AND prunes the subtree" "rc=$rc snapsend-R=$_snapR delsnaps-R=$_pruneR delsnaps-bez-R=$_pruneN
 $(printf '%s\n' "$out" | grep -E 'snapsend|delsnaps|FATAL' | head -5)"
 fi
-if printf '%s\n' "$out" | grep -q 'Target retention: (no target' && ! printf '%s\n' "$out" | grep -q 'Target retention: GFS'; then
+if grep -q 'Target retention: (no target' <<<"$out" && ! grep -q 'Target retention: GFS' <<<"$out"; then
     ok "A'/132-3: with no target the plan prints no target retention"
 else
     bad "A'/132-3: with no target the plan prints no target retention" "$(printf '%s\n' "$out" | grep 'retention')"
@@ -2074,14 +2091,14 @@ out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="
         CLIENTS_DIR="$(mktemp -d)" bash "$ZB" --source=rpool/data --target=hdd/backups --profile=default --recursive=atomic --name=lb --config="$WORK/tgt-rec.conf" 2>&1 )"; rc=$?
 # flat WITH a target is allowed since 2026-10-09 (measured on pve9b, see the
 # local relationship cases); atomic with a target stays refused.
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q -- "--recursive=atomic is for --target=''"; then
+if [ "$rc" -ne 0 ] && grep -q -- "--recursive=atomic is for --target=''" <<<"$out"; then
     ok "A': --recursive=atomic with a target is refused, with the reason"
 else
     bad "A': --recursive=atomic with a target is refused, with the reason" "rc=$rc $(printf '%s\n' "$out" | tail -2)"
 fi
 out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" \
         CLIENTS_DIR="$(mktemp -d)" bash "$ZB" --source=rpool/data --target='' --profile=default --recursive=ture --name=lb --config="$WORK/nocopy-bad.conf" 2>&1 )"; rc=$?
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "got 'ture'"; then
+if [ "$rc" -ne 0 ] && grep -q "got 'ture'" <<<"$out"; then
     ok "A': an unknown --recursive value is fatal, not falsy"
 else
     bad "A': an unknown --recursive value is fatal, not falsy" "rc=$rc $(printf '%s\n' "$out" | tail -2)"
@@ -2196,9 +2213,9 @@ EOF
 w7o="$(CLIENTS_DIR="$W7C" PROFILE_USER_ROOT="$W7P" run --source=rpool/data --target=hdd/backups --recursive=flat --profile=relacja-w7 --name=w7 --replace --config="$WORK/w7.conf")"
 w7cand=$(printf '%s\n' "$w7o" | sed -n '/^--- candidate CONFIG/,/^--- generated/p')
 w7x=$(printf '%s\n' "$w7cand" | sed -n '/^\[relation:w7x\]/,/^$/p')
-if [ "$(printf '%s' "$w7cand" | grep -c '^\[relation:w7\]')" = 1 ] && printf '%s' "$w7cand" | sed -n '/^\[relation:w7\]/,/^$/p' | grep -qF 'daily.retain = -D7' \
-   && ! printf '%s' "$w7cand" | sed -n '/^\[relation:w7\]/,/^$/p' | grep -qF -- '-D30' && printf '%s' "$w7x" | grep -qF 'daily.retain = -D30' \
-   && [ "$(k21_flags "$w7o" hdd/backups/rpool/data)" = -D7 ] && ! printf '%s' "$w7o" | grep -q 'FATAL'; then
+if [ "$(printf '%s' "$w7cand" | grep -c '^\[relation:w7\]')" = 1 ] && grep -qF 'daily.retain = -D7' <<<"$(printf '%s' "$w7cand" | sed -n '/^\[relation:w7\]/,/^$/p')" \
+   && ! grep -qF -- '-D30' <<<"$(printf '%s' "$w7cand" | sed -n '/^\[relation:w7\]/,/^$/p')" && grep -qF 'daily.retain = -D30' <<<"$w7x" \
+   && [ "$(k21_flags "$w7o" hdd/backups/rpool/data)" = -D7 ] && ! grep -q 'FATAL' <<<"$w7o"; then
     ok "W7/X27: a second edit replaces the relationship's [relation:w7] block (-D30 gone, -D7 in, one block); the neighbour's [relation:w7x] is untouched"
 else
     bad "W7/X27: second edit of a relationship" "$w7cand" "$(printf '%s\n' "$w7o" | grep -E 'FATAL' | head -2)"
@@ -2210,10 +2227,10 @@ rm -rf "$W7P" "$W7C" "$WORK/w7.conf"
 # snapshots in the source and sends nothing.
 smo=$(run --source=rpool/data --target= --recursive=flat --profile=default --name=lab-migawki --config="$WORK/smo.conf")
 smc=$(printf '%s\n' "$smo" | sed -n '/^--- candidate CONFIG/,/^--- generated/p')
-if printf '%s' "$smc" | grep -qxF '[relation:lab-migawki]' && printf '%s' "$smc" | grep -q 'side         = source' \
-   && ! printf '%s' "$smc" | grep -q 'side         = target' && ! printf '%s' "$smc" | grep -q '^\[template:' \
-   && printf '%s\n' "$smo" | grep -q 'snapsend.sh -m "automated_hourly_" -R .*"rpool/data"$' \
-   && printf '%s\n' "$smo" | grep -q 'delsnaps.sh .*"rpool/data" "automated_daily"' && ! printf '%s\n' "$smo" | grep -q 'FATAL'; then
+if grep -qxF '[relation:lab-migawki]' <<<"$smc" && grep -q 'side         = source' <<<"$smc" \
+   && ! grep -q 'side         = target' <<<"$smc" && ! grep -q '^\[template:' <<<"$smc" \
+   && grep -q 'snapsend.sh -m "automated_hourly_" -R .*"rpool/data"$' <<<"$smo" \
+   && grep -q 'delsnaps.sh .*"rpool/data" "automated_daily"' <<<"$smo" && ! grep -q 'FATAL' <<<"$smo"; then
     ok "X27: a named snapshots-only relationship (--target='') -- one block, source side only, snapshots made and pruned in the source"
 else
     bad "X27: named snapshots-only relationship" "$smc" "$(printf '%s\n' "$smo" | grep -E 'FATAL|snapsend|delsnaps' | head -6)"
@@ -2229,8 +2246,8 @@ printf '%s\n' "$x22n" | sed -n '/^--- candidate CONFIG/,/^--- generated/p' | sed
 cp "$WORK/x22.conf" "$WORK/x22.before"
 x22o=$( ( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" CLIENTS_DIR="$X22C"; cmd_edit_relation x22 --profile=d30h24 --source-profile= --plan ) 2>&1 )
 x22b=$(printf '%s\n' "$x22o" | sed -n '/^--- candidate CONFIG/,/^--- generated/p')
-if grep -qxF '[relation:x22]' "$WORK/x22.before" && printf '%s' "$x22b" | grep -qxF '[relation:x22]' && [ "$(printf '%s' "$x22b" | grep -c '^\[relation:x22\]')" = 1 ] \
-   && printf '%s' "$x22b" | grep -qF 'daily.retain = -D30' && ! printf '%s' "$x22b" | grep -q '^\[template:' \
+if grep -qxF '[relation:x22]' "$WORK/x22.before" && grep -qxF '[relation:x22]' <<<"$x22b" && [ "$(printf '%s' "$x22b" | grep -c '^\[relation:x22\]')" = 1 ] \
+   && grep -qF 'daily.retain = -D30' <<<"$x22b" && ! grep -q '^\[template:' <<<"$x22b" \
    && [ "$(k21_flags "$x22o" hdd/backups/rpool/data)" = -D30 ] && cmp -s "$WORK/x22.conf" "$WORK/x22.before"; then
     ok "X22/X27: edit-relation --profile=d30h24 rewrites the relationship's own [relation:x22] block (-D30, one block, no template section); the plan writes nothing"
 else
@@ -2246,8 +2263,8 @@ rm -rf "$X22C" "$WORK/x22.conf" "$WORK/x22.before"
 # X27: no template sections any more -- the names live only in the cron descriptions,
 # where a local source still reads __lsrc_ and never the remote __src_.
 w12o="$(run --source=rpool/data --target=hdd/backups --profile=d7h24 --name=ns --config="$WORK/ns.conf")"
-if printf '%s' "$w12o" | grep -q 'profile__relacja-ns__lsrc_hourly snapshot' && ! printf '%s' "$w12o" | grep -q 'profile__relacja-ns__src_' \
-   && ! printf '%s' "$w12o" | sed -n '/^--- candidate CONFIG/,/^--- generated/p' | grep -q '^\[template:'; then
+if grep -q 'profile__relacja-ns__lsrc_hourly snapshot' <<<"$w12o" && ! grep -q 'profile__relacja-ns__src_' <<<"$w12o" \
+   && ! grep -q '^\[template:' <<<"$(printf '%s' "$w12o" | sed -n '/^--- candidate CONFIG/,/^--- generated/p')"; then
     ok "local relationship: its source tiers are __lsrc_ in the cron (never the remote __src_), and the config holds no template section"
 else
     bad "local relationship: source template namespace" "$(printf '%s
@@ -2258,8 +2275,8 @@ fi
 # raw = yes in its section); control without --raw: no -w.
 w17o="$(run --source=rpool/data --target=hdd/backups --recursive=flat --profile=d30 --raw --name=w17 --config="$WORK/w17.conf")"
 w17c="$(run --source=rpool/data --target=hdd/backups --recursive=flat --profile=d30 --name=w17c --config="$WORK/w17c.conf")"
-if printf '%s\n' "$w17o" | grep 'snapget' | grep -q ' -w ' && printf '%s' "$w17o" | grep -q 'raw          = yes' \
-   && ! printf '%s\n' "$w17c" | grep 'snapget' | grep -q ' -w '; then
+if grep -q ' -w ' <<<"$(printf '%s\n' "$w17o" | grep 'snapget')" && grep -q 'raw          = yes' <<<"$w17o" \
+   && ! grep -q ' -w ' <<<"$(printf '%s\n' "$w17c" | grep 'snapget')"; then
     ok "W17: local-backup --raw -- raw = yes in the section, -w on the send line; control without it: no -w"
 else
     bad "W17: local-backup --raw" "$(printf '%s\n' "$w17o" | grep -E 'snapsend|raw|FATAL' | head -4)" "$(printf '%s\n' "$w17c" | grep snapsend | head -1)"
@@ -2283,15 +2300,15 @@ pv_c="$(pv_cfg "$pv_o")"
 pv_ds="$(printf '%s\n' "$pv_c" | awk '/^\[dataset:rpool\/data\]/{f=1;next} /^\[/{f=0} f')"
 pv_k="$(run --source=rpool/data --target=hdd/backups --profile=default --name=pvk --config="$WORK/pvk.conf")"
 pv_kc="$(pv_cfg "$pv_k")"
-if [ "$pv_rc" -eq 0 ] && printf '%s\n' "$pv_ds" | grep -qE '^\s*passive\s*=\s*yes$' \
-   && ! printf '%s\n' "$pv_c" | grep -qxF '[prune:rpool/data]' && printf '%s\n' "$pv_c" | grep -qxF '[prune:hdd/backups/rpool/data]'; then
+if [ "$pv_rc" -eq 0 ] && grep -qE '^\s*passive\s*=\s*yes$' <<<"$pv_ds" \
+   && ! grep -qxF '[prune:rpool/data]' <<<"$pv_c" && grep -qxF '[prune:hdd/backups/rpool/data]' <<<"$pv_c"; then
     ok "local-backup --passive: [dataset:] carries passive = yes, no source [prune:] section, the landing prune stays"
 else
     bad "local-backup --passive: passive = yes, no source [prune:]" "rc=$pv_rc" "$pv_c" "$(printf '%s\n' "$pv_o" | grep -E 'FATAL|rror' | head -2)"
 fi
 # default is flat since 2026-10-22: it prunes the source in the [dataset:] tiers, not in a
 # [prune:<source>] section -- so the control is the source delsnaps line itself.
-if [ "$(printf '%s\n' "$pv_k" | grep -cE 'delsnaps\.sh .*"rpool/data"')" -ge 1 ] && ! printf '%s\n' "$pv_kc" | grep -qE '^\s*passive\s*='; then
+if [ "$(printf '%s\n' "$pv_k" | grep -cE 'delsnaps\.sh .*"rpool/data"')" -ge 1 ] && ! grep -qE '^\s*passive\s*=' <<<"$pv_kc"; then
     ok "local-backup --passive: control without it prunes the source (delsnaps on rpool/data) and has no passive field"
 else
     bad "local-backup --passive: control without it" "$pv_kc"
@@ -2327,7 +2344,7 @@ u_x="$(u161 "$WORK/repl-odd.cfg" "rpool/data rpool/data/vm-100-disk-0" --passive
 u181_snd() { pv_cfg "$1" | awk -v t="$2" '/^\[relation:/{f=1;next} /^\[/{f=0} f && $1 == t".target_send_schedule" {$1=$2=""; sub(/^ +/, ""); print}'; }
 u181_w=$( ( pvesr_copy_minute $(( 23 * 60 + 55 )) '*/2:00'; pvesr_copy_minute $(( 2 * 60 + 2 )) '*/2:00' '*/15'; pvesr_copy_minute 600 '' ) 2>&1 | tr '\n' ' ')
 if [ "$(u181_snd "$u_p" daily)" = "10 2 * * *" ] && [ "$(u181_snd "$u_p" weekly)" = "10 4 * * 0" ] \
-   && printf '%s\n' "$u_p" | grep -qF 'hourly.send_schedule = 1 * * * *' \
+   && grep -qF 'hourly.send_schedule = 1 * * * *' <<<"$u_p" \
    && [ "$u181_w" = "1450 130 610 " ] && [ -z "$(u181_snd "$u_k" daily)" ]; then
     ok "local-backup --passive U181: copies after the pvesr run that brings the snapshot (daily 02:10, weekly 04:10 Sun), hourly kept; midnight wrap; not passive -> template"
 else
@@ -2335,10 +2352,10 @@ else
         "not passive: $(u181_snd "$u_k" daily)" "$(printf '%s\n' "$u_p" | grep -A4 'Copy times')"
 fi
 if [ "$(u161_mon "$u_p" hourly)" = "4h 6h" ] && [ "$(u161_mon "$u_p" daily)" = "32h 50h" ] && [ "$(u161_src "$u_p" hourly)" = "4h 6h" ] \
-   && printf '%s\n' "$u_p" | grep -qF 'fed by pvesr every 2h (guests 100)' \
-   && [ "$(u161_mon "$u_o" hourly)" = "90m 150m" ] && ! printf '%s\n' "$u_o" | grep -qF 'fed by pvesr' \
+   && grep -qF 'fed by pvesr every 2h (guests 100)' <<<"$u_p" \
+   && [ "$(u161_mon "$u_o" hourly)" = "90m 150m" ] && ! grep -qF 'fed by pvesr' <<<"$u_o" \
    && [ "$(u161_mon "$u_k" hourly)" = "90m 150m" ] \
-   && [ "$(u161_mon "$u_x" hourly)" = "90m 150m" ] && printf '%s\n' "$u_x" | grep -qF 'pvesr schedule not read for guest(s) 100 (mon..fri 22:30)'; then
+   && [ "$(u161_mon "$u_x" hourly)" = "90m 150m" ] && grep -qF 'pvesr schedule not read for guest(s) 100 (mon..fri 22:30)' <<<"$u_x"; then
     ok "local-backup --passive U161/U181: */2:00 replica -> hourly 4h/6h, daily 32h/50h (template + interval); other guests, no --passive, an unread schedule -> template kept"
 else
     bad "local-backup --passive U161: thresholds from pvesr" "passive: $(u161_mon "$u_p" hourly) / $(u161_mon "$u_p" daily) source: $(u161_src "$u_p" hourly)" \
@@ -2347,7 +2364,7 @@ else
 fi
 rm -f "$WORK/pvn.conf"
 pv_n="$(run --source=rpool/data --target='' --passive --name=pvn --config="$WORK/pvn.conf")"; pv_nrc=$?
-if [ "$pv_nrc" -ne 0 ] && printf '%s\n' "$pv_n" | grep -qF -- '--passive adopts snapshots' && printf '%s\n' "$pv_n" | grep -qF 'Nothing was touched' \
+if [ "$pv_nrc" -ne 0 ] && grep -qF -- '--passive adopts snapshots' <<<"$pv_n" && grep -qF 'Nothing was touched' <<<"$pv_n" \
    && [ ! -e "$WORK/pvn.conf" ]; then
     ok "local-backup --passive --target='': refused with the reason, nothing written"
 else
@@ -2357,15 +2374,15 @@ fi
 printf '[defaults]\n\thost_label = testhost\n\n[dataset:rpool/a/child]\n\tuse_template = whatever\n\tdst          = hdd/backups\n' > "$WORK/pvo.conf"
 pv_o1="$(run --source=rpool/a --target='' --recursive=flat --name=pvo --config="$WORK/pvo.conf")"; pv_o1rc=$?
 pv_o2="$(run --source=rpool/a --target='' --name=pvo2 --config="$WORK/pvo.conf")"; pv_o2rc=$?
-if [ "$pv_o1rc" -ne 0 ] && printf '%s\n' "$pv_o1" | grep -q 'overlap' && printf '%s\n' "$pv_o1" | grep -qF 'edit-config' \
-   && printf '%s\n' "$pv_o1" | grep -qF 'Taking over older jobs'; then
+if [ "$pv_o1rc" -ne 0 ] && grep -q 'overlap' <<<"$pv_o1" && grep -qF 'edit-config' <<<"$pv_o1" \
+   && grep -qF 'Taking over older jobs' <<<"$pv_o1"; then
     ok "local-backup --recursive=flat: a root over an existing [dataset:<root>/child] is an overlap, and the refusal points at edit-config"
 else
     bad "local-backup --recursive=flat: overlap with a child section" "rc=$pv_o1rc" "$(printf '%s\n' "$pv_o1" | tail -4)"
 fi
 # Only the overlap verdict is the control: the hand-written child points at a template the
 # fixture does not define, so gen-cron rejects the candidate for that unrelated reason.
-if ! printf '%s\n' "$pv_o2" | grep -q 'overlap'; then
+if ! grep -q 'overlap' <<<"$pv_o2"; then
     ok "local-backup overlap control: the same root without --recursive (flat claim) passes next to the child section"
 else
     bad "local-backup overlap control: without --recursive" "rc=$pv_o2rc" "$(printf '%s\n' "$pv_o2" | tail -3)"
@@ -2388,7 +2405,7 @@ else
     PVC2="$WORK/pvclients2"; rm -rf "$PVC2"
     rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
     pv_n="$(CLIENTS_DIR="$PVC2" runi snapsend-ok "t" --install --yes --source=rpool/data --target=hdd/backups --profile=d7h24 --passive --name=pvn --config="$CFG")"
-    if [ ! -s "$WORK/seed-calls" ] && printf '%s' "$pv_n" | grep -q 'nothing to rehearse' && grep -qx 'PASSIVE=1' "$PVC2/pvn.conf" 2>/dev/null; then
+    if [ ! -s "$WORK/seed-calls" ] && grep -q 'nothing to rehearse' <<<"$pv_n" && grep -qx 'PASSIVE=1' "$PVC2/pvn.conf" 2>/dev/null; then
         ok "local-backup --passive U138: no family on the source yet -- no rehearsal, installed, the log says why"
     else
         bad "local-backup --passive U138: no family yet" "calls=$(cat "$WORK/seed-calls" 2>/dev/null)" "$(printf '%s' "$pv_n" | tail -4)"

@@ -45,6 +45,17 @@ First install from zero (a PVE 6.4 / Debian 10 host, 2026-11-18):
   first line of its log -- before, bash printed only "Permission denied" and the GUI
   showed rc=unknown.
 
+Clean Debian 12 from zero (2026-11-18):
+
+- `local-backup` refuses a source with children when `--recursive` is not given. Before,
+  `--source=rpool/data` copied the container alone, without its VM disks; the plan said
+  nothing and every run ended rc 0 with only a warning in the log. The refusal names
+  `--recursive=flat` (what the wizard uses), `atomic` and `no` (the source alone, the old
+  behaviour). The wizard always passes `--recursive=flat` and is not affected.
+- `local-backup --install` for an account that exists but has no checkout of its own (its
+  first creation died after `useradd`, e.g. at `git clone`) finishes its deployment
+  (`deploy.sh --backup-user`) instead of refusing with "run deploy.sh --backup-user".
+
 ## [1.0.26] — 2026-11-17
 
 - `add-replica` refuses a source with an encrypted dataset whose key is not loaded unless

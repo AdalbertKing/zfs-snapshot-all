@@ -115,7 +115,7 @@ watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
 
-*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix).*
+*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not).*
 
 ### R13 — Stage files by name, never by directory
 
@@ -2230,6 +2230,20 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E142 — the from-zero lab passed a flag the operator would not know (2026-11-18, R12)
+
+**Genesis.** On the Debian 10 lab I ran `local-backup` with `--recursive=flat` and reported
+"all 5 datasets". On the clean Debian 12 lab the same command without it copied
+`rpool/data` alone, without its VM disks, rc 0 on every run, the plan silent. The wizard
+always passes the flag; a CLI operator does not know it exists.
+
+**Cause.** I typed the command that works instead of the one an operator types from the
+docs. The from-zero test inherited my knowledge of the tool.
+
+**Rule.** R12 (evidence): the variant not tried was the one an operator types, the command
+without the flag. Fixed in the product: a source with children needs an explicit
+`--recursive`.
 
 ### E141 — a code edit made with a Python string patch (2026-11-18, R16)
 
