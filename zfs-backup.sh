@@ -6468,7 +6468,7 @@ lb_mounted_empty_landings() {
             [ "$ty" = filesystem ] && [ "$m" = yes ] || continue
             case "$ref" in ''|*[!0-9]*) continue ;; esac
             [ "$ref" -lt 1048576 ] || continue
-            [ -z "$(zfs list -H -t snapshot -d 1 -o name -- "$n" 2>/dev/null | head -1)" ] || continue
+            [ -z "$(local_newest_snapshot "$n")" ] || continue
             printf '%s\n' "$n"
         done < <(zfs list -H -p -r -o name,type,mounted,referenced -- "$t/$r" 2>/dev/null)
     done
