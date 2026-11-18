@@ -1974,11 +1974,11 @@ if hasE "$A" "^║ duplikat +$VM101" && ! hasE "$A" "$PZ" && ! hasE "$A" '^║ l
 else
     bad "kopie: jedna linia listy" "$(printf '%s\n' "$A" | sed -n 2,6p)"
 fi
-A="$(od F8,home)"
+A="$(od ctrl-g,home)"
 if [ "$(printf '%s\n' "$A" | grep -nE "$PZ" | cut -d: -f1)" = 5 ] && hasE "$A" '^║ ▸ duplikat '; then
-    ok "kopie F8 (po relacjach): '.. [przegląd]' przypiety nad pierwsza grupa"
+    ok "kopie Ctrl-G (po relacjach): '.. [przegląd]' przypiety nad pierwsza grupa"
 else
-    bad "kopie F8: '.. [przegląd]'" "$(printf '%s\n' "$A" | sed -n 2,7p)"
+    bad "kopie Ctrl-G: '.. [przegląd]'" "$(printf '%s\n' "$A" | sed -n 2,7p)"
 fi
 A="$(ZFS_TUI_LANG=en od home)"
 if hasE "$A" '^║ \.\. \[browse\]  a pool outside relations and replicas'; then
@@ -3307,8 +3307,8 @@ for w in (80, 120, 200):
 print(" ".join(out))
 PYEOF
 )"
-# F4 ma od 2026-10-29 trzy akcje (F7, F8 grupy, F9), jak F2: przy 120 pasek zwija podpisy.
-if [ "$MKOUT" = "80:4Kopie 120:4Kopie 200:F4 Kopie" ]; then
+# F4 ma od 2026-11-18 dwie akcje (F7, F9; grupy to Ctrl-G na ramce): przy 120 pasek miesci pelny zapis.
+if [ "$MKOUT" = "80:4Kopie 120:F4 Kopie 200:F4 Kopie" ]; then
     ok "klawisze: aktywne okno zaznaczone na pasku kolorem (marks), bez nawiasow"
 else
     bad "klawisze: zaznaczenie aktywnego okna" "got=$MKOUT"
