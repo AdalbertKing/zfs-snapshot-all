@@ -1425,7 +1425,10 @@ step_summary() {    # 0 = wykonano (RC_RUN), 1 = wstecz, 2 = do datasetów, 3 = 
         if [ -n "$_acct" ] && ! id -u "$_acct" >/dev/null 2>&1; then
             wt --title "$(title 10 "$(T 'Konto')")" --yesno "$(Tv 'Konta $ACCT nie ma na tym hoście, a bez niego plan nie pokaże linii crona. Założyć je teraz (deploy.sh --backup-user=$ACCT)?' '$ACCT' "$_acct")" "$H" "$W" || return 4
             local -a _dargs=("--backup-user=$_acct")
-            [ "$MODE" = local ] && _dargs+=("--grant-datasets=$(IFS=,; printf '%s' "${B_ROOT[*]}")")
+            # Źródła relacji jako lista zgód tylko na czystym hoście: lista zapisana przez deploy.sh
+            # jest wspólna dla hosta i jawna lista by ją zastąpiła (lab pve11, 2026-11-18).
+            [ "$MODE" = local ] && [ ! -s /root/.zfs-snapshot-all-update-state/grant-datasets ] \
+                && _dargs+=("--grant-datasets=$(IFS=,; printf '%s' "${B_ROOT[*]}")")
             info "$(title 10 "$(T 'Konto')")" "$(Tv 'Zakładam konto $ACCT...' '$ACCT' "$_acct")"
             if ! bash "$(dirname "$ZB")/deploy.sh" "${_dargs[@]}" </dev/null >"$TMPD/account.log" 2>&1 || ! id -u "$_acct" >/dev/null 2>&1; then
                 wt --title "$(title 10 "$(T 'Konto')")" --scrolltext --msgbox "$(T 'Nie udało się założyć konta. Koniec dziennika deploy.sh:')

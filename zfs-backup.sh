@@ -6401,7 +6401,11 @@ quiesce_whitelist_gaps() {
     ef=$(mktemp) || { printf '? %s %s\n' "$blk" "mktemp failed"; return 0; }
     while IFS= read -r line; do
         case "$line" in *" -q "*) ;; *) continue ;; esac
-        case "$line" in *"/snapsend.sh "*|*"/snapget.sh -s "*) ;; *) continue ;; esac
+        # Every snapget.sh line, not only `-s`: a LOCAL copy is `snapget.sh -m ... "<sources>"
+        # "<target>"`, its sources are this host's, and it was skipped -- no warning and no
+        # grant for exactly the relationship U149-c was about (lab pve11, 2026-11-18). A
+        # remote source carries host: and is dropped below.
+        case "$line" in *"/snapsend.sh "*|*"/snapget.sh "*) ;; *) continue ;; esac
         dss=$(printf '%s\n' "$line" | awk -F'"' '{ n = 0; for (i = 2; i <= NF; i += 2) if (++n == 3) { print $i; exit } }')
         # the 1st quoted string is the zfs-job label, the 2nd -m's prefix
         [ -n "$dss" ] || continue
@@ -9613,9 +9617,12 @@ cmd_local_backup() {
         if [ "$do_install" -eq 1 ]; then
             # First install from zero (2026-11-18): without --grant-datasets deploy.sh grants
             # its Proxmox default and dies on a host whose pools are named otherwise; the
-            # relation's own sources are what the account will snapshot.
+            # relation's own sources are what the account will snapshot. Only where deploy.sh
+            # has recorded no list yet: the record is host-wide, and on a host that has one
+            # (another account's) an explicit list would replace it (lab pve11, 2026-11-18).
             local -a _lb_gd=()
-            [ "${#source_flags[@]}" -gt 0 ] && _lb_gd=(--grant-datasets="$(IFS=,; printf '%s' "${source_flags[*]}")")
+            [ "${#source_flags[@]}" -gt 0 ] && [ ! -s "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}/grant-datasets" ] \
+                && _lb_gd=(--grant-datasets="$(IFS=,; printf '%s' "${source_flags[*]}")")
             log "local-backup: account '$LOCAL_USER' does not exist -- creating it now (deploy.sh --backup-user=$LOCAL_USER${_lb_gd[*]:+ ${_lb_gd[*]}})"
             bash "$DEPLOY" --backup-user="$LOCAL_USER" ${_lb_gd[@]+"${_lb_gd[@]}"} \
                 || die "local-backup: deploy.sh --backup-user=$LOCAL_USER failed -- see above; nothing was installed"
@@ -10504,7 +10511,9 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             local _um
             while IFS= read -r _um; do
                 [ -n "$_um" ] || continue
-                zfs unmount -- "$_um" && zfs set canmount=noauto -- "$_um" \
+                # No `--` after `zfs set`: it reads it as a second dataset name and fails
+                # having set the first (lab pve11, 2026-11-18). A listed name never starts with -.
+                zfs unmount -- "$_um" && zfs set canmount=noauto "$_um" \
                     || { rm -f "$cand"; die "local-backup: could not unmount the empty landing dataset '$_um' (or set canmount=noauto) -- '$LOCAL_USER' cannot receive into it while it is mounted. NOTHING was installed and $config is untouched."; }
                 log "local-backup: unmounted '$_um' and set canmount=noauto (empty, no snapshots, mounted: '$LOCAL_USER' could not have received into it)"
             done < <(lb_mounted_empty_landings "$target" "${roots[@]}")
