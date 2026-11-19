@@ -33,6 +33,12 @@ Wszystko w bashu, zadania chodzą z crona, a do codziennej pracy jest tekstowe G
    `mv /root/scripts/zfs-snapshot-all /root/scripts/zfs-snapshot-all.old-RRRRMMDD`. Na źródle kreator
    sprawdza to samo i odmawia, zanim cokolwiek zmieni; gita na źródle doinstalowuje sam.
 
+   To samo robi jeden skrypt, także na hoście ze starymi skryptami w tym katalogu:
+   `bash install.sh --check` (niczego nie zmienia), potem `bash install.sh --move-old`
+   (odsuwa stary katalog, zapisuje kopię crontaba roota i przepina jego linie na odsunięty katalog).
+   Skrypt pobierzesz: `wget -O install.sh https://raw.githubusercontent.com/AdalbertKing/zfsbackup/main/install.sh`.
+   Opcje, których nie zna (`--allow-quiesce`, `--grant-datasets=...`), przekazuje do `deploy.sh`.
+
    Bez opcji `deploy.sh` nadaje kontu uprawnienia na `rpool/data` i `rpool/ROOT/pve-1` (domyślne datasety
    Proxmoksa). Na hoście z innymi pulami podaj własne: `./deploy.sh --backup-user=zfsbackup --grant-datasets=hdd`
    (kilka po przecinku). Listę datasetów pokazuje `zfs list -H -o name`.
