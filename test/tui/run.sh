@@ -3555,6 +3555,18 @@ chmod +x "$NR/bin/whiptail" "$NR/bin/zb" "$NR/bin/tree"
 mkdir -p "$NR/zbin"
 printf '#!/bin/sh\n[ -n "${NR_SNAPS:-}" ] && printf "%%b\\n" "$NR_SNAPS"\nexit 0\n' > "$NR/zbin/zfs"
 chmod +x "$NR/zbin/zfs"
+# U9 (2026-11-18): krok konta pyta o zalozenie konta, ktorego `id -u` nie zna. Na pve9 konto
+# zfsbackup istnieje, na runnerze CI nie -- dodatkowe okno przesuwalo odpowiedzi i 4 przypadki
+# padaly tylko w CI. Atrapa: kazde konto istnieje, chyba ze jest w NR_NO_ACCOUNTS.
+cat > "$NR/zbin/id" <<'EOF'
+#!/bin/bash
+if [ "${1:-}" = -u ] && [ -n "${2:-}" ]; then
+    case " ${NR_NO_ACCOUNTS:-} " in *" $2 "*) echo "id: '$2': no such user" >&2; exit 1 ;; esac
+    echo 1000; exit 0
+fi
+exec /usr/bin/id "$@"
+EOF
+chmod +x "$NR/zbin/id"
 nr_run() {   # <plik odpowiedzi jako tekst> [ENV=...] -> stdout kreatora; dzienniki w $NR
     rm -f "$NR/wt.log" "$NR/wt.n" "$NR/zb.log" "$NR/installed" "$NR/half" "$NR"/freed-* "$NR"/new-relation-*.cmd "$NR/tree.n" "$NR/tree.log" "$NR/treekeys" "$NR/tree-spec.last"
     printf '%s' "$1" > "$NR/answers"; shift
@@ -4117,6 +4129,30 @@ if has "$NROUT" "CMD: --source=192.168.28.98:hdd/test-kreator --target=hdd/backu
     ok "new-relation: pola cel-konto -- nazwa = host po drugiej stronie, bez okna nazwy (wlasciciel 2026-10-29), z podsumowania szablon zmienia wybor (d30, U66), konto delegowane = --local-user; list-profiles i status czytane RAZ na przebieg (cofanie nie kaze czekac od nowa)"
 else
     bad "new-relation: pola cel-konto" "$NROUT" "$(cat "$NR/zb.log")" "$(grep -F 'Nazwa' "$NR/wt.log" | cut -c1-200)"
+fi
+# Kontrola atrapy `id`: te same odpowiedzi, konta zfsbackup brak -> kreator pyta o jego
+# zalozenie (U9) i nie dochodzi do komendy. Bez tej kontroli przypadek wyzej moglby przechodzic
+# tylko dlatego, ze krok konta w ogole nie pyta.
+NROUT=$(nr_run "0${T}backup
+0${T}192.168.28.98
+0${T}
+0${T}default
+0${T}
+0${T}zfsbackup
+0${T}profile
+0${T}d30
+0${T}adv
+0${T}extra
+0${T}grant|quies
+0${T}__done__
+1${T}
+0${T}create
+0${T}
+" NR_TREE="$NRTK|goto:hdd/backups,enter" NR_NO_ACCOUNTS=zfsbackup)
+if grep -qF 'Konta zfsbackup nie ma na tym hoście' "$NR/wt.log" && ! has "$NROUT" "CMD: "; then
+    ok "new-relation U9: brak konta (atrapa id) -> pytanie o zalozenie konta przed planem; przy koncie obecnym (przypadek wyzej) pytania nie ma"
+else
+    bad "new-relation U9: brak konta -> pytanie" "$NROUT" "$(grep -F 'Konto' "$NR/wt.log" | cut -c1-200)"
 fi
 # krok 6 -- WSZYSTKIE szablony na jednej liscie, bez pytania o spojnosc, znaczniki
 # [zamraża]/[drabina] przy kazdym (wlasciciel, uwaga 15: "nie moglem znalezc
