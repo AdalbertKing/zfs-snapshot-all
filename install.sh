@@ -179,7 +179,7 @@ say "done. Next:"
 say "  1. the first relation: zfs-backup gui -> F3 Relations, Ins (the wizard shows the plan before Run)"
 others="$(crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' | grep -i 'zfs\|snapsend\|snapget\|syncoid\|zrep' | grep -vF -- "$DIR/")"
 if [ -n "$others" ]; then
-    say "  2. root crontab lines outside the package that mention zfs -- switch them off once the relation runs:"
+    say "  2. root crontab lines outside the package that mention zfs/snapsend/snapget/syncoid/zrep -- switch the old backup jobs off once the relation runs:"
     printf '%s\n' "$others" | sed 's/^/       /'
 fi
 exit 0
