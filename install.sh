@@ -19,6 +19,9 @@
 #        scripts and do not start the new package's scripts of the same name (snapsend.sh)
 #        with their old arguments. A job that reaches <dir> another way (a variable, a
 #        symlink, another user's crontab) is not seen: check those yourself.
+#        Fail closed: a crontab that cannot be read (anything but "no crontab for root") stops
+#        before the move; a failed install or read-back of the new crontab puts the crontab
+#        and the directory back and stops before the clone.
 #   3. deploy.sh --backup-user=zfsbackup, plus every option this script does not know
 #      (--allow-quiesce, --grant-datasets=..., --test-mail, ...). --no-account: deploy.sh
 #      without --backup-user.
@@ -116,44 +119,91 @@ repoint() {
 
 names_dir() { [ "$(repoint "$1" "$DIR" "$DIR.x")" != "$1" ]; }   # LINE names $DIR
 
-crontab_lines_naming_dir() {
-    local l
-    crontab -l 2>/dev/null | while IFS= read -r l || [ -n "$l" ]; do
+# read_root_crontab FILE: root's crontab into FILE. rc 0 also for a root without a crontab (cron
+# says "no crontab for root"; FILE is then empty). Any other failure (spool, permission, I/O)
+# returns 1 with cron's message in CRONTAB_ERR -- never read as "no crontab" (#1313): the caller
+# would otherwise move the directory, repoint nothing and clone new scripts under old paths.
+CRONTAB_ERR=""
+read_root_crontab() {
+    local err rc
+    err="$(crontab -u root -l 2>&1 >"$1")"; rc=$?
+    [ "$rc" = 0 ] && return 0
+    case "$err" in
+        "no crontab for root"*) : > "$1"; return 0 ;;
+    esac
+    CRONTAB_ERR="${err:-crontab -l rc=$rc, no message}"
+    return 1
+}
+
+crontab_lines_naming_dir() {   # rc 1 when root's crontab cannot be read
+    local l f
+    f="$(mktemp)" || return 1
+    read_root_crontab "$f" || { rm -f "$f"; return 1; }
+    while IFS= read -r l || [ -n "$l" ]; do
         if names_dir "$l"; then printf '%s\n' "$l"; fi
-    done
+    done < "$f"
+    rm -f "$f"
 }
 
 move_old() {
-    local ts old bak new l n=0
+    local ts old bak new l n=0 had=1 cur
     ts="$(date +%Y%m%d-%H%M%S)"
     old="$DIR.old-$ts"
     bak="${HOME:-/root}/crontab.bak-$ts"
     [ -e "$old" ] && die "$old exists already"
-    crontab -l > "$bak" 2>/dev/null || : > "$bak"
+    # 1. Read and save root's crontab BEFORE anything moves. Unreadable = stop, nothing changed.
+    read_root_crontab "$bak" \
+        || { rm -f "$bak"; die "cannot read root's crontab ($CRONTAB_ERR) -- nothing was moved; fix cron and re-run"; }
+    [ -s "$bak" ] || had=0
     say "root crontab saved to $bak ($(wc -l < "$bak") lines)"
-    mv -- "$DIR" "$old" || die "mv $DIR $old failed"
-    say "old scripts moved: $DIR -> $old"
-    new="$(mktemp)" || die "mktemp failed"
+    new="$(mktemp)" || die "mktemp failed -- nothing was moved"
     while IFS= read -r l || [ -n "$l" ]; do
         if names_dir "$l"; then n=$((n+1)); fi
         repoint "$l" "$DIR" "$old"
     done < "$bak" > "$new"
+    # 2. Move, then repoint. Any failure from here puts the directory and the crontab back and
+    #    stops before the clone, so no new script ever lands under a path an old job still uses.
+    mv -- "$DIR" "$old" || { rm -f "$new"; die "mv $DIR $old failed -- nothing was moved"; }
+    say "old scripts moved: $DIR -> $old"
     if [ "$n" -gt 0 ]; then
-        crontab "$new" || { rm -f "$new"; die "crontab could not be installed; the saved one is $bak"; }
-        if ! crontab -l 2>/dev/null | cmp -s - "$new"; then
-            rm -f "$new"; die "crontab read back differs from what was written; the saved one is $bak"
+        cur="$(mktemp)" || { rm -f "$new"; undo_move "$old" "$bak" "$had" "mktemp failed"; }
+        if ! crontab -u root "$new"; then
+            rm -f "$new" "$cur"; undo_move "$old" "$bak" "$had" "crontab could not be installed"
         fi
+        if ! read_root_crontab "$cur" || ! cmp -s "$cur" "$new"; then
+            rm -f "$new" "$cur"; undo_move "$old" "$bak" "$had" "crontab read back differs from what was written"
+        fi
+        rm -f "$cur"
         say "root crontab: $n line(s) now point at $old (read back)"
     fi
     rm -f "$new"
+}
+
+# undo_move OLD BAK HAD REASON: put root's crontab (BAK; none when HAD=0) and the directory back,
+# then stop. Says exactly what it could not restore.
+undo_move() {
+    local old="$1" bak="$2" had="$3" why="$4" cr=unchanged dr=ok f
+    f="$(mktemp)" || f=/dev/null
+    if ! read_root_crontab "$f" || ! cmp -s "$f" "$bak"; then
+        cr=ok
+        if [ "$had" = 1 ]; then
+            crontab -u root "$bak" 2>/dev/null || cr="FAILED -- restore it by hand: crontab $bak"
+        else
+            crontab -u root -r 2>/dev/null || cr="FAILED -- remove it by hand: crontab -r"
+        fi
+    fi
+    [ "$f" = /dev/null ] || rm -f "$f"
+    mv -- "$old" "$DIR" 2>/dev/null || dr="FAILED -- move it back by hand: mv $old $DIR"
+    die "$why. Restored: crontab $cr, directory $dr. Nothing was cloned."
 }
 
 if [ -d "$DIR/.git" ]; then
     say "$DIR is a git clone already ($(git -C "$DIR" log -1 --format=%h 2>/dev/null)) -- not cloned again"
 elif [ -e "$DIR" ]; then
     if [ "$MOVE_OLD" != 1 ]; then
-        lines="$(crontab_lines_naming_dir)"
-        if [ -n "$lines" ]; then
+        if ! lines="$(crontab_lines_naming_dir)"; then
+            say "root crontab could not be read -- check it for jobs that use $DIR"
+        elif [ -n "$lines" ]; then
             say "root crontab lines that use it:"
             printf '%s\n' "$lines" | sed 's/^/    /'
         fi
@@ -177,7 +227,13 @@ say "deploy.sh $*"
 # --- 4. what is left -----------------------------------------------------------------------------
 say "done. Next:"
 say "  1. the first relation: zfs-backup gui -> F3 Relations, Ins (the wizard shows the plan before Run)"
-others="$(crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' | grep -i 'zfs\|snapsend\|snapget\|syncoid\|zrep' | grep -vF -- "$DIR/")"
+ct="$(mktemp)" || exit 0
+if ! read_root_crontab "$ct"; then
+    say "  2. root crontab could not be read ($CRONTAB_ERR) -- check it for old backup jobs yourself"
+    rm -f "$ct"; exit 0
+fi
+others="$(grep -v '^[[:space:]]*#' "$ct" | grep -i 'zfs\|snapsend\|snapget\|syncoid\|zrep' | grep -vF -- "$DIR/")"
+rm -f "$ct"
 if [ -n "$others" ]; then
     say "  2. root crontab lines outside the package that mention zfs/snapsend/snapget/syncoid/zrep -- switch the old backup jobs off once the relation runs:"
     printf '%s\n' "$others" | sed 's/^/       /'
