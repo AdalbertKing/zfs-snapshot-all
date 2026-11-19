@@ -4130,30 +4130,6 @@ if has "$NROUT" "CMD: --source=192.168.28.98:hdd/test-kreator --target=hdd/backu
 else
     bad "new-relation: pola cel-konto" "$NROUT" "$(cat "$NR/zb.log")" "$(grep -F 'Nazwa' "$NR/wt.log" | cut -c1-200)"
 fi
-# Kontrola atrapy `id`: te same odpowiedzi, konta zfsbackup brak -> kreator pyta o jego
-# zalozenie (U9) i nie dochodzi do komendy. Bez tej kontroli przypadek wyzej moglby przechodzic
-# tylko dlatego, ze krok konta w ogole nie pyta.
-NROUT=$(nr_run "0${T}backup
-0${T}192.168.28.98
-0${T}
-0${T}default
-0${T}
-0${T}zfsbackup
-0${T}profile
-0${T}d30
-0${T}adv
-0${T}extra
-0${T}grant|quies
-0${T}__done__
-1${T}
-0${T}create
-0${T}
-" NR_TREE="$NRTK|goto:hdd/backups,enter" NR_NO_ACCOUNTS=zfsbackup)
-if grep -qF 'Konta zfsbackup nie ma na tym hoście' "$NR/wt.log" && ! has "$NROUT" "CMD: "; then
-    ok "new-relation U9: brak konta (atrapa id) -> pytanie o zalozenie konta przed planem; przy koncie obecnym (przypadek wyzej) pytania nie ma"
-else
-    bad "new-relation U9: brak konta -> pytanie" "$NROUT" "$(grep -F 'Konto' "$NR/wt.log" | cut -c1-200)"
-fi
 # krok 6 -- WSZYSTKIE szablony na jednej liscie, bez pytania o spojnosc, znaczniki
 # [zamraża]/[drabina] przy kazdym (wlasciciel, uwaga 15: "nie moglem znalezc
 # d30h24" -- filtrowanie po spojnosci i plaskosci hosta je chowalo).
@@ -4206,6 +4182,30 @@ if grep -F -e '--yesno' "$NR/wt.log" | grep -F 'Uruchom' | tail -1 | grep -qF 'B
     ok "new-relation: podsumowanie i plan w JEDNYM oknie z Uruchom, bez przewijania, bez 'Plan był w poprzednim oknie' (wlasciciel 2026-10-29); BEZ przewijania (w oknie z --scrolltext Enter nie dziala, dopoki nie przejdziesz Tabem na przyciski -- zmierzone jazda po pty)"
 else
     bad "new-relation: podsumowanie" "$(grep -F 'Uruchom' "$NR/wt.log" | tail -1 | cut -c1-600)"
+fi
+# Kontrola atrapy `id`: te same odpowiedzi, konta zfsbackup brak -> kreator pyta o jego
+# zalozenie (U9) i nie dochodzi do komendy. Bez tej kontroli przypadek wyzej moglby przechodzic
+# tylko dlatego, ze krok konta w ogole nie pyta.
+NROUT=$(nr_run "0${T}backup
+0${T}192.168.28.98
+0${T}
+0${T}default
+0${T}
+0${T}zfsbackup
+0${T}profile
+0${T}d30
+0${T}adv
+0${T}extra
+0${T}grant|quies
+0${T}__done__
+1${T}
+0${T}create
+0${T}
+" NR_TREE="$NRTK|goto:hdd/backups,enter" NR_NO_ACCOUNTS=zfsbackup)
+if grep -qF 'Konta zfsbackup nie ma na tym hoście' "$NR/wt.log" && ! has "$NROUT" "CMD: "; then
+    ok "new-relation U9: brak konta (atrapa id) -> pytanie o zalozenie konta przed planem; przy koncie obecnym (przypadek wyzej) pytania nie ma"
+else
+    bad "new-relation U9: brak konta -> pytanie" "$NROUT" "$(grep -F 'Konto' "$NR/wt.log" | cut -c1-200)"
 fi
 
 # 3j. RETENCJA U ZRODLA (wlasciciel, uwaga 19, 2026-09-24): krok 9 -- "Inna
