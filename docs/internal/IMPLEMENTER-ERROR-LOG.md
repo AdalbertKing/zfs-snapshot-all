@@ -55,7 +55,7 @@ that print an error and exit 0, string replacements that match nothing, helpers
 that do not exist — all of these continue the chain. Verify the intermediate
 state, then mutate.
 
-*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit).*
+*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1).*
 
 ### R5 — Do not modify state something else is reading
 
@@ -2230,6 +2230,24 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E144 — a move chained behind a crontab read that could fail silently; merged over a review (2026-11-19, R4)
+
+**Genesis.** `install.sh --move-old` (#1312) saved root's crontab with
+`crontab -l > "$bak" 2>/dev/null || : > "$bak"`, then moved the old directory, repointed the
+lines that named it and cloned the new package there. A read failure other than "no crontab"
+(spool, I/O) became an empty table: the directory moved, no line was repointed, and the clone
+put new scripts under paths the old jobs still called with their old arguments -- the one
+hazard `--move-old` exists to prevent. The Reviewer posted this as F1 on #1312; I merged on
+green checks without reading the PR's reviews. The Reviewer then rejected the 1.0.28 candidate
+(#1313, PR #1314).
+
+**Cause.** `|| : >` was written for the legitimate "no crontab for root" case and swallowed
+every other error with it. Merging looked only at checks, not at the PR's review state.
+
+**Rule.** R4, repeated: a read whose result gates a mutation distinguishes "absent" from
+"unreadable" and stops on the second before the mutation; a mutation after it has an undo.
+Before merging any PR, read its reviews and comments, not only its checks.
 
 ### E143 — the from-zero test ran the job by hand, not from cron (2026-11-18, R12)
 
