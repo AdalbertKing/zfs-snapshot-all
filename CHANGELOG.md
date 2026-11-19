@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.28] — 2026-11-19
+
 - `install.sh`: the first install in one command. It installs git when missing, clones the
   release repository into `/root/scripts/zfs-snapshot-all` and runs `deploy.sh
   --backup-user=zfsbackup` (other options go to `deploy.sh`). `--check` changes nothing: a
