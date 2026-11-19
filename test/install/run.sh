@@ -27,11 +27,20 @@ cat > "$BIN/id" <<'EOF'
 [ "${1:-}" = -u ] && { echo "${STUB_UID:-0}"; exit 0; }
 exec /usr/bin/id "$@"
 EOF
+# Like Debian's cron: "no crontab for root" (rc 1) when there is none. STUB_CRON_READ_FAIL=1: an
+# operational read failure (spool, I/O); STUB_CRON_WRITE_FAIL=1: installing a table fails.
 cat > "$BIN/crontab" <<'EOF'
 #!/bin/bash
+[ "${1:-}" = -u ] && shift 2
 case "${1:-}" in
-    -l) [ -f "$STUB_CRON" ] && cat "$STUB_CRON" || exit 1 ;;
-    *)  cp -- "$1" "$STUB_CRON" ;;
+    -l) if [ "${STUB_CRON_READ_FAIL:-0}" = 1 ]; then
+            echo "crontab: cannot open /var/spool/cron/crontabs/root: Input/output error" >&2; exit 1
+        fi
+        [ -f "$STUB_CRON" ] || { echo "no crontab for root" >&2; exit 1; }
+        cat "$STUB_CRON" ;;
+    -r) rm -f "$STUB_CRON" ;;
+    *)  [ "${STUB_CRON_WRITE_FAIL:-0}" = 1 ] && { echo "crontab: write error" >&2; exit 1; }
+        cp -- "$1" "$STUB_CRON" ;;
 esac
 EOF
 cat > "$BIN/git" <<'EOF'
@@ -114,6 +123,38 @@ c=c6; D="$T/$c/scripts/zfs-snapshot-all"
 STUB_DEPLOY_RC=3 run $c --dir="$D"; rc=$?
 check "rc=1"                         [ "$rc" = 1 ]
 check "says deploy.sh failed"        grep -q "deploy.sh failed" "$T/$c/out"
+
+# #1313 (Reviewer, 2026-11-19): a crontab read failure was taken for "no crontab" -- the
+# directory moved, no line was repointed, and the clone put new scripts under the old paths.
+echo "== 7. --move-old, crontab unreadable (not 'no crontab'): stops before anything moves"
+c=c7; D="$T/$c/scripts/zfs-snapshot-all"; mkdir -p "$D"; echo old > "$D/snapsend.sh"
+printf '29 * * * * %s/snapsend.sh -x\n' "$D" > "$T/$c/cron"; cp "$T/$c/cron" "$T/$c/cron.before"
+STUB_CRON_READ_FAIL=1 run $c --dir="$D" --move-old; rc=$?
+check "rc=1"                         [ "$rc" = 1 ]
+check "directory still in place"     [ -f "$D/snapsend.sh" ] && [ ! -d "$D/.git" ]
+check "nothing moved aside"          sh -c '! ls -d "$1".old-* >/dev/null 2>&1' _ "$D"
+check "no clone, no deploy"          [ ! -s "$T/$c/log" ]
+check "crontab unchanged"            cmp -s "$T/$c/cron" "$T/$c/cron.before"
+check "says cron's error"            grep -q "Input/output error" "$T/$c/out"
+
+echo "== 8. --move-old, root has no crontab: a real empty table, the install goes on"
+c=c8; D="$T/$c/scripts/zfs-snapshot-all"; mkdir -p "$D"; echo old > "$D/snapsend.sh"
+run $c --dir="$D" --move-old; rc=$?
+check "rc=0"                         [ "$rc" = 0 ]
+check "old directory moved"          sh -c 'ls -d "$1".old-*/snapsend.sh >/dev/null 2>&1' _ "$D"
+check "no crontab created"           [ ! -e "$T/$c/cron" ]
+check "cloned and deployed"          grep -qx "deploy --backup-user=zfsbackup" "$T/$c/log"
+
+echo "== 9. --move-old, installing the repointed crontab fails: directory and crontab back, no clone"
+c=c9; D="$T/$c/scripts/zfs-snapshot-all"; mkdir -p "$D"; echo old > "$D/snapsend.sh"
+printf '29 * * * * %s/snapsend.sh -x\n' "$D" > "$T/$c/cron"; cp "$T/$c/cron" "$T/$c/cron.before"
+STUB_CRON_WRITE_FAIL=1 run $c --dir="$D" --move-old; rc=$?
+check "rc=1"                         [ "$rc" = 1 ]
+check "directory back in place"      [ -f "$D/snapsend.sh" ] && [ ! -d "$D/.git" ]
+check "nothing left aside"           sh -c '! ls -d "$1".old-* >/dev/null 2>&1' _ "$D"
+check "no clone, no deploy"          [ ! -s "$T/$c/log" ]
+check "crontab unchanged"            cmp -s "$T/$c/cron" "$T/$c/cron.before"
+check "says what was restored"       grep -q "Restored: crontab unchanged, directory ok. Nothing was cloned." "$T/$c/out"
 
 echo
 echo "install: $PASS passed, $FAIL failed"
