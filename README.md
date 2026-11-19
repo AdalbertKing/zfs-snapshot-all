@@ -23,10 +23,18 @@ On the collector, as root:
 
 ```bash
 apt-get install -y git      # a fresh Proxmox has no git
-git clone https://github.com/AdalbertKing/zfs-snapshot-all.git /root/scripts/zfs-snapshot-all
+git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapshot-all
 cd /root/scripts/zfs-snapshot-all
 ./deploy.sh --backup-user=zfsbackup
 zfs-backup gui          # F3 Relacje (relations), Ins: the wizard creates the first relation
+```
+
+Or the same in one script (git, the clone, `deploy.sh --backup-user=zfsbackup`):
+
+```bash
+wget -O install.sh https://raw.githubusercontent.com/AdalbertKing/zfsbackup/main/install.sh
+bash install.sh --check     # changes nothing: dependencies and what is still missing
+bash install.sh             # the install; --move-old moves old scripts without .git aside and repoints root's crontab at them
 ```
 
 For the setup the collector needs root SSH access to the source host; the wizard installs the package
