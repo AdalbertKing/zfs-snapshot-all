@@ -6305,11 +6305,11 @@ if [ -n "$SMTP_RELAY" ]; then
     if [ "$CHECK_ONLY" -eq 1 ]; then
         if smtp_port_open "${SMTP_RELAY%%:*}" "$(case "$SMTP_RELAY" in *:*) echo "${SMTP_RELAY#*:}" ;; *) echo 587 ;; esac)"; then
             log "  mail relay $SMTP_RELAY answers on its port -- a run without --check-only would configure postfix for it"
-            if ! command -v postconf >/dev/null 2>&1 && mta_present; then
-                warn "  ...but this host's mail goes through $(mta_name): --smtp-relay would refuse (it configures postfix and does not replace another MTA)"
-            fi
         else
             warn "  mail relay $SMTP_RELAY: no connection from this host (firewall, wrong port or name?)"
+        fi
+        if ! command -v postconf >/dev/null 2>&1 && mta_present; then
+            warn "  this host's mail goes through $(mta_name): a run without --check-only would refuse --smtp-relay (it configures postfix and does not replace another MTA)"
         fi
     elif smtp_relay_setup; then
         # A new route is exactly what the test mail is for, set up or not.

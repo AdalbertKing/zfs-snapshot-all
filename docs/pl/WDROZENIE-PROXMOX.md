@@ -483,8 +483,8 @@ Następnie `deploy.sh`:
   (STARTTLS na 587, TLS od pierwszego bajtu na 465), logowanie (`sasl_passwd`,
   prawa 600) i nadawcę: adresy tego hosta (`myhostname`, `myorigin`) wychodzą
   jako `--smtp-from` (domyślnie `--smtp-user`, gdy jest adresem). Cudze
-  `smtp_generic_maps` zostaje nietknięte, tak samo domena hosta równa domenie
-  odbiorcy alertów;
+  `smtp_generic_maps` zostaje nietknięte; domeny hosta nie przepisuje, gdy jest
+  równa domenie odbiorcy alertów;
 - odczytuje wynik z `postconf`; przy każdym błędzie przywraca zapisane pliki i
   mówi to wprost;
 - wysyła mail testowy z własnym Message-ID i czyta log postfiksa tylko dla tej
@@ -495,7 +495,9 @@ Następnie `deploy.sh`:
 
 Bez `--smtp-relay` konfiguracja poczty zostaje dokładnie taka, jaka była, więc
 host z własną działającą pocztą ją zachowuje. `--check-only
---smtp-relay=HOST:PORT` sprawdza tylko, czy serwer odpowiada na tym porcie.
+--smtp-relay=HOST:PORT` niczego nie zmienia: sprawdza, czy serwer odpowiada na tym
+porcie, i ostrzega, gdy poczta hosta idzie przez inny MTA (wtedy prawdziwy przebieg
+odmówi).
 
 **Sprawdzenie po fakcie** — najprostszy dowód, że poczta faktycznie wychodzi:
 

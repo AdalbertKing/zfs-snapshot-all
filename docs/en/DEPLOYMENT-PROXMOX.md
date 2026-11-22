@@ -499,8 +499,9 @@ command line. `deploy.sh` then:
   the result is "UNKNOWN" -- check the inbox.
 
 Without `--smtp-relay` the mail configuration is left exactly as found, so a host
-with working mail of its own keeps it. `--check-only --smtp-relay=HOST:PORT` only
-tests whether the server answers on that port.
+with working mail of its own keeps it. `--check-only --smtp-relay=HOST:PORT` changes nothing: it
+tests whether the server answers on that port and warns when the host's mail goes
+through another MTA (a real run would then refuse).
 
 **Checking after the fact** — the simplest proof that mail really leaves:
 
