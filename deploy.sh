@@ -3748,7 +3748,7 @@ alert_delivery_probe() {
         sleep 1; waited=$((waited + 1))
         q_after=$(mail_queue_depth)
         [ "$q_after" = 0 ] && break
-        [ "$waited" -ge "$MAIL_PROBE_WAIT" ] && break
+        [ "$waited" -ge "${MAIL_PROBE_WAIT:-3}" ] && break
     done
     case "$q_after" in
     ''|*[!0-9]*)
