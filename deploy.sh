@@ -3845,7 +3845,7 @@ EOF
 # is UNKNOWN and said so -- never another message's result.
 #   rc 1 only for status=bounced of this message; otherwise rc 0.
 mail_dispatch_result() {
-    local msgid="$1" since="$2" src="" qid="" line="" why h
+    local msgid="$1" since="$2" src="" qid="" line="" why h ml="${ZFS_MAIL_LOG:-/var/log/mail.log}"
     if [ -z "$msgid" ]; then
         log "  hand-over UNKNOWN: mail(1) did not take the Message-ID header, so no log line can be tied to this message -- confirm arrival at the inbox"
         return 0
@@ -3859,11 +3859,11 @@ mail_dispatch_result() {
         qid=$(printf '%s\n' "$src" | grep -F "message-id=<$msgid>" | head -1 | sed -n 's/^\([0-9A-Za-z]*\): message-id=.*/\1/p')
         [ -n "$qid" ] && line=$(printf '%s\n' "$src" | grep "^$qid: .*status=" | tail -1)
     fi
-    if [ -z "$qid" ] && [ -r /var/log/mail.log ]; then
-        qid=$(grep -F "message-id=<$msgid>" /var/log/mail.log 2>/dev/null | head -1 \
+    if [ -z "$qid" ] && [ -r "$ml" ]; then
+        qid=$(grep -F "message-id=<$msgid>" "$ml" 2>/dev/null | head -1 \
               | sed -n 's/.*postfix\/cleanup\[[0-9]*\]: \([0-9A-Za-z]*\): message-id=.*/\1/p')
         if [ -n "$qid" ]; then
-            line=$(grep " $qid: .*status=" /var/log/mail.log 2>/dev/null | tail -1)
+            line=$(grep " $qid: .*status=" "$ml" 2>/dev/null | tail -1)
             line="${line#*]: }"
         fi
     fi
