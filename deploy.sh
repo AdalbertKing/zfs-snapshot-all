@@ -629,9 +629,11 @@ Usage: deploy.sh [options]
   --smtp-relay=HOST[:PORT]  send this host's mail through your mail provider's
                           SMTP server (port 587 by default; 465 = TLS from the
                           first byte). For hosts whose provider blocks port 25.
-                          Configures postfix (installs it if missing, replacing
-                          another MTA); the postfix files it changes are saved
-                          first and put back on failure. Then a test mail.
+                          Configures postfix: installs it on a host with no MTA,
+                          refuses a host whose mail goes through another MTA
+                          (exim4, msmtp) before changing anything. The postfix
+                          files it changes are saved first and put back on
+                          failure (installed packages stay). Then a test mail.
     --smtp-user=ACCOUNT     login at that server; the password is asked for on
                             the terminal (never on the command line)
     --smtp-password-file=F  read it from the first line of F instead (for runs
@@ -3728,9 +3730,20 @@ alert_delivery_probe() {
     # Sent directly, NOT through notify-fail.sh: since v4 that only queues, so
     # routing the delivery smoke test through it would prove nothing about mail.
     q_before=$(mail_queue_depth)
-    local sent_at; sent_at=$(date '+%Y-%m-%d %H:%M:%S')
-    if ! echo "deploy.sh: test delivery from $(hostname -f 2>/dev/null || hostname) at $(date '+%Y-%m-%d %H:%M:%S')" \
-        | mail -s "[ZFS BACKUP] test na $(hostname -f 2>/dev/null || hostname)" "$email"; then
+    local sent_at h body msgid
+    sent_at=$(date '+%Y-%m-%d %H:%M:%S')
+    h=$(hostname -f 2>/dev/null || hostname)
+    body="deploy.sh: test delivery from $h at $sent_at"
+    # REV-20261122-B01 F2: the message carries its own Message-ID, so the log line about
+    # ITS hand-over can be found (postfix logs "QID: message-id=<...>"). mail(1) on Debian
+    # (bsd-mailx, mailutils) takes -a as a header -- measured on pve14, pve10, pve13. A
+    # mail(1) that refuses it is retried without; the result is then UNKNOWN, not guessed.
+    msgid="zfs-backup-probe-$(date +%s)-$$@$h"
+    if ! printf '%s\n' "$body" | mail -a "Message-ID: <$msgid>" -s "[ZFS BACKUP] test na $h" "$email" 2>/dev/null; then
+        msgid=""
+        printf '%s\n' "$body" | mail -s "[ZFS BACKUP] test na $h" "$email"
+    fi
+    if [ "$?" -ne 0 ]; then
         # Until REV-046 the submission was fire-and-forget: mail(1) could exit
         # non-zero and the run still told the operator to go check an inbox.
         warn "  the test message was NOT ACCEPTED: mail(1) exited non-zero -- nothing was submitted, so nothing can arrive"
@@ -3759,7 +3772,7 @@ alert_delivery_probe() {
         ;;
     0)
         log "  local queue empty after the submission -- the message LEFT THIS MTA; recipient delivery is NOT independently verified. Confirm arrival at $email."
-        mail_dispatch_result "$sent_at" || return 1
+        mail_dispatch_result "$msgid" "$sent_at" || return 1
         ;;
     *)
         warn "  the test message is STILL QUEUED ($q_after in the queue, ${q_before:-?} before the send) -- it has not been delivered yet"
@@ -3822,32 +3835,54 @@ EOF
     fi
 }
 
-# mail_dispatch_result SINCE -- after a drained queue, what postfix logged for the
-# hand-over since SINCE ("YYYY-MM-DD HH:MM:SS"). A drained queue is not a sent message:
-# live, pve14 2026-11-22, the relay answered "550 5.7.1 rejected by DMARC policy", postfix
-# bounced the message to root, the queue emptied, and the probe said "LEFT THIS MTA".
-#   rc 0: status=sent, or nothing logged (said: journald MaxLevelStore can hide it --
-#         first install 2026-11-18); rc 1: status=bounced, with the server's reason and the remedy.
+# mail_dispatch_result MSGID SINCE -- after a drained queue, what postfix logged for THIS
+# message: its queue id from the cleanup line "QID: message-id=<MSGID>", then the last
+# delivery line of that queue id. A drained queue is not a sent message: live, pve14
+# 2026-11-22, the relay answered "550 5.7.1 rejected by DMARC", postfix bounced the
+# message, the queue emptied, and the probe used to say "LEFT THIS MTA".
+# REV-20261122-B01 F2: only a line of THIS message's queue id counts. No such line
+# (journald keeping only warnings, no /var/log/mail.log, not postfix, no Message-ID)
+# is UNKNOWN and said so -- never another message's result.
+#   rc 1 only for status=bounced of this message; otherwise rc 0.
 mail_dispatch_result() {
-    local since="$1" line="" why h
-    command -v postconf >/dev/null 2>&1 || return 0
-    if command -v journalctl >/dev/null 2>&1; then
-        line=$(journalctl -t postfix/smtp --since "$since" -o cat 2>/dev/null | grep 'status=' | tail -1)
+    local msgid="$1" since="$2" src="" qid="" line="" why h ml="${ZFS_MAIL_LOG:-/var/log/mail.log}"
+    if [ -z "$msgid" ]; then
+        log "  hand-over UNKNOWN: mail(1) did not take the Message-ID header, so no log line can be tied to this message -- confirm arrival at the inbox"
+        return 0
     fi
-    if [ -z "$line" ] && [ -r /var/log/mail.log ]; then
-        line=$(tail -50 /var/log/mail.log 2>/dev/null | grep 'postfix/smtp\[.*status=' | tail -1)
+    if ! command -v postconf >/dev/null 2>&1; then
+        log "  hand-over UNKNOWN: only postfix logs are read here, this host runs $(mta_name) -- confirm arrival at the inbox"
+        return 0
+    fi
+    if command -v journalctl >/dev/null 2>&1; then
+        src=$(journalctl --since "$since" -o cat 2>/dev/null)
+        qid=$(printf '%s\n' "$src" | grep -F "message-id=<$msgid>" | head -1 | sed -n 's/^\([0-9A-Za-z]*\): message-id=.*/\1/p')
+        [ -n "$qid" ] && line=$(printf '%s\n' "$src" | grep "^$qid: .*status=" | tail -1)
+    fi
+    if [ -z "$qid" ] && [ -r "$ml" ]; then
+        qid=$(grep -F "message-id=<$msgid>" "$ml" 2>/dev/null | head -1 \
+              | sed -n 's/.*postfix\/cleanup\[[0-9]*\]: \([0-9A-Za-z]*\): message-id=.*/\1/p')
+        if [ -n "$qid" ]; then
+            line=$(grep " $qid: .*status=" "$ml" 2>/dev/null | tail -1)
+            line="${line#*]: }"
+        fi
     fi
     case "$line" in
-        *status=sent*)
-            log "  postfix log: $line" ;;
         *status=bounced*)
-            warn "  the mail server REFUSED the test message -- it will never arrive:"
+            warn "  the mail server REFUSED the test message (queue id $qid) -- it will never arrive:"
             why="${line#*status=bounced }"; why="${why#(}"; why="${why%)}"
             warn "    why: $why"
             h=$(mail_reason_hint "$why"); [ -n "$h" ] && warn "    fix: $h"
             return 1 ;;
+        *relay=local*status=sent*)
+            log "  postfix log: $line"
+            log "  delivered on this host (local delivery); a forward from there is another message, not followed here" ;;
         "")
-            log "  no postfix line about the hand-over in the journal or /var/log/mail.log -- if journald keeps only warnings (MaxLevelStore), it is not logged here; confirm arrival at the inbox" ;;
+            if [ -n "$qid" ]; then
+                log "  hand-over UNKNOWN: no delivery line for this message (queue id $qid) -- cannot verify; confirm arrival at the inbox"
+            else
+                log "  hand-over UNKNOWN: postfix's record of this message (Message-ID <$msgid>) is in neither the journal nor /var/log/mail.log -- journald may keep only warnings (MaxLevelStore); cannot verify, confirm arrival at the inbox"
+            fi ;;
         *)
             log "  postfix log: $line" ;;
     esac
@@ -3878,6 +3913,29 @@ smtp_read_password() {
     case "$SMTP_PASSWORD" in *[[:cntrl:]]*) die "the SMTP password contains a control character" ;; esac
 }
 
+# smtp_relay_preflight -- before Phase 1 (REV-20261122-B01 F1). --smtp-relay configures
+# postfix; it never replaces another MTA. Replacing exim4/msmtp is a package swap with no
+# way back inside this run (the reviewer: "outside the claimed rollback transaction"), so
+# a host whose mail already goes through another MTA is refused before anything changes,
+# with the command that converts it. A host with NO MTA gets postfix now, BEFORE Phase 1
+# installs mailutils: on Debian mailutils pulls exim4 in as the default MTA (pve14,
+# 2026-11-18), and installing postfix after it would be exactly that swap. This install is
+# not undone if a later step fails, and the run says so.
+smtp_relay_preflight() {
+    command -v postconf >/dev/null 2>&1 && return 0
+    if mta_present; then
+        die "--smtp-relay configures postfix, and this host's mail goes through $(mta_name) -- it does not replace another mail transport; nothing was changed.
+    To switch to postfix: apt-get install postfix (apt removes $(mta_name); choose \"Local only\"), then run deploy.sh with --smtp-relay again."
+    fi
+    log "no mail transport on this host: installing postfix for --smtp-relay (\"Local only\"); this install is NOT undone if a later step fails"
+    printf '%s\n' "postfix postfix/main_mailer_type select Local only" \
+                  "postfix postfix/mailname string $(hostname -f 2>/dev/null || hostname)" \
+        | debconf-set-selections 2>/dev/null || true
+    ( export DEBIAN_FRONTEND=noninteractive; apt_install_with_fallback postfix ) \
+        || die "postfix could not be installed${APT_LAST_ERR:+: $APT_LAST_ERR} -- nothing else was changed"
+    command -v postconf >/dev/null 2>&1 || die "postfix was installed but postconf is not on PATH -- stopping before Phase 1"
+}
+
 # smtp_relay_setup -- U3: postfix sends through RELAY (host[:port], 587 default) with
 # the account's login, TLS required, and the sender of this host rewritten to an
 # address the server accepts (a provider answered "553 5.7.1 Sender address rejected" for
@@ -3900,18 +3958,17 @@ smtp_relay_setup() {
         return 1
     fi
 
+    # postfix comes from smtp_relay_preflight, before Phase 1 (REV-20261122-B01 F1).
     if ! command -v postconf >/dev/null 2>&1; then
-        log "  installing postfix (it replaces $(mta_name) as this host's mail transport)"
-        printf '%s\n' "postfix postfix/main_mailer_type select Local only" \
-                      "postfix postfix/mailname string $(hostname -f 2>/dev/null || hostname)" \
-            | debconf-set-selections 2>/dev/null || true
-        ( export DEBIAN_FRONTEND=noninteractive; apt_install_with_fallback postfix ) \
-            || { warn "  postfix could not be installed${APT_LAST_ERR:+: $APT_LAST_ERR} -- mail is unchanged"; return 1; }
+        warn "  postfix is not installed -- the mail relay was not configured; nothing was changed"
+        return 1
     fi
     if [ -n "$SMTP_USER" ] && command -v dpkg >/dev/null 2>&1 && ! dpkg -s libsasl2-modules >/dev/null 2>&1; then
         # Without it postfix has no SASL mechanism and every login fails ("no mechanism available").
+        # Adds a library and replaces nothing; it stays if a later step fails, and that is said.
+        log "  installing libsasl2-modules (postfix's login mechanisms; stays installed even if a later step fails)"
         ( export DEBIAN_FRONTEND=noninteractive; apt_install_with_fallback libsasl2-modules ) \
-            || { warn "  libsasl2-modules could not be installed -- postfix could not log in; mail is unchanged"; return 1; }
+            || { warn "  libsasl2-modules could not be installed -- postfix could not log in; the mail configuration is unchanged"; return 1; }
     fi
 
     ts=$(date +%Y%m%d-%H%M%S)
@@ -3961,7 +4018,7 @@ smtp_relay_setup() {
             if [ -e "$bak/$f.absent" ]; then rm -f "$pd/$f"; else cp -p "$bak/$f" "$pd/$f"; fi
         done
         systemctl reload-or-restart postfix >/dev/null 2>&1 || postfix reload >/dev/null 2>&1 || true
-        warn "  the mail relay was NOT configured; postfix files put back from $bak"
+        warn "  the mail relay was NOT configured; the postfix files are put back from $bak (packages installed by this run stay installed)"
         return 1
     fi
     log "  postfix now sends through $hp (previous files in $bak)"
@@ -5509,6 +5566,9 @@ fi
 if [ -n "$SMTP_RELAY" ] && [ -n "$SMTP_USER" ] && [ "$CHECK_ONLY" -eq 0 ]; then
     smtp_read_password
 fi
+if [ -n "$SMTP_RELAY" ] && [ "$CHECK_ONLY" -eq 0 ]; then
+    smtp_relay_preflight
+fi
 
 log "Phase 1: dependencies"
 # ------------------------------------------------------------------------------
@@ -6247,6 +6307,9 @@ if [ -n "$SMTP_RELAY" ]; then
             log "  mail relay $SMTP_RELAY answers on its port -- a run without --check-only would configure postfix for it"
         else
             warn "  mail relay $SMTP_RELAY: no connection from this host (firewall, wrong port or name?)"
+        fi
+        if ! command -v postconf >/dev/null 2>&1 && mta_present; then
+            warn "  this host's mail goes through $(mta_name): a run without --check-only would refuse --smtp-relay (it configures postfix and does not replace another MTA)"
         fi
     elif smtp_relay_setup; then
         # A new route is exactly what the test mail is for, set up or not.

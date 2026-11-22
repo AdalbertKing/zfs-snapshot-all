@@ -42,7 +42,7 @@ bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }
 . "$SCRIPT_DIR/../harness.sh"
 for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe \
           smtp_relay_args_check mail_queue_reasons mail_reason_hint mail_queue_explain mail_dispatch_result \
-          smtp_port_open smtp_read_password smtp_relay_setup mail_effective_recipient smtp_sender_rewrite; do
+          smtp_port_open smtp_read_password smtp_relay_preflight smtp_relay_setup mail_effective_recipient smtp_sender_rewrite; do
     eval "$(product_fn "$DEPLOY_SRC" "$fn")"
 done
 
@@ -209,19 +209,43 @@ rm -f "$STUB/postqueue"
 # run_probe <mail_rc> <q_before> <q_after> -- q values "NONE" emit nothing.
 # mail_queue_depth consumes one line of $TMPD/qseq per call, so before/after
 # can differ, exactly as two real queue looks straddling the send would.
+#
+# REV-20261122-B01 F2: the probe's mail carries its own Message-ID, and the result is read
+# only for that id. The mail stub records the id it was given in $TMPD/msgid; the case
+# files are templates with @MSGID@ where the id goes: $TMPD/jr (journal) is substituted
+# when journalctl is called, $TMPD/maillog.tpl is written to $TMPD/maillog by the mail
+# stub (the id is not known before the run). MAIL_NO_A=1: mail(1) refuses -a.
+probe_reset() { rm -f "$TMPD/jr" "$TMPD/maillog" "$TMPD/maillog.tpl" "$TMPD/msgid"; }
 run_probe() {
     local mail_rc="$1" qb="$2" qa="$3"
     printf '%s\n%s\n' "$qb" "$qa" > "$TMPD/qseq"
+    rm -f "$TMPD/msgid" "$TMPD/maillog"
     (
         PROBLEMS=0
         MAIL_PROBE_WAIT=3
-        # Hermetic, as in run_verdict. tail: mail_dispatch_result falls back to
-        # /var/log/mail.log, which a real postfix host has; that read is cut off here.
+        MAIL_RC_V="$mail_rc"
+        # Hermetic, as in run_verdict. mail_dispatch_result falls back to a mail.log file,
+        # which a real postfix host has: it is pointed at a file of this suite, absent
+        # unless a case writes it.
+        export ZFS_MAIL_LOG="$TMPD/maillog"
         postqueue() { cat "$TMPD/pq" 2>/dev/null; }
-        journalctl() { cat "$TMPD/jr" 2>/dev/null; }
+        journalctl() { [ -f "$TMPD/jr" ] || return 0; sed "s/@MSGID@/$(cat "$TMPD/msgid" 2>/dev/null)/g" "$TMPD/jr"; }
         postconf() { :; }
-        tail() { case "$*" in *"/var/log/mail.log"*) return 0 ;; esac; command tail "$@"; }
-        eval "mail() { cat >/dev/null; return $mail_rc; }"
+        mail() {
+            local a
+            cat >/dev/null
+            if [ -n "${MAIL_NO_A:-}" ]; then case " $* " in *" -a "*) return 1 ;; esac; fi
+            while [ $# -gt 0 ]; do
+                if [ "$1" = -a ]; then
+                    a="$2"; a="${a#Message-ID: <}"; printf '%s' "${a%>}" > "$TMPD/msgid"
+                fi
+                shift
+            done
+            if [ -f "$TMPD/msgid" ] && [ -f "$TMPD/maillog.tpl" ]; then
+                sed "s/@MSGID@/$(cat "$TMPD/msgid")/g" "$TMPD/maillog.tpl" > "$TMPD/maillog"
+            fi
+            return "$MAIL_RC_V"
+        }
         sleep() { :; }
         # The probe polls: one line per look, the LAST line is never consumed.
         mail_queue_depth() {
@@ -349,33 +373,101 @@ rm -f "$TMPD/pq"
 # answered "550 5.7.1 rejected by DMARC policy", postfix bounced it, the queue
 # emptied and the probe said LEFT THIS MTA. The postfix log line decides.
 # ---------------------------------------------------------------------------
-printf '%s\n' '2693E2716B: to=<ops@example.com>, relay=mx.example.com[192.0.2.25]:587, delay=1.6, dsn=5.7.1, status=bounced (host mx.example.com[192.0.2.25] said: 550 5.7.1 rejected by DMARC policy for example.net (in reply to end of DATA command))' > "$TMPD/jr"
-R=$(run_probe 0 "0" "0")
-if [ "${R%% *}" = "rc=1" ] && [ "${R##* }" != "problems=0" ] \
-        && grep -q "REFUSED" "$TMPD/out" \
-        && grep -qF "why: host mx.example.com[192.0.2.25] said: 550 5.7.1 rejected by DMARC policy" "$TMPD/out" \
-        && grep -qF -- "--smtp-from=" "$TMPD/out"; then
-    ok "U2: a drained queue with a bounced hand-over is a failure with reason and fix"
-else
-    bad "U2: a drained queue with a bounced hand-over is a failure with reason and fix" "got: $R" "$(cat "$TMPD/out")"
-fi
+# REV-20261122-B01 F2: only the log lines of THIS message's queue id count. The id is found
+# through the Message-ID the probe put in; another message's bounce or sent line, an old
+# line in mail.log, or no line at all is UNKNOWN, never a verdict.
+# probe_check LABEL WANT_RC R PATTERN... -- "+text" must be in $TMPD/out, "-text" must not.
+# WANT_RC 0 means exactly "rc=0 problems=0"; 1 means rc=1 and a non-zero problem count.
+probe_check() {
+    local label="$1" want="$2" r="$3" why="" p; shift 3
+    if [ "$want" = 0 ]; then
+        [ "$r" = "rc=0 problems=0" ] || why="$why rc/problems '$r';"
+    else
+        { [ "${r%% *}" = "rc=1" ] && [ "${r##* }" != "problems=0" ]; } || why="$why rc/problems '$r';"
+    fi
+    for p in "$@"; do
+        case "$p" in
+            +*) grep -qF -- "${p#+}" "$TMPD/out" || why="$why missing '${p#+}';" ;;
+            -*) grep -qF -- "${p#-}" "$TMPD/out" && why="$why unexpected '${p#-}';" ;;
+        esac
+    done
+    if [ -z "$why" ]; then ok "$label"; else bad "$label" "wrong:$why" "$(cat "$TMPD/out")"; fi
+}
 
-printf '%s\n' '8949E2BE5C34: to=<a@b.pl>, relay=mx.example.com[192.0.2.25]:587, delay=1.2, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as X)' > "$TMPD/jr"
+# a: the journal holds this message's bounce
+probe_reset
+printf '%s\n' 'AAA111: message-id=<@MSGID@>' \
+    'AAA111: to=<ops@example.com>, relay=mx.example.com[192.0.2.25]:587, delay=1.6, dsn=5.7.1, status=bounced (host mx.example.com[192.0.2.25] said: 550 5.7.1 rejected by DMARC policy for example.net (in reply to end of DATA command))' > "$TMPD/jr"
 R=$(run_probe 0 "0" "0")
-if [ "$R" = "rc=0 problems=0" ] && grep -q "postfix log:" "$TMPD/out" && grep -q "status=sent" "$TMPD/out"; then
-    ok "U2: a drained queue with a sent hand-over shows the postfix line, rc 0"
-else
-    bad "U2: a drained queue with a sent hand-over shows the postfix line, rc 0" "got: $R" "$(cat "$TMPD/out")"
-fi
+probe_check "F2: a drained queue with this message's own bounce is a failure with reason and fix" 1 "$R" \
+    "+REFUSED" "+queue id AAA111" \
+    "+why: host mx.example.com[192.0.2.25] said: 550 5.7.1 rejected by DMARC policy" "+--smtp-from="
 
-: > "$TMPD/jr"
+# b: this message's own sent line
+probe_reset
+printf '%s\n' 'AAA111: message-id=<@MSGID@>' \
+    'AAA111: to=<a@b.pl>, relay=mx.example.com[192.0.2.25]:587, delay=1.2, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as X)' > "$TMPD/jr"
 R=$(run_probe 0 "0" "0")
-if [ "$R" = "rc=0 problems=0" ] && grep -q "MaxLevelStore" "$TMPD/out"; then
-    ok "U2: nothing logged about the hand-over: rc 0, says journald may hide it"
-else
-    bad "U2: nothing logged about the hand-over: rc 0, says journald may hide it" "got: $R" "$(cat "$TMPD/out")"
-fi
-rm -f "$TMPD/jr"
+probe_check "F2: this message's own sent line is shown, rc 0" 0 "$R" "+postfix log: AAA111:" "+status=sent"
+
+# c: local delivery
+probe_reset
+printf '%s\n' 'AAA111: message-id=<@MSGID@>' \
+    'AAA111: to=<root@h>, orig_to=<root>, relay=local, delay=0.03, dsn=2.0.0, status=sent (delivered to mailbox)' > "$TMPD/jr"
+R=$(run_probe 0 "0" "0")
+probe_check "F2: this message delivered locally says so, rc 0" 0 "$R" "+delivered on this host"
+
+# d: nothing logged anywhere
+probe_reset
+R=$(run_probe 0 "0" "0")
+probe_check "F2: nothing logged about the hand-over: UNKNOWN, rc 0, says journald may hide it" 0 "$R" \
+    "+UNKNOWN" "+MaxLevelStore" "-postfix log:"
+
+# e: somebody else's bounce in the same journal window
+probe_reset
+printf '%s\n' 'AAA111: message-id=<@MSGID@>' 'BBB222: message-id=<other@x>' \
+    'BBB222: to=<z@y.pl>, relay=mx.example.com[192.0.2.25]:587, dsn=5.7.1, status=bounced (host mx said: 550 nope)' > "$TMPD/jr"
+R=$(run_probe 0 "0" "0")
+probe_check "F2: a concurrent unrelated bounce is not this message's result" 0 "$R" \
+    "+UNKNOWN" "+queue id AAA111" "-REFUSED"
+
+# f: somebody else's sent line only; this message not logged
+probe_reset
+printf '%s\n' 'BBB222: message-id=<other@x>' \
+    'BBB222: to=<z@y.pl>, relay=mx.example.com[192.0.2.25]:587, dsn=2.0.0, status=sent (250 ok)' > "$TMPD/jr"
+R=$(run_probe 0 "0" "0")
+probe_check "F2: an unrelated sent line is not shown as this message's hand-over" 0 "$R" \
+    "+UNKNOWN" "-postfix log:"
+
+# g: an old message in mail.log, journal empty
+probe_reset
+printf '%s\n' 'Nov 22 10:00:00 h postfix/cleanup[1]: OLD999: message-id=<old@x>' \
+    'Nov 22 10:00:01 h postfix/smtp[2]: OLD999: to=<a@b.pl>, relay=mx[1.2.3.4]:587, dsn=2.0.0, status=sent (250 ok)' > "$TMPD/maillog.tpl"
+R=$(run_probe 0 "0" "0")
+probe_check "F2: a stale message in mail.log is not this message's result" 0 "$R" \
+    "+UNKNOWN" "-postfix log:"
+
+# h: this message in mail.log, journal empty
+probe_reset
+printf '%s\n' 'Nov 22 10:00:00 h postfix/cleanup[1]: CCC333: message-id=<@MSGID@>' \
+    'Nov 22 10:00:01 h postfix/smtp[2]: CCC333: to=<a@b.pl>, relay=mx[1.2.3.4]:587, dsn=2.0.0, status=sent (250 ok)' > "$TMPD/maillog.tpl"
+R=$(run_probe 0 "0" "0")
+probe_check "F2: this message found in mail.log (journal empty) shows its line, rc 0" 0 "$R" \
+    "+postfix log: CCC333: to=<a@b.pl>"
+
+# i: this message's bounce in mail.log
+probe_reset
+printf '%s\n' 'Nov 22 10:00:00 h postfix/cleanup[1]: CCC333: message-id=<@MSGID@>' \
+    'Nov 22 10:00:01 h postfix/smtp[2]: CCC333: to=<a@b.pl>, relay=mx[1.2.3.4]:587, dsn=5.7.1, status=bounced (host mx said: 550 5.7.1 rejected by DMARC policy)' > "$TMPD/maillog.tpl"
+R=$(run_probe 0 "0" "0")
+probe_check "F2: this message's bounce in mail.log is a failure" 1 "$R" "+REFUSED" "+queue id CCC333"
+
+# j: mail(1) refuses -a: retried without, result UNKNOWN
+probe_reset
+R=$(MAIL_NO_A=1 run_probe 0 "0" "0")
+probe_check "F2: mail(1) refusing -a is retried without it, hand-over UNKNOWN, rc 0" 0 "$R" \
+    "+did not take the Message-ID header"
+probe_reset
 
 # ---------------------------------------------------------------------------
 # U3: --smtp-relay/--smtp-user/--smtp-from are data that end up in postfix maps;
@@ -415,7 +507,7 @@ args_bad "not a plain address" "h" "" "a<b@c.pl"
 # store ($TMPD/pc, "key=value"); `postconf -e` also appends to the fake main.cf, so
 # "main.cf is back to orig=1" proves the restore, not an untouched file.
 # Inputs by environment: SMTP_RELAY SMTP_USER SMTP_FROM SMTP_PASSWORD RS_NOTIFY
-# PORT_RC CHECK_RC RB_BROKEN.
+# PORT_RC CHECK_RC RB_BROKEN NO_POSTCONF.
 # ---------------------------------------------------------------------------
 seed_pc() {   # [default_transport] [relay_transport]
     printf '%s\n' "myhostname=pve.site.lan" "myorigin=pve.site.lan" \
@@ -459,6 +551,9 @@ run_setup() {
             esac
             return 0
         }
+        # NO_POSTCONF=1: a host without postfix. The stub function goes and PATH points
+        # nowhere, so `command -v postconf` fails whatever this machine has installed.
+        if [ "${NO_POSTCONF:-0}" = 1 ]; then unset -f postconf; PATH="$TMPD/nowhere"; fi
         smtp_relay_setup >"$TMPD/out" 2>&1
         echo "rc=$? problems=$PROBLEMS"
     )
@@ -529,6 +624,7 @@ seed_pc
 R=$(RB_BROKEN=1 SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
 if [ "$R" != "rc=0 problems=0" ] && [ "${R%% *}" = "rc=1" ] \
         && grep -q "NOT configured" "$TMPD/out" && grep -q "put back" "$TMPD/out" \
+        && grep -qF "packages installed by this run stay installed" "$TMPD/out" \
         && [ "$(cat "$PF/main.cf")" = "orig=1" ] \
         && [ ! -e "$PF/sasl_passwd" ] && [ ! -e "$PF/sasl_passwd.db" ] && [ ! -e "$PF/smtp_generic" ]; then
     ok "U3: relayhost read back wrong: rc 1, files put back, new files removed"
@@ -540,7 +636,8 @@ fi
 seed_pc
 R=$(CHECK_RC=1 SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
 if [ "${R%% *}" = "rc=1" ] && [ "$(cat "$PF/main.cf")" = "orig=1" ] && [ ! -e "$PF/sasl_passwd" ] \
-        && grep -q "NOT configured" "$TMPD/out"; then
+        && grep -q "NOT configured" "$TMPD/out" \
+        && grep -qF "packages installed by this run stay installed" "$TMPD/out"; then
     ok "U3: 'postfix check' failing: rc 1, main.cf and sasl_passwd put back"
 else
     bad "U3: 'postfix check' failing: rc 1, main.cf and sasl_passwd put back" "got: $R" "$(cat "$TMPD/out")" "main.cf: $(cat "$PF/main.cf")"
@@ -573,6 +670,93 @@ if [ "${R%% *}" = "rc=0" ] && [ "$(pcval default_transport)" = "smtp" ]; then
     ok "U3: default_transport already smtp stays smtp"
 else
     bad "U3: default_transport already smtp stays smtp" "got: $R" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
+fi
+
+# F1 (REV-20261122-B01): setup no longer installs postfix; without it, it stops untouched.
+seed_pc
+R=$(NO_POSTCONF=1 SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
+if [ "$R" = "rc=1 problems=1" ] && grep -qF "postfix is not installed" "$TMPD/out" \
+        && [ -z "$(bakdir)" ] && ! grep -q "apt" "$TMPD/calls"; then
+    ok "F1: setup without postconf: rc 1, 'postfix is not installed', no backup dir, nothing installed"
+else
+    bad "F1: setup without postconf: rc 1, 'postfix is not installed', no backup dir, nothing installed" "got: $R" "$(cat "$TMPD/out")" "calls: $(cat "$TMPD/calls")"
+fi
+
+# ---------------------------------------------------------------------------
+# F1: smtp_relay_preflight, before Phase 1. A host with another MTA is refused (no package
+# swap outside the rollback); a host with none gets postfix, and the run says it is not undone.
+# run_preflight: HAVE_POSTCONF=1 postfix is there; MTA_RC=0 another MTA is present;
+# APT_RC=1 the install fails; APT_MAKES_POSTCONF=0 the install leaves no postconf behind.
+# postconf lives in a PATH directory ($TMPD/pfbin) -- the apt stub runs in a subshell
+# (as in deploy.sh), so a function defined there would not survive it; a file does.
+# die() exits the subshell, so "returned" printed after the call proves the preflight went on.
+# ---------------------------------------------------------------------------
+run_preflight() {
+    local chmod_bin; chmod_bin=$(command -v chmod)
+    rm -rf "$TMPD/pfbin"; mkdir -p "$TMPD/pfbin"
+    : > "$TMPD/calls"
+    if [ "${HAVE_POSTCONF:-0}" = 1 ]; then
+        printf '#!/bin/sh\nexit 0\n' > "$TMPD/pfbin/postconf"; "$chmod_bin" +x "$TMPD/pfbin/postconf"
+    fi
+    CHMOD_BIN="$chmod_bin"
+    (
+        PROBLEMS=0
+        apt_install_with_fallback() {
+            echo "apt $1" >> "$TMPD/calls"
+            [ "${APT_RC:-0}" = 0 ] || return 1
+            if [ "${APT_MAKES_POSTCONF:-1}" = 1 ]; then
+                printf '#!/bin/sh\nexit 0\n' > "$TMPD/pfbin/postconf"; "$CHMOD_BIN" +x "$TMPD/pfbin/postconf"
+            fi
+            return 0
+        }
+        debconf-set-selections() { while read -r _; do :; done; }
+        eval "mta_present() { return ${MTA_RC:-1}; }"
+        mta_name() { echo exim4; }
+        hostname() { echo h; }
+        PATH="$TMPD/pfbin"
+        smtp_relay_preflight
+        echo "returned"
+    ) >"$TMPD/out" 2>&1
+    echo "rc=$?"
+}
+
+R=$(HAVE_POSTCONF=1 run_preflight)
+if [ "$R" = "rc=0" ] && [ ! -s "$TMPD/calls" ] && grep -q "returned" "$TMPD/out"; then
+    ok "F1: postfix already there: preflight does nothing and returns"
+else
+    bad "F1: postfix already there: preflight does nothing and returns" "got: $R" "$(cat "$TMPD/out")" "calls: $(cat "$TMPD/calls")"
+fi
+
+R=$(MTA_RC=0 run_preflight)
+if [ "$R" = "rc=1" ] && [ ! -s "$TMPD/calls" ] && ! grep -q "returned" "$TMPD/out" \
+        && grep -qF "does not replace another mail transport" "$TMPD/out" \
+        && grep -qF "nothing was changed" "$TMPD/out" \
+        && grep -qF "apt-get install postfix" "$TMPD/out"; then
+    ok "F1: another MTA present: refused before any install, with the conversion command"
+else
+    bad "F1: another MTA present: refused before any install, with the conversion command" "got: $R" "$(cat "$TMPD/out")" "calls: $(cat "$TMPD/calls")"
+fi
+
+R=$(run_preflight)
+if [ "$R" = "rc=0" ] && grep -qF "apt postfix" "$TMPD/calls" \
+        && grep -qF "NOT undone" "$TMPD/out" && grep -q "returned" "$TMPD/out"; then
+    ok "F1: no MTA at all: postfix is installed and the run says that is not undone"
+else
+    bad "F1: no MTA at all: postfix is installed and the run says that is not undone" "got: $R" "$(cat "$TMPD/out")" "calls: $(cat "$TMPD/calls")"
+fi
+
+R=$(APT_RC=1 run_preflight)
+if [ "$R" = "rc=1" ] && grep -qF "could not be installed" "$TMPD/out" && ! grep -q "returned" "$TMPD/out"; then
+    ok "F1: postfix install failing stops the run before Phase 1"
+else
+    bad "F1: postfix install failing stops the run before Phase 1" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+R=$(APT_MAKES_POSTCONF=0 run_preflight)
+if [ "$R" = "rc=1" ] && grep -qF "postconf is not on PATH" "$TMPD/out" && ! grep -q "returned" "$TMPD/out"; then
+    ok "F1: install that leaves no postconf stops the run"
+else
+    bad "F1: install that leaves no postconf stops the run" "got: $R" "$(cat "$TMPD/out")"
 fi
 
 # ---------------------------------------------------------------------------

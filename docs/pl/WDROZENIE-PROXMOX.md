@@ -474,24 +474,30 @@ Hasło jest pytane w terminalu, zanim cokolwiek się zmieni (bez terminala:
 `--smtp-password-file=PLIK`, pierwsza linia); nigdy nie idzie w linii poleceń.
 Następnie `deploy.sh`:
 
-- instaluje postfiksa, gdy hosta go nie ma (zastępuje inny MTA, np. exim4
-  Debiana), oraz `libsasl2-modules` do logowania;
+- na hoście bez żadnego MTA instaluje postfiksa (przed fazą 1, żeby `mailutils`
+  nie ściągnął exim4), a do logowania `libsasl2-modules`; zainstalowane pakiety
+  zostają także po nieudanym dalszym kroku. Hosta, którego poczta idzie przez inny
+  MTA (exim4, msmtp), odmawia, zanim cokolwiek zmieni, i podaje polecenie zamiany;
 - kopiuje `main.cf`, `sasl_passwd`, `sasl_passwd.db` i `smtp_generic` do
   `/etc/postfix/zfs-backup-relay.bak-<czas>/` i dopiero potem ustawia relay, TLS
   (STARTTLS na 587, TLS od pierwszego bajtu na 465), logowanie (`sasl_passwd`,
   prawa 600) i nadawcę: adresy tego hosta (`myhostname`, `myorigin`) wychodzą
   jako `--smtp-from` (domyślnie `--smtp-user`, gdy jest adresem). Cudze
-  `smtp_generic_maps` zostaje nietknięte, tak samo domena hosta równa domenie
-  odbiorcy alertów;
+  `smtp_generic_maps` zostaje nietknięte; domeny hosta nie przepisuje, gdy jest
+  równa domenie odbiorcy alertów;
 - odczytuje wynik z `postconf`; przy każdym błędzie przywraca zapisane pliki i
   mówi to wprost;
-- wysyła mail testowy i czyta log postfiksa: pokazuje `status=sent`; odmowę
-  serwera (np. DMARC albo złe hasło) podaje słowami serwera i dopisuje sposób
-  naprawy.
+- wysyła mail testowy z własnym Message-ID i czyta log postfiksa tylko dla tej
+  wiadomości: pokazuje `status=sent`; odmowę serwera (np. DMARC) podaje słowami
+  serwera i dopisuje sposób naprawy. Gdy w logu nie ma linii tej wiadomości
+  (journald trzyma tylko ostrzeżenia, brak `/var/log/mail.log`), wynik brzmi
+  „UNKNOWN” -- sprawdź skrzynkę.
 
 Bez `--smtp-relay` konfiguracja poczty zostaje dokładnie taka, jaka była, więc
 host z własną działającą pocztą ją zachowuje. `--check-only
---smtp-relay=HOST:PORT` sprawdza tylko, czy serwer odpowiada na tym porcie.
+--smtp-relay=HOST:PORT` niczego nie zmienia: sprawdza, czy serwer odpowiada na tym
+porcie, i ostrzega, gdy poczta hosta idzie przez inny MTA (wtedy prawdziwy przebieg
+odmówi).
 
 **Sprawdzenie po fakcie** — najprostszy dowód, że poczta faktycznie wychodzi:
 

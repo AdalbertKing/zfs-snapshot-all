@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read).*
+*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -168,7 +168,7 @@ A guard in front of an irreversible step refuses on its own failure, and a value
 written into a cron line is checked against a whitelist of characters, from the first
 version -- not after the review.
 
-*Evidence: E123, E124, E131, E141.*
+*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later).*
 
 ### R17 — On production a test has no lasting effect; on the lab it does not nest ZFS
 
@@ -2230,6 +2230,39 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E146 — deploy.sh patched with Python string replaces again (2026-11-22, R16, repeat)
+
+**Genesis.** The REV-20261122-B01 batch (`claude/p1-rev-b01`): `smtp_relay_preflight`, the
+new `mail_dispatch_result` and the `--check-only` warning went into `deploy.sh` through
+scratchpad Python scripts (`str.replace` with a count assert), not the Edit tool. The diff was
+read and alertmail passed on pve9, but R16.4 forbids exactly this, and E141 is the same
+mistake four days earlier.
+
+**Cause.** CRLF and Polish text made the first Edit attempts on the docs miss; the script
+route was then used for the code too, as "one script for several places".
+
+**Rule.** R16.4, repeated: code goes through Edit. A missed Edit on a CRLF file is
+re-anchored on a shorter unique line, not routed around with a script. Throwaway mutants for
+a negative control (never committed to a branch) are not code edits.
+
+### E145 — a rollback claim wider than the rollback; a log line not tied to its message (2026-11-22, R3, R2)
+
+**Genesis.** P1 (`--smtp-relay`, PR #1321, `4f119217`). The Reviewer's REV-20261122-B01:
+F1, postfix was installed (apt removes exim4) before the backup of the four postfix files,
+while usage and docs said the mail state is "put back on any failure"; F2, the test-mail
+verdict took the last `status=` line since the send time, or the last of
+`tail -50 /var/log/mail.log` with no time bound, so another message could decide it.
+
+**Cause.** F1: the guarantee was written for the files the code saves and stated for the
+whole host (R3: the claim was never checked against every step that changes state). F2: the
+DMARC bounce on pve14 was read as "the last line is mine" because on a quiet lab host it was
+(R2: true on one host, carried to every host).
+
+**Rule.** R3 and R2. A rollback text names exactly what is restored, and every mutation
+before the backup is either refused or announced as not undone. A log line counts as this
+operation's result only when it carries this operation's own identifier (queue id from its
+Message-ID); otherwise the result is UNKNOWN.
 
 ### E144 — a move chained behind a crontab read that could fail silently; merged over a review (2026-11-19, R4)
 
