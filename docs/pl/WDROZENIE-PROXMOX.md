@@ -448,22 +448,47 @@ ALERTING IS NOT WIRED UP: 'mail' exists but no MTA provides sendmail(8)
 mail transport present (postfix) but 3 message(s) are STUCK IN THE QUEUE
 ```
 
-Jeśli zobaczysz którykolwiek z dwóch ostatnich — alerty z tego hosta nie
-działają. Minimalna naprawa:
+Jeśli zobaczysz którykolwiek z dwóch ostatnich, alerty z tego hosta nie
+działają. Gdy poczta stoi w kolejce, werdykt pokazuje też przyczynę zapisaną przez
+postfiksa i sposób naprawy, np.:
 
-```bash
-apt-get install postfix
+```
+why: connect to lurk.com.pl[89.161.153.182]:25: Connection refused
+fix: outbound port 25 is blocked or unreachable from here -- send through your mail provider instead: deploy.sh --smtp-relay=SMTP-SERVER:587 --smtp-user=ACCOUNT
 ```
 
-Przy pytaniu instalatora wybierz **„Local only"**, jeśli alerty mają iść do
-lokalnego roota (domyślny adres tego pakietu), albo **„Internet Site"** /
-**„Satellite system"**, jeśli mają wychodzić na zewnętrzny adres.
+Można też samemu zainstalować i skonfigurować MTA (`apt-get install postfix`,
+przy pytaniu instalatora **„Local only"** dla poczty do lokalnego roota).
 
-> **`deploy.sh` celowo NIE konfiguruje postfiksa.** To zmiana ogólnohostowa: gdy
-> host ma już działającą pocztę (exim4, ustawiony relay, msmtp), nadpisanie
-> `main.cf` zepsułoby cudzą konfigurację. Wybór smarthosta i poświadczeń SMTP
-> to też decyzja per instalacja, a hasło musiałoby gdzieś zamieszkać. Ta sama
-> zasada, dla której `--commit-scope` nie rusza cudzych grantów ZFS.
+### Wysyłka przez skrzynkę dostawcy poczty (`--smtp-relay`)
+
+Wiele sieci blokuje wychodzący port 25, a wiele serwerów pocztowych odrzuca
+pocztę od `root@<host>.lan`. Wtedy host musi wysyłać przez konto pocztowe u
+dostawcy, tak jak program pocztowy:
+
+```bash
+./deploy.sh --email=ty@example.com --smtp-relay=smtp.example.com:587 --smtp-user=ty@example.com
+```
+
+Hasło jest pytane w terminalu, zanim cokolwiek się zmieni (bez terminala:
+`--smtp-password-file=PLIK`, pierwsza linia); nigdy nie idzie w linii poleceń.
+Następnie `deploy.sh`:
+
+- instaluje postfiksa, gdy hosta go nie ma (zastępuje inny MTA, np. exim4
+  Debiana), oraz `libsasl2-modules` do logowania;
+- kopiuje `main.cf`, `sasl_passwd` i `smtp_generic` do
+  `/etc/postfix/zfs-backup-relay.bak-<czas>/` i dopiero potem ustawia relay, TLS
+  (STARTTLS na 587, TLS od pierwszego bajtu na 465), logowanie (`sasl_passwd`,
+  prawa 600) i nadawcę: każdy adres tego hosta wychodzi jako `--smtp-from`
+  (domyślnie `--smtp-user`, gdy jest adresem);
+- odczytuje wynik z `postconf`; przy każdym błędzie przywraca zapisane pliki i
+  mówi to wprost;
+- wysyła mail testowy i czyta log postfiksa: pokazuje `status=sent`; odmowę
+  serwera (np. DMARC albo złe hasło) podaje słowami serwera, ze sposobem naprawy.
+
+Bez `--smtp-relay` konfiguracja poczty zostaje dokładnie taka, jaka była, więc
+host z własną działającą pocztą ją zachowuje. `--check-only
+--smtp-relay=HOST:PORT` sprawdza tylko, czy serwer odpowiada na tym porcie.
 
 **Sprawdzenie po fakcie** — najprostszy dowód, że poczta faktycznie wychodzi:
 
@@ -472,7 +497,9 @@ lokalnego roota (domyślny adres tego pakietu), albo **„Internet Site"** /
 mailq
 ```
 
-Pusta kolejka po wysyłce znaczy, że MTA przyjął i wyprawił wiadomość.
+Pusta kolejka po wysyłce znaczy, że wiadomość wyszła z hosta; mail testowy czyta
+dodatkowo log postfiksa, bo wiadomość odrzucona przez serwer też znika z kolejki
+(jako zwrot).
 Wiadomości zalegające w `mailq` znaczą, że alerty są produkowane i nie
 docierają — to stan do naprawy, nie kosmetyka.
 
