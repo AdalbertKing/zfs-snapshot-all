@@ -479,8 +479,10 @@ The password is asked for on the terminal before anything changes (without a
 terminal: `--smtp-password-file=FILE`, its first line); it is never passed on the
 command line. `deploy.sh` then:
 
-- installs postfix if the host has none (it replaces another MTA, e.g. Debian's
-  exim4) and `libsasl2-modules` for the login;
+- installs postfix on a host with no MTA at all (before Phase 1, so `mailutils`
+  does not pull exim4 in) and `libsasl2-modules` for the login; installed packages
+  stay even if a later step fails. A host whose mail goes through another MTA
+  (exim4, msmtp) is refused before anything changes, with the command to switch;
 - copies `main.cf`, `sasl_passwd`, `sasl_passwd.db` and `smtp_generic` to
   `/etc/postfix/zfs-backup-relay.bak-<time>/` and only then sets the relay, TLS
   (STARTTLS on 587, TLS from the first byte on 465), the login (`sasl_passwd`,
@@ -490,9 +492,11 @@ command line. `deploy.sh` then:
   host domain equal to the alert recipient's;
 - reads the result back from `postconf`; on any failure it puts the saved files
   back and says so;
-- sends the test mail and reads postfix's log: `status=sent` is shown; a refusal
-  by the server (for example DMARC, or a wrong login) is reported with the
-  server's own words and the remedy.
+- sends the test mail with its own Message-ID and reads postfix's log for that
+  message only: `status=sent` is shown; a refusal by the server (for example
+  DMARC) is reported with the server's own words and the remedy. With no log
+  line of that message (journald keeping only warnings, no `/var/log/mail.log`)
+  the result is "UNKNOWN" -- check the inbox.
 
 Without `--smtp-relay` the mail configuration is left exactly as found, so a host
 with working mail of its own keeps it. `--check-only --smtp-relay=HOST:PORT` only
