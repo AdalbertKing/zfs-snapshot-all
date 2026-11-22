@@ -281,7 +281,7 @@ die() { echo "FATAL: $*" >&2; exit 1; }
 
 CHECK_ONLY=0
 SEND_TEST_MAIL=0
-# --smtp-relay (PAGOK 2026-11-18, U3): send this host's mail through the operator's
+# --smtp-relay (first install 2026-11-18, U3): send this host's mail through the operator's
 # mail provider. Empty: postfix/exim are left exactly as found, as before.
 SMTP_RELAY=""
 SMTP_USER=""
@@ -3771,7 +3771,7 @@ alert_delivery_probe() {
     return 0
 }
 
-# --- why mail waits, and how to get it out (PAGOK 2026-11-18, U2/U3) ---------------
+# --- why mail waits, and how to get it out (first install 2026-11-18, U2/U3) ---------------
 # U2: deploy saw the test mail stuck in the queue and said only "look: mailq". postfix
 # writes WHY next to every deferred message; that line is the answer, so it is shown,
 # with the one remedy each known cause has. Explanation lines carry four spaces, so
@@ -3827,7 +3827,7 @@ EOF
 # live, pve14 2026-11-22, the relay answered "550 5.7.1 rejected by DMARC policy", postfix
 # bounced the message to root, the queue emptied, and the probe said "LEFT THIS MTA".
 #   rc 0: status=sent, or nothing logged (said: journald MaxLevelStore can hide it --
-#         PAGOK 2026-11-18); rc 1: status=bounced, with the server's reason and the remedy.
+#         first install 2026-11-18); rc 1: status=bounced, with the server's reason and the remedy.
 mail_dispatch_result() {
     local since="$1" line="" why h
     command -v postconf >/dev/null 2>&1 || return 0
@@ -3880,8 +3880,8 @@ smtp_read_password() {
 
 # smtp_relay_setup -- U3: postfix sends through RELAY (host[:port], 587 default) with
 # the account's login, TLS required, and the sender of this host rewritten to an
-# address the server accepts (home.pl answered "553 5.7.1 Sender address rejected" for
-# root@pve.<site>.lan). The working PAGOK configuration of 2026-11-18 is the model.
+# address the server accepts (a provider answered "553 5.7.1 Sender address rejected" for
+# root@pve.<site>.lan). A working configuration of that install, 2026-11-18, is the model.
 #
 # Before any change, main.cf, sasl_passwd(.db) and smtp_generic are copied to one
 # backup directory; any failure puts them back (or removes what did not exist) and
@@ -4012,7 +4012,7 @@ smtp_sender_rewrite() {
     done
     [ -n "$map" ] || { warn "  no host domain to rewrite to $from -- the server may refuse root@<host>"; return 0; }
     printf '%s' "$map" > "$pd/smtp_generic" || return 1
-    chmod 644 "$pd/smtp_generic" 2>/dev/null   # addresses only; as on PAGOK, readable like main.cf
+    chmod 644 "$pd/smtp_generic" 2>/dev/null   # addresses only; readable like main.cf, as on a working install
     postconf -e "smtp_generic_maps = $want" || return 1
 }
 

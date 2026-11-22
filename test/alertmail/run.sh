@@ -291,12 +291,12 @@ write_pq() {   # <reason line(s)...> -- a real `postqueue -p` around them
         printf '%s\n' "-- 1 Kbytes in 1 Request."
     } > "$TMPD/pq"
 }
-REFUSED_REASON='(connect to lurk.com.pl[89.161.153.182]:25: Connection refused)'
+REFUSED_REASON='(connect to mx.example.com[192.0.2.25]:25: Connection refused)'
 
 write_pq "$REFUSED_REASON"
 R=$(run_verdict 0 "1")
 if [ "$R" = "rc=1 problems=1" ] \
-        && grep -qF "why: connect to lurk.com.pl[89.161.153.182]:25: Connection refused" "$TMPD/out" \
+        && grep -qF "why: connect to mx.example.com[192.0.2.25]:25: Connection refused" "$TMPD/out" \
         && grep -qF -- "--smtp-relay=SMTP-SERVER:587" "$TMPD/out"; then
     ok "U2: verdict on a stuck queue shows the reason and the fix, still one problem"
 else
@@ -305,7 +305,7 @@ fi
 
 R=$(run_probe 0 "0" "1")
 if [ "${R%% *}" = "rc=1" ] && grep -q "STILL QUEUED" "$TMPD/out" \
-        && grep -qF "why: connect to lurk.com.pl[89.161.153.182]:25: Connection refused" "$TMPD/out" \
+        && grep -qF "why: connect to mx.example.com[192.0.2.25]:25: Connection refused" "$TMPD/out" \
         && grep -qF -- "--smtp-relay=SMTP-SERVER:587" "$TMPD/out"; then
     ok "U2: probe with a message still queued shows the reason and the fix"
 else
@@ -322,7 +322,7 @@ hint_case() {   # <reason> <substring> <label>
     fi
 }
 hint_case "SASL authentication failed; server x said: 535 5.7.8 Error: authentication failed" "rejected the login" "a failed login"
-hint_case "host x said: 550 5.7.1 rejected by DMARC policy for metropolis.net" "--smtp-from=ACCOUNT@DOMAIN" "a DMARC refusal"
+hint_case "host x said: 550 5.7.1 rejected by DMARC policy for example.net" "--smtp-from=ACCOUNT@DOMAIN" "a DMARC refusal"
 hint_case "host x said: 553 5.7.1 Sender address rejected" "--smtp-from" "a rejected sender"
 hint_case "host x said: 554 5.7.1 Relay access denied" "--smtp-user=ACCOUNT" "relay access denied"
 hint_case "Host or domain name not found" "DNS" "an unresolvable name"
@@ -349,18 +349,18 @@ rm -f "$TMPD/pq"
 # answered "550 5.7.1 rejected by DMARC policy", postfix bounced it, the queue
 # emptied and the probe said LEFT THIS MTA. The postfix log line decides.
 # ---------------------------------------------------------------------------
-printf '%s\n' '2693E2716B: to=<lurk@lurk.com.pl>, relay=lurk.com.pl[89.161.153.182]:587, delay=1.6, dsn=5.7.1, status=bounced (host lurk.com.pl[89.161.153.182] said: 550 5.7.1 rejected by DMARC policy for metropolis.net (in reply to end of DATA command))' > "$TMPD/jr"
+printf '%s\n' '2693E2716B: to=<ops@example.com>, relay=mx.example.com[192.0.2.25]:587, delay=1.6, dsn=5.7.1, status=bounced (host mx.example.com[192.0.2.25] said: 550 5.7.1 rejected by DMARC policy for example.net (in reply to end of DATA command))' > "$TMPD/jr"
 R=$(run_probe 0 "0" "0")
 if [ "${R%% *}" = "rc=1" ] && [ "${R##* }" != "problems=0" ] \
         && grep -q "REFUSED" "$TMPD/out" \
-        && grep -qF "why: host lurk.com.pl[89.161.153.182] said: 550 5.7.1 rejected by DMARC policy" "$TMPD/out" \
+        && grep -qF "why: host mx.example.com[192.0.2.25] said: 550 5.7.1 rejected by DMARC policy" "$TMPD/out" \
         && grep -qF -- "--smtp-from=" "$TMPD/out"; then
     ok "U2: a drained queue with a bounced hand-over is a failure with reason and fix"
 else
     bad "U2: a drained queue with a bounced hand-over is a failure with reason and fix" "got: $R" "$(cat "$TMPD/out")"
 fi
 
-printf '%s\n' '8949E2BE5C34: to=<a@b.pl>, relay=lurk.com.pl[89.161.153.182]:587, delay=1.2, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as X)' > "$TMPD/jr"
+printf '%s\n' '8949E2BE5C34: to=<a@b.pl>, relay=mx.example.com[192.0.2.25]:587, delay=1.2, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as X)' > "$TMPD/jr"
 R=$(run_probe 0 "0" "0")
 if [ "$R" = "rc=0 problems=0" ] && grep -q "postfix log:" "$TMPD/out" && grep -q "status=sent" "$TMPD/out"; then
     ok "U2: a drained queue with a sent hand-over shows the postfix line, rc 0"

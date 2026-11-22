@@ -458,7 +458,7 @@ If you see either of the last two, alerts from this host do not work. When mail
 is stuck, the verdict also prints the reason postfix recorded and the remedy, e.g.:
 
 ```
-why: connect to lurk.com.pl[89.161.153.182]:25: Connection refused
+why: connect to mx.example.com[192.0.2.25]:25: Connection refused
 fix: outbound port 25 is blocked or unreachable from here -- send through your mail provider instead: deploy.sh --smtp-relay=SMTP-SERVER:587 --smtp-user=ACCOUNT
 ```
 
