@@ -40,13 +40,16 @@ bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }
 
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../harness.sh"
-for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe; do
+for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe \
+          smtp_relay_args_check mail_queue_reasons mail_reason_hint mail_queue_explain mail_dispatch_result \
+          smtp_port_open smtp_read_password smtp_relay_setup mail_effective_recipient smtp_sender_rewrite; do
     eval "$(product_fn "$DEPLOY_SRC" "$fn")"
 done
 
 # deploy.sh's own log/warn, verbatim: warn() must keep incrementing PROBLEMS,
 # because that increment IS the audit result the review is about.
 eval "$(grep -E '^(log|warn)\(\)' "$DEPLOY_SRC")"
+eval "$(grep -E '^die\(\)' "$DEPLOY_SRC")"
 declare -F warn >/dev/null || { echo "FATAL: could not extract warn() from $DEPLOY_SRC" >&2; exit 1; }
 
 TMPD="$(mktemp -d)"
@@ -58,6 +61,10 @@ STUB="$TMPD/stub"
 mkdir -p "$STUB"
 printf '#!/bin/sh\ncat >/dev/null\nexit 0\n' > "$STUB/mail"
 chmod +x "$STUB"/*
+# The verdict runs with PATH="$STUB" alone; mail_queue_explain pipes through these.
+for _t in sed sort head tail grep cat; do
+    ln -sf "$(command -v "$_t")" "$STUB/$_t"
+done
 # mail_queue_depth's real pipeline needs awk; keep it reachable next to the
 # stubs, or a missing awk would fake the exact "emits nothing" result the
 # failed-postqueue case is trying to prove.
@@ -71,6 +78,13 @@ run_verdict() {
     local mp_rc="$1" qd="$2"
     (
         PROBLEMS=0
+        # Hermetic: the host running the suite may have a real postfix and journal.
+        # Functions win over PATH. Case files $TMPD/pq (postqueue -p) and $TMPD/jr
+        # (journal) are absent unless a case writes them. No exim4 function: it would
+        # make `command -v exim4` true and add a line to every unexplained queue.
+        postqueue() { cat "$TMPD/pq" 2>/dev/null; }
+        journalctl() { cat "$TMPD/jr" 2>/dev/null; }
+        postconf() { :; }
         eval "mta_present() { return $mp_rc; }"
         if [ "$qd" = "NONE" ]; then
             mail_queue_depth() { :; }
@@ -200,10 +214,19 @@ run_probe() {
     printf '%s\n%s\n' "$qb" "$qa" > "$TMPD/qseq"
     (
         PROBLEMS=0
+        MAIL_PROBE_WAIT=3
+        # Hermetic, as in run_verdict. tail: mail_dispatch_result falls back to
+        # /var/log/mail.log, which a real postfix host has; that read is cut off here.
+        postqueue() { cat "$TMPD/pq" 2>/dev/null; }
+        journalctl() { cat "$TMPD/jr" 2>/dev/null; }
+        postconf() { :; }
+        tail() { case "$*" in *"/var/log/mail.log"*) return 0 ;; esac; command tail "$@"; }
         eval "mail() { cat >/dev/null; return $mail_rc; }"
         sleep() { :; }
+        # The probe polls: one line per look, the LAST line is never consumed.
         mail_queue_depth() {
-            local v; v=$(head -n1 "$TMPD/qseq"); sed -i '1d' "$TMPD/qseq"
+            local v; v=$(head -n1 "$TMPD/qseq")
+            [ "$(grep -c '' "$TMPD/qseq")" -gt 1 ] && sed -i '1d' "$TMPD/qseq"
             [ "$v" = "NONE" ] || printf '%s\n' "$v"
         }
         alert_delivery_probe "ops@example.invalid" >"$TMPD/out" 2>&1
@@ -250,6 +273,306 @@ if [ "${R%% *}" = "rc=0" ] && grep -q "no verdict on dispatch" "$TMPD/out"; then
     ok "F3: non-numeric queue output after the send reads as unreadable, not drained"
 else
     bad "F3: non-numeric queue output after the send reads as unreadable, not drained" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+# ---------------------------------------------------------------------------
+# U2 (PAGOK 2026-11-18): a stuck test mail says WHY, with the one remedy its cause
+# has. The reason is the "(...)" line postfix prints under a deferred message in
+# `postqueue -p`; run_verdict/run_probe read it from $TMPD/pq.
+# ---------------------------------------------------------------------------
+write_pq() {   # <reason line(s)...> -- a real `postqueue -p` around them
+    {
+        printf '%s\n' "-Queue ID-  --Size-- ----Arrival Time---- -Sender/Recipient-------"
+        printf '%s\n' "A1B2C3D4E5*     1234 Sun Nov 22 10:00:00  root@pve.site.lan"
+        local r
+        for r in "$@"; do printf '%s\n' "$r"; done
+        printf '%s\n' "                                         ops@example.invalid"
+        printf '%s\n' ""
+        printf '%s\n' "-- 1 Kbytes in 1 Request."
+    } > "$TMPD/pq"
+}
+REFUSED_REASON='(connect to lurk.com.pl[89.161.153.182]:25: Connection refused)'
+
+write_pq "$REFUSED_REASON"
+R=$(run_verdict 0 "1")
+if [ "$R" = "rc=1 problems=1" ] \
+        && grep -qF "why: connect to lurk.com.pl[89.161.153.182]:25: Connection refused" "$TMPD/out" \
+        && grep -qF -- "--smtp-relay=SMTP-SERVER:587" "$TMPD/out"; then
+    ok "U2: verdict on a stuck queue shows the reason and the fix, still one problem"
+else
+    bad "U2: verdict on a stuck queue shows the reason and the fix, still one problem" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+R=$(run_probe 0 "0" "1")
+if [ "${R%% *}" = "rc=1" ] && grep -q "STILL QUEUED" "$TMPD/out" \
+        && grep -qF "why: connect to lurk.com.pl[89.161.153.182]:25: Connection refused" "$TMPD/out" \
+        && grep -qF -- "--smtp-relay=SMTP-SERVER:587" "$TMPD/out"; then
+    ok "U2: probe with a message still queued shows the reason and the fix"
+else
+    bad "U2: probe with a message still queued shows the reason and the fix" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+# mail_reason_hint: one distinctive substring per known cause; an unknown reason is silent.
+hint_case() {   # <reason> <substring> <label>
+    local h; h=$(mail_reason_hint "$1")
+    if [ -n "$h" ] && printf '%s' "$h" | grep -qF -- "$2"; then
+        ok "U2: hint for $3 mentions '$2'"
+    else
+        bad "U2: hint for $3 mentions '$2'" "reason: $1" "hint: $h"
+    fi
+}
+hint_case "SASL authentication failed; server x said: 535 5.7.8 Error: authentication failed" "rejected the login" "a failed login"
+hint_case "host x said: 550 5.7.1 rejected by DMARC policy for metropolis.net" "--smtp-from=ACCOUNT@DOMAIN" "a DMARC refusal"
+hint_case "host x said: 553 5.7.1 Sender address rejected" "--smtp-from" "a rejected sender"
+hint_case "host x said: 554 5.7.1 Relay access denied" "--smtp-user=ACCOUNT" "relay access denied"
+hint_case "Host or domain name not found" "DNS" "an unresolvable name"
+hint_case "connect to x[1.2.3.4]:587: Connection timed out" "cannot reach the mail server" "a connection timeout"
+H=$(mail_reason_hint "foo bar")
+if [ -z "$H" ]; then
+    ok "U2: an unknown reason gets no hint"
+else
+    bad "U2: an unknown reason gets no hint" "hint: $H"
+fi
+
+write_pq "$REFUSED_REASON" "$REFUSED_REASON"
+R=$(run_verdict 0 "2")
+N=$(grep -c 'why: ' "$TMPD/out")
+if [ "$N" = 1 ]; then
+    ok "U2: two identical reason lines are shown once"
+else
+    bad "U2: two identical reason lines are shown once" "why lines: $N" "got: $R" "$(cat "$TMPD/out")"
+fi
+rm -f "$TMPD/pq"
+
+# ---------------------------------------------------------------------------
+# U2/U3: a drained queue is not a sent message. Live (pve14, 2026-11-22) the relay
+# answered "550 5.7.1 rejected by DMARC policy", postfix bounced it, the queue
+# emptied and the probe said LEFT THIS MTA. The postfix log line decides.
+# ---------------------------------------------------------------------------
+printf '%s\n' '2693E2716B: to=<lurk@lurk.com.pl>, relay=lurk.com.pl[89.161.153.182]:587, delay=1.6, dsn=5.7.1, status=bounced (host lurk.com.pl[89.161.153.182] said: 550 5.7.1 rejected by DMARC policy for metropolis.net (in reply to end of DATA command))' > "$TMPD/jr"
+R=$(run_probe 0 "0" "0")
+if [ "${R%% *}" = "rc=1" ] && [ "${R##* }" != "problems=0" ] \
+        && grep -q "REFUSED" "$TMPD/out" \
+        && grep -qF "why: host lurk.com.pl[89.161.153.182] said: 550 5.7.1 rejected by DMARC policy" "$TMPD/out" \
+        && grep -qF -- "--smtp-from=" "$TMPD/out"; then
+    ok "U2: a drained queue with a bounced hand-over is a failure with reason and fix"
+else
+    bad "U2: a drained queue with a bounced hand-over is a failure with reason and fix" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+printf '%s\n' '8949E2BE5C34: to=<a@b.pl>, relay=lurk.com.pl[89.161.153.182]:587, delay=1.2, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as X)' > "$TMPD/jr"
+R=$(run_probe 0 "0" "0")
+if [ "$R" = "rc=0 problems=0" ] && grep -q "postfix log:" "$TMPD/out" && grep -q "status=sent" "$TMPD/out"; then
+    ok "U2: a drained queue with a sent hand-over shows the postfix line, rc 0"
+else
+    bad "U2: a drained queue with a sent hand-over shows the postfix line, rc 0" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+: > "$TMPD/jr"
+R=$(run_probe 0 "0" "0")
+if [ "$R" = "rc=0 problems=0" ] && grep -q "MaxLevelStore" "$TMPD/out"; then
+    ok "U2: nothing logged about the hand-over: rc 0, says journald may hide it"
+else
+    bad "U2: nothing logged about the hand-over: rc 0, says journald may hide it" "got: $R" "$(cat "$TMPD/out")"
+fi
+rm -f "$TMPD/jr"
+
+# ---------------------------------------------------------------------------
+# U3: --smtp-relay/--smtp-user/--smtp-from are data that end up in postfix maps;
+# smtp_relay_args_check refuses what is not a host, a port, an account, an address.
+# ---------------------------------------------------------------------------
+args_ok() {   # <label> <relay> <user> <from>
+    local label="$1" o rc; shift
+    o=$(smtp_relay_args_check "$@"); rc=$?
+    if [ "$rc" = 0 ] && [ -z "$o" ]; then
+        ok "U3: args accepted: $label"
+    else
+        bad "U3: args accepted: $label" "rc=$rc out: $o"
+    fi
+}
+args_bad() {   # <substring> <relay> <user> <from>
+    local sub="$1" o rc; shift
+    o=$(smtp_relay_args_check "$@"); rc=$?
+    if [ "$rc" = 1 ] && printf '%s' "$o" | grep -qF -- "$sub"; then
+        ok "U3: args refused ($sub): '$1' '$2' '$3'"
+    else
+        bad "U3: args refused ($sub): '$1' '$2' '$3'" "rc=$rc out: $o"
+    fi
+}
+args_ok "host only" "smtp.example.com" "" ""
+args_ok "host:465 and user" "smtp.example.com:465" "a@b.pl" ""
+args_ok "host, user, from" "h" "u" "x@y.pl"
+args_bad "not a host name" "-x" "" ""
+args_bad "not a host name" "a b" "" ""
+args_bad "out of range" "h:99999" "" ""
+args_bad "not a number" "h:x" "" ""
+args_bad "--smtp-user" "h" "u v" ""
+args_bad "not an address" "h" "" "noat"
+args_bad "not a plain address" "h" "" "a<b@c.pl"
+
+# ---------------------------------------------------------------------------
+# U3: smtp_relay_setup against a fake postfix directory. postconf is a small state
+# store ($TMPD/pc, "key=value"); `postconf -e` also appends to the fake main.cf, so
+# "main.cf is back to orig=1" proves the restore, not an untouched file.
+# Inputs by environment: SMTP_RELAY SMTP_USER SMTP_FROM SMTP_PASSWORD RS_NOTIFY
+# PORT_RC CHECK_RC RB_BROKEN.
+# ---------------------------------------------------------------------------
+seed_pc() {   # [default_transport] [relay_transport]
+    printf '%s\n' "myhostname=pve.site.lan" "myorigin=pve.site.lan" \
+        "default_transport=${1:-error}" "relay_transport=${2:-error}" > "$TMPD/pc"
+}
+run_setup() {
+    (
+        PROBLEMS=0
+        SMTP_POSTFIX_DIR="$TMPD/pf"
+        rm -rf "$SMTP_POSTFIX_DIR"; mkdir -p "$SMTP_POSTFIX_DIR"
+        printf '%s\n' "orig=1" > "$SMTP_POSTFIX_DIR/main.cf"
+        : > "$TMPD/calls"
+        SMTP_RELAY="${SMTP_RELAY:-}"; SMTP_USER="${SMTP_USER:-}"
+        SMTP_FROM="${SMTP_FROM:-}"; SMTP_PASSWORD="${SMTP_PASSWORD:-}"
+        NOTIFY_EMAIL="${RS_NOTIFY:-ops@example.invalid}"; NOTIFY_EMAIL_GIVEN=1
+        smtp_port_open() { return "${PORT_RC:-0}"; }
+        apt_install_with_fallback() { echo "apt $1" >> "$TMPD/calls"; return 0; }
+        dpkg() { return 0; }
+        debconf-set-selections() { cat >/dev/null; }
+        postmap() { echo "postmap $1" >> "$TMPD/calls"; : > "${1#hash:}.db"; }
+        postfix() { echo "postfix $1" >> "$TMPD/calls"; [ "$1" = check ] && return "${CHECK_RC:-0}"; return 0; }
+        systemctl() { echo "systemctl $*" >> "$TMPD/calls"; return 0; }
+        postconf() {
+            local a k v line
+            case "$1" in
+                -e)
+                    shift
+                    for a in "$@"; do
+                        k="${a%%=*}"; v="${a#*=}"
+                        k="${k%"${k##*[![:space:]]}"}"
+                        v="${v#"${v%%[![:space:]]*}"}"
+                        { grep -v "^$k=" "$TMPD/pc" || true; } > "$TMPD/pc.new"
+                        printf '%s=%s\n' "$k" "$v" >> "$TMPD/pc.new"
+                        mv "$TMPD/pc.new" "$TMPD/pc"
+                        printf '%s = %s\n' "$k" "$v" >> "$SMTP_POSTFIX_DIR/main.cf"
+                    done ;;
+                -h|-xh)
+                    if [ "${RB_BROKEN:-0}" = 1 ] && [ "$2" = relayhost ]; then echo wrong; return 0; fi
+                    line=$(grep "^$2=" "$TMPD/pc" | head -1)
+                    printf '%s\n' "${line#*=}" ;;
+            esac
+            return 0
+        }
+        smtp_relay_setup >"$TMPD/out" 2>&1
+        echo "rc=$? problems=$PROBLEMS"
+    )
+}
+pcval() { local l; l=$(grep "^$1=" "$TMPD/pc" | head -1); printf '%s' "${l#*=}"; }
+pchas() { grep -q "^$1=" "$TMPD/pc"; }
+bakdir() { ls -d "$TMPD/pf"/zfs-backup-relay.bak-* 2>/dev/null | head -1; }
+PF="$TMPD/pf"
+
+# j: full setup with a login on 587
+seed_pc
+R=$(SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD='p a:ss' run_setup)
+BD=$(bakdir)
+_why=""
+[ "$R" = "rc=0 problems=0" ] || _why="$_why rc/problems '$R';"
+[ "$(pcval relayhost)" = "[smtp.example.com]:587" ] || _why="$_why relayhost '$(pcval relayhost)';"
+[ "$(pcval smtp_tls_security_level)" = "encrypt" ] || _why="$_why tls level;"
+[ "$(pcval smtp_tls_wrappermode)" = "no" ] || _why="$_why wrappermode;"
+[ "$(pcval smtp_sasl_auth_enable)" = "yes" ] || _why="$_why sasl enable;"
+[ "$(pcval smtp_sasl_password_maps)" = "hash:$PF/sasl_passwd" ] || _why="$_why sasl maps;"
+[ "$(pcval smtp_sasl_security_options)" = "noanonymous" ] || _why="$_why sasl options;"
+[ "$(pcval default_transport)" = "smtp" ] || _why="$_why default_transport;"
+[ "$(pcval relay_transport)" = "smtp" ] || _why="$_why relay_transport;"
+[ "$(pcval smtp_generic_maps)" = "regexp:$PF/smtp_generic" ] || _why="$_why generic maps;"
+[ "$(cat "$PF/sasl_passwd" 2>/dev/null)" = "[smtp.example.com]:587 acct@example.com:p a:ss" ] || _why="$_why sasl_passwd content;"
+[ "$(stat -c %a "$PF/sasl_passwd" 2>/dev/null)" = "600" ] || _why="$_why sasl_passwd mode;"
+[ "$(cat "$PF/smtp_generic" 2>/dev/null)" = '/@pve\.site\.lan$/ acct@example.com' ] || _why="$_why smtp_generic content;"
+[ "$(stat -c %a "$PF/smtp_generic" 2>/dev/null)" = "644" ] || _why="$_why smtp_generic mode;"
+[ -n "$BD" ] && [ "$(cat "$BD/main.cf" 2>/dev/null)" = "orig=1" ] && [ -e "$BD/sasl_passwd.absent" ] || _why="$_why backup dir;"
+if [ -z "$_why" ]; then
+    ok "U3: setup with a login writes relayhost, TLS, SASL, transports, sender rewrite and a backup"
+else
+    bad "U3: setup with a login writes relayhost, TLS, SASL, transports, sender rewrite and a backup" "wrong:$_why" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
+fi
+
+# k: port 465 is TLS from the first byte
+seed_pc
+R=$(SMTP_RELAY=smtp.example.com:465 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
+if [ "$R" = "rc=0 problems=0" ] && [ "$(pcval smtp_tls_wrappermode)" = "yes" ] \
+        && [ "$(pcval relayhost)" = "[smtp.example.com]:465" ]; then
+    ok "U3: port 465 sets smtp_tls_wrappermode=yes"
+else
+    bad "U3: port 465 sets smtp_tls_wrappermode=yes" "got: $R" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
+fi
+
+# l: no login, no sender: no SASL, no files, no rewrite
+seed_pc
+R=$(SMTP_RELAY=smtp.example.com:587 run_setup)
+if [ "$R" = "rc=0 problems=0" ] && [ "$(pcval smtp_sasl_auth_enable)" = "no" ] \
+        && [ ! -e "$PF/sasl_passwd" ] && [ ! -e "$PF/smtp_generic" ] && ! pchas smtp_generic_maps; then
+    ok "U3: no user and no sender: SASL off, no sasl_passwd, no smtp_generic"
+else
+    bad "U3: no user and no sender: SASL off, no sasl_passwd, no smtp_generic" "got: $R" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
+fi
+
+# m: the port cannot be opened: nothing touched
+seed_pc
+R=$(PORT_RC=1 SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
+if [ "$R" = "rc=1 problems=1" ] && grep -q "nothing was changed" "$TMPD/out" \
+        && [ "$(cat "$PF/main.cf")" = "orig=1" ] && [ -z "$(bakdir)" ] && ! pchas relayhost; then
+    ok "U3: closed port: refused before any change (no backup dir, no relayhost)"
+else
+    bad "U3: closed port: refused before any change (no backup dir, no relayhost)" "got: $R" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
+fi
+
+# n: postconf reads relayhost back wrong: everything put back
+seed_pc
+R=$(RB_BROKEN=1 SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
+if [ "$R" != "rc=0 problems=0" ] && [ "${R%% *}" = "rc=1" ] \
+        && grep -q "NOT configured" "$TMPD/out" && grep -q "put back" "$TMPD/out" \
+        && [ "$(cat "$PF/main.cf")" = "orig=1" ] \
+        && [ ! -e "$PF/sasl_passwd" ] && [ ! -e "$PF/sasl_passwd.db" ] && [ ! -e "$PF/smtp_generic" ]; then
+    ok "U3: relayhost read back wrong: rc 1, files put back, new files removed"
+else
+    bad "U3: relayhost read back wrong: rc 1, files put back, new files removed" "got: $R" "$(cat "$TMPD/out")" "main.cf: $(cat "$PF/main.cf")"
+fi
+
+# o: postfix check fails: everything put back
+seed_pc
+R=$(CHECK_RC=1 SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
+if [ "${R%% *}" = "rc=1" ] && [ "$(cat "$PF/main.cf")" = "orig=1" ] && [ ! -e "$PF/sasl_passwd" ] \
+        && grep -q "NOT configured" "$TMPD/out"; then
+    ok "U3: 'postfix check' failing: rc 1, main.cf and sasl_passwd put back"
+else
+    bad "U3: 'postfix check' failing: rc 1, main.cf and sasl_passwd put back" "got: $R" "$(cat "$TMPD/out")" "main.cf: $(cat "$PF/main.cf")"
+fi
+
+# p: somebody else's smtp_generic_maps stays
+seed_pc
+echo "smtp_generic_maps=hash:/etc/postfix/other" >> "$TMPD/pc"
+R=$(SMTP_RELAY=smtp.example.com:587 SMTP_USER=acct@example.com SMTP_PASSWORD=x run_setup)
+if [ "${R%% *}" = "rc=0" ] && grep -q "left alone" "$TMPD/out" && [ ! -e "$PF/smtp_generic" ] \
+        && [ "$(pcval smtp_generic_maps)" = "hash:/etc/postfix/other" ]; then
+    ok "U3: an existing smtp_generic_maps is left alone"
+else
+    bad "U3: an existing smtp_generic_maps is left alone" "got: $R" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
+fi
+
+# q: the alert recipient is in this host's own domain: not rewritten
+seed_pc
+R=$(RS_NOTIFY=ops@pve.site.lan SMTP_FROM=acct@example.com SMTP_RELAY=smtp.example.com:587 run_setup)
+if grep -q "not rewriting @pve.site.lan" "$TMPD/out" && [ ! -e "$PF/smtp_generic" ]; then
+    ok "U3: a recipient in the host's own domain is not rewritten"
+else
+    bad "U3: a recipient in the host's own domain is not rewritten" "got: $R" "$(cat "$TMPD/out")"
+fi
+
+# r: a default_transport somebody set to smtp stays smtp
+seed_pc smtp
+R=$(SMTP_RELAY=smtp.example.com:587 run_setup)
+if [ "${R%% *}" = "rc=0" ] && [ "$(pcval default_transport)" = "smtp" ]; then
+    ok "U3: default_transport already smtp stays smtp"
+else
+    bad "U3: default_transport already smtp stays smtp" "got: $R" "$(cat "$TMPD/out")" "$(cat "$TMPD/pc")"
 fi
 
 # ---------------------------------------------------------------------------
