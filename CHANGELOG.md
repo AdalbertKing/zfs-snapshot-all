@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.29] — 2026-11-22
+
 - `deploy.sh --smtp-relay=HOST[:PORT] --smtp-user=ACCOUNT`: the host sends its mail through
   your mail provider's SMTP server, for networks that block port 25 and servers that refuse
   `root@<host>.lan`. The password is asked for on the terminal before anything changes
@@ -19,7 +21,7 @@ when they change how the tool is used.
   recorded and the remedy (blocked port 25, refused sender, failed login, DMARC, TLS, DNS).
 - The test mail carries its own Message-ID and reads postfix's log for that message only: a
   message the server refused (bounced) is a failure with the server's reason, and without a
-  log line of that message the result is "UNKNOWN", never another message's line; before, the emptied queue read as "the message left this host". Without
+  log line of that message the result is "UNKNOWN", never another message's line. An emptied queue alone (still logged as "LEFT THIS MTA") is no longer the verdict. Without
   `--email` it goes to the host's configured alert address instead of the built-in default.
 
 ## [1.0.28] — 2026-11-19

@@ -4,40 +4,41 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-19, `main` = `cbcf59f7`; kandydat 1.0.28 = `main` po scaleniu tego PR-a.
+Stan na: 2026-11-22, `main` = `6fd626b5`; kandydat 1.0.29 = `main` po scaleniu tego PR-a.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.27 (wydana 2026-11-18), zfsbackup `097a0f2d`, release of `b495dc68` | `RELEASE-OF` w zfsbackup `main`, 2026-11-19 |
-| kandydat, niewydany | 1.0.28: `install.sh` -- pierwsza instalacja jednym poleceniem (git, klon, `deploy.sh --backup-user=zfsbackup`; `--check` bez zmian; `--move-old` odsuwa stare skrypty i przepina crontab roota); README dev z adresem `zfsbackup.git`; test kreatora niezależny od kont hosta (PR #1312) | `CHANGELOG.md` `[1.0.28]` |
+| ostatnia wersja (wydana) | 1.0.28 (wydana 2026-11-19), zfsbackup `6995e84`, release of `14976742` | wynik `publish-via-pve9.sh`, 2026-11-19 |
+| kandydat, niewydany | 1.0.29: `deploy.sh --smtp-relay` -- poczta przez serwer SMTP dostawcy (postfix tylko na hoście bez MTA, inny MTA = odmowa przed zmianami; hasło z terminala albo pliku); przyczyna z kolejki postfiksa z podpowiedzią; wynik maila testowego tylko z logu tej wiadomości (własny Message-ID), inaczej UNKNOWN (PR #1321, #1323) | `CHANGELOG.md` `[1.0.29]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | REV-20261119-B01 (paczka PR #1312) zgłoszony, czeka na recenzenta; bateria pve9 `d7cfcf3a`: impact, install, release rc 0, tui 521/2 (kolejność przypadku kontrolnego); po poprawce `a2901615`: `tui` 523/0, `install` 29/0; właściciel polecił publikację 2026-11-19 („publikuj 1.0.28”, W12.4) | ten PR |
+| gotowość kandydata (W12.1) | REV-20261122-B01 APPROVED i CLOSED (PR #1324, #1325); pve9 `alertmail` 238/0 na `69a43d14`; bateria pve9 `remote-battery.sh 6fd626b5 14976742`: 10 suit rc 0; właściciel polecił publikację 2026-11-22 („Publikuj 1.0.29”, W12.4) | ten PR |
 
 ## Recenzje
 
 Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 
-| REV | stan 2026-11-18 | źródło |
+| REV | stan 2026-11-22 | źródło |
 |---|---|---|
 | REV-20261118-B01 (od zera P0: PR #1294; F1 fail-closed: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B02 (`--recursive`, konto bez checkoutu: #1297; F1: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B03 (PATH crona na ZFS przed 2.1: #1302) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B04 (okna przeglądania, F4: #1296, #1298, #1299, #1301, #1303) | CLOSED | `remote-suite.sh derive origin/main` |
-| REV-20261119-B01 (`install.sh`, README, izolacja testu tui: PR #1312) | IMPLEMENTED (zgłoszony tym PR-em) | `docs/internal/reviews/responses/REV-20261119-B01.md` |
+| REV-20261119-B01 (`install.sh`, README, izolacja testu tui: PR #1312) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
+| REV-20261122-B01 (`--smtp-relay`: PR #1321; F1/F2: #1323) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
 
 ## Hosty
 
-Odczyt 1.0.27: 2026-11-19 18:45 UTC, `git log -1` w `/root/scripts/zfs-snapshot-all` (root), tylko lab.
+Odczyt 1.0.28: 2026-11-22, `git log -1` w `/root/scripts/zfs-snapshot-all` (root), tylko lab.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `097a0f2` (root) | tak |
-| pve10 (192.168.28.97) | lab | `097a0f2` (root) | tak |
-| pve11 (192.168.28.96) | lab | `097a0f2` (root) | tak |
-| pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | gałęzie testowe z lokalnego bundla, nie wydanie | tak |
+| pve9b (192.168.28.98) | lab | `6995e84` (root) | tak |
+| pve10 (192.168.28.97) | lab | `6995e84` (root) | tak |
+| pve11 (192.168.28.96) | lab | `6995e84` (root) | tak |
+| pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
 | site-A pve1, pve2 | produkcja | — | nie dziś |
 | Site-B pve0, pve1 | produkcja | — | nie dziś |
 | PAGOK (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | 1.0.27 (`097a0f2`, root i konto zfsbackup); od 2026-11-18 23:29 wszystkie zadania crona rc=0 | odczyt 2026-11-19 |
@@ -47,11 +48,12 @@ Konta `zfsbackup` na labie nie odczytano: z roota git odmawia („dubious owners
 
 ## Znane czerwone
 
-Brak nowych. `tui` w CI był czerwony od 1.0.27 (4 przypadki kreatora zależne od konta `zfsbackup` na hoście; naprawione w #1312). Bateria pve9 `remote-battery.sh d7cfcf3a`: impact, install, release rc 0, tui 521/2 (kolejność przypadku kontrolnego, poprawione); `a2901615`: tui 523/0, install 29/0 (2026-11-19). Otwarta para „P -R -e over scaffolding” w `test/snapsend` (W7): `snapsend` nie był w tej baterii; ostatni pełny bieg 494/0 na `ac79309d` (2026-11-15).
+Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.28, 2026-11-22): 10 suit, rc 0 -- alertmail 238/0, awkcompat 1/0, draftscope 70/0, join 102/0, joinmanifest 58/0, joinremote 12/0, pause 83/0, quiescehelper 130/0, restoregrant 211/0, selfupdate 83/0. Otwarta para „P -R -e over scaffolding” w `test/snapsend` (W7): `snapsend` nie był w tej baterii; ostatni pełny bieg 494/0 na `ac79309d` (2026-11-15).
 
 ## Otwarte
 
 - Backlog: `docs/project/FINISZ-BACKLOG.md`.
+- Po 1.0.29 (uwaga recenzenta REV-20261122-B01, nieblokująca): przy pustej kolejce mail testowy nadal pisze najpierw „LEFT THIS MTA”, a dopiero potem dokładniejsze UNKNOWN; poprawić przy następnej zmianie tego miejsca w `deploy.sh`.
 - Po 1.0.27: komentarze w kodzie, które nadal opisują F8/F9 jako przełączniki widoku lub „inny dysk” (`tui/zfs-tui.py`, `test/tui/run.sh`; do przejrzenia); komentarz testu 67c („TWO”); odmowa B02 bez komunikatu ZFS; ręczne `gen-cron.sh --install` dla konfiguracji konta wpisuje ścieżki roota; ekrany F4 w tutorialu nieaktualne.
 - SPROSTOWANIE 2026-11-15: awaria repliki z 2026-11-14 (poprawka pvesr w 1.0.23) była u trzeciej firmy (osobny projekt),
   nie na Site-B (źródło: HANDOFF `2026-11-09-usb-media`, sekcja 6a). Na Site-B `pvesr list` (20:40 CET) pokazuje
