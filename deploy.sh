@@ -630,10 +630,12 @@ Usage: deploy.sh [options]
                           SMTP server (port 587 by default; 465 = TLS from the
                           first byte). For hosts whose provider blocks port 25.
                           Configures postfix (installs it if missing, replacing
-                          another MTA); main.cf is saved first. Then a test mail.
+                          another MTA); the postfix files it changes are saved
+                          first and put back on failure. Then a test mail.
     --smtp-user=ACCOUNT     login at that server; the password is asked for on
                             the terminal (never on the command line)
-    --smtp-password-file=F  or read it from the first line of F (no terminal)
+    --smtp-password-file=F  read it from the first line of F instead (for runs
+                            without a terminal)
     --smtp-from=ADDR        sender the server accepts for root@<this host>
                             (default: --smtp-user when it is an address)
 Defaults are the config block at the top of this script -- edit them there to

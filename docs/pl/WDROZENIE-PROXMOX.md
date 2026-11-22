@@ -476,15 +476,18 @@ Następnie `deploy.sh`:
 
 - instaluje postfiksa, gdy hosta go nie ma (zastępuje inny MTA, np. exim4
   Debiana), oraz `libsasl2-modules` do logowania;
-- kopiuje `main.cf`, `sasl_passwd` i `smtp_generic` do
+- kopiuje `main.cf`, `sasl_passwd`, `sasl_passwd.db` i `smtp_generic` do
   `/etc/postfix/zfs-backup-relay.bak-<czas>/` i dopiero potem ustawia relay, TLS
   (STARTTLS na 587, TLS od pierwszego bajtu na 465), logowanie (`sasl_passwd`,
-  prawa 600) i nadawcę: każdy adres tego hosta wychodzi jako `--smtp-from`
-  (domyślnie `--smtp-user`, gdy jest adresem);
+  prawa 600) i nadawcę: adresy tego hosta (`myhostname`, `myorigin`) wychodzą
+  jako `--smtp-from` (domyślnie `--smtp-user`, gdy jest adresem). Cudze
+  `smtp_generic_maps` zostaje nietknięte, tak samo domena hosta równa domenie
+  odbiorcy alertów;
 - odczytuje wynik z `postconf`; przy każdym błędzie przywraca zapisane pliki i
   mówi to wprost;
 - wysyła mail testowy i czyta log postfiksa: pokazuje `status=sent`; odmowę
-  serwera (np. DMARC albo złe hasło) podaje słowami serwera, ze sposobem naprawy.
+  serwera (np. DMARC albo złe hasło) podaje słowami serwera i dopisuje sposób
+  naprawy.
 
 Bez `--smtp-relay` konfiguracja poczty zostaje dokładnie taka, jaka była, więc
 host z własną działającą pocztą ją zachowuje. `--check-only

@@ -481,11 +481,13 @@ command line. `deploy.sh` then:
 
 - installs postfix if the host has none (it replaces another MTA, e.g. Debian's
   exim4) and `libsasl2-modules` for the login;
-- copies `main.cf`, `sasl_passwd` and `smtp_generic` to
+- copies `main.cf`, `sasl_passwd`, `sasl_passwd.db` and `smtp_generic` to
   `/etc/postfix/zfs-backup-relay.bak-<time>/` and only then sets the relay, TLS
   (STARTTLS on 587, TLS from the first byte on 465), the login (`sasl_passwd`,
-  mode 600) and the sender: every address of this host leaves as `--smtp-from`
-  (default: `--smtp-user` when it is an address);
+  mode 600) and the sender: the addresses of this host (`myhostname`,
+  `myorigin`) leave as `--smtp-from` (default: `--smtp-user` when it is an
+  address). An `smtp_generic_maps` set by someone else is left alone, and so is a
+  host domain equal to the alert recipient's;
 - reads the result back from `postconf`; on any failure it puts the saved files
   back and says so;
 - sends the test mail and reads postfix's log: `status=sent` is shown; a refusal
