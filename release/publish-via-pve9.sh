@@ -145,9 +145,13 @@ echo "   pushed: zfsbackup main = ${relsha:0:7} ($(( $(date +%s) - t0 )) s)"
 # A host is ok only with ssh rc 0, update rc 0, root = the release, and the account absent or
 # at the release. Missing, repeated or malformed lines, or unknown, fail the host: rc 3 --
 # published, lab incomplete.
+# The root checkout is read from /root/scripts/zfs-snapshot-all first, the path root's cron
+# runs; /root/zfs-snapshot-all only where that does not exist. On pve10 an old test clone in
+# /root/zfs-snapshot-all (2026-11-17) was read instead, and 1.0.28 and 1.0.29 reported a lab
+# failure that was not one.
 echo "== 3/3 lab hosts: self-update now (production: its update cron)"
 labcmd='u=0; /root/.zfs-snapshot-all-update-state/update-control.sh --self-update >/dev/null 2>&1 || u=$?; echo "update-rc:$u"
-r=none; for d in /root/zfs-snapshot-all /root/scripts/zfs-snapshot-all; do if [ -d $d/.git ]; then r=$(git -C $d rev-parse HEAD 2>&1 | head -n 1); break; fi; done; echo "root:$r"
+r=none; for d in /root/scripts/zfs-snapshot-all /root/zfs-snapshot-all; do if [ -d $d/.git ]; then r=$(git -C $d rev-parse HEAD 2>&1 | head -n 1); break; fi; done; echo "root:$r"
 g=0; getent passwd zfsbackup >/dev/null 2>&1 || g=$?
 if [ $g -eq 0 ]; then echo "account:present $(su -s /bin/sh zfsbackup -c "cd ~/zfs-snapshot-all && git pull -q --ff-only origin main >/dev/null 2>&1; git rev-parse HEAD" 2>&1 | head -n 1)"
 elif [ $g -eq 2 ] && grep -Eq "^passwd:[[:space:]]+files([[:space:]]+systemd)?[[:space:]]*$" /etc/nsswitch.conf && [ -r /etc/passwd ] && ! grep -q "^zfsbackup:" /etc/passwd; then echo account:absent
