@@ -3726,6 +3726,7 @@ alert_delivery_probe() {
     # Sent directly, NOT through notify-fail.sh: since v4 that only queues, so
     # routing the delivery smoke test through it would prove nothing about mail.
     q_before=$(mail_queue_depth)
+    local sent_at; sent_at=$(date '+%Y-%m-%d %H:%M:%S')
     if ! echo "deploy.sh: test delivery from $(hostname -f 2>/dev/null || hostname) at $(date '+%Y-%m-%d %H:%M:%S')" \
         | mail -s "[ZFS BACKUP] test na $(hostname -f 2>/dev/null || hostname)" "$email"; then
         # Until REV-046 the submission was fire-and-forget: mail(1) could exit
@@ -3756,7 +3757,7 @@ alert_delivery_probe() {
         ;;
     0)
         log "  local queue empty after the submission -- the message LEFT THIS MTA; recipient delivery is NOT independently verified. Confirm arrival at $email."
-        mail_sent_evidence
+        mail_dispatch_result "$sent_at" || return 1
         ;;
     *)
         warn "  the test message is STILL QUEUED ($q_after in the queue, ${q_before:-?} before the send) -- it has not been delivered yet"
@@ -3789,6 +3790,10 @@ mail_reason_hint() {
             echo "outbound port 25 is blocked or unreachable from here -- send through your mail provider instead: deploy.sh --smtp-relay=SMTP-SERVER:587 --smtp-user=ACCOUNT" ;;
         *"Sender address rejected"*|*"sender address rejected"*|*"5.7.1"*[Ss]"ender"*)
             echo "the server refuses the sender address of this host (root@<host>) -- give it one it accepts: deploy.sh --smtp-relay=... --smtp-from=ACCOUNT@DOMAIN" ;;
+        *"DMARC"*|*"SPF"*|*"not authorized to send"*)
+            echo "the server will not accept mail from this host's domain -- log in with your account and send as it: deploy.sh --smtp-relay=SERVER:587 --smtp-user=ACCOUNT --smtp-from=ACCOUNT@DOMAIN" ;;
+        *"Relay access denied"*|*"relay access denied"*|*"Authentication required"*|*"authentication required"*|*"5.7.0"*|*"not permitted to relay"*)
+            echo "the server relays only for logged-in users -- add --smtp-user=ACCOUNT (the password is asked for)" ;;
         *"SASL authentication failed"*|*"authentication failed"*|*" 535 "*|*" 535-"*)
             echo "the mail server rejected the login -- run deploy.sh --smtp-relay=... --smtp-user=... again and retype the password" ;;
         *"must issue a STARTTLS"*|*"TLS is required"*|*"Cannot start TLS"*|*"TLS handshake"*)
@@ -3815,23 +3820,36 @@ EOF
     fi
 }
 
-# mail_sent_evidence -- after a drained queue, the postfix line that proves the hand-over
-# to the next server, if this host logs it. PAGOK 2026-11-18: journald kept only
-# warnings (MaxLevelStore), so "status=sent" was nowhere -- said, not implied.
-mail_sent_evidence() {
-    local line=""
+# mail_dispatch_result SINCE -- after a drained queue, what postfix logged for the
+# hand-over since SINCE ("YYYY-MM-DD HH:MM:SS"). A drained queue is not a sent message:
+# live, pve14 2026-11-22, the relay answered "550 5.7.1 rejected by DMARC policy", postfix
+# bounced the message to root, the queue emptied, and the probe said "LEFT THIS MTA".
+#   rc 0: status=sent, or nothing logged (said: journald MaxLevelStore can hide it --
+#         PAGOK 2026-11-18); rc 1: status=bounced, with the server's reason and the remedy.
+mail_dispatch_result() {
+    local since="$1" line="" why h
     command -v postconf >/dev/null 2>&1 || return 0
     if command -v journalctl >/dev/null 2>&1; then
-        line=$(journalctl -t postfix/smtp --since "-120s" -o cat 2>/dev/null | grep 'status=sent' | tail -1)
+        line=$(journalctl -t postfix/smtp --since "$since" -o cat 2>/dev/null | grep 'status=' | tail -1)
     fi
     if [ -z "$line" ] && [ -r /var/log/mail.log ]; then
-        line=$(tail -200 /var/log/mail.log 2>/dev/null | grep 'postfix/smtp\[.*status=sent' | tail -1)
+        line=$(tail -50 /var/log/mail.log 2>/dev/null | grep 'postfix/smtp\[.*status=' | tail -1)
     fi
-    if [ -n "$line" ]; then
-        log "  postfix log: $line"
-    else
-        log "  no 'status=sent' line from postfix in the journal or /var/log/mail.log -- if journald keeps only warnings (MaxLevelStore), the hand-over is not logged here; confirm arrival at the inbox"
-    fi
+    case "$line" in
+        *status=sent*)
+            log "  postfix log: $line" ;;
+        *status=bounced*)
+            warn "  the mail server REFUSED the test message -- it will never arrive:"
+            why="${line#*status=bounced }"; why="${why#(}"; why="${why%)}"
+            warn "    why: $why"
+            h=$(mail_reason_hint "$why"); [ -n "$h" ] && warn "    fix: $h"
+            return 1 ;;
+        "")
+            log "  no postfix line about the hand-over in the journal or /var/log/mail.log -- if journald keeps only warnings (MaxLevelStore), it is not logged here; confirm arrival at the inbox" ;;
+        *)
+            log "  postfix log: $line" ;;
+    esac
+    return 0
 }
 
 # smtp_port_open HOST PORT -- a TCP connection can be opened, within 8 seconds.
@@ -3992,6 +4010,7 @@ smtp_sender_rewrite() {
     done
     [ -n "$map" ] || { warn "  no host domain to rewrite to $from -- the server may refuse root@<host>"; return 0; }
     printf '%s' "$map" > "$pd/smtp_generic" || return 1
+    chmod 644 "$pd/smtp_generic" 2>/dev/null   # addresses only; as on PAGOK, readable like main.cf
     postconf -e "smtp_generic_maps = $want" || return 1
 }
 
