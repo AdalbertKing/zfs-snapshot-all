@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- `deploy.sh --smtp-relay=HOST[:PORT] --smtp-user=ACCOUNT`: the host sends its mail through
+  your mail provider's SMTP server, for networks that block port 25 and servers that refuse
+  `root@<host>.lan`. The password is asked for on the terminal before anything changes
+  (`--smtp-password-file=FILE` without one), never on the command line. postfix is installed
+  when missing (apt then removes exim4), `main.cf`, `sasl_passwd(.db)` and `smtp_generic` are
+  saved first and put back on any failure, the addresses of this host leave as `--smtp-from`
+  (default: `--smtp-user` when it is an address), and the result is read back. Without the option the mail configuration is untouched.
+- `deploy.sh`, mail stuck in the queue: the verdict and the test mail show the reason postfix
+  recorded and the remedy (blocked port 25, refused sender, failed login, DMARC, TLS, DNS).
+- The test mail reads postfix's log: a message the server refused (bounced) is a failure with
+  the server's reason; before, the emptied queue read as "the message left this host". Without
+  `--email` it goes to the host's configured alert address instead of the built-in default.
+
 ## [1.0.28] — 2026-11-19
 
 - `install.sh`: the first install in one command. It installs git when missing, clones the
