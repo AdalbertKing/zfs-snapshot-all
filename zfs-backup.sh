@@ -8362,6 +8362,23 @@ media_scan_sees() {
     zpool import 2>/dev/null | awk -v g="$1" '$1 == "id:" && $2 == g {f=1} END {exit !f}'
 }
 
+# media_blkid_refresh DEVICE -- re-probe DEVICE and its partitions into the
+# blkid cache (/run/blkid/blkid.tab). The plain `zpool import` scan finds pools
+# through that cache, and neither udev settle nor a change trigger rewrites it:
+# measured on Site-B pve0 2026-11-24 (ZFS 2.1.9) -- a disk that had held ext4
+# kept TYPE="ext4" in the cache after zpool create+export, the plain scan
+# listed nothing, `-d DEVICE` listed the pool, and one `blkid DEVICE` made the
+# plain scan list it. Probing a device only updates its cache entry.
+media_blkid_refresh() {
+    command -v blkid >/dev/null 2>&1 || return 0
+    local _p
+    blkid "$1" >/dev/null 2>&1
+    lsblk -nr -o NAME "$1" 2>/dev/null | sed 1d | while IFS= read -r _p; do
+        [ -n "$_p" ] && blkid "/dev/$_p" >/dev/null 2>&1
+    done
+    return 0
+}
+
 cmd_prepare_media() {
     local pool="" dev="" base="replica" yes=0 list=0 enc=0 a
     for a in "$@"; do
@@ -8460,9 +8477,12 @@ cmd_prepare_media() {
     # window would have taken the disk for absent and skipped. So the disk is
     # ready only when the plain scan shows THIS pool (by GUID): wait for udev,
     # ask it once to re-read the disk, and say so plainly if it still does not.
+    # Site-B 2026-11-24: the cause was a stale blkid cache entry, which udev does
+    # not touch -- so the cache is refreshed first (media_blkid_refresh).
+    media_blkid_refresh "$real"
     media_scan_sees "$_pguid" || {
         command -v udevadm >/dev/null 2>&1 && { udevadm settle --timeout=30 2>/dev/null; media_scan_sees "$_pguid" \
-            || { udevadm trigger --action=change "$real" 2>/dev/null; udevadm settle --timeout=30 2>/dev/null; }; }
+            || { udevadm trigger --action=change "$real" 2>/dev/null; udevadm settle --timeout=30 2>/dev/null; media_blkid_refresh "$real"; }; }
         media_scan_sees "$_pguid" \
             || die "prepare-media: the medium is ready and exported, but a plain 'zpool import' does not list pool '$pool' (guid $_pguid) yet -- a replica run now would take the disk for absent. Check 'zpool import' and 'udevadm info $real' before relying on it."
     }
