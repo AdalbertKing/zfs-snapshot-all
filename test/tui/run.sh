@@ -7931,6 +7931,27 @@ else
     bad "L7: angielskie 'removable disk' na sciezce dysku stalego" "$L7"
 fi
 
+# L8 (lab pve10 2026-11-25): plan repliki hdd/backups mowil "zrodlo jest zaszyfrowane", choc
+# zaszyfrowane bylo tylko jedno dziecko. Wykrywanie z tui/replica.sh uruchomione na trzech
+# zestawach: tylko dziecko -> rc 0 i nazwa dziecka; cale zrodlo -> rc 0 i pusto (stary tekst);
+# nic -> rc 1. Plus: plan ma linie z nazwami i katalog EN ja zna.
+L8D="$(mktemp -d)"
+sed -n "/<<'PYEOF' && RAW=yes/,/^PYEOF/p" "$REPO/tui/replica.sh" | sed '1d;$d' > "$L8D/l8.py"
+l8() {   # <out> <json datasets> <root>
+    printf '{"datasets": %s}' "$2" > "$L8D/l8.json"; rm -f "$L8D/l8.enc"
+    "$PY" "$L8D/l8.py" "$L8D/l8.json" "$L8D/l8.enc" "$3"; echo "rc=$? enc=$(cat "$L8D/l8.enc" 2>/dev/null)"
+}
+L8a="$(l8 x '[{"name":"hdd/backups","encryption":"off"},{"name":"hdd/backups/sec","encryption":"aes-256-gcm"},{"name":"hdd/backups/sec/x","encryption":"aes-256-gcm"},{"name":"hdd/backups/plain","encryption":"off"}]' hdd/backups)"
+L8b="$(l8 x '[{"name":"hdd/backups","encryption":"aes-256-gcm"},{"name":"hdd/backups/sec","encryption":"aes-256-gcm"}]' hdd/backups)"
+L8c="$(l8 x '[{"name":"hdd/backups","encryption":"off"},{"name":"hdd/other","encryption":"aes-256-gcm"}]' hdd/backups)"
+L8k="$("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print("ok" if "%s" in d.get(sys.argv[2],"") else "brak")' "$REPO/tui/lang/en.json" 'Szyfrowane: %s -- idą zaszyfrowane (raw), kolektor nie potrzebuje klucza; reszta idzie zwykle')"
+if [ "$L8a" = "rc=0 enc=hdd/backups/sec" ] && [ "$L8b" = "rc=0 enc=" ] && [ "$L8c" = "rc=1 enc=" ] && [ "$L8k" = ok ] \
+   && grep -q "T 'Szyfrowane: %s -- idą zaszyfrowane" "$REPO/tui/replica.sh"; then
+    ok "L8: plan repliki nazywa zaszyfrowane dziecko zamiast 'zrodlo jest zaszyfrowane'; cale zaszyfrowane -> stary tekst; nic -> bez raw"
+else
+    bad "L8: szyfrowanie w planie repliki" "a=[$L8a] b=[$L8b] c=[$L8c] katalog=$L8k"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

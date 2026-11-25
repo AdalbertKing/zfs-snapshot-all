@@ -1293,6 +1293,7 @@
 "Szyfrowane": "Encrypted",
 "Szyfrowane       wysyłka zaszyfrowana (raw)": "Encrypted        encrypted push (raw)",
 "Szyfrowane: źródło jest zaszyfrowane -- kopia idzie zaszyfrowana (raw), kolektor nie potrzebuje klucza": "Encrypted:  source is encrypted -- the copy goes encrypted (raw), the collector needs no key",
+"Szyfrowane: %s -- idą zaszyfrowane (raw), kolektor nie potrzebuje klucza; reszta idzie zwykle": "Encrypted:  %s -- these go encrypted (raw), the collector needs no key; the rest goes as usual",
 "Szyfrować nośnik?\\n\\nGdy dysk zginie albo zostanie skradziony, nikt nie odczyta kopii.\\nKlucz zostaje na tym serwerze; kopie robią się same, bez hasła.\\nPo formatowaniu pokażę klucz -- zapisz go poza tym serwerem.": "Encrypt the removable disk?\\n\\nIf the disk is lost or stolen, nobody can read the copies.\\nThe key stays on this server; copies run by themselves, without a password.\\nAfter formatting I will show the key -- save it outside this server.",
 "Słowa w kolumnie 'Kopie':": "Words in the 'Copies' column:",
 "Tryb testowy: zamiast uruchamiać polecenia, dopisuj je do tego pliku": "Test mode: instead of running commands, append them to this file",
