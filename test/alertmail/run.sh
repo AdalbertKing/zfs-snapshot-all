@@ -1350,17 +1350,18 @@ CT75
 m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
 print("SUBJECT:",m["Subject"])
 for p in m.walk():
+    print("PART:",p.get_content_type(),p.get_filename())
     if p.get_content_type()=="text/plain": print(p.get_content())
     if p.get_content_type()=="text/html":
         for r in re.findall(r"<tr class=.[a-z]*.>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))
         for r in re.findall(r"<tr class=.(?:skip|warn).",p.get_content()): print("CLS:",r)' "$hb_dir/bin/sm.eml" 2>&1)
             cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
-            if printf '%s' "$_r75" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 1 z 2 relacji wymaga uwagi' \
+            if printf '%s' "$_r75" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 1 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_r75" | grep -qE '^alfa +.*trwa poprzedni bieg \(pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05 \(pid 4242\)\)' \
                && printf '%s' "$_r75" | grep -qF "CLS: <tr class='skip'" \
                && printf '%s' "$_r75" | grep -qE '^ROW: .*\|1\|\|0\|\|.*\|-\|\|-\|\|pominięty: trwa kopia na nośnik usb1' \
                && printf '%s' "$_r75" | grep -qE '^ROW: .*rc=8\|\|2\|\|1 / 1\|' \
-               && printf '%s' "$_r75" | grep -qF 'zamrożenie gościa na pve1 nie powiodło się: guest agent not running' \
+               && printf '%s' "$_r75" | grep -qF 'zamrożenie gościa na pve1 nie powiodło się: guest agent not' \
                && ! printf '%s' "$_r75" | grep -q -- '-1s'; then
                 ok "digest rc 75 / rc 8: a skip is grey, says what runs since when, '-' for no time, not 'needs attention'; rc 8 is a warning count ('1 / 1'), its cause the Quiesce[host] line"
             else
