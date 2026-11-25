@@ -8871,7 +8871,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     if [ -n "$_new" ]; then
         # #7 (pve0 2026-11-24): a first copy of 800 GB ran for days and nobody said so up front.
         # The disk's own rate is unknown before it writes; the one measured on an SMR disk over
-        # USB (2.5-4 MB/s) gives the worst case, said as such.
+        # USB (2.5-4 MB/s) gives a planning figure for a slow disk, said as such.
         local _h=$(( _need / 3000000 / 3600 ))
         [ "$_h" -ge 1 ] && echo ">>> first copy time: at 3 MB/s (measured on an SMR disk over USB) about ${_h} h$([ "$_h" -ge 48 ] && echo " ($(( _h / 24 )) days)"); a faster disk takes less -- F2 shows its real rate while it runs"
         zpool list -H -o name "$pool" >/dev/null 2>&1 && _free="$(zfs get -H -p -o value available "$dst" 2>/dev/null)"

@@ -6,7 +6,7 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
-- Mail identity: every mail (daily report and alerts) carries the installation name and the
+- Mail identity: the daily report and the alert mails carry the installation name and the
   full host name in the sender and the subject, `[ZFS][ALERT] Site-A pve2.firma.pl: ...`.
   `deploy.sh --site=NAME` sets it (also F10, `alerts.site`); the report's footer says when it
   is missing. `--smtp-relay` warns when the sender is the alert recipient's own address.
@@ -23,9 +23,9 @@ when they change how the tool is used.
   runs above it with time and data so far; Ctrl-W switches. A replica's running first copy is
   shown.
 - Replica wizard: the newest snapshot of the dataset under the cursor (time, USED, REFER); a
-  dataset without snapshots whose descendants have them says the descendants are copied.
+  dataset without snapshots whose descendants have them says a recursive replica copies those.
 - `prepare-media` warns about an SMR disk; the replica plan gives the first copy's time at
-  3 MB/s (measured on an SMR disk over USB).
+  3 MB/s (2.5-4 MB/s measured on an SMR disk over USB).
 - Fixed: byte sums above 2 GiB were clamped to 2147483647 under mawk (progress `wire_bytes`,
   and the size of a first copy, so a source over 2 GiB was measured as 2 GiB and a too-small
   disk was not refused).

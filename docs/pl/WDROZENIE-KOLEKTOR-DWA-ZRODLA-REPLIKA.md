@@ -276,7 +276,7 @@ przez SIGTERM i tak eksportuje swój dysk.
 kopii na nośniku, i porównuje sumę z wolnym miejscem nośnika; gdy brakuje, eksportuje dysk i odmawia z obiema
 liczbami (kod 2, alert). `add-replica` i kreator repliki pokazują rozmiar pierwszej kopii w planie, przed Uruchom,
 wraz z wolnym miejscem, gdy pula nośnika jest zaimportowana, oraz `!!!`, gdy się nie zmieści; podają też czas
-pierwszej kopii przy 3 MB/s (najgorszy przypadek, zmierzony na dysku SMR przez USB), np. „około 74 h (3 dni)”
+pierwszej kopii przy 3 MB/s (środek pomiaru 2,5-4 MB/s na dysku SMR przez USB), np. „około 74 h (3 dni)”
 dla 800 GB. Gdy przy zakładaniu
 nowej repliki dysk jest już podłączony, kreator pyta, czy zacząć pierwszą kopię teraz (w tle, jak F7; stan jest
 w F2).

@@ -281,7 +281,7 @@ exports its disk.
 medium yet and compares the sum with the medium's free space; when it is short, the gate exports the disk and
 refuses with both numbers (rc 2, an alert). `add-replica` and the replica wizard show the size of the first copy
 in the plan, before Run, with the free space when the medium's pool is imported, and `!!!` when it cannot fit; they also give the time of
-the first copy at 3 MB/s (the worst case, measured on an SMR disk over USB), e.g. "about 74 h (3 days)" for
+the first copy at 3 MB/s (the middle of 2.5-4 MB/s measured on an SMR disk over USB), e.g. "about 74 h (3 days)" for
 800 GB. When the disk is already attached while a new replica is created, the wizard asks whether to start the first copy
 now (in the background, as F7; the state is in F2).
 
