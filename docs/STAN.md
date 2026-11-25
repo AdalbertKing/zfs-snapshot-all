@@ -27,7 +27,7 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV-20261118-B04 (okna przeglądania, F4: #1296, #1298, #1299, #1301, #1303) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261119-B01 (`install.sh`, README, izolacja testu tui: PR #1312) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
 | REV-20261122-B01 (`--smtp-relay`: PR #1321; F1/F2: #1323) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
-| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`) | IMPLEMENTED (runda 2, F1) | `docs/internal/reviews/responses/REV-20261125-B01.md` |
+| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`, APPROVED; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | IMPLEMENTED (runda 3, sam diff) | `docs/internal/reviews/responses/REV-20261125-B01.md` |
 
 ## Hosty
 
