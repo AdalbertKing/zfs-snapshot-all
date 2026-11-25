@@ -21,7 +21,8 @@ when they change how the tool is used.
   6 h (CRITICAL).
 - F2 Runs: two views, queue (default) and history, both read down from the "now" line, running
   runs above it with time and data so far; Ctrl-W switches. A replica's running first copy is
-  shown.
+  shown. While a run is in progress F2 reads the progress by itself every 5 s and the run list
+  every 60 s.
 - Replica wizard: the newest snapshot of the dataset under the cursor (time, USED, REFER); a
   dataset without snapshots whose descendants have them says a recursive replica copies those.
 - `prepare-media` warns about an SMR disk; the replica plan gives the first copy's time at
