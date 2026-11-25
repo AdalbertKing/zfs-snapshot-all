@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.30] — 2026-11-25
+
 - Mail identity: the daily report and the alert mails carry the installation name and the
   full host name in the sender and the subject, `[ZFS][ALERT] Site-A pve2.firma.pl: ...`.
   `deploy.sh --site=NAME` sets it (also F10, `alerts.site`); the report's footer says when it
