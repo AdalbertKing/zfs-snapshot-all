@@ -251,10 +251,12 @@ progress_watch() {   # <errfile> <dataset> <target> <peer> <direction> <mode> <b
             # never 0, so a missing measurement cannot read as an idle link.
             wire=-1
             if [ -n "$wirefile" ] && [ -s "$wirefile" ]; then
-                wire=$(awk '/total/ { for(i=1;i<NF;i++) if ($(i+1)=="kiB" || $(i+1)=="MiB" || $(i+1)=="GiB") {v=$i; u=$(i+1)} }
+                # %.0f, not %d: mawk 1.3.x (pve0) clamps %d at 2147483647, so a replica
+                # past 2 GiB reported wire_bytes 2147483647 for days (#28, 2026-11-25).
+                wire=$(awk '/total/ { for(i=1;i<NF;i++) if ($(i+1)=="kiB" || $(i+1)=="MiB" || $(i+1)=="GiB" || $(i+1)=="TiB") {v=$i; u=$(i+1)} }
                     END { if (v=="") { print -1; exit }
-                          m=1; if (u=="kiB") m=1024; else if (u=="MiB") m=1048576; else if (u=="GiB") m=1073741824
-                          printf "%d", v*m }' "$wirefile" 2>/dev/null)
+                          m=1; if (u=="kiB") m=1024; else if (u=="MiB") m=1048576; else if (u=="GiB") m=1073741824; else if (u=="TiB") m=1099511627776
+                          printf "%.0f", v*m }' "$wirefile" 2>/dev/null)
                 case "$wire" in ''|*[!0-9-]*) wire=-1 ;; esac
             fi
             case "$done_b" in ''|*[!0-9]*) done_b=0 ;; esac

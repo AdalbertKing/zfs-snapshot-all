@@ -744,6 +744,30 @@ else
     echo "     rekord: $(cat "$pg_tmp/idrec" 2>/dev/null | cut -c1-200)"
 fi
 
+# #28 (pve0 2026-11-25): mawk 1.3.x clamps awk's %d at 2147483647. A replica past 2 GiB
+# reported wire_bytes 2147483647 for days, and first_copy_bytes read every dataset over
+# 2 GiB as 2 GiB (the size gate never refused). Both byte sums print with %.0f now.
+# Run under mawk when the host has it -- that is where %d clamps; gawk does not.
+mkdir -p "$pg_tmp/mawkbin"
+if command -v mawk >/dev/null 2>&1; then ln -sf "$(command -v mawk)" "$pg_tmp/mawkbin/awk"; _mk="mawk"; else _mk="$(awk -W version 2>&1 | head -1 | cut -c1-20) (no mawk here)"; fi
+printf '#!/bin/sh\nprintf "3221225472\\n1073741824\\n"\n' > "$pg_tmp/mawkbin/zfs"; chmod +x "$pg_tmp/mawkbin/zfs"
+( set +u; VERBOSE=0; ZFS_PROGRESS_DIR="$pg_tmp/wire3g"; export ZFS_PROGRESS_DIR; PATH="$pg_tmp/mawkbin:$PATH"
+  . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+  printf 'size\t100\n14:00:01\t40\tx\n' > "$pg_tmp/w3err"
+  printf 'summary: 3.0 GiB total, 10.0 MiB/s average\n' > "$pg_tmp/w3wire"
+  pid=$(progress_watch "$pg_tmp/w3err" "hdd/a@now" "tank/w3" peer pull full "" "$pg_tmp/w3wire"); sleep 3
+  progress_done "$pid" "hdd/a@now" "tank/w3" ok
+  cp "$(progress_path 'tank/w3')" "$pg_tmp/w3rec" 2>/dev/null
+  . "$REPO/lib-backup-common.sh" 2>/dev/null
+  first_copy_bytes 0 hdd/a > "$pg_tmp/w3fc" 2>/dev/null
+) >/dev/null 2>&1
+if grep -q '"wire_bytes":3221225472' "$pg_tmp/w3rec" 2>/dev/null && [ "$(cat "$pg_tmp/w3fc" 2>/dev/null)" = 4294967296 ]; then
+    PASS=$((PASS+1)); echo "PASS F byte sums past 2 GiB are not clamped (wire 3 GiB, first copy 4 GiB) under $_mk"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F byte sums past 2 GiB are not clamped (wire 3 GiB, first copy 4 GiB) under $_mk"
+    echo "     rekord: $(cut -c1-200 "$pg_tmp/w3rec" 2>/dev/null) first_copy_bytes: $(cat "$pg_tmp/w3fc" 2>/dev/null)"
+fi
+
 # ---- G. the one copy OUTSIDE the engines: json_escape in delsnaps.sh ---------
 # delsnaps.sh is standalone (no `source`, its header says so) and carries three
 # names lib-zfs-snap.sh also defines. Measured 2026-09-03: destroy_one and

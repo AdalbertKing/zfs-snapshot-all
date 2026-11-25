@@ -6,6 +6,30 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- Mail identity: the daily report and the alert mails carry the installation name and the
+  full host name in the sender and the subject, `[ZFS][ALERT] Site-A pve2.firma.pl: ...`.
+  `deploy.sh --site=NAME` sets it (also F10, `alerts.site`); the report's footer says when it
+  is missing. `--smtp-relay` warns when the sender is the alert recipient's own address.
+- A run skipped because the previous one still runs (rc 75) is information: no mail of its own,
+  a grey row in the report with the cause in Polish ("trwa kopia na nośnik ... od ...").
+  A snapshot without freezing the guest (rc 8) is a warning, counted apart from errors.
+- Daily report: one replica is one row; full dataset names; a remote source reads
+  "dataset na host"; a running copy shows in NAJNOWSZA; jobs whose period is longer than the
+  report window are not listed as idle.
+- Replica medium age: counted from the last completed copy while a copy runs; a first copy
+  reports its progress; new alarm STALLED when the copy writes nothing for 1 h (WARNING) or
+  6 h (CRITICAL).
+- F2 Runs: two views, queue (default) and history, both read down from the "now" line, running
+  runs above it with time and data so far; Ctrl-W switches. A replica's running first copy is
+  shown.
+- Replica wizard: the newest snapshot of the dataset under the cursor (time, USED, REFER); a
+  dataset without snapshots whose descendants have them says a recursive replica copies those.
+- `prepare-media` warns about an SMR disk; the replica plan gives the first copy's time at
+  3 MB/s (2.5-4 MB/s measured on an SMR disk over USB).
+- Fixed: byte sums above 2 GiB were clamped to 2147483647 under mawk (progress `wire_bytes`,
+  and the size of a first copy, so a source over 2 GiB was measured as 2 GiB and a too-small
+  disk was not refused).
+
 ## [1.0.29] — 2026-11-22
 
 - `deploy.sh --smtp-relay=HOST[:PORT] --smtp-user=ACCOUNT`: the host sends its mail through

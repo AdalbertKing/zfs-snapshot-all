@@ -459,7 +459,8 @@ while :; do
         fi
         # U175 (lab pve11 2026-11-09): pasywna replika kopiuje tylko istniejące migawki --
         # dataset bez żadnej nie trafia na dysk, a okno tego nie mówiło.
-        if ! BASKET_NO_CLOSE=1 BASKET_ZERO_NOTE="$(T 'bez migawek -- pasywna replika go nie skopiuje')" basket_step; then
+        if ! BASKET_NO_CLOSE=1 BASKET_ZERO_NOTE="$(T 'bez migawek -- pasywna replika go nie skopiuje')" \
+            BASKET_ZERO_KIDS_NOTE="$(T 'bez migawek -- sam nie pójdzie, potomne z migawkami tak')" basket_step; then
             [ "$MENU" -eq 1 ] && { step=0; continue; }
             [ "$EDIT" -eq 1 ] && { clear 2>/dev/null; wt_end_nochange "$(T 'Replika: przerwane, nic nie zmieniono')"; exit 1; }
             step=1; continue

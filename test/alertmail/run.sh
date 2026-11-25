@@ -663,6 +663,20 @@ else
     bad "U3: a recipient in the host's own domain is not rewritten" "got: $R" "$(cat "$TMPD/out")"
 fi
 
+# q2 (2026-11-25): the sender is the recipient's own address -> said; control: a different
+# sender is not.
+seed_pc
+R=$(RS_NOTIFY=Acct@example.com SMTP_FROM=acct@example.com SMTP_RELAY=smtp.example.com:587 run_setup)
+_q2a=$(grep -c "is also the alert recipient" "$TMPD/out")
+seed_pc
+R=$(RS_NOTIFY=ops@example.com SMTP_FROM=acct@example.com SMTP_RELAY=smtp.example.com:587 run_setup)
+_q2b=$(grep -c "is also the alert recipient" "$TMPD/out")
+if [ "$_q2a" -ge 1 ] && [ "$_q2b" -eq 0 ]; then
+    ok "smtp-relay: sender == recipient is warned about (case-insensitive); a separate sender is not"
+else
+    bad "smtp-relay: sender == recipient warning" "same=$_q2a other=$_q2b" "$(cat "$TMPD/out")"
+fi
+
 # r: a default_transport somebody set to smtp stays smtp
 seed_pc smtp
 R=$(SMTP_RELAY=smtp.example.com:587 run_setup)
@@ -1225,7 +1239,7 @@ PYREL
 )
             rm -f "$hb_dir/bin/hostname"   # the next cases read the real host name
             if printf '%s' "$_rm" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 2 z 3 relacji wymaga uwagi' \
-               && printf '%s' "$_rm" | grep -q '^FROM: zfs-backup ' \
+               && printf '%s' "$_rm" | grep -qF 'FROM: "zfs-backup pve1.site-a.test" <' \
                && printf '%s' "$_rm" | grep -qE '^beta +.*błąd biegu \(1 z 1 zadania\)' \
                && printf '%s' "$_rm" | grep -qE '^gamma +.*bez zamrożenia \(1 z 1 zadania\)' \
                && printf '%s' "$_rm" | grep -qE '^alfa +.*aktualne' \
@@ -1268,7 +1282,7 @@ PYREL
             _na=$(_u158 "CRITICAL dataset=d pattern=automated_yearly -- no snapshot found matching this pattern; age measured from dataset creation age=900h")
             _nb=$(_u158 "CRITICAL dataset=d pattern=automated_yearly newest=automated_yearly_2025-01-01_00-00-01 age=9000h")
             if printf '%s' "$_na" | grep -q '^Subject: \[ZFS\]\[ALERT\] [^ ]*: migawki-x -- brak jakiejkolwiek migawki rocznej (' \
-               && printf '%s' "$_na" | grep -q '^From: zfs-backup ' && printf '%s' "$_na" | grep -q 'liczy wiek od utworzenia datasetu' \
+               && printf '%s' "$_na" | grep -q '^From: "zfs-backup ' && printf '%s' "$_na" | grep -q 'liczy wiek od utworzenia datasetu' \
                && printf '%s' "$_nb" | grep -q '^Subject: \[ZFS\]\[ALERT\] [^ ]*: migawki-x -- brak swiezej migawki rocznej (najnowsza sprzed 9000h)' \
                && ! printf '%s' "$_nb" | grep -q 'liczy wiek od utworzenia datasetu'; then
                 ok "notify-fail U158: subject = relation -- what happened; a monitor without a relation start says so; a real age does not"
@@ -1277,28 +1291,85 @@ PYREL
             fi
 
             # ALERTS.SITE (owner 2026-11-07): "pve2" exists in several firms, so the subject
-            # names the installation. With site = Site-A: "[ZFS] Site-A <short host>"
-            # in the digest and in a single alert, and in the sender's name. Control: no
-            # site -> the host's FULL name, not the bare short one it used to be.
+            # names the installation. With site = Site-A: "[ZFS] Site-A <FULL host>"
+            # in the digest and in a single alert, and the same text in the sender's name
+            # (schema 2026-11-25). Control: no site -> the host's FULL name in both.
             printf '[alerts]\nsite = Site-A\n' > "$hb_dir/site.ini"
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
             PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/site.ini" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>&1
-            _sd=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("SUBJECT:",m["Subject"]);print("FROM:",m["From"])' "$hb_dir/bin/sm.eml" 2>&1)
+            _sd=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("SUBJECT:",m["Subject"]);print("FROM:",m["From"]);print("SITENOTE:",any("Bez nazwy instalacji" in p.get_content() for p in m.walk() if p.get_content_type()=="text/plain"))' "$hb_dir/bin/sm.eml" 2>&1)
             rm -rf "$hb_dir/nst" "$hb_dir/bin/sm.eml"
             PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/site.ini" ZFS_ALERT_MODE=immediate ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
             bash "$hb_dir/notify-fail.sh" "h profile__relacja-migawki-x__lsrc_yearly stale (d)" "CRITICAL dataset=d pattern=automated_yearly newest=automated_yearly_2025-01-01_00-00-01 age=9000h" >/dev/null 2>&1
             _sn=$(cat "$hb_dir/bin/sm.eml" 2>/dev/null)
             _fq=$(hostname -f 2>/dev/null || hostname)
-            if printf '%s' "$_sd" | grep -qE '^SUBJECT: \[ZFS\]\[REPORT\] Site-A [^ .]+ [^ ]+: 2 z 3 relacji wymaga uwagi' \
-               && printf '%s' "$_sd" | grep -q '^FROM: zfs-backup Site-A ' \
-               && printf '%s' "$_sn" | grep -qE '^Subject: \[ZFS\]\[ALERT\] Site-A [^ .]+: migawki-x -- ' \
-               && printf '%s' "$_sn" | grep -q '^From: zfs-backup Site-A ' \
+            # these runs read the REAL host name (the stub is gone): its full form, dots escaped
+            _fqre=$(printf '%s' "$_fq" | sed 's/[.]/[.]/g')
+            if printf '%s' "$_sd" | grep -qE "^SUBJECT: \[ZFS\]\[REPORT\] Site-A $_fqre [^ ]+: 2 z 3 relacji wymaga uwagi" \
+               && printf '%s' "$_sd" | grep -qE "^FROM: \"?zfs-backup Site-A $_fqre\"? <" \
+               && printf '%s' "$_sd" | grep -qF 'SITENOTE: False' && printf '%s' "$_rm" | grep -qF 'Bez nazwy instalacji (firmy)' \
+               && printf '%s' "$_sn" | grep -qE "^Subject: \[ZFS\]\[ALERT\] Site-A $_fqre: migawki-x -- " \
+               && printf '%s' "$_sn" | grep -qE "^From: \"zfs-backup Site-A $_fqre\" <" \
                && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] pve1.site-a.test " \
-               && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] $_fq: "; then
-                ok "alerts.site: digest and single alert say '[ZFS] Site-A <host>' and so does the sender; without it, the full host name"
+               && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] $_fq: " \
+               && printf '%s' "$_na" | grep -qF "From: \"zfs-backup $_fq\" <"; then
+                ok "alerts.site: digest and single alert say '[ZFS] Site-A <full host>' and so does the sender; without it, the full host name in both"
             else
                 bad "alerts.site in the subject" "digest: $_sd" "alert: $(printf '%s' "$_sn" | head -3)" "no site: $(printf '%s' "$_rm" | head -1) / $(printf '%s' "$_na" | grep '^Subject')" "hostname -f: $_fq"
+            fi
+
+            # RC 75 AND RC 8 (owner rule 2026-11-25; chello page the same day). A run skipped
+            # because a copy still holds the medium is information: no "needs attention", a
+            # grey row, the cause in Polish naming the medium and since when, "-" for a time
+            # it never took (it printed "-1s"). rc 8 is a warning with its own count: the
+            # table said "errors 7" on a yellow row. Discriminator: the replica usb1's last run
+            # is the skip (the long copy has no END yet); gamma ran rc 1 then rc 8 -> "1 / 1",
+            # where the old count said 2. Control: the subject counts only gamma. The replica
+            # label "replica copy (usb1)" is ONE row "usb1" (#6/#20: it was "copy (usb1)").
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.k75"
+            cat > "$hb_dir/bin/crontab" <<'CT75'
+#!/bin/sh
+echo '0 22 * * * /x/zfs-job.sh "h replica copy (usb1)" -- /x/y'
+echo '0 2 * * * /x/zfs-job.sh "h profile__relacja-gamma__daily snapshot (vm-3)" -- /x/y'
+CT75
+            _l75="$hb_dir/r75.log"
+            {   printf '%sT09:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
+                printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
+                printf "%s 22:00:01 - a copy onto 'usb1' is already running since 2026-11-24 18:05 (pid 4242) -- this run is skipped, the medium is not touched\n" "$_yd"
+                printf '%sT22:00:01+00:00 ZFS-JOB END h replica copy (usb1) rc=75\n' "$_yd"
+                printf '%sT02:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-gamma__daily snapshot (vm-3)\n%s 02:00:01 - padlo\n' "$_yd" "$_yd"
+                printf '%sT02:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=1\n' "$_yd"
+                printf '%sT03:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-gamma__daily snapshot (vm-3)\n' "$_yd"
+                printf '%s 03:00:01 - Quiesce[pve1]: guest agent not running\n' "$_yd"
+                printf '%sT03:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=8\n' "$_yd"
+            } > "$_l75"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l75" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r75.err"
+            _r75=$(python3 -c 'import sys,email,email.policy,re
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+print("SUBJECT:",m["Subject"])
+for p in m.walk():
+    print("PART:",p.get_content_type(),p.get_filename())
+    if p.get_content_type()=="text/plain": print(p.get_content())
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.[a-z]*.>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))
+        for r in re.findall(r"<tr class=.(?:skip|warn).",p.get_content()): print("CLS:",r)' "$hb_dir/bin/sm.eml" 2>&1)
+            cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
+            # (a long subject is folded as "Subject:" CRLF " [ZFS]..." -- the parser keeps the space)
+            if printf '%s' "$_r75" | grep -qE 'SUBJECT: +\[ZFS\]\[REPORT\] .*: 1 z 4 relacji wymaga uwagi' \
+               && printf '%s' "$_r75" | grep -qE '^usb1 +.*trwa poprzedni bieg \(pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05 \(pid 4242\)\)' \
+               && printf '%s' "$_r75" | grep -qE '^usb1 +trwa od 24[.]11 18:05 +trwa poprzedni bieg' \
+               && printf '%s' "$_r75" | grep -qF "CLS: <tr class='skip'" \
+               && printf '%s' "$_r75" | grep -qE '^ROW: .*\|1\|\|0\|\|.*\|-\|\|-\|\|pominięty: trwa kopia na nośnik usb1' \
+               && printf '%s' "$_r75" | grep -qE '^ROW: .*rc=8\|\|2\|\|1 / 1\|' \
+               && printf '%s' "$_r75" | grep -qF 'zamrożenie gościa na pve1 nie powiodło się: guest agent not' \
+               && ! printf '%s' "$_r75" | grep -qF 'copy (usb1)' \
+               && ! printf '%s' "$_r75" | grep -q -- '-1s'; then
+                ok "digest rc 75 / rc 8: a skip is grey, says what runs since when, '-' for no time, not 'needs attention'; rc 8 is a warning count ('1 / 1'), its cause the Quiesce[host] line"
+            else
+                bad "digest rc 75 / rc 8" "$_r75" "stderr: $(head -5 "$hb_dir/r75.err")"
             fi
 
             # THE STATISTICS PAGE ON A COLLECTOR (owner, 2026-11-16, pve0 / pve2 pages): a
@@ -1314,6 +1385,7 @@ PYREL
 echo '4 * * * * /x/zfs-job.sh "h snaponly_src__so1__hourly prune (so1-src-data)" -- /x/delsnaps.sh -L so1 "u@10.0.0.9:rpool/data" "h_automated_hourly" -H24'
 echo '24 * * * * /x/zfs-job.sh "h hourly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_hourly_" -R "u@10.0.0.9:rpool/data"'
 echo '34 3 1 * * /x/zfs-job.sh "h monthly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_monthly_" -R "u@10.0.0.9:rpool/data"'
+echo '44 3 * * 0 /x/zfs-job.sh "h weekly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_weekly_" -R "u@10.0.0.9:rpool/data"'
 echo '7 2 * * * /x/zfs-job.sh "h profile__relacja-pas__lsrc_daily snapshot (local-vm-1)" -- /x/snapget.sh -m "h_automated_daily_" -e "rpool/data/vm-1" "hdd/b"'
 CTSO
             printf '#!/bin/sh\ncase "$1" in\n status) echo %s ;;\n monitor) echo %s ;;\nesac\n' \
@@ -1348,9 +1420,9 @@ PYSO
             _em=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("".join(p.get_content() for p in m.walk() if p.get_content_type()=="text/html"))' "$hb_dir/bin/sm.eml" 2>&1)
             mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
             if printf '%s' "$_so" | grep -q '^H2 ▸ so1 (migawki zdalne)2 biegi, 0 błędów' \
-               && printf '%s' "$_so" | grep -q '^TR czyszczenie, szczebel godzinowy | u@10.0.0.9:rpool/data' \
-               && printf '%s' "$_so" | grep -q '^TR migawka godzinowa | u@10.0.0.9:rpool/data' \
-               && printf '%s' "$_so" | grep -q '^P bez biegu w oknie: migawka miesięczna (so1-data)$' \
+               && printf '%s' "$_so" | grep -q '^TR czyszczenie, szczebel godzinowy | rpool/data na 10.0.0.9' \
+               && printf '%s' "$_so" | grep -q '^TR migawka godzinowa | rpool/data na 10.0.0.9' \
+               && printf '%s' "$_so" | grep -q '^P bez biegu w oknie: migawka tygodniowa (so1-data)$' \
                && ! printf '%s' "$_so" | grep -q 'H2 ▸ \(snapshot\|prune\|so1-data\|hourly\)' \
                && printf '%s' "$_so" | grep -q '^TR migawka dobowa | rpool/data/vm-1 -> hdd/b | [^|]* | 1 | 0 | - | - |' \
                && printf '%s' "$_so" | grep -q '^P kopia pasywna: każdy bieg bierze najnowszą migawkę' \

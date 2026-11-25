@@ -1341,9 +1341,42 @@ else
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
     check "RU3: age during a running copy is OK, not 'no copy ever recorded'" "0" "$rc"
     has "a copy is running since" "$out" && ok "RU3: ...and says the copy is running" || bad "RU3: ...says running" "$out"
+    # Owner rule 2026-11-25 (#26, point 4): age counts from the last COMPLETED copy, and a
+    # copy that writes nothing is its own alarm. RU4 pinned "running longer than crit =
+    # WARNING" -- a long copy that moves is not a finding; a stalled one is.
+    ZFS_PROGRESS_DIR="$TMPD/ruprog"; export ZFS_PROGRESS_DIR; mkdir -p "$ZFS_PROGRESS_DIR"
+    _rurec() { printf '{"dataset":"tank/src","target":"rotpool/replica/src","label":"","mode":"full","base":"","job":"j","wire_bytes":-1,"peer":"","direction":"pull","total_bytes":287347200000,"done_bytes":%s,"rate_bps":3000000,"eta_seconds":7200,"started_epoch":1,"updated_epoch":%s,"pid":%s,"state":"running"}\n' "$1" "$(date +%s)" "$RU_PID" > "$ZFS_PROGRESS_DIR/j.json"; }
+    _ruflow() { read -r _a _b _c < "$STATE/rep.flow"; printf '%s %s %s\n' "$_a" "$(( $(date +%s) - $1 ))" "$_c" > "$STATE/rep.flow"; }
     printf '%s %s %s\n' "$RU_PID" "$RU_ST" "$(( $(date +%s) - 6 * 86400 ))" > "$STATE/rep.running"
+    date +%s > "$STATE/rep.current"; rm -f "$STATE/rep.flow"; _rurec 247000000000
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
-    check "RU4: a copy running longer than crit is a WARNING" "1" "$rc"
+    check "RU4: a copy running 6 days that MOVES, last completed copy fresh: OK" "0" "$rc"
+    has "the last completed copy; a copy is running since" "$out" && has "230G of 267G at 2M/s" "$out" \
+        && ok "RU4: ...says both, with the progress" || bad "RU4: ...says both, with the progress" "$out"
+    _ruflow 7200
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU5: the same bytes for 2 h is a WARNING (kopia stoi)" "1" "$rc"
+    has "STALLED:" "$out" && has "no bytes written for 2h" "$out" && ok "RU5: ...says STALLED and for how long" || bad "RU5: ...says STALLED" "$out"
+    _ruflow 25200
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU5: ...for 7 h it is CRITICAL" "2" "$rc"
+    _rurec 248000000000
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU5: control -- the bytes move again: OK, the stall clock restarts" "0" "$rc"
+    rm -f "$ZFS_PROGRESS_DIR/j.json"; _ruflow 25200
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU5: control -- no progress record visible is not 'stalled'" "0" "$rc"
+    has "progress not visible here" "$out" && ok "RU5: ...and says it cannot see the progress" || bad "RU5: ...says not visible" "$out"
+    echo "$(( $(date +%s) - 6 * 86400 ))" > "$STATE/rep.current"; _rurec 249000000000
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU6: last COMPLETED copy 6 days ago is CRITICAL though a copy runs" "2" "$rc"
+    has "age=6d" "$out" && ok "RU6: ...counted from the last completed copy" || bad "RU6: ...age from last completed" "$out"
+    rm -f "$STATE/rep.current" "$STATE/rep.synced"
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU7: the FIRST copy running is OK, not 'no copy ever recorded'" "0" "$rc"
+    has "first copy: a copy is running since" "$out" && has "dataset ends ~" "$out" \
+        && ok "RU7: ...says first copy, with the end estimate" || bad "RU7: ...first copy + estimate" "$out"
+    rm -f "$ZFS_PROGRESS_DIR/j.json" "$STATE/rep.flow"; unset ZFS_PROGRESS_DIR
     # U178: `running` says so; U169: `forget` under a running copy keeps that run's records.
     out="$(g running rotpool rep)"; rc=$?
     check "RU-F1: running -- a live copy is 0" "0" "$rc"

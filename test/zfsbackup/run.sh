@@ -13624,12 +13624,31 @@ if [ "$got" = "[('pool', 0), ('pool/a', 3), ('pool/b', 2)]" ]; then
 else
     bad "listdatasets U175: snapshots" "got=$got" "$LDOUT"
 fi
+# U194 (owner 2026-11-25): the NEWEST snapshot of each dataset -- creation, USED, REFER -- for
+# the replica picker. The newest by creation, not the last line (pool/a@s2 listed first);
+# a reserved family counts (pool/b's newest is __replicate_). Control: no snapshot -> 0/-1/-1.
+cp "$LO/bin/ssh" "$LO/ssh.u175"
+cat > "$LO/bin/ssh" <<'EOF'
+#!/bin/sh
+case "$*" in
+    *"-t snapshot"*) printf 'pool/a@s2\t200\t2048\t3221225472\npool/a@s1\t100\t10\t500\npool/b@__replicate_1\t150\t5\t50\n' ;;
+    *) printf 'pool\tfilesystem\t1\t2\npool/a\tfilesystem\t1\t2\npool/b\tvolume\t3\t2\n' ;;
+esac
+EOF
+LDN=$(lo_run peer.example --json --own-snapshots)
+got=$(printf '%s' "$LDN" | "$PY_OR_PYTHON" -c 'import sys,json; d=json.load(sys.stdin); print([(x["name"], x["newest_epoch"], x["newest_used"], x["newest_refer"]) for x in d["datasets"]])' 2>/dev/null)
+if [ "$got" = "[('pool', 0, -1, -1), ('pool/a', 200, 2048, 3221225472), ('pool/b', 150, 5, 50)]" ]; then
+    ok "listdatasets U194: --own-snapshots gives the newest snapshot's creation, USED and REFER per dataset (by creation, reserved families too)"
+else
+    bad "listdatasets U194: newest snapshot" "got=$got" "$LDN" "$(cat "$LO/err")"
+fi
+cp "$LO/ssh.u175" "$LO/bin/ssh"
 # family_newest (2026-10-24): the listing asks for the creation column, the newest
 # epoch counts only for OUR family (pool/a@reczny 9000 must not), and a peer that
 # answers with names only (the stub above) reports 0 for every dataset.
 got=$(printf '%s' "$LDOUT" | "$PY_OR_PYTHON" -c 'import sys,json; d=json.load(sys.stdin); print([(x["name"], x["family_newest"]) for x in d["datasets"]])' 2>/dev/null)
-if [ "$got" = "[('pool', 0), ('pool/a', 0), ('pool/b', 0)]" ] && grep -q -- 'zfs list -H -p -o name,creation -t snapshot' "$LO/ssh.argv"; then
-    ok "listdatasets: family_newest -- the snapshot call asks for name,creation; a names-only answer gives 0 for every dataset"
+if [ "$got" = "[('pool', 0), ('pool/a', 0), ('pool/b', 0)]" ] && grep -q -- 'zfs list -H -p -o name,creation,used,referenced -t snapshot' "$LO/ssh.argv"; then
+    ok "listdatasets: family_newest -- the snapshot call asks for name,creation (U194: also used,referenced); a names-only answer gives 0 for every dataset"
 else
     bad "listdatasets: family_newest backward compat / argv" "got=$got" "$LDOUT" "$(cat "$LO/ssh.argv")"
 fi
@@ -15087,7 +15106,7 @@ u183p() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data"|"list -H -o name repl/replica") return 0 ;;
         "list -H -o name repl/replica/hdd/data") [ -n "${U183_ON:-}" ] ;;
-        "get -H -p -o value used hdd/data") echo 2147483648 ;;
+        "get -H -p -o value used hdd/data") echo "${U183_USED:-2147483648}" ;;
         "get -H -p -o value available repl/replica") echo "$U183_FREE" ;;
         "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
         *) return 1 ;; esac; }
@@ -15103,6 +15122,15 @@ if printf '%s' "$p1" | grep -qE "^!!! the first copy of hdd/data needs about 2\.
 else
     bad "addreplica U183: first copy size in the plan" "small: $(printf '%s' "$p1" | grep -i 'first copy')" "room: $(printf '%s' "$p2" | grep -i 'first copy')" \
         "away: $(printf '%s' "$p3" | grep -i 'first copy')" "on medium: $(printf '%s' "$p4" | grep -i 'first copy')"
+fi
+# #7 (pve0 2026-11-24): the plan says how long the first copy may run -- at the rate measured on
+# an SMR disk over USB (3 MB/s), said as such. 800 GB -> 74 h (3 days). Control: 2 GiB (p2 above,
+# under an hour) gets no such line.
+p5=$(U183_FREE=1 U183_USED=800000000000 u183p)
+if printf '%s' "$p5" | grep -qE '^>>> first copy time: at 3 MB/s \(measured on an SMR disk over USB\) about 74 h \(3 days\)'    && ! printf '%s' "$p2" | grep -q 'first copy time'; then
+    ok "addreplica #7: the plan gives the first copy's time at the measured SMR rate (800 GB: 74 h, 3 days); under an hour: no line"
+else
+    bad "addreplica #7: first copy time" "$(printf '%s' "$p5" | grep -i 'first copy')" "control: $(printf '%s' "$p2" | grep -i 'first copy time')"
 fi
 # U186: list-replicas carries the medium's size and allocation while its pool is imported
 # (gate status 0 = here). Control: the gate says away -> both fields empty, zpool list unread.
@@ -15363,6 +15391,21 @@ if printf '%s' "$w1" | grep -q 'WARNING:.*kernel sees physical sectors of 512 B,
     ok "prepare-media: warns when the drive's physical sector (smartctl, -d sat fallback) exceeds the kernel's; silent when equal or without smartctl, never fails"
 else
     bad "prepare-media: sector warning" "warn=[$w1]" "equal=[$w2] rc=$r2" "nosmart=[$w3]"
+fi
+# #8 (pve0 2026-11-24, TOSHIBA MQ04UBD200): smartctl -i says "Zoned Device: Device managed
+# zones" for a DM-SMR disk; the plan says so before formatting. Through the USB bridge (-d sat)
+# as above. Control: a disk without that line (pve0's CMR and SSD disks) -> nothing.
+cat > "$PMD/bin/smartctl" <<'SM'
+#!/bin/sh
+case "$*" in *"-d sat"*) echo "Device Model:     TOSHIBA MQ04UBD200"; [ -n "${SM_ZONE:-}" ] && echo "Zoned Device:     $SM_ZONE"; exit 0 ;; esac
+echo "Smartctl open device: /dev/sdb failed: Unknown USB bridge"; exit 1
+SM
+z1=$( ( export PATH="$PMD/bin:$PATH" SM_ZONE="Device managed zones"; source "$ZFSBACKUP"; media_smr_warning /dev/sdb ) 2>&1 )
+z2=$( ( export PATH="$PMD/bin:$PATH"; source "$ZFSBACKUP"; media_smr_warning /dev/sdb; echo "rc=$?" ) 2>&1 )
+if printf '%s' "$z1" | grep -q 'WARNING:.*"Zoned Device: Device managed zones" (smartctl): an SMR disk' && [ "$z2" = "rc=0" ]; then
+    ok "prepare-media #8: an SMR disk (smartctl Zoned Device, -d sat fallback) is named in the plan; a disk without it gets nothing"
+else
+    bad "prepare-media #8: SMR warning" "smr=[$z1]" "cmr=[$z2]"
 fi
 case "$(readlink -f "$FSB/block/sdb" 2>/dev/null)" in
 */usb2/*)

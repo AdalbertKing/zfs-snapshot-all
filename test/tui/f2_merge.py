@@ -64,7 +64,7 @@ def main():
     def check(name, cond, detail=""):
         print(("ok %s" % name) if cond else ("bad %s %s" % (name, detail)))
 
-    def setup(fail):
+    def setup(fail, hist=False):
         jr = [jobrow("pve0", "snapshot", "hourly", d, "44 * * * *", NOW + 22 * 60) for d in DS]
         jr.append(jobrow("solo", "snapshot", "hourly", "tank/solo", "30 * * * *", NOW + 8 * 60))
         jr.append(jobrow("pve0", "snapshot", "daily", "hdd/data", "10 16 * * *", NOW + 20 * 3600))
@@ -78,10 +78,8 @@ def main():
         ui.data.stats = {"runs": runs}
         ui.jobrows = jr
         ui.prz_open = set()
-        try:
-            ui.runrows = m.build_runs(ui.data, jr, NOW, True, False, opened=ui.prz_open)
-        except TypeError:      # the TUI before U171 (negative control)
-            ui.runrows = m.build_runs(ui.data, jr, NOW, True, False)
+        ui.prz_done = hist     # U193: Enter rebuilds in the view the UI is in
+        ui.runrows = m.build_runs(ui.data, jr, NOW, True, False, opened=ui.prz_open, view="history" if hist else None)
         ui.screen = "zadania"
         ui.cursor["zadania"] = ui.run_cursor_for(None)
 
@@ -113,7 +111,7 @@ def main():
     check("control-one-dataset-is-plain-row", solo and not any(r.get("agg") for r in solo)
           and not any("> snapshot hourly: solo" in ln for ln in t.splitlines()), "solo=%r" % solo)
 
-    setup(True)
+    setup(True, hist=True)
     c = ui.cursor["zadania"]
     r = ui.runrows[c]
     check("u171-failure-padl-1-3-collapsed", r.get("agg") and m.run_result(r) == u"BŁĄD 1/3"
