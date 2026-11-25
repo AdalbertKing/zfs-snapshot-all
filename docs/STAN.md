@@ -4,22 +4,22 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-25, `main` = `f10f8e08`; paczka 1.0.30 = gałąź `batch/1.0.30` (PR do `main`).
+Stan na: 2026-11-25, `main` = `ad0b7d72`; kandydat 1.0.30 = `main` po scaleniu tego PR-a.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
 | ostatnia wersja (wydana) | 1.0.29 (wydana 2026-11-22), zfsbackup `c73230a`: `deploy.sh --smtp-relay` (PR #1321, #1323) | `CHANGELOG.md` `[1.0.29]`; SHA z wyniku publikacji 2026-11-22 |
-| paczka, niewydana | 1.0.30 (uwagi właściciela `UWAGI-zfsbackup-paczka.md`): nazwa instalacji i pełna nazwa hosta w nadawcy i temacie każdego maila (`deploy.sh --site`); rc 75 informacją bez maila, rc 8 ostrzeżeniem; raport: replika jednym wierszem, pełne nazwy; wiek nośnika od ostatniej zakończonej kopii + alarm STALLED (1 h / 6 h); F2 kolejka/historia (Ctrl-W); kreator repliki: najnowsza migawka, uwaga o potomnych przy zerze; SMR w `prepare-media`; sumy bajtów ponad 2 GiB pod mawk (`%.0f`) | `CHANGELOG.md` `[Unreleased]` |
+| kandydat, niewydany | 1.0.30 (uwagi właściciela `UWAGI-zfsbackup-paczka.md` i przejście labu pve10, PR #1328-#1336): nazwa instalacji i pełna nazwa hosta w nadawcy i temacie każdego maila (`deploy.sh --site`); rc 75 informacją bez maila, rc 8 ostrzeżeniem; raport: replika jednym wierszem, pełne nazwy; wiek nośnika od ostatniej zakończonej kopii + alarm STALLED (1 h / 6 h); F2 kolejka/historia (Ctrl-W); kreator repliki: najnowsza migawka, uwaga o potomnych przy zerze; SMR w `prepare-media`; sumy bajtów ponad 2 GiB pod mawk (`%.0f`); bajty każdego biegu z silnika (rekord statystyk `bytes`/`job`); zdejmowanie osieroconego holdu `zfssnapall_inflight`; linie silnika po polsku w raporcie; poprawki F2 z labu | `CHANGELOG.md` `[1.0.30]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | REV-20261122-B01 APPROVED i CLOSED (PR #1324, #1325); pve9 `alertmail` 238/0 na `69a43d14`; bateria pve9 `remote-battery.sh 6fd626b5 14976742`: 10 suit rc 0; właściciel polecił publikację 2026-11-22 („Publikuj 1.0.29”, W12.4) | ten PR |
+| gotowość kandydata (W12.1) | REV-20261125-B01 (paczka `1ab9e318..ad0b7d72`) zgłoszony tym PR-em, czeka na recenzenta; bateria pve9 `cec3a31b`: 38 suit rc 0; `468262df`: 29 suit rc 3 (zdalne MANUAL); domykająca `remote-battery.sh ad0b7d72 468262df`: w opisie PR; właściciel NIE polecił jeszcze publikacji („Jeszcze nie”, 2026-11-25) | ten PR |
 
 ## Recenzje
 
 Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 
-| REV | stan 2026-11-22 | źródło |
+| REV | stan 2026-11-25 | źródło |
 |---|---|---|
 | REV-20261118-B01 (od zera P0: PR #1294; F1 fail-closed: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B02 (`--recursive`, konto bez checkoutu: #1297; F1: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
@@ -27,6 +27,7 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV-20261118-B04 (okna przeglądania, F4: #1296, #1298, #1299, #1301, #1303) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261119-B01 (`install.sh`, README, izolacja testu tui: PR #1312) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
 | REV-20261122-B01 (`--smtp-relay`: PR #1321; F1/F2: #1323) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
+| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336) | IMPLEMENTED (zgłoszony tym PR-em) | `docs/internal/reviews/responses/REV-20261125-B01.md` |
 
 ## Hosty
 
