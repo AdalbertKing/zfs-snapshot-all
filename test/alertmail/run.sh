@@ -1298,7 +1298,7 @@ PYREL
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
             PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/site.ini" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>&1
-            _sd=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("SUBJECT:",m["Subject"]);print("FROM:",m["From"])' "$hb_dir/bin/sm.eml" 2>&1)
+            _sd=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("SUBJECT:",m["Subject"]);print("FROM:",m["From"]);print("SITENOTE:",any("Bez nazwy instalacji" in p.get_content() for p in m.walk() if p.get_content_type()=="text/plain"))' "$hb_dir/bin/sm.eml" 2>&1)
             rm -rf "$hb_dir/nst" "$hb_dir/bin/sm.eml"
             PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/site.ini" ZFS_ALERT_MODE=immediate ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
             bash "$hb_dir/notify-fail.sh" "h profile__relacja-migawki-x__lsrc_yearly stale (d)" "CRITICAL dataset=d pattern=automated_yearly newest=automated_yearly_2025-01-01_00-00-01 age=9000h" >/dev/null 2>&1
@@ -1306,6 +1306,7 @@ PYREL
             _fq=$(hostname -f 2>/dev/null || hostname)
             if printf '%s' "$_sd" | grep -qE '^SUBJECT: \[ZFS\]\[REPORT\] Site-A pve1\.site-a\.test [^ ]+: 2 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_sd" | grep -qF 'FROM: "zfs-backup Site-A pve1.site-a.test" <' \
+               && printf '%s' "$_sd" | grep -qF 'SITENOTE: False' && printf '%s' "$_rm" | grep -qF 'Bez nazwy instalacji (firmy)' \
                && printf '%s' "$_sn" | grep -qE '^Subject: \[ZFS\]\[ALERT\] Site-A pve1\.site-a\.test: migawki-x -- ' \
                && printf '%s' "$_sn" | grep -qF 'From: "zfs-backup Site-A pve1.site-a.test" <' \
                && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] pve1.site-a.test " \
