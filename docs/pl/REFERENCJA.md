@@ -599,7 +599,8 @@ Rekordy `snapsend.sh`/`snapget.sh` niosą `label` (relację, z `-L`; pusty, gdy 
 przebiegu, z `zfs send -v -P`; brak pola, gdy nic nie zmierzono) i `job` (zadanie crona, eksportowane
 przez `zfs-job.sh`). „Dopisane” w raporcie dziennym, `job-stats --runs` (`xfers`) i historia
 Przebiegów F2 liczą z nich każde zadanie i przebieg; bez nich wracają do `written` migawek celu
-utworzonych w oknie. Rekordy `delsnaps.sh` niosą zamiast tego
+utworzonych w oknie. Raport bierze rekordy zadania dopiero, gdy pokrywają całe okno (jest rekord
+starszy niż jego początek), więc tydzień po aktualizacji nie jest liczony z jednego dnia rekordów. Rekordy `delsnaps.sh` niosą zamiast tego
 `pattern`/`deleted`/`kept`, bo robi prune, a nie transfer. `status` to `success`, błąd albo
 odrębny niesukces, jak `skipped_paused` (relacja jest spauzowana), `skipped_lock` lub
 `snapshot_only`, dzięki czemu pominięty przebieg nigdy nie zostanie odczytany jako świeży backup.

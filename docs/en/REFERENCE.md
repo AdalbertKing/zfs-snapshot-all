@@ -593,7 +593,9 @@ has none), `target` and `resumed` (a real boolean). Since 1.0.30 they also carry
 transfers carried, from `zfs send -v -P`; absent when nothing was measured) and `job` (the cron job,
 exported by `zfs-job.sh`). The daily report's "dopisane" (added), `job-stats --runs` (`xfers`) and
 the F2 Runs history credit each job and run from these; without them they fall back to the
-`written` of target snapshots created in the window. `delsnaps.sh` records carry
+`written` of target snapshots created in the window. The report uses the records for a job only
+once they cover the whole window (a record older than its start), so the week after an update
+is not reported from one day of records. `delsnaps.sh` records carry
 `pattern`/`deleted`/`kept` instead, since it prunes rather than transfers. `status` is `success`,
 a failure, or a distinct non-success such as `skipped_paused` (the relation is paused),
 `skipped_lock` or `snapshot_only`, so a skipped run can never be read back as a fresh backup.

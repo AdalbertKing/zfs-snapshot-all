@@ -1427,6 +1427,11 @@ for p in m.walk():
             # rc=0 run, no snapshot of the target (no zfs data), one record of 1610612736 B =
             # exactly 1.5 GiB, which the job-table row prints as "1.50G" (human_bytes_in, %.2fG).
             # Control, same case: an EMPTY stats file -> no such figure on the row.
+            # Live report on pve10 (2026-11-25): records exist only from the engine update on, so
+            # a week's window summed one day. The figure is used only for a job with a record
+            # OLDER than the window (every run of the window measured): s4.stats carries one from
+            # 30 days ago (777 B, outside the sum); s4.recent has only the record in the window
+            # -> the old measurement, no 1.50G.
             cat > "$hb_dir/bin/crontab" <<'CT4S'
 #!/bin/sh
 echo '0 22 * * * /x/zfs-job.sh "h replica copy (usb1)" -- /x/snapsend.sh -m "automated_daily_" "rpool/data" "hdd/copy"'
@@ -1436,9 +1441,11 @@ CT4S
                 printf '%sT10:43:00+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_yd"
             } > "$_l4s"
             printf '{"time":"%s","script":"snapsend.sh","label":"rel1","dataset":"rpool/data","target":"hdd/copy","status":"success","duration_s":2580,"resumed":false,"bytes":1610612736,"job":"h replica copy (usb1)"}\n' \
-                "$(date -u +%FT%TZ)" > "$hb_dir/s4.stats"
+                "$(date -u +%FT%TZ)" > "$hb_dir/s4.recent"
+            { printf '{"time":"%s","script":"snapsend.sh","label":"rel1","dataset":"rpool/data","target":"hdd/copy","status":"success","duration_s":60,"resumed":false,"bytes":777,"job":"h replica copy (usb1)"}\n' \
+                "$(date -u -d '-30 days' +%FT%TZ)"; cat "$hb_dir/s4.recent"; } > "$hb_dir/s4.stats"
             : > "$hb_dir/s4.empty"
-            for _v4 in s4.stats s4.empty; do
+            for _v4 in s4.stats s4.recent s4.empty; do
                 rm -f "$hb_dir/q.processing" "$hb_dir/bin/mail.out"; _relq
                 PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l4s" ZFS_STATS_LOGS="$hb_dir/$_v4" ZFS_DIGEST_LAYOUT=jobs \
                 ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r4s.err"
@@ -1447,10 +1454,27 @@ CT4S
             cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
             if grep -E 'replica copy \(usb1\)' "$hb_dir/s4.stats.out" | grep -qF '1.50G' \
                && ! grep -E 'replica copy \(usb1\)' "$hb_dir/s4.empty.out" | grep -qF '1.50G' \
-               && grep -qE 'replica copy \(usb1\)' "$hb_dir/s4.empty.out"; then
-                ok "digest #4: 'dopisane' of a job comes from the engine's stats records (1610612736 B -> 1.50G on its row, host dropped from the key); with no records the figure is absent"
+               && ! grep -E 'replica copy \(usb1\)' "$hb_dir/s4.recent.out" | grep -qF '1.50G' \
+               && grep -qE 'replica copy \(usb1\)' "$hb_dir/s4.empty.out" \
+               && grep -qE 'replica copy \(usb1\)' "$hb_dir/s4.recent.out"; then
+                ok "digest #4: 'dopisane' of a job comes from the engine's stats records (1610612736 B -> 1.50G on its row, host dropped from the key) once the job was recorded since before the window; only records inside the window, or none -> the old measurement"
             else
-                bad "digest #4: dopisane z rekordow silnika" "with records: $(grep -E 'replica copy' "$hb_dir/s4.stats.out" | head -3)" "empty: $(grep -E 'replica copy' "$hb_dir/s4.empty.out" | head -3)" "stderr: $(head -5 "$hb_dir/r4s.err")"
+                bad "digest #4: dopisane z rekordow silnika" "recent only: $(grep -E 'replica copy' "$hb_dir/s4.recent.out" | head -3)" "with records: $(grep -E 'replica copy' "$hb_dir/s4.stats.out" | head -3)" "empty: $(grep -E 'replica copy' "$hb_dir/s4.empty.out" | head -3)" "stderr: $(head -5 "$hb_dir/r4s.err")"
+            fi
+
+            # #2, live report on pve10 (2026-11-25): an event's last line was the media gate's
+            # "leaving 'replab' imported: this run did not import it, ..." in English. pl_line is
+            # cut out of the digest and run on it (and on a line it must leave alone).
+            _plx=$(sed -n '/^PL_STAMP = /,/^    return s$/p' "$hb_dir/digest.sh" | python3 -c '
+import re, sys
+exec(sys.stdin.read())
+print(pl_line("2026-11-25 14:32:56 - leaving '"'"'replab'"'"' imported: this run did not import it, so putting it away is not this run'"'"'s call."))
+print(pl_line("cannot receive: out of space"))' 2>&1)
+            if [ "$(printf '%s\n' "$_plx" | sed -n 1p)" = "pula replab zostaje zaimportowana: ten bieg jej nie importował, więc nie on ją odkłada" ] \
+               && [ "$(printf '%s\n' "$_plx" | sed -n 2p)" = "cannot receive: out of space" ]; then
+                ok "digest #2: the media gate's 'leaving <pool> imported' line is said in Polish; an unknown engine line stays verbatim"
+            else
+                bad "digest #2: leaving imported" "$_plx"
             fi
 
             # THE STATISTICS PAGE ON A COLLECTOR (owner, 2026-11-16, pve0 / pve2 pages): a
