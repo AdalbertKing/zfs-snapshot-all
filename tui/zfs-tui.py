@@ -595,7 +595,10 @@ def human_bytes(n):
         if n < 1024 or unit == "PiB":
             if unit == "B":
                 return "%d B" % n
-            return ("%.1f %s" % (n, unit)).replace(".", ",")
+            # Przecinek dziesietny tylko w oknach polskich (LANG_CAT pusty = pl, jak _());
+            # angielskie okno mowilo "551,2 MiB of 960,0 MiB" (lab F2 25.11).
+            t = "%.1f %s" % (n, unit)
+            return t.replace(".", ",") if not LANG_CAT else t
         n /= 1024.0
     return "?"
 
@@ -2846,7 +2849,10 @@ def run_pairs(r, now, ch):
             pairs.append((_(u"Czas"), fmt_dur(r["end"] - r["start"])))
         if r.get("fold_n"):
             pairs.append((_(u"Zwinięte"), _(u"udane przebiegi: %d, od %s (ten = ostatni)") % (
-                r["fold_n"], time.strftime("%H:%M", time.localtime(r["fold_from"])))))
+                # Lab F2 25.11: w historii 72 h zwiniecie siega dni wstecz -- sama godzina
+                # ("od 18:36") wskazywala dzisiaj. Data, gdy poczatek jest innego dnia.
+                r["fold_n"], time.strftime("%H:%M" if time.localtime(r["fold_from"])[:3] == time.localtime(r["at"])[:3]
+                                           else DT_FMT, time.localtime(r["fold_from"])))))
         if r.get("rc") == 75:
             pairs.append((_(u"Powód"), _(u"pominięty: trwał inny przebieg tego zadania (blokada)")))
         elif r.get("err"):
@@ -2903,6 +2909,19 @@ def run_children(r, data, now, ch):
         return {"items": []}
     items, seen = [], set()
     prog = (data.progress or {}).get("jobs") or []
+    it = r.get("item") or {}
+    if it.get("kind") == "replica":
+        # Replika nie ma sekcji list-jobs -- jej zrodla i cel sa w rekordzie repliki
+        # (lab F2 25.11: dol pokazywal "brak datasetow tego zadania").
+        rp = it.get("replica") or {}
+        srcs = rp.get("sources") or ([rp["source"]] if rp.get("source") else [])
+        dst = rp.get("dst") or u"?"
+        tot = run_bytes(r, data) if len(srcs) == 1 else None
+        for s_ in srcs:
+            items.append({"cells": [s_, dst, hbytes_short(tot) if tot is not None else u"-"],
+                          "pairs": [(_(u"Źródło"), s_), (_(u"Cel"), dst)],
+                          "title": u"%s -- %s" % (r["name"], s_)})
+        return {"items": items}
     for j in run_jobs(r):
         if True:
             src, dst = job_src_dst(j)

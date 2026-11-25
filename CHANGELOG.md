@@ -41,6 +41,9 @@ when they change how the tool is used.
   older snapshots, and a push to a remote target (which read "?"), get a real figure. The report
   switches a job to these figures once its records cover the whole window (a week after the
   update, for a new job a week after its first run); until then it keeps the old measurement.
+- Fixed (F2): a replica run's lower panel said "this job has no datasets"; it lists the replica's
+  source -> target. The English window wrote sizes with a decimal comma ("551,2 MiB"). A folded
+  prune row that started on an earlier day said "since 18:36" without the date.
 - Fixed: the Polish daily report showed engine lines in English: the quiesce DEGRADED/DEGRADING
   lines (cause and "Zdarzenia z okresu") and the media gate's "holds ... -- this run leaves it
   alone" skip and "leaving <pool> imported"; they are said in Polish. Other engine text stays verbatim.
