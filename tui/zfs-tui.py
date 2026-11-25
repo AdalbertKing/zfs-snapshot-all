@@ -3393,7 +3393,9 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
     # Wlasciciel 2026-11-18: przelaczniki WIDOKU listy (wykonane, grupowanie) nie sa akcjami
     # okna -- schodza z paska F na ramke listy, Ctrl-W i Ctrl-G (jak Ctrl-R, Ctrl-O).
     foot = (_(u"Enter pełne okno zadania  Tab do źródło → cel") + u"  Ctrl-G " + (_(u"oś czasu") if grouped else _(u"grupuj"))
-            + u"  Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if n_runs else ""
+            + u"  Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if n_runs else         ((u"Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if rows else "")
+    # 2026-11-25: an empty history still has the "now" line -- without the hint the operator
+    # has no way back to the queue shown on the frame.
     return render_tabbed(data, width, height, now, ch, "zadania", title,
                          [_(u"Kiedy"), _(u"Zadanie") if grouped else _(u"Relacja"), _(u"Co"), _(u"Wynik"), _(u"Czas"), _(u"Dane")], cells, cursor, foot,
                          det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 1, 3, 2, 5, 4], flex=1)
