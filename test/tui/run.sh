@@ -978,6 +978,39 @@ if [ "$(uxb sum)" = "3000" ] && [ "$(uxb ws)" = "3000" ] && [ "$(uxb none)" = "N
 else
     bad "przebiegi #16: run_xfer_bytes" "$UXB"
 fi
+# Lab F2 25.11: (N2) dol przebiegu repliki -- zrodlo -> cel z rekordu repliki (byl "brak
+# datasetow"); jedno zrodlo dostaje bajty biegu, dwa -- "-". (N1) human_bytes: przecinek
+# dziesietny tylko w oknie polskim (pusty LANG_CAT), angielskie -- kropka.
+URC="$("$PY" - "$TUI" <<'PYEOF'
+import importlib.util, sys, time
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+class D: pass
+S = 1700000000; E = S + 60
+iso = lambda ep: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ep))
+d = D(); d.stats = {"xfers": [{"time": iso(S + 10), "bytes": 2048, "job": u"pve10 replica copy (sejf-a)"}]}; d.progress = {}
+rp = {"name": "sejf-a", "sources": ["hdd/backups"], "dst": "replab/replica"}
+r = {"kind": "run", "past": True, "name": u"sejf-a", "label": u"replica copy (sejf-a)", "start": S, "end": E,
+     "item": {"kind": "replica", "replica": rp}, "items": [], "jobs": []}
+k = m.run_children(r, d, E + 10, None)["items"]
+print("one=%s" % "|".join(k[0]["cells"]) if k else "one=EMPTY")
+r2 = dict(r, item={"kind": "replica", "replica": dict(rp, sources=["hdd/a", "hdd/b"])})
+k2 = m.run_children(r2, d, E + 10, None)["items"]
+print("two=%s" % ";".join("|".join(x["cells"]) for x in k2))
+m.LANG_CAT = {}
+print("pl=%s" % m.human_bytes(1536 * 1024))
+m.LANG_CAT = {"x": "y"}
+print("en=%s" % m.human_bytes(1536 * 1024))
+PYEOF
+)"
+URC="$(printf '%s\n' "$URC" | tr -d '\r')"
+urc() { printf '%s\n' "$URC" | sed -n "s/^$1=//p"; }
+if [ "$(urc one)" = "hdd/backups|replab/replica|2.0K" ] && [ "$(urc two)" = "hdd/a|replab/replica|-;hdd/b|replab/replica|-" ] \
+   && [ "$(urc pl)" = "1,5 MiB" ] && [ "$(urc en)" = "1.5 MiB" ]; then
+    ok "przebiegi lab F2: dol repliki = zrodlo -> cel z rekordu repliki (jedno zrodlo z bajtami biegu, dwa '-'); human_bytes: przecinek tylko po polsku"
+else
+    bad "przebiegi lab F2: dol repliki / human_bytes" "$URC"
+fi
 if [ "$(uwp kv_first)" = "0" ] && [ "$(uwp kv_gap2)" = "True" ] && [ "$(uwp kv_gap3)" = "True" ]; then
     ok "panele U98: detail_kv -- pusta linia przed kazdym naglowkiem grupy, ale nie przed pierwszym (na samej gorze)"
 else
