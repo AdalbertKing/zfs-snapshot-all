@@ -1323,20 +1323,21 @@ PYREL
             # because a copy still holds the medium is information: no "needs attention", a
             # grey row, the cause in Polish naming the medium and since when, "-" for a time
             # it never took (it printed "-1s"). rc 8 is a warning with its own count: the
-            # table said "errors 7" on a yellow row. Discriminator: alfa's last run is the
-            # skip (the long copy has no END yet); gamma ran rc 1 then rc 8 -> "1 / 1", where
-            # the old count said 2. Control: the subject counts only gamma.
+            # table said "errors 7" on a yellow row. Discriminator: the replica usb1's last run
+            # is the skip (the long copy has no END yet); gamma ran rc 1 then rc 8 -> "1 / 1",
+            # where the old count said 2. Control: the subject counts only gamma. The replica
+            # label "replica copy (usb1)" is ONE row "usb1" (#6/#20: it was "copy (usb1)").
             cp "$hb_dir/bin/crontab" "$hb_dir/crontab.k75"
             cat > "$hb_dir/bin/crontab" <<'CT75'
 #!/bin/sh
-echo '0 * * * * /x/zfs-job.sh "h profile__relacja-alfa__hourly snapshot (vm-1)" -- /x/y'
+echo '0 22 * * * /x/zfs-job.sh "h replica copy (usb1)" -- /x/y'
 echo '0 2 * * * /x/zfs-job.sh "h profile__relacja-gamma__daily snapshot (vm-3)" -- /x/y'
 CT75
             _l75="$hb_dir/r75.log"
-            {   printf '%sT09:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-alfa__hourly snapshot (vm-1)\n' "$_yd"
-                printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-alfa__hourly snapshot (vm-1)\n' "$_yd"
+            {   printf '%sT09:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
+                printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
                 printf "%s 22:00:01 - a copy onto 'usb1' is already running since 2026-11-24 18:05 (pid 4242) -- this run is skipped, the medium is not touched\n" "$_yd"
-                printf '%sT22:00:01+00:00 ZFS-JOB END h profile__relacja-alfa__hourly snapshot (vm-1) rc=75\n' "$_yd"
+                printf '%sT22:00:01+00:00 ZFS-JOB END h replica copy (usb1) rc=75\n' "$_yd"
                 printf '%sT02:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-gamma__daily snapshot (vm-3)\n%s 02:00:01 - padlo\n' "$_yd" "$_yd"
                 printf '%sT02:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=1\n' "$_yd"
                 printf '%sT03:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-gamma__daily snapshot (vm-3)\n' "$_yd"
@@ -1356,12 +1357,15 @@ for p in m.walk():
         for r in re.findall(r"<tr class=.[a-z]*.>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))
         for r in re.findall(r"<tr class=.(?:skip|warn).",p.get_content()): print("CLS:",r)' "$hb_dir/bin/sm.eml" 2>&1)
             cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
-            if printf '%s' "$_r75" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 1 z 3 relacji wymaga uwagi' \
-               && printf '%s' "$_r75" | grep -qE '^alfa +.*trwa poprzedni bieg \(pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05 \(pid 4242\)\)' \
+            # (a long subject is folded as "Subject:" CRLF " [ZFS]..." -- the parser keeps the space)
+            if printf '%s' "$_r75" | grep -qE 'SUBJECT: +\[ZFS\]\[REPORT\] .*: 1 z 4 relacji wymaga uwagi' \
+               && printf '%s' "$_r75" | grep -qE '^usb1 +.*trwa poprzedni bieg \(pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05 \(pid 4242\)\)' \
+               && printf '%s' "$_r75" | grep -qE '^usb1 +trwa od 24[.]11 18:05 +trwa poprzedni bieg' \
                && printf '%s' "$_r75" | grep -qF "CLS: <tr class='skip'" \
                && printf '%s' "$_r75" | grep -qE '^ROW: .*\|1\|\|0\|\|.*\|-\|\|-\|\|pominięty: trwa kopia na nośnik usb1' \
                && printf '%s' "$_r75" | grep -qE '^ROW: .*rc=8\|\|2\|\|1 / 1\|' \
                && printf '%s' "$_r75" | grep -qF 'zamrożenie gościa na pve1 nie powiodło się: guest agent not' \
+               && ! printf '%s' "$_r75" | grep -qF 'copy (usb1)' \
                && ! printf '%s' "$_r75" | grep -q -- '-1s'; then
                 ok "digest rc 75 / rc 8: a skip is grey, says what runs since when, '-' for no time, not 'needs attention'; rc 8 is a warning count ('1 / 1'), its cause the Quiesce[host] line"
             else
@@ -1381,6 +1385,7 @@ for p in m.walk():
 echo '4 * * * * /x/zfs-job.sh "h snaponly_src__so1__hourly prune (so1-src-data)" -- /x/delsnaps.sh -L so1 "u@10.0.0.9:rpool/data" "h_automated_hourly" -H24'
 echo '24 * * * * /x/zfs-job.sh "h hourly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_hourly_" -R "u@10.0.0.9:rpool/data"'
 echo '34 3 1 * * /x/zfs-job.sh "h monthly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_monthly_" -R "u@10.0.0.9:rpool/data"'
+echo '44 3 * * 0 /x/zfs-job.sh "h weekly snapshot (so1-data)" -- /x/snapget.sh -s -m "h_automated_weekly_" -R "u@10.0.0.9:rpool/data"'
 echo '7 2 * * * /x/zfs-job.sh "h profile__relacja-pas__lsrc_daily snapshot (local-vm-1)" -- /x/snapget.sh -m "h_automated_daily_" -e "rpool/data/vm-1" "hdd/b"'
 CTSO
             printf '#!/bin/sh\ncase "$1" in\n status) echo %s ;;\n monitor) echo %s ;;\nesac\n' \
@@ -1415,9 +1420,9 @@ PYSO
             _em=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("".join(p.get_content() for p in m.walk() if p.get_content_type()=="text/html"))' "$hb_dir/bin/sm.eml" 2>&1)
             mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
             if printf '%s' "$_so" | grep -q '^H2 ▸ so1 (migawki zdalne)2 biegi, 0 błędów' \
-               && printf '%s' "$_so" | grep -q '^TR czyszczenie, szczebel godzinowy | u@10.0.0.9:rpool/data' \
-               && printf '%s' "$_so" | grep -q '^TR migawka godzinowa | u@10.0.0.9:rpool/data' \
-               && printf '%s' "$_so" | grep -q '^P bez biegu w oknie: migawka miesięczna (so1-data)$' \
+               && printf '%s' "$_so" | grep -q '^TR czyszczenie, szczebel godzinowy | rpool/data na 10.0.0.9' \
+               && printf '%s' "$_so" | grep -q '^TR migawka godzinowa | rpool/data na 10.0.0.9' \
+               && printf '%s' "$_so" | grep -q '^P bez biegu w oknie: migawka tygodniowa (so1-data)$' \
                && ! printf '%s' "$_so" | grep -q 'H2 ▸ \(snapshot\|prune\|so1-data\|hourly\)' \
                && printf '%s' "$_so" | grep -q '^TR migawka dobowa | rpool/data/vm-1 -> hdd/b | [^|]* | 1 | 0 | - | - |' \
                && printf '%s' "$_so" | grep -q '^P kopia pasywna: każdy bieg bierze najnowszą migawkę' \

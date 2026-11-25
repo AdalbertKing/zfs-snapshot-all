@@ -1176,9 +1176,18 @@ def tier_of(t):
     side = u" (źródło)" if re.match(r"^(l?src)_", t or "") else ""
     return base, side
 
+# A replica's job (gen-cron [replica:]): "replica copy (<name>)", job-stats keeps it without
+# the host. ANY_RE took "replica " for the host prefix and made a relation "copy (<name>)"
+# beside the replica's own monitor row "<name>": one replica, two rows, counted twice in
+# the subject, an English name in a Polish report (kancelaria 2026-11-25, #6/#20/#21).
+REP_RE = re.compile(r"^(?:\S+ )?replica copy \((.+)\)$")
+
 def parse_label(k):
     """-> relation name (None for a job of no relation), task words, tier base."""
     k = re.sub(r" -- .*$", "", k)
+    m = REP_RE.match(k)
+    if m:
+        return m.group(1), u"kopia na nośnik", "", m.group(1)
     m = REL_RE.match(k) or SO_RE.match(k)
     if m:
         rel, tier, word, scope = m.group(1), m.group(2), m.group(3), m.group(4)
@@ -1297,12 +1306,21 @@ for ln in rd("jobs.tsv").splitlines():
         jobs[f[1]]["ds"].append(f[2:9])
     elif f[0] == "S" and len(f) >= 2:
         relname, task, base, scope = parse_label(f[1])
+        # #5 (kancelaria 2026-11-25): "no run in the window: monthly/yearly snapshot" in
+        # yellow, every week -- a job whose period is longer than the window had no run to
+        # have. Its freshness is the monitors' question, not this list's.
+        if DAYS < {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0):
+            continue
         owner = relname or scope_rel.get(scope)
         idle = rel(owner or scope or task)["idle"]
         t = task + (" (" + scope + ")" if scope and owner else "")
         if t not in idle:    # the same label in two cron lines is one missing job, not two
             idle.append(t)
 
+# A replica (no status.json relation of that name) is said as one.
+for x in rels.values():
+    if x["kind"] == "-" and any(REP_RE.match(j["k"]) for j in x["jobs"]):
+        x["kind"] = "replika"
 # A relation with no copy has one side only: "(źródło)" on its prune says nothing there.
 for x in rels.values():
     if not any(j["send"] and j["tg"] for j in x["jobs"]):
@@ -1388,14 +1406,21 @@ def log_causes(keys):
 for k, c in log_causes(set(k for k, j in jobs.items() if j["rc"] not in ("0", ""))).items():
     jobs[k]["err"] = c
 
+def src_name(d):
+    """A remote source 'account@host:dataset' as 'dataset na host': in the mail the first
+    form reads as an address, and the mail client made it a mailto link (chello 2026-11-25)."""
+    m = re.match(r"^(?:[^@/:\s]+@)?([^:/\s]+):(\S+)$", d or "")
+    return u"%s na %s" % (m.group(2), m.group(1)) if m else d
+
 def obj(j):
-    """What the job acts on, as zfs list names it: the sources (siblings shortened), -> target."""
+    """What the job acts on, as zfs list names it: the sources, -> target. Full names: the
+    sibling shortening wrote 'hdd/backups, data, rpool/data' -- which 'data'? (chello)."""
     out = []
-    for i, d in enumerate(j["srcs"]):
-        if i and d.rsplit("/", 1)[0] == j["srcs"][0].rsplit("/", 1)[0]:
-            d = d.rsplit("/", 1)[-1]
-        out.append(d)
-    o = ", ".join(out) or j["scope"] or "-"
+    for d in j["srcs"]:
+        d = src_name(d)
+        if d not in out:
+            out.append(d)
+    o = ", ".join(out) or src_name(j["scope"]) or "-"
     return o + (" -> " + j["tg"] if j["send"] and j["tg"] else "")
 
 def wrap(prefix, text, width=78, more=0):
@@ -1440,6 +1465,14 @@ for x in rels.values():
         # No run of the window succeeded: the newest snapshot the monitor saw, if any.
         seen = [re.search(r"newest=\S*?(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)", m.get("reason") or "") for m in mons]
         x["newest"] = max(("%s %s:%s" % g.groups() for g in seen if g), default="")
+    # #25 (kancelaria 2026-11-25): a copy running since yesterday had NAJNOWSZA "-". When
+    # nothing newer finished, the column says since when the running copy runs.
+    x["newest_cell"] = when(x["newest"]) if x["newest"] else "-"
+    for j in skip:
+        ms = re.search(r" od (\d{4}-\d\d-\d\d \d\d:\d\d)", j.get("err") or "")
+        if ms and (not x["newest"] or ms.group(1) > x["newest"]):
+            x["newest_cell"] = u"trwa od " + when(ms.group(1))
+            break
     x["runs"] = sum(j["n"] for j in live)
     x["fails"] = sum(j["f"] for j in live)
     if bad:
@@ -1475,7 +1508,8 @@ for x in rels.values():
         last = max(j["lw"] for j in deg)
         what = (u"%s bez zamrożenia gościa, %s rc=8" % (tasks[0], when(last))) if len(tasks) == 1 \
             else (u"%s bez zamrożenia gościa, ostatnio %s rc=8" % (n_tasks(len(deg)).replace("zadania", "zadanie"), when(last)))
-        lines = wrap("", ", ".join(obj(j) for j in deg), 75)
+        # one object once: the daily and the weekly job name the same dataset (chello: twice)
+        lines = wrap("", ", ".join(dict.fromkeys(obj(j) for j in deg)), 75)
         lines.append(u"migawka jest, ale spójna jak po nagłym wyłączeniu gościa")
         causes = distinct_causes(deg)
         for c in causes[:2]:
@@ -1534,10 +1568,11 @@ def cut(s, n):
     return s if len(s) <= n else s[:n - 3] + "..."
 # Variant A (owner 2026-11-04): no kind column -- "migawki lokalne" told migawki-a from
 # migawki-b nothing; what tells relations apart is in DO ZROBIENIA and in the attachment.
-out.append("%-*s  %-11s  %s" % (w, "RELACJA", "NAJNOWSZA", "STAN"))
-out.append("%s  %s  %s" % ("-" * w, "-" * 11, "-" * max(4, 74 - w - 13)))
+w2 = max([11] + [len(x["newest_cell"]) for x in order])
+out.append("%-*s  %-*s  %s" % (w, "RELACJA", w2, "NAJNOWSZA", "STAN"))
+out.append("%s  %s  %s" % ("-" * w, "-" * w2, "-" * max(4, 74 - w - w2 - 2)))
 for x in order:
-    out.append(u"%-*s  %-11s  %s" % (w, cut(x["name"], w), when(x["newest"]) if x["newest"] else "-", x["state"]))
+    out.append(u"%-*s  %-*s  %s" % (w, cut(x["name"], w), w2, x["newest_cell"], x["state"]))
 if not order:
     out.append(u"(brak relacji i zadań na tym hoście)")
 if todo:
