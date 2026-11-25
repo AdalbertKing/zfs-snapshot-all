@@ -485,6 +485,34 @@ else
     echo "     record: $(cat "$pg_tmp/rrecord" 2>/dev/null)"
 fi
 
+# L9 (lab pve10 2026-11-25): a failed transfer keeps its hold while a resume token exists; when
+# the token then disappears (target destroyed, `zfs receive -A`), the next run recorded its own
+# snapshot over the old record and the old hold stayed for good. Discriminator: a record naming
+# @old, then a new hold on @new -- @old must be released and the record cleared; a record
+# naming the SAME snapshot must not be released.
+mkdir -p "$pg_tmp/l9lock"
+( set +u; VERBOSE=0; LOCKDIR="$pg_tmp/l9lock"
+  . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+  zfs() { echo "zfs $*" >> "$pg_tmp/l9calls"; }
+  record_inflight_snap "tank/dst" "hdd/src" "hdd/src@old"
+  release_stale_inflight "tank/dst" "hdd/src" "hdd/src@new" "" ""
+  read_inflight_snap "tank/dst" "hdd/src" > "$pg_tmp/l9left"
+  record_inflight_snap "tank/dst" "hdd/src" "hdd/src@new"
+  release_stale_inflight "tank/dst" "hdd/src" "hdd/src@new" "" ""
+  read_inflight_snap "tank/dst" "hdd/src" > "$pg_tmp/l9same"
+) >/dev/null 2>&1
+_l9_order=1
+for _e in snapget.sh snapsend.sh; do
+    grep -B1 '^    hold_snapshot "\$snapshot"' "$REPO/$_e" | grep -q 'release_stale_inflight "\$tgt_dataset" "\$src_dataset" "\$snapshot"' || _l9_order=0
+done
+if [ "$(cat "$pg_tmp/l9calls" 2>/dev/null)" = "zfs release zfssnapall_inflight hdd/src@old" ] \
+   && [ ! -s "$pg_tmp/l9left" ] && [ "$(cat "$pg_tmp/l9same")" = "hdd/src@new" ] && [ $_l9_order -eq 1 ]; then
+    PASS=$((PASS+1)); echo "PASS L9 a hold left by a failed transfer whose resume state is gone is released before the next hold"
+else
+    FAIL=$((FAIL+1)); echo "FAIL L9 stale in-flight hold"
+    echo "     calls: $(cat "$pg_tmp/l9calls" 2>/dev/null | tr '\n' '|') left: $(cat "$pg_tmp/l9left" 2>/dev/null) same: $(cat "$pg_tmp/l9same" 2>/dev/null) order: $_l9_order"
+fi
+
 # ZFS's two-line diagnostic (OpenZFS 2.1.11 libzfs_sendrecv.c dump_filesystem:
 # "WARNING: could not send %s@%s:\nincremental source (%s@%s) does not exist\n"). The
 # second line starts with "incremental" and was stripped as progress -- pve1's log of

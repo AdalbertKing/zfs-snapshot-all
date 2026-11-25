@@ -683,6 +683,22 @@ clear_inflight_snap() {
     rm -f "$(inflight_snap_file "$1" "${2:-}")"
 }
 
+# Lab L9 (pve10, 2026-11-25): the failure path keeps the hold while a resume token
+# exists. When the token then disappears without a resume -- the target was destroyed
+# or `zfs receive -A` was run by hand -- the resume branch never runs, and the next run
+# used to record its own snapshot over the old one, leaving the old hold with nothing
+# that would ever release it. Called right before a NEW hold is placed: by then the
+# resume branch has either resumed or abandoned (both clear the record), so a record
+# still naming another snapshot is stale.
+release_stale_inflight() {
+    local tgt="$1" src="$2" snap="$3" remote_user="${4:-}" remote_host="${5:-}" old
+    old=$(read_inflight_snap "$tgt" "$src")
+    [ -n "$old" ] && [ "$old" != "$snap" ] || return 0
+    log 1 "Releasing the hold on $old -- left by an earlier failed transfer whose resume state is gone"
+    release_snapshot "$old" "$remote_user" "$remote_host"
+    clear_inflight_snap "$tgt" "$src"
+}
+
 # One-time handover from the pre-v3 file names, run once per dataset before any
 # state is read. Called for its effect; safe to run when there is nothing to do.
 #

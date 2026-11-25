@@ -30,7 +30,13 @@ when they change how the tool is used.
 - Fixed: the transfer rate in the progress records (F2 "· x/s", ETA) is the average since the
   start; it read 0 between `zfs send`'s byte bursts on local copies.
 - Fixed: the English replica wizard said "removable disk" for a fixed disk too (step titles,
-  the disk step, the plan's monitor line); it now says "replica disk".
+  the name step, the disk step, formatting, the replica view, the plan's monitor line); it
+  now says "replica disk".
+- Fixed: a `zfssnapall_inflight` hold left by a failed transfer stayed for good once its resume
+  state was gone (target destroyed, `zfs receive -A`); the next transfer now releases it before
+  placing its own hold. The `-F`/root hint after a failed receive is no longer printed to root.
+- Fixed: the replica wizard's plan said "source is encrypted" when only a child dataset is; it
+  now names the encrypted datasets (raw on an unencrypted dataset is an ordinary copy).
 - Fixed: byte sums above 2 GiB were clamped to 2147483647 under mawk (progress `wire_bytes`,
   and the size of a first copy, so a source over 2 GiB was measured as 2 GiB and a too-small
   disk was not refused).

@@ -1995,6 +1995,7 @@ process_dataset() {
     # the resume branch above; deliberately left held on failure so a stuck
     # resume keeps its source snapshot until it either succeeds or is
     # abandoned.
+    release_stale_inflight "$tgt_dataset" "$src_dataset" "$snapshot" "$remote_user" "$remote_host"
     hold_snapshot "$snapshot" "$remote_user" "$remote_host"
     record_inflight_snap "$tgt_dataset" "$src_dataset" "$snapshot"
 
@@ -2596,7 +2597,9 @@ process_dataset() {
             local _mnt; _mnt=$(zfs get -H -o value mounted "$tgt_dataset" 2>/dev/null)
             if [ "$_mnt" = "yes" ] && [ "$(id -u)" -ne 0 ]; then
                 log 0 "Hint: this receive carries -F (a forced rollback) and '$tgt_dataset' is MOUNTED. Rolling back a mounted dataset unmounts it first, and on Linux a non-root user cannot unmount even with full 'zfs allow' delegation -- so this run could not have succeeded whatever else is true. A collector's copies are not meant to be mounted; that is what canmount=noauto is for. Unmount it once as root: zfs unmount '$tgt_dataset' -- then this pull goes through as the delegated account, with no further root involvement."
-            else
+            elif [ "$(id -u)" -ne 0 ]; then
+                # Lab L9: as root this hint cannot apply (and it was printed under an
+                # unrelated "out of space").
                 log 0 "Hint: this receive carries -F (a forced rollback), which needs to mount/unmount the (local) target. On Linux, non-root users cannot do that even with full 'zfs allow' delegation -- if this failed on a mount/unmount permission error, this run needed root."
             fi
         fi
