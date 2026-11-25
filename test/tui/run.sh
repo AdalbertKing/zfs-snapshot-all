@@ -7910,6 +7910,27 @@ else
     bad "D12: wiersz Datasety po zmianie" "got=[$z2_d12]"
 fi
 
+# L7 (lab pve10 2026-11-25): kreator repliki z dyskiem STALYM mowil po angielsku "5/6 removable
+# disk", "The removable disk must be connected", "Format a new removable disk" i w planie
+# "age of the copy on the removable disk" -- polskie "nosnik" jest neutralne, katalog nie byl.
+# Kontrola: "Nosnik wymienny ..." nadal mowi removable.
+L7="$("$PY" - "$REPO/tui/lang/en.json" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+keys = ["$(rtitle 4 'rodzaj nośnika')", "$(rtitle 5 'nośnik')", "nośnik", "rodzaj nośnika",
+        "Nośnik musi być podłączony. Kopia ląduje pod  <pula>/replica/<dataset źródła>.",
+        "Sformatuj nowy nośnik (dysk zostanie wyczyszczony)", "monitor: wiek kopii na nośniku"]
+bad = [k for k in keys if k not in d or "removable" in d[k]]
+ctl = "removable" in d.get("Nośnik wymienny jest podłączany tylko na czas kopii.", "")
+print("ok" if not bad and ctl else "bad %r control=%s" % (bad, ctl))
+PYEOF
+)"
+if [ "$L7" = ok ]; then
+    ok "L7: teksty kroku nosnika i planu repliki po angielsku neutralne ('replica disk'), nie 'removable' przy dysku stalym; wymienny nadal 'removable'"
+else
+    bad "L7: angielskie 'removable disk' na sciezce dysku stalego" "$L7"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
