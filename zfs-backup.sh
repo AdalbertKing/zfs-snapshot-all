@@ -18575,6 +18575,28 @@ RLS
 $rs_snaps
 RSN
         printf ']'
+        # #4/#16 (2026-11-25): what the engines measured per job ("bytes"/"job" in the
+        # stats log). The reader credits a run with the records of its label that fall
+        # between its start and end; a run with none keeps the snapshot estimate above.
+        local _sls="${ZFS_STATS_LOGS:-}" _sl _xsince
+        if [ -z "$_sls" ]; then
+            for _sl in /root/scripts/zfs-snapshot-stats.log /home/*/zfs-snapshot-stats.log; do
+                [ -r "$_sl" ] && _sls="$_sls $_sl"
+                [ -r "$_sl.1" ] && _sls="$_sls $_sl.1"
+            done
+        fi
+        _xsince=$(date -u -d "-$runs_h hours" +%FT%TZ 2>/dev/null)
+        printf ',"xfers":['
+        [ -n "$_sls" ] && zcat -f $_sls 2>/dev/null | grep -F '"job":' | awk -v since="$_xsince" '
+            {
+                t = ""; b = ""; j = ""
+                if (match($0, /"time":"[^"]+"/))   t = substr($0, RSTART + 8, RLENGTH - 9)
+                if (match($0, /"bytes":[0-9]+/))   b = substr($0, RSTART + 8, RLENGTH - 8)
+                if (match($0, /"job":"([^"\\]|\\.)*"/)) j = substr($0, RSTART, RLENGTH)
+                if (t == "" || b == "" || j == "" || t < since) next
+                printf "%s{\"time\":\"%s\",\"bytes\":%s,%s}", (n++ ? "," : ""), t, b, j
+            }'
+        printf ']'
     fi
     printf '}\n'
 }

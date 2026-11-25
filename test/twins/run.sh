@@ -513,6 +513,45 @@ else
     echo "     calls: $(cat "$pg_tmp/l9calls" 2>/dev/null | tr '\n' '|') left: $(cat "$pg_tmp/l9left" 2>/dev/null) same: $(cat "$pg_tmp/l9same" 2>/dev/null) order: $_l9_order"
 fi
 
+# #4/#16 (kancelaria 2026-11-25): "dopisane 0B" for a 43-minute passive replica copy -- the
+# engines never recorded what a run carried. progress_done adds each transfer's bytes from
+# zfs send -v -P (a finished stream is at least its "size"; a failed one counts its last
+# progress line), and emit_stats writes "bytes" and the cron job's name. Discriminators: a
+# fast full stream with no progress line (31524592 B, the shape measured on pve10), a failed
+# stream (last progress 5000000), the record fields, and no "bytes" when nothing was measured.
+printf 'full\thdd/x@1\t31524592\nsize\t31524592\n' > "$pg_tmp/b4ok"
+printf 'size\t60000000\n14:21:23\t5000000\thdd/x@2\n' > "$pg_tmp/b4fail"
+( set +u; VERBOSE=0; ZFS_PROGRESS_DIR="$pg_tmp/b4prog"; STATS_LOG="$pg_tmp/b4stats"; PAIR_LABEL=rel1
+  . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+  STATS_BYTES=""
+  progress_done "" "hdd/x@1" "tank/b4" ok "$pg_tmp/b4ok"
+  progress_done "" "hdd/x@2" "tank/b4" failed "$pg_tmp/b4fail"
+  ZFS_JOB_LABEL="pve10 daily backup (x)" emit_stats "hdd/x" "tank/b4" success 7 no "$STATS_BYTES"
+  STATS_BYTES=""
+  emit_stats "hdd/y" "tank/b4y" success 1 no "$STATS_BYTES"
+) >/dev/null 2>&1
+_b4a=$(sed -n 1p "$pg_tmp/b4stats" 2>/dev/null); _b4b=$(sed -n 2p "$pg_tmp/b4stats" 2>/dev/null)
+if printf '%s' "$_b4a" | grep -q '"resumed":false,"bytes":36524592,"job":"pve10 daily backup (x)"}$' \
+   && [ -n "$_b4b" ] && ! printf '%s' "$_b4b" | grep -q '"bytes"\|"job"' \
+   && printf '%s' "$_b4a" | python3 -c 'import json,sys; json.loads(sys.stdin.read())' 2>/dev/null; then
+    PASS=$((PASS+1)); echo "PASS #4 a run's transferred bytes and its cron job are in the stats record; nothing measured -> no bytes field"
+else
+    FAIL=$((FAIL+1)); echo "FAIL #4 bytes per run in the stats record"
+    echo "     measured: $_b4a | unmeasured: $_b4b"
+fi
+# Every transfer in both engines hands its stderr file to progress_done, and both engines
+# pass STATS_BYTES to their success/failed record.
+_b4w=1
+for _e in snapsend.sh snapget.sh; do
+    [ "$(grep -c 'progress_done "\$_pg_pid" "\$_pg_snap" "\$_pg_tgt" .* "\$_pg_err"$' "$REPO/$_e")" -eq "$(grep -c 'progress_done "\$_pg_pid"' "$REPO/$_e")" ] || _b4w=0
+    [ "$(grep -c 'emit_stats "\$dataset" .* "\$STATS_RESUMED" "\$STATS_BYTES"$' "$REPO/$_e")" -eq 2 ] || _b4w=0
+done
+if [ $_b4w -eq 1 ]; then
+    PASS=$((PASS+1)); echo "PASS #4 both engines measure every transfer and record it"
+else
+    FAIL=$((FAIL+1)); echo "FAIL #4 an engine transfer or record without bytes"
+fi
+
 # ZFS's two-line diagnostic (OpenZFS 2.1.11 libzfs_sendrecv.c dump_filesystem:
 # "WARNING: could not send %s@%s:\nincremental source (%s@%s) does not exist\n"). The
 # second line starts with "incremental" and was stripped as progress -- pve1's log of

@@ -365,6 +365,30 @@ if [ -n "$STATS_LOGS" ]; then
         }' | sort -u)
 fi
 
+# #4/#16 (2026-11-25): WHAT EACH JOB CARRIED, as the engines measured it. Since this
+# date every engine record names its cron job and the bytes its transfers moved. The
+# snapshot-`written` figure below filters on snapshot CREATION, so a passive replica
+# that copied older snapshots for 43 minutes read "dopisane 0B" (kancelaria). A job
+# with records here is reported from them; one without (older engine, remote job)
+# keeps the old measurement. label<TAB>bytes, one row per job.
+JOB_BYTES=""
+if [ -n "$STATS_LOGS" ]; then
+    _SINCE_ISO=$(date -u -d "@$_SINCE_EP" +%FT%TZ 2>/dev/null)
+    JOB_BYTES=$(zcat -f $STATS_LOGS 2>/dev/null | grep -F '"bytes":' | awk -v since="$_SINCE_ISO" '
+        {
+            t = ""; j = ""; b = ""
+            if (match($0, /"time":"[^"]+"/))   t = substr($0, RSTART + 8, RLENGTH - 9)
+            if (match($0, /"bytes":[0-9]+/))   b = substr($0, RSTART + 8, RLENGTH - 8)
+            if (match($0, /"job":"([^"\\]|\\.)*"/)) j = substr($0, RSTART + 7, RLENGTH - 8)
+            if (t == "" || j == "" || b == "" || t < since) next
+            gsub(/\\"/, "\"", j); gsub(/\\\\/, "\\", j)
+            n = split(j, w, /[ \t]+/); j = ""
+            for (i = 1; i <= n; i++) if (w[i] != "") j = j (j == "" ? "" : " ") w[i]
+            s[j] += b
+        }
+        END { for (j in s) printf "%s\t%.0f\n", j, s[j] }')
+fi
+
 RUN_ROWS=""
 if [ -n "$CRON_LOGS" ]; then
     # --- twin: run-rows (the SAME text lives in zfs-backup.sh cmd_job_stats; a test pins equality) ---
@@ -687,6 +711,10 @@ job_volume() {   # <datasets> <label> <target|""> <family|""> -> written over th
     # 525 GB, which is the whole pool for a week. Only a job that creates or
     # receives snapshots gets a figure.
     case "$nl$SEND_LABELS$nl" in *"$nl$2$nl"*) ;; *) printf -- "-"; return 0 ;; esac
+    # The engines' own figure first (JOB_BYTES above): exact, and known for a remote
+    # target too.
+    _eb=$(printf '%s\n' "$JOB_BYTES" | awk -F'\t' -v k="$2" '$1 == k { print $2; exit }')
+    [ -n "$_eb" ] && { printf '%s' "$_eb"; return 0; }
     _jt="$3"
     [ -n "$_jt" ] || _jt="$1"
     case "$_jt" in *:*) printf -- "?"; return 0 ;; esac
@@ -1335,6 +1363,35 @@ for m in ((js("monitor.json") or {}).get("monitors") or []):
     if m.get("label"):
         rel(m["label"])["mons"].append(m)
 
+# #2/#21 (kancelaria 2026-11-25): the engines speak English, the report Polish. The lines
+# that reach the report as a cause or as an event's last line, and that the engines print
+# word for word, are said in Polish here; anything else stays as the engine wrote it (the
+# truth in English beats a guessed translation). The engine's own reason inside a line
+# (a guest agent's error, a ZFS message) is kept verbatim.
+PL_STAMP = re.compile(r"^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d\S*\s+(-\s+)?")
+PL_LINES = [
+    (re.compile(r"^Quiesce: the snapshots were taken, but this run was DEGRADED -- .*?named '([^']*)'"),
+     u"migawki zrobione BEZ zamrożenia gościa -- spójne jak po awarii (nazwa %s)"),
+    (re.compile(r"^Quiesce: the transfer completed, but this run was DEGRADED -- .*?named '([^']*)'"),
+     u"kopia przeszła, ale BEZ zamrożenia gościa -- migawki spójne jak po awarii (nazwa %s)"),
+    (re.compile(r"^Quiesce: (\S+) could not quiesce \(reason above\) -- DEGRADING"),
+     u"zamrożenie gościa na %s nie powiodło się -- migawki będą spójne jak po awarii, z '_crash_' w nazwie"),
+    (re.compile(r"^Quiesce: (.*?) -- DEGRADING \("),
+     u"zamrożenie nie powiodło się (%s) -- migawki będą spójne jak po awarii, z '_crash_' w nazwie"),
+    (re.compile(r"the copy onto '([^']*)' running since (\S+ \S+) \(pid (\d+)\) holds '([^']*)' -- this run leaves it alone"),
+     u"pominięty: kopia na nośnik %s trwa od %s (pid %s) i trzyma pulę %s"),
+    (re.compile(r"a copy onto '([^']*)' is already running since (\S+ \S+) \(pid (\d+)\)"),
+     u"pominięty: trwa kopia na nośnik %s od %s (pid %s)"),
+]
+
+def pl_line(s):
+    t = PL_STAMP.sub("", s or "")
+    for rx, fmt in PL_LINES:
+        mm = rx.search(t)
+        if mm:
+            return fmt % mm.groups()
+    return s
+
 # The last error line of a failed job: the detail the job queued (daily alert mode).
 events = []
 try:
@@ -1350,7 +1407,7 @@ for ln in qlines:
     events.append((f[0], f[1], f[2], det))
     key = re.sub(r"^\S+ (?=profile__)", "", f[2])
     if key in jobs and det:
-        jobs[key]["err"] = det[-1]
+        jobs[key]["err"] = pl_line(det[-1])
 
 # THE CAUSE (owner, variant A 2026-11-04: "nie mówi o szczegółach, co wysiadło"). zfs-job.sh
 # appends the job's stderr to its cron.log right before "ZFS-JOB END <host> <label> rc=N"
@@ -1394,10 +1451,12 @@ def log_causes(keys):
                         # owner rule 2026-11-25: a skip names what is running, in Polish
                         # zfs-media-gate.sh says: "a copy onto 'L' is already running since D T (pid N)"
                         sm = re.search(r"onto '([^']*)' is already running since (\S+ \S+) \(pid (\d+)\)", " ".join(lines))
+                        # #21: the gate's other wording ("holds '<pool>' -- this run leaves it alone")
+                        sk = [pl_line(x) for x in lines if pl_line(x) != x]
                         c = (u"pominięty: trwa kopia na nośnik %s od %s (pid %s)" % sm.groups()) if sm \
-                            else u"pominięty: poprzedni bieg jeszcze trwa"
+                            else (sk[0] if sk else u"pominięty: poprzedni bieg jeszcze trwa")
                     elif q or lines:
-                        c = (q or lines[-1:])[0]
+                        c = pl_line((q or lines[-1:])[0])
                     if c:
                         # cut at a word, and say where the whole line is
                         found[m.group(2)] = c if len(c) <= 320 else c[:300].rsplit(" ", 1)[0] + u" … (cały wpis: F2)"
@@ -1662,7 +1721,7 @@ if events:
         relname, task, base, scope = parse_label(job)
         rows.append(u"<tr class='%s'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
             "err" if sev == "ALERT" else "warn", h(t), "alarm" if sev == "ALERT" else u"ostrzeżenie",
-            h((relname + ": " if relname else "") + task), h(det[-1] if det else "")))
+            h((relname + ": " if relname else "") + task), h(pl_line(det[-1]) if det else "")))
     rows.append("</table>")
 skips = [l.split("\t") for l in rd("skip.tsv").splitlines() if l.strip()]
 if skips:

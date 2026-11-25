@@ -129,6 +129,11 @@ case "$DETAIL" in ''|*[!0-9]*) echo "zfs-job: --detail takes a count" >&2; usage
 # fallback exists to prevent, and it is kept here for the same reason.
 e=$(mktemp 2>/dev/null) || e="$LOG.err.$$"
 
+# #4/#16 (2026-11-25): the engines record what each run carried ("bytes" in the stats
+# log); naming the job there lets the report credit it to THIS job, not to every tier
+# that lands in the same target.
+export ZFS_JOB_LABEL="$LABEL"
+
 printf '%s ZFS-JOB BEGIN %s\n' "$(date -Is)" "$LABEL" >>"$LOG" 2>/dev/null \
     || {
         # U15 (first install, 2026-11-18): the account's cron.log belonged to root:root, every

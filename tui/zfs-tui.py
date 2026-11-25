@@ -2765,9 +2765,37 @@ def run_live(r, data):
     return sum(num(x.get("done_bytes")) for x in recs), sum(num(x.get("rate_bps")) for x in recs)
 
 
+def run_xfer_bytes(r, data):
+    """#4/#16 (2026-11-25): bajty zmierzone przez silnik (job-stats "xfers": rekordy
+    statystyk z nazwa zadania crona). Bieg dostaje rekordy swojej etykiety z czasem miedzy
+    jego poczatkiem a koncem. None = silnik nic nie zapisal (starsza wersja) -- wtedy
+    zostaje szacunek z migawek."""
+    import calendar
+    xs = (data.stats or {}).get("xfers") or []
+    if not xs:
+        return None
+    tot, hit = 0, False
+    for x in (r.get("agg") or [r]):
+        lbl, st, en = u" ".join((x.get("label") or u"").split()), x.get("start"), x.get("end")
+        if not lbl or st is None or en is None:
+            continue
+        for t in xs:
+            try:
+                ep = calendar.timegm(time.strptime(t.get("time") or "", "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                continue
+            if u" ".join((t.get("job") or u"").split()) == lbl and st - 5 <= ep <= en + 5:
+                tot += int(t.get("bytes") or 0)
+                hit = True
+    return tot if hit else None
+
+
 def run_bytes(r, data):
     if r.get("kind") != "run" or r.get("static") or not r.get("past"):
         return None
+    xb = run_xfer_bytes(r, data)
+    if xb is not None:
+        return xb
     vals = [run_dataset_bytes(r, j, data) for j in run_jobs(r)]
     vals = [v for v in vals if v is not None]
     return sum(vals) if vals else None

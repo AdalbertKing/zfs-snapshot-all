@@ -1210,7 +1210,7 @@ transfer_data() {
                 _pg_rc=1
             fi
             if [ -n "$_pg_err" ]; then
-                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)"
+                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)" "$_pg_err"
                 progress_strip "$_pg_err"
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err" ${_pg_wire:+"$_pg_wire"}
@@ -1222,7 +1222,7 @@ transfer_data() {
                 _pg_rc=1
             fi
             if [ -n "$_pg_err" ]; then
-                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)"
+                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)" "$_pg_err"
                 progress_strip "$_pg_err"
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err" ${_pg_wire:+"$_pg_wire"}
@@ -1242,7 +1242,7 @@ transfer_data() {
                 _pg_rc=1
             fi
             if [ -n "$_pg_err" ]; then
-                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)"
+                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)" "$_pg_err"
                 progress_strip "$_pg_err"
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err" ${_pg_wire:+"$_pg_wire"}
@@ -1254,7 +1254,7 @@ transfer_data() {
                 _pg_rc=1
             fi
             if [ -n "$_pg_err" ]; then
-                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)"
+                progress_done "$_pg_pid" "$_pg_snap" "$_pg_tgt" "$([ $_pg_rc -eq 0 ] && echo ok || echo failed)" "$_pg_err"
                 progress_strip "$_pg_err"
                 [ -s "$_pg_err" ] && cat "$_pg_err" >&2
                 rm -f "$_pg_err" ${_pg_wire:+"$_pg_wire"}
@@ -3559,7 +3559,7 @@ if [ $SNAPSHOT_ONLY -eq 1 ]; then
             snapshot_only_dataset "$src_path" "$REMOTE_USER" "$REMOTE_HOST" || FAILED_DATASETS+=("$src_path")
             continue
         fi
-        stats_start=$(date +%s)
+        stats_start=$(date +%s); STATS_BYTES=""
         if snapshot_only_dataset "$src_path" "$REMOTE_USER" "$REMOTE_HOST"; then
             emit_stats "$src_path" "" "snapshot_only" "$(( $(date +%s) - stats_start ))"
         else
@@ -3646,7 +3646,7 @@ for src_path in "${DATASETS[@]}"; do
             FAILED_DATASETS+=("$dataset")
         }
     else
-        stats_start=$(date +%s)
+        stats_start=$(date +%s); STATS_BYTES=""
         _pd_ok=0; PD_FAILED_SEND=""
         process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
         # -e on a pvesr target whose failed step sent a snapshot that is now gone from it:
@@ -3662,7 +3662,7 @@ for src_path in "${DATASETS[@]}"; do
             process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
         fi
         if [ $_pd_ok -eq 1 ]; then
-            emit_stats "$dataset" "$src_path" "success" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"
+            emit_stats "$dataset" "$src_path" "success" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED" "$STATS_BYTES"
             # The copy is done and recorded as done; a mirror that then
             # refuses or leaves something behind fails the run on its own
             # account, so the cron envelope says so.
@@ -3670,7 +3670,7 @@ for src_path in "${DATASETS[@]}"; do
                 FAILED_DATASETS+=("$dataset (mirror)")
             fi
         else
-            emit_stats "$dataset" "$src_path" "failed" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED"
+            emit_stats "$dataset" "$src_path" "failed" "$(( $(date +%s) - stats_start ))" "$STATS_RESUMED" "$STATS_BYTES"
             FAILED_DATASETS+=("$dataset")
         fi
     fi
