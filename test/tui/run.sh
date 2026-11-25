@@ -5538,8 +5538,9 @@ RPOUT=$(rp_run "0${T}usb2e
 0${T}
 0${T}
 " RP_ENC=1 RP_TREE='goto:hdd/backups,space,enter')
-if grep -q '^add-replica usb2e .* --passive .*--raw .*--install --yes$' "$RP/zb.log" && grep -qF 'kopia idzie zaszyfrowana (raw)' "$RP/wt.log"; then
-    ok "replica: zaszyfrowane zrodlo -> --raw i 'kopia idzie zaszyfrowana' w planie; zwykle zrodlo (1) -- bez --raw"
+if grep -q '^add-replica usb2e .* --passive .*--raw .*--install --yes$' "$RP/zb.log" && grep -qF 'Szyfrowane: hdd/backups/192.168.28.96/hdd/vm -- idą zaszyfrowane (raw)' "$RP/wt.log"; then
+    # L8 (lab pve10 2026-11-25): zaszyfrowane jest tylko dziecko -- plan je wymienia, nie "zrodlo".
+    ok "replica: zaszyfrowane dziecko zrodla -> --raw i jego nazwa w planie; zwykle zrodlo (1) -- bez --raw"
 else
     bad "replica: raw dla zaszyfrowanego zrodla" "$RPOUT" "$(cat "$RP/zb.log")" "$(grep -F 'Szyfrowane' "$RP/wt.log" | head -1 | cut -c1-200)" "$(cat "$RP/err")"
 fi
