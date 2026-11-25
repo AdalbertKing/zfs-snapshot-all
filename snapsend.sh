@@ -1649,7 +1649,7 @@ process_dataset() {
     # below and in the resume branch above; deliberately left held on failure
     # so a stuck resume keeps its source snapshot until it either succeeds or
     # is abandoned.
-    release_stale_inflight "$tgt_dataset" "$src_dataset" "$snapshot" "" ""
+    release_stale_inflight "$tgt_dataset" "$src_dataset" "$snapshot" "" "" || return 1
     hold_snapshot "$snapshot" "" ""
     record_inflight_snap "$tgt_dataset" "$src_dataset" "$snapshot"
 

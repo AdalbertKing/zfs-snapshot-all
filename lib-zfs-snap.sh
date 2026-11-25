@@ -710,13 +710,46 @@ clear_inflight_snap() {
 # that would ever release it. Called right before a NEW hold is placed: by then the
 # resume branch has either resumed or abandoned (both clear the record), so a record
 # still naming another snapshot is stale.
+#
+# REV-20261125-B01 F1: the record is the ONLY reference to that hold, so it is dropped only
+# when the hold is known to be gone; release_snapshot's blanket `|| true` is not that.
+# rc 1 = not known (ssh failed, release refused, holds unreadable): the record stays for a
+# later run and the caller must not place a new hold over it (record_inflight_snap would
+# overwrite the reference) -- it fails this member before anything is touched.
 release_stale_inflight() {
     local tgt="$1" src="$2" snap="$3" remote_user="${4:-}" remote_host="${5:-}" old
     old=$(read_inflight_snap "$tgt" "$src")
     [ -n "$old" ] && [ "$old" != "$snap" ] || return 0
     log 1 "Releasing the hold on $old -- left by an earlier failed transfer whose resume state is gone"
-    release_snapshot "$old" "$remote_user" "$remote_host"
+    if ! release_hold_verified "$old" "$remote_user" "$remote_host"; then
+        log 0 "Could not release the hold '$HOLD_TAG' on $old${remote_host:+ on $remote_user@$remote_host}, nor confirm it is gone -- keeping its record and failing this member, so the hold is not lost. Release it by hand (zfs release $HOLD_TAG $old) or let a later run retry."
+        return 1
+    fi
     clear_inflight_snap "$tgt" "$src"
+}
+
+# release_hold_verified <snapshot> [remote_user] [remote_host]
+#   0  the HOLD_TAG hold is gone: released now, or verified absent -- `zfs holds` read the
+#      snapshot and the tag is not there, or zfs said the snapshot does not exist
+#   1  not known: release failed and the check proved nothing (ssh 255, permission, pool)
+release_hold_verified() {
+    local snap="$1" ru="${2:-}" rh="${3:-}" out rc
+    if [ -n "$rh" ]; then
+        ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs release '$HOLD_TAG' '$snap'" >/dev/null 2>&1 && return 0
+        out=$(ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs holds -H '$snap'" 2>/dev/null); rc=$?
+    else
+        zfs release "$HOLD_TAG" "$snap" >/dev/null 2>&1 && return 0
+        out=$(zfs holds -H "$snap" 2>/dev/null); rc=$?
+    fi
+    if [ $rc -eq 0 ]; then
+        # `zfs holds -H`: "<snapshot> TAB <tag> TAB <time>" per hold.
+        printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { f = 1 } END { exit f }' && return 0
+        log 0 "The hold '$HOLD_TAG' is still on $snap after zfs release failed"
+        return 1
+    fi
+    dataset_presence "$snap" "$ru" "$rh"
+    [ $? -eq 1 ] && return 0
+    return 1
 }
 
 # One-time handover from the pre-v3 file names, run once per dataset before any
