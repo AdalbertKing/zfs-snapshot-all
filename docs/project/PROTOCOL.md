@@ -1,8 +1,8 @@
 # REVIEW PROTOCOL V4 — state machine and release gates
 
-> **Workflow V5.1 (Owner, 2026-11-16): `docs/project/WORKFLOW.md` controls the live
+> **Workflow V5.2 (Owner, 2026-11-16): `docs/project/WORKFLOW.md` controls the live
 > work cadence, release handoff, Owner consent scope and token budget (W11-W13).** If an
-> older section below conflicts, Workflow V5.1 wins. Read only the relevant sections;
+> older section below conflicts, Workflow V5.2 wins. Read only the relevant sections;
 > this historical document still defines REV identities/headers, the four-state FSM,
 > role ownership and the unchanged release/coverage gates. Do not create a separate
 > lifecycle REV or approval PR for a process-only amendment or release-notes review.
