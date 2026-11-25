@@ -376,8 +376,11 @@ if [ "$VERB" = age ]; then
         _ptxt=""
         if [ -n "$_prog" ]; then
             set -- $_prog
-            _ptxt=", now $1: $(( $3 / 1073741824 ))G"
-            [ "$2" -gt 0 ] 2>/dev/null && _ptxt="$_ptxt of $(( $2 / 1073741824 ))G"
+            # Lab pve10 2026-11-25: whole GiB said "0G of 0G" for an 80 MB dataset -- one
+            # decimal from 1 GiB up, MiB below it.
+            _hb() { if [ "$1" -ge 1073741824 ] 2>/dev/null; then _t=$(( $1 * 10 / 1073741824 )); echo "$(( _t / 10 )).$(( _t % 10 ))G"; else echo "$(( ${1:-0} / 1048576 ))M"; fi; }
+            _ptxt=", now $1: $(_hb "$3")"
+            [ "$2" -gt 0 ] 2>/dev/null && _ptxt="$_ptxt of $(_hb "$2")"
             [ "$4" -gt 0 ] 2>/dev/null && _ptxt="$_ptxt at $(( $4 / 1048576 ))M/s"
             [ "$5" -gt 0 ] 2>/dev/null && _ptxt="$_ptxt, dataset ends ~$(date -d "@$(( _now + $5 ))" '+%Y-%m-%d %H:%M' 2>/dev/null)"
         fi

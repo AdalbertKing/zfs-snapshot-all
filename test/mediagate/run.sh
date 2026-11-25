@@ -1345,13 +1345,13 @@ else
     # copy that writes nothing is its own alarm. RU4 pinned "running longer than crit =
     # WARNING" -- a long copy that moves is not a finding; a stalled one is.
     ZFS_PROGRESS_DIR="$TMPD/ruprog"; export ZFS_PROGRESS_DIR; mkdir -p "$ZFS_PROGRESS_DIR"
-    _rurec() { printf '{"dataset":"tank/src","target":"rotpool/replica/src","label":"","mode":"full","base":"","job":"j","wire_bytes":-1,"peer":"","direction":"pull","total_bytes":287347200000,"done_bytes":%s,"rate_bps":3000000,"eta_seconds":7200,"started_epoch":1,"updated_epoch":%s,"pid":%s,"state":"running"}\n' "$1" "$(date +%s)" "$RU_PID" > "$ZFS_PROGRESS_DIR/j.json"; }
+    _rurec() { printf '{"dataset":"tank/src","target":"rotpool/replica/src","label":"","mode":"full","base":"","job":"j","wire_bytes":-1,"peer":"","direction":"pull","total_bytes":%s,"done_bytes":%s,"rate_bps":3000000,"eta_seconds":7200,"started_epoch":1,"updated_epoch":%s,"pid":%s,"state":"running"}\n' "${2:-287347200000}" "$1" "$(date +%s)" "$RU_PID" > "$ZFS_PROGRESS_DIR/j.json"; }
     _ruflow() { read -r _a _b _c < "$STATE/rep.flow"; printf '%s %s %s\n' "$_a" "$(( $(date +%s) - $1 ))" "$_c" > "$STATE/rep.flow"; }
     printf '%s %s %s\n' "$RU_PID" "$RU_ST" "$(( $(date +%s) - 6 * 86400 ))" > "$STATE/rep.running"
     date +%s > "$STATE/rep.current"; rm -f "$STATE/rep.flow"; _rurec 247000000000
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
     check "RU4: a copy running 6 days that MOVES, last completed copy fresh: OK" "0" "$rc"
-    has "the last completed copy; a copy is running since" "$out" && has "230G of 267G at 2M/s" "$out" \
+    has "the last completed copy; a copy is running since" "$out" && has "230.0G of 267.6G at 2M/s" "$out" \
         && ok "RU4: ...says both, with the progress" || bad "RU4: ...says both, with the progress" "$out"
     _ruflow 7200
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
@@ -1376,6 +1376,10 @@ else
     check "RU7: the FIRST copy running is OK, not 'no copy ever recorded'" "0" "$rc"
     has "first copy: a copy is running since" "$out" && has "dataset ends ~" "$out" \
         && ok "RU7: ...says first copy, with the end estimate" || bad "RU7: ...first copy + estimate" "$out"
+    # Lab pve10 2026-11-25: an 80 MB dataset read "0G of 0G" -- below 1 GiB the size is in MiB.
+    _rurec 56235224 84043376
+    out="$(g age rotpool rep --warn 3d --crit 5d)"
+    has "src: 53M of 80M at 2M/s" "$out" && ok "RU7b: below 1 GiB the progress says MiB (53M of 80M), not 0G of 0G" || bad "RU7b: MiB below 1 GiB" "$out"
     rm -f "$ZFS_PROGRESS_DIR/j.json" "$STATE/rep.flow"; unset ZFS_PROGRESS_DIR
     # U178: `running` says so; U169: `forget` under a running copy keeps that run's records.
     out="$(g running rotpool rep)"; rc=$?

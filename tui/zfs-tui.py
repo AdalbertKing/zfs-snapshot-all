@@ -226,6 +226,11 @@ MEDIA_STATES = {
 }
 
 NOSNIKI_REFRESH_MS = 15000
+# Lab pve10 2026-11-25: F2 z biegiem w toku czytalo postep tylko przy Ctrl-R -- kopia 300 MB
+# przeszla cala z Dane "0B". Z biegiem w toku: postep (pliki) co 5 s, przebiegi (job-stats,
+# wolne) co 60 s, zeby koniec biegu zszedl z kreski.
+PRZ_LIVE_MS = 5000
+PRZ_STATS_S = 60
 
 
 def replica_type_word(r):
@@ -5722,7 +5727,7 @@ class UI(object):
     # Brak wpisu = wszystko. Szablon zmienia tylko liste szablonow; ustawienia -- tylko status.
     RELOAD_AFTER = {"save-profile": (), "delete-profile": (), "settings": ("status",)}
 
-    def refresh_bg(self, only=None):
+    def refresh_bg(self, only=None, quiet=False):
         if self.files.get("offline") or self.exec_log or any(self.files.get(k) for k in ("status", "jobs", "monitors")):
             self.refresh(only)
             return
@@ -5769,7 +5774,8 @@ class UI(object):
         t.daemon = True
         t.start()
         self._bg = (t, box)
-        if not (self.message or "").endswith(_(self.BG_NOTE)):
+        self._bg_quiet = quiet          # takt F2 w toku: bez dopisku w linii komunikatu
+        if not quiet and not (self.message or "").endswith(_(self.BG_NOTE)):
             self.message = (self.message or "") + _(self.BG_NOTE)
         if slow:
             # Drugi etap rusza dopiero PO pierwszym (poll_bg -> start_slow): pve10 ma dwa rdzenie,
@@ -5847,6 +5853,20 @@ class UI(object):
         # Litera bez okna i poza panelem dzieci to tekst linii poleceń ('m' w panelu działa na wierszu).
         return len(k) == 1 and k.isprintable() and self.focus != "pairs"
 
+    def prz_live(self):
+        """F2 bez okna i z biegiem w toku: lista ma zyc (PRZ_LIVE_MS)."""
+        return self.screen == "zadania" and not self.window and any(
+            r.get("kind") == "run" and run_running(r) for r in (getattr(self, "runrows", None) or []))
+
+    def prz_live_tick(self):
+        """Jeden takt F2 w toku: postep zawsze, przebiegi co PRZ_STATS_S."""
+        now = time.time()
+        if now - getattr(self, "_prz_stats_at", 0) >= PRZ_STATS_S:
+            self._prz_stats_at = now
+            self.refresh_bg(("progress", "stats"), quiet=True)
+        else:
+            self.refresh_bg(("progress",), quiet=True)
+
     def bg_pending(self):
         bg = getattr(self, "_bg", None)
         return bg is not None
@@ -5876,7 +5896,7 @@ class UI(object):
             return True
         self.files["_data"] = data
         self.apply_data(data, full=bg[1].get("full", True))
-        if self.slow_pending() and _(self.MON_NOTE) not in (self.message or u""):
+        if self.slow_pending() and not getattr(self, "_bg_quiet", False) and _(self.MON_NOTE) not in (self.message or u""):
             self.message = (self.message or u"") + _(self.MON_NOTE)
         before = getattr(self, "rel_names_before_bg", None)
         self.rel_names_before_bg = None
@@ -7810,6 +7830,8 @@ def curses_loop(ui):
                 stdscr.timeout(500)          # ogon pliku wyjscia zyje
             elif ui.bg_pending() or ui.slow_pending():
                 stdscr.timeout(300)          # dane z tła: przerysuj, gdy dojdą
+            elif ui.prz_live():
+                stdscr.timeout(PRZ_LIVE_MS)
             elif ui.screen == "nosniki" and not ui.window:
                 # U180 (lab 2026-11-09): dysk wpiety albo wypiety -- F6 czyta stan nosnika co 15 s.
                 stdscr.timeout(NOSNIKI_REFRESH_MS)
@@ -7820,7 +7842,9 @@ def curses_loop(ui):
                 stdscr.timeout(60000)
             k, seqname, is_char = read_key()
             if k == -1:
-                if not (ui.bg_pending() or ui.slow_pending() or (ui.window and ui.window[0] == "output")):
+                if ui.prz_live() and not (ui.bg_pending() or ui.slow_pending()):
+                    ui.prz_live_tick()      # bez clear(): co 5 s pelne przerysowanie migaloby
+                elif not (ui.bg_pending() or ui.slow_pending() or (ui.window and ui.window[0] == "output")):
                     stdscr.clear()
                     if ui.screen == "nosniki" and not ui.window:
                         ui.refresh_bg(("replicas",))
