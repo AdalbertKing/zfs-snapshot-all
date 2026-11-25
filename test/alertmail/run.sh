@@ -1344,7 +1344,7 @@ CT75
                 printf '%sT03:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=8\n' "$_yd"
             } > "$_l75"
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
-            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l75" ZFS_DIGEST_LAYOUT=relacje \
+            PATH="$hb_dir/bin:$PATH" ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l75" ZFS_DIGEST_LAYOUT=relacje \
             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r75.err"
             _r75=$(python3 -c 'import sys,email,email.policy,re
 m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)

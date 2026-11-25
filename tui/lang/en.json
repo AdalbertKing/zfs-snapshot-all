@@ -1817,7 +1817,7 @@
 "nazwa $HOST -> $ip": "name $HOST -> $ip",
 "nazwa $HOST -> $ip  (ADRES PUBLICZNY, spoza sieci lokalnej! sprawdź DNS / dopisz $HOST do /etc/hosts)": "name $HOST -> $ip  (PUBLIC ADDRESS, outside the local network! check DNS / add $HOST to /etc/hosts)",
 "nazwa $HOST się nie rozwiązuje (DNS ani /etc/hosts)": "name $HOST does not resolve (DNS or /etc/hosts)",
-"nazwa instalacji (firmy) w temacie maili, np. Site-A -> \"[ZFS][ALERT] Site-A pve2: ...\"; \"-\" = pełna nazwa hosta": "installation (company) name in the mail subject, e.g. Site-A -> \"[ZFS][ALERT] Site-A pve2: ...\"; \"-\" = full host name",
+"nazwa instalacji (firmy) w nadawcy i temacie każdego maila, np. Site-A -> \"[ZFS][ALERT] Site-A pve2.firma.pl: ...\"; \"-\" = sama pełna nazwa hosta": "installation (company) name in the sender and subject of every mail, e.g. Site-A -> \"[ZFS][ALERT] Site-A pve2.firma.pl: ...\"; \"-\" = the full host name alone",
 "nazwa musi różnić się od szablonu bazowego (wbudowanego szablonu nie nadpiszemy)": "the name must differ from the base template (the built-in template is not overwritten)",
 "nazwa nowego szablonu jest wymagana": "the name of the new template is required",
 "nazwa: tylko litery, cyfry, kropka, podkreślnik, myślnik": "name: only letters, digits, dot, underscore, hyphen",
