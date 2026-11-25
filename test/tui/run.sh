@@ -209,8 +209,8 @@ F2W="$(screen zadania '' --width 220 --height 400 --monitors "$C3D/monitor.json"
 # W2 (kampania 2026-11-03): szczebel chodzi, drugi czeka -- relacja "aktualne", nie "czeka".
 if hasE "$S4W" 'Kopie +aktualne' && hasE "$S4W" 'hourly +aktualne   krytyczny po 150m' \
    && hasE "$S4W" 'daily +czeka na pierwszy termin   pierwsza: .*krytyczny po 48h' && ! hasE "$S4W" 'daily +.*najnowsza sprzed' \
-   && has "$F2W" 'tylko migawka' && ! has "$F2W" 'src_' && ! hasE "$S4" 'czeka na pierwszy'; then
-    ok "U137 C3: szczebel przed pierwszym biegiem -- 'czeka na pierwszy termin' z data najblizszego biegu z crona, kazdy szczebel osobno z progiem; F2: 'tylko migawka' bez lsrc_; kontrola bez WAITING -- bez 'czeka'"
+   && has "$F2W" 'migawka lokalna' && ! has "$F2W" 'src_' && ! hasE "$S4" 'czeka na pierwszy'; then
+    ok "U137 C3: szczebel przed pierwszym biegiem -- 'czeka na pierwszy termin' z data najblizszego biegu z crona, kazdy szczebel osobno z progiem; F2: 'migawka lokalna' bez lsrc_; kontrola bez WAITING -- bez 'czeka'"
 else
     bad "U137 C3: stan czeka / F2" "$(printf '%s' "$S4W" | grep -E 'Kopie|hourly|daily' | head -6)" "$(printf '%s' "$F2W" | grep -E 'migawk|lsrc|transfer' | head -4)"
 fi
@@ -2689,7 +2689,7 @@ SOA="--status $SOD/status.json --jobs $SOD/list-jobs.json --monitors $SOD/monito
 SO3="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $SOA --screen relacje --width 120 --height 34 2>&1)"
 SO3Z="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $SOA --screen relacje --width 120 --height 34 --keys tab,right 2>&1)"
 if hasE "$SO3" '^║ som +migawki zdalne +→ som +działa ' && hasE "$SO3" 'Kopia +brak -- migawki i ich' \
-   && hasE "$SO3Z" 'migawka +pve10_automated_daily +co dobę 01:49' && hasE "$SO3Z" 'migawka +pve10_automated_hourly +co godzinę' \
+   && hasE "$SO3Z" 'migawka zdalna +pve10_automated_daily +co dobę 01:49' && hasE "$SO3Z" 'migawka zdalna +pve10_automated_hourly +co godzinę' \
    && ! printf '%s\n' "$SO3" | grep -E '^║ som .*(pve10<|←)' | grep -q .; then
     ok "relacje: relacja snaponly -- '→ <peer>', typ 'migawki zdalne', w panelu 'Kopia: brak', w zakladce Zadania migawki z rodzina i harmonogramem"
 else
@@ -2729,8 +2729,8 @@ fi
 # 'aktualne' jest na F3 (test 'relacje: dataset snaponly' wyzej). U166: nadchodzace z 6 h --
 # "teraz" godzine przed dziennym biegiem (01:49), zeby stal na liscie obok godzinowego.
 SO2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$(now_before 01:49)" $SOA --screen zadania --width 200 --height 400 2>&1)"
-if hasE "$SO2" "^║ $KD +som +migawka +hourly: [^ ]+ +nadchodzący" && hasE "$SO2" "^║ $KD +som +migawka +daily: [^ ]+ +nadchodzący"; then
-    ok "zadania: zadania snaponly to 'migawka' z wlasnym szczeblem (hourly, daily) w kolumnie Co"
+if hasE "$SO2" "^║ $KD +som +migawka zdalna +hourly: [^ ]+ +nadchodzący" && hasE "$SO2" "^║ $KD +som +migawka zdalna +daily: [^ ]+ +nadchodzący"; then
+    ok "zadania: zadania snaponly to 'migawka zdalna' z wlasnym szczeblem (hourly, daily) w kolumnie Co"
 else
     bad "zadania: zadania snaponly" "$(printf '%s\n' "$SO2" | grep -E 'som')"
 fi
