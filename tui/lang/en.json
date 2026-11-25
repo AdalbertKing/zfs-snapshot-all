@@ -2188,6 +2188,7 @@
 "PRZERWANY": "INTERRUPTED",
 "kopia trwa od %s": "copy running since %s",
 "bez migawek -- pasywna replika go nie skopiuje": "no snapshots -- a passive replica will not copy it",
+"bez migawek -- sam nie pójdzie, potomne z migawkami tak": "no snapshots -- not copied itself, its descendants with snapshots are",
 "kopia trwa": "copy running",
 "przerwana -- następna kopia wznowi ją od miejsca przerwania": "interrupted -- the next copy resumes it where it stopped",
 "przerwana, wznowi się": "interrupted, will resume",

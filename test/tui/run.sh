@@ -2439,7 +2439,7 @@ PK="$("$PY" "$REPO/test/tui/pty-keys.py" "$TUI" 's,ctrl-w,F3,F4,u,ctrl-r' -- --o
 pkb() { printf '%s\n' "$PK" | awk -v k="=== $1" -v n="$2" '$0 ~ /^=== / { i++; on = ($0 == k && i == n) ; next } on'; }
 if [ "$PKRC" -eq 2 ]; then
     echo "SKIP pty: brak modulu pty (Windows) -- klawisze przez petle curses sprawdza CI"
-elif has "$(pkb s 2)" 's_' && has "$(pkb s 2)" 'kolejka 6h' && ! has "$(pkb s 2)" 'historia 72h' \
+elif has "$(pkb s 2)" 's_' && ! has "$(pkb s 2)" 'historia 72h' && has "$(pkb start 1)" 'kolejka 6h' \
      && has "$(pkb ctrl-w 3)" 'historia 72h' && ! has "$(pkb ctrl-w 3)" 'kolejka 6h' \
      && has "$(pkb F4 5)" 'Kopie na' && ! has "$(pkb F4 5)" 'POTWIERDZENIE' \
      && has "$(pkb u 6)" 'u_' && has "$(pkb ctrl-r 7)" 'odświeżam'; then
@@ -5392,16 +5392,18 @@ else
 fi
 # U175 (lab pve11 2026-11-09): drzewo kreatora repliki pokazuje liczbe migawek kazdego datasetu
 # (list-datasets --own-snapshots), a przy zerze uwage, ze pasywna replika go nie skopiuje.
-# Kontrola: dataset z migawkami ma liczbe i nie ma uwagi. Atrapa drzewa ma 80 kolumn (bez
+# #14 (pve0 hdd/backups 2026-11-25): zero z potomnym z migawkami (hdd/data, mail 3) mowi, ze potomne
+# pojda; zero bez nich (hdd/data/docs) -- stara uwaga. Kontrola: dataset z migawkami ma liczbe i nie ma uwagi. Atrapa drzewa ma 80 kolumn (bez
 # kolumn), wiec: specyfikacja okna z kreatora, potem ten sam plik w prawdziwym tree.py na 200.
 rp_run "0${T}usb2
 " RP_TREE='esc' RP_SNAPS=1 >/dev/null
 RPZ="$(cat "$RP/zb.log" 2>/dev/null)"
-RPS="$("$PY" -c 'import json,sys; d={x["name"]: x for x in json.load(open(sys.argv[1], encoding="utf-8"))["datasets"]}; print(d["hdd/data"].get("snaps"), d["hdd/data"].get("note"), "|", d["hdd/backups"].get("snaps"), repr(d["hdd/backups"].get("note")))' "$RP/tree-spec.last" 2>&1 | tr -d '\r')"
+RPS="$("$PY" -c 'import json,sys; d={x["name"]: x for x in json.load(open(sys.argv[1], encoding="utf-8"))["datasets"]}; print(d["hdd/data"].get("snaps"), d["hdd/data"].get("note"), "|", d["hdd/data/docs"].get("note"), "|", d["hdd/backups"].get("snaps"), repr(d["hdd/backups"].get("note")))' "$RP/tree-spec.last" 2>&1 | tr -d '\r')"
 RPW="$("$PY" "$REPO/tui/tree.py" --spec "$RP/tree-spec.last" --out "$RP/tree-out.u175" --keys 'goto:hdd/data/mail,esc' --width 200 --height 30 2>&1)"
-if has "$RPZ" 'list-datasets --json --own-snapshots' && [ "$RPS" = "0 bez migawek -- pasywna replika go nie skopiuje | 12 ''" ] \
-   && hasE "$RPW" 'Migawki +Uwagi' && hasE "$RPW" ' data .* 0 +bez migawek -- pasywna replika go nie skopiuje' && hasE "$RPW" ' backups .* 12 '; then
-    ok "replika U175: drzewo -- liczba migawek datasetu, przy zerze 'bez migawek -- pasywna replika go nie skopiuje' (cala, nie uciete); z migawkami bez uwagi"
+if has "$RPZ" 'list-datasets --json --own-snapshots' && [ "$RPS" = "0 bez migawek -- sam nie pójdzie, potomne z migawkami tak | bez migawek -- pasywna replika go nie skopiuje | 12 ''" ] \
+   && hasE "$RPW" 'Migawki +Uwagi' && hasE "$RPW" ' data .* 0 +bez migawek -- sam nie pójdzie, potomne z migawkami tak' \
+   && hasE "$RPW" ' docs .* 0 +bez migawek -- pasywna replika go nie skopiuje' && hasE "$RPW" ' backups .* 12 '; then
+    ok "replika U175/#14: drzewo -- liczba migawek; zero z potomnymi z migawkami 'sam nie pójdzie, potomne tak', zero bez nich 'pasywna replika go nie skopiuje' (cale, nie uciete); z migawkami bez uwagi"
 else
     bad "replika U175: migawki w drzewie" "spec: $RPS" "$(printf '%s\n' "$RPW" | grep -E 'Migawki|backups|data|mail' | head -8)" "$RPZ"
 fi
