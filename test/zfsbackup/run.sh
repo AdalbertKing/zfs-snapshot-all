@@ -13647,8 +13647,8 @@ cp "$LO/ssh.u175" "$LO/bin/ssh"
 # epoch counts only for OUR family (pool/a@reczny 9000 must not), and a peer that
 # answers with names only (the stub above) reports 0 for every dataset.
 got=$(printf '%s' "$LDOUT" | "$PY_OR_PYTHON" -c 'import sys,json; d=json.load(sys.stdin); print([(x["name"], x["family_newest"]) for x in d["datasets"]])' 2>/dev/null)
-if [ "$got" = "[('pool', 0), ('pool/a', 0), ('pool/b', 0)]" ] && grep -q -- 'zfs list -H -p -o name,creation -t snapshot' "$LO/ssh.argv"; then
-    ok "listdatasets: family_newest -- the snapshot call asks for name,creation; a names-only answer gives 0 for every dataset"
+if [ "$got" = "[('pool', 0), ('pool/a', 0), ('pool/b', 0)]" ] && grep -q -- 'zfs list -H -p -o name,creation,used,referenced -t snapshot' "$LO/ssh.argv"; then
+    ok "listdatasets: family_newest -- the snapshot call asks for name,creation (U194: also used,referenced); a names-only answer gives 0 for every dataset"
 else
     bad "listdatasets: family_newest backward compat / argv" "got=$got" "$LDOUT" "$(cat "$LO/ssh.argv")"
 fi
