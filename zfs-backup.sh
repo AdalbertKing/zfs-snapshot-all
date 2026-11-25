@@ -16004,31 +16004,39 @@ cmd_list_datasets() {
     # The wizard asks "who makes these -- another collector, or nobody (leftovers)?"
     # and shows its age as the one fact the admin decides on. A listing without the
     # creation column (old peer output) counts as before and reports 0.
-    local -A own_n=() own_f=() own_e=() own_t=()
+    # newest_* (U194, owner 2026-11-25): the NEWEST snapshot of each dataset, any family --
+    # its creation, USED and REFER as zfs list shows them. The replica picker showed only
+    # how many; when and how big the last one is tells the admin he picked the right dataset.
+    local -A own_n=() own_f=() own_e=() own_t=() new_e=() new_u=() new_r=()
     if [ "$own" -eq 1 ]; then
-        local snaps _s _d _c
+        local snaps _s _d _c _su _sr
         rc=0
         if [ -z "$host" ]; then
-            snaps=$(zfs list -H -p -o name,creation -t snapshot 2>"$errf") || rc=$?
+            snaps=$(zfs list -H -p -o name,creation,used,referenced -t snapshot 2>"$errf") || rc=$?
         else
-            snaps=$(rux_root_ssh "$host" "${port:-22}" "zfs list -H -p -o name,creation -t snapshot" 2>"$errf") || rc=$?
+            snaps=$(rux_root_ssh "$host" "${port:-22}" "zfs list -H -p -o name,creation,used,referenced -t snapshot" 2>"$errf") || rc=$?
         fi
         if [ "$rc" -ne 0 ]; then
             tail -3 "$errf" >&2; rm -f "$errf"
             die "list-datasets: ${host:+$host: }zfs list -t snapshot failed (rc=$rc)"
         fi
-        while IFS=$'\t' read -r _s _c; do
+        while IFS=$'\t' read -r _s _c _su _sr; do
             case "$_s" in *@*) ;; *) continue ;; esac
             _d="${_s%%@*}"
             # U175: every snapshot, reserved families too -- the replica picker shows the count.
             own_t[$_d]=$(( ${own_t[$_d]:-0} + 1 ))
+            case "$_c" in ''|*[!0-9]*) _c=0 ;; esac
+            if [ "$_c" -gt 0 ] && [ "$_c" -ge "${new_e[$_d]:-0}" ]; then
+                new_e[$_d]=$_c
+                case "$_su" in ''|*[!0-9]*) _su=-1 ;; esac; case "$_sr" in ''|*[!0-9]*) _sr=-1 ;; esac
+                new_u[$_d]=$_su; new_r[$_d]=$_sr
+            fi
             case "${_s#*@}" in vzdump*|__replicate_*|__migration__*) continue ;; esac
             own_n[$_d]=$(( ${own_n[$_d]:-0} + 1 ))
             # Our FAMILY alone (the wizard's chain check for a backup, owner 2026-10-20):
             # a manual snapshot is not a chain, an automated_* one made elsewhere is.
             if [[ "${_s#*@}" =~ ^([A-Za-z0-9.-]+_)?automated_ ]]; then
                 own_f[$_d]=$(( ${own_f[$_d]:-0} + 1 ))
-                case "$_c" in ''|*[!0-9]*) _c=0 ;; esac
                 [ "$_c" -gt "${own_e[$_d]:-0}" ] && own_e[$_d]=$_c
             fi
         done <<SN
@@ -16044,7 +16052,8 @@ SN
         [ "$first" -eq 1 ] || printf ','
         first=0
         printf '{"name":"%s","type":"%s","used":%s,"avail":%s' "$(json_escape "$_n")" "$(json_escape "$_t")" "${_u:-0}" "${_av:-0}"
-        [ "$own" -eq 1 ] && printf ',"own_snapshots":%s,"family_snapshots":%s,"family_newest":%s,"snapshots":%s' "${own_n[$_n]:-0}" "${own_f[$_n]:-0}" "${own_e[$_n]:-0}" "${own_t[$_n]:-0}"
+        [ "$own" -eq 1 ] && printf ',"own_snapshots":%s,"family_snapshots":%s,"family_newest":%s,"snapshots":%s' "${own_n[$_n]:-0}" "${own_f[$_n]:-0}" "${own_e[$_n]:-0}" "${own_t[$_n]:-0}" \
+            && printf ',"newest_epoch":%s,"newest_used":%s,"newest_refer":%s' "${new_e[$_n]:-0}" "${new_u[$_n]:--1}" "${new_r[$_n]:--1}"
         # W17: an encrypted source is offered the raw send (-w) by the wizard.
         printf ',"encryption":"%s"' "$(json_escape "${_enc:--}")"
         printf '}'

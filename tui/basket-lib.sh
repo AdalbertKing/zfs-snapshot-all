@@ -100,7 +100,10 @@ spec = {"title": sys.argv[3], "host": sys.argv[4], "show_mode": sys.argv[5] == "
         "datasets": [dict({"name": d.get("name", ""), "used": d.get("used"), "type": d.get("type")},
                           # U175: liczba migawek (list-datasets --own-snapshots) i uwaga przy zerze
                           **({"snaps": d["snapshots"], "note": os.environ.get("BASKET_ZERO_NOTE", "") if not d["snapshots"] else ""}
-                             if isinstance(d.get("snapshots"), int) else {})) for d in ds],
+                             if isinstance(d.get("snapshots"), int) else {}),
+                          # U194: the newest snapshot -- when, USED, REFER (list-datasets newest_*)
+                          **({"newest": [d["newest_epoch"], d.get("newest_used", -1), d.get("newest_refer", -1)]}
+                             if isinstance(d.get("newest_epoch"), int) and d["newest_epoch"] > 0 else {})) for d in ds],
         "roots": roots, "excl": {r: [x for x in e.split("\n") if x] for r, e in zip(roots, ex)},
         "closed": [x for x in os.environ.get("BASKET_CLOSED", "").split("\n") if x],
         "no_close": os.environ.get("BASKET_NO_CLOSE") == "1"}

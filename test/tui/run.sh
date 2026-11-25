@@ -5341,6 +5341,24 @@ if has "$RPZ" 'list-datasets --json --own-snapshots' && [ "$RPS" = "0 bez migawe
 else
     bad "replika U175: migawki w drzewie" "spec: $RPS" "$(printf '%s\n' "$RPW" | grep -E 'Migawki|backups|data|mail' | head -8)" "$RPZ"
 fi
+# U194 (wlasciciel 2026-11-25): panel datasetu pod kursorem mowi, kiedy byla najnowsza migawka i jaka
+# jest (USED/REFER jak zfs list). Kontrola: dataset bez "newest" nie ma linii Ostatnia.
+"$PY" - "$RP/tree-spec.last" "$RP/tree-spec.u194" <<'PYEOF'
+import json, sys, time
+s = json.load(open(sys.argv[1], encoding="utf-8"))
+for d in s["datasets"]:
+    d.pop("newest", None)
+    if d["name"] == "hdd/backups":
+        d["newest"] = [int(time.mktime((2026, 11, 25, 22, 0, 0, 0, 0, -1))), 1288490189, 246960619520]
+json.dump(s, open(sys.argv[2], "w", encoding="utf-8"))
+PYEOF
+RPN1="$("$PY" "$REPO/tui/tree.py" --spec "$RP/tree-spec.u194" --out "$RP/tree-out.u194" --keys 'goto:hdd/backups,esc' --width 200 --height 30 2>&1)"
+RPN2="$("$PY" "$REPO/tui/tree.py" --spec "$RP/tree-spec.u194" --out "$RP/tree-out.u194" --keys 'goto:hdd/data,esc' --width 200 --height 30 2>&1)"
+if has "$RPN1" 'Ostatnia  2026-11-25 22:00  USED 1.2G  REFER 230G' && ! has "$RPN2" 'Ostatnia '; then
+    ok "replika U194: panel datasetu -- najnowsza migawka: kiedy, USED, REFER; bez danych bez linii"
+else
+    bad "replika U194: najnowsza migawka w panelu" "$(printf '%s\n' "$RPN1" | grep -E 'Migawki|Ostatnia|Dataset' | head -5)" "$(printf '%s\n' "$RPN2" | grep -E 'Ostatnia' | head -2)"
+fi
 # Kampania 2026-10-22: wlasny harmonogram sprawdzany W OKNIE -- "0 22 * * *zle" szedl az do planu.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb2

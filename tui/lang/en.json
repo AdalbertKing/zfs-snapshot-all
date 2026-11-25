@@ -829,6 +829,7 @@
 "Migawki          $([ ": "Snapshots        $([ ",
 "Migawki   %d": "Snapshots %d",
 "Migawki   %s": "Snapshots %s",
+"Ostatnia  %s": "Newest    %s",
 "Migawki $DS (zfs list -t snapshot), najnowsza na górze.": "Snapshots of $DS (zfs list -t snapshot), newest on top.",
 "Migawki $SNAP już nie ma.": "Snapshot $SNAP is gone.",
 "Migawki $SNAPN nie ma w $SNAPDS -- wybierz z listy.": "Snapshot $SNAPN is not in $SNAPDS -- pick one from the list.",

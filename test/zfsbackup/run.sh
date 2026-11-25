@@ -13624,6 +13624,25 @@ if [ "$got" = "[('pool', 0), ('pool/a', 3), ('pool/b', 2)]" ]; then
 else
     bad "listdatasets U175: snapshots" "got=$got" "$LDOUT"
 fi
+# U194 (owner 2026-11-25): the NEWEST snapshot of each dataset -- creation, USED, REFER -- for
+# the replica picker. The newest by creation, not the last line (pool/a@s2 listed first);
+# a reserved family counts (pool/b's newest is __replicate_). Control: no snapshot -> 0/-1/-1.
+cp "$LO/bin/ssh" "$LO/ssh.u175"
+cat > "$LO/bin/ssh" <<'EOF'
+#!/bin/sh
+case "$*" in
+    *"-t snapshot"*) printf 'pool/a@s2\t200\t2048\t3221225472\npool/a@s1\t100\t10\t500\npool/b@__replicate_1\t150\t5\t50\n' ;;
+    *) printf 'pool\tfilesystem\t1\t2\npool/a\tfilesystem\t1\t2\npool/b\tvolume\t3\t2\n' ;;
+esac
+EOF
+LDN=$(lo_run peer.example --json --own-snapshots)
+got=$(printf '%s' "$LDN" | "$PY_OR_PYTHON" -c 'import sys,json; d=json.load(sys.stdin); print([(x["name"], x["newest_epoch"], x["newest_used"], x["newest_refer"]) for x in d["datasets"]])' 2>/dev/null)
+if [ "$got" = "[('pool', 0, -1, -1), ('pool/a', 200, 2048, 3221225472), ('pool/b', 150, 5, 50)]" ]; then
+    ok "listdatasets U194: --own-snapshots gives the newest snapshot's creation, USED and REFER per dataset (by creation, reserved families too)"
+else
+    bad "listdatasets U194: newest snapshot" "got=$got" "$LDN" "$(cat "$LO/err")"
+fi
+cp "$LO/ssh.u175" "$LO/bin/ssh"
 # family_newest (2026-10-24): the listing asks for the creation column, the newest
 # epoch counts only for OUR family (pool/a@reczny 9000 must not), and a peer that
 # answers with names only (the stub above) reports 0 for every dataset.
