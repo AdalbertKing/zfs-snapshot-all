@@ -261,9 +261,16 @@ progress_watch() {   # <errfile> <dataset> <target> <peer> <direction> <mode> <b
             fi
             case "$done_b" in ''|*[!0-9]*) done_b=0 ;; esac
             now=$(date +%s)
-            if [ "$now" -gt "$prev_t" ] && [ "$done_b" -ge "$prev_b" ]; then
-                rate=$(( (done_b - prev_b) / (now - prev_t) ))
-                prev_b=$done_b; prev_t=$now
+            # L2 (lab pve10 2026-11-25): the rate was the byte delta between two 2-second ticks,
+            # but `zfs send -v` lands its count in bursts 4-6 s apart -- a local 1.5 GB copy read
+            # 0, 291M/s, 0, 0, 51M/s... and its final record 0. Average since the start instead;
+            # 0 once the count has not moved for 60 s, so a stall still reads as one (a healthy
+            # local copy was measured standing 25 s while ZFS flushed to disk -- 30 s would flap).
+            [ "$done_b" -ne "$prev_b" ] && { prev_b=$done_b; prev_t=$now; }
+            if [ "$now" -gt "$started" ] && [ $(( now - prev_t )) -lt 60 ]; then
+                rate=$(( done_b / (now - started) ))
+            else
+                rate=0
             fi
             eta=-1
             [ "$rate" -gt 0 ] && [ "$total" -gt "$done_b" ] && eta=$(( (total - done_b) / rate ))
