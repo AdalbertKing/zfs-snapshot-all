@@ -146,7 +146,7 @@ install"), never the customer, the firm or a lab address. The release scrub
 (`release/publish.sh`, pattern after `scrub.sed`) rejects them only at release time; in
 the tree nothing stops them. Before the push, grep the diff for that pattern.
 
-*Evidence: E115.*
+*Evidence: E115; E147 (repeat).*
 
 ### R16 — One review, one pass: lab first, paperwork once
 
@@ -2230,6 +2230,21 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E147 — customer names in comments again; the release gate caught them (2026-11-25, R15, repeat)
+
+**Genesis.** Batch 1.0.30 (#1330-#1336). I wrote six comments in `hostscripts/alert-digest.sh`
+that named the firms whose reports prompted the change. `publish-via-pve9.sh` stopped at
+the name gate ("after the scrub these still carry lab/customer addresses or names"), so
+nothing was pushed. Fixed in `f607fedd`. Because that changed a shipped file after the
+reviewer's approval, the batch needed another submission round.
+
+**Cause.** R15. I did not grep the batch diff against the name list before submitting it.
+The text-checker pass checks claims against code, not names.
+
+**Rule.** R15. Before a batch submission (`reviewctl respond`), grep every shipped file
+the range changes against `release-name-denylist.txt` plus the public pattern in
+`release/name-gate.sh`. A hit is fixed before the submission, not after the verdict.
 
 ### E146 — deploy.sh patched with Python string replaces again (2026-11-22, R16, repeat)
 
