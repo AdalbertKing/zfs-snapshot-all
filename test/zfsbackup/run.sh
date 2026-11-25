@@ -15400,10 +15400,11 @@ esac
 # trigger, then a refusal naming the pool. PM_SEEN = how many scans miss it first.
 if [ -n "$PMBD" ]; then
     pm_scan() {   # <misses> -> "out rc" ; udevadm calls logged to $PMD/udev.log
-        : > "$PMD/udev.log"; echo 0 > "$PMD/scans"
+        : > "$PMD/udev.log"; : > "$PMD/blkid.log"; echo 0 > "$PMD/scans"
         ( source "$ZFSBACKUP"
           media_disk_in_use() { return 1; }
           lsblk() { :; }; usb_queue_raise() { :; }
+          blkid() { echo "blkid $*" >> "$PMD/blkid.log"; return 0; }
           zfs() { return 0; }
           udevadm() { echo "udevadm $1" >> "$PMD/udev.log"; return 0; }
           zpool() {
@@ -15412,6 +15413,11 @@ if [ -n "$PMBD" ]; then
                   create|export) return 0 ;;
                   get) echo 777123 ;;
                   import) local n; n=$(cat "$PMD/scans"); echo $((n + 1)) > "$PMD/scans"
+                          # PM_BLKID=1 (Site-B pve0 2026-11-24): the scan sees the pool
+                          # only after the disk was re-probed into the blkid cache.
+                          if [ "${PM_BLKID:-0}" -eq 1 ]; then
+                              grep -qxF "blkid $PMBD" "$PMD/blkid.log" && n=$PM_MISS || n=-1
+                          fi
                           [ "$n" -ge "$PM_MISS" ] \
                               && printf '   pool: pm3\n     id: 777123\n' || printf '   pool: pm3\n     id: 555\n' ;;
               esac
@@ -15423,14 +15429,16 @@ if [ -n "$PMBD" ]; then
     o0=$(PM_MISS=0 pm_scan); r0=$?
     o1=$(PM_MISS=2 pm_scan); r1=$?; u1=$(tr '\n' ' ' < "$PMD/udev.log")
     o2=$(PM_MISS=99 pm_scan); r2=$?; u2=$(tr '\n' ' ' < "$PMD/udev.log")
+    o3=$(PM_MISS=0 PM_BLKID=1 pm_scan); r3=$?; u3=$(tr '\n' ' ' < "$PMD/udev.log")
     if [ "$r0" -eq 0 ] && printf '%s' "$o0" | grep -q 'medium ready' \
        && [ "$r1" -eq 0 ] && printf '%s' "$o1" | grep -q 'medium ready' && [ -n "$u1" ] \
        && [ "$r2" -ne 0 ] && printf '%s' "$o2" | grep -q "does not list pool 'pm3' (guid 777123)" \
        && ! printf '%s' "$o2" | grep -q 'medium ready' \
-       && printf '%s' "$u2" | grep -q 'udevadm trigger'; then
-        ok "prepare-media: ready only when a plain zpool import scan lists the new GUID; udev settle/trigger once, else a refusal (U185)"
+       && printf '%s' "$u2" | grep -q 'udevadm trigger' \
+       && [ "$r3" -eq 0 ] && printf '%s' "$o3" | grep -q 'medium ready' && [ -z "$u3" ]; then
+        ok "prepare-media: ready only when a plain zpool import scan lists the new GUID; blkid cache refreshed first, udev settle/trigger once, else a refusal (U185)"
     else
-        bad "prepare-media: plain scan after export (U185)" "r0=$r0 r1=$r1 u1=[$u1] r2=$r2 u2=[$u2]" "$o0" "$o1" "$o2"
+        bad "prepare-media: plain scan after export (U185)" "r0=$r0 r1=$r1 u1=[$u1] r2=$r2 u2=[$u2] r3=$r3 u3=[$u3]" "$o0" "$o1" "$o2" "$o3"
     fi
 fi
 rm -rf "$PMD"
