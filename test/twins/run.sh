@@ -466,6 +466,25 @@ else
     echo "     zostalo: $(cat "$pg_tmp/stripped" | tr '\n' '|')"
 fi
 
+# L2 (lab pve10 2026-11-25): `zfs send -v` lands its byte count in bursts; the rate was the
+# delta between two 2-second ticks, so between bursts a running copy read 0 B/s (and its final
+# record 0). The rate is the average since the start. Discriminator: one burst of 6 MB, read at
+# ~9 s (at least two ticks after the burst) -- before the fix 0, after it 6 MB / elapsed.
+printf 'size\t60000000\n14:21:23\t6000000\thdd/x@s\n' > "$pg_tmp/rerr"
+( set +u; VERBOSE=0; ZFS_PROGRESS_DIR="$pg_tmp/rprog"; export ZFS_PROGRESS_DIR
+  . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+  pid=$(progress_watch "$pg_tmp/rerr" "hdd/x@s" "tank/rdst" local pull); sleep 9
+  cp "$(progress_path "tank/rdst")" "$pg_tmp/rrecord" 2>/dev/null
+  progress_done "$pid" "hdd/x@s" "tank/rdst" ok
+) >/dev/null 2>&1
+_rate=$(sed -n 's/.*"rate_bps":\([0-9-]*\).*/\1/p' "$pg_tmp/rrecord" 2>/dev/null)
+if [ -n "$_rate" ] && [ "$_rate" -gt 0 ] && [ "$_rate" -le 6000000 ]; then
+    PASS=$((PASS+1)); echo "PASS L2 progress rate is the average since the start, not 0 between zfs send's byte bursts (rate_bps=$_rate)"
+else
+    FAIL=$((FAIL+1)); echo "FAIL L2 progress rate between byte bursts"
+    echo "     record: $(cat "$pg_tmp/rrecord" 2>/dev/null)"
+fi
+
 # ZFS's two-line diagnostic (OpenZFS 2.1.11 libzfs_sendrecv.c dump_filesystem:
 # "WARNING: could not send %s@%s:\nincremental source (%s@%s) does not exist\n"). The
 # second line starts with "incremental" and was stripped as progress -- pve1's log of
