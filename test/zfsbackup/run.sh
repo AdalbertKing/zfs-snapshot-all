@@ -15106,7 +15106,7 @@ u183p() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data"|"list -H -o name repl/replica") return 0 ;;
         "list -H -o name repl/replica/hdd/data") [ -n "${U183_ON:-}" ] ;;
-        "get -H -p -o value used hdd/data") echo 2147483648 ;;
+        "get -H -p -o value used hdd/data") echo "${U183_USED:-2147483648}" ;;
         "get -H -p -o value available repl/replica") echo "$U183_FREE" ;;
         "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
         *) return 1 ;; esac; }
@@ -15122,6 +15122,15 @@ if printf '%s' "$p1" | grep -qE "^!!! the first copy of hdd/data needs about 2\.
 else
     bad "addreplica U183: first copy size in the plan" "small: $(printf '%s' "$p1" | grep -i 'first copy')" "room: $(printf '%s' "$p2" | grep -i 'first copy')" \
         "away: $(printf '%s' "$p3" | grep -i 'first copy')" "on medium: $(printf '%s' "$p4" | grep -i 'first copy')"
+fi
+# #7 (pve0 2026-11-24): the plan says how long the first copy may run -- at the rate measured on
+# an SMR disk over USB (3 MB/s), said as such. 800 GB -> 74 h (3 days). Control: 2 GiB (p2 above,
+# under an hour) gets no such line.
+p5=$(U183_FREE=1 U183_USED=800000000000 u183p)
+if printf '%s' "$p5" | grep -qE '^>>> first copy time: at 3 MB/s \(measured on an SMR disk over USB\) about 74 h \(3 days\)'    && ! printf '%s' "$p2" | grep -q 'first copy time'; then
+    ok "addreplica #7: the plan gives the first copy's time at the measured SMR rate (800 GB: 74 h, 3 days); under an hour: no line"
+else
+    bad "addreplica #7: first copy time" "$(printf '%s' "$p5" | grep -i 'first copy')" "control: $(printf '%s' "$p2" | grep -i 'first copy time')"
 fi
 # U186: list-replicas carries the medium's size and allocation while its pool is imported
 # (gate status 0 = here). Control: the gate says away -> both fields empty, zpool list unread.
@@ -15382,6 +15391,21 @@ if printf '%s' "$w1" | grep -q 'WARNING:.*kernel sees physical sectors of 512 B,
     ok "prepare-media: warns when the drive's physical sector (smartctl, -d sat fallback) exceeds the kernel's; silent when equal or without smartctl, never fails"
 else
     bad "prepare-media: sector warning" "warn=[$w1]" "equal=[$w2] rc=$r2" "nosmart=[$w3]"
+fi
+# #8 (pve0 2026-11-24, TOSHIBA MQ04UBD200): smartctl -i says "Zoned Device: Device managed
+# zones" for a DM-SMR disk; the plan says so before formatting. Through the USB bridge (-d sat)
+# as above. Control: a disk without that line (pve0's CMR and SSD disks) -> nothing.
+cat > "$PMD/bin/smartctl" <<'SM'
+#!/bin/sh
+case "$*" in *"-d sat"*) echo "Device Model:     TOSHIBA MQ04UBD200"; [ -n "${SM_ZONE:-}" ] && echo "Zoned Device:     $SM_ZONE"; exit 0 ;; esac
+echo "Smartctl open device: /dev/sdb failed: Unknown USB bridge"; exit 1
+SM
+z1=$( ( export PATH="$PMD/bin:$PATH" SM_ZONE="Device managed zones"; source "$ZFSBACKUP"; media_smr_warning /dev/sdb ) 2>&1 )
+z2=$( ( export PATH="$PMD/bin:$PATH"; source "$ZFSBACKUP"; media_smr_warning /dev/sdb; echo "rc=$?" ) 2>&1 )
+if printf '%s' "$z1" | grep -q 'WARNING:.*"Zoned Device: Device managed zones" (smartctl): an SMR disk' && [ "$z2" = "rc=0" ]; then
+    ok "prepare-media #8: an SMR disk (smartctl Zoned Device, -d sat fallback) is named in the plan; a disk without it gets nothing"
+else
+    bad "prepare-media #8: SMR warning" "smr=[$z1]" "cmr=[$z2]"
 fi
 case "$(readlink -f "$FSB/block/sdb" 2>/dev/null)" in
 */usb2/*)

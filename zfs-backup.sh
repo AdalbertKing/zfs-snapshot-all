@@ -8355,6 +8355,23 @@ media_sector_warning() {   # <whole-disk device>
     return 0
 }
 
+# #8 (Site-B pve0 2026-11-24): the replica disk, a 2.5" TOSHIBA MQ04UBD200 on USB, is
+# DM-SMR -- smartctl -i says "Zoned Device: Device managed zones" -- and wrote 2.5-3.9
+# MB/s for days of a first copy (800 GB: ~3 days). The kernel does not know (queue/zoned
+# "none" for a drive-managed zone disk), the drive does. Said before the disk is formatted.
+media_smr_warning() {   # <whole-disk device>
+    local dev; dev=$(readlink -f "$1" 2>/dev/null) || dev="$1"
+    command -v smartctl >/dev/null 2>&1 || return 0
+    local z
+    z=$(smartctl -i "$dev" 2>/dev/null | sed -n 's/^Zoned Device: *//p' | head -1)
+    [ -n "$z" ] || z=$(smartctl -d sat -i "$dev" 2>/dev/null | sed -n 's/^Zoned Device: *//p' | head -1)
+    case "$z" in
+        *[Mm]anaged*)
+            echo "  WARNING:  the drive reports \"Zoned Device: $z\" (smartctl): an SMR disk. Measured on such a disk over USB: 2.5-4 MB/s on a long copy -- a first copy of 800 GB takes about 3 days. A CMR disk avoids it." ;;
+    esac
+    return 0
+}
+
 # media_scan_sees GUID -> 0 when a plain `zpool import` scan lists a pool with
 # this GUID (what the replica list and the gate will see), 1 otherwise.
 media_scan_sees() {
@@ -8421,6 +8438,7 @@ cmd_prepare_media() {
     echo "PLAN (prepare-media):"
     echo "  disk:     $dev  ($real, $(lsblk -dn -o SIZE,MODEL "$real" 2>/dev/null | sed 's/  */ /g'))"
     media_sector_warning "$real"
+    media_smr_warning "$real"
     lsblk -nr -o NAME,FSTYPE,LABEL "$real" 2>/dev/null | awk 'NF > 1 {print "  WIPED:    " $1 " holds " $2 (NF > 2 ? " (" $3 ")" : "")}'
     echo "  1. zpool create -f -m none -o ashift=12 -o failmode=continue -O compression=zstd $pool $dev   -- EVERYTHING on the disk is erased"
     # W19(b) (owner 2026-10-11, "ma byc proste" 2026-10-13): the medium encrypted with a
@@ -8851,6 +8869,11 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
         _need=$(( _need + _nb )); _new="$_new $_s2"
     done
     if [ -n "$_new" ]; then
+        # #7 (pve0 2026-11-24): a first copy of 800 GB ran for days and nobody said so up front.
+        # The disk's own rate is unknown before it writes; the one measured on an SMR disk over
+        # USB (2.5-4 MB/s) gives the worst case, said as such.
+        local _h=$(( _need / 3000000 / 3600 ))
+        [ "$_h" -ge 1 ] && echo ">>> first copy time: at 3 MB/s (measured on an SMR disk over USB) about ${_h} h$([ "$_h" -ge 48 ] && echo " ($(( _h / 24 )) days)"); a faster disk takes less -- F2 shows its real rate while it runs"
         zpool list -H -o name "$pool" >/dev/null 2>&1 && _free="$(zfs get -H -p -o value available "$dst" 2>/dev/null)"
         case "$_free" in *[!0-9]*) _free="" ;; esac
         if [ -z "$_free" ]; then
