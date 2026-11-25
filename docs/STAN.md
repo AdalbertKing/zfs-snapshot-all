@@ -4,14 +4,14 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-22, `main` = `6fd626b5`; kandydat 1.0.29 = `main` po scaleniu tego PR-a.
+Stan na: 2026-11-25, `main` = `f10f8e08`; paczka 1.0.30 = gałąź `batch/1.0.30` (PR do `main`).
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.28 (wydana 2026-11-19), zfsbackup `6995e84`, release of `14976742` | wynik `publish-via-pve9.sh`, 2026-11-19 |
-| kandydat, niewydany | 1.0.29: `deploy.sh --smtp-relay` -- poczta przez serwer SMTP dostawcy (postfix tylko na hoście bez MTA, inny MTA = odmowa przed zmianami; hasło z terminala albo pliku); przyczyna z kolejki postfiksa z podpowiedzią; wynik maila testowego tylko z logu tej wiadomości (własny Message-ID), inaczej UNKNOWN (PR #1321, #1323) | `CHANGELOG.md` `[1.0.29]` |
+| ostatnia wersja (wydana) | 1.0.29 (wydana 2026-11-22), zfsbackup `c73230a`: `deploy.sh --smtp-relay` (PR #1321, #1323) | `CHANGELOG.md` `[1.0.29]` |
+| paczka, niewydana | 1.0.30 (uwagi właściciela `UWAGI-zfsbackup-paczka.md`): nazwa instalacji i pełna nazwa hosta w nadawcy i temacie każdego maila (`deploy.sh --site`); rc 75 informacją bez maila, rc 8 ostrzeżeniem; raport: replika jednym wierszem, pełne nazwy; wiek nośnika od ostatniej zakończonej kopii + alarm STALLED (1 h / 6 h); F2 kolejka/historia (Ctrl-W); kreator repliki: najnowsza migawka, uwaga o potomnych przy zerze; SMR w `prepare-media`; sumy bajtów ponad 2 GiB pod mawk (`%.0f`) | `CHANGELOG.md` `[Unreleased]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
 | gotowość kandydata (W12.1) | REV-20261122-B01 APPROVED i CLOSED (PR #1324, #1325); pve9 `alertmail` 238/0 na `69a43d14`; bateria pve9 `remote-battery.sh 6fd626b5 14976742`: 10 suit rc 0; właściciel polecił publikację 2026-11-22 („Publikuj 1.0.29”, W12.4) | ten PR |
 
