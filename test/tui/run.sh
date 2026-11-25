@@ -1001,13 +1001,19 @@ m.LANG_CAT = {}
 print("pl=%s" % m.human_bytes(1536 * 1024))
 m.LANG_CAT = {"x": "y"}
 print("en=%s" % m.human_bytes(1536 * 1024))
+m.LANG_CAT = {}
+A = 1764000000
+fz = lambda frm: dict(m.run_pairs({"past": True, "at": A, "rc": 0, "fold_n": 5, "fold_from": frm}, A, None))[u"Zwinięte"]
+print("fsame=%s" % fz(A - 600))
+print("fdays=%s" % fz(A - 2 * 86400))
+print("fdaysx=%s" % time.strftime(m.DT_FMT, time.localtime(A - 2 * 86400)))
 PYEOF
 )"
 URC="$(printf '%s\n' "$URC" | tr -d '\r')"
 urc() { printf '%s\n' "$URC" | sed -n "s/^$1=//p"; }
 if [ "$(urc one)" = "hdd/backups|replab/replica|2.0K" ] && [ "$(urc two)" = "hdd/a|replab/replica|-;hdd/b|replab/replica|-" ] \
-   && [ "$(urc pl)" = "1,5 MiB" ] && [ "$(urc en)" = "1.5 MiB" ]; then
-    ok "przebiegi lab F2: dol repliki = zrodlo -> cel z rekordu repliki (jedno zrodlo z bajtami biegu, dwa '-'); human_bytes: przecinek tylko po polsku"
+   && [ "$(urc pl)" = "1,5 MiB" ] && [ "$(urc en)" = "1.5 MiB" ]    && printf '%s' "$(urc fsame)" | grep -qE 'od [0-9]{2}:[0-9]{2} ' && [ -n "$(urc fdaysx)" ]    && [ "$(urc fdays)" = "udane przebiegi: 5, od $(urc fdaysx) (ten = ostatni)" ]; then
+    ok "przebiegi lab F2: dol repliki = zrodlo -> cel z rekordu repliki (jedno zrodlo z bajtami biegu, dwa '-'); human_bytes: przecinek tylko po polsku; zwiniecie od innego dnia -- z data"
 else
     bad "przebiegi lab F2: dol repliki / human_bytes" "$URC"
 fi

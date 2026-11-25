@@ -2849,7 +2849,10 @@ def run_pairs(r, now, ch):
             pairs.append((_(u"Czas"), fmt_dur(r["end"] - r["start"])))
         if r.get("fold_n"):
             pairs.append((_(u"Zwinięte"), _(u"udane przebiegi: %d, od %s (ten = ostatni)") % (
-                r["fold_n"], time.strftime("%H:%M", time.localtime(r["fold_from"])))))
+                # Lab F2 25.11: w historii 72 h zwiniecie siega dni wstecz -- sama godzina
+                # ("od 18:36") wskazywala dzisiaj. Data, gdy poczatek jest innego dnia.
+                r["fold_n"], time.strftime("%H:%M" if time.localtime(r["fold_from"])[:3] == time.localtime(r["at"])[:3]
+                                           else DT_FMT, time.localtime(r["fold_from"])))))
         if r.get("rc") == 75:
             pairs.append((_(u"Powód"), _(u"pominięty: trwał inny przebieg tego zadania (blokada)")))
         elif r.get("err"):
