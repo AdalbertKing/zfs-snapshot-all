@@ -1603,7 +1603,7 @@ tr.ds td{color:%(dim)s}td.o{text-align:left;white-space:normal}
 
 msg = EmailMessage()
 msg["Subject"] = subj
-msg["From"] = "zfs-backup %s <%s>" % (E.get("DG_SENDER") or SHORT, E.get("DG_FROM", "root"))
+msg["From"] = "zfs-backup %s <%s>" % (E.get("DG_SENDER") or HOST, E.get("DG_FROM", "root"))   # full name (2026-11-25); Python quotes the dotted display name
 msg["To"] = E.get("DG_TO", "root")
 msg["Date"] = formatdate(localtime=True)
 msg.set_content(body)
