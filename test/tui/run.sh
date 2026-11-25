@@ -7919,7 +7919,9 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 keys = ["$(rtitle 4 'rodzaj nośnika')", "$(rtitle 5 'nośnik')", "nośnik", "rodzaj nośnika",
         "Nośnik musi być podłączony. Kopia ląduje pod  <pula>/replica/<dataset źródła>.",
-        "Sformatuj nowy nośnik (dysk zostanie wyczyszczony)", "monitor: wiek kopii na nośniku"]
+        "Sformatuj nowy nośnik (dysk zostanie wyczyszczony)", "monitor: wiek kopii na nośniku",
+        "Nośnik", "nośnik %s", "Replika $NAME -- formatowanie nośnika",
+        "Nazwa repliki (litery, cyfry, . _ -), np. usb1 albo sejf-a.\\nTak będzie widoczna na F6, w mailach i w nazwie puli nowego nośnika."]
 bad = [k for k in keys if k not in d or "removable" in d[k]]
 ctl = "removable" in d.get("Nośnik wymienny jest podłączany tylko na czas kopii.", "")
 print("ok" if not bad and ctl else "bad %r control=%s" % (bad, ctl))
