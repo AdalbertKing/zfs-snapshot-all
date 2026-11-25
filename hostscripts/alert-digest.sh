@@ -368,7 +368,7 @@ fi
 # #4/#16 (2026-11-25): WHAT EACH JOB CARRIED, as the engines measured it. Since this
 # date every engine record names its cron job and the bytes its transfers moved. The
 # snapshot-`written` figure below filters on snapshot CREATION, so a passive replica
-# that copied older snapshots for 43 minutes read "dopisane 0B" (kancelaria). A job
+# that copied older snapshots for 43 minutes read "dopisane 0B" (a firm's report). A job
 # with records here is reported from them; one without (older engine, remote job)
 # keeps the old measurement. label<TAB>bytes, one row per job.
 #
@@ -1217,7 +1217,7 @@ def tier_of(t):
 # A replica's job (gen-cron [replica:]): "replica copy (<name>)", job-stats keeps it without
 # the host. ANY_RE took "replica " for the host prefix and made a relation "copy (<name>)"
 # beside the replica's own monitor row "<name>": one replica, two rows, counted twice in
-# the subject, an English name in a Polish report (kancelaria 2026-11-25, #6/#20/#21).
+# the subject, an English name in a Polish report (a firm's report 2026-11-25, #6/#20/#21).
 REP_RE = re.compile(r"^(?:\S+ )?replica copy \((.+)\)$")
 
 def parse_label(k):
@@ -1344,7 +1344,7 @@ for ln in rd("jobs.tsv").splitlines():
         jobs[f[1]]["ds"].append(f[2:9])
     elif f[0] == "S" and len(f) >= 2:
         relname, task, base, scope = parse_label(f[1])
-        # #5 (kancelaria 2026-11-25): "no run in the window: monthly/yearly snapshot" in
+        # #5 (a firm's report 2026-11-25): "no run in the window: monthly/yearly snapshot" in
         # yellow, every week -- a job whose period is longer than the window had no run to
         # have. Its freshness is the monitors' question, not this list's.
         if DAYS < {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0):
@@ -1373,7 +1373,7 @@ for m in ((js("monitor.json") or {}).get("monitors") or []):
     if m.get("label"):
         rel(m["label"])["mons"].append(m)
 
-# #2/#21 (kancelaria 2026-11-25): the engines speak English, the report Polish. The lines
+# #2/#21 (a firm's report 2026-11-25): the engines speak English, the report Polish. The lines
 # that reach the report as a cause or as an event's last line, and that the engines print
 # word for word, are said in Polish here; anything else stays as the engine wrote it (the
 # truth in English beats a guessed translation). The engine's own reason inside a line
@@ -1451,7 +1451,7 @@ def log_causes(keys):
                     lines = [STAMP.sub("", x) for x in block if not x.startswith(("CRITICAL ", "WARNING ", "OK "))]
                     # rc=8: the last line only says the run was DEGRADED; the reason (and the
                     # fix) is the FIRST "Quiesce:" line of the run (measured on pve11).
-                    # 2026-11-25 (A-TASSA report): the "Quiesce:" line only says "could not
+                    # 2026-11-25 (a firm's report): the "Quiesce:" line only says "could not
                     # quiesce (reason above) -- DEGRADING ..." and was cut at 320 characters
                     # mid-sentence. The reason itself is the engine's "Quiesce[<host>]: ..." line
                     # (lib-zfs-snap.sh QERR); that one goes first, framed in Polish.
@@ -1538,7 +1538,7 @@ for x in rels.values():
         # No run of the window succeeded: the newest snapshot the monitor saw, if any.
         seen = [re.search(r"newest=\S*?(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)", m.get("reason") or "") for m in mons]
         x["newest"] = max(("%s %s:%s" % g.groups() for g in seen if g), default="")
-    # #25 (kancelaria 2026-11-25): a copy running since yesterday had NAJNOWSZA "-". When
+    # #25 (a firm's report 2026-11-25): a copy running since yesterday had NAJNOWSZA "-". When
     # nothing newer finished, the column says since when the running copy runs.
     x["newest_cell"] = when(x["newest"]) if x["newest"] else "-"
     for j in skip:
