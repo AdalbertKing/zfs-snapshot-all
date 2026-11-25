@@ -371,24 +371,32 @@ fi
 # that copied older snapshots for 43 minutes read "dopisane 0B" (kancelaria). A job
 # with records here is reported from them; one without (older engine, remote job)
 # keeps the old measurement. label<TAB>bytes, one row per job.
+#
+# ONLY A JOB RECORDED SINCE BEFORE THE WINDOW (live report on pve10, 2026-11-25): the
+# window is a week, the records start the day the engine is updated. Summed from that
+# day the week read 25.59K for a replica with 11 runs -- the bytes of today's run only.
+# A job qualifies when one of its records is older than the window start, i.e. every
+# run of the window was measured; until then (a week after the update, a new job) the
+# old measurement stays.
 JOB_BYTES=""
 if [ -n "$STATS_LOGS" ]; then
     _SINCE_ISO=$(date -u -d "@$_SINCE_EP" +%FT%TZ 2>/dev/null)
-    JOB_BYTES=$(zcat -f $STATS_LOGS 2>/dev/null | grep -F '"bytes":' | awk -v since="$_SINCE_ISO" '
+    JOB_BYTES=$(zcat -f $STATS_LOGS 2>/dev/null | grep -F '"job":' | awk -v since="$_SINCE_ISO" '
         {
-            t = ""; j = ""; b = ""
+            t = ""; j = ""; b = 0
             if (match($0, /"time":"[^"]+"/))   t = substr($0, RSTART + 8, RLENGTH - 9)
             if (match($0, /"bytes":[0-9]+/))   b = substr($0, RSTART + 8, RLENGTH - 8)
             if (match($0, /"job":"([^"\\]|\\.)*"/)) j = substr($0, RSTART + 7, RLENGTH - 8)
-            if (t == "" || j == "" || b == "" || t < since) next
+            if (t == "" || j == "") next
             gsub(/\\"/, "\"", j); gsub(/\\\\/, "\\", j)
             # The job key is the BEGIN line from field 5 on: the cron label WITHOUT its
             # first word, the host (zfs-job.sh prints "<date> ZFS-JOB BEGIN <label>").
             n = split(j, w, /[ \t]+/); j = ""; f = 0
             for (i = 1; i <= n; i++) if (w[i] != "") { if (f++) j = j (j == "" ? "" : " ") w[i] }
+            if (t < since) { early[j] = 1; next }
             s[j] += b
         }
-        END { for (j in s) printf "%s\t%.0f\n", j, s[j] }')
+        END { for (j in s) if (j in early) printf "%s\t%.0f\n", j, s[j] }')
 fi
 
 RUN_ROWS=""
@@ -1384,6 +1392,10 @@ PL_LINES = [
      u"pominięty: kopia na nośnik %s trwa od %s (pid %s) i trzyma pulę %s"),
     (re.compile(r"a copy onto '([^']*)' is already running since (\S+ \S+) \(pid (\d+)\)"),
      u"pominięty: trwa kopia na nośnik %s od %s (pid %s)"),
+    # lab pve10 2026-11-25 (the live report): the gate's closing line of a run that found
+    # the pool already imported -- the last line of its event.
+    (re.compile(r"leaving '([^']*)' imported: this run did not import it"),
+     u"pula %s zostaje zaimportowana: ten bieg jej nie importował, więc nie on ją odkłada"),
 ]
 
 def pl_line(s):
