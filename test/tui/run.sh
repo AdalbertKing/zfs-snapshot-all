@@ -2714,6 +2714,26 @@ else
     bad "nosniki: biegi repliki" "$(printf '%s' "$N2" | grep -E 'Ostatni|Wywołania|Czas')"
 fi
 rm -f "$RST"
+# U192 (pve0 2026-11-25): PIERWSZA kopia repliki -- zadnego zakonczonego biegu, wiec job-stats nie ma
+# wiersza "jobs" dla repliki, a bieg trwajacy (rc -1) jest tylko w "runs". F2 pokazywal wylacznie
+# nadchodzacy 22:00. Wiersz "trwa" ma stac (etykieta z clabel). Kontrola negatywna: tui z main -> 0 wierszy.
+RFS="$(mktemp)"
+"$PY" - "$P10/job-stats.json" "$RFS" "$NOW" <<'PYEOF'
+import datetime, json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+now = int(sys.argv[3])
+d["jobs"] = [x for x in d.get("jobs", []) if not x.get("label", "").startswith("replica copy")]
+d["runs"] = [{"label": "replica copy (sejf-a)", "start": datetime.datetime.fromtimestamp(now - 70000,
+              datetime.timezone(datetime.timedelta(hours=2))).isoformat(), "end": "-", "rc": -1, "error": ""}]
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
+PYEOF
+RFSL="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$P10/replicas.json" --stats "$RFS" --screen zadania --keys home --width 200 --height 400 2>&1)")"
+rm -f "$RFS"
+if [ "$(printf '%s\n' "$RFSL" | grep -cE "^║ $KD +sejf-a +replika .*trwa( |$)")" = 1 ]; then
+    ok "przebiegi U192: pierwsza kopia repliki (bez wiersza jobs) stoi jako 'trwa' (na main: brak wiersza)"
+else
+    bad "przebiegi U192: trwajaca pierwsza kopia repliki" "$(printf '%s\n' "$RFSL" | grep -E 'sejf-a')"
+fi
 # WERDYKT REPLIKI Z JEJ MONITORA (2026-10-08): linia bramy (`age`) daje monitor z
 # etykieta = nazwa repliki i wzorcem "replica"; wiersz F2 bierze z niego werdykt.
 RMN="$(mktemp)"

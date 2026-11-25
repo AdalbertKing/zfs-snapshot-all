@@ -2374,7 +2374,11 @@ def iso_epoch(txt):
 def run_label_of(item):
     """Etykieta biegu w dzienniku (ZFS-JOB BEGIN/END) dla wiersza zadania albo repliki."""
     if item.get("kind") == "replica":
-        return (item.get("srow") or {}).get("label") or ""
+        # U192 (pve0 2026-11-25): the FIRST copy of a replica has no ended run in the
+        # window, so job-stats has no "jobs" row (srow) -- and the running run (rc -1) in
+        # "runs" got no label to hang on: F2 showed only the upcoming 22:00. The label is
+        # known without the row: clabel is the same "replica copy (<name>)".
+        return (item.get("srow") or {}).get("label") or item.get("clabel") or ""
     return item.get("clabel") or ""
 
 
