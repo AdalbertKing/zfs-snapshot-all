@@ -5400,10 +5400,10 @@ rp_run "0${T}usb2
 RPZ="$(cat "$RP/zb.log" 2>/dev/null)"
 RPS="$("$PY" -c 'import json,sys; d={x["name"]: x for x in json.load(open(sys.argv[1], encoding="utf-8"))["datasets"]}; print(d["hdd/data"].get("snaps"), d["hdd/data"].get("note"), "|", d["hdd/data/docs"].get("note"), "|", d["hdd/backups"].get("snaps"), repr(d["hdd/backups"].get("note")))' "$RP/tree-spec.last" 2>&1 | tr -d '\r')"
 RPW="$("$PY" "$REPO/tui/tree.py" --spec "$RP/tree-spec.last" --out "$RP/tree-out.u175" --keys 'goto:hdd/data/mail,esc' --width 200 --height 30 2>&1)"
-if has "$RPZ" 'list-datasets --json --own-snapshots' && [ "$RPS" = "0 bez migawek -- sam nie pójdzie, potomne z migawkami tak | bez migawek -- pasywna replika go nie skopiuje | 12 ''" ] \
-   && hasE "$RPW" 'Migawki +Uwagi' && hasE "$RPW" ' data .* 0 +bez migawek -- sam nie pójdzie, potomne z migawkami tak' \
+if has "$RPZ" 'list-datasets --json --own-snapshots' && [ "$RPS" = "0 bez migawek -- pójdą tylko potomne | bez migawek -- pasywna replika go nie skopiuje | 12 ''" ] \
+   && hasE "$RPW" 'Migawki +Uwagi' && hasE "$RPW" ' data .* 0 +bez migawek -- pójdą tylko potomne' \
    && hasE "$RPW" ' docs .* 0 +bez migawek -- pasywna replika go nie skopiuje' && hasE "$RPW" ' backups .* 12 '; then
-    ok "replika U175/#14: drzewo -- liczba migawek; zero z potomnymi z migawkami 'sam nie pójdzie, potomne tak', zero bez nich 'pasywna replika go nie skopiuje' (cale, nie uciete); z migawkami bez uwagi"
+    ok "replika U175/#14: drzewo -- liczba migawek; zero z potomnymi z migawkami 'pójdą tylko potomne', zero bez nich 'pasywna replika go nie skopiuje' (cale, nie uciete); z migawkami bez uwagi"
 else
     bad "replika U175: migawki w drzewie" "spec: $RPS" "$(printf '%s\n' "$RPW" | grep -E 'Migawki|backups|data|mail' | head -8)" "$RPZ"
 fi
@@ -7779,6 +7779,14 @@ if [ "$(printf '%s\n' "$f2m_out" | grep -c '^ok ')" -eq 16 ] && ! printf '%s\n' 
     ok "F2: czas malejaco, kursor pod 'teraz', 6 h naprzod; wiersz zbiorczy relacji, PADŁ 1/3, Enter rozwija; linie rozrzucone do 5 min = jeden wiersz (U166/U171/U189)"
 else
     bad "F2: kolejnosc i wiersz zbiorczy (U166/U171)" "$(printf '%s\n' "$f2m_out" | grep -v '^ok ' | head -20)"
+fi
+# Lab pve10 2026-11-25: F2 z biegiem w toku czyta postep sam (co PRZ_LIVE_MS), przebiegi co
+# PRZ_STATS_S, po cichu. Kontrole: bez biegu w toku, inny ekran, otwarte okno = nie zyje.
+f2l_out="$("$PY" "$REPO/test/tui/f2_live.py" "$TUI" 2>&1 | tr -d '\r')"
+if [ "$(printf '%s\n' "$f2l_out" | grep -c '^ok ')" -eq 6 ] && ! printf '%s\n' "$f2l_out" | grep -q '^bad '; then
+    ok "F2: bieg w toku -- postep czytany sam, przebiegi co ${PRZ_STATS_S:-60} s, bez dopisku w linii komunikatu; bez biegu/inny ekran/okno -- nie"
+else
+    bad "F2: odswiezanie biegu w toku" "$(printf '%s\n' "$f2l_out" | grep -v '^ok ' | head -10)"
 fi
 
 # Limit czytnika GUI: zawieszony czytnik (ssh do martwego hosta) wraca błędem w limicie i nie
