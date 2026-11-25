@@ -1124,7 +1124,7 @@ relations_render() {
         timeout --foreground 300 "$zb" monitor --json > "$DG_RD/monitor.json" 2>/dev/null
     fi
     printf '%s\n' "$SKIP_ROWS" > "$DG_RD/skip.tsv"
-    DG_HOST="$HOST" DG_LABEL="$(zfs_mail_host)" DG_SENDER="$(zfs_mail_sender)" DG_DAYS="$DIGEST_DAYS" DG_QUEUE="$PROCESSING" DG_QUIET="${QUIET:-0}" \
+    DG_HOST="$HOST" DG_SITE="${ZFS_ALERT_SITE:-}" DG_LABEL="$(zfs_mail_host)" DG_SENDER="$(zfs_mail_sender)" DG_DAYS="$DIGEST_DAYS" DG_QUEUE="$PROCESSING" DG_QUIET="${QUIET:-0}" \
     DG_QUIET_WHEN="$QUIET_WHEN" DG_TO="${ZFS_ALERT_EMAIL:-root}" DG_FROM="$(id -un 2>/dev/null || echo root)@$HOST" \
     DG_LOGS="${CRON_LOGS# }" DG_WINDOW="${RUN_WINDOW:-}" DG_RD="$DG_RD" python3 - <<'PYEOF'
 import os, re, json, html, time, gzip, textwrap
@@ -1518,6 +1518,9 @@ out.append(u"%s: %d %s, %d %s%s%s." % (
 # reader saving both attachments must not overwrite one with the other
 fname = "statystyka-%s-%s.html" % (HOST, time.strftime("%Y-%m-%d", NOW))
 out.append(u"Pełna statystyka: załącznik %s." % fname)
+# 2026-11-25: without alerts.site the mail names only the host -- said once, in the footer.
+if not re.match(r"^[A-Za-z0-9._-]+$", E.get("DG_SITE") or "") or E.get("DG_SITE") == "-":
+    out.append(u"Bez nazwy instalacji (firmy): ustaw ją w F10 (alerts.site), żeby nadawca i temat mówiły, skąd jest ten mail.")
 if E.get("DG_QUIET") == "1":
     out.append("")
     out.append(u"Ten list jest dowodem, że droga alertu na tym hoście działa.")
