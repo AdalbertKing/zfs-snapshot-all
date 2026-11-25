@@ -35,6 +35,13 @@ when they change how the tool is used.
 - Fixed: a `zfssnapall_inflight` hold left by a failed transfer stayed for good once its resume
   state was gone (target destroyed, `zfs receive -A`); the next transfer now releases it before
   placing its own hold. The `-F`/root hint after a failed receive is no longer printed to root.
+- Fixed: "dopisane 0B" in the daily report for a long passive replica copy, and no data per run in
+  the F2 history. The engines now record each run's transferred bytes and its cron job in the stats
+  log (`bytes`, `job`); the report, `job-stats --runs` (`xfers`) and F2 use them, so a job copying
+  older snapshots, and a push to a remote target (which read "?"), get a real figure.
+- Fixed: the Polish daily report showed engine lines in English: the quiesce DEGRADED/DEGRADING
+  lines (cause and "Zdarzenia z okresu") and the media gate's "holds ... -- this run leaves it
+  alone" skip; they are said in Polish. Other engine text stays verbatim.
 - Fixed: the replica wizard's plan said "source is encrypted" when only a child dataset is; it
   now names the encrypted datasets (raw on an unencrypted dataset is an ordinary copy).
 - Fixed: byte sums above 2 GiB were clamped to 2147483647 under mawk (progress `wire_bytes`,

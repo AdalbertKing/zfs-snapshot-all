@@ -13405,6 +13405,25 @@ if [ "$got" = "1 'Cannot reach host over ssh (exit 255). ssh said: Connection re
 else
     bad "jobstats: control character in an error line" "$got" "$(printf '%s' "$CRJ" | head -c 400)"
 fi
+# #16 (2026-11-25): --runs ends with "xfers" -- what the engines measured per cron job. Only
+# a record with a "job" and a time inside the window counts: the same job 3 days ago and a
+# record without "job" (an older engine) are left out. Discriminator: the old output has no
+# "xfers" key at all, and a reader that skipped the time/job test would give 3 entries.
+cat > "$JS/xf.stats" <<XFLOG
+{"time":"$(date -u +%FT%TZ)","script":"snapsend.sh","label":"rel1","dataset":"a/x","target":"b/x","status":"success","duration_s":5,"resumed":false,"bytes":1000,"job":"h daily backup (x)"}
+{"time":"$(date -u -d '-3 days' +%FT%TZ)","script":"snapsend.sh","label":"rel1","dataset":"a/x","target":"b/x","status":"success","duration_s":5,"resumed":false,"bytes":7,"job":"h daily backup (x)"}
+{"time":"$(date -u +%FT%TZ)","script":"snapsend.sh","label":"rel1","dataset":"a/x","target":"b/x","status":"success","duration_s":5,"resumed":false,"bytes":9}
+XFLOG
+XFJ=$( ( PATH="$JS/bin:$PATH" ZFS_CRON_LOGS="$JS/cr.log" ZFS_STATS_LOGS="$JS/xf.stats" bash "$ZFSBACKUP" job-stats --json --runs=24 ) 2>"$JS/err")
+got=$(printf '%s' "$XFJ" | "$PY_OR_PYTHON" -c '
+import sys,json; d=json.load(sys.stdin)
+x=d["xfers"]
+print(len(x), [(e["job"], e["bytes"]) for e in x])' 2>&1 | tr -d '\r')
+if [ "$got" = "1 [('h daily backup (x)', 1000)]" ]; then
+    ok "jobstats --runs #16: xfers -- only the stats records that name a job and fall inside the window (the old one and the one without a job are left out)"
+else
+    bad "jobstats --runs #16 xfers" "want: 1 [('h daily backup (x)', 1000)]" "got:  $got" "$(cat "$JS/err")" "$(printf '%s' "$XFJ" | tail -c 300)"
+fi
 # ONE SNAPSHOT LISTING (campaign 2026-10-28: job-stats was 8.4 s of the GUI's 16.9 s start on
 # pve10, two full `zfs list -t snapshot` per call). Without --vol-cache: exactly one listing,
 # --runs included. With --vol-cache (the GUI): the second call reads the cached listing (no

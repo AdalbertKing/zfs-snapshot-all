@@ -590,12 +590,16 @@ regexem. Domyślna ścieżka to `/root/scripts/zfs-snapshot-stats.log` dla roota
 `$HOME/zfs-snapshot-stats.log` dla konta bez roota.
 
 ```json
-{"time":"2026-07-24T10:15:03Z","script":"snapsend.sh","label":"src-a","dataset":"tank/data","target":"backup/tank/data","status":"success","duration_s":42,"resumed":false}
+{"time":"2026-07-24T10:15:03Z","script":"snapsend.sh","label":"src-a","dataset":"tank/data","target":"backup/tank/data","status":"success","duration_s":42,"resumed":false,"bytes":42028656,"job":"pve1 daily backup (data)"}
 {"time":"2026-07-24T10:16:01Z","script":"delsnaps.sh","dataset":"tank/data","pattern":"auto_","status":"success","duration_s":1,"deleted":2,"kept":3}
 ```
 
 Rekordy `snapsend.sh`/`snapget.sh` niosą `label` (relację, z `-L`; pusty, gdy zadanie jej nie ma),
-`target` i `resumed` (prawdziwy boolean). Rekordy `delsnaps.sh` niosą zamiast tego
+`target` i `resumed` (prawdziwy boolean). Od 1.0.30 niosą też `bytes` (ile przeniosły transfery
+przebiegu, z `zfs send -v -P`; brak pola, gdy nic nie zmierzono) i `job` (zadanie crona, eksportowane
+przez `zfs-job.sh`). „Dopisane” w raporcie dziennym, `job-stats --runs` (`xfers`) i historia
+Przebiegów F2 liczą z nich każde zadanie i przebieg; bez nich wracają do `written` migawek celu
+utworzonych w oknie. Rekordy `delsnaps.sh` niosą zamiast tego
 `pattern`/`deleted`/`kept`, bo robi prune, a nie transfer. `status` to `success`, błąd albo
 odrębny niesukces, jak `skipped_paused` (relacja jest spauzowana), `skipped_lock` lub
 `snapshot_only`, dzięki czemu pominięty przebieg nigdy nie zostanie odczytany jako świeży backup.

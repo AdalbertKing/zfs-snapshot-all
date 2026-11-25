@@ -947,6 +947,37 @@ if [ "$(uwp pull)" = "1.0K" ] && [ "$(uwp local)" = "1.0K" ] && [ "$(uwp prune)"
 else
     bad "przebiegi U96: run_bytes" "$UWP"
 fi
+# #16 (2026-11-25): run_xfer_bytes -- bajty zmierzone przez silnik (job-stats "xfers"): wpisy
+# etykiety biegu z czasem w [start, koniec+2 s]; inna etykieta, godzina po koncu i 3 s przed
+# startem odpadaja; biale znaki w etykiecie bez znaczenia; brak wpisow -> None. "job" w rekordzie
+# to pelna etykieta crona z hostem, etykieta biegu (dziennik od pola 5) jest bez niego -- etykieta
+# Z hostem nie pasuje (none).
+UXB="$("$PY" - "$TUI" <<'PYEOF'
+import importlib.util, sys, time
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+class D: pass
+S = 1700000000; E = S + 60
+iso = lambda ep: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ep))
+X = lambda ep, b, job=u"pve10 daily backup (x)": {"time": iso(ep), "bytes": b, "job": job}
+d = D(); d.stats = {"xfers": [X(S + 10, 1000), X(E, 2000), X(S + 20, 555, u"pve10 other job (y)"), X(E + 3600, 400), X(S - 3, 300)]}
+r = {"kind": "run", "past": True, "label": u"daily backup (x)", "start": S, "end": E, "item": {"task": u"kopia"}, "items": [], "jobs": []}
+print("sum=%s" % m.run_xfer_bytes(r, d))
+print("ws=%s" % m.run_xfer_bytes(dict(r, label=u"daily   backup  (x)"), d))
+print("none=%s" % m.run_xfer_bytes(dict(r, label=u"pve10 daily backup (x)"), d))
+d0 = D(); d0.stats = {"xfers": []}
+print("empty=%s" % m.run_xfer_bytes(r, d0))
+print("runbytes=%s" % m.run_bytes(r, d))
+PYEOF
+)"
+UXB="$(printf '%s\n' "$UXB" | tr -d '\r')"
+uxb() { printf '%s\n' "$UXB" | sed -n "s/^$1=//p"; }
+if [ "$(uxb sum)" = "3000" ] && [ "$(uxb ws)" = "3000" ] && [ "$(uxb none)" = "None" ] \
+   && [ "$(uxb empty)" = "None" ] && [ "$(uxb runbytes)" = "3000" ]; then
+    ok "przebiegi #16: run_xfer_bytes -- suma wpisow etykiety w [start, koniec+2 s] (1000+2000), inna etykieta / +1 h / start-3 s odpadaja, biale znaki bez znaczenia, brak wpisow -> None; run_bytes bierze te liczbe"
+else
+    bad "przebiegi #16: run_xfer_bytes" "$UXB"
+fi
 if [ "$(uwp kv_first)" = "0" ] && [ "$(uwp kv_gap2)" = "True" ] && [ "$(uwp kv_gap3)" = "True" ]; then
     ok "panele U98: detail_kv -- pusta linia przed kazdym naglowkiem grupy, ale nie przed pierwszym (na samej gorze)"
 else

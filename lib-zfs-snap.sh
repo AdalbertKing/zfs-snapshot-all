@@ -40,19 +40,27 @@ json_escape() {
 # `jq` instead of parsed with regex. Best-effort: never lets a logging
 # failure (e.g. unwritable path) break the actual backup.
 emit_stats() {
-    local dataset="$1" target="$2" status="$3" duration="$4" resumed="${5:-no}"
-    local resumed_bool="false"
+    local dataset="$1" target="$2" status="$3" duration="$4" resumed="${5:-no}" bytes="${6:-}"
+    local resumed_bool="false" bytes_field=""
     [ "$resumed" = "yes" ] && resumed_bool="true"
+    # "bytes" joined 2026-11-25 (#4/#16): what this run's transfers carried, summed by
+    # progress_done. The digest's "dopisane" used to read target snapshots CREATED in the
+    # window, so a passive replica copying older snapshots for 43 minutes read 0B. Absent
+    # when not measured (progress off, a skip) -- a reader falls back, never reads 0.
+    case "$bytes" in ''|*[!0-9]*) ;; *) bytes_field=",\"bytes\":$bytes" ;; esac
+    # The cron job that ran this (zfs-job.sh exports it): several tiers of one relation
+    # land in the same target, so only the job name says whose bytes these are.
+    [ -n "${ZFS_JOB_LABEL:-}" ] && bytes_field="$bytes_field,\"job\":\"$(json_escape "$ZFS_JOB_LABEL")\""
     {
         # "label" joined 2026-08-23: the RELATION identity (-L), so history can
         # be grouped per relationship by a future monitor/GUI instead of being
         # guessed from path prefixes. Additive field -- every existing consumer
         # keeps parsing.
-        printf '{"time":"%s","script":"%s","label":"%s","dataset":"%s","target":"%s","status":"%s","duration_s":%s,"resumed":%s}\n' \
+        printf '{"time":"%s","script":"%s","label":"%s","dataset":"%s","target":"%s","status":"%s","duration_s":%s,"resumed":%s%s}\n' \
             "$(date -u +%FT%TZ)" "$(basename "$0")" \
             "$(json_escape "${PAIR_LABEL:-}")" \
             "$(json_escape "$dataset")" "$(json_escape "$target")" "$(json_escape "$status")" \
-            "$duration" "$resumed_bool"
+            "$duration" "$resumed_bool" "$bytes_field"
     } >> "$STATS_LOG" 2>/dev/null || true
 }
 
@@ -304,9 +312,21 @@ progress_watch() {   # <errfile> <dataset> <target> <peer> <direction> <mode> <b
 # purpose for a moment -- a reader that looked away must still be able to see
 # how the transfer ended -- and removed on the next successful start for the
 # same dataset.
-progress_done() {   # <watcher pid> <dataset> <target> <status>
-    local pid="$1" dataset="$2" target="$3" status="$4"
+progress_done() {   # <watcher pid> <dataset> <target> <status> [errfile]
+    local pid="$1" dataset="$2" target="$3" status="$4" errfile="${5:-}"
     [ -n "$pid" ] && kill "$pid" 2>/dev/null
+    # #4/#16: add this transfer's bytes to the run's total (emit_stats "bytes"). Read
+    # from zfs send -v -P itself, not from the record: the watcher ticks every 2 s, so a
+    # short transfer may never have been written there. The last progress line lags up
+    # to a second; a finished stream is at least its announced size.
+    if [ -n "$errfile" ] && [ -f "$errfile" ]; then
+        local _pb
+        _pb=$(awk -F'\t' -v ok="$status" '
+            $1 == "size" { s = $2 }
+            $1 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ { d = $2 }
+            END { b = d + 0; if (ok == "ok" && s + 0 > b) b = s + 0; printf "%.0f", b }' "$errfile" 2>/dev/null)
+        case "$_pb" in ''|*[!0-9]*) ;; *) STATS_BYTES=$(( ${STATS_BYTES:-0} + _pb )) ;; esac
+    fi
     local pfile; pfile=$(progress_path "$target")
     [ -f "$pfile" ] || return 0
     local body; body=$(cat "$pfile" 2>/dev/null) || return 0

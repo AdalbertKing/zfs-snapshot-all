@@ -584,12 +584,16 @@ is `/root/scripts/zfs-snapshot-stats.log` for root and `$HOME/zfs-snapshot-stats
 non-root account.
 
 ```json
-{"time":"2026-07-24T10:15:03Z","script":"snapsend.sh","label":"src-a","dataset":"tank/data","target":"backup/tank/data","status":"success","duration_s":42,"resumed":false}
+{"time":"2026-07-24T10:15:03Z","script":"snapsend.sh","label":"src-a","dataset":"tank/data","target":"backup/tank/data","status":"success","duration_s":42,"resumed":false,"bytes":42028656,"job":"pve1 daily backup (data)"}
 {"time":"2026-07-24T10:16:01Z","script":"delsnaps.sh","dataset":"tank/data","pattern":"auto_","status":"success","duration_s":1,"deleted":2,"kept":3}
 ```
 
 `snapsend.sh`/`snapget.sh` records carry `label` (the relation, from `-L`; empty when the job
-has none), `target` and `resumed` (a real boolean). `delsnaps.sh` records carry
+has none), `target` and `resumed` (a real boolean). Since 1.0.30 they also carry `bytes` (what the run's
+transfers carried, from `zfs send -v -P`; absent when nothing was measured) and `job` (the cron job,
+exported by `zfs-job.sh`). The daily report's "dopisane" (added), `job-stats --runs` (`xfers`) and
+the F2 Runs history credit each job and run from these; without them they fall back to the
+`written` of target snapshots created in the window. `delsnaps.sh` records carry
 `pattern`/`deleted`/`kept` instead, since it prunes rather than transfers. `status` is `success`,
 a failure, or a distinct non-success such as `skipped_paused` (the relation is paused),
 `skipped_lock` or `snapshot_only`, so a skipped run can never be read back as a fresh backup.
