@@ -36,7 +36,8 @@ when they change how the tool is used.
   now says "replica disk".
 - Fixed: a `zfssnapall_inflight` hold left by a failed transfer stayed for good once its resume
   state was gone (target destroyed, `zfs receive -A`); the next transfer now releases it before
-  placing its own hold. The `-F`/root hint after a failed receive is no longer printed to root.
+  placing its own hold. When that release fails and the hold cannot be shown gone (ssh down,
+  `release` not delegated), the member fails and keeps the record, so the hold is not lost. The `-F`/root hint after a failed receive is no longer printed to root.
 - Fixed: "dopisane 0B" in the daily report for a long passive replica copy, and no data per run in
   the F2 history. The engines now record each run's transferred bytes and its cron job in the stats
   log (`bytes`, `job`); the report, `job-stats --runs` (`xfers`) and F2 use them, so a job copying

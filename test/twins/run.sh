@@ -513,6 +513,60 @@ else
     echo "     calls: $(cat "$pg_tmp/l9calls" 2>/dev/null | tr '\n' '|') left: $(cat "$pg_tmp/l9left" 2>/dev/null) same: $(cat "$pg_tmp/l9same" 2>/dev/null) order: $_l9_order"
 fi
 
+# REV-20261125-B01 F1: the record is the only reference to the stale hold, so it may be dropped
+# only when the hold is KNOWN to be gone. Before: `release_snapshot ... || true`, then the record
+# was cleared whatever zfs/ssh said. Each case: record @old, new snapshot @new, stubs below.
+#   relfail+held     release rc 1, `zfs holds` still lists the tag      -> rc 1, record kept
+#   relfail+notag    release rc 1, `zfs holds` reads, no such tag        -> rc 0, record cleared
+#   relfail+gone     release rc 1, holds fails, zfs says no such dataset  -> rc 0, cleared
+#   relfail+unknown  release rc 1, holds fails, zfs list: permission     -> rc 1, kept
+#   ssh255           remote, every ssh rc 255                            -> rc 1, kept
+#   sshok            remote, release rc 0                                -> rc 0, cleared
+# And both engines fail the member when it returns 1 (`|| return 1`), before the new hold.
+f1_case() {   # <name> <REL_RC> <HOLDS> <LIST> <remote: ""|255|0>
+    local d="$pg_tmp/f1-$1"; mkdir -p "$d"
+    ( set +u; VERBOSE=0; LOCKDIR="$d"
+      . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+      F1_REL=$2 F1_HOLDS=$3 F1_LIST=$4
+      zfs() {
+          case "$1" in
+              release) return "$F1_REL" ;;
+              holds)   case "$F1_HOLDS" in held) printf 'hdd/src@old\tzfssnapall_inflight\tWed Nov 25 18:00 2026\n'; return 0 ;;
+                                           notag) printf 'hdd/src@old\tother_tag\tWed Nov 25 18:00 2026\n'; return 0 ;;
+                                           *) echo "cannot open 'hdd/src@old': permission denied" >&2; return 1 ;; esac ;;
+              list)    case "$F1_LIST" in gone) echo "cannot open 'hdd/src@old': dataset does not exist" >&2; return 1 ;;
+                                          *) echo "cannot open 'hdd/src@old': permission denied" >&2; return 1 ;; esac ;;
+          esac
+      }
+      ssh() { echo "ssh $*" >> "$d/ssh"; return "$F1_SSH"; }
+      F1_SSH=${5:-0}
+      record_inflight_snap "tank/dst" "hdd/src" "hdd/src@old"
+      if [ -n "$5" ]; then release_stale_inflight "tank/dst" "hdd/src" "hdd/src@new" bkp peer
+      else release_stale_inflight "tank/dst" "hdd/src" "hdd/src@new" "" ""; fi
+      echo "rc=$?" > "$d/rc"
+      read_inflight_snap "tank/dst" "hdd/src" > "$d/left"
+    ) >/dev/null 2>&1
+    printf '%s %s\n' "$(cat "$d/rc" 2>/dev/null)" "$(cat "$d/left" 2>/dev/null || true)"
+}
+_f1=""
+_f1="$_f1|$(f1_case relfail-held    1 held  x    "")"
+_f1="$_f1|$(f1_case relfail-notag   1 notag x    "")"
+_f1="$_f1|$(f1_case relfail-gone    1 fail  gone "")"
+_f1="$_f1|$(f1_case relfail-unknown 1 fail  perm "")"
+_f1="$_f1|$(f1_case ssh255          1 fail  perm 255)"
+_f1="$_f1|$(f1_case sshok           0 fail  perm 0)"
+_f1_want="|rc=1 hdd/src@old|rc=0 |rc=0 |rc=1 hdd/src@old|rc=1 hdd/src@old|rc=0 "
+_f1_wire=1
+for _e in snapget.sh snapsend.sh; do
+    grep -B1 '^    hold_snapshot "\$snapshot"' "$REPO/$_e" | grep -qE 'release_stale_inflight "\$tgt_dataset" "\$src_dataset" "\$snapshot" .* \|\| return 1$' || _f1_wire=0
+done
+if [ "$_f1" = "$_f1_want" ] && [ $_f1_wire -eq 1 ]; then
+    PASS=$((PASS+1)); echo "PASS F1 (REV-20261125-B01) stale hold record dropped only when the hold is known gone; release failure local/ssh keeps it and fails the member"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F1 (REV-20261125-B01) stale hold release fails open"
+    echo "     got:  $_f1"; echo "     want: $_f1_want  wiring: $_f1_wire"
+fi
+
 # #4/#16 (kancelaria 2026-11-25): "dopisane 0B" for a 43-minute passive replica copy -- the
 # engines never recorded what a run carried. progress_done adds each transfer's bytes from
 # zfs send -v -P (a finished stream is at least its "size"; a failed one counts its last
