@@ -1372,6 +1372,87 @@ for p in m.walk():
                 bad "digest rc 75 / rc 8" "$_r75" "stderr: $(head -5 "$hb_dir/r75.err")"
             fi
 
+            # #2 (kancelaria 2026-11-25): "Zdarzenia z okresu" -- the last line of a queued event
+            # is the engine's English; the page says it in Polish. Discriminator: the old page
+            # printed the line as the engine wrote it ("this run was DEGRADED").
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"
+            printf '%s\tALERT\th profile__relacja-gamma__daily snapshot (vm-3)\tpierwsza linia\001%s\n' "$(date +%s)" \
+                "Quiesce: the transfer completed, but this run was DEGRADED -- the snapshots it pulled are crash-consistent, not application-consistent, and are named 'daily_x_crash_'. Exiting 8 so this is reported rather than filed as a clean backup." > "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/pl2.err"
+            _pl2=$(python3 -c 'import sys,email,email.policy
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html": print(p.get_content())' "$hb_dir/bin/sm.eml" 2>&1)
+            if printf '%s' "$_pl2" | grep -qF 'kopia przeszła, ale BEZ zamrożenia gościa' \
+               && printf '%s' "$_pl2" | grep -qF '(nazwa daily_x_crash_)' \
+               && ! printf '%s' "$_pl2" | grep -qF 'this run was DEGRADED'; then
+                ok "digest #2: an event's last line (Quiesce: ... DEGRADED) is said in Polish on the page"
+            else
+                bad "digest #2: Zdarzenia po polsku" "$(printf '%s' "$_pl2" | grep -iE 'DEGRADED|zamro' | head -5)" "stderr: $(head -5 "$hb_dir/pl2.err")"
+            fi
+
+            # #21: rc 75 from the media gate's other wording -- "holds '<pool>' -- this run leaves
+            # it alone" -- is a skip with the cause in Polish: the medium, since when, the pool.
+            # Discriminator: before, only "is already running since" was translated, and this line
+            # left the cause as the generic "poprzedni bieg jeszcze trwa" (or the English).
+            cat > "$hb_dir/bin/crontab" <<'CT75H'
+#!/bin/sh
+echo '0 22 * * * /x/zfs-job.sh "h replica copy (usb1)" -- /x/y'
+CT75H
+            _l75h="$hb_dir/r75h.log"
+            {   printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
+                printf "%s 22:00:01 - the copy onto 'usb1' running since 2026-11-25 22:00 (pid 4242) holds 'usb1pool' -- this run leaves it alone\n" "$_yd"
+                printf '%sT22:00:01+00:00 ZFS-JOB END h replica copy (usb1) rc=75\n' "$_yd"
+            } > "$_l75h"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l75h" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r75h.err"
+            _r75h=$(python3 -c 'import sys,email,email.policy
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type() in ("text/plain","text/html"): print(p.get_content())' "$hb_dir/bin/sm.eml" 2>&1)
+            cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
+            if printf '%s' "$_r75h" | grep -qF 'pominięty: kopia na nośnik usb1 trwa od 2026-11-25 22:00 (pid 4242) i trzyma pulę usb1pool' \
+               && ! printf '%s' "$_r75h" | grep -qF 'leaves it alone'; then
+                ok "digest #21: rc 75 'holds <pool> -- leaves it alone' -> the cause in Polish (medium, since when, pool)"
+            else
+                bad "digest #21: rc 75 holds" "$(printf '%s' "$_r75h" | grep -iE 'usb1|alone|pominięty' | head -6)" "stderr: $(head -5 "$hb_dir/r75h.err")"
+            fi
+
+            # #4 (kancelaria 2026-11-25): "dopisane" from the ENGINE'S records. A passive replica
+            # that copied OLDER snapshots read 0B, because the figure counted snapshots created in
+            # the window. The stats log names the cron job ("job" = the label WITH its host) and the
+            # bytes it moved; the digest keys it without the host, like the BEGIN line. Here: an
+            # rc=0 run, no snapshot of the target (no zfs data), one record of 1610612736 B =
+            # exactly 1.5 GiB, which the job-table row prints as "1.50G" (human_bytes_in, %.2fG).
+            # Control, same case: an EMPTY stats file -> no such figure on the row.
+            cat > "$hb_dir/bin/crontab" <<'CT4S'
+#!/bin/sh
+echo '0 22 * * * /x/zfs-job.sh "h replica copy (usb1)" -- /x/snapsend.sh -m "automated_daily_" "rpool/data" "hdd/copy"'
+CT4S
+            _l4s="$hb_dir/r4s.log"
+            {   printf '%sT10:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
+                printf '%sT10:43:00+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_yd"
+            } > "$_l4s"
+            printf '{"time":"%s","script":"snapsend.sh","label":"rel1","dataset":"rpool/data","target":"hdd/copy","status":"success","duration_s":2580,"resumed":false,"bytes":1610612736,"job":"h replica copy (usb1)"}\n' \
+                "$(date -u +%FT%TZ)" > "$hb_dir/s4.stats"
+            : > "$hb_dir/s4.empty"
+            for _v4 in s4.stats s4.empty; do
+                rm -f "$hb_dir/q.processing" "$hb_dir/bin/mail.out"; _relq
+                PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l4s" ZFS_STATS_LOGS="$hb_dir/$_v4" ZFS_DIGEST_LAYOUT=jobs \
+                ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r4s.err"
+                cp "$hb_dir/bin/mail.out" "$hb_dir/$_v4.out" 2>/dev/null || : > "$hb_dir/$_v4.out"
+            done
+            cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
+            if grep -E 'replica copy \(usb1\)' "$hb_dir/s4.stats.out" | grep -qF '1.50G' \
+               && ! grep -E 'replica copy \(usb1\)' "$hb_dir/s4.empty.out" | grep -qF '1.50G' \
+               && grep -qE 'replica copy \(usb1\)' "$hb_dir/s4.empty.out"; then
+                ok "digest #4: 'dopisane' of a job comes from the engine's stats records (1610612736 B -> 1.50G on its row, host dropped from the key); with no records the figure is absent"
+            else
+                bad "digest #4: dopisane z rekordow silnika" "with records: $(grep -E 'replica copy' "$hb_dir/s4.stats.out" | head -3)" "empty: $(grep -E 'replica copy' "$hb_dir/s4.empty.out" | head -3)" "stderr: $(head -5 "$hb_dir/r4s.err")"
+            fi
+
             # THE STATISTICS PAGE ON A COLLECTOR (owner, 2026-11-16, pve0 / pve2 pages): a
             # snaponly relation's prune is snaponly_src__<rel>__<tier>, its snapshot only
             # "<tier> snapshot (<label>)". Both rendered as the raw name, every tier the

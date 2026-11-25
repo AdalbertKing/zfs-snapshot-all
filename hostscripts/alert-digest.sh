@@ -382,8 +382,10 @@ if [ -n "$STATS_LOGS" ]; then
             if (match($0, /"job":"([^"\\]|\\.)*"/)) j = substr($0, RSTART + 7, RLENGTH - 8)
             if (t == "" || j == "" || b == "" || t < since) next
             gsub(/\\"/, "\"", j); gsub(/\\\\/, "\\", j)
-            n = split(j, w, /[ \t]+/); j = ""
-            for (i = 1; i <= n; i++) if (w[i] != "") j = j (j == "" ? "" : " ") w[i]
+            # The job key is the BEGIN line from field 5 on: the cron label WITHOUT its
+            # first word, the host (zfs-job.sh prints "<date> ZFS-JOB BEGIN <label>").
+            n = split(j, w, /[ \t]+/); j = ""; f = 0
+            for (i = 1; i <= n; i++) if (w[i] != "") { if (f++) j = j (j == "" ? "" : " ") w[i] }
             s[j] += b
         }
         END { for (j in s) printf "%s\t%.0f\n", j, s[j] }')

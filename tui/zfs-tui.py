@@ -2768,7 +2768,7 @@ def run_live(r, data):
 def run_xfer_bytes(r, data):
     """#4/#16 (2026-11-25): bajty zmierzone przez silnik (job-stats "xfers": rekordy
     statystyk z nazwa zadania crona). Bieg dostaje rekordy swojej etykiety z czasem miedzy
-    jego poczatkiem a koncem. None = silnik nic nie zapisal (starsza wersja) -- wtedy
+    jego poczatkiem a koncem (+2 s). None = silnik nic nie zapisal (starsza wersja) -- wtedy
     zostaje szacunek z migawek."""
     import calendar
     xs = (data.stats or {}).get("xfers") or []
@@ -2784,7 +2784,11 @@ def run_xfer_bytes(r, data):
                 ep = calendar.timegm(time.strptime(t.get("time") or "", "%Y-%m-%dT%H:%M:%SZ"))
             except ValueError:
                 continue
-            if u" ".join((t.get("job") or u"").split()) == lbl and st - 5 <= ep <= en + 5:
+            # Rekord powstaje po BEGIN i przed END tego biegu (zfs-job.sh pisze je wokol
+            # silnika); 2 s zapasu na zaokraglenie, nie wiecej -- sasiedni bieg tej linii.
+            # "job" to pelna etykieta crona; etykieta biegu (dziennik od pola 5) jest bez
+            # pierwszego slowa -- hosta.
+            if u" ".join((t.get("job") or u"").split()[1:]) == lbl and st <= ep <= en + 2:
                 tot += int(t.get("bytes") or 0)
                 hit = True
     return tot if hit else None
