@@ -4053,6 +4053,13 @@ smtp_sender_rewrite() {
     fi
     local to; to=$(mail_effective_recipient)
     rdom="${to##*@}"; [ "$rdom" = "$to" ] && rdom=""
+    # 2026-11-25 (two firms' reports read "From: <the owner>"): with the sender rewritten to
+    # the recipient's own address, a mail client that shows contacts by name hides the
+    # sender's display name, so every host's mail looks like the admin's own. Said, not
+    # refused -- some providers allow nothing else.
+    if [ -n "$to" ] && [ "$(printf '%s' "$from" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$to" | tr 'A-Z' 'a-z')" ]; then
+        warn "  the sender $from is also the alert recipient: a mail client may show every host's mail as the recipient's own contact name. Use a separate sending mailbox (--smtp-user/--smtp-from)."
+    fi
     map=""
     o=$(postconf -xh myorigin 2>/dev/null)
     case "$o" in /*) o=$(head -1 "$o" 2>/dev/null) ;; esac

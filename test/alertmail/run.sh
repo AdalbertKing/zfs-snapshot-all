@@ -663,6 +663,20 @@ else
     bad "U3: a recipient in the host's own domain is not rewritten" "got: $R" "$(cat "$TMPD/out")"
 fi
 
+# q2 (2026-11-25): the sender is the recipient's own address -> said; control: a different
+# sender is not.
+seed_pc
+R=$(RS_NOTIFY=Acct@example.com SMTP_FROM=acct@example.com SMTP_RELAY=smtp.example.com:587 run_setup)
+_q2a=$(grep -c "is also the alert recipient" "$TMPD/out")
+seed_pc
+R=$(RS_NOTIFY=ops@example.com SMTP_FROM=acct@example.com SMTP_RELAY=smtp.example.com:587 run_setup)
+_q2b=$(grep -c "is also the alert recipient" "$TMPD/out")
+if [ "$_q2a" -ge 1 ] && [ "$_q2b" -eq 0 ]; then
+    ok "smtp-relay: sender == recipient is warned about (case-insensitive); a separate sender is not"
+else
+    bad "smtp-relay: sender == recipient warning" "same=$_q2a other=$_q2b" "$(cat "$TMPD/out")"
+fi
+
 # r: a default_transport somebody set to smtp stays smtp
 seed_pc smtp
 R=$(SMTP_RELAY=smtp.example.com:587 run_setup)
