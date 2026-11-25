@@ -1,6 +1,6 @@
 # Implementer instructions
 
-Read **`docs/project/WORKFLOW.md` V5.1** first. It wins over conflicting historical rules;
+Read **`docs/project/WORKFLOW.md` V5.2** first. It wins over conflicting historical rules;
 only inspect the relevant section of `PROTOCOL.md` / `reviews/README.md` for FSM, headers or release gates.
 Use **W13** to minimise token, tool and rerun cost without dropping W1 safety evidence.
 

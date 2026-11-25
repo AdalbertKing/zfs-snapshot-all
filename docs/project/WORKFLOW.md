@@ -1,4 +1,4 @@
-# Workflow V5.1 — lean execution
+# Workflow V5.2 — lean execution
 
 **Owner direction, 2026-11-16:** prioritise safe stage completion and token/tool cost together.
 This is the operative rule text, taking precedence over conflicting process instructions in
@@ -218,3 +218,21 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
 - **Safety wins over savings:** W1, actual destructive/real-ZFS proof, delegated-account
   isolation, release review+coverage gates, exact-head CI and explicit scoped Owner
   authorisation are never skipped to save tokens or minutes.
+
+## W14. One verdict per REV, named (Owner, 2026-11-25)
+
+**Why:** on 2026-11-25 two REVs waited at once: REV-20261125-B01 (1.0.30, APPROVED) and
+REV-20261125-B02 (1.0.31, submitted, not reviewed). The Reviewer's answer said APPROVED for
+B01 and gave only the ledger state for B02. The Owner read it as approval of 1.0.31; the
+implementer saw `IMPLEMENTED -> Reviewer` and did not publish.
+
+- **A verdict names its REV and SHA.** Every Reviewer report to the Owner lists each REV it
+  mentions as one line: `REV | reviewed SHA | verdict or state | next owner`. A ledger state
+  read back is written as a state ("B02: IMPLEMENTED -> Reviewer, not yet reviewed"), never
+  next to a verdict word that could be read as covering it.
+- **A verdict exists only on `main`.** It is the reviewer-owned artifact for that REV, shown
+  by the ledger (`./test/remote-suite.sh derive origin/main`). A verdict in chat, or one given
+  for another REV or version, does not carry over and does not unlock `publish`.
+- **The waiting side says what it waits for.** An implementer report that stops on review
+  names the REV, the submitted SHA and what the verdict unlocks, e.g. "B02 `c9610244`:
+  verdict needed to publish 1.0.31". The release-candidate PR body carries the same line.
