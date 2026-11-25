@@ -383,7 +383,9 @@ if [ -n "$CRON_LOGS" ]; then
         if ($3 == "BEGIN") { bt[lbl, ++sp[lbl]] = secs($1); next }
         rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
         n[lbl]++
-        if (rc != 0 && rc != 75) f[lbl]++
+        # rc 8 = done without guest freeze: a WARNING with its own count, not a failure
+        # (chello 2026-11-25: a yellow row said "7 errors" in the same breath).
+        if (rc == 8) w[lbl]++; else if (rc != 0 && rc != 75) f[lbl]++
         # awk variables are global, so d survives the previous END line. Without
         # this reset a job whose BEGIN fell outside the window would inherit the
         # duration of whatever ran before it -- a wrong number that looks right.
@@ -407,7 +409,7 @@ if [ -n "$CRON_LOGS" ]; then
         t = day " " substr($1,12,5); ts = day " " substr($1,12,8)
         if (!(lbl in lastkey) || ts > lastkey[lbl]) { lastkey[lbl] = ts; lastwhen[lbl] = t; lastrc[lbl] = rc; lastdur[lbl] = (d == "" ? -1 : d) }
     }
-    END { for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0 }
+    END { for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0, w[k]+0 }
     ' | sort)
     # --- twin end: run-rows ---
 
@@ -761,7 +763,7 @@ ds_claimants() {   # <target-dataset> -> count
 SEEN_LABELS=""
 HAS_DS_ROWS=0
 if [ -n "$RUN_ROWS" ]; then
-    while IFS=$'\t' read -r _k _n _f _avg _mx _lw _lrc _tot _ldur; do
+    while IFS=$'\t' read -r _k _n _f _avg _mx _lw _lrc _tot _ldur _w; do
         [ -n "$_k" ] || continue
         SEEN_LABELS="$SEEN_LABELS
 $_k"
@@ -950,13 +952,15 @@ $_k"
         # operator actually reads. A run whose BEGIN fell outside the window
         # has no duration to report and gets a dash rather than a zero.
         if [ "${_ldur:-0}" -ge 0 ]; then _dlast=$(human_secs "$_ldur"); else _dlast="-"; fi
-        STATE_BODY="$STATE_BODY$(printf '  %-38s %-17s %10s %6s %8s %8s %10s %8s %8s' "$_disp" "$_st" "$_n" "$_f" "$_vol" "$_rt" "$_dlast" "$_avg"s "$_mx"s)
+        # -1 = no run that took time (only skips): "-", not "-1s"; max follows avg
+        if [ "${_avg:--1}" -ge 0 ] 2>/dev/null; then _avgs="${_avg}s"; _mxs="${_mx}s"; else _avgs="-"; _mxs="-"; fi
+        STATE_BODY="$STATE_BODY$(printf '  %-38s %-17s %10s %6s %8s %8s %10s %8s %8s' "$_disp" "$_st" "$_n" "$_f" "$_vol" "$_rt" "$_dlast" "$_avgs" "$_mxs")
 "
         STATE_BODY="$STATE_BODY$_DSBLOCK"
         # U160: the same row as a record for the relations mail (relations_render).
         case "$nl$SEND_LABELS$nl" in *"$nl$_k$nl"*) _snd=1 ;; *) _snd=0 ;; esac
-        [ -n "$DG_RD" ] && printf 'J\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-            "$_k" "$_live" "$_n" "$_f" "$_lw" "$_lrc" "${_vb:-0}" "$_vol" "$_rt" "$_dlast" "$_avg" "$_mx" "$_tg" "$_snd" "$_srcs" >> "$DG_RD/jobs.tsv"
+        [ -n "$DG_RD" ] && printf 'J\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$_k" "$_live" "$_n" "$_f" "$_lw" "$_lrc" "${_vb:-0}" "$_vol" "$_rt" "$_dlast" "$_avg" "$_mx" "$_tg" "$_snd" "$_srcs" "${_w:-0}" >> "$DG_RD/jobs.tsv"
     done <<< "$RUN_ROWS"
 fi
 
@@ -1219,9 +1223,28 @@ def human(b):
     return "%dB" % b
 
 def cls(j):
+    # rc 75 = a run skipped because the previous one still holds the lock (a copy running):
+    # information, not an error (owner rule 2026-11-25). rc 8 = a warning (U159).
+    if j["rc"] == "75":
+        return "skip"
     if j["rc"] not in ("0", "8", ""):
         return "err"
-    return "warn" if j["rc"] == "8" or j["f"] else ""
+    return "warn" if j["rc"] == "8" or j["f"] or j["w"] else ""
+
+def dfmt(v):
+    """Seconds as the 'czas ost.' column writes them (43m30s), '-' for none (-1: no run
+    that took time, e.g. only skips -- it printed '-1s')."""
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return v or "-"
+    if v < 0:
+        return "-"
+    if v < 60:
+        return "%ds" % v
+    if v < 3600:
+        return "%dm%02ds" % (v // 60, v % 60)
+    return "%dh%02dm" % (v // 3600, v % 3600 // 60)
 
 def plural(n, one, few, many):
     if n == 1:
@@ -1263,7 +1286,8 @@ for ln in rd("jobs.tsv").splitlines():
              "vb": int(f[7]) if f[7].isdigit() else 0, "vol": f[8], "rate": f[9], "dlast": f[10],
              "avg": f[11], "max": f[12], "tg": f[13], "send": f[14] == "1", "task": task,
              "tier": base, "scope": scope, "ds": [], "err": "",
-             "srcs": [x for x in (f[15] if len(f) > 15 else "").split(",") if x]}
+             "srcs": [x for x in (f[15] if len(f) > 15 else "").split(",") if x],
+             "w": int(f[16]) if len(f) > 16 and f[16].isdigit() else 0}
         jobs[f[1]] = j
         owner = relname or owner_of(j["srcs"])
         if owner and not relname and scope:
@@ -1338,10 +1362,27 @@ def log_causes(keys):
                     lines = [STAMP.sub("", x) for x in block if not x.startswith(("CRITICAL ", "WARNING ", "OK "))]
                     # rc=8: the last line only says the run was DEGRADED; the reason (and the
                     # fix) is the FIRST "Quiesce:" line of the run (measured on pve11).
+                    # 2026-11-25 (A-TASSA report): the "Quiesce:" line only says "could not
+                    # quiesce (reason above) -- DEGRADING ..." and was cut at 320 characters
+                    # mid-sentence. The reason itself is the engine's "Quiesce[<host>]: ..." line
+                    # (lib-zfs-snap.sh QERR); that one goes first, framed in Polish.
+                    qr = [x for x in lines if x.startswith("Quiesce[")] if m.group(3) == "8" else []
                     q = [x for x in lines if x.startswith("Quiesce:")] if m.group(3) == "8" else []
-                    if q or lines:
+                    c = ""
+                    if qr:
+                        qm = re.match(r"Quiesce\[([^\]]*)\]:\s*(.*)", qr[0])
+                        c = u"zamrożenie gościa na %s nie powiodło się: %s" % (qm.group(1), qm.group(2)) if qm else qr[0]
+                    elif m.group(3) == "75":
+                        # owner rule 2026-11-25: a skip names what is running, in Polish
+                        # zfs-media-gate.sh says: "a copy onto 'L' is already running since D T (pid N)"
+                        sm = re.search(r"onto '([^']*)' is already running since (\S+ \S+) \(pid (\d+)\)", " ".join(lines))
+                        c = (u"pominięty: trwa kopia na nośnik %s od %s (pid %s)" % sm.groups()) if sm \
+                            else u"pominięty: poprzedni bieg jeszcze trwa"
+                    elif q or lines:
                         c = (q or lines[-1:])[0]
-                        found[m.group(2)] = c if len(c) <= 320 else c[:317] + "..."
+                    if c:
+                        # cut at a word, and say where the whole line is
+                        found[m.group(2)] = c if len(c) <= 320 else c[:300].rsplit(" ", 1)[0] + u" … (cały wpis: F2)"
                 block = []
     return found
 for k, c in log_causes(set(k for k, j in jobs.items() if j["rc"] not in ("0", ""))).items():
@@ -1387,8 +1428,9 @@ def first_line(s, key):
 todo = []
 for x in rels.values():
     live = x["jobs"]
-    bad = [j for j in live if j["rc"] not in ("0", "8", "")]
+    bad = [j for j in live if j["rc"] not in ("0", "8", "75", "")]
     deg = [j for j in live if j["rc"] == "8"]
+    skip = [j for j in live if j["rc"] == "75"]
     mons = sorted(x["mons"], key=lambda m: -RANK.get(m.get("verdict"), 2))
     worst = mons[0] if mons else None
     wv = worst.get("verdict") if worst else None
@@ -1446,6 +1488,11 @@ for x in rels.values():
         x["rank"], x["state"] = 2, "wstrzymana"
     elif wv in ("CZEKA", "WAITING") or (not live and not mons):
         x["rank"], x["state"] = 1, "czeka na pierwszy termin"
+    elif skip:
+        # Owner rule 2026-11-25: a run skipped because the previous one still runs is said,
+        # with what runs, and is not an error and not "needs attention". Whether the running
+        # copy moves is the monitor's question, not this line's.
+        x["rank"], x["state"] = 0, u"trwa poprzedni bieg (%s)" % (skip[0]["err"] or u"następny pominięty")
     else:
         x["rank"], x["state"] = 0, "aktualne"
 
@@ -1539,16 +1586,16 @@ for x in order:
         x["fails"], plural(x["fails"], u"błąd", u"błędy", u"błędów")))
     rows.append(u"<p class='st'>stan: %s</p>" % h(x["state"]))
     if x["jobs"]:
-        rows.append(u"<table><tr><th>zadanie</th><th>obiekt</th><th>ostatni bieg</th><th>biegów</th><th>błędy</th>"
+        rows.append(u"<table><tr><th>zadanie</th><th>obiekt</th><th>ostatni bieg</th><th>biegów</th><th>błędy / ostrz.</th>"
                     u"<th>dopisane</th><th>transfer</th><th>czas ost.</th><th>śr.</th><th>max</th><th>ostatni błąd</th></tr>")
         for j in sorted(x["jobs"], key=task_key):
             copy = j["send"] and bool(j["tg"]) and not x.get("passive")
-            rows.append(u"<tr class='%s'><td>%s</td><td class='o'>%s</td><td>%s</td><td>%d</td><td>%d</td><td>%s</td><td>%s</td>"
+            rows.append(u"<tr class='%s'><td>%s</td><td class='o'>%s</td><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td>"
                         u"<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
                 cls(j), h(j["task"]), h(obj(j)),
-                h(when(j["lw"])) + ("" if j["rc"] in ("0", "") else " rc=" + h(j["rc"])), j["n"], j["f"],
+                h(when(j["lw"])) + ("" if j["rc"] in ("0", "") else " rc=" + h(j["rc"])), j["n"], ("%d / %d" % (j["f"], j["w"])) if j["w"] else "%d" % j["f"],
                 h(j["vol"]) if copy else "-", h(j["rate"]) if copy else "-", h(j["dlast"]),
-                h(j["avg"]) + "s", h(j["max"]) + "s", h(j["err"]) if cls(j) == "err" else ""))
+                h(dfmt(j["avg"])), h(dfmt(j["max"] if dfmt(j["avg"]) != "-" else -1)), h(j["err"]) if cls(j) in ("err", "skip") else ""))
             if copy:
                 for d in j["ds"]:
                     rows.append(u"<tr class='ds'><td></td><td class='o'>&nbsp;&nbsp;%s</td><td></td><td>%s</td><td></td><td>%s</td>"
@@ -1597,7 +1644,7 @@ h2{font-size:14px;color:%(acc)s;margin:18px 0 4px}.sum{float:right;color:%(dim)s
 table{border-collapse:collapse;width:100%%;margin-bottom:6px}
 th,td{border:1px solid %(line)s;padding:2px 8px;text-align:left;white-space:nowrap}
 th{background:%(head)s;color:%(dim)s;font-weight:normal}td+td{text-align:right}td:last-child{text-align:left;white-space:normal}
-tr.err td{color:%(err)s;background:%(errbg)s}tr.warn td,p.warn{color:%(warn)s}tr.warn td{background:%(warnbg)s}
+tr.err td{color:%(err)s;background:%(errbg)s}tr.skip td{color:%(dim)s}tr.warn td,p.warn{color:%(warn)s}tr.warn td{background:%(warnbg)s}
 tr.ds td{color:%(dim)s}td.o{text-align:left;white-space:normal}
 </style></head><body><h1>%(t)s<span class="sum">pule: %(p)s</span></h1>%(r)s
 <p class="dim">okno: %(win)s (%(d)d dni); logi: %(logs)s</p></body></html>""" % dict(

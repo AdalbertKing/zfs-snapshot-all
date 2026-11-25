@@ -1304,17 +1304,67 @@ PYREL
             bash "$hb_dir/notify-fail.sh" "h profile__relacja-migawki-x__lsrc_yearly stale (d)" "CRITICAL dataset=d pattern=automated_yearly newest=automated_yearly_2025-01-01_00-00-01 age=9000h" >/dev/null 2>&1
             _sn=$(cat "$hb_dir/bin/sm.eml" 2>/dev/null)
             _fq=$(hostname -f 2>/dev/null || hostname)
-            if printf '%s' "$_sd" | grep -qE '^SUBJECT: \[ZFS\]\[REPORT\] Site-A pve1\.site-a\.test [^ ]+: 2 z 3 relacji wymaga uwagi' \
-               && printf '%s' "$_sd" | grep -qF 'FROM: "zfs-backup Site-A pve1.site-a.test" <' \
+            # these runs read the REAL host name (the stub is gone): its full form, dots escaped
+            _fqre=$(printf '%s' "$_fq" | sed 's/[.]/[.]/g')
+            if printf '%s' "$_sd" | grep -qE "^SUBJECT: \[ZFS\]\[REPORT\] Site-A $_fqre [^ ]+: 2 z 3 relacji wymaga uwagi" \
+               && printf '%s' "$_sd" | grep -qE "^FROM: \"?zfs-backup Site-A $_fqre\"? <" \
                && printf '%s' "$_sd" | grep -qF 'SITENOTE: False' && printf '%s' "$_rm" | grep -qF 'Bez nazwy instalacji (firmy)' \
-               && printf '%s' "$_sn" | grep -qE '^Subject: \[ZFS\]\[ALERT\] Site-A pve1\.site-a\.test: migawki-x -- ' \
-               && printf '%s' "$_sn" | grep -qF 'From: "zfs-backup Site-A pve1.site-a.test" <' \
+               && printf '%s' "$_sn" | grep -qE "^Subject: \[ZFS\]\[ALERT\] Site-A $_fqre: migawki-x -- " \
+               && printf '%s' "$_sn" | grep -qE "^From: \"zfs-backup Site-A $_fqre\" <" \
                && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] pve1.site-a.test " \
                && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] $_fq: " \
-               && printf '%s' "$_na" | grep -qF "From:\"zfs-backup $_fq\" <"; then
+               && printf '%s' "$_na" | grep -qF "From: \"zfs-backup $_fq\" <"; then
                 ok "alerts.site: digest and single alert say '[ZFS] Site-A <full host>' and so does the sender; without it, the full host name in both"
             else
                 bad "alerts.site in the subject" "digest: $_sd" "alert: $(printf '%s' "$_sn" | head -3)" "no site: $(printf '%s' "$_rm" | head -1) / $(printf '%s' "$_na" | grep '^Subject')" "hostname -f: $_fq"
+            fi
+
+            # RC 75 AND RC 8 (owner rule 2026-11-25; chello page the same day). A run skipped
+            # because a copy still holds the medium is information: no "needs attention", a
+            # grey row, the cause in Polish naming the medium and since when, "-" for a time
+            # it never took (it printed "-1s"). rc 8 is a warning with its own count: the
+            # table said "errors 7" on a yellow row. Discriminator: alfa's last run is the
+            # skip (the long copy has no END yet); gamma ran rc 1 then rc 8 -> "1 / 1", where
+            # the old count said 2. Control: the subject counts only gamma.
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.k75"
+            cat > "$hb_dir/bin/crontab" <<'CT75'
+#!/bin/sh
+echo '0 * * * * /x/zfs-job.sh "h profile__relacja-alfa__hourly snapshot (vm-1)" -- /x/y'
+echo '0 2 * * * /x/zfs-job.sh "h profile__relacja-gamma__daily snapshot (vm-3)" -- /x/y'
+CT75
+            _l75="$hb_dir/r75.log"
+            {   printf '%sT09:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-alfa__hourly snapshot (vm-1)\n' "$_yd"
+                printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-alfa__hourly snapshot (vm-1)\n' "$_yd"
+                printf "%s 22:00:01 - a copy onto 'usb1' is already running since 2026-11-24 18:05 (pid 4242) -- this run is skipped, the medium is not touched\n" "$_yd"
+                printf '%sT22:00:01+00:00 ZFS-JOB END h profile__relacja-alfa__hourly snapshot (vm-1) rc=75\n' "$_yd"
+                printf '%sT02:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-gamma__daily snapshot (vm-3)\n%s 02:00:01 - padlo\n' "$_yd" "$_yd"
+                printf '%sT02:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=1\n' "$_yd"
+                printf '%sT03:00:00+00:00 ZFS-JOB BEGIN h profile__relacja-gamma__daily snapshot (vm-3)\n' "$_yd"
+                printf '%s 03:00:01 - Quiesce[pve1]: guest agent not running\n' "$_yd"
+                printf '%sT03:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=8\n' "$_yd"
+            } > "$_l75"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l75" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r75.err"
+            _r75=$(python3 -c 'import sys,email,email.policy,re
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+print("SUBJECT:",m["Subject"])
+for p in m.walk():
+    if p.get_content_type()=="text/plain": print(p.get_content())
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.[a-z]*.>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))
+        for r in re.findall(r"<tr class=.(?:skip|warn).",p.get_content()): print("CLS:",r)' "$hb_dir/bin/sm.eml" 2>&1)
+            cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
+            if printf '%s' "$_r75" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 1 z 2 relacji wymaga uwagi' \
+               && printf '%s' "$_r75" | grep -qE '^alfa +.*trwa poprzedni bieg \(pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05 \(pid 4242\)\)' \
+               && printf '%s' "$_r75" | grep -qF "CLS: <tr class='skip'" \
+               && printf '%s' "$_r75" | grep -qE '^ROW: .*\|1\|\|0\|\|.*\|-\|\|-\|\|pominięty: trwa kopia na nośnik usb1' \
+               && printf '%s' "$_r75" | grep -qE '^ROW: .*rc=8\|\|2\|\|1 / 1\|' \
+               && printf '%s' "$_r75" | grep -qF 'zamrożenie gościa na pve1 nie powiodło się: guest agent not running' \
+               && ! printf '%s' "$_r75" | grep -q -- '-1s'; then
+                ok "digest rc 75 / rc 8: a skip is grey, says what runs since when, '-' for no time, not 'needs attention'; rc 8 is a warning count ('1 / 1'), its cause the Quiesce[host] line"
+            else
+                bad "digest rc 75 / rc 8" "$_r75" "stderr: $(head -5 "$hb_dir/r75.err")"
             fi
 
             # THE STATISTICS PAGE ON A COLLECTOR (owner, 2026-11-16, pve0 / pve2 pages): a

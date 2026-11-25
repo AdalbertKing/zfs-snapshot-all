@@ -18272,7 +18272,9 @@ cmd_job_stats() {
         if ($3 == "BEGIN") { bt[lbl, ++sp[lbl]] = secs($1); next }
         rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
         n[lbl]++
-        if (rc != 0 && rc != 75) f[lbl]++
+        # rc 8 = done without guest freeze: a WARNING with its own count, not a failure
+        # (chello 2026-11-25: a yellow row said "7 errors" in the same breath).
+        if (rc == 8) w[lbl]++; else if (rc != 0 && rc != 75) f[lbl]++
         # awk variables are global, so d survives the previous END line. Without
         # this reset a job whose BEGIN fell outside the window would inherit the
         # duration of whatever ran before it -- a wrong number that looks right.
@@ -18296,7 +18298,7 @@ cmd_job_stats() {
         t = day " " substr($1,12,5); ts = day " " substr($1,12,8)
         if (!(lbl in lastkey) || ts > lastkey[lbl]) { lastkey[lbl] = ts; lastwhen[lbl] = t; lastrc[lbl] = rc; lastdur[lbl] = (d == "" ? -1 : d) }
     }
-    END { for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0 }
+    END { for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0, w[k]+0 }
         ' | sort)
         # --- twin end: run-rows ---
         # --- twin: ds-rows (the SAME text lives in hostscripts/alert-digest.sh; a test pins equality) ---
@@ -18460,13 +18462,13 @@ cmd_job_stats() {
     done
     printf '],"jobs":['
     first=1
-    local _k _n _f _avg _mx _lw _lrc _tot _ldur
-    while IFS=$'\t' read -r _k _n _f _avg _mx _lw _lrc _tot _ldur; do
+    local _k _n _f _avg _mx _lw _lrc _tot _ldur _w
+    while IFS=$'\t' read -r _k _n _f _avg _mx _lw _lrc _tot _ldur _w; do
         [ -n "$_k" ] || continue
         [ "$first" -eq 1 ] || printf ','
         first=0
-        printf '{"label":"%s","runs":%s,"failures":%s,"avg_s":%s,"max_s":%s,"total_s":%s,"last_s":%s,"last_rc":%s,"last_at":"%s"}' \
-            "$(json_escape "$_k")" "${_n:-0}" "${_f:-0}" "${_avg:--1}" "${_mx:-0}" "${_tot:-0}" "${_ldur:--1}" "${_lrc:-0}" "$(json_escape "$_lw")"
+        printf '{"label":"%s","runs":%s,"failures":%s,"warnings":%s,"avg_s":%s,"max_s":%s,"total_s":%s,"last_s":%s,"last_rc":%s,"last_at":"%s"}' \
+            "$(json_escape "$_k")" "${_n:-0}" "${_f:-0}" "${_w:-0}" "${_avg:--1}" "${_mx:-0}" "${_tot:-0}" "${_ldur:--1}" "${_lrc:-0}" "$(json_escape "$_lw")"
     done <<RUNS
 $run_rows
 RUNS
