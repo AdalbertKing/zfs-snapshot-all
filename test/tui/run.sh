@@ -5498,7 +5498,7 @@ fi
 # Kampania 2026-10-22: wlasny harmonogram sprawdzany W OKNIE -- "0 22 * * *zle" szedl az do planu.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb2
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}__other__
@@ -5522,7 +5522,7 @@ rm -f "$RP/rules"
 # (1)+(2): zrodlo hdd/backups obejmuje kopie relacji pve11b; tydzien; B = Tak; dysk w slocie
 #          ma ID 4242 -> --media-guid=4242, --on-insert=yes, regula jako krok planu.
 RPOUT=$(rp_run "0${T}usb2
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
@@ -5531,7 +5531,7 @@ RPOUT=$(rp_run "0${T}usb2
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --source=hdd/backups --dst=repl/replica --schedule=0 22 \* \* 5 --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
    && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
-   && grep -F '3/6 migawki' "$RP/wt.log" | grep -qF -- '--default-item ~ passive ~' \
+   && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ collector ~' \
    && grep -F '4/6 rodzaj' "$RP/wt.log" | grep -q . && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'repl  dysk podłączony' \
    && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF -- '--default-item ~ repl ~' \
    && ! grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'Wpisz nazwę puli' \
@@ -5569,7 +5569,7 @@ rp_zpool
 rp_a8() {   # <nazwa> <ZP_MODE> -> kreator jak wyzej (usb2), potem: komunikat GOTOWE (0), pytanie A8 (0 = Tak), zapas
     rm -f "$RP/rules"
     rp_run "0${T}$1
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
@@ -5601,7 +5601,7 @@ fi
 #      pobrana raw, kolektor nie ma klucza) -> nowa replika z --raw i zdanie w planie;
 #      kontrola (1) wyzej: zrodlo bez szyfrowania -> bez --raw.
 RPOUT=$(rp_run "0${T}usb2e
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
@@ -5616,16 +5616,16 @@ else
 fi
 # (3): "tylko po wlozeniu" nie pyta o B, regula i tak zakladana; bez --on-insert w komendzie
 RPOUT=$(rp_run "0${T}usb3
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}on-insert
 0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --media-guid=4242 --install --yes$' "$RP/zb.log" \
-   && grep -F '3/6 migawki' "$RP/wt.log" | grep -qF -- '--default-item ~ own ~' \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --keep=12 --media-guid=4242 --install --yes$' "$RP/zb.log" \
+   && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ keep ~' \
    && ! grep -qF 'także po podłączeniu' "$RP/wt.log" && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && grep -qF 'Pierwsza kopia ruszy opóźniona po podłączeniu dysku.' "$RP/wt.log"; then
     ok "replica: oryginal -> domyslnie wlasne migawki; 'tylko po wlozeniu' nie pyta o B, regula i tak zakladana"
@@ -5638,8 +5638,8 @@ fi
 #      "skoro mozemy wlaczac, chcemy moc wylaczyc").
 printf '# Managed by zfs-backup.sh install-media-trigger\nRUN+="x --collect run-replicas --on-insert --config=y"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5656,8 +5656,8 @@ fi
 # Wlasciciel 2026-10-23 (jedna replika na godzine): nowa replika domyslnie "codziennie w nocy,
 # o wolnej godzinie" -- kreator podaje --schedule=auto, godzine wybiera add-replica.
 RPOUT=$(rp_run "0${T}usb5
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}auto
@@ -5674,8 +5674,8 @@ fi
 #       plan ja ODNAWIA i install-media-trigger idzie po instalacji.
 printf '# Managed by zfs-backup.sh install-media-trigger\nRUN+="x run-replicas --config=y"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5694,8 +5694,8 @@ fi
 #       Fixture ma --collect, wiec odnowienie wymusza tu sam ukosnik.
 printf '# Managed by zfs-backup.sh install-media-trigger \\ comment\nACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", \\  RUN+="x --collect run-replicas --on-insert --device=%%k"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5712,8 +5712,8 @@ fi
 #       Tez "stara": plan ja ODNAWIA.
 printf '# Managed by zfs-backup.sh install-media-trigger\nACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", RUN+="x --no-block run-replicas --on-insert --device=%%k"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5730,8 +5730,8 @@ fi
 #     prepare-media trafia do --media-guid.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb5
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}__prep__
 0${T}/dev/disk/by-id/usb-C
@@ -5756,8 +5756,8 @@ fi
 # (jedynym dyskiem na liscie byl nosnik usb9 -- jeden Enter od wyczyszczenia cudzej repliki).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb6
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}__prep__
 " RP_TREE='goto:hdd/data,space,enter' 'RP_DISKS=/dev/disk/by-id/usb-D\t4G\tQEMU\tUSB-D\tzfs:sejfpula\n/dev/disk/by-id/usb-E\t4G\tQEMU\tUSB-E\tzfs:staraobca\n' \
@@ -5773,8 +5773,8 @@ fi
 #     w koszyku repliki nie ma pozycji "Sposob" (zawsze -R).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb6
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5860,7 +5860,6 @@ fi
 # (11) W18: "Tylko stan na chwile kopii" + "Trzymaj N ostatnich" = --keep=12 (wlasna
 #      historia dysku, bez lustra); plan mowi "12 ostatnich kopii".
 RPOUT=$(rp_run "0${T}dysk
-0${T}own
 0${T}keep
 0${T}12
 0${T}zapisz
