@@ -215,7 +215,10 @@ minute — once a day, so two replicas do not start together; an existing replic
 keeps its schedule. The replica is **not an online mirror**: the medium is at risk
 only while its pool is imported, so the number of runs **is** the exposure.
 
-**What the disk holds** — three shapes, chosen in the replica wizard (F6) or by flags:
+**What the disk holds** — three shapes, chosen by flags. The replica wizard (F6) asks in one window "What should be on
+the replica's disk?" with three answers: the collector's copy with its whole history (`--passive`), only the current state,
+that is the collector's newest snapshot alone (`--passive --history=newest`), or N versions back (`--keep=N`); the
+mirror of the collector with its own snapshot is now set by flags only:
 
 - **its own snapshot, a mirror of the collector** (the default; own family `replica_`): each run takes a `replica_`
   snapshot and copies it, then the medium drops what the collector has dropped (`-M`);
@@ -287,11 +290,11 @@ now (in the background, as F7; the state is in F2).
 
 A replica source whose name holds `:` (`tank/data:part`) is copied as a local dataset.
 
-**F6 in the GUI.** Columns: Replika (replica), Type (connected / disconnected / internal), Used (how full the medium
-is, while its pool is imported), Done, Last run, Schedule; `list-replicas --json` carries `medium_size` and
+**F6 in the GUI.** Columns: Replika (replica), Disk (connected / disconnected / internal; also `WRONG DISK`, `?`), Used (how full the medium
+is, while its pool is imported), Done, Run, Schedule; `list-replicas --json` carries `medium_size` and
 `medium_alloc` in bytes (empty while the pool is not imported). A running copy reads `copy running since …`
 (`running_since`) instead of the last finished run; a disk just inserted whose copy waits (`replica.insert_wait`)
-reads `disk connected, copy in ~N s` (`insert_in`). F6 reads the list again on entry and every 15 s. In F4 a
+reads `disk connected, copy in ~…` (`insert_in`, seconds or minutes). F6 reads the list again on entry and every 15 s. In F4 a
 replica dataset with no snapshot yet says `copy running` while the copy runs, and `interrupted, will resume`
 when a cut-off receive left a resume token. The replica wizard shows the number of snapshots next to each dataset
 and, at zero, the note that a passive replica will not copy it; the panel of the dataset under the cursor

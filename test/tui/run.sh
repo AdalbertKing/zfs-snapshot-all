@@ -353,8 +353,11 @@ fi
 Z100="$(screen zadania "" --width 100)"
 Z100L="$(printf '%s\n' "$Z100" | sed -n '3,6p' | sed 's/║│.*//')"
 Z100H="$(lst "$Z100" | sed -n '3p')"   # sam naglowek listy (dolna zakladka tez ma 'Wynik')
-if has "$Z100H" 'Kiedy' && has "$Z100H" 'Relacja' && has "$Z100H" 'Wynik' && ! printf '%s\n' "$Z100L" | grep -q '…'; then
-    ok "zadania: przy 100 kolumnach lista ma Kiedy, Relacje i Wynik, nic nie uciete (Czas i Co spadaja pierwsze)"
+# P2 (#41, lab S2): Co zostaje i oddaje miejsce jako pierwsza (ucieta "…"); Kiedy i Relacja -- cale.
+Z100R="$(lst "$Z100" | grep -E '^║ [0-9]{4}\.[0-9]{2}\.[0-9]{2} [0-9:]{5}  ')"
+if has "$Z100H" 'Kiedy' && has "$Z100H" 'Relacja' && has "$Z100H" 'Co' && has "$Z100H" 'Wynik' \
+   && [ -n "$Z100R" ] && ! printf '%s\n' "$Z100R" | grep -qE '^║ [0-9.]{10} [0-9:]{5}  [^ ]*…'; then
+    ok "zadania: przy 100 kolumnach lista ma Kiedy, Relacje, Co i Wynik; uciete tylko Co (Czas spada pierwszy)"
 else
     bad "zadania: kolumny przy 100" "$(printf '%s' "$Z100" | sed -n '3,5p')"
 fi
@@ -781,7 +784,7 @@ if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" '-- kolejka 6h' && ! has "$ZSO
    && has "$ZSORT1" 'Przebiegi na ' && has "$ZSORT1" '-- historia 72h' && ! has "$ZSORT1" 'kolejka 6h' \
    && hasE "$ZSORT1" '^║ ── teraz [0-9]{2}:[0-9]{2}' \
    && ! has "$ZSORT1" 'sort:' && ! has "$ZSORT1" 'Sortuj' && ! has "$(printf '%s\n' "$ZSORT0" | tail -1)" 'wykonane' \
-   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-G grupuj  Ctrl-W historia'; then
+   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-W historia  Ctrl-G grupuj'; then
     ok "zadania: Ctrl-W raz -- tytul 'historia 72h' (start: 'kolejka 6h', podpis na ramce 'Ctrl-W historia'); kreska teraz w obu; pasek F bez przelacznikow, F8/F9 na F2 niczego nie przelaczaja"
 else
     bad "zadania: Ctrl-W raz -- tytul" "$ZSORT0" "$ZSORT1" "$ZSORTF"
@@ -2069,7 +2072,7 @@ else
     bad "kopie: F9 na .. [przegląd]" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
 A="$(od home)"
-if has "$A" '─ .. [przegląd]' && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' && has "$A" 'najpierw zaimportuj'; then
+if has "$A" '─ .. [przegląd]' && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' && has "$A" 'zaimportuj' && has "$A" '(zpool import)'; then
     ok "kopie: kursor na '.. [przegląd]' (Home): tytul panelu '.. [przegląd]', panel mowi o puli spoza relacji (zpool import)"
 else
     bad "kopie: panel '.. [przegląd]'" "$A"
@@ -2643,7 +2646,7 @@ st["relations"][0]["client_target"] = ""
 json.dump(st, open(d + "/status.json", "w", encoding="utf-8"))
 PYEOF2
 LOKN="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --screen relacje --width 120 --height 30 2>&1)"
-if hasE "$LOKN" '^║ lok +migawki lokalne +lokalnie +działa ' && hasE "$LOKN" 'Cel +ten sam dataset \(migawki'; then
+if hasE "$LOKN" '^║ lok +migawki lokalne +lokalnie +działa ' && hasE "$LOKN" 'Cel +ten sam dataset' && has "$LOKN" '(migawki, bez kopii)'; then
     ok "relacje: relacja lokalna bez celu -- typ 'migawki lokalne' (nie 'kopia lokalna'), Cel 'ten sam dataset (migawki, bez kopii)' zamiast '?'"
 else
     bad "relacje: migawki lokalne" "$LOKN"
@@ -2980,9 +2983,9 @@ else
 fi
 # X11 (wlasciciel 2026-10-12): replika na liscie i w panelu mowi, CO TRAFIA NA DYSK --
 # kolumna Rodzaj (historia / migawki xN), panel: Rodzaj, Na dysku (z przykladem), Szyfrowane.
-# U93: "zdjecia" -> migawki; U99: kolumny listy Replika | Typ | Wykonana | Harmonogram.
+# U93: "zdjecia" -> migawki; U99: kolumny listy Replika | Dysk (do 2026-11-27 Typ, lab S11) | Wykonana | Harmonogram.
 F6R="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --screen nosniki --width 200 --height 40 2>&1)"
-if hasE "$F6R" '║ Replika +Typ +Zajęte +Wykonana +Przebieg +Harmonogram' && hasE "$F6R" 'Rodzaj +własne migawki -- replika' \
+if hasE "$F6R" '║ Replika +Dysk +Zajęte +Wykonana +Przebieg +Harmonogram' && hasE "$F6R" 'Rodzaj +własne migawki -- replika' \
    && hasE "$F6R" 'Na dysku +2 najnowsze migawki [a-z_]+ \(ok\. 2 dni wstecz\)' && hasE "$F6R" 'Ile migawek +nieustawione -- tyle, ile trzyma kolektor' && hasE "$F6R" 'Szyfrowane +nie' && ! has "$F6R" 'zdjęc'; then
     ok "nosniki: X11 -- panel: Rodzaj, Na dysku z przykladem, Szyfrowane (U21: rodzaj w panelu, nie w liscie)"
 else
@@ -3416,8 +3419,8 @@ if has "$HLP" '╔═ Pomoc ═' && has "$HLP" 'bez monitora   NIKT nie pyta' &&
 else
     bad "pomoc: F1" "$HLP"
 fi
-if has "$S" '1Pomoc2Przeb3Rel4Kopie5Szabl6Repl7Uruchom8Pauza9Plik10Ust12Wyjdź' && ! has "$(printf '%s\n' "$S" | tail -1)" '11'; then
-    ok "wyglad: przy 80 kolumnach pasek miesci WSZYSTKIE klawisze F, z F12 i bez F11 (zapis skrocony, cyfra = F; najciasniej Przeb/Kopie/Szabl/Wyjdz)"
+if has "$S" '1Pomoc 2Przeb 3Rel 4Kopie 5Szabl 6Repl 7Uruchom 8Pauza 9Plik 10Ust 12Wyjdź' && ! has "$(printf '%s\n' "$S" | tail -1)" '11'; then
+    ok "wyglad: przy 80 kolumnach pasek miesci WSZYSTKIE klawisze F, z F12 i bez F11 (zapis skrocony ze spacjami, cyfra = F; najciasniej Przeb/Kopie/Szabl/Wyjdz)"
 else
     bad "wyglad: listwa F" "$S"
 fi
@@ -5498,7 +5501,7 @@ fi
 # Kampania 2026-10-22: wlasny harmonogram sprawdzany W OKNIE -- "0 22 * * *zle" szedl az do planu.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb2
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}__other__
@@ -5522,7 +5525,7 @@ rm -f "$RP/rules"
 # (1)+(2): zrodlo hdd/backups obejmuje kopie relacji pve11b; tydzien; B = Tak; dysk w slocie
 #          ma ID 4242 -> --media-guid=4242, --on-insert=yes, regula jako krok planu.
 RPOUT=$(rp_run "0${T}usb2
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
@@ -5531,7 +5534,7 @@ RPOUT=$(rp_run "0${T}usb2
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --source=hdd/backups --dst=repl/replica --schedule=0 22 \* \* 5 --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
    && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
-   && grep -F '3/6 migawki' "$RP/wt.log" | grep -qF -- '--default-item ~ passive ~' \
+   && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ collector ~' \
    && grep -F '4/6 rodzaj' "$RP/wt.log" | grep -q . && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'repl  dysk podłączony' \
    && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF -- '--default-item ~ repl ~' \
    && ! grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'Wpisz nazwę puli' \
@@ -5569,7 +5572,7 @@ rp_zpool
 rp_a8() {   # <nazwa> <ZP_MODE> -> kreator jak wyzej (usb2), potem: komunikat GOTOWE (0), pytanie A8 (0 = Tak), zapas
     rm -f "$RP/rules"
     rp_run "0${T}$1
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
@@ -5601,7 +5604,7 @@ fi
 #      pobrana raw, kolektor nie ma klucza) -> nowa replika z --raw i zdanie w planie;
 #      kontrola (1) wyzej: zrodlo bez szyfrowania -> bez --raw.
 RPOUT=$(rp_run "0${T}usb2e
-0${T}passive
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
@@ -5616,16 +5619,16 @@ else
 fi
 # (3): "tylko po wlozeniu" nie pyta o B, regula i tak zakladana; bez --on-insert w komendzie
 RPOUT=$(rp_run "0${T}usb3
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}on-insert
 0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --media-guid=4242 --install --yes$' "$RP/zb.log" \
-   && grep -F '3/6 migawki' "$RP/wt.log" | grep -qF -- '--default-item ~ own ~' \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --keep=12 --media-guid=4242 --install --yes$' "$RP/zb.log" \
+   && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ keep ~' \
    && ! grep -qF 'także po podłączeniu' "$RP/wt.log" && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && grep -qF 'Pierwsza kopia ruszy opóźniona po podłączeniu dysku.' "$RP/wt.log"; then
     ok "replica: oryginal -> domyslnie wlasne migawki; 'tylko po wlozeniu' nie pyta o B, regula i tak zakladana"
@@ -5638,8 +5641,8 @@ fi
 #      "skoro mozemy wlaczac, chcemy moc wylaczyc").
 printf '# Managed by zfs-backup.sh install-media-trigger\nRUN+="x --collect run-replicas --on-insert --config=y"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5656,8 +5659,8 @@ fi
 # Wlasciciel 2026-10-23 (jedna replika na godzine): nowa replika domyslnie "codziennie w nocy,
 # o wolnej godzinie" -- kreator podaje --schedule=auto, godzine wybiera add-replica.
 RPOUT=$(rp_run "0${T}usb5
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}auto
@@ -5674,8 +5677,8 @@ fi
 #       plan ja ODNAWIA i install-media-trigger idzie po instalacji.
 printf '# Managed by zfs-backup.sh install-media-trigger\nRUN+="x run-replicas --config=y"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5694,8 +5697,8 @@ fi
 #       Fixture ma --collect, wiec odnowienie wymusza tu sam ukosnik.
 printf '# Managed by zfs-backup.sh install-media-trigger \\ comment\nACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", \\  RUN+="x --collect run-replicas --on-insert --device=%%k"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5712,8 +5715,8 @@ fi
 #       Tez "stara": plan ja ODNAWIA.
 printf '# Managed by zfs-backup.sh install-media-trigger\nACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", RUN+="x --no-block run-replicas --on-insert --device=%%k"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5730,8 +5733,8 @@ fi
 #     prepare-media trafia do --media-guid.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb5
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}__prep__
 0${T}/dev/disk/by-id/usb-C
@@ -5756,8 +5759,8 @@ fi
 # (jedynym dyskiem na liscie byl nosnik usb9 -- jeden Enter od wyczyszczenia cudzej repliki).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb6
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}__prep__
 " RP_TREE='goto:hdd/data,space,enter' 'RP_DISKS=/dev/disk/by-id/usb-D\t4G\tQEMU\tUSB-D\tzfs:sejfpula\n/dev/disk/by-id/usb-E\t4G\tQEMU\tUSB-E\tzfs:staraobca\n' \
@@ -5773,8 +5776,8 @@ fi
 #     w koszyku repliki nie ma pozycji "Sposob" (zawsze -R).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb6
-0${T}own
-0${T}mirror
+0${T}keep
+0${T}12
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -5860,7 +5863,6 @@ fi
 # (11) W18: "Tylko stan na chwile kopii" + "Trzymaj N ostatnich" = --keep=12 (wlasna
 #      historia dysku, bez lustra); plan mowi "12 ostatnich kopii".
 RPOUT=$(rp_run "0${T}dysk
-0${T}own
 0${T}keep
 0${T}12
 0${T}zapisz
@@ -7832,6 +7834,15 @@ if [ "$(printf '%s\n' "$rlb_out" | grep -c '^ok ')" -eq 4 ] && ! printf '%s\n' "
     ok "F2/F3: etykieta biegu z wlasnej linii crona -- migawka snaponly, szczebel, lokalny prune; pobranie bez zmian (U176)"
 else
     bad "F2/F3: etykieta biegu (U176)" "$rlb_out"
+fi
+
+# P2 lab pve10 2026-11-27 (UWAGI sekcja 9): #38 F2 w bezczynnosci czyta przebiegi (kontrole: F3,
+# otwarte okno = nic); #34/#41 szerokosci kolumn; #35 zawijanie fraz; #36 porzadki bez zrodla; #39 zwijanie migawek; S8 pasek F przy 100 kolumnach.
+p2l_out="$("$PY" "$REPO/test/tui/p2_layout.py" "$TUI" 2>&1 | tr -d '\r')"
+if [ "$(printf '%s\n' "$p2l_out" | grep -c '^ok ')" -eq 23 ] && ! printf '%s\n' "$p2l_out" | grep -q '^bad '; then
+    ok "P2: F2 czyta przebiegi w bezczynnosci, kolumny odzyskuja miejsce, frazy sie nie rozpadaja, pasek F z odstepami (#38/#34/#41/#35)"
+else
+    bad "P2: uklad GUI (#38/#34/#41/#35)" "$(printf '%s\n' "$p2l_out" | grep -v '^ok ' | head -20)"
 fi
 
 # U180: wejscie w F6 czyta liste replik od nowa (stan nosnika z chwili wejscia); inny ekran -- nie.
