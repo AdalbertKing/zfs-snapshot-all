@@ -8567,7 +8567,11 @@ cmd_install_media_trigger() {
 # before RUN+=, and systemd-udevd logged "90-zfs-replica.rules:10 Invalid key/value pair,
 # ignoring" -- the whole rule dropped, so on-insert never fired. A rule that is
 # one physical line cannot be joined wrongly.
-ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", RUN+="$(command -v systemd-run) --no-block --collect --unit=zfs-replica-insert-%k --setenv=HOME=/root $SCRIPT_DIR/zfs-backup.sh run-replicas --on-insert --device=%k --config=$config"
+#
+# KERNEL!="zd*" (#30): a zvol whose guest put a ZFS pool inside it is a zfs_member
+# block device too. pve2 2026-11-09: a new VM disk zd400p1 started run-replicas, which
+# waited 60 s and then (correctly) refused it. A replica disk is never a zvol.
+ACTION=="add", SUBSYSTEM=="block", KERNEL!="zd*", ENV{ID_FS_TYPE}=="zfs_member", RUN+="$(command -v systemd-run) --no-block --collect --unit=zfs-replica-insert-%k --setenv=HOME=/root $SCRIPT_DIR/zfs-backup.sh run-replicas --on-insert --device=%k --config=$config"
 EOF
 )"
     echo ">>> rule to be written to $rules:"

@@ -14959,7 +14959,7 @@ ur_out=$( ( export PATH="$UR/bin:$PATH"; source "$ZFSBACKUP"
 ur_act=$(grep -v '^#' "$UR/r.rules" | grep -v '^$')
 if [ "$(printf '%s\n' "$ur_act" | wc -l)" -eq 1 ] \
    && ! grep -q '\\' "$UR/r.rules" \
-   && printf '%s' "$ur_act" | grep -q '^ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", RUN+="[^"]*systemd-run --no-block --collect .*run-replicas --on-insert --device=%k --config=' \
+   && printf '%s' "$ur_act" | grep -q '^ACTION=="add", SUBSYSTEM=="block", KERNEL!="zd\*", ENV{ID_FS_TYPE}=="zfs_member", RUN+="[^"]*systemd-run --no-block --collect .*run-replicas --on-insert --device=%k --config=' \
    && ! grep -q '/old' "$UR/r.rules"; then
     ok "installmedia: the written udev rule is ONE line, no backslash anywhere, and --install rewrites a stale rule"
 else
