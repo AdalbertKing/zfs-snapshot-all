@@ -13,6 +13,9 @@ when they change how the tool is used.
 - `deploy.sh` re-run: "added ... cron line" only when a line was really added ("moved" when a loose one
   was taken into the block). A line that was
   already in the block keeps its place instead of moving to the end.
+- Crontab block writer (`deploy.sh`, `gen-cron.sh`): a failing or killed step while the new block or
+  crontab is being staged (sed, awk, a temporary file) now stops with an error and leaves the
+  crontab exactly as it was. Before, it could install an empty or cut block and report success.
 - `deploy.sh --unpair`: the commands printed for the other side also include `rmdir` of the
   pair-gate state directory (only when empty).
 - `deploy.sh --email=X` next to an existing alert config warns that X is not saved, says where
