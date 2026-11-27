@@ -470,8 +470,10 @@ zfs release zfssnapall_inflight "$POOL/heldforce@auto_1" || exit 1
 # skips such a snapshot with a line and rc 0 and takes it next run. On main: rc 1,
 # "dataset is busy". Control: a foreign hold is still an error. The send is held open by
 # a reader that does not read until told to -- the pipe fills, the send blocks mid-range.
-mkds busy
-_bm=$(zfs get -H -o value mountpoint "$POOL/busy")
+# The pool is mountpoint=none; this one dataset is mounted under the test's temp dir, so the
+# snapshots carry real data and the stream is far bigger than the pipe (else the send ends at once).
+_bm="$TMPD/busymnt"
+zfs create -o mountpoint="$_bm" "$POOL/busy" || exit 1
 for s in auto_1 auto_2 auto_3 auto_4; do
     dd if=/dev/urandom of="$_bm/$s" bs=1M count=2 status=none; sync
     zfs snapshot "$POOL/busy@$s" || exit 1
