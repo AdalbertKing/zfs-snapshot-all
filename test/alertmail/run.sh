@@ -3181,6 +3181,24 @@ if [ ! -s "$gw_dir/mail" ]; then
 else
     bad "growth-guard: powtorka alarmu" "$(cat "$gw_dir/mail")"
 fi
+# #52 etap 5 (A-TASSA 2026-11-27): a 4th column, logicalreferenced -- +1000 MiB on the last pair
+# (50 % of its 2000 MiB) is NEW data, as an install. Shown in the alarm; the rule unchanged
+# (rc 1, the same ALARM). On main the 4-column listing was "zły wiersz" and nothing was judged.
+gw_data 2000 2000
+awk -F'\t' -v OFS='\t' '{ n = $1; sub(/.*@s/, "", n); print $0, (n + 0 < 5 ? 10000 : 11000) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+gw_run on; gw_rc=$?
+if [ "$gw_rc" -eq 1 ] && grep -q 'tank/d: przyrost 2000 MiB (do tank/d@s5), tempo 20.0x normy, kompresja przyrostu 1.00, dane logiczne +1000 MiB (50% przyrostu) -- w większości NOWE dane' "$gw_dir/mail"; then
+    ok "growth-guard #52: the alarm says the logical-data change of the pair (+1000 MiB, 50%) and that it is mostly new data; the rule is unchanged"
+else
+    bad "growth-guard #52: logicalreferenced in the alarm" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
+fi
+awk -F'\t' -v OFS='\t' '{ $4 = 10000 * 1048576; print }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+gw_run on; gw_rc=$?
+if [ "$gw_rc" -eq 1 ] && grep -q 'kompresja przyrostu 1.00, dane logiczne +0 MiB (0% przyrostu) -- dane nadpisane w miejscu' "$gw_dir/mail"; then
+    ok "growth-guard #52: control -- logical data unchanged over the pair: 'nadpisane w miejscu', still the ALARM"
+else
+    bad "growth-guard #52: control, rewritten in place" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
+fi
 gw_data 2000 800
 gw_run on; gw_rc=$?
 if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ]; then
