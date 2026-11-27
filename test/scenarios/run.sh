@@ -411,11 +411,13 @@ check "the target holds all three snapshots (incremental, not reseeded)" "3" \
       "$(count_of "$ROOT/s6bk/$S6")"
 
 # ============================================================================
-# S8. The first copy of a MIRROR carries the source's history (lab 2026-11-07).
-#     A passive replica (-e -M) used to start from the newest snapshot only;
-#     -I runs forward from there, so every older snapshot was never copied.
+# S8. The first copy of a MIRROR starts at the newest eligible snapshot
+#     (#46/#47, 2026-11-27). From 2026-11-07 it sent the OLDEST in full -- the
+#     snapshot retention destroys next; a days-long full send of it on pve0
+#     wedged the source's pvesr and failed our own prune ("dataset is busy").
+#     The history on the medium starts at the first copy and grows forward.
 # ============================================================================
-scenario "S8 the first copy of a mirror carries the source's history"          "passive pickup -e -M -E: oldest eligible in full, then -I to the newest"
+scenario "S8 the first copy of a mirror starts at the newest eligible snapshot"          "passive pickup -e -M -E: newest eligible in full, then -I forward"
 
 S8="$ROOT/s8src"
 mk "$S8"
@@ -430,11 +432,11 @@ check "the first mirror copy succeeds" "0" "$?"
 # __replicate_ from the target before comparing, so it passed while -I carried the
 # excluded snapshot inside the interval. manual_x is a family NOT excluded: -I carried
 # it, and the stepwise send must too.
-check "...and carries every eligible snapshot and no excluded one (whole target list)" \
-      "automated_daily_1 automated_daily_2 manual_x automated_daily_3" \
+check "...and holds only the newest eligible snapshot, not the older history (whole target list)" \
+      "automated_daily_3" \
       "$(s8_list)"
 _g8=0
-for _s in automated_daily_1 automated_daily_2 manual_x automated_daily_3; do
+for _s in automated_daily_3; do
     [ "$(guid_of "$S8@$_s")" = "$(guid_of "$ROOT/s8rep/$S8@$_s")" ] || _g8=$((_g8 + 1))
 done
 check "...each with the source's GUID" "0" "$_g8"
@@ -444,14 +446,14 @@ done
 "$SNAPGET" -v 1 -e -M -E __replicate_ -E vzdump "$S8" "$ROOT/s8rep" >>"$TMPD/s8.log" 2>&1
 check "the next run succeeds" "0" "$?"
 check "...continues incrementally, again without the excluded families inside the interval (whole target list)" \
-      "automated_daily_1 automated_daily_2 manual_x automated_daily_3 automated_daily_4 automated_daily_5" \
+      "automated_daily_3 automated_daily_4 automated_daily_5" \
       "$(s8_list)"
 # Control: no excluded snapshot inside the interval -> the single -I stream stays.
 zfs snapshot "$S8@automated_daily_6"; zfs snapshot "$S8@automated_daily_7"
 "$SNAPGET" -v 1 -e -M -E __replicate_ "$S8" "$ROOT/s8rep" >>"$TMPD/s8.log" 2>&1
 check "with nothing excluded inside the interval the run succeeds and carries both" "0:automated_daily_6 automated_daily_7" \
       "$?:$(s8_list | xargs -n1 | tail -2 | xargs)"
-check "...and it took the ordinary -I path (one step message per run that needed steps: 2)" "2" \
+check "...and it took the ordinary -I path (one step message per run that needed steps: 1, the second)" "1" \
       "$(grep -c 'excluded snapshot(s) lie between' "$TMPD/s8.log")"
 
 # ============================================================================

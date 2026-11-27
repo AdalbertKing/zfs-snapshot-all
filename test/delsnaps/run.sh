@@ -465,6 +465,36 @@ check "hold guard: -F does not override a hold either" \
       "auto_1 auto_2" "$(snaps_of heldforce)"
 zfs release zfssnapall_inflight "$POOL/heldforce@auto_1" || exit 1
 
+# #47 (pve9b 2026-11-27): a running `zfs send -I` keeps its whole range busy and holds it
+# with its own temporary ".send-<pid>-<n>" tags (a full send: busy, no hold). The prune
+# skips such a snapshot with a line and rc 0 and takes it next run. On main: rc 1,
+# "dataset is busy". Control: a foreign hold is still an error. The send is held open by
+# a reader that does not read until told to -- the pipe fills, the send blocks mid-range.
+# The pool is mountpoint=none; this one dataset is mounted under the test's temp dir, so the
+# snapshots carry real data and the stream is far bigger than the pipe (else the send ends at once).
+_bm="$TMPD/busymnt"
+zfs create -o mountpoint="$_bm" "$POOL/busy" || exit 1
+for s in auto_1 auto_2 auto_3 auto_4; do
+    dd if=/dev/urandom of="$_bm/$s" bs=1M count=2 status=none; sync
+    zfs snapshot "$POOL/busy@$s" || exit 1
+done
+_bf=$(mktemp -u); mkfifo "$_bf"
+( zfs send -I "$POOL/busy@auto_1" "$POOL/busy@auto_4" > "$_bf" 2>/dev/null ) & _bsp=$!
+exec 7<"$_bf"
+for _i in $(seq 1 40); do zfs holds -H "$POOL/busy@auto_1" 2>/dev/null | grep -q '\.send-' && break; sleep 0.25; done
+"$DELSNAPS" "$POOL/busy" "auto_" -M1 >"$TMPD/busy.out" 2>&1; RC=$?
+check "#47: prune during a running send -I: rc 0, not an error" "0" "$RC"
+check "#47: ...the snapshots in the send's range survive" "auto_1 auto_2 auto_3 auto_4" "$(snaps_of busy)"
+check "#47: ...and each says it is in use by a send" "3" "$(grep -c 'in use by a running zfs send' "$TMPD/busy.out")"
+exec 7<&-; wait "$_bsp" 2>/dev/null; rm -f "$_bf"
+run_del "$POOL/busy" "auto_" -M1
+check "#47: the next run, the send gone, prunes them" "auto_4" "$(snaps_of busy)"
+mksnaps busy auto_5
+zfs hold obcy "$POOL/busy@auto_4" || exit 1
+run_del "$POOL/busy" "auto_" -M1
+check "#47 control: a foreign hold is still an error" "1" "$RC"
+zfs release obcy "$POOL/busy@auto_4" || exit 1
+
 # --- local dataset names containing ':' -------------------------------------
 
 # ZFS allows ':' in dataset names, so "remote" cannot simply mean "has a

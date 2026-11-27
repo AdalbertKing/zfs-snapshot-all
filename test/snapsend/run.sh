@@ -2659,7 +2659,8 @@ _pvout=$(PATH="$TMPD/pvshim:$PATH" PVESR_WAIT_STEP=1 "$SNAPGET" -e -M -R -E __re
 check "pvesr target (pull): the shim destroyed @h4 before its step" "yes" "$([ -e "$TMPD/pvshim/fired" ] && echo yes)"
 check "pvesr target (pull): planned again once, the run succeeds" "0" "$RC"
 check "pvesr target (pull): the retry is named in the log" "1" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
-check "pvesr target (pull): the copy reaches @h5, __replicate_ excluded" "h1 h2 h3 h5" \
+# h1 is not there: a mirror's first copy is the newest eligible snapshot (h2), #46/#47.
+check "pvesr target (pull): the copy reaches @h5, __replicate_ excluded" "h2 h3 h5" \
       "$(snaps_of "$POOL/pvr/$POOL/pvo/vm-102-disk-0")"
 # snapsend: the same, the pvesr target as the SOURCE of a push
 zfs create -p "$POOL/pvs" || exit 1

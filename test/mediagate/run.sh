@@ -1345,7 +1345,7 @@ else
     # copy that writes nothing is its own alarm. RU4 pinned "running longer than crit =
     # WARNING" -- a long copy that moves is not a finding; a stalled one is.
     ZFS_PROGRESS_DIR="$TMPD/ruprog"; export ZFS_PROGRESS_DIR; mkdir -p "$ZFS_PROGRESS_DIR"
-    _rurec() { printf '{"dataset":"tank/src","target":"rotpool/replica/src","label":"","mode":"full","base":"","job":"j","wire_bytes":-1,"peer":"","direction":"pull","total_bytes":%s,"done_bytes":%s,"rate_bps":3000000,"eta_seconds":7200,"started_epoch":1,"updated_epoch":%s,"pid":%s,"state":"running"}\n' "${2:-287347200000}" "$1" "$(date +%s)" "$RU_PID" > "$ZFS_PROGRESS_DIR/j.json"; }
+    _rurec() { printf '{"dataset":"tank/src","target":"rotpool/replica/src","label":"","mode":"full","base":"","job":"j","wire_bytes":%s,"peer":"","direction":"pull","total_bytes":%s,"done_bytes":%s,"rate_bps":3000000,"eta_seconds":7200,"started_epoch":1,"updated_epoch":%s,"pid":%s,"state":"running"}\n' "${3:--1}" "${2:-287347200000}" "$1" "$(date +%s)" "$RU_PID" > "$ZFS_PROGRESS_DIR/j.json"; }
     _ruflow() { read -r _a _b _c < "$STATE/rep.flow"; printf '%s %s %s\n' "$_a" "$(( $(date +%s) - $1 ))" "$_c" > "$STATE/rep.flow"; }
     printf '%s %s %s\n' "$RU_PID" "$RU_ST" "$(( $(date +%s) - 6 * 86400 ))" > "$STATE/rep.running"
     date +%s > "$STATE/rep.current"; rm -f "$STATE/rep.flow"; _rurec 247000000000
@@ -1363,6 +1363,15 @@ else
     _rurec 248000000000
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
     check "RU5: control -- the bytes move again: OK, the stall clock restarts" "0" "$rc"
+    # #49 (pve0 2026-11-27): zfs send -v stops printing once pvesr renames the sent snapshot
+    # under it -- done_bytes froze for hours while mbuffer's wire count kept rising.
+    _ruflow 25200; _rurec 248000000000 "" 75000000000
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU5b: done_bytes frozen 7 h but wire_bytes moves: OK, not STALLED" "0" "$rc"
+    _ruflow 25200
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU5b: control -- both counters frozen 7 h is CRITICAL" "2" "$rc"
+    _rurec 248000000000
     rm -f "$ZFS_PROGRESS_DIR/j.json"; _ruflow 25200
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
     check "RU5: control -- no progress record visible is not 'stalled'" "0" "$rc"

@@ -884,6 +884,24 @@ else
     echo "     rekord: $(cat "$pg_tmp/idrec" 2>/dev/null | cut -c1-200)"
 fi
 
+# #31 (pve0 2026-11-25): `zfs send -I` carries many snapshots and -v -P counts each from
+# zero -- done_bytes fell 54.2G -> 13.7G inside one run. A finished snapshot counts with
+# its header size (its last tick 70 of 100 here), the running one with its own count:
+# 100 + 30 = 130 of 300. On the old parser: 30.
+( set +u; VERBOSE=0; ZFS_PROGRESS_DIR="$pg_tmp/multi"; export ZFS_PROGRESS_DIR
+  . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+  printf 'incremental\ts1\thdd/a@s2\t100\nincremental\ts2\thdd/a@s3\t200\nsize\t300\n14:00:01\t40\thdd/a@s2\n14:00:02\t70\thdd/a@s2\n14:00:03\t30\thdd/a@s3\n' > "$pg_tmp/merr"
+  pid=$(progress_watch "$pg_tmp/merr" "hdd/a@s3" "tank/mdst" peer pull incremental "hdd/a@s1"); sleep 3
+  cp "$(progress_path 'tank/mdst')" "$pg_tmp/mrec" 2>/dev/null
+  progress_done "$pid" "hdd/a@s3" "tank/mdst" ok
+) >/dev/null 2>&1
+if grep -q '"total_bytes":300,"done_bytes":130' "$pg_tmp/mrec" 2>/dev/null; then
+    PASS=$((PASS+1)); echo "PASS F -I progress sums the snapshots of the stream (130 of 300, not the running one's 30)"
+else
+    FAIL=$((FAIL+1)); echo "FAIL F -I progress sums the snapshots of the stream (130 of 300, not the running one's 30)"
+    echo "     rekord: $(cut -c1-300 "$pg_tmp/mrec" 2>/dev/null)"
+fi
+
 # #28 (pve0 2026-11-25): mawk 1.3.x clamps awk's %d at 2147483647. A replica past 2 GiB
 # reported wire_bytes 2147483647 for days, and first_copy_bytes read every dataset over
 # 2 GiB as 2 GiB (the size gate never refused). Both byte sums print with %.0f now.
