@@ -392,7 +392,7 @@ if [ "$VERB" = age ]; then
         _ff="$STATE_DIR/$LABEL.flow"; _fp=""; _ft=""; _fs=""
         # 2>/dev/null BEFORE the input redirection: redirections apply left to right, so the
         # other order printed "weekly-rotate.flow: No such file or directory" into cron.log on
-        # the first run after an update (A-TASSA pve1 2026-11-25).
+        # the first run after an update (a third firm's pve1, 2026-11-25).
         read -r _fp _ft _fs 2>/dev/null < "$_ff" || :
         if [ "$_fp" != "${_run%% *}" ] || [ "$_fs" != "$_sig" ] || ! [ "${_ft:-x}" -gt 0 ] 2>/dev/null; then
             _ft=$_now

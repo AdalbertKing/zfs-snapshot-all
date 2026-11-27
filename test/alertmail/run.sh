@@ -3181,7 +3181,7 @@ if [ ! -s "$gw_dir/mail" ]; then
 else
     bad "growth-guard: powtorka alarmu" "$(cat "$gw_dir/mail")"
 fi
-# #52 etap 5 (A-TASSA 2026-11-27): a 4th column, logicalreferenced -- +1000 MiB on the last pair
+# #52 etap 5 (field report 2026-11-27): a 4th column, logicalreferenced -- +1000 MiB on the last pair
 # (50 % of its 2000 MiB) is NEW data, as an install. Shown in the alarm; the rule unchanged
 # (rc 1, the same ALARM). On main the 4-column listing was "zły wiersz" and nothing was judged.
 gw_data 2000 2000

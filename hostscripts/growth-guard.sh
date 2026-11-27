@@ -257,7 +257,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     # być i tu, i na źródle).
     ds="${uh:+$uh:}$dsn"
     if [ "$comp" = off ]; then [ "$PLAN" -eq 1 ] && echo "$ds: pominięty -- compression=off (każdy przyrost wyglądałby na niekompresowalny)"; continue; fi
-    # logicalreferenced (#52, A-TASSA 2026-11-27): its change over a pair says whether the
+    # logicalreferenced (#52, a third firm's field report 2026-11-27): its change over a pair says whether the
     # increment is NEW data (an install: +832 MiB of 1890 MiB written) or rewritten data
     # (ordinary work, ~0; in-place encryption would be too -- their reading, untested).
     # Measured and SHOWN only; the rule is unchanged. A 4th column the listing may lack
@@ -320,7 +320,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
         if [ "$L" -ge $((MINMIB * 1048576)) ] && [ "$rpct" -le "$MAXR" ] && [ "$fast" -eq 1 ]; then hot=1; fi
         line="$ds${lbl:+ (relacja $lbl)}: przyrost ${mib} MiB (do $bn), tempo ${times}x normy, kompresja przyrostu ${ratio}"
         # #52 etap 5: the measure and a word for it, the alarm rule unchanged. 40 % is the
-        # A-TASSA proposal's threshold (their replay: the Copilot update 43 %, ordinary
+        # field report's proposed threshold (their replay: the Copilot update 43 %, ordinary
         # hours about 0); here it only chooses the words.
         case "$dlr" in
             -|'') ;;
