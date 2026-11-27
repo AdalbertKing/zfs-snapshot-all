@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- GUI F2: a local relation whose one snapshot line covers two datasets ("(a+b)") shows each
+  dataset's source prune again; the F3 clean-up count includes them.
+- `deploy.sh` re-run: "added ... cron line" only when a line was really added ("moved" when a loose one
+  was taken into the block). A line that was
+  already in the block keeps its place instead of moving to the end.
+- `deploy.sh --unpair`: the commands for the other side also remove the pair-gate state
+  directory (`rmdir`, only when empty).
+- `deploy.sh --email=X` next to an existing alert config warns that X is not saved, says where
+  alerts go and gives the `settings set alerts.email=X --yes` command.
+- `deploy.sh --smtp-relay` names the host first (FQDN, addresses, firm) and asks on a terminal;
+  without one, or with `--smtp-password-file`, it only prints.
 - GUI F2: an idle screen re-reads the runs every minute instead of only repainting (a window left
   open showed the same "read" time for 42 minutes). Column widths follow the window: Relation and
   What grow into free room, and the lowest-priority columns drop first. Wrapping keeps phrases,
