@@ -32,8 +32,9 @@ when they change how the tool is used.
   statistics; without them, the sum of the snapshots' `written`), and the column that showed
   "connected / disconnected / internal" is named Disk instead of Type.
 - Replica wizard, step 3: one window "What should be on the replica's disk?" with three answers.
-  The answers are the collector's copy with its whole history (`--passive`), only the current state
-  (`--passive --history=newest`), or N versions back (`--keep=N`). The wizard no longer offers "own
+  The answers are the collector's copy, its snapshots since the first copy (`--passive`); the newest
+  snapshot each run, no intermediates (`--passive --history=newest`; points copied earlier stay while
+  the collector keeps them); or N versions back (`--keep=N`). The wizard no longer offers "own
   snapshot + mirror of the collector"; the CLI keeps it. A new replica marks the default disk
   "(selected)", not "(current)".
 

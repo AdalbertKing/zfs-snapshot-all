@@ -216,9 +216,10 @@ keeps its schedule. The replica is **not an online mirror**: the medium is at ri
 only while its pool is imported, so the number of runs **is** the exposure.
 
 **What the disk holds** — three shapes, chosen by flags. The replica wizard (F6) asks in one window "What should be on
-the replica's disk?" with three answers: the collector's copy with its whole history (`--passive`), only the current state,
-that is the collector's newest snapshot alone (`--passive --history=newest`), or N versions back (`--keep=N`); the
-mirror of the collector with its own snapshot is now set by flags only:
+the replica's disk?" with three answers: the collector's copy, that is its snapshots since the first copy (`--passive`); the
+newest snapshot each run, no intermediates (`--passive --history=newest`) -- not one snapshot on the disk: points
+copied earlier stay while the collector keeps them (`-M`); or N versions back (`--keep=N`). The mirror of the
+collector with its own snapshot is now set by flags only:
 
 - **its own snapshot, a mirror of the collector** (the default; own family `replica_`): each run takes a `replica_`
   snapshot and copies it, then the medium drops what the collector has dropped (`-M`);

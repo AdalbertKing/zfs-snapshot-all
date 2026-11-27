@@ -5617,6 +5617,38 @@ if grep -q '^add-replica usb2e .* --passive .*--raw .*--install --yes$' "$RP/zb.
 else
     bad "replica: raw dla zaszyfrowanego zrodla" "$RPOUT" "$(cat "$RP/zb.log")" "$(grep -F 'Szyfrowane' "$RP/wt.log" | head -1 | cut -c1-200)" "$(cat "$RP/err")"
 fi
+# (1f) REV-20261127-B02 F1: plan obiecuje to, co robia flagi. Kopia kolektora (--passive) =
+#      migawki od pierwszej kopii (pierwsza kopia od najnowszej, G1 1.0.32), a "najnowsza w kazdym
+#      biegu" (--passive --history=newest = -e -M -i) przenosi tylko najnowsza, ale skopiowane
+#      wczesniej punkty zostaja, poki kolektor je trzyma -- to NIE jest "jedna migawka na dysku".
+RPOUT=$(rp_run "0${T}usb2f
+0${T}collector
+0${T}removable
+0${T}repl
+0${T}0 22 * * 5
+0${T}
+0${T}
+")
+F1C_ZB="$(cat "$RP/zb.log")"; F1C_WT="$(cat "$RP/wt.log")"
+RPOUT=$(rp_run "0${T}usb2g
+0${T}newest
+0${T}removable
+0${T}repl
+0${T}0 22 * * 5
+0${T}
+0${T}
+")
+F1N_ZB="$(cat "$RP/zb.log")"; F1N_WT="$(cat "$RP/wt.log")"
+if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--install --yes$' && ! printf '%s' "$F1C_ZB" | grep -q -- '--history=' \
+   && has "$F1C_WT" 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma' && has "$F1C_WT" 'Historia:   od pierwszej kopii' \
+   && printf '%s\n' "$F1N_ZB" | grep -q '^add-replica usb2g .* --passive .*--history=newest .*--install --yes$' \
+   && has "$F1N_WT" 'najnowsza migawka kolektora z każdego biegu; starsze -- póki kolektor je trzyma' \
+   && has "$F1N_WT" 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)' \
+   && ! printf '%s%s' "$F1C_WT" "$F1N_WT" | grep -qE 'cała historia|sam aktualny stan|tylko najnowsza migawka kolektora \(sam'; then
+    ok "replica F1: kopia kolektora -> --passive, plan 'od pierwszej kopii'; najnowsza w kazdym biegu -> --passive --history=newest, plan 'starsze -- poki kolektor je trzyma'; bez 'cala historia' i 'sam aktualny stan'"
+else
+    bad "replica F1: flagi i obietnice planu" "$F1C_ZB" "$F1N_ZB" "$(printf '%s\n' "$F1C_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$F1N_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)"
+fi
 # (3): "tylko po wlozeniu" nie pyta o B, regula i tak zakladana; bez --on-insert w komendzie
 RPOUT=$(rp_run "0${T}usb3
 0${T}keep
