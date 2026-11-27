@@ -3240,6 +3240,10 @@ def job_panel_pairs(row, data, now, ch):
         pairs.append((_(u"Czas"), _(u"? -- job-stats nie odpowiedział")))
     elif srow:
         pairs.append((_(u"Czas"), times_words(srow.get("last_s"), srow.get("avg_s"), srow.get("max_s"))))
+    elif data.stats is None:
+        # S7 (lab pve10 2026-11-27): job-stats is a slow read; before it arrives the panel
+        # said "no runs in this window's log" and a few seconds later "last 7s / avg 54s".
+        pairs.append((_(u"Czas"), _(u"czytam dziennik przebiegów…")))
     else:
         pairs.append((_(u"Czas"), _(u"brak przebiegów w dzienniku z tego okna%s") % ("" if row.get("clabel") else _(u" -- zadania nie ma w cronie"))))
     if len(srows) > 1 and not data.failed("stats"):

@@ -4,6 +4,7 @@
 #38  idle F2 reads the runs (idle_tick); controls: F3 reads nothing, an open window reads nothing.
 #34  a flex column cut before a column was dropped gets the freed room back ("lokalna-hdd…").
 #41  F2 drops Time/Data before it cuts What; What stays at 80 inner columns.
+S7   the job panel says "reading" before job-stats arrives (control: after it, "no runs").
 #39  snapshot-only runs fold like prune (control: a copy does not).
 #36  a prune job shows a target only (control: a pull keeps its source).
 #35  wrap keeps a phrase after a 3-space gap, a (bracket) and "15 min" whole.
@@ -108,6 +109,18 @@ def main():
     check("fold-local-snapshot", rf({"job": {"direction": "snapshot", "section_kind": "dataset"}, "task": "local snapshot"}), "")
     check("fold-remote-snapshot", rf({"job": {"direction": "snaponly", "section_kind": "snaponly"}, "task": "remote snapshot"}), "")
     check("copy-not-folded", not rf({"job": {"direction": "pull", "section_kind": "dataset"}, "task": "pull"}), "")
+
+    # --- S7 before job-stats arrives the job panel says "reading", not "no runs"
+    jrow = {"job": {"direction": "pull", "section_kind": "dataset", "scope": "hdd/ct", "other_end": "u@h:hdd/ct",
+                    "schedule": "56 * * * *"}, "dir": "pull", "clabel": "x", "srow": None, "srows": []}
+    d0 = snapshot(m); d0.stats = None
+    p0 = m.job_panel_pairs(jrow, d0, 1700000000, ch)
+    txt = " ".join(u"%s" % (v,) for _k, v in p0)
+    check("panel-reading-before-stats", u"no runs" not in txt and u"brak przebiegów" not in txt, "pairs=%r" % txt[-160:])
+    d1 = snapshot(m); d1.stats = {"jobs": [], "window_days": 7}
+    p1 = m.job_panel_pairs(jrow, d1, 1700000000, ch)
+    txt = " ".join(u"%s" % (v,) for _k, v in p1)
+    check("panel-no-runs-after-stats", u"no runs" in txt or u"brak przebiegów" in txt, "pairs=%r" % txt[-160:])
 
     # --- S8 key bar
     line, _marks = m.key_bar_parts("relacje", 100, m.screen_actions("relacje"))
