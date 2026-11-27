@@ -8638,6 +8638,15 @@ check_family_list() {   # <verb> <list>
     return 0
 }
 
+# pvesr_targets_under <dataset> <recursive 0|1> -> the datasets (one per line) that hold
+# __replicate_ snapshots, i.e. Proxmox replication targets (#46). The same test as the
+# engines' is_pvesr_managed (lib-zfs-snap.sh, not sourced here), over a whole subtree.
+pvesr_targets_under() {
+    local r=()
+    [ "$2" = 1 ] && r=(-r)
+    zfs list -H -t snapshot -o name ${r[@]+"${r[@]}"} "$1" 2>/dev/null | sed -n 's/@__replicate_.*//p' | sort -u
+}
+
 cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [...]
     # --ask [NAME]: the same questions as whiptail windows (F6 in the GUI: Ins =
     # a new replica, Enter + 'e' = change one). The windows only ask and show
@@ -8803,15 +8812,14 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     # fails every run until the copy ends (pve0: 100-0 stood for a day). Such a dataset
     # is usually on the medium already through the relationship that pulls the guest.
     # Said, not refused (an admin tool): which datasets, and how to leave them out.
-    local _pv="" _pr=() _pd _px _pskip
-    [ "$rec" -eq 1 ] && _pr=(-r)
+    local _pv="" _pd _px _pskip
     for _s2 in "${sources[@]}"; do
         while IFS= read -r _pd; do
             [ -n "$_pd" ] || continue
             _pskip=0
             for _px in ${xchild[@]+"${xchild[@]}"}; do grep -Eq -- "$_px" <<<"$_pd" && { _pskip=1; break; }; done
             [ "$_pskip" -eq 1 ] || _pv="$_pv $_pd"
-        done < <(zfs list -H -t snapshot -o name ${_pr[@]+"${_pr[@]}"} "$_s2" 2>/dev/null | sed -n 's/@__replicate_.*//p' | sort -u)
+        done < <(pvesr_targets_under "$_s2" "$rec")
     done
     [ -z "$_pv" ] || warn "a Proxmox replication (pvesr) target is in this replica:$_pv. pvesr receives there with 'zfs recv -F', and while this replica's copy of it runs -- hours or days on a USB disk -- pvesr fails every run (pve0, 2026-11-27). Leave it out with --exclude-child=<pattern> (it is usually on the medium already through the relationship that pulls the guest), or accept that pvesr waits for the copy."
 
