@@ -353,8 +353,11 @@ fi
 Z100="$(screen zadania "" --width 100)"
 Z100L="$(printf '%s\n' "$Z100" | sed -n '3,6p' | sed 's/║│.*//')"
 Z100H="$(lst "$Z100" | sed -n '3p')"   # sam naglowek listy (dolna zakladka tez ma 'Wynik')
-if has "$Z100H" 'Kiedy' && has "$Z100H" 'Relacja' && has "$Z100H" 'Wynik' && ! printf '%s\n' "$Z100L" | grep -q '…'; then
-    ok "zadania: przy 100 kolumnach lista ma Kiedy, Relacje i Wynik, nic nie uciete (Czas i Co spadaja pierwsze)"
+# P2 (#41, lab S2): Co zostaje i oddaje miejsce jako pierwsza (ucieta "…"); Kiedy i Relacja -- cale.
+Z100R="$(lst "$Z100" | grep -E '^║ [0-9]{4}\.[0-9]{2}\.[0-9]{2} [0-9:]{5}  ')"
+if has "$Z100H" 'Kiedy' && has "$Z100H" 'Relacja' && has "$Z100H" 'Co' && has "$Z100H" 'Wynik' \
+   && [ -n "$Z100R" ] && ! printf '%s\n' "$Z100R" | grep -qE '^║ [0-9.]{10} [0-9:]{5}  [^ ]*…'; then
+    ok "zadania: przy 100 kolumnach lista ma Kiedy, Relacje, Co i Wynik; uciete tylko Co (Czas spada pierwszy)"
 else
     bad "zadania: kolumny przy 100" "$(printf '%s' "$Z100" | sed -n '3,5p')"
 fi
@@ -781,7 +784,7 @@ if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" '-- kolejka 6h' && ! has "$ZSO
    && has "$ZSORT1" 'Przebiegi na ' && has "$ZSORT1" '-- historia 72h' && ! has "$ZSORT1" 'kolejka 6h' \
    && hasE "$ZSORT1" '^║ ── teraz [0-9]{2}:[0-9]{2}' \
    && ! has "$ZSORT1" 'sort:' && ! has "$ZSORT1" 'Sortuj' && ! has "$(printf '%s\n' "$ZSORT0" | tail -1)" 'wykonane' \
-   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-G grupuj  Ctrl-W historia'; then
+   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-W historia/kolejka  Ctrl-G grupuj'; then
     ok "zadania: Ctrl-W raz -- tytul 'historia 72h' (start: 'kolejka 6h', podpis na ramce 'Ctrl-W historia'); kreska teraz w obu; pasek F bez przelacznikow, F8/F9 na F2 niczego nie przelaczaja"
 else
     bad "zadania: Ctrl-W raz -- tytul" "$ZSORT0" "$ZSORT1" "$ZSORTF"
@@ -2069,7 +2072,7 @@ else
     bad "kopie: F9 na .. [przegląd]" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
 A="$(od home)"
-if has "$A" '─ .. [przegląd]' && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' && has "$A" 'najpierw zaimportuj'; then
+if has "$A" '─ .. [przegląd]' && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' && has "$A" 'zaimportuj' && has "$A" '(zpool import)'; then
     ok "kopie: kursor na '.. [przegląd]' (Home): tytul panelu '.. [przegląd]', panel mowi o puli spoza relacji (zpool import)"
 else
     bad "kopie: panel '.. [przegląd]'" "$A"
@@ -2643,7 +2646,7 @@ st["relations"][0]["client_target"] = ""
 json.dump(st, open(d + "/status.json", "w", encoding="utf-8"))
 PYEOF2
 LOKN="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --screen relacje --width 120 --height 30 2>&1)"
-if hasE "$LOKN" '^║ lok +migawki lokalne +lokalnie +działa ' && hasE "$LOKN" 'Cel +ten sam dataset \(migawki'; then
+if hasE "$LOKN" '^║ lok +migawki lokalne +lokalnie +działa ' && hasE "$LOKN" 'Cel +ten sam dataset' && has "$LOKN" '(migawki, bez kopii)'; then
     ok "relacje: relacja lokalna bez celu -- typ 'migawki lokalne' (nie 'kopia lokalna'), Cel 'ten sam dataset (migawki, bez kopii)' zamiast '?'"
 else
     bad "relacje: migawki lokalne" "$LOKN"
@@ -3416,8 +3419,8 @@ if has "$HLP" '╔═ Pomoc ═' && has "$HLP" 'bez monitora   NIKT nie pyta' &&
 else
     bad "pomoc: F1" "$HLP"
 fi
-if has "$S" '1Pomoc2Przeb3Rel4Kopie5Szabl6Repl7Uruchom8Pauza9Plik10Ust12Wyjdź' && ! has "$(printf '%s\n' "$S" | tail -1)" '11'; then
-    ok "wyglad: przy 80 kolumnach pasek miesci WSZYSTKIE klawisze F, z F12 i bez F11 (zapis skrocony, cyfra = F; najciasniej Przeb/Kopie/Szabl/Wyjdz)"
+if has "$S" '1Pomoc 2Przeb 3Rel 4Kopie 5Szabl 6Repl 7Uruchom 8Pauza 9Plik 10Ust 12Wyjdź' && ! has "$(printf '%s\n' "$S" | tail -1)" '11'; then
+    ok "wyglad: przy 80 kolumnach pasek miesci WSZYSTKIE klawisze F, z F12 i bez F11 (zapis skrocony ze spacjami, cyfra = F; najciasniej Przeb/Kopie/Szabl/Wyjdz)"
 else
     bad "wyglad: listwa F" "$S"
 fi
