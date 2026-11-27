@@ -55,6 +55,10 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 ## Otwarte
 
 - Backlog: `docs/project/FINISZ-BACKLOG.md`.
+- Site-B 2026-11-27: `pvesr disable 100-0` na pve1 (polecenie właściciela) -- pierwsza kopia repliki
+  `weekly-rotate` na pve0 trzyma zajętą migawkę celu pvesr (`@recv-2791485-1`), każdy bieg pvesr padał.
+  Włączyć (`pvesr enable 100-0`) i posprzątać `@recv-…` dopiero po końcu tej kopii, ze zgodą właściciela.
+  Poprawka w silniku: paczka P1 (gałąź `batch/p1-time-races`, niewydana).
 - Po 1.0.29 (uwaga recenzenta REV-20261122-B01, nieblokująca): przy pustej kolejce mail testowy nadal pisze najpierw „LEFT THIS MTA”, a dopiero potem dokładniejsze UNKNOWN; poprawić przy następnej zmianie tego miejsca w `deploy.sh`.
 - Po 1.0.27: komentarze w kodzie, które nadal opisują F8/F9 jako przełączniki widoku lub „inny dysk” (`tui/zfs-tui.py`, `test/tui/run.sh`; do przejrzenia); komentarz testu 67c („TWO”); odmowa B02 bez komunikatu ZFS; ręczne `gen-cron.sh --install` dla konfiguracji konta wpisuje ścieżki roota; ekrany F4 w tutorialu nieaktualne.
 - SPROSTOWANIE 2026-11-15: awaria repliki z 2026-11-14 (poprawka pvesr w 1.0.23) była u trzeciej firmy (osobny projekt),
