@@ -6,13 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.33] — 2026-11-27
+
 - GUI F2: a local relation whose one snapshot line covers two datasets ("(a+b)") shows each
   dataset's source prune again; the F3 clean-up count includes them.
 - `deploy.sh` re-run: "added ... cron line" only when a line was really added ("moved" when a loose one
   was taken into the block). A line that was
   already in the block keeps its place instead of moving to the end.
-- `deploy.sh --unpair`: the commands for the other side also remove the pair-gate state
-  directory (`rmdir`, only when empty).
+- `deploy.sh --unpair`: the commands printed for the other side also include `rmdir` of the
+  pair-gate state directory (only when empty).
 - `deploy.sh --email=X` next to an existing alert config warns that X is not saved, says where
   alerts go and gives the `settings set alerts.email=X --yes` command.
 - `deploy.sh --smtp-relay` names the host first (FQDN, addresses, firm) and asks on a terminal;
@@ -23,7 +25,7 @@ when they change how the tool is used.
   brackets and "number unit" together. The F key bar no longer runs labels into each other at 100
   columns, and a frame footer that is too long drops whole hints.
 - GUI: a prune shows its target only ("pve11:hdd/ct → pve11:hdd/ct" is gone). A snapshot-only
-  job reads "Snapshots on <source>" and "Target none -- snapshots only". Snapshot-only runs fold in the
+  job reads "Snapshots on" + the source and "Target: none -- snapshots only". Snapshot-only runs fold in the
   history like prune. The job panel says "reading the run log…" until the statistics arrive, not
   "no runs".
 - GUI F6: the Data column of a replica's run list shows the bytes the run sent (from the run
