@@ -111,8 +111,8 @@ _restore_env
 # "-"): the full host name, never the bare short one. Only letters, digits, . _ - reach a
 # subject; anything else in the file is ignored.
 #
-# #50 (pve1.chello.pl 2026-11-27, second time after #1): unset, the full host name was not
-# enough -- "pve1.chello.pl" names no firm, and a relay through the owner's own mailbox
+# #50 (a field host, 2026-11-27, second time after #1): unset, the full host name was not
+# enough -- a host name like "pve1.<isp>.pl" names no firm, and a relay through the owner's own mailbox
 # shows the address-book name instead of the sender. Unset now says so in every subject
 # and sender: "[BEZ FIRMY] <full host>" -- loud until F10 alerts.site is set.
 zfs_mail_host() {

@@ -1613,7 +1613,7 @@ for ln in rd("pools.tsv").splitlines():
         if f[1] != "ONLINE" or cap >= 80:
             todo.append((10, "pula " + f[0], u"%s, zajęte %s" % (f[1], f[2]), [],
                          u"sprawdź: zpool status %s" % f[0]))
-# #51 (pve1.chello.pl 2026-11-27): an ALARM that is not a job's failure -- growth-guard's
+# #51 (a field host, 2026-11-27): an ALARM that is not a job's failure -- growth-guard's
 # "PODEJRZANY PRZYROST" (suspected ransomware), a capacity guard -- reached only the
 # attachment's Zdarzenia, while the body said "0 błędów" and the subject counted relations.
 # Such an alarm is no relation's and no cron job's ("pve0: PODEJRZANY PRZYROST ... (możliwe
@@ -1656,7 +1656,7 @@ if E.get("DG_QUIET") == "1":
 
 # --- text body, 78 columns ---
 out = []
-# #50 (pve1.chello.pl 2026-11-27): a mail client may show neither the sender nor the whole
+# #50 (a field host, 2026-11-27): a mail client may show neither the sender nor the whole
 # subject, so the body's first line says whose report this is: firm, full host, address.
 _site = E.get("DG_SITE") or ""
 if not re.match(r"^[A-Za-z0-9._-]+$", _site) or _site == "-":

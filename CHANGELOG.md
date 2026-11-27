@@ -26,7 +26,8 @@ when they change how the tool is used.
   report's first line is `Firma: X -- host: Y (IP)`. An alarm of no job (growth guard,
   capacity) is item 1 of DO ZROBIENIA and makes the report's subject `[ZFS][ALERT]`.
 - Growth guard: the alarm and `--plan` show the pair's logical-data change and whether the
-  increment is mostly new data (as an install) or rewritten in place; the alarm rule is unchanged.
+  increment is mostly new data (as an install, +40 % or more) or rewritten in place (between
+  -40 % and +40 %); below -40 % no hint. The alarm rule is unchanged.
 
 ## [1.0.31] — 2026-11-25
 

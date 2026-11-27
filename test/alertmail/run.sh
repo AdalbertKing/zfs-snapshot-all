@@ -1271,7 +1271,7 @@ PYREL
             else
                 bad "digest U160 controls" "no sendmail: $_ra" "jobs: $(printf '%s' "$_rj" | head -5)"
             fi
-            # #51 (pve1.chello.pl 2026-11-27): growth-guard's alarm, queued by notify-fail.sh,
+            # #51 (a field host, 2026-11-27): growth-guard's alarm, queued by notify-fail.sh,
             # reached only the attachment; the body said "0 błędów". It is item 1 of DO
             # ZROBIENIA and the subject says [ALERT]. The job failure in the same queue stays
             # with its relation (control). On main: [REPORT], no ALARM line.
