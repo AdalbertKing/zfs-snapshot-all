@@ -659,11 +659,21 @@ cron_block_ensure_line_impl() {
     printf '%s\n' "$match" > "$matches"
     [ -n "$also" ] && printf '%s\n' "$also" | grep -v '^$' >> "$matches"
 
-    # The block's body, minus every previous version of this line.
+    # The block's body with this line IN THE PLACE of its first previous version
+    # (every other version dropped); appended only when the block has none.
+    # #43 (lab pve9b 2026-11-26): it used to be dropped and appended at the end,
+    # so with four such lines in one block each call reordered the block, the
+    # crontab "changed" and deploy printed "added ... cron line" for a line that
+    # was there -- after the fourth call the order was back where it started.
+    # The line goes through ENVIRON, not -v: awk -v would eat its backslashes.
     if [ "$CRON_B" -gt 0 ] && [ "$CRON_E" -gt $((CRON_B+1)) ]; then
-        sed -n "$((CRON_B+1)),$((CRON_E-1))p" "$cur" | grep -vFf "$matches" > "$body" || :
+        sed -n "$((CRON_B+1)),$((CRON_E-1))p" "$cur" | CRON_ENSURE_LINE="$line" awk -v mf="$matches" '
+            BEGIN { while ((getline ln < mf) > 0) if (ln != "") pat[++n] = ln; line = ENVIRON["CRON_ENSURE_LINE"] }
+            { for (i=1; i<=n; i++) if (index($0, pat[i]) > 0) { if (!done) { print line; done = 1 }; next }; print }
+            END { if (!done) print line }' > "$body"
+    else
+        printf '%s\n' "$line" > "$body"
     fi
-    printf '%s\n' "$line" >> "$body"
 
     # Render the block first, then drop loose copies from the result -- doing it
     # in this order means the line we just placed is inside the block and cannot

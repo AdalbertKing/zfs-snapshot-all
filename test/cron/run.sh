@@ -379,6 +379,32 @@ none
 cron_block_adopt_line "$ME" zfs-backup-host '/root/scripts/check-pool-capacity.sh'     '0 8 * * * /root/scripts/check-pool-capacity.sh 2>>/root/scripts/cron.log' '(host)'
 check "M5 with nothing present, the default is used" "1" "$(grep -c '^0 8 ' "$(tab)")"
 
+# ---- M2. a line already in the block keeps its place (#43) ------------------
+#
+# Lab pve9b 2026-11-26: every `deploy.sh --pair` printed "added digest /
+# capacity-check / capacity-guard / growth-guard cron line" for lines that were
+# there. Each call dropped its line and appended it at the end of the block, so
+# four lines in one block were reordered by every call (CRON_CHANGED=1) and back
+# in the original order after the fourth. A second pass now changes nothing.
+none
+for s in digest capacity guard growth; do
+    cron_block_adopt_line "$ME" zfs-backup-host "/root/scripts/$s.sh" "0 1 * * * /root/scripts/$s.sh" '(host)'
+done
+M2B="$(cat "$(tab)")"
+M2C=""
+for s in digest capacity guard growth; do
+    cron_block_adopt_line "$ME" zfs-backup-host "/root/scripts/$s.sh" "0 1 * * * /root/scripts/$s.sh" '(host)'
+    M2C="$M2C$CRON_CHANGED"
+done
+check "M2a second pass over four lines of one block: nothing changed" "0000" "$M2C"
+check "M2b ...the crontab is byte-identical" "same" "$([ "$M2B" = "$(cat "$(tab)")" ] && echo same || echo differs)"
+check "M2c ...order is the install order" "digest capacity guard growth" \
+    "$(sed -n 's|.*/root/scripts/\([a-z]*\)\.sh.*|\1|p' "$(tab)" | tr '\n' ' ' | sed 's/ $//')"
+# A backslash in the line survives (the line goes through ENVIRON, not awk -v).
+cron_block_ensure_line "$ME" zfs-backup-host '/root/scripts/guard.sh' '0 2 * * * /root/scripts/guard.sh a\b' '(host)'
+check "M2d a backslash in the line is kept, in the old line's place" "guard.sh a\\b@3" \
+    "$(awk '/guard\.sh/ { sub(/.*guard\.sh/, "guard.sh"); print $0 "@" (NR-1) }' "$(tab)" | head -1)"
+
 # ---- O. foreign and malformed markers stop the write ------------------------
 #
 # REV-20260802-034 F4. Counting only the requested name accepts a foreign block

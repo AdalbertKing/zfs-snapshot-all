@@ -1000,6 +1000,21 @@ else
 fi
 rm -rf "$PJ"
 
+# ============================================================================
+# #44 (lab pve10 2026-11-26): --join creates the pair-gate state directory
+# relationships/<label>; the commands --unpair printed for the other side left it
+# behind. Both by-hand branches (root key, delegated push) now name it, with rmdir
+# (only when empty) as --leave does; the pull branch is --leave itself.
+# ============================================================================
+up_fn=$(sed -n '/^do_unpair() {/,/^}$/p' "$REPO/deploy.sh")
+up_rmdir=$(printf '%s\n' "$up_fn" | grep -c 'echo "  rmdir \$PAIR_GATE_STATE_DIR/\$my_label"')
+up_rmrf=$(printf '%s\n' "$up_fn" | grep -c 'rm -rf \$PAIR_GATE_STATE_DIR')
+if [ -n "$up_fn" ] && [ "$up_rmdir" -eq 2 ] && [ "$up_rmrf" -eq 0 ]; then
+    ok "#44: --unpair names the pair-gate directory for the other side (root and push branches), rmdir, not rm -rf"
+else
+    bad "#44: --unpair pair-gate directory" "fn=${up_fn:+found} rmdir=$up_rmdir rmrf=$up_rmrf"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
