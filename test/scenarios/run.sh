@@ -625,6 +625,38 @@ check "nothing reached either target" "0" \
       "$(zfs list -H -t snapshot -o name -r "$ROOT/s14med" "$ROOT/s14bk" 2>/dev/null | grep -c .)"
 
 # ============================================================================
+# S15. A mirror replica from a pvesr TARGET (#61, lab pve9b 2026-11-27): pvesr
+#      renames the snapshot it is receiving to @recv-<pid>-N while the replica
+#      sends it, and its next forced receive destroys @recv-... . The first copy
+#      used to end rc 1 (mirror: base "not on the target under that name") with
+#      no bookmark (bookmark by the old name), and every run after that refused
+#      ("shares no common snapshot ... full resend needs '-f'"). The copy is slowed
+#      with -b so the rename lands DURING the send, as on the lab.
+# ============================================================================
+scenario "S15 -e -M: the source snapshot renamed during the first copy, then destroyed" "snapget mirror_target + record_send_bookmark + release_snapshot by GUID"
+S15="$ROOT/s15src"
+zfs create -o mountpoint="$TMPD/s15m" "$S15" 2>/dev/null
+dd if=/dev/urandom of="$TMPD/s15m/f" bs=1M count=16 status=none; sync
+zfs snapshot "$S15@A"; zfs snapshot "$S15@B"
+_g15="$(guid_of "$S15@B")"
+"$SNAPGET" -v 1 -e -M -b 1M "$S15" "$ROOT/s15med" >"$TMPD/s15.log" 2>&1 &
+_p15=$!
+sleep 4
+zfs rename "$S15@B" "$S15@recv-4242-1"
+wait "$_p15"; _r15=$?
+check "run 1: the copy succeeds though @B became @recv-4242-1 during it" "0" "$_r15"
+check "...a bookmark on the source carries the sent GUID" "1" \
+      "$(zfs list -H -t bookmark -o guid -d1 "$S15" 2>/dev/null | grep -cxF "$_g15")"
+check "...no in-flight hold is left on the renamed snapshot" "0" \
+      "$(zfs holds -H "$S15@recv-4242-1" 2>/dev/null | grep -c zfssnapall)"
+zfs destroy "$S15@recv-4242-1"          # pvesr's forced receive
+dd if=/dev/urandom of="$TMPD/s15m/g" bs=1M count=1 status=none; sync
+zfs snapshot "$S15@C"
+"$SNAPGET" -v 1 -e -M "$S15" "$ROOT/s15med" >>"$TMPD/s15.log" 2>&1
+check "run 2: with no common snapshot the copy goes on from the bookmark; the medium mirrors @C only" "0:C" \
+      "$?:$(snaps_of "$ROOT/s15med/$S15")"
+
+# ============================================================================
 # S7. Hygiene after everything: no held snapshots, no leftover state.
 #     Contract: hold-tag.
 # ============================================================================
