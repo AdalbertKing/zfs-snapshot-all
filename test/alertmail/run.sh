@@ -1270,6 +1270,31 @@ PYREL
             else
                 bad "digest U160 controls" "no sendmail: $_ra" "jobs: $(printf '%s' "$_rj" | head -5)"
             fi
+            # #51 (pve1.chello.pl 2026-11-27): growth-guard's alarm, queued by notify-fail.sh,
+            # reached only the attachment; the body said "0 błędów". It is item 1 of DO
+            # ZROBIENIA and the subject says [ALERT]. The job failure in the same queue stays
+            # with its relation (control). On main: [REPORT], no ALARM line.
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/mail.out" "$hb_dir/bin/sm.eml"; _relq
+            printf '%s\tALERT\tpve0: PODEJRZANY PRZYROST danych na źródle hdd/data/vm-105-disk-0 (możliwe szyfrowanie)\tPrzyrost między migawkami\001Strażnik niczego nie zatrzymał (tylko alarm).\n' "$(date +%s)" >> "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/g51.err"
+            _g51=$(python3 - "$hb_dir/bin/sm.eml" <<'PYG51' 2>&1
+import sys, email, email.policy
+m = email.message_from_binary_file(open(sys.argv[1], "rb"), policy=email.policy.default)
+print("SUBJECT:", m["Subject"])
+for p in m.walk():
+    if p.get_content_type() == "text/plain":
+        print(p.get_content())
+PYG51
+)
+            if printf '%s' "$_g51" | grep -q 'SUBJECT: \[ZFS\]\[ALERT\] .*: ALARM: PODEJRZANY PRZYROST danych na źródle hdd/data/vm-105-disk-0, 2 z 3 relacji wymaga uwagi' \
+               && printf '%s' "$_g51" | grep -q '^1\. ALARM [0-9.]* [0-9:]* -- PODEJRZANY PRZYROST danych na źródle hdd/data/vm-105-disk-0$' \
+               && printf '%s' "$_g51" | grep -q '^   Strażnik niczego nie zatrzymał (tylko alarm)\.$' \
+               && printf '%s' "$_g51" | grep -q '^2\. beta -- 1 zadanie kończy się błędem'; then
+                ok "digest #51: a guard's ALARM is item 1 of DO ZROBIENIA and the subject says [ALERT]; the job failure stays with its relation"
+            else
+                bad "digest #51: guard alarm in the body and subject" "$_g51" "stderr: $(head -5 "$hb_dir/g51.err")"
+            fi
 
             # U158: a single alert in the admin's words. notify-fail.sh in immediate mode:
             # the subject names the relation and what happened; a monitor counting from the

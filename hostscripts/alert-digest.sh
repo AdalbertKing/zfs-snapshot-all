@@ -1612,6 +1612,25 @@ for ln in rd("pools.tsv").splitlines():
         if f[1] != "ONLINE" or cap >= 80:
             todo.append((10, "pula " + f[0], u"%s, zajęte %s" % (f[1], f[2]), [],
                          u"sprawdź: zpool status %s" % f[0]))
+# #51 (pve1.chello.pl 2026-11-27): an ALARM that is not a job's failure -- growth-guard's
+# "PODEJRZANY PRZYROST" (suspected ransomware), a capacity guard -- reached only the
+# attachment's Zdarzenia, while the body said "0 błędów" and the subject counted relations.
+# Such an alarm is no relation's and no cron job's ("pve0: PODEJRZANY PRZYROST ... (możliwe
+# szyfrowanie)" -- parse_label still reads a task out of it): first in DO ZROBIENIA, and the
+# subject says [ALERT]. A job's own failure stays with its relation or job, as before.
+alarms = {}
+for ep, sev, job, det in events:
+    if sev != "ALERT":
+        continue
+    relname, task, _b, _s = parse_label(job)
+    if relname is None and re.sub(r"^\S+ (?=profile__)", "", job) not in jobs:
+        alarms[task] = (ep, det)        # one line per alarm text, the latest occurrence
+for task, (ep, det) in alarms.items():
+    try:
+        t = time.strftime("%d.%m %H:%M", time.localtime(int(ep)))
+    except ValueError:
+        t = ep
+    todo.append((11, u"ALARM " + t, task, wrap("", pl_line(det[-1]), 75) if det else [], u""))
 todo.sort(key=lambda t: (-t[0], t[1]))
 
 order = sorted(rels.values(), key=lambda x: (-x["rank"], x["name"]))
@@ -1619,15 +1638,18 @@ N = len(order)
 K = sum(1 for x in order if x["rank"] >= 5)
 pool_bad = [p for p in pools if p[1] != "ONLINE" or int(re.sub(r"\D", "", p[2]) or 0) >= 80]
 day = time.strftime("%d.%m", NOW)
-if K == 0 and not pool_bad:
-    subj = u"[ZFS][REPORT] %s %s: OK, %d %s" % (LABEL, day, N, plural(N, "relacja", "relacje", "relacji"))
+tag = u"[ZFS][ALERT]" if alarms else u"[ZFS][REPORT]"
+if K == 0 and not pool_bad and not alarms:
+    subj = u"%s %s %s: OK, %d %s" % (tag, LABEL, day, N, plural(N, "relacja", "relacje", "relacji"))
 else:
     parts = []
+    if alarms:
+        parts.append(u"ALARM: %s" % ("; ".join(alarms) if len(alarms) == 1 else u"%d %s" % (len(alarms), plural(len(alarms), "alarm", "alarmy", u"alarmów"))))
     if K:
         parts.append(u"%d z %d relacji wymaga uwagi" % (K, N))
     for p in pool_bad:
         parts.append("pula %s %s %s" % (p[0], p[1], p[2]))
-    subj = u"[ZFS][REPORT] %s %s: %s" % (LABEL, day, ", ".join(parts))
+    subj = u"%s %s %s: %s" % (tag, LABEL, day, ", ".join(parts))
 if E.get("DG_QUIET") == "1":
     subj += u" (raport okresowy)"
 
