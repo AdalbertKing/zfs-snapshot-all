@@ -7899,6 +7899,12 @@ def curses_loop(ui):
                     stdscr.clear()
                     if ui.screen == "nosniki" and not ui.window:
                         ui.refresh_bg(("replicas",))
+                    elif ui.screen == "zadania" and not ui.window:
+                        # #38 (lab pve10 2026-11-27): without a run in progress F2 never read
+                        # again -- finished runs stood as "upcoming" for an hour. Idle F2 reads
+                        # the runs at the same 60 s rhythm as a live one.
+                        ui._prz_stats_at = time.time()
+                        ui.refresh_bg(("progress", "stats"), quiet=True)
                 ui.poll_bg()
                 ui.poll_slow()
                 continue
