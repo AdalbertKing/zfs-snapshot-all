@@ -3594,7 +3594,23 @@ record_send_bookmark() {
     local remote_user="${4:-}"
     local remote_host="${5:-}"
     local identifier="${6:-}"
+    local sent_guid="${7:-}"
     local tag mark full
+    # #61 (lab pve9b 2026-11-27): the snapshot may carry another name by now -- pvesr renames
+    # the one it is receiving to @recv-<pid>-N while a replica sends it, and its next forced
+    # receive destroys it. A bookmark by the old name failed ("dataset does not exist"), and
+    # once @recv-... was gone neither side had a common point: every later run refused, a
+    # full resend. The bookmark follows the GUID that was sent, whatever the name is now.
+    if [ -n "$sent_guid" ]; then
+        local _gl _alt
+        if _gl=$(get_snapshot_guids "$src_dataset" "$remote_user" "$remote_host"); then
+            _alt=$(printf '%s\n' "$_gl" | awk -F'\t' -v g="$sent_guid" '$2 == g { print $1; exit }')
+            if [ -n "$_alt" ] && [ "$_alt" != "$sent_snap" ]; then
+                log 1 "Bookmark: ${src_dataset}@${sent_snap} is now @${_alt} on the source (same GUID $sent_guid) -- bookmarking that"
+                sent_snap="$_alt"
+            fi
+        fi
+    fi
     tag=$(bookmark_target_tag "$tgt_dataset" "$identifier")
     mark="tgt-${tag}"
     full="${src_dataset}#${mark}"

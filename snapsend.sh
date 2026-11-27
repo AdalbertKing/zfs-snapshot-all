@@ -2247,7 +2247,7 @@ process_dataset() {
     # which path got us here (common-base incremental, bookmark incremental,
     # or FULL) -- see record_send_bookmark in lib-zfs-snap.sh. Source is
     # always local here.
-    [ $RECURSIVE -ne 1 ] && record_send_bookmark "$src_dataset" "$latest_snap" "$tgt_dataset" "" "" "$IDENTIFIER"
+    [ $RECURSIVE -ne 1 ] && record_send_bookmark "$src_dataset" "$latest_snap" "$tgt_dataset" "" "" "$IDENTIFIER" "$sent_guid"
 
     log 1 "Transfer completed successfully"
     return 0
