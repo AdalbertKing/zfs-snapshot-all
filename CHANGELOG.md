@@ -13,6 +13,9 @@ when they change how the tool is used.
 - `deploy.sh` re-run: "added ... cron line" only when a line was really added ("moved" when a loose one
   was taken into the block). A line that was
   already in the block keeps its place instead of moving to the end.
+- Crontab block writer (`deploy.sh`, `gen-cron.sh`): a failing or killed step while the new block or
+  crontab is being staged (sed, awk, a temporary file) now stops with an error and leaves the
+  crontab exactly as it was. Before, it could install an empty or cut block and report success.
 - `deploy.sh --unpair`: the commands printed for the other side also include `rmdir` of the
   pair-gate state directory (only when empty).
 - `deploy.sh --email=X` next to an existing alert config warns that X is not saved, says where
@@ -32,8 +35,9 @@ when they change how the tool is used.
   statistics; without them, the sum of the snapshots' `written`), and the column that showed
   "connected / disconnected / internal" is named Disk instead of Type.
 - Replica wizard, step 3: one window "What should be on the replica's disk?" with three answers.
-  The answers are the collector's copy with its whole history (`--passive`), only the current state
-  (`--passive --history=newest`), or N versions back (`--keep=N`). The wizard no longer offers "own
+  The answers are the collector's copy, its snapshots since the first copy (`--passive`); the newest
+  snapshot each run, no intermediates (`--passive --history=newest`; points copied earlier stay while
+  the collector keeps them); or N versions back (`--keep=N`). The wizard no longer offers "own
   snapshot + mirror of the collector"; the CLI keeps it. A new replica marks the default disk
   "(selected)", not "(current)".
 

@@ -52,6 +52,7 @@ if [ "${1:-}" = "-l" ]; then
     [ -f "$f" ] || { echo "no crontab for $u" >&2; exit 1; }
     cat "$f"; exit 0
 fi
+echo "$u" >> "$d/.writes"   # every write attempt, for the fail-closed checks (B02 F2)
 [ "$mode" = refuse ] && { echo "crontab: errors in crontab file" >&2; exit 1; }
 if [ "$mode" = liar ]; then cat "${1:?}" > "$f"; echo "# something else" >> "$f"; exit 0; fi
 cat "${1:?}" > "$f"; exit 0
@@ -404,6 +405,64 @@ check "M2c ...order is the install order" "digest capacity guard growth" \
 cron_block_ensure_line "$ME" zfs-backup-host '/root/scripts/guard.sh' '0 2 * * * /root/scripts/guard.sh a\b' '(host)'
 check "M2d a backslash in the line is kept, in the old line's place" "guard.sh a\\b@3" \
     "$(awk '/guard\.sh/ { sub(/.*guard\.sh/, "guard.sh"); print $0 "@" (NR-1) }' "$(tab)" | head -1)"
+
+# ---- M3. a failing staging step writes nothing (REV-20261127-B02 F2) --------
+#
+# The Reviewer: the staging sed|awk and the final awk were not checked, so a killed
+# or failing step could install an empty or partial block, or an empty crontab, with
+# rc 0. Each step is made to fail -- with no output (truncated) and after partial
+# output -- and the crontab must be byte-identical, with no write attempt, rc 1 and
+# CRON_ERR set. awk/sed are shell functions here, so only THIS process sees them.
+m3_seed() { seed '# a human wrote this' '# BEGIN zfs-backup-host (host)' '0 1 * * * /root/scripts/digest.sh' \
+                 '0 1 * * * /root/scripts/capacity.sh' '0 1 * * * /root/scripts/guard.sh' '# END zfs-backup-host' \
+                 '30 3 * * * /usr/local/bin/keepme'; }
+m3_try() {   # <label> <fail-at> <how: empty|partial>
+    M3_AT="$2" M3_HOW="$3"
+    m3_seed; local before; before="$(cat "$(tab)")"; : > "$CRONTAB_DIR/.writes"
+    CRON_ERR=""
+    cron_block_ensure_line "$ME" zfs-backup-host '/root/scripts/capacity.sh' '0 2 * * * /root/scripts/capacity.sh' '(host)'
+    local rc=$?
+    local w; w=$(grep -c . "$CRONTAB_DIR/.writes" 2>/dev/null || true)
+    local same=differs; [ "$before" = "$(cat "$(tab)")" ] && same=same
+    check "M3 $1: rc 1, no write, crontab byte-identical, CRON_ERR set" "1|0|same|set" "$rc|${w:-0}|$same|$([ -n "$CRON_ERR" ] && echo set || echo empty)"
+    unset M3_AT M3_HOW
+}
+awk() {
+    local real; real=$(type -P awk)
+    case "${M3_AT:-}:$*" in
+        body:*CRON_ENSURE_LINE*|final:*"NR>=b && NR<=e"*)
+            [ "$M3_HOW" = partial ] && "$real" "$@" | head -1
+            return 1 ;;
+    esac
+    "$real" "$@"
+}
+sed() {
+    local real; real=$(type -P sed)
+    case "${M3_AT:-}:$*" in
+        sed:"-n ${M3_SEDP:-3,5p} "*) [ "$M3_HOW" = partial ] && "$real" "$@" | head -1; return 1 ;;
+    esac
+    "$real" "$@"
+}
+m3_try "staging awk fails, nothing printed"   body  empty
+m3_try "staging awk fails after one line"     body  partial
+m3_try "final awk fails, nothing printed"     final empty
+m3_try "final awk fails after one line"       final partial
+m3_try "block sed fails"                      sed   empty
+m3_try "block sed fails after one line"       sed   partial
+# The render step (cron_block_render): the lines before the block, the BEGIN line,
+# the lines after it. Seed: line 1 human, BEGIN at 2, END at 6, line 7 keepme.
+M3_SEDP='1,1p'; m3_try "render: the lines before the block fail"  sed empty
+M3_SEDP='2p';   m3_try "render: the BEGIN line fails"             sed empty
+M3_SEDP='7,$p'; m3_try "render: the lines after the block fail"   sed empty
+M3_SEDP='7,$p'; m3_try "render: the lines after it, cut"          sed partial
+unset M3_SEDP
+unset -f awk sed
+# Control: the same call with nothing failing does write (the checks above are not
+# passing because nothing ever writes).
+m3_seed; : > "$CRONTAB_DIR/.writes"
+cron_block_ensure_line "$ME" zfs-backup-host '/root/scripts/capacity.sh' '0 2 * * * /root/scripts/capacity.sh' '(host)'
+check "M3 control: with nothing failing the changed line is written once, in its place" "0|1|0 2 * * * /root/scripts/capacity.sh@3" \
+    "$?|$(grep -c . "$CRONTAB_DIR/.writes")|$(awk '/capacity\.sh/ { print $0 "@" (NR-1) }' "$(tab)")"
 
 # ---- O. foreign and malformed markers stop the write ------------------------
 #

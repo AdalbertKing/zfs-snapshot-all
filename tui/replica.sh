@@ -241,7 +241,7 @@ replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez 
     local p_pas="$PASSIVE" p_keep="$KEEP" p_h="$HIST" items v N
     while :; do
         geom
-        items=(mig "$(T 'Migawki          ')$([ "$p_pas" = yes ] && T 'cała historia (istniejące)' || T 'tylko stan na chwilę kopii (własne replica_)')")
+        items=(mig "$(T 'Migawki          ')$([ "$p_pas" = yes ] && T 'migawki kolektora od pierwszej kopii' || T 'tylko stan na chwilę kopii (własne replica_)')")
         # X10 (właściciel 2026-10-12/14): sprzecznych ustawień nie da się wybrać. "Cała historia"
         # przenosi wszystkie istniejące migawki, a "N ostatnich migawek" -- tylko migawki replica_
         # (silnik wysyła wtedy samo najnowsze: pośrednie trafiałyby na dysk bez sprzątania).
@@ -358,7 +358,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         _src="${SRCS%%,*}"; [ "$n" -gt 1 ] && _src="$_src (+$((n - 1)))"
         CARD_TAGS=(); CARD_NAMES=(); CARD_VALUES=(); CARD_FIXED=(); np=0
         rp_row zrodla "$(T 'Źródła')" "$_src"
-        rp_row dysk "$(T 'Na dysku')" "$([ "$PASSIVE" = yes ] && T 'cała historia (istniejące migawki)' || { [ -n "$KEEP" ] && T 'własne, %s ostatnich' "$KEEP" || T 'własne, odbicie kolektora'; })"
+        rp_row dysk "$(T 'Na dysku')" "$([ "$PASSIVE" = yes ] && T 'migawki kolektora od pierwszej kopii (istniejące)' || { [ -n "$KEEP" ] && T 'własne, %s ostatnich' "$KEEP" || T 'własne, odbicie kolektora'; })"
         rp_row nosnik "$(T 'Nośnik')" "$DST ($([ "$MEDIA" = fixed ] && T 'stały' || T 'wymienny'))"
         rp_row kiedy "$(T 'Kiedy')" "$(sched_words "$SCHED")"
         if [ "$MEDIA" = removable ] && [ "$SCHED" != on-insert ]; then
@@ -509,8 +509,8 @@ PYEOF
         lead=""; covers_landing && lead="$(T 'Źródło obejmuje kopie relacji tego kolektora.\n\n')"
         wt --title "$(rtitle 3 "$(T 'co ma być na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
            --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 13)" "$W" 3 \
-           collector "$(T 'Kopia kolektora -- cała historia (wrócisz do wczoraj, tydzień temu…)')" \
-           newest "$(T 'Sam aktualny stan -- najnowsza migawka kolektora; najmniej miejsca')" \
+           collector "$(T 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma')" \
+           newest "$(T 'Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca')" \
            keep "$(T 'N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich')" || { step=2; continue; }
         case "$WT_OUT" in
             collector) PASSIVE=yes; KEEP=""; HIST=all; step=3 ;;
@@ -745,8 +745,8 @@ PYEOF
                 [ -n "${B_EXCL[$_i]}" ] && echo "$(T 'Pomijane:   ')$(printf '%s' "${B_EXCL[$_i]}" | paste -sd, - | sed 's/,/, /g')"
             done
             # #45: the plan names the same three choices the window offered.
-            if [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Na dysku:   ')$(T 'sam aktualny stan (najnowsza migawka kolektora, bez własnych)')"
-            elif [ "$PASSIVE" = yes ]; then echo "$(T 'Na dysku:   ')$(T 'kopia kolektora, cała historia (istniejące, bez własnych)')"
+            if [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Na dysku:   ')$(T 'najnowsza migawka kolektora z każdego biegu; starsze -- póki kolektor je trzyma')"
+            elif [ "$PASSIVE" = yes ]; then echo "$(T 'Na dysku:   ')$(T 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma (bez własnych)')"
             else echo "$(T 'Migawki:    ')$(T 'stan na chwilę kopii (własne, replica_)')"; fi
             [ "$PASSIVE" = yes ] && echo "$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')"
             [ "$PASSIVE" = yes ] && [ -n "$EXFAM" ] && echo "$(T 'Pomijane migawki z prefiksami:') ${EXFAM//,/, }."
@@ -759,8 +759,8 @@ PYEOF
             fi
             # X10: przy "cała historia" i przy "N ostatnich" Historia nie jest wyborem -- plan mówi,
             # co naprawdę idzie, a nie wartość, której silnik nie użyje.
-            if [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Historia:   tylko najnowsza migawka kolektora (sam aktualny stan)')"
-            elif [ "$PASSIVE" = yes ]; then echo "$(T 'Historia:   wszystkie istniejące migawki (lustro kolektora)')"
+            if [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)')"
+            elif [ "$PASSIVE" = yes ]; then echo "$(T 'Historia:   od pierwszej kopii; starsze punkty znikają razem z migawkami kolektora')"
             elif [ -n "$KEEP" ]; then echo "$(T 'Historia:   tylko najnowsza migawka replica_ (pośrednie nie trafiają)')"
             else echo "$(T 'Historia:   ')$(eng_hist_words "$HIST")"; fi
             echo "$(T 'Nośnik:     ')$DST  ($([ "$MEDIA" = fixed ] && T 'stały' || T 'wymienny'))"

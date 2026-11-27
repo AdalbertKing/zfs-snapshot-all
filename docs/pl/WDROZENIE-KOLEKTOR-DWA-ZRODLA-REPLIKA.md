@@ -212,9 +212,10 @@ nośnik jest zagrożony tylko wtedy, gdy jego pula jest zaimportowana, więc lic
 biegów **jest** ekspozycją.
 
 **Co trzyma dysk** — trzy kształty, wybierane flagami. Kreator repliki (F6) pyta w jednym oknie „Co ma być na dysku repliki?”
-o trzy odpowiedzi: kopia kolektora z całą historią (`--passive`), sam aktualny stan, czyli tylko najnowsza migawka
-kolektora (`--passive --history=newest`), albo N wersji wstecz (`--keep=N`); odbicie kolektora z własną migawką
-ustawia się już tylko flagami:
+o trzy odpowiedzi: kopia kolektora, czyli migawki od pierwszej kopii (`--passive`); najnowsza migawka w każdym
+biegu, bez pośrednich (`--passive --history=newest`) -- to nie jest jedna migawka na dysku: punkty skopiowane
+wcześniej zostają, póki kolektor je trzyma (`-M`); albo N wersji wstecz (`--keep=N`). Odbicie kolektora z własną
+migawką ustawia się już tylko flagami:
 
 - **własna migawka, odbicie kolektora** (domyślnie; własna rodzina `replica_`): każdy bieg robi migawkę `replica_`
   i ją kopiuje, po czym nośnik gubi to, co zgubił kolektor (`-M`);
