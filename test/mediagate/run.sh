@@ -1389,6 +1389,12 @@ else
     _rurec 56235224 84043376
     out="$(g age rotpool rep --warn 3d --crit 5d)"
     has "src: 53M of 80M at 2M/s" "$out" && ok "RU7b: below 1 GiB the progress says MiB (53M of 80M), not 0G of 0G" || bad "RU7b: MiB below 1 GiB" "$out"
+    # #63 (lab pve9b 2026-11-27): wire_bytes ahead of done_bytes is named, and under 1 MiB/s the
+    # rate is KiB ("at 0M/s" before). Control: RU7b (no wire count) has no "on the wire".
+    printf '{"dataset":"tank/src","target":"rotpool/replica/src","label":"","mode":"full","base":"","job":"j","wire_bytes":575000000,"peer":"","direction":"pull","total_bytes":1000000000,"done_bytes":381000000,"rate_bps":500000,"eta_seconds":7200,"started_epoch":1,"updated_epoch":%s,"pid":%s,"state":"running"}\n' "$(date +%s)" "$RU_PID" > "$ZFS_PROGRESS_DIR/j.json"
+    out7c="$(g age rotpool rep --warn 3d --crit 5d)"
+    has "src: 363M of 953M (548M on the wire) at 488K/s" "$out7c" && ! has "on the wire" "$out" \
+        && ok "RU7c: wire bytes ahead of done bytes are named; under 1 MiB/s the rate is K/s" || bad "RU7c: wire bytes and K/s" "$out7c"
     rm -f "$ZFS_PROGRESS_DIR/j.json" "$STATE/rep.flow"; unset ZFS_PROGRESS_DIR
     # U178: `running` says so; U169: `forget` under a running copy keeps that run's records.
     out="$(g running rotpool rep)"; rc=$?
