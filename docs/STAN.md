@@ -4,16 +4,16 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-27, `main` = `60950485`; kandydat 1.0.32 = `main` po scaleniu tego PR-a.
+Stan na: 2026-11-27, `main` = `efee0e98`; kandydat 1.0.33 = `main` po scaleniu tego PR-a.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.31 (wydana 2026-11-25), zfsbackup `b6df30c` (`RELEASE-OF` `a17101b6`): etykiety „migawka zdalna / lokalna” w F2, PR #1343 | `CHANGELOG.md` `[1.0.31]`; SHA z wyniku publikacji 2026-11-25 |
-| kandydat, niewydany | 1.0.32 (paczka P1, PR #1347): pierwsza kopia lustra od najnowszej migawki; prune odracza migawkę zajętą przez `zfs send`; add-replica ostrzega o celu pvesr; bramka nośnika liczy `wire_bytes`; postęp `-I` sumuje migawki; reguła udev bez zvoli; `[BEZ FIRMY]` i pierwsza linia raportu; ALARM strażnika w temacie `[ZFS][ALERT]`; strażnik wzrostu podaje zmianę danych logicznych | `CHANGELOG.md` `[1.0.32]` |
+| ostatnia wersja (wydana) | 1.0.32 (wydana 2026-11-27), zfsbackup `d16b5f4` (`RELEASE-OF` `af4a4c26`): paczka P1 -- pierwsza kopia lustra od najnowszej migawki, prune odracza zajętą migawkę, alarmy strażnika w temacie, `[BEZ FIRMY]`, reguła udev bez zvoli (PR #1347, #1350) | `CHANGELOG.md` `[1.0.32]`; SHA z wyniku publikacji 2026-11-27 |
+| kandydat, niewydany | 1.0.33 (paczka P2, PR #1353, #1354): F2 czyta przebiegi w bezczynności, kolumny i zawijanie, prune bez źródła, F6 bajty i kolumna Dysk; kreator repliki: jedno okno „Co ma być na dysku repliki?”; F2 prune źródła przy znaczniku `(a+b)`; linia crona zostaje na miejscu („added” tylko przy nowej); `--unpair` podaje `rmdir` katalogu bramki; `--email` przy istniejącej konfiguracji ostrzega; `--smtp-relay` pokazuje host i pyta | `CHANGELOG.md` `[1.0.33]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | REV-20261127-B01 (`a17101b6..2d4d0e78`, silnik i maile) zgłaszany tym PR-em (zgłoszony dopiero po scaleniu i odczycie ledgera na `main`); `remote-battery.sh b1c82990 origin/main`: 37 suit, rc 3 (tylko `remote` ręczna); CI zielone na `2d4d0e78`; właściciel: najpierw recenzent („Wpierw recenzent”, 2026-11-27), publikacji nie polecił | ten PR |
+| gotowość kandydata (W12.1) | REV-20261127-B02 (`af4a4c26..efee0e98`, GUI, kreator repliki, `deploy.sh`, `lib-cron.sh`; bez zmiany silnika) do zgłoszenia tym PR-em (zgłoszenie dopiero po scaleniu i odczycie ledgera na `main`); pve10: `tui` 532/0, 21 suit z `impact.sh origin/main` zielone poza draftscope 69/1 i restoregrant 207/3, tak samo na `main` `af4a4c26` (root na pve10); `scenarios` nieuruchomione; CI zielone na `efee0e98`; właściciel: „Publikuj” (2026-11-27) | ten PR |
 
 ## Recenzje
 
@@ -29,18 +29,19 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV-20261122-B01 (`--smtp-relay`: PR #1321; F1/F2: #1323) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
 | REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
 | REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | APPROVED (#1346); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
-| REV-20261127-B01 (1.0.32: paczka P1, PR #1347) | IMPLEMENTED | `docs/internal/reviews/responses/REV-20261127-B01.md` |
+| REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`); zamknięcie = ruch recenzenta | `docs/internal/reviews/REV-20261127-B01.md` |
+| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354) | IMPLEMENTED (po scaleniu tego PR-a) | `docs/internal/reviews/responses/REV-20261127-B02.md` |
 
 ## Hosty
 
-Odczyt 1.0.31: 2026-11-25, wynik `publish-via-pve9.sh` i odczyt labu po publikacji; tylko lab.
+Odczyt 1.0.32: 2026-11-27, wynik publikacji i odczyt labu po publikacji; tylko lab.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `b6df30c` (root i konto) | 2026-11-25 |
-| pve10 (192.168.28.97) | lab | `b6df30c` (root i konto) | 2026-11-25 |
-| pve11 (192.168.28.96) | lab | `b6df30c` (root i konto) | 2026-11-25 |
+| pve9b (192.168.28.98) | lab | `d16b5f4` (root i konto) | 2026-11-27 |
+| pve10 (192.168.28.97) | lab | `d16b5f4` (root i konto) | 2026-11-27 |
+| pve11 (192.168.28.96) | lab | `d16b5f4` (root i konto) | 2026-11-27 |
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
 | site-A pve1, pve2 | produkcja | — | nie dziś |
 | Site-B pve0, pve1 | produkcja | — | nie dziś |
@@ -59,7 +60,7 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 - Site-B 2026-11-27: `pvesr disable 100-0` na pve1 (polecenie właściciela) -- pierwsza kopia repliki
   `weekly-rotate` na pve0 trzyma zajętą migawkę celu pvesr (`@recv-2791485-1`), każdy bieg pvesr padał.
   Włączyć (`pvesr enable 100-0`) i posprzątać `@recv-…` dopiero po końcu tej kopii, ze zgodą właściciela.
-  Poprawka w silniku: paczka P1 (gałąź `batch/p1-time-races`, niewydana).
+  Poprawka w silniku: paczka P1, wydana w 1.0.32.
 - Po 1.0.29 (uwaga recenzenta REV-20261122-B01, nieblokująca): przy pustej kolejce mail testowy nadal pisze najpierw „LEFT THIS MTA”, a dopiero potem dokładniejsze UNKNOWN; poprawić przy następnej zmianie tego miejsca w `deploy.sh`.
 - Po 1.0.27: komentarze w kodzie, które nadal opisują F8/F9 jako przełączniki widoku lub „inny dysk” (`tui/zfs-tui.py`, `test/tui/run.sh`; do przejrzenia); komentarz testu 67c („TWO”); odmowa B02 bez komunikatu ZFS; ręczne `gen-cron.sh --install` dla konfiguracji konta wpisuje ścieżki roota; ekrany F4 w tutorialu nieaktualne.
 - SPROSTOWANIE 2026-11-15: awaria repliki z 2026-11-14 (poprawka pvesr w 1.0.23) była u trzeciej firmy (osobny projekt),
