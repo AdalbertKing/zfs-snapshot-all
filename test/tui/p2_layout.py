@@ -4,6 +4,7 @@
 #38  idle F2 reads the runs (idle_tick); controls: F3 reads nothing, an open window reads nothing.
 #34  a flex column cut before a column was dropped gets the freed room back ("lokalna-hdd…").
 #41  F2 drops Time/Data before it cuts What; What stays at 80 inner columns.
+S10  F6: a replica run shows the bytes the engine measured (control: none -> "-").
 S9   F1 help: a wrapped tail hangs at the description column.
 S7   the job panel says "reading" before job-stats arrives (control: after it, "no runs").
 #39  snapshot-only runs fold like prune (control: a copy does not).
@@ -127,6 +128,19 @@ def main():
     hl = m.wrap_hanging(['  F2  Runs       job runs on one timeline, newest first: above the "now" line',
                          '                 upcoming ones (6 h), below it finished ones from 72 h (result, error).'], 76)
     check("help-hang-description", len(hl) > 1 and hl[1].startswith(" " * 17 + "line upcoming"), "got=%r" % hl)
+
+    # --- S10 a replica run without its own snapshots shows the bytes the engine measured
+    st0 = 1764268820  # 2025-11-27T18:40:20Z
+    xrow = {"past": True, "at": st0 + 80, "start": st0, "end": st0 + 80, "label": "replica copy (r1)"}
+    d2 = snapshot(m)
+    d2.stats = {"xfers": [{"time": "2025-11-27T18:41:29Z", "bytes": 1000, "job": "h replica copy (r1)"},
+                          {"time": "2025-11-27T18:41:33Z", "bytes": 24, "job": "h replica copy (r1)"},
+                          {"time": "2025-11-27T18:41:35Z", "bytes": 7, "job": "h replica copy (other)"}], "snaps": []}
+    got = m.replica_run_bytes(xrow, {"prefix": "-", "source": "hdd/backups"}, d2)
+    check("replica-bytes-from-xfers", got == 1024, "got=%r" % got)
+    d2.stats = {"xfers": [], "snaps": []}
+    got = m.replica_run_bytes(xrow, {"prefix": "-", "source": "hdd/backups"}, d2)
+    check("replica-no-xfers-dash", got is None, "got=%r" % got)
 
     # --- S8 key bar
     line, _marks = m.key_bar_parts("relacje", 100, m.screen_actions("relacje"))

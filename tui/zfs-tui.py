@@ -234,7 +234,8 @@ PRZ_STATS_S = 60
 
 
 def replica_type_word(r):
-    """U99 (wlasciciel 2026-10-27): kolumna Typ -- nosnik staly to "wewnętrzny";
+    """U99 (wlasciciel 2026-10-27): kolumna Dysk (do 2026-11-27 "Typ": lab S11, stan pod
+    naglowkiem "Typ" czytal sie jak rodzaj) -- nosnik staly to "wewnętrzny";
     wymienny: podłączony / odłączony (stany niepewne slowami bramy)."""
     if (r.get("media") or "") == "fixed":
         return _(u"wewnętrzny")
@@ -3110,7 +3111,15 @@ def replica_run_bytes(x, r, data):
     powstalych po poprzednim biegu i nie pozniej niz koniec tego -- to przyrost, ktory bieg
     przeslal (wlasciciel 2026-10-29: kolumna Dane byla pusta). Replika bez wlasnej migawki
     (prefix "-", historia kolektora) i brak danych = None ("-")."""
-    if not x.get("past") or "snaps" not in (data.stats or {}):
+    if not x.get("past"):
+        return None
+    # S10 (lab pve10 2026-11-27): F6 showed "-" for every run of sejf-a (collector history,
+    # prefix "-"), though the engine records the bytes of each replica dataset in the stats
+    # log ("job": "pve10 replica copy (sejf-a)") since 2026-11-25 -- the measured bytes win.
+    xb = run_xfer_bytes(x, data)
+    if xb is not None:
+        return xb
+    if "snaps" not in (data.stats or {}):
         return None
     pfx = r.get("prefix") or "replica_"
     if pfx == "-":
@@ -5006,7 +5015,7 @@ def render_nosniki(data, cursor, width, height, now, ch, message="", focus="list
         det_title = _(u"stany nośnika")
         det = [(_(MEDIA_STATES[k][0]), _(MEDIA_STATES[k][2])) for k in ("here", "available", "away", "wrong_medium")]
     return render_tabbed(data, width, height, now, ch, "nosniki", _(u"Repliki backupu kolektora (%d)") % len(reps),
-                         [_(u"Replika"), _(u"Typ"), _(u"Zajęte"), _(u"Wykonana"), _(u"Przebieg"), _(u"Harmonogram")], cells, cursor,
+                         [_(u"Replika"), _(u"Dysk"), _(u"Zajęte"), _(u"Wykonana"), _(u"Przebieg"), _(u"Harmonogram")], cells, cursor,
                          (_(u"Enter szczegóły   Ins nowa   Del usuń   Tab do przebiegów")) if reps else _(u"Ins nowa replika"),
                          det_title, det, child, focus, pair_cursor, screen_actions("nosniki"), empty, prio=[0, 4, 1, 2, 3, 5], flex=5)
 
