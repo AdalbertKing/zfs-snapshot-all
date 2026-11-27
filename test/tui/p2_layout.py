@@ -4,6 +4,7 @@
 #38  idle F2 reads the runs (idle_tick); controls: F3 reads nothing, an open window reads nothing.
 #34  a flex column cut before a column was dropped gets the freed room back ("lokalna-hdd…").
 #41  F2 drops Time/Data before it cuts What; What stays at 80 inner columns.
+S9   F1 help: a wrapped tail hangs at the description column.
 S7   the job panel says "reading" before job-stats arrives (control: after it, "no runs").
 #39  snapshot-only runs fold like prune (control: a copy does not).
 #36  a prune job shows a target only (control: a pull keeps its source).
@@ -121,6 +122,11 @@ def main():
     p1 = m.job_panel_pairs(jrow, d1, 1700000000, ch)
     txt = " ".join(u"%s" % (v,) for _k, v in p1)
     check("panel-no-runs-after-stats", u"no runs" in txt or u"brak przebiegów" in txt, "pairs=%r" % txt[-160:])
+
+    # --- S9 F1 help: the tail of a wrapped entry hangs at the description column and flows on
+    hl = m.wrap_hanging(['  F2  Runs       job runs on one timeline, newest first: above the "now" line',
+                         '                 upcoming ones (6 h), below it finished ones from 72 h (result, error).'], 76)
+    check("help-hang-description", len(hl) > 1 and hl[1].startswith(" " * 17 + "line upcoming"), "got=%r" % hl)
 
     # --- S8 key bar
     line, _marks = m.key_bar_parts("relacje", 100, m.screen_actions("relacje"))

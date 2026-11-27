@@ -4656,7 +4656,10 @@ def wrap_hanging(lines, avail):
         if len(line) <= avail:
             out.append(line)
             continue
-        m = re.match(r"^(\s*\S.{0,22}?\s{2,})(?=\S)", line)
+        # S9 (lab pve10 2026-11-27): the lazy match stopped at "  F2  " and hung the tail
+        # under "Runs" ("line" alone, then the next line at the description column). The
+        # description starts after the LAST wide gap of the label part.
+        m = re.match(r"^(\s*\S.{0,22}\s{2,})(?=\S)", line)
         hang = len(m.group(1)) if m and len(m.group(1)) < avail // 2 else len(line) - len(line.lstrip(" "))
         first, rest = True, line
         while len(rest) > avail:
