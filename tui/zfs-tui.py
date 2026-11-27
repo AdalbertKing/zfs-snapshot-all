@@ -583,6 +583,14 @@ def box(ch, title, body, width, double=True, footer=""):
     out.append(tl + top + h * (inner - len(top)) + tr)
     for line in body:
         out.append(v + " " + fit(line, inner - 2, ch) + " " + v)
+    # S2 (lab pve10 2026-11-27): at 80 columns the hints were cut mid-word
+    # ("Tab to source → targe"). Hints are separated by two spaces: whole hints drop from
+    # the end; a single hint longer than the frame is still cut.
+    if footer and len(footer) + 3 > inner:
+        parts = footer.split(u"  ")
+        while len(parts) > 1 and len(u"  ".join(parts)) + 3 > inner:
+            parts.pop()
+        footer = u"  ".join(parts)
     bot = (h + " " + footer + " ") if footer else ""
     bot = bot[:inner]
     out.append(bl + bot + h * (inner - len(bot)) + br)
@@ -1790,6 +1798,11 @@ def job_src_dst(j):
     wysyłka i kopia lokalna -- odwrotnie; porządki -- tylko cel (co przycinają)."""
     d = j.get("direction", "")
     scope, other = j.get("scope", "") or "?", j.get("other_end", "") or ""
+    if j.get("section_kind") == "prune":
+        # #36 (lab pve10 2026-11-27): a source-side prune of a pull relation carries
+        # direction "pull" with scope == other_end, so the panel read
+        # "pve11:hdd/ct -> pve11:hdd/ct". A prune has a target only: what it prunes.
+        return "-", scope
     if d == "pull":
         return other or "?", scope
     if d in ("push", "local"):
@@ -3194,7 +3207,9 @@ def job_panel_pairs(row, data, now, ch):
         src, dst = side_words(src, here_name(data)), side_words(dst, here_name(data))
         d = j.get("direction", "")
         if d == "snaponly":
-            pairs.append((_(u"Cel"), src))
+            # #36: the snapshots are made on `src`; "Cel <src>" read as a copy onto itself.
+            pairs.append((_(u"Migawki na"), src))
+            pairs.append((_(u"Cel"), _(u"brak -- tylko migawki")))
         elif d == "prune" or u"prune" in (row.get("task") or ""):
             # Porzadki szczebla plaskiego siedza w zadaniu pobrania (uwaga 4) --
             # przycinaja jego CEL; harmonogram jest wiersza, nie zadania.
@@ -3478,8 +3493,9 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
              _(u"Nową relację zakładasz na F3 Relacje: Ins.")]
     # Wlasciciel 2026-11-18: przelaczniki WIDOKU listy (wykonane, grupowanie) nie sa akcjami
     # okna -- schodza z paska F na ramke listy, Ctrl-W i Ctrl-G (jak Ctrl-R, Ctrl-O).
-    foot = (_(u"Enter pełne okno zadania  Tab do źródło → cel") + u"  Ctrl-G " + (_(u"oś czasu") if grouped else _(u"grupuj"))
-            + u"  Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if n_runs else         ((u"Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if rows else "")
+    # S2: the hints only F2 has go first -- a narrow frame drops whole hints from the end.
+    foot = (u"Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia")) + u"  Ctrl-G " + (_(u"oś czasu") if grouped else _(u"grupuj"))
+            + u"  " + _(u"Enter okno zadania  Tab źródło → cel")) if n_runs else         ((u"Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if rows else "")
     # 2026-11-25: an empty history still has the "now" line -- without the hint the operator
     # has no way back to the queue shown on the frame.
     return render_tabbed(data, width, height, now, ch, "zadania", title,

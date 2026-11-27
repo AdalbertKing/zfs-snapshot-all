@@ -4,6 +4,7 @@
 #38  idle F2 reads the runs (idle_tick); controls: F3 reads nothing, an open window reads nothing.
 #34  a flex column cut before a column was dropped gets the freed room back ("lokalna-hdd…").
 #41  F2 drops Time/Data before it cuts What; What stays at 80 inner columns.
+#36  a prune job shows a target only (control: a pull keeps its source).
 #35  wrap keeps a phrase after a 3-space gap, a (bracket) and "15 min" whole.
 S8   the F key bar at 100 columns keeps a space between keys.
 
@@ -94,6 +95,12 @@ def main():
     check("wrap-hard-cut-kept", w[0] == "/very/long/p", "got=%r" % w)
     check("wrap-no-trailing-space", all(x == x.rstrip() or not x.strip() for x in
                                          m.wrap("up to date   critical after 150m", 24)), "")
+
+    # --- #36 a source-side prune of a pull relation has no source
+    pj = {"section_kind": "prune", "direction": "pull", "scope": "u@h:hdd/ct", "other_end": "u@h:hdd/ct"}
+    check("prune-has-target-only", m.job_src_dst(pj) == ("-", "u@h:hdd/ct"), "got=%r" % (m.job_src_dst(pj),))
+    dj = {"section_kind": "dataset", "direction": "pull", "scope": "hdd/ct", "other_end": "u@h:hdd/ct"}
+    check("pull-keeps-source", m.job_src_dst(dj) == ("u@h:hdd/ct", "hdd/ct"), "got=%r" % (m.job_src_dst(dj),))
 
     # --- S8 key bar
     line, _marks = m.key_bar_parts("relacje", 100, m.screen_actions("relacje"))

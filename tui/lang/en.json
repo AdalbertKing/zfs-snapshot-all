@@ -1,4 +1,7 @@
 {
+"Enter okno zadania  Tab źródło → cel": "Enter job window  Tab source → target",
+"Migawki na": "Snapshots on",
+"brak -- tylko migawki": "none -- snapshots only",
 "brak replik -- nie ma klucza nośnika do pokazania": "no replicas -- no disk encryption key to show",
 "Klucz (64 znaki hex):": "Key (64 hex characters):",
 "                    (wąski terminal: zapis skrócony, cyfra = klawisz F)": "                    (narrow terminal: short form, digit = F key)",
