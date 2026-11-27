@@ -3903,6 +3903,22 @@ smtp_port_open() {
 # smtp_read_password -- into SMTP_PASSWORD: the file's first line, or the terminal
 # without echo. Before Phase 1, so a missing password stops the run before it changes
 # anything.
+smtp_confirm_host() {
+    local fq ips site ans
+    fq=$(hostname -f 2>/dev/null || hostname)
+    ips=$(hostname -I 2>/dev/null | tr -s ' ' | sed 's/ $//')
+    site=""
+    [ -x "${REPO_DIR:-}/zfs-backup.sh" ] && site=$("$REPO_DIR/zfs-backup.sh" settings get alerts.site 2>/dev/null | tail -1)
+    case "$site" in *[[:space:]]*) site="" ;; esac
+    local who="this host: $fq${ips:+ ($ips)}, firm: ${site:-[none set]}"
+    log "  mail relay ${SMTP_RELAY} goes on $who"
+    if [ -z "$SMTP_PASSWORD_FILE" ] && { : < /dev/tty; } 2>/dev/null; then
+        printf 'Configure the mail relay %s on %s? [y/N] ' "$SMTP_RELAY" "$who" > /dev/tty
+        IFS= read -r ans < /dev/tty || ans=""
+        case "$ans" in y|Y|yes|YES|t|T|tak|TAK) ;; *) die "mail relay not configured: not confirmed for $fq (nothing changed)" ;; esac
+    fi
+}
+
 smtp_read_password() {
     if [ -n "$SMTP_PASSWORD_FILE" ]; then
         [ -r "$SMTP_PASSWORD_FILE" ] || die "--smtp-password-file: cannot read '$SMTP_PASSWORD_FILE'"
@@ -5574,6 +5590,13 @@ if [ "${DEPLOY_PHASES_QUIET:-0}" = 1 ] && [ -z "$(trap -p EXIT)" ]; then
         PHASES_QUIET_ON=1
         trap 'phases_unquiet tail' EXIT
     fi
+fi
+# #55 (2026-11-24): a relay with a personal mailbox password went to the wrong `pve0` --
+# two firms' hosts share the short name. Before anything (password included) this host
+# names itself: FQDN, addresses, firm (alerts.site). On a terminal the operator confirms;
+# without one (--smtp-password-file, automation) it is only printed, as before.
+if [ -n "$SMTP_RELAY" ] && [ "$CHECK_ONLY" -eq 0 ]; then
+    smtp_confirm_host
 fi
 # --smtp-relay: the password is asked for now, before anything on the host changes.
 if [ -n "$SMTP_RELAY" ] && [ -n "$SMTP_USER" ] && [ "$CHECK_ONLY" -eq 0 ]; then

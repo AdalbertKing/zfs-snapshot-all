@@ -3449,6 +3449,24 @@ else
 fi
 rm -rf "$E54D"
 
+# #55 (2026-11-24): --smtp-relay went to the wrong `pve0` (two firms, one short name).
+# smtp_confirm_host names the host (FQDN, addresses, firm) before the password; without
+# a terminal it only prints. Cut out and run with no terminal (setsid, stdin closed).
+E55D="$(mktemp -d)"
+e55_fn=$(sed -n '/^smtp_confirm_host() {/,/^}$/p' "$REPO/deploy.sh")
+printf '#!/bin/bash\n[ "$1 $2 $3" = "settings get alerts.site" ] && echo Firma-X\n' > "$E55D/zfs-backup.sh"; chmod +x "$E55D/zfs-backup.sh"
+e55_out=$(setsid bash -c 'log() { echo "LOG $*"; }; die() { echo "DIE $*"; exit 1; }
+SMTP_RELAY=relay.example.org:587 SMTP_PASSWORD_FILE="" REPO_DIR='"$E55D"'
+'"$e55_fn"'
+smtp_confirm_host; echo "rc=$?"' < /dev/null 2>&1)
+if [ -n "$e55_fn" ] && printf '%s' "$e55_out" | grep -qE '^LOG +mail relay relay\.example\.org:587 goes on this host: [^ ]+.*firm: Firma-X$' \
+   && printf '%s' "$e55_out" | grep -qx 'rc=0' && ! printf '%s' "$e55_out" | grep -q 'DIE'; then
+    ok "#55: --smtp-relay names this host (FQDN, addresses, firm) before the password; no terminal: printed, not asked"
+else
+    bad "#55: smtp_confirm_host" "fn=${e55_fn:+found}" "$e55_out"
+fi
+rm -rf "$E55D"
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
