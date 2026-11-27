@@ -8642,9 +8642,12 @@ check_family_list() {   # <verb> <list>
 # __replicate_ snapshots, i.e. Proxmox replication targets (#46). The same test as the
 # engines' is_pvesr_managed (lib-zfs-snap.sh, not sourced here), over a whole subtree.
 pvesr_targets_under() {
-    local r=()
+    # REV-20261127-B01 F1: -d 1 for a non-recursive source, as is_pvesr_managed does. Measured
+    # on OpenZFS 2.1.11 (pve9, pve9b): without -r or -d, `zfs list -t snapshot <ds>` already
+    # lists that dataset's own snapshots, the same count as -d 1; -d 1 states it explicitly.
+    local r=(-d 1)
     [ "$2" = 1 ] && r=(-r)
-    zfs list -H -t snapshot -o name ${r[@]+"${r[@]}"} "$1" 2>/dev/null | sed -n 's/@__replicate_.*//p' | sort -u
+    zfs list -H -t snapshot -o name "${r[@]}" "$1" 2>/dev/null | sed -n 's/@__replicate_.*//p' | sort -u
 }
 
 cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [...]

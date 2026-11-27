@@ -512,9 +512,9 @@ _cf=$(mktemp -u); mkfifo "$_cf"
 ( zfs send "$POOL/cbusyclone@c1" > "$_cf" 2>/dev/null ) & _csp=$!
 exec 8<"$_cf"; sleep 1
 "$DELSNAPS" -F "$POOL/cbusy" "auto_" -M1 >"$TMPD/cbusy.out" 2>&1; RC=$?
-check "F2: -F, busy dependent clone: an error, not a deferral" "1" "$RC"
-check "F2: ...not reported as in use by a send" "0" "$(grep -c 'in use by a running zfs send' "$TMPD/cbusy.out")"
-check "F2: ...the clone's origin survives" "auto_1 auto_2" "$(snaps_of cbusy)"
+check "B01-F2: -F, busy dependent clone: an error, not a deferral" "1" "$RC"
+check "B01-F2: ...not reported as in use by a send" "0" "$(grep -c 'in use by a running zfs send' "$TMPD/cbusy.out")"
+check "B01-F2: ...the clone's origin survives" "auto_1 auto_2" "$(snaps_of cbusy)"
 exec 8<&-; wait "$_csp" 2>/dev/null; rm -f "$_cf"
 zfs destroy -r "$POOL/cbusyclone" || exit 1
 
