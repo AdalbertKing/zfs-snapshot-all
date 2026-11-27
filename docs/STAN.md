@@ -13,7 +13,7 @@ Stan na: 2026-11-27, `main` = `efee0e98`; kandydat 1.0.33 = `main` po scaleniu t
 | ostatnia wersja (wydana) | 1.0.32 (wydana 2026-11-27), zfsbackup `d16b5f4` (`RELEASE-OF` `af4a4c26`): paczka P1 -- pierwsza kopia lustra od najnowszej migawki, prune odracza zajętą migawkę, alarmy strażnika w temacie, `[BEZ FIRMY]`, reguła udev bez zvoli (PR #1347, #1350) | `CHANGELOG.md` `[1.0.32]`; SHA z wyniku publikacji 2026-11-27 |
 | kandydat, niewydany | 1.0.33 (paczka P2, PR #1353, #1354): F2 czyta przebiegi w bezczynności, kolumny i zawijanie, prune bez źródła, F6 bajty i kolumna Dysk; kreator repliki: jedno okno „Co ma być na dysku repliki?”; F2 prune źródła przy znaczniku `(a+b)`; linia crona zostaje na miejscu („added” tylko przy nowej); `--unpair` podaje `rmdir` katalogu bramki; `--email` przy istniejącej konfiguracji ostrzega; `--smtp-relay` pokazuje host i pyta | `CHANGELOG.md` `[1.0.33]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | REV-20261127-B02 (`af4a4c26..efee0e98`, GUI, kreator repliki, `deploy.sh`, `lib-cron.sh`; bez zmiany silnika) do zgłoszenia tym PR-em (zgłoszenie dopiero po scaleniu i odczycie ledgera na `main`); pve10: `tui` 532/0, 21 suit z `impact.sh origin/main` zielone poza draftscope 69/1 i restoregrant 207/3, tak samo na `main` `af4a4c26` (root na pve10); `scenarios` nieuruchomione; CI zielone na `efee0e98`; właściciel: „Publikuj” (2026-11-27) | ten PR |
+| gotowość kandydata (W12.1) | REV-20261127-B02 runda 2 (werdykt CHANGES-REQUIRED na `efee0e98`: F1 obietnice kreatora repliki, F2 zapis bloku crona bez sprawdzania kroków) -- poprawki: PR #1357 i ten PR; pve10 na `aa74a6e3`: wszystkie suity z `impact.sh` zielone (draftscope 70/0, restoregrant 211/0, localbackup 204/0 jako `tester` -- jako root czerwone ze względu na środowisko, W7), `scenarios` 74/0; na końcu gałęzi `e49b63f3`: `cron` 317/0, `tui` 534/0; publikacja dopiero po APPROVED i słowie właściciela | ten PR |
 
 ## Recenzje
 
@@ -30,7 +30,7 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
 | REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | APPROVED (#1346); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
 | REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`); zamknięcie = ruch recenzenta | `docs/internal/reviews/REV-20261127-B01.md` |
-| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354) | IMPLEMENTED (po scaleniu tego PR-a) | `docs/internal/reviews/responses/REV-20261127-B02.md` |
+| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2) | CHANGES-REQUIRED (werdykt: PR #1356) -> IMPLEMENTED po scaleniu tego PR-a | `docs/internal/reviews/responses/REV-20261127-B02.md` |
 
 ## Hosty
 
