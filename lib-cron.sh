@@ -468,11 +468,13 @@ cron_block_render() {   # <curfile> <name> <bodyfile|-> <outfile> <begin_tail>
     local b e
     if ! cron_block_locate "$cur" "$name"; then return 1; fi
     b="$CRON_B"; e="$CRON_E"
+    # REV-20261127-B02 F2: every step's status counts -- a failing sed or cat
+    # here used to leave a cut crontab in <outfile> and still return 0.
     : > "$out" || return 1
     if [ "$b" -gt 0 ]; then
-        [ "$b" -gt 1 ] && sed -n "1,$((b-1))p" "$cur" >> "$out"
+        if [ "$b" -gt 1 ]; then sed -n "1,$((b-1))p" "$cur" >> "$out" || return 1; fi
     else
-        cat "$cur" >> "$out"
+        cat "$cur" >> "$out" || return 1
     fi
     if [ "$body" != "-" ]; then
         # Keep the existing BEGIN tail when re-writing a block that already has
@@ -481,15 +483,15 @@ cron_block_render() {   # <curfile> <name> <bodyfile|-> <outfile> <begin_tail>
         local begin_line="# BEGIN $name"
         [ -n "$tail" ] && begin_line="# BEGIN $name $tail"
         if [ "$b" -gt 0 ]; then
-            local old; old=$(sed -n "${b}p" "$cur")
+            local old; old=$(sed -n "${b}p" "$cur") || return 1
             [ -n "$old" ] && begin_line="$old"
         fi
-        printf '%s\n' "$begin_line" >> "$out"
-        cat "$body" >> "$out"
-        printf '# END %s\n' "$name" >> "$out"
+        printf '%s\n' "$begin_line" >> "$out" || return 1
+        cat "$body" >> "$out" || return 1
+        printf '# END %s\n' "$name" >> "$out" || return 1
     fi
     if [ "$b" -gt 0 ]; then
-        sed -n "$((e+1)),\$p" "$cur" >> "$out"
+        sed -n "$((e+1)),\$p" "$cur" >> "$out" || return 1
     fi
     return 0
 }

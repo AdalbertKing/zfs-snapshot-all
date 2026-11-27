@@ -439,7 +439,7 @@ awk() {
 sed() {
     local real; real=$(type -P sed)
     case "${M3_AT:-}:$*" in
-        sed:"-n 3,5p "*) [ "$M3_HOW" = partial ] && "$real" "$@" | head -1; return 1 ;;
+        sed:"-n ${M3_SEDP:-3,5p} "*) [ "$M3_HOW" = partial ] && "$real" "$@" | head -1; return 1 ;;
     esac
     "$real" "$@"
 }
@@ -449,6 +449,13 @@ m3_try "final awk fails, nothing printed"     final empty
 m3_try "final awk fails after one line"       final partial
 m3_try "block sed fails"                      sed   empty
 m3_try "block sed fails after one line"       sed   partial
+# The render step (cron_block_render): the lines before the block, the BEGIN line,
+# the lines after it. Seed: line 1 human, BEGIN at 2, END at 6, line 7 keepme.
+M3_SEDP='1,1p'; m3_try "render: the lines before the block fail"  sed empty
+M3_SEDP='2p';   m3_try "render: the BEGIN line fails"             sed empty
+M3_SEDP='7,$p'; m3_try "render: the lines after the block fail"   sed empty
+M3_SEDP='7,$p'; m3_try "render: the lines after it, cut"          sed partial
+unset M3_SEDP
 unset -f awk sed
 # Control: the same call with nothing failing does write (the checks above are not
 # passing because nothing ever writes).
