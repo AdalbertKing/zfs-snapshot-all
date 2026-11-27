@@ -8243,6 +8243,8 @@ do_unpair() {
         fi
         echo "  # remove the manifest created there by --join"
         echo "  rm -f $(peer_manifest_path "$my_label")"
+        echo "  # remove the pair-gate state directory created there by --join (only when empty, as --leave does)"
+        echo "  rmdir $PAIR_GATE_STATE_DIR/$my_label"
     elif [ "${PEER_SAVED_ROLE:-pull}" = pull ]; then
         # REV-20260804-039 F3: this used to print a manual "zfs unallow ...;
         # userdel" pair here, bounded by PEER_SAVED_DATASETS -- the PAIRING-
@@ -8267,6 +8269,11 @@ do_unpair() {
         echo "  userdel -r $remote_user"
         echo "  # 3. remove the manifest created there by --join"
         echo "  rm -f $(peer_manifest_path "$my_label")"
+        # #44 (lab pve10 2026-11-26): --join also creates the pair-gate state directory;
+        # it stayed behind. rmdir, not rm -rf: a non-empty one holds live state (a
+        # disable or pause marker), and --leave refuses to delete that silently too.
+        echo "  # 4. remove the pair-gate state directory created there by --join (only when empty, as --leave does)"
+        echo "  rmdir $PAIR_GATE_STATE_DIR/$my_label"
     fi
     echo ">>> ===================================================================="
     echo ">>> The key of host $PEER_HOST stays in /root/.ssh/known_hosts -- it is our"
