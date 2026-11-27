@@ -8797,6 +8797,24 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
             || die "add-replica: '$_s2' is not a dataset on this host. A replica copies what this machine already holds."
     done
 
+    # #46 (pve0 2026-11-27): a source that is a Proxmox replication (pvesr) TARGET is
+    # received with `zfs recv -F`, which must destroy snapshots its source has pruned. A
+    # copy to a slow disk keeps the snapshots it sends busy for hours or days; pvesr then
+    # fails every run until the copy ends (pve0: 100-0 stood for a day). Such a dataset
+    # is usually on the medium already through the relationship that pulls the guest.
+    # Said, not refused (an admin tool): which datasets, and how to leave them out.
+    local _pv="" _pr=() _pd _px _pskip
+    [ "$rec" -eq 1 ] && _pr=(-r)
+    for _s2 in "${sources[@]}"; do
+        while IFS= read -r _pd; do
+            [ -n "$_pd" ] || continue
+            _pskip=0
+            for _px in ${xchild[@]+"${xchild[@]}"}; do grep -Eq -- "$_px" <<<"$_pd" && { _pskip=1; break; }; done
+            [ "$_pskip" -eq 1 ] || _pv="$_pv $_pd"
+        done < <(zfs list -H -t snapshot -o name ${_pr[@]+"${_pr[@]}"} "$_s2" 2>/dev/null | sed -n 's/@__replicate_.*//p' | sort -u)
+    done
+    [ -z "$_pv" ] || warn "a Proxmox replication (pvesr) target is in this replica:$_pv. pvesr receives there with 'zfs recv -F', and while this replica's copy of it runs -- hours or days on a USB disk -- pvesr fails every run (pve0, 2026-11-27). Leave it out with --exclude-child=<pattern> (it is usually on the medium already through the relationship that pulls the guest), or accept that pvesr waits for the copy."
+
     # AN ENCRYPTED DATASET WITHOUT ITS KEY GOES ONLY RAW (tutorial lab, 2026-11-17).
     # A plain `zfs send` of it fails with "dataset key must be loaded", so a replica
     # installed without --raw over such a child failed on its first run. The GUI sets
