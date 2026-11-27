@@ -495,6 +495,47 @@ run_del "$POOL/busy" "auto_" -M1
 check "#47 control: a foreign hold is still an error" "1" "$RC"
 zfs release obcy "$POOL/busy@auto_4" || exit 1
 
+# REV-20261127-B01 F2: under -F (`destroy -R`) "dataset is busy" can come from a DEPENDENT
+# CLONE, not from the snapshot itself -- here a send reads the clone's own snapshot. The
+# snapshot pruned has no hold, so the #47 deferral must not call it "in use by a send": a
+# snapshot with clones under -F stays an error (rc 1), and snapshot and clone survive.
+# On 2d4d0e78: rc 0 and a "running zfs send" line for auto_2.
+_cm="$TMPD/clonemnt"
+zfs create -o mountpoint="$_cm" "$POOL/cbusy" || exit 1
+for s in auto_1 auto_2; do
+    dd if=/dev/urandom of="$_cm/$s" bs=1M count=2 status=none; sync
+    zfs snapshot "$POOL/cbusy@$s" || exit 1
+done
+zfs clone -o mountpoint=none "$POOL/cbusy@auto_1" "$POOL/cbusyclone" || exit 1
+zfs snapshot "$POOL/cbusyclone@c1" || exit 1
+_cf=$(mktemp -u); mkfifo "$_cf"
+( zfs send "$POOL/cbusyclone@c1" > "$_cf" 2>/dev/null ) & _csp=$!
+exec 8<"$_cf"; sleep 1
+"$DELSNAPS" -F "$POOL/cbusy" "auto_" -M1 >"$TMPD/cbusy.out" 2>&1; RC=$?
+check "B01-F2: -F, busy dependent clone: an error, not a deferral" "1" "$RC"
+check "B01-F2: ...not reported as in use by a send" "0" "$(grep -c 'in use by a running zfs send' "$TMPD/cbusy.out")"
+check "B01-F2: ...the clone's origin survives" "auto_1 auto_2" "$(snaps_of cbusy)"
+exec 8<&-; wait "$_csp" 2>/dev/null; rm -f "$_cf"
+zfs destroy -r "$POOL/cbusyclone" || exit 1
+# ...and the same for a clone of a CHILD's same-named snapshot: `destroy -R` on the parent's
+# snapshot reaches the child's (measured, OpenZFS 2.1.11), so its busy clone must not be
+# called a send on the parent's snapshot, which itself has no clone and no hold.
+mkds kbusy
+zfs create "$POOL/kbusy/kid" || exit 1
+zfs snapshot -r "$POOL/kbusy@auto_1" && zfs snapshot -r "$POOL/kbusy@auto_2" || exit 1
+zfs clone -o mountpoint="$TMPD/kcm" "$POOL/kbusy/kid@auto_1" "$POOL/kidclone" || exit 1
+dd if=/dev/urandom of="$TMPD/kcm/fill" bs=1M count=4 status=none; sync
+zfs snapshot "$POOL/kidclone@c1" || exit 1
+_kf=$(mktemp -u); mkfifo "$_kf"
+( zfs send "$POOL/kidclone@c1" > "$_kf" 2>/dev/null ) & _ksp=$!
+exec 8<"$_kf"; sleep 1
+"$DELSNAPS" -F "$POOL/kbusy" "auto_" -M1 >"$TMPD/kbusy.out" 2>&1; RC=$?
+check "B01-F2: -F, busy clone of a child's same-named snapshot: an error" "1" "$RC"
+check "B01-F2: ...not reported as in use by a send" "0" "$(grep -c 'in use by a running zfs send' "$TMPD/kbusy.out")"
+check "B01-F2: ...the parent's snapshots survive" "auto_1 auto_2" "$(snaps_of kbusy)"
+exec 8<&-; wait "$_ksp" 2>/dev/null; rm -f "$_kf"
+zfs destroy -r "$POOL/kidclone" || exit 1
+
 # --- local dataset names containing ':' -------------------------------------
 
 # ZFS allows ':' in dataset names, so "remote" cannot simply mean "has a

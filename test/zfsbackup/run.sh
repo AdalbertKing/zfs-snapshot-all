@@ -15132,9 +15132,13 @@ u183p() { ( source "$ZFSBACKUP"
         "get -H -p -o value available repl/replica") echo "$U183_FREE" ;;
         "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
         "list -H -t snapshot -o name -r hdd/data") [ -z "${U46_PV:-}" ] || printf 'hdd/data/vm-100-disk-0@automated_hourly_1\nhdd/data/vm-100-disk-0@__replicate_100-0_1__\nhdd/data/vm-101-disk-0@automated_hourly_1\n' ;;
+        # REV-20261127-B01 F1: a non-recursive source is probed with -d 1 -- its own snapshots
+        # only (vm-100's tag below it must not count). Real zfs answers -d 1 with the named
+        # dataset's snapshots; the stub answers the exact argument list, so any other probe is empty.
+        "list -H -t snapshot -o name -d 1 hdd/data") [ -z "${U46_D1:-}" ] || printf 'hdd/data@automated_hourly_1\nhdd/data@__replicate_200-0_1__\n' ;;
         *) return 1 ;; esac; }
     zpool() { case "$1" in list) [ -n "${U183_IMP:-}" ] ;; *) return 1 ;; esac; }
-    cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ${U46_X:+--exclude-child=$U46_X} ) 2>&1; }
+    cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ${U46_X:+--exclude-child=$U46_X} ${U46_NR:+--recursive=no} ) 2>&1; }
 p1=$(U183_IMP=1 U183_FREE=1073741824 u183p); p2=$(U183_IMP=1 U183_FREE=3221225472 u183p); p3=$(U183_FREE=1 u183p)
 p4=$(U183_IMP=1 U183_ON=1 U183_FREE=1 u183p)
 if printf '%s' "$p1" | grep -qE "^!!! the first copy of hdd/data needs about 2\.0G and 'repl/replica' has 1\.0G free" \
@@ -15165,6 +15169,16 @@ if printf '%s' "$p6" | grep -q 'a Proxmox replication (pvesr) target is in this 
     ok "addreplica #46: a source holding a pvesr target is named in a warning with --exclude-child; none without one or with it left out"
 else
     bad "addreplica #46: pvesr target warning" "pv: $(printf '%s' "$p6" | grep -i pvesr)" "excluded: $(printf '%s' "$p7" | grep -i pvesr)"
+fi
+# REV-20261127-B01 F1: a NON-recursive source that is itself a pvesr target is named; a pvesr
+# target only below it (U46_PV, answered for -r alone) is not. On 2d4d0e78 the probe had no
+# -d 1, so the direct target went unnamed.
+p8=$(U46_NR=1 U46_D1=1 U46_PV=1 U183_FREE=1 u183p); p9=$(U46_NR=1 U46_PV=1 U183_FREE=1 u183p)
+if printf '%s' "$p8" | grep -q 'a Proxmox replication (pvesr) target is in this replica: hdd/data\. pvesr receives there' \
+   && ! printf '%s' "$p8" | grep -q 'vm-100-disk-0' && ! printf '%s' "$p9" | grep -q 'pvesr) target'; then
+    ok "addreplica B01-F1: a non-recursive source that is a pvesr target is named; a target only below it is not"
+else
+    bad "addreplica B01-F1: non-recursive pvesr probe" "direct: $(printf '%s' "$p8" | grep -i pvesr)" "below only: $(printf '%s' "$p9" | grep -i pvesr)"
 fi
 # U186: list-replicas carries the medium's size and allocation while its pool is imported
 # (gate status 0 = here). Control: the gate says away -> both fields empty, zpool list unread.
