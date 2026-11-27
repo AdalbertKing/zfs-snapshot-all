@@ -538,8 +538,16 @@ def wrap(text, n):
     text = u"%s" % text
     indent = len(text) - len(text.lstrip(" "))
     pad = " " * min(indent, max(0, n - 10))
+    # #35 (lab pve10 2026-11-27): "checks" / "every 15 min", "(this" / "= the last)". A phrase
+    # after a 3-space gap and a (bracket) stay whole when they fit a line; a number keeps its
+    # unit. Glued spaces are U+0000 here and come back as spaces at the end.
+    room0 = max(1, n - len(pad))
+    glue = lambda m: m.group(0).replace(u" ", u"\0") if len(m.group(0)) <= room0 else m.group(0)
+    body = re.sub(u"\\([^()]*\\)", glue, text.strip())
+    body = re.sub(u"(?<=   )[^ ][^\0]*?(?=   |$)", glue, body)
+    body = re.sub(u"(?<=\\d) (?=[^\\W\\d]{1,4}\\b)", u"\0", body)
     out, line = [], pad
-    for word in text.strip().split(" "):
+    for word in body.split(" "):
         room = n - len(pad)
         while len(word) > room:
             if line.strip():
@@ -556,7 +564,7 @@ def wrap(text, n):
             line = pad + word
     if line.strip() or not out:
         out.append(line)
-    return out
+    return [x.replace(u"\0", u" ").rstrip() or pad for x in out]
 
 
 def box(ch, title, body, width, double=True, footer=""):
@@ -2176,26 +2184,42 @@ def tab_title(name, tabs, ti):
     return (u"%s: " % name if name else u"") + u"  ".join(parts)
 
 
-def table_fit(heads, rows, inner, ch, prio=None, flex=0):
+def table_fit(heads, rows, inner, ch, prio=None, flex=0, drop_first=False):
     """Kolumny na miare tresci (nie wezsze niz naglowek), odstep 2..4. Za szeroko --
     najpierw traci szerokosc kolumna `flex` (do 12 znakow), potem odpadaja kolumny
     najmniej wazne (`prio`: indeksy od najwazniejszej). Kolejnosc na ekranie
     zostaje. -> (naglowek, linie)"""
     n = len(heads)
     w = [max([len(heads[i])] + [len(u"%s" % (r[i] if r[i] is not None else "")) for r in rows]) for i in range(n)]
+    nat = list(w)
     keep = list(range(n))
     order = list(prio) if prio else list(range(n))
 
     def total(ix):
         return sum(w[i] for i in ix) + 2 * (len(ix) - 1)
+    # `flex`: one index or several, in the order they give up width (#41: F2 cuts the
+    # long "What" before it drops it, then the relation name).
+    flexes = list(flex) if isinstance(flex, (list, tuple)) else [flex]
     while len(keep) > 1 and total(keep) > inner:
-        fx = flex if flex in keep else keep[0]
-        over = total(keep) - inner
-        floor = max(len(heads[fx]), 12)
-        if w[fx] - over >= floor:
-            w[fx] -= over
+        fl = [f for f in flexes if f in keep] or [keep[0]]
+        # drop_first (F2): a column ranked below every flex column goes before any flex
+        # column is cut ("Time"/"Data" before a cut "What").
+        cheap = [i for i in reversed(order) if i in keep and i not in flexes
+                 and all(order.index(i) > order.index(f) for f in fl)] if drop_first else []
+        if cheap:
+            keep.remove(cheap[0])
+            continue
+        fitted = False
+        for fx in fl:
+            over = total(keep) - inner
+            floor = max(len(heads[fx]), 12)
+            if w[fx] - over >= floor:
+                w[fx] -= over
+                fitted = True
+                break
+            w[fx] = min(w[fx], floor)
+        if fitted:
             break
-        w[fx] = min(w[fx], floor)
         for i in reversed(order):
             if i in keep:
                 keep.remove(i)
@@ -2204,6 +2228,12 @@ def table_fit(heads, rows, inner, ch, prio=None, flex=0):
             break
     if total(keep) > inner:
         w[keep[0]] = max(4, w[keep[0]] - (total(keep) - inner))
+    # #34 (lab pve10 2026-11-27): the flex column was cut to 12 BEFORE a column was dropped,
+    # and the room the dropped column freed never came back ("lokalna-hdd…" next to empty
+    # space at every width). Give it back, up to each column's own width, last cut first.
+    for fx in reversed([f for f in flexes if f in keep]):
+        if w[fx] < nat[fx] and total(keep) < inner:
+            w[fx] = min(nat[fx], w[fx] + inner - total(keep))
     gap = 2
     if len(keep) > 1:
         gap = max(2, min(4, 2 + (inner - total(keep)) // (len(keep) - 1)))
@@ -2214,7 +2244,7 @@ def table_fit(heads, rows, inner, ch, prio=None, flex=0):
 
 
 def render_tabbed(data, width, height, now, ch, screen, title, heads, cells, cursor, list_foot,
-                  det_title, det_pairs, child, focus, pair_cursor, actions, empty_lines=(), prio=None, flex=0, pinned=()):
+                  det_title, det_pairs, child, focus, pair_cursor, actions, empty_lines=(), prio=None, flex=0, pinned=(), drop_first=False):
     """Ekran wg reguly U21: u gory lista (lewo) i szczegoly (prawo), na dole
     zakladki z dziecmi wiersza. `child` = None: bez dolnego panelu (F4) -- wtedy
     ponizej 150 kolumn panel idzie pod liste, jak dotad."""
@@ -2239,7 +2269,7 @@ def render_tabbed(data, width, height, now, ch, screen, title, heads, cells, cur
         top_h = max(len(cells) + len(pinned) + 4, 7, min(panel_need, avail - need_child))
         top_h = min(top_h, avail - min(need_child, max(5, avail // 3)))
     inner = lbw - 4
-    hdr, rest = table_fit(heads, cells, inner, ch, prio, flex)
+    hdr, rest = table_fit(heads, cells, inner, ch, prio, flex, drop_first)
     list_h = max(1, top_h - 4)
     # pinned (F4, wlasciciel 2026-11-18: ".. [przegląd]" zawsze na gorze, nie przewija sie):
     # cale linie pod naglowkiem, poza kolumnami tabeli (nie obcina ich szerokosc kolumny i nie
@@ -3454,7 +3484,7 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
     # has no way back to the queue shown on the frame.
     return render_tabbed(data, width, height, now, ch, "zadania", title,
                          [_(u"Kiedy"), _(u"Zadanie") if grouped else _(u"Relacja"), _(u"Co"), _(u"Wynik"), _(u"Czas"), _(u"Dane")], cells, cursor, foot,
-                         det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 1, 3, 2, 5, 4], flex=1)
+                         det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 1, 3, 2, 5, 4], flex=(2, 1), drop_first=True)
 
 
 def summarize(rows):
@@ -3664,8 +3694,11 @@ def key_bar_parts(active, width, actions=()):
         tight = {"F2": u"Runs", "F4": u"Copy", "F5": u"Tmpl", "F10": u"Set", "F12": u"Quit", "F6": u"Repl", "F3": u"Rel"}
     items = [(fk, _(label), key) for fk, label, key in items]
     short = dict((k, _(v)) for k, v in short.items())
-    for compact, sep, brief in ((False, u" ", False), (True, u" ", False), (True, u"", False), (True, u"", True),
-                                (True, u"", "tight")):
+    # Lab pve10 2026-11-27 (100 columns): "1Help2Runs3Relations…" -- the form without a
+    # separator won before the short labels with one. Short labels keep the space; the
+    # glued form is the last resort only.
+    for compact, sep, brief in ((False, u" ", False), (True, u" ", False), (True, u" ", True), (True, u" ", "tight"),
+                                (True, u"", True), (True, u"", "tight")):
         line, marks = u" ", []
         for fk, label, key in items:
             if brief and fk in short:
@@ -5909,6 +5942,19 @@ class UI(object):
         return self.screen == "zadania" and not self.window and any(
             r.get("kind") == "run" and run_running(r) for r in (getattr(self, "runrows", None) or []))
 
+    def idle_tick(self):
+        """Idle timeout (no key, no read in flight): F6 reads the media, F2 the runs."""
+        if self.window:
+            return
+        if self.screen == "nosniki":
+            self.refresh_bg(("replicas",))
+        elif self.screen == "zadania":
+            # #38 (lab pve10 2026-11-27): without a run in progress F2 never read again --
+            # finished runs stood as "upcoming" for an hour. Idle F2 reads the runs at the
+            # same rhythm as a live one.
+            self._prz_stats_at = time.time()
+            self.refresh_bg(("progress", "stats"), quiet=True)
+
     def prz_live_tick(self):
         """Jeden takt F2 w toku: postep zawsze, przebiegi co PRZ_STATS_S."""
         now = time.time()
@@ -7897,14 +7943,7 @@ def curses_loop(ui):
                     ui.prz_live_tick()      # bez clear(): co 5 s pelne przerysowanie migaloby
                 elif not (ui.bg_pending() or ui.slow_pending() or (ui.window and ui.window[0] == "output")):
                     stdscr.clear()
-                    if ui.screen == "nosniki" and not ui.window:
-                        ui.refresh_bg(("replicas",))
-                    elif ui.screen == "zadania" and not ui.window:
-                        # #38 (lab pve10 2026-11-27): without a run in progress F2 never read
-                        # again -- finished runs stood as "upcoming" for an hour. Idle F2 reads
-                        # the runs at the same 60 s rhythm as a live one.
-                        ui._prz_stats_at = time.time()
-                        ui.refresh_bg(("progress", "stats"), quiet=True)
+                    ui.idle_tick()
                 ui.poll_bg()
                 ui.poll_slow()
                 continue
