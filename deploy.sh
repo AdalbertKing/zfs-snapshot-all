@@ -6721,8 +6721,9 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         && log "capacity-guard cron line present" \
         || warn "capacity-guard cron line MISSING -- the guard cannot run even when turned on"
 elif cron_block_adopt_line root "$CRON_HOST_BLOCK" "$GUARD_SCRIPT" "$GUARD_LINE" "$CRON_HOST_TAIL"; then
-    [ "${CRON_CHANGED:-0}" -eq 0 ] && log "capacity-guard cron line already in the '$CRON_HOST_BLOCK' block" \
-        || log "added capacity-guard cron line: $GUARD_LINE"
+    if [ "${CRON_CHANGED:-0}" -eq 0 ]; then log "capacity-guard cron line already in the '$CRON_HOST_BLOCK' block"
+    elif [ "${CRON_ADOPTED:-0}" -gt 0 ]; then log "moved capacity-guard cron line into the '$CRON_HOST_BLOCK' block (schedule unchanged)"
+    else log "added capacity-guard cron line: $GUARD_LINE"; fi
 else
     warn "could not install the capacity-guard cron line: $CRON_ERR"
 fi
@@ -6741,8 +6742,9 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         && log "growth-guard cron line present" \
         || warn "growth-guard cron line MISSING -- the growth alarm cannot run even when turned on"
 elif cron_block_adopt_line root "$CRON_HOST_BLOCK" "$GROWTH_SCRIPT" "$GROWTH_LINE" "$CRON_HOST_TAIL"; then
-    [ "${CRON_CHANGED:-0}" -eq 0 ] && log "growth-guard cron line already in the '$CRON_HOST_BLOCK' block" \
-        || log "added growth-guard cron line: $GROWTH_LINE"
+    if [ "${CRON_CHANGED:-0}" -eq 0 ]; then log "growth-guard cron line already in the '$CRON_HOST_BLOCK' block"
+    elif [ "${CRON_ADOPTED:-0}" -gt 0 ]; then log "moved growth-guard cron line into the '$CRON_HOST_BLOCK' block (schedule unchanged)"
+    else log "added growth-guard cron line: $GROWTH_LINE"; fi
 else
     warn "could not install the growth-guard cron line: $CRON_ERR"
 fi
