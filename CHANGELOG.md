@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.32] — 2026-11-27
+
 - A passive replica's (mirror, `snapget.sh -e -M`) first copy starts at the NEWEST eligible
   snapshot and grows forward: the history on the disk starts at the first copy. From the change of 2026-11-07 it
   started at the oldest -- the one retention destroys next -- and a days-long first copy to a USB
