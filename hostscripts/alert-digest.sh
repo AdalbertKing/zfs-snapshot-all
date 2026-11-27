@@ -1166,6 +1166,7 @@ relations_render() {
         timeout --foreground 300 "$zb" monitor --json > "$DG_RD/monitor.json" 2>/dev/null
     fi
     printf '%s\n' "$SKIP_ROWS" > "$DG_RD/skip.tsv"
+    DG_IP="$(hostname -I 2>/dev/null | awk '{print $1}')" \
     DG_HOST="$HOST" DG_SITE="${ZFS_ALERT_SITE:-}" DG_LABEL="$(zfs_mail_host)" DG_SENDER="$(zfs_mail_sender)" DG_DAYS="$DIGEST_DAYS" DG_QUEUE="$PROCESSING" DG_QUIET="${QUIET:-0}" \
     DG_QUIET_WHEN="$QUIET_WHEN" DG_TO="${ZFS_ALERT_EMAIL:-root}" DG_FROM="$(id -un 2>/dev/null || echo root)@$HOST" \
     DG_LOGS="${CRON_LOGS# }" DG_WINDOW="${RUN_WINDOW:-}" DG_RD="$DG_RD" python3 - <<'PYEOF'
@@ -1655,6 +1656,12 @@ if E.get("DG_QUIET") == "1":
 
 # --- text body, 78 columns ---
 out = []
+# #50 (pve1.chello.pl 2026-11-27): a mail client may show neither the sender nor the whole
+# subject, so the body's first line says whose report this is: firm, full host, address.
+_site = E.get("DG_SITE") or ""
+if not re.match(r"^[A-Za-z0-9._-]+$", _site) or _site == "-":
+    _site = u"[BEZ FIRMY]"
+out.append(u"Firma: %s -- host: %s%s" % (_site, HOST, (" (%s)" % E["DG_IP"]) if E.get("DG_IP") else ""))
 out.append(u"%s  %s   pule: %s" % (LABEL, time.strftime("%Y-%m-%d %H:%M", NOW),
            "   ".join("%s %s %s" % tuple(p) for p in pools) or "brak"))
 out.append("")

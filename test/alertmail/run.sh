@@ -1239,7 +1239,8 @@ PYREL
 )
             rm -f "$hb_dir/bin/hostname"   # the next cases read the real host name
             if printf '%s' "$_rm" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 2 z 3 relacji wymaga uwagi' \
-               && printf '%s' "$_rm" | grep -qF 'FROM: "zfs-backup pve1.site-a.test" <' \
+               && printf '%s' "$_rm" | grep -qF 'FROM: "zfs-backup [BEZ FIRMY] pve1.site-a.test" <' \
+               && printf '%s' "$_rm" | grep -q '^Firma: \[BEZ FIRMY\] -- host: pve1\.site-a\.test' \
                && printf '%s' "$_rm" | grep -qE '^beta +.*błąd biegu \(1 z 1 zadania\)' \
                && printf '%s' "$_rm" | grep -qE '^gamma +.*bez zamrożenia \(1 z 1 zadania\)' \
                && printf '%s' "$_rm" | grep -qE '^alfa +.*aktualne' \
@@ -1306,9 +1307,9 @@ PYG51
                 cat "$hb_dir/bin/sm.eml" 2>/dev/null; }
             _na=$(_u158 "CRITICAL dataset=d pattern=automated_yearly -- no snapshot found matching this pattern; age measured from dataset creation age=900h")
             _nb=$(_u158 "CRITICAL dataset=d pattern=automated_yearly newest=automated_yearly_2025-01-01_00-00-01 age=9000h")
-            if printf '%s' "$_na" | grep -q '^Subject: \[ZFS\]\[ALERT\] [^ ]*: migawki-x -- brak jakiejkolwiek migawki rocznej (' \
+            if printf '%s' "$_na" | grep -q '^Subject: \[ZFS\]\[ALERT\] \[BEZ FIRMY\] [^ ]*: migawki-x -- brak jakiejkolwiek migawki rocznej (' \
                && printf '%s' "$_na" | grep -q '^From: "zfs-backup ' && printf '%s' "$_na" | grep -q 'liczy wiek od utworzenia datasetu' \
-               && printf '%s' "$_nb" | grep -q '^Subject: \[ZFS\]\[ALERT\] [^ ]*: migawki-x -- brak swiezej migawki rocznej (najnowsza sprzed 9000h)' \
+               && printf '%s' "$_nb" | grep -q '^Subject: \[ZFS\]\[ALERT\] \[BEZ FIRMY\] [^ ]*: migawki-x -- brak swiezej migawki rocznej (najnowsza sprzed 9000h)' \
                && ! printf '%s' "$_nb" | grep -q 'liczy wiek od utworzenia datasetu'; then
                 ok "notify-fail U158: subject = relation -- what happened; a monitor without a relation start says so; a real age does not"
             else
@@ -1336,10 +1337,10 @@ PYG51
                && printf '%s' "$_sd" | grep -qF 'SITENOTE: False' && printf '%s' "$_rm" | grep -qF 'Bez nazwy instalacji (firmy)' \
                && printf '%s' "$_sn" | grep -qE "^Subject: \[ZFS\]\[ALERT\] Site-A $_fqre: migawki-x -- " \
                && printf '%s' "$_sn" | grep -qE "^From: \"zfs-backup Site-A $_fqre\" <" \
-               && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] pve1.site-a.test " \
-               && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] $_fq: " \
-               && printf '%s' "$_na" | grep -qF "From: \"zfs-backup $_fq\" <"; then
-                ok "alerts.site: digest and single alert say '[ZFS] Site-A <full host>' and so does the sender; without it, the full host name in both"
+               && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] [BEZ FIRMY] pve1.site-a.test " \
+               && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] [BEZ FIRMY] $_fq: " \
+               && printf '%s' "$_na" | grep -qF "From: \"zfs-backup [BEZ FIRMY] $_fq\" <"; then
+                ok "alerts.site: digest and single alert say '[ZFS] Site-A <full host>' and so does the sender; without it, '[BEZ FIRMY] <full host>' in both (#50)"
             else
                 bad "alerts.site in the subject" "digest: $_sd" "alert: $(printf '%s' "$_sn" | head -3)" "no site: $(printf '%s' "$_rm" | head -1) / $(printf '%s' "$_na" | grep '^Subject')" "hostname -f: $_fq"
             fi
