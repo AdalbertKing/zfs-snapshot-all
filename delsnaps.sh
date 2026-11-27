@@ -401,15 +401,20 @@ is_held_by_us() {
 deferred_busy() {   # <snapshot> <zfs stderr> <ruser> <rhost>
     local snap="$1" err="$2" ruser="$3" rhost="$4" holds
     case "$err" in *"dataset is busy"*) ;; *) return 1 ;; esac
-    # REV-20261127-B01 F2: -F is `destroy -R`, which also destroys dependent clones -- the
-    # busy dataset may be a clone (a send reading the clone's snapshot, a zvol in use), not
-    # this snapshot. A snapshot with clones is therefore never deferred under -F.
+    # REV-20261127-B01 F2: -F is `destroy -R`, which also destroys dependent clones AND, measured
+    # on OpenZFS 2.1.11 (pve9b), the same-named snapshots of descendant datasets -- the busy
+    # dataset may be a clone (a send reading the clone's snapshot, a zvol in use) or a child's
+    # snapshot, not this one. Under -F: any clone on this snapshot or a same-named descendant
+    # snapshot -> never deferred; the holds read below cover the descendants too (-r).
+    local hr=()
     if [ "$CLEARCUT" = true ]; then
-        local clones
-        clones=$(run_zfs "$ruser" "$rhost" get -H -o value clones "$snap" 2>/dev/null) || return 1
-        case "$clones" in ''|-) ;; *) return 1 ;; esac
+        local cl
+        hr=(-r)
+        cl=$(run_zfs "$ruser" "$rhost" list -H -r -t snapshot -o name,clones "${snap%@*}" 2>/dev/null) || return 1
+        printf '%s\n' "$cl" | awk -F'\t' -v s="@${snap#*@}" \
+            'substr($1, length($1) - length(s) + 1) == s && $2 != "" && $2 != "-" { c = 1 } END { exit c }' || return 1
     fi
-    holds=$(run_zfs "$ruser" "$rhost" holds -H "$snap" 2>/dev/null) || return 1
+    holds=$(run_zfs "$ruser" "$rhost" holds -H ${hr[@]+"${hr[@]}"} "$snap" 2>/dev/null) || return 1
     # `zfs holds -H`: "<snapshot> TAB <tag> TAB <time>"; any tag not .send-* -> not ours to defer
     printf '%s\n' "$holds" | awk -F'\t' 'NF && $2 !~ /^\.send-[0-9]+-[0-9]+$/ { other = 1 } END { exit other }' || return 1
     echo "Skipping snapshot (in use by a running zfs send; no other hold on it): ${snap} -- reconsidered next run" >&2
