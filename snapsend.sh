@@ -2152,7 +2152,7 @@ process_dataset() {
         # snapshots" and similar), nothing will ever come back to release it,
         # so release now instead of stranding it un-prunable forever.
         if [ -z "$(get_resume_token "$tgt_dataset" "$remote_user" "$remote_host")" ]; then
-            release_snapshot "$snapshot" "" ""
+            release_snapshot "$snapshot" "" "" "$sent_guid"
             clear_inflight_snap "$tgt_dataset" "$src_dataset"
         fi
         return 1
@@ -2204,7 +2204,7 @@ process_dataset() {
     log 2 "Verified: ${tgt_dataset}@${latest_snap} carries the source's GUID"
     progress_mark_verified "$tgt_dataset" verified
 
-    release_snapshot "$snapshot" "" ""
+    release_snapshot "$snapshot" "" "" "$sent_guid"
     clear_inflight_snap "$tgt_dataset" "$src_dataset"
 
     # Under -w the leaf was created by recv, not by us, so it never got

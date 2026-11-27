@@ -689,12 +689,27 @@ abort_held_snapshot() {
 }
 
 release_snapshot() {
-    local snap="$1" remote_user="${2:-}" remote_host="${3:-}"
+    local snap="$1" remote_user="${2:-}" remote_host="${3:-}" guid="${4:-}"
     if [ -n "$remote_host" ]; then
-        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '$snap'" 2>/dev/null || true
+        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '$snap'" 2>/dev/null && return 0
     else
-        zfs release "$HOLD_TAG" "$snap" 2>/dev/null || true
+        zfs release "$HOLD_TAG" "$snap" 2>/dev/null && return 0
     fi
+    # #61: the held snapshot may have been renamed while it was sent; its hold went with
+    # it, and a release by the old name left it held -- undeletable -- for good. With the
+    # sent GUID the hold is released under the snapshot's current name.
+    [ -n "$guid" ] || return 0
+    local _gl _alt
+    _gl=$(RECURSIVE=0 get_snapshot_guids "${snap%@*}" "$remote_user" "$remote_host") || return 0
+    _alt=$(printf '%s\n' "$_gl" | awk -F'\t' -v g="$guid" '$2 == g { print $1; exit }')
+    [ -n "$_alt" ] && [ "$_alt" != "${snap#*@}" ] || return 0
+    log 1 "Hold: ${snap} is now @${_alt} on the source (same GUID $guid) -- releasing it there"
+    if [ -n "$remote_host" ]; then
+        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '${snap%@*}@${_alt}'" 2>/dev/null || true
+    else
+        zfs release "$HOLD_TAG" "${snap%@*}@${_alt}" 2>/dev/null || true
+    fi
+    return 0
 }
 
 # Which exact snapshot is currently held for a given target -- tracked

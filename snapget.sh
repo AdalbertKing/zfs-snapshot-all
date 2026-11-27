@@ -2616,7 +2616,7 @@ process_dataset() {
         # so release now instead of stranding it un-prunable forever. Target
         # is always local in snapget.sh.
         if [ -z "$(get_resume_token "$tgt_dataset" "" "")" ]; then
-            release_snapshot "$snapshot" "$remote_user" "$remote_host"
+            release_snapshot "$snapshot" "$remote_user" "$remote_host" "$sent_guid"
             clear_inflight_snap "$tgt_dataset" "$src_dataset"
         fi
         return 1
@@ -2668,7 +2668,7 @@ process_dataset() {
 
     # Transfer landed -- this snapshot is no longer "in flight", safe to prune
     # on the next delsnaps.sh run like any other.
-    release_snapshot "$snapshot" "$remote_user" "$remote_host"
+    release_snapshot "$snapshot" "$remote_user" "$remote_host" "$sent_guid"
     clear_inflight_snap "$tgt_dataset" "$src_dataset"
 
     # Under -w the leaf was created by recv, not by us, so it never got
