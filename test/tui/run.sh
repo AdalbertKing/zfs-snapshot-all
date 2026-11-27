@@ -5621,6 +5621,7 @@ fi
 #      migawki od pierwszej kopii (pierwsza kopia od najnowszej, G1 1.0.32), a "najnowsza w kazdym
 #      biegu" (--passive --history=newest = -e -M -i) przenosi tylko najnowsza, ale skopiowane
 #      wczesniej punkty zostaja, poki kolektor je trzyma -- to NIE jest "jedna migawka na dysku".
+rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb2f
 0${T}collector
 0${T}removable
@@ -5628,8 +5629,9 @@ RPOUT=$(rp_run "0${T}usb2f
 0${T}0 22 * * 5
 0${T}
 0${T}
-")
+" RP_TREE='goto:hdd/backups,space,enter')
 F1C_ZB="$(cat "$RP/zb.log")"; F1C_WT="$(cat "$RP/wt.log")"
+rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb2g
 0${T}newest
 0${T}removable
@@ -5637,7 +5639,7 @@ RPOUT=$(rp_run "0${T}usb2g
 0${T}0 22 * * 5
 0${T}
 0${T}
-")
+" RP_TREE='goto:hdd/backups,space,enter')
 F1N_ZB="$(cat "$RP/zb.log")"; F1N_WT="$(cat "$RP/wt.log")"
 if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--install --yes$' && ! printf '%s' "$F1C_ZB" | grep -q -- '--history=' \
    && has "$F1C_WT" 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma' && has "$F1C_WT" 'Historia:   od pierwszej kopii' \
