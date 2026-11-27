@@ -4,22 +4,22 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-25, `main` = `cc3feed5`; kandydat 1.0.31 = `main` po scaleniu tego PR-a.
+Stan na: 2026-11-27, `main` = `60950485`; kandydat 1.0.32 = `main` po scaleniu tego PR-a.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.30 (wydana 2026-11-25), zfsbackup `ac27e56` (`RELEASE-OF` `eda4acd7`): paczka uwag właściciela i labu pve10, PR #1328-#1341 | `CHANGELOG.md` `[1.0.30]`; SHA z wyniku publikacji 2026-11-25 |
-| kandydat, niewydany | 1.0.31 (PR #1343): F2 i zakładka Zadania relacji nazywają bieg samych migawek „migawka zdalna” (`[snaponly:]`) albo „migawka lokalna” (`[dataset:]` bez źródła i celu) | `CHANGELOG.md` `[1.0.31]` |
+| ostatnia wersja (wydana) | 1.0.31 (wydana 2026-11-25), zfsbackup `b6df30c` (`RELEASE-OF` `a17101b6`): etykiety „migawka zdalna / lokalna” w F2, PR #1343 | `CHANGELOG.md` `[1.0.31]`; SHA z wyniku publikacji 2026-11-25 |
+| kandydat, niewydany | 1.0.32 (paczka P1, PR #1347): pierwsza kopia lustra od najnowszej migawki; prune odracza migawkę zajętą przez `zfs send`; add-replica ostrzega o celu pvesr; bramka nośnika liczy `wire_bytes`; postęp `-I` sumuje migawki; reguła udev bez zvoli; `[BEZ FIRMY]` i pierwsza linia raportu; ALARM strażnika w temacie `[ZFS][ALERT]`; strażnik wzrostu podaje zmianę danych logicznych | `CHANGELOG.md` `[1.0.32]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | REV-20261125-B02 (`eda4acd7..c9610244`, tylko GUI) zgłaszany tym PR-em (zgłoszony dopiero po scaleniu i odczycie ledgera na `main`); `remote-battery.sh c9610244 eda4acd7`: tui 531/0, rc 0; właściciel polecił publikację 1.0.31 („check i Publikuj 1.0.31”, 2026-11-25) | ten PR |
+| gotowość kandydata (W12.1) | REV-20261127-B01 (`a17101b6..2d4d0e78`, silnik i maile) zgłaszany tym PR-em (zgłoszony dopiero po scaleniu i odczycie ledgera na `main`); `remote-battery.sh b1c82990 origin/main`: 37 suit, rc 3 (tylko `remote` ręczna); CI zielone na `2d4d0e78`; właściciel: najpierw recenzent („Wpierw recenzent”, 2026-11-27), publikacji nie polecił | ten PR |
 
 ## Recenzje
 
 Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 
-| REV | stan 2026-11-25 | źródło |
+| REV | stan 2026-11-27 | źródło |
 |---|---|---|
 | REV-20261118-B01 (od zera P0: PR #1294; F1 fail-closed: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B02 (`--recursive`, konto bez checkoutu: #1297; F1: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
@@ -27,19 +27,20 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV-20261118-B04 (okna przeglądania, F4: #1296, #1298, #1299, #1301, #1303) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261119-B01 (`install.sh`, README, izolacja testu tui: PR #1312) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
 | REV-20261122-B01 (`--smtp-relay`: PR #1321; F1/F2: #1323) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
-| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342); zamknięcie = ruch recenzenta | job CI `ledger`, `main` `cc3feed5` |
-| REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | IMPLEMENTED | `docs/internal/reviews/responses/REV-20261125-B02.md` |
+| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
+| REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | APPROVED (#1346); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
+| REV-20261127-B01 (1.0.32: paczka P1, PR #1347) | IMPLEMENTED | `docs/internal/reviews/responses/REV-20261127-B01.md` |
 
 ## Hosty
 
-Odczyt 1.0.30: 2026-11-25, wynik `publish-via-pve9.sh` (rc 3: pve10 był na dev z blokadą) i `lab-dev.sh off` na pve10; tylko lab.
+Odczyt 1.0.31: 2026-11-25, wynik `publish-via-pve9.sh` i odczyt labu po publikacji; tylko lab.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `ac27e56` (root i konto) | 2026-11-25 |
-| pve10 (192.168.28.97) | lab | `ac27e56` (root, bkp, otheracct, zfsbackup) | 2026-11-25 |
-| pve11 (192.168.28.96) | lab | `ac27e56` (root i konto) | 2026-11-25 |
+| pve9b (192.168.28.98) | lab | `b6df30c` (root i konto) | 2026-11-25 |
+| pve10 (192.168.28.97) | lab | `b6df30c` (root i konto) | 2026-11-25 |
+| pve11 (192.168.28.96) | lab | `b6df30c` (root i konto) | 2026-11-25 |
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
 | site-A pve1, pve2 | produkcja | — | nie dziś |
 | Site-B pve0, pve1 | produkcja | — | nie dziś |
