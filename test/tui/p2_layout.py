@@ -142,6 +142,18 @@ def main():
     got = m.replica_run_bytes(xrow, {"prefix": "-", "source": "hdd/backups"}, d2)
     check("replica-no-xfers-dash", got is None, "got=%r" % got)
 
+    # --- #40 F2 (PAGOK 2026-11-26): one send line "(lp+ld)" for two datasets, source prunes "(lp)", "(ld)"
+    pl = ['9 * * * * /r/zfs-job.sh "pve lsrc_hourly snapshot (lp+ld)" -- /r/zfs-snapshot-all.sh -r "rpool/data" "hdd/data" automated_hourly',
+          '10 * * * * /r/zfs-job.sh "pve lsrc_hourly prune (lp)" -- /r/delsnaps.sh "rpool/data" "automated" -H24',
+          '9 * * * * /r/zfs-job.sh "pve lsrc_hourly prune (ld)" -- /r/delsnaps.sh "hdd/data" "automated" -H24',
+          '9 * * * * /r/zfs-job.sh "pve lsrc_hourly prune (ld)" -- /r/delsnaps.sh "rpool/data2" "automated" -H24']
+    pj = {"section_kind": "dataset", "retain": "-H24", "tier": "lsrc_hourly", "scope": "rpool/data", "cron_lines": pl}
+    got = m.own_inline_prunes(pj)
+    check("merged-tag-own-prune", got == [pl[1]], "got=%r" % got)
+    # control: the other dataset of the same tag, and a longer path with the same prefix, are not this job's
+    got = m.own_inline_prunes(dict(pj, scope="hdd/data"))
+    check("merged-tag-scope-only", got == [pl[2]], "got=%r" % got)
+
     # --- S8 key bar
     line, _marks = m.key_bar_parts("relacje", 100, m.screen_actions("relacje"))
     check("keybar-100-spaced", "2" not in line.split()[0] if line.split() else False, "line=%r" % line)

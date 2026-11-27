@@ -1871,8 +1871,18 @@ def own_inline_prunes(j):
             break
     if not own_tag:
         return []
-    return [cl for cl in j.get("cron_lines") or []
-            if "delsnaps.sh" in cl and raw_tier in cl and ("(%s)" % own_tag) in cl]
+    # P2 #40 F2 (PAGOK 2026-11-26): jedna linia wysylki dla dwoch datasetow niesie znacznik
+    # "(a+b)", a porzadki zrodla sa osobne: "(a)" i "(b)". Skladnik znacznika liczy sie
+    # tylko z linia, ktora czysci scope TEGO zadania (cala sciezka, nie przedrostek).
+    parts = [t for t in own_tag.split("+") if t] if "+" in own_tag else []
+    scope_re = re.compile(r'(?:^|[\s"\'])%s(?=$|[\s"\'@])' % re.escape(j.get("scope") or "\0"))
+    out = []
+    for cl in j.get("cron_lines") or []:
+        if "delsnaps.sh" not in cl or raw_tier not in cl:
+            continue
+        if ("(%s)" % own_tag) in cl or (any(("(%s)" % t) in cl for t in parts) and scope_re.search(cl)):
+            out.append(cl)
+    return out
 
 
 def build_jobs(data, now):
