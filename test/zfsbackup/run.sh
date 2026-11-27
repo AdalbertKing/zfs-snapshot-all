@@ -15165,8 +15165,9 @@ fi
 p6=$(U46_PV=1 U183_FREE=1 u183p); p7=$(U46_PV=1 U46_X=vm-100 U183_FREE=1 u183p)
 if printf '%s' "$p6" | grep -q 'a Proxmox replication (pvesr) target is in this replica: hdd/data/vm-100-disk-0\. pvesr receives there' \
    && ! printf '%s' "$p6" | grep -q 'replica: hdd/data/vm-100-disk-0 hdd/data/vm-101' \
+   && printf '%s' "$p6" | grep -q 'the FIRST copy is a full one.*every later copy only for its increment' \
    && ! printf '%s' "$p2$p7" | grep -q 'pvesr) target'; then
-    ok "addreplica #46: a source holding a pvesr target is named in a warning with --exclude-child; none without one or with it left out"
+    ok "addreplica #46/#62: a source holding a pvesr target is named in a warning (first copy full, later ones only their increment) with --exclude-child; none without one or with it left out"
 else
     bad "addreplica #46: pvesr target warning" "pv: $(printf '%s' "$p6" | grep -i pvesr)" "excluded: $(printf '%s' "$p7" | grep -i pvesr)"
 fi

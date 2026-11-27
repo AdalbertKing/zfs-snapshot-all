@@ -8824,7 +8824,11 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
             [ "$_pskip" -eq 1 ] || _pv="$_pv $_pd"
         done < <(pvesr_targets_under "$_s2" "$rec")
     done
-    [ -z "$_pv" ] || warn "a Proxmox replication (pvesr) target is in this replica:$_pv. pvesr receives there with 'zfs recv -F', and while this replica's copy of it runs -- hours or days on a USB disk -- pvesr fails every run (pve0, 2026-11-27). Leave it out with --exclude-child=<pattern> (it is usually on the medium already through the relationship that pulls the guest), or accept that pvesr waits for the copy."
+    # #62 (owner 2026-11-28, "Ostrzeżenie dokładne"): said precisely, still not refused --
+    # the first copy is a full one and stops pvesr for as long as it runs; every later copy
+    # only for its increment. The copy itself survives pvesr renaming and destroying the
+    # snapshot it sends (#61).
+    [ -z "$_pv" ] || warn "a Proxmox replication (pvesr) target is in this replica:$_pv. pvesr receives there with 'zfs recv -F', and it fails for as long as this replica sends from that dataset: the FIRST copy is a full one -- hours or days on a USB disk (pve0, 2026-11-27: 100-0 stood for a day) -- and every later copy only for its increment, usually minutes; pvesr catches up on its next run. Leave it out with --exclude-child=<pattern> if pvesr must not stop (it is usually on the medium already through the relationship that pulls the guest)."
 
     # AN ENCRYPTED DATASET WITHOUT ITS KEY GOES ONLY RAW (tutorial lab, 2026-11-17).
     # A plain `zfs send` of it fails with "dataset key must be loaded", so a replica
