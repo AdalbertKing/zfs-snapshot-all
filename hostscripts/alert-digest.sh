@@ -1172,7 +1172,7 @@ relations_render() {
     DG_LOGS="${CRON_LOGS# }" DG_WINDOW="${RUN_WINDOW:-}" DG_RD="$DG_RD" python3 - <<'PYEOF'
 import os, re, json, html, time, gzip, textwrap
 from email.message import EmailMessage
-from email.utils import formatdate
+from email.utils import formatdate, formataddr
 
 E = os.environ
 RD = E["DG_RD"]
@@ -1790,7 +1790,9 @@ tr.ds td{color:%(dim)s}td.o{text-align:left;white-space:normal}
 
 msg = EmailMessage()
 msg["Subject"] = subj
-msg["From"] = "zfs-backup %s <%s>" % (E.get("DG_SENDER") or HOST, E.get("DG_FROM", "root"))   # full name (2026-11-25); Python quotes the dotted display name
+# full name (2026-11-25). formataddr quotes the display name: "[BEZ FIRMY]" (#50) unquoted
+# is a domain literal to the parser, and the From header read back as "zfs-backup" alone.
+msg["From"] = formataddr(("zfs-backup %s" % (E.get("DG_SENDER") or HOST), E.get("DG_FROM", "root")))
 msg["To"] = E.get("DG_TO", "root")
 msg["Date"] = formatdate(localtime=True)
 msg.set_content(body)

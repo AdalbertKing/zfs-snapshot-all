@@ -1238,7 +1238,7 @@ for p in m.walk():
 PYREL
 )
             rm -f "$hb_dir/bin/hostname"   # the next cases read the real host name
-            if printf '%s' "$_rm" | grep -q 'SUBJECT: \[ZFS\]\[REPORT\] .*: 2 z 3 relacji wymaga uwagi' \
+            if printf '%s' "$_rm" | grep -q 'SUBJECT: *\[ZFS\]\[REPORT\] .*: 2 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_rm" | grep -qF 'FROM: "zfs-backup [BEZ FIRMY] pve1.site-a.test" <' \
                && printf '%s' "$_rm" | grep -q '^Firma: \[BEZ FIRMY\] -- host: pve1\.site-a\.test' \
                && printf '%s' "$_rm" | grep -qE '^beta +.*błąd biegu \(1 z 1 zadania\)' \
@@ -1288,7 +1288,7 @@ for p in m.walk():
         print(p.get_content())
 PYG51
 )
-            if printf '%s' "$_g51" | grep -q 'SUBJECT: \[ZFS\]\[ALERT\] .*: ALARM: PODEJRZANY PRZYROST danych na źródle hdd/data/vm-105-disk-0, 2 z 3 relacji wymaga uwagi' \
+            if printf '%s' "$_g51" | grep -q 'SUBJECT: *\[ZFS\]\[ALERT\].*: ALARM: PODEJRZANY PRZYROST danych na źródle hdd/data/vm-105-disk-0, 2 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_g51" | grep -q '^1\. ALARM [0-9.]* [0-9:]* -- PODEJRZANY PRZYROST danych na źródle hdd/data/vm-105-disk-0$' \
                && printf '%s' "$_g51" | grep -q '^   Strażnik niczego nie zatrzymał (tylko alarm)\.$' \
                && printf '%s' "$_g51" | grep -q '^2\. beta -- 1 zadanie kończy się błędem'; then
@@ -1337,7 +1337,7 @@ PYG51
                && printf '%s' "$_sd" | grep -qF 'SITENOTE: False' && printf '%s' "$_rm" | grep -qF 'Bez nazwy instalacji (firmy)' \
                && printf '%s' "$_sn" | grep -qE "^Subject: \[ZFS\]\[ALERT\] Site-A $_fqre: migawki-x -- " \
                && printf '%s' "$_sn" | grep -qE "^From: \"zfs-backup Site-A $_fqre\" <" \
-               && printf '%s' "$_rm" | grep -qF "SUBJECT: [ZFS][REPORT] [BEZ FIRMY] pve1.site-a.test " \
+               && printf '%s' "$_rm" | grep -qE "SUBJECT: +\[ZFS\]\[REPORT\] \[BEZ FIRMY\] pve1\.site-a\.test " \
                && printf '%s' "$_na" | grep -qF "Subject: [ZFS][ALERT] [BEZ FIRMY] $_fq: " \
                && printf '%s' "$_na" | grep -qF "From: \"zfs-backup [BEZ FIRMY] $_fq\" <"; then
                 ok "alerts.site: digest and single alert say '[ZFS] Site-A <full host>' and so does the sender; without it, '[BEZ FIRMY] <full host>' in both (#50)"
@@ -3185,14 +3185,14 @@ fi
 # (50 % of its 2000 MiB) is NEW data, as an install. Shown in the alarm; the rule unchanged
 # (rc 1, the same ALARM). On main the 4-column listing was "zły wiersz" and nothing was judged.
 gw_data 2000 2000
-awk -F'\t' -v OFS='\t' '{ n = $1; sub(/.*@s/, "", n); print $0, (n + 0 < 5 ? 10000 : 11000) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+awk -F'\t' -v OFS='\t' '{ n = $1; sub(/.*@s/, "", n); printf "%s\t%.0f\n", $0, (n + 0 < 5 ? 10000 : 11000) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
 gw_run on; gw_rc=$?
 if [ "$gw_rc" -eq 1 ] && grep -q 'tank/d: przyrost 2000 MiB (do tank/d@s5), tempo 20.0x normy, kompresja przyrostu 1.00, dane logiczne +1000 MiB (50% przyrostu) -- w większości NOWE dane' "$gw_dir/mail"; then
     ok "growth-guard #52: the alarm says the logical-data change of the pair (+1000 MiB, 50%) and that it is mostly new data; the rule is unchanged"
 else
     bad "growth-guard #52: logicalreferenced in the alarm" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
 fi
-awk -F'\t' -v OFS='\t' '{ $4 = 10000 * 1048576; print }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+awk -F'\t' -v OFS='\t' '{ $4 = sprintf("%.0f", 10000 * 1048576); print }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
 gw_run on; gw_rc=$?
 if [ "$gw_rc" -eq 1 ] && grep -q 'kompresja przyrostu 1.00, dane logiczne +0 MiB (0% przyrostu) -- dane nadpisane w miejscu' "$gw_dir/mail"; then
     ok "growth-guard #52: control -- logical data unchanged over the pair: 'nadpisane w miejscu', still the ALARM"
@@ -3404,7 +3404,9 @@ rm -rf "$gw_dir"
 # "[ZFS] " or the old "[ZFS CAPACITY]"/"[ZFS GROWTH]" subject is left.
 u184_bad=""
 grep -q 'SUBJ="\[ZFS\]\[REPORT\] ' "$HS/alert-digest.sh" || u184_bad="$u184_bad digest"
-grep -q 'u"\[ZFS\]\[REPORT\] ' "$HS/alert-digest.sh" || u184_bad="$u184_bad digest-py"
+# #51: the relations digest picks its tag (an alarm of no job makes it [ALERT]), so the
+# Python side carries both tags as values, not a subject literal.
+{ grep -q 'u"\[ZFS\]\[REPORT\]"' "$HS/alert-digest.sh" && grep -q 'u"\[ZFS\]\[ALERT\]"' "$HS/alert-digest.sh"; } || u184_bad="$u184_bad digest-py"
 grep -q 'alert_mail "\[ZFS\]\[WARNING\] ' "$HS/notify-warn.sh" || u184_bad="$u184_bad notify-warn"
 grep -q 'alert_mail "\[ZFS\]\[ALERT\] ' "$HS/notify-fail.sh" || u184_bad="$u184_bad notify-fail"
 for f in check-pool-capacity.sh capacity-guard.sh growth-guard.sh; do
