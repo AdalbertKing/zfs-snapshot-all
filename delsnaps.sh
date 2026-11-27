@@ -388,6 +388,22 @@ is_held_by_us() {
     [[ "$tags" == *"$HOLD_TAG"* ]]
 }
 
+# #47 (lab pve9b 2026-11-27): a snapshot that a `zfs send` is reading cannot be
+# destroyed -- "dataset is busy", with no hold on it. Measured: a full send pins its
+# snapshot, and `-I a..b` pins a, b and every snapshot between them, for the whole
+# stream; a replica's first copy to USB runs for days, so the collector's prune failed
+# rc 1 every run. Busy with NO hold at all is in use, not refused: skipped with a
+# line, rc 0, reconsidered next run. Any hold (someone else's), a permission error or
+# a clone stays an error, as before. True = deferred (caller counts it as kept).
+deferred_busy() {   # <snapshot> <zfs stderr> <ruser> <rhost>
+    local snap="$1" err="$2" ruser="$3" rhost="$4" holds
+    case "$err" in *"dataset is busy"*) ;; *) return 1 ;; esac
+    holds=$(run_zfs "$ruser" "$rhost" holds -H "$snap" 2>/dev/null) || return 1
+    [ -z "$holds" ] || return 1
+    echo "Skipping snapshot (in use, e.g. being sent; no hold on it): ${snap} -- reconsidered next run" >&2
+    return 0
+}
+
 # Split a datasets-list entry into remote user/host/dataset. A remote entry is
 # "[user@]host:dataset" (user defaults to root); results come back via the
 # R_USER/R_HOST/R_DS globals (bash has no clean multi-value return).
@@ -653,6 +669,8 @@ delete_snapshots() {
                     if [ $? -eq 0 ]; then
                         [ -n "$destroy_err" ] && printf '%s\n' "$destroy_err" >&2
                         deleted_count=$((deleted_count + 1))
+                    elif deferred_busy "${snapshot}" "$destroy_err" "$ruser" "$rhost"; then
+                        kept_count=$((kept_count + 1))
                     else
                         printf '%s\n' "$destroy_err" >&2
                         echo "Error deleting snapshot: ${snapshot}" >&2
@@ -759,9 +777,14 @@ delete_snapshots() {
                 deleted_count=$((deleted_count + 1))
             else
                 echo "Deleting snapshot: ${snapshot}" >&2
-                if destroy_one "${snapshot}" "$ruser" "$rhost"; then
+                destroy_err=$(destroy_one "${snapshot}" "$ruser" "$rhost" 2>&1)
+                if [ $? -eq 0 ]; then
+                    [ -n "$destroy_err" ] && printf '%s\n' "$destroy_err" >&2
                     deleted_count=$((deleted_count + 1))
+                elif deferred_busy "${snapshot}" "$destroy_err" "$ruser" "$rhost"; then
+                    kept_count=$((kept_count + 1))
                 else
+                    printf '%s\n' "$destroy_err" >&2
                     echo "Error deleting snapshot: ${snapshot}" >&2
                     if [ "$CLEARCUT" = false ]; then
                         echo "  Hint: the snapshot may have dependent clones; a plain destroy refuses to remove those. Re-run with -F to clear-cut clones and descendants, or remove the clone manually first." >&2
@@ -813,6 +836,8 @@ delete_snapshots() {
                     if [ $? -eq 0 ]; then
                         [ -n "$destroy_err" ] && printf '%s\n' "$destroy_err" >&2
                         deleted_count=$((deleted_count + 1))
+                    elif deferred_busy "${snapshot}" "$destroy_err" "$ruser" "$rhost"; then
+                        kept_count=$((kept_count + 1))
                     else
                         printf '%s\n' "$destroy_err" >&2
                         echo "Error deleting snapshot: ${snapshot}" >&2
