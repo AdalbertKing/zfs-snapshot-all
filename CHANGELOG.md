@@ -11,9 +11,9 @@ when they change how the tool is used.
   started at the oldest -- the one retention destroys next -- and a days-long first copy to a USB
   disk kept it busy: the source's Proxmox replication (pvesr) failed every run, and the
   collector's prune failed with "dataset is busy".
-- Prune (`delsnaps.sh`): a snapshot that a running `zfs send` keeps busy, with no hold on it, is
-  skipped with a line and reconsidered next run (rc 0), not an error. A hold, a permission error
-  or a clone stays an error.
+- Prune (`delsnaps.sh`): a snapshot that a running `zfs send` keeps busy (no hold on it, or only
+  the send's own temporary `.send-*` holds) is skipped with a line and reconsidered next run
+  (rc 0), not an error. Any other hold, a permission error or a clone stays an error.
 - `add-replica` (and the replica wizard's plan) warns when a source holds a pvesr target and
   says how to leave it out (`--exclude-child`).
 - Replica monitor: STALLED counts the bytes mbuffer moved as well, so a copy whose `zfs send`
