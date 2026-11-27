@@ -4,6 +4,7 @@
 #38  idle F2 reads the runs (idle_tick); controls: F3 reads nothing, an open window reads nothing.
 #34  a flex column cut before a column was dropped gets the freed room back ("lokalna-hdd…").
 #41  F2 drops Time/Data before it cuts What; What stays at 80 inner columns.
+#39  snapshot-only runs fold like prune (control: a copy does not).
 #36  a prune job shows a target only (control: a pull keeps its source).
 #35  wrap keeps a phrase after a 3-space gap, a (bracket) and "15 min" whole.
 S8   the F key bar at 100 columns keeps a space between keys.
@@ -101,6 +102,12 @@ def main():
     check("prune-has-target-only", m.job_src_dst(pj) == ("-", "u@h:hdd/ct"), "got=%r" % (m.job_src_dst(pj),))
     dj = {"section_kind": "dataset", "direction": "pull", "scope": "hdd/ct", "other_end": "u@h:hdd/ct"}
     check("pull-keeps-source", m.job_src_dst(dj) == ("u@h:hdd/ct", "hdd/ct"), "got=%r" % (m.job_src_dst(dj),))
+
+    # --- #39 snapshot runs fold like prune; a copy does not
+    rf = getattr(m, "run_folds", None) or (lambda it: m.run_is_prune(it))
+    check("fold-local-snapshot", rf({"job": {"direction": "snapshot", "section_kind": "dataset"}, "task": "local snapshot"}), "")
+    check("fold-remote-snapshot", rf({"job": {"direction": "snaponly", "section_kind": "snaponly"}, "task": "remote snapshot"}), "")
+    check("copy-not-folded", not rf({"job": {"direction": "pull", "section_kind": "dataset"}, "task": "pull"}), "")
 
     # --- S8 key bar
     line, _marks = m.key_bar_parts("relacje", 100, m.screen_actions("relacje"))

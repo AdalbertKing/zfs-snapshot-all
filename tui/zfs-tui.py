@@ -2472,6 +2472,16 @@ def run_is_prune(it):
     return j.get("section_kind") == "prune" or u"prune" in (it.get("task") or u"")
 
 
+def run_folds(it):
+    """#39 (pve0 2026-11-25: "lokalny prune ... OK ×72" in one row, "migawka lokalna hourly"
+    in 72): successful runs of a prune AND of a snapshot-only job (local or remote) fold
+    into one row. A copy keeps a row per run -- each carries its own data."""
+    if run_is_prune(it):
+        return True
+    j = it.get("job") or (it.get("jobs") or [{}])[0]
+    return j.get("direction") in ("snapshot", "snaponly")
+
+
 def run_running(r):
     """Bieg trwajacy: wykonany bez konca, rc -1 (albo brak) -- tez wiersz zbiorczy z takim biegiem."""
     return any(q.get("past") and q.get("end") is None and q.get("rc") in (-1, None) and q.get("start")
@@ -2580,7 +2590,7 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
             # "x N" w miejscu ostatniego; bieg z bledem, pominiety albo trwajacy zostaje
             # osobnym wierszem, zeby go nie przeoczyc.
             okr = [r for r in mine if r.get("rc") == 0]
-            if run_is_prune(it0) and len(okr) > 1:
+            if run_folds(it0) and len(okr) > 1:
                 fold = dict(okr[-1])
                 fold.update({"fold_n": len(okr), "fold_from": okr[0]["at"],
                              "fold_bad": len([r for r in mine if r.get("rc") not in (0, 75, -1, None)])})

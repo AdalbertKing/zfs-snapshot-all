@@ -7835,9 +7835,9 @@ else
 fi
 
 # P2 lab pve10 2026-11-27 (UWAGI sekcja 9): #38 F2 w bezczynnosci czyta przebiegi (kontrole: F3,
-# otwarte okno = nic); #34/#41 szerokosci kolumn; #35 zawijanie fraz; #36 porzadki bez zrodla; S8 pasek F przy 100 kolumnach.
+# otwarte okno = nic); #34/#41 szerokosci kolumn; #35 zawijanie fraz; #36 porzadki bez zrodla; #39 zwijanie migawek; S8 pasek F przy 100 kolumnach.
 p2l_out="$("$PY" "$REPO/test/tui/p2_layout.py" "$TUI" 2>&1 | tr -d '\r')"
-if [ "$(printf '%s\n' "$p2l_out" | grep -c '^ok ')" -eq 15 ] && ! printf '%s\n' "$p2l_out" | grep -q '^bad '; then
+if [ "$(printf '%s\n' "$p2l_out" | grep -c '^ok ')" -eq 18 ] && ! printf '%s\n' "$p2l_out" | grep -q '^bad '; then
     ok "P2: F2 czyta przebiegi w bezczynnosci, kolumny odzyskuja miejsce, frazy sie nie rozpadaja, pasek F z odstepami (#38/#34/#41/#35)"
 else
     bad "P2: uklad GUI (#38/#34/#41/#35)" "$(printf '%s\n' "$p2l_out" | grep -v '^ok ' | head -20)"
