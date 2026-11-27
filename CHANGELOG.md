@@ -17,6 +17,8 @@ when they change how the tool is used.
 - `remove-media-trigger --remove` removes the rule; `--install` still works (#57).
 - Mail without `alerts.site`: the subject and sender carry the full host name alone, no "[BEZ FIRMY]"; the
   daily report's first line is "Host: ..." (#64).
+- Daily report mail: the subject is written unfolded. Python 3.11 (Debian 12) folded it before an encoded
+  word and left the space at the end of the line, so a mail client showed two spaces ("na  źródle").
 - Crontab block writer: the counts behind its line-count checks have their own status check.
 
 ## [1.0.33] — 2026-11-27

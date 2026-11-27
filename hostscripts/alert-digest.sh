@@ -1801,7 +1801,10 @@ msg["Date"] = formatdate(localtime=True)
 msg.set_content(body)
 msg.add_attachment(page, subtype="html", charset="utf-8", filename=fname)
 with open(os.path.join(RD, "mail.eml"), "wb") as f:
-    f.write(msg.as_bytes())
+    # No header folding (2026-11-28): python 3.11 folds before an encoded word and leaves the
+    # space at the end of the line, so the subject unfolds with two spaces ("na  źródle").
+    # 998 is the RFC 5322 line limit; the bodies are encoded by set_content already.
+    f.write(msg.as_bytes(policy=msg.policy.clone(max_line_length=998)))
 
 # ASCII copies for "mail -s" when there is no sendmail (bsd-mailx sends what it is given).
 FOLD = dict(zip(u"ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", "acelnoszzACELNOSZZ"))
