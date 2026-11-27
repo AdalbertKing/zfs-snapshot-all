@@ -3909,7 +3909,7 @@ smtp_confirm_host() {
     ips=$(hostname -I 2>/dev/null | tr -s ' ' | sed 's/ $//')
     site=""
     [ -x "${REPO_DIR:-}/zfs-backup.sh" ] && site=$("$REPO_DIR/zfs-backup.sh" settings get alerts.site 2>/dev/null | tail -1)
-    case "$site" in *[[:space:]]*) site="" ;; esac
+    case "$site" in -|*[[:space:]]*) site="" ;; esac
     local who="this host: $fq${ips:+ ($ips)}, firm: ${site:-[none set]}"
     log "  mail relay ${SMTP_RELAY} goes on $who"
     if [ -z "$SMTP_PASSWORD_FILE" ] && { : < /dev/tty; } 2>/dev/null; then
