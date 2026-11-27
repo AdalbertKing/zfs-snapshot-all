@@ -392,15 +392,19 @@ is_held_by_us() {
 # destroyed -- "dataset is busy", with no hold on it. Measured: a full send pins its
 # snapshot, and `-I a..b` pins a, b and every snapshot between them, for the whole
 # stream; a replica's first copy to USB runs for days, so the collector's prune failed
-# rc 1 every run. Busy with NO hold at all is in use, not refused: skipped with a
-# line, rc 0, reconsidered next run. Any hold (someone else's), a permission error or
-# a clone stays an error, as before. True = deferred (caller counts it as kept).
+# rc 1 every run. Measured again (pve9b, same day): a full send places no hold, while
+# libzfs's `-I` places its own temporary holds tagged ".send-<pid>-<n>" on the range
+# (gone when the send ends). Busy with no hold, or with only such send holds, is in use,
+# not refused: skipped with a line, rc 0, reconsidered next run. Any other hold
+# (someone else's), a permission error or a clone stays an error, as before.
+# True = deferred (caller counts it as kept).
 deferred_busy() {   # <snapshot> <zfs stderr> <ruser> <rhost>
     local snap="$1" err="$2" ruser="$3" rhost="$4" holds
     case "$err" in *"dataset is busy"*) ;; *) return 1 ;; esac
     holds=$(run_zfs "$ruser" "$rhost" holds -H "$snap" 2>/dev/null) || return 1
-    [ -z "$holds" ] || return 1
-    echo "Skipping snapshot (in use, e.g. being sent; no hold on it): ${snap} -- reconsidered next run" >&2
+    # `zfs holds -H`: "<snapshot> TAB <tag> TAB <time>"; any tag not .send-* -> not ours to defer
+    printf '%s\n' "$holds" | awk -F'\t' 'NF && $2 !~ /^\.send-[0-9]+-[0-9]+$/ { other = 1 } END { exit other }' || return 1
+    echo "Skipping snapshot (in use by a running zfs send; no other hold on it): ${snap} -- reconsidered next run" >&2
     return 0
 }
 
