@@ -3419,6 +3419,36 @@ else
     bad "U184: mail subject tags" "missing:$u184_bad" "old subject in: $u184_old"
 fi
 
+# #54 (a firm's host 2026-11-24): `deploy.sh --email=X` next to an existing
+# /etc/zfs-alert.conf saved nothing and the test mail went to X. The block in
+# deploy.sh now warns when X differs from the saved address, with the command.
+# Cut out of deploy.sh and run against a stub zfs-backup.sh; controls: the same
+# address, no --email, and an unreadable setting say nothing.
+E54D="$(mktemp -d)"
+e54_blk=$(sed -n '/^    # #54 (a firm/,/^        unset _saved_to$/p' "$REPO/deploy.sh")
+e54() {   # <given> <email> <saved>
+    printf '#!/bin/bash\n[ "$1 $2" = "settings get" ] && [ "$3" = alerts.email ] && printf "%%s\n" "%s"\n' "$3" > "$E54D/zfs-backup.sh"
+    chmod +x "$E54D/zfs-backup.sh"
+    bash -c 'PROBLEMS=0; warn() { echo "!!! $*"; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)) ;; esac; }
+NOTIFY_EMAIL_GIVEN='"$1"' NOTIFY_EMAIL='"$2"' REPO_DIR='"$E54D"'
+'"$e54_blk"'
+    fi
+echo "problems=$PROBLEMS"' 2>&1
+}
+e54_diff=$(e54 1 ops@example.org root@example.org)
+e54_same=$(e54 1 ops@example.org ops@example.org)
+e54_none=$(e54 0 root root@example.org)
+e54_bad=$(e54 1 ops@example.org "")
+if [ -n "$e54_blk" ] && printf '%s' "$e54_diff" | grep -qF 'NOT saved: alerts go to root@example.org' \
+   && printf '%s' "$e54_diff" | grep -qF "settings set alerts.email=ops@example.org --yes" \
+   && printf '%s' "$e54_diff" | grep -qx 'problems=1' \
+   && [ "$e54_same" = "problems=0" ] && [ "$e54_none" = "problems=0" ] && [ "$e54_bad" = "problems=0" ]; then
+    ok "#54: --email=X different from the saved address warns once, names where alerts go and the settings command; same/none/unreadable: silent"
+else
+    bad "#54: --email next to an existing alert config" "blk=${e54_blk:+found}" "diff=$e54_diff" "same=$e54_same" "none=$e54_none" "bad=$e54_bad"
+fi
+rm -rf "$E54D"
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

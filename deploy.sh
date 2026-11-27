@@ -6115,6 +6115,20 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     fi
 elif [ -e "$ALERT_CONF" ]; then
     log "$ALERT_CONF exists -- NOT overwritten (it is yours to edit; current mode: $(sed -n 's/^ZFS_ALERT_MODE=\([a-z]*\).*/\1/p' "$ALERT_CONF" | head -1))"
+    # #54 (a firm's host 2026-11-24): an explicit --email=X next to an existing config
+    # changed nothing, while the test mail went to X -- the operator saw "it arrived"
+    # and the alerts kept going to the saved address. Say so, with the one command.
+    if [ "$NOTIFY_EMAIL_GIVEN" = 1 ] && [ -x "${REPO_DIR:-}/zfs-backup.sh" ]; then
+        _saved_to=$("$REPO_DIR/zfs-backup.sh" settings get alerts.email 2>/dev/null | tail -1)
+        case "$_saved_to" in
+            ''|*[[:space:]]*) ;;
+            "$NOTIFY_EMAIL") ;;
+            *) warn "--email=$NOTIFY_EMAIL is NOT saved: alerts go to $_saved_to (the existing configuration wins);"
+               warn "    a test mail sent to $NOTIFY_EMAIL proves only that address. To change where alerts go:"
+               warn "    $REPO_DIR/zfs-backup.sh settings set alerts.email=$NOTIFY_EMAIL --yes" ;;
+        esac
+        unset _saved_to
+    fi
 else
     FIRST_TIME_SETUP=1
     cat > "$ALERT_CONF" <<EOF
