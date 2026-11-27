@@ -784,7 +784,7 @@ if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" '-- kolejka 6h' && ! has "$ZSO
    && has "$ZSORT1" 'Przebiegi na ' && has "$ZSORT1" '-- historia 72h' && ! has "$ZSORT1" 'kolejka 6h' \
    && hasE "$ZSORT1" '^║ ── teraz [0-9]{2}:[0-9]{2}' \
    && ! has "$ZSORT1" 'sort:' && ! has "$ZSORT1" 'Sortuj' && ! has "$(printf '%s\n' "$ZSORT0" | tail -1)" 'wykonane' \
-   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-W historia/kolejka  Ctrl-G grupuj'; then
+   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-W historia  Ctrl-G grupuj'; then
     ok "zadania: Ctrl-W raz -- tytul 'historia 72h' (start: 'kolejka 6h', podpis na ramce 'Ctrl-W historia'); kreska teraz w obu; pasek F bez przelacznikow, F8/F9 na F2 niczego nie przelaczaja"
 else
     bad "zadania: Ctrl-W raz -- tytul" "$ZSORT0" "$ZSORT1" "$ZSORTF"
