@@ -242,8 +242,8 @@ replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez 
     while :; do
         geom
         items=(mig "$(T 'Migawki          ')$([ "$p_pas" = yes ] && T 'migawki kolektora od pierwszej kopii' || T 'tylko stan na chwilę kopii (własne replica_)')")
-        # X10 (właściciel 2026-10-12/14): sprzecznych ustawień nie da się wybrać. "Cała historia"
-        # przenosi wszystkie istniejące migawki, a "N ostatnich migawek" -- tylko migawki replica_
+        # X10 (właściciel 2026-10-12/14): sprzecznych ustawień nie da się wybrać. "Kopia kolektora"
+        # przenosi migawki kolektora od pierwszej kopii, a "N ostatnich migawek" -- tylko migawki replica_
         # (silnik wysyła wtedy samo najnowsze: pośrednie trafiałyby na dysk bez sprzątania).
         # W obu wiersz Historia nie ma czego wybierać.
         [ "$p_pas" != yes ] && [ -z "$p_keep" ] && items+=(hist "$(T 'Historia         ')$(eng_hist_words "$p_h")$([ "$p_h" = all ] && T ' (wbudowane)')")
@@ -256,7 +256,7 @@ replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez 
             mig)
                 wt --title "$(T 'Migawki')" --ok-button "$(T Wybierz)" --cancel-button "$(T Wstecz)" --notags --default-item "$([ "$p_pas" = yes ] && echo passive || echo own)" \
                    --menu "$(T 'Jakie migawki ma przenosić replika?')\n\n$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" 13 "$W" 2 \
-                   passive "$(T 'Cała historia od pierwszej kopii -- migawki kolektora (wrócisz do wczoraj, tydzień temu…); więcej miejsca')" \
+                   passive "$(T 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma')" \
                    own "$(T 'Tylko stan na chwilę kopii -- jedna migawka replica_ na dysku; najmniej miejsca')" || continue
                 [ "$WT_OUT" = passive ] && { p_pas=yes; p_keep=""; p_h=all; } || p_pas=no ;;
             hist)
@@ -757,7 +757,7 @@ PYEOF
             elif [ "$RAW" = yes ]; then
                 echo "$(T 'Szyfrowane: źródło jest zaszyfrowane -- kopia idzie zaszyfrowana (raw), kolektor nie potrzebuje klucza')"
             fi
-            # X10: przy "cała historia" i przy "N ostatnich" Historia nie jest wyborem -- plan mówi,
+            # X10: przy kopii kolektora i przy "N ostatnich" Historia nie jest wyborem -- plan mówi,
             # co naprawdę idzie, a nie wartość, której silnik nie użyje.
             if [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)')"
             elif [ "$PASSIVE" = yes ]; then echo "$(T 'Historia:   od pierwszej kopii; starsze punkty znikają razem z migawkami kolektora')"

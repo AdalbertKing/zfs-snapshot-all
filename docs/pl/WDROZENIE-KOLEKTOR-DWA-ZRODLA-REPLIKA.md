@@ -229,7 +229,7 @@ migawką ustawia się już tylko flagami:
   `history = all` albo `auto:N` na kolektorze nic nie jest kasowane;
 - **`--passive`**: bez własnych migawek; przenosi te, które już są, więc dysk ma stan z chwili najnowszej z nich.
   Pierwsza kopia takiego odbicia to najnowsza kwalifikująca się migawka w całości, potem przyrosty do przodu:
-  cała historia od pierwszej kopii, bez starszych migawek kolektora (start od najstarszej trzymał zajętą migawkę,
+  migawki od pierwszej kopii (póki kolektor je trzyma), bez starszych migawek kolektora (start od najstarszej trzymał zajętą migawkę,
   którą retencja kasuje jako następną -- pve0, 2026-11-27). Replika pasywna pomija rodziny migawek jak relacja:
   `--exclude-family=A,B` (litery, cyfry, `_ . : -`) daje jej to samo `-E`; kreator ustawia
   `__replicate_,vzdump,__migration__` pasywnej replice, która ich nie ma, żeby kopia stała na własnych migawkach

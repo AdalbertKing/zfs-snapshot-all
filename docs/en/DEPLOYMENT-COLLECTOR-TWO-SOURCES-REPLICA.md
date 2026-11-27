@@ -233,8 +233,8 @@ collector with its own snapshot is now set by flags only:
   `history = all` or `auto:N` nothing is pruned on the collector;
 - **`--passive`**: no snapshots of its own; it carries the ones already there, so the disk holds the state of the
   newest of them. The first copy of such a mirror is the newest eligible snapshot in full, then increments forward:
-  the whole history from the first copy, without the collector's older snapshots (starting at the oldest kept busy
-  the snapshot retention destroys next -- pve0, 2026-11-27). A passive replica skips snapshot families like a relation does:
+  the snapshots since the first copy (while the collector keeps them), without the collector's older snapshots (starting at the oldest kept busy
+  the snapshot that retention destroys next -- pve0, 2026-11-27). A passive replica skips snapshot families like a relation does:
   `--exclude-family=A,B` (letters, digits, `_ . : -`) gives it the same `-E`; the wizard sets
   `__replicate_,vzdump,__migration__` for a passive replica that has none, so the copy stands on the tool's own
   snapshots, not on the ones Proxmox replication renames every few hours. `list-replicas --json` shows the list

@@ -5930,6 +5930,23 @@ if grep -q '^add-replica usb12 --source=hdd/data --dst=repl/replica --schedule=0
 else
     bad "replica: ustawienia silnika" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP12" | cut -c1-300)" "$(cat "$RP/err")"
 fi
+# (12b) REV-20261127-B02 F1 r2: okno "Migawki" w Ustawieniach kopiowania obiecuje to samo co
+#       kreator -- kopia kolektora = migawki od pierwszej kopii, poki kolektor je trzyma; nie
+#       "cala historia". Wybor passive daje --passive.
+RPOUT=$(rp_run "0${T}silnik
+0${T}mig
+0${T}passive
+0${T}__done__
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb12","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","media_guids":"4242","on_insert":"no","history":"all"}]}' RP_NAME=usb12)
+RP12M="$(grep -F -- '--title ~ Migawki ~' "$RP/wt.log" | head -1)"
+if has "$RP12M" 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma' && ! has "$RP12M" 'Cała historia' \
+   && grep -q '^add-replica usb12 .*--passive' "$RP/zb.log"; then
+    ok "replica F1 r2: okno Migawki -- 'Kopia kolektora -- migawki od pierwszej kopii, poki kolektor je trzyma', bez 'Cala historia'; wybor daje --passive"
+else
+    bad "replica F1 r2: okno Migawki" "$(printf '%s' "$RP12M" | cut -c1-300)" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+fi
 # (13) U8 (właściciel 2026-10-18): zmiana repliki = JEDNA LISTA z obecnymi wartościami.
 #      "[ ] Po włożeniu dysku" przełącza się od razu (bez okna), "Zapisz zmiany" = plan i
 #      Uruchom -- żadnego innego kroku kreatora. Brak reguły udev -> plan ją zakłada.

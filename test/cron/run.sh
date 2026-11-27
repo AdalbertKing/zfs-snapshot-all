@@ -456,6 +456,18 @@ M3_SEDP='2p';   m3_try "render: the BEGIN line fails"             sed empty
 M3_SEDP='7,$p'; m3_try "render: the lines after the block fail"   sed empty
 M3_SEDP='7,$p'; m3_try "render: the lines after it, cut"          sed partial
 unset M3_SEDP
+# The other two render callers, install and remove: same failure, nothing written, and
+# CRON_ERR says why (it was empty -- deploy printed an empty reason).
+for m3v in install remove; do
+    m3_seed; before="$(cat "$(tab)")"; : > "$CRONTAB_DIR/.writes"; CRON_ERR=""
+    M3_AT=sed M3_HOW=empty M3_SEDP='7,$p'
+    if [ "$m3v" = install ]; then cron_block_install "$ME" zfs-backup-host "$(body '0 3 * * * /root/scripts/digest.sh')" '(host)'
+    else cron_block_remove "$ME" zfs-backup-host; fi
+    m3rc=$?; unset M3_AT M3_HOW M3_SEDP
+    m3same=differs; [ "$before" = "$(cat "$(tab)")" ] && m3same=same
+    check "M3 $m3v: the render fails -- rc 1, no write, crontab byte-identical, CRON_ERR names the render" "1|0|same|yes" \
+        "$m3rc|$(grep -c . "$CRONTAB_DIR/.writes")|$m3same|$(case "$CRON_ERR" in *"could not render"*) echo yes ;; *) echo "no:$CRON_ERR" ;; esac)"
+done
 unset -f awk sed
 # Control: the same call with nothing failing does write (the checks above are not
 # passing because nothing ever writes).
