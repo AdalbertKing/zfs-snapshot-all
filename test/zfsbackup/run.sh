@@ -15128,9 +15128,10 @@ u183p() { ( source "$ZFSBACKUP"
         "get -H -p -o value used hdd/data") echo "${U183_USED:-2147483648}" ;;
         "get -H -p -o value available repl/replica") echo "$U183_FREE" ;;
         "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
+        "list -H -t snapshot -o name -r hdd/data") [ -z "${U46_PV:-}" ] || printf 'hdd/data/vm-100-disk-0@automated_hourly_1\nhdd/data/vm-100-disk-0@__replicate_100-0_1__\nhdd/data/vm-101-disk-0@automated_hourly_1\n' ;;
         *) return 1 ;; esac; }
     zpool() { case "$1" in list) [ -n "${U183_IMP:-}" ] ;; *) return 1 ;; esac; }
-    cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ) 2>&1; }
+    cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ${U46_X:+--exclude-child=$U46_X} ) 2>&1; }
 p1=$(U183_IMP=1 U183_FREE=1073741824 u183p); p2=$(U183_IMP=1 U183_FREE=3221225472 u183p); p3=$(U183_FREE=1 u183p)
 p4=$(U183_IMP=1 U183_ON=1 U183_FREE=1 u183p)
 if printf '%s' "$p1" | grep -qE "^!!! the first copy of hdd/data needs about 2\.0G and 'repl/replica' has 1\.0G free" \
@@ -15150,6 +15151,17 @@ if printf '%s' "$p5" | grep -qE '^>>> first copy time: at 3 MB/s \(measured on a
     ok "addreplica #7: the plan gives the first copy's time at the measured SMR rate (800 GB: 74 h, 3 days); under an hour: no line"
 else
     bad "addreplica #7: first copy time" "$(printf '%s' "$p5" | grep -i 'first copy')" "control: $(printf '%s' "$p2" | grep -i 'first copy time')"
+fi
+# #46 (pve0 2026-11-27): a source holding a pvesr target (a dataset with __replicate_
+# snapshots) is named in a warning with the way out; vm-101 (no pvesr) is not. Controls: no
+# pvesr target -> no warning; the target left out by --exclude-child -> no warning.
+p6=$(U46_PV=1 U183_FREE=1 u183p); p7=$(U46_PV=1 U46_X=vm-100 U183_FREE=1 u183p)
+if printf '%s' "$p6" | grep -q 'a Proxmox replication (pvesr) target is in this replica: hdd/data/vm-100-disk-0\. pvesr receives there' \
+   && ! printf '%s' "$p6" | grep -q 'replica: hdd/data/vm-100-disk-0 hdd/data/vm-101' \
+   && ! printf '%s' "$p2$p7" | grep -q 'pvesr) target'; then
+    ok "addreplica #46: a source holding a pvesr target is named in a warning with --exclude-child; none without one or with it left out"
+else
+    bad "addreplica #46: pvesr target warning" "pv: $(printf '%s' "$p6" | grep -i pvesr)" "excluded: $(printf '%s' "$p7" | grep -i pvesr)"
 fi
 # U186: list-replicas carries the medium's size and allocation while its pool is imported
 # (gate status 0 = here). Control: the gate says away -> both fields empty, zpool list unread.
