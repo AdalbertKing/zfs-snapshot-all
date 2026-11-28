@@ -633,7 +633,7 @@ check "nothing reached either target" "0" \
 #      ("shares no common snapshot ... full resend needs '-f'"). The copy is slowed
 #      with -b so the rename lands DURING the send, as on the lab.
 # ============================================================================
-scenario "S15 -e -M: the source snapshot renamed during the first copy, then destroyed" "snapget mirror_target + record_send_bookmark + release_snapshot by GUID"
+scenario "S15 -e -M: the source snapshot renamed during the first copy, then destroyed" "snapget mirror_target + record_send_bookmark + release_held by GUID via release_inflight"
 S15="$ROOT/s15src"
 zfs create -o mountpoint="$TMPD/s15m" "$S15" 2>/dev/null
 dd if=/dev/urandom of="$TMPD/s15m/f" bs=1M count=16 status=none; sync
@@ -641,7 +641,14 @@ zfs snapshot "$S15@A"; zfs snapshot "$S15@B"
 _g15="$(guid_of "$S15@B")"
 "$SNAPGET" -v 1 -e -M -b 1M "$S15" "$ROOT/s15med" >"$TMPD/s15.log" 2>&1 &
 _p15=$!
-sleep 4
+# The rename must land DURING the send, not before it: a fixed sleep raced the
+# engine's own setup on a loaded host (pve9b, 2026-11-28: run 1 rc 1 twice, the
+# same tree 82/0 on pve9). Wait for the transfer to start, then one second more.
+for _i in $(seq 1 60); do
+    grep -q 'Starting transfer' "$TMPD/s15.log" 2>/dev/null && break
+    sleep 0.5
+done
+sleep 1
 zfs rename "$S15@B" "$S15@recv-4242-1"
 wait "$_p15"; _r15=$?
 check "run 1: the copy succeeds though @B became @recv-4242-1 during it" "0" "$_r15"
@@ -655,6 +662,38 @@ zfs snapshot "$S15@C"
 "$SNAPGET" -v 1 -e -M "$S15" "$ROOT/s15med" >>"$TMPD/s15.log" 2>&1
 check "run 2: with no common snapshot the copy goes on from the bookmark; the medium mirrors @C only" "0:C" \
       "$?:$(snaps_of "$ROOT/s15med/$S15")"
+
+# ============================================================================
+# S16. An interrupted copy whose held snapshot is renamed (REV-20261128-B01 F2):
+#      the run dies mid-send (SIGKILL: no trap runs), its hold and in-flight
+#      record stay, pvesr renames the held @B to @recv-..., and the resume
+#      state is then dropped (`zfs receive -A`). Before: the next run released
+#      by the old name, read "@B does not exist" as "hold gone", dropped the
+#      record -- and the renamed snapshot stayed held for good (pvesr: "dataset
+#      is busy"). Now the record carries the GUID and the hold is found by it.
+# ============================================================================
+scenario "S16 interrupted copy, held snapshot renamed, resume state dropped" "release_stale_inflight + release_inflight by the recorded GUID"
+S16="$ROOT/s16src"
+zfs create -o mountpoint="$TMPD/s16m" "$S16" 2>/dev/null
+dd if=/dev/urandom of="$TMPD/s16m/f" bs=1M count=24 status=none; sync
+zfs snapshot "$S16@B"
+setsid "$SNAPGET" -v 1 -e -b 1M "$S16" "$ROOT/s16dst" >"$TMPD/s16.log" 2>&1 &
+_p16=$!
+sleep 5
+kill -KILL -- "-$_p16" 2>/dev/null; wait "$_p16" 2>/dev/null
+check "precondition: the killed run left its hold on @B" "1" \
+      "$(zfs holds -H "$S16@B" 2>/dev/null | grep -c zfssnapall)"
+zfs rename "$S16@B" "$S16@recv-5252-1"
+zfs receive -A "$ROOT/s16dst/$S16" 2>/dev/null || zfs receive -A "$ROOT/s16dst" 2>/dev/null
+zfs snapshot "$S16@C"
+"$SNAPGET" -v 1 -e "$S16" "$ROOT/s16dst" >>"$TMPD/s16.log" 2>&1
+_r16=$?
+check "run 2: the copy goes through" "0" "$_r16"
+check "...the hold left on the renamed snapshot is released (found by its GUID)" "0" \
+      "$(zfs holds -H "$S16@recv-5252-1" 2>/dev/null | grep -c zfssnapall)"
+zfs destroy "$S16@recv-5252-1" 2>/dev/null
+check "...and pvesr can destroy it now" "0" \
+      "$(zfs list -H -o name -t snapshot "$S16@recv-5252-1" >/dev/null 2>&1 && echo 1 || echo 0)"
 
 # ============================================================================
 # S7. Hygiene after everything: no held snapshots, no leftover state.

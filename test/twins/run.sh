@@ -534,7 +534,10 @@ f1_case() {   # <name> <REL_RC> <HOLDS> <LIST> <remote: ""|255|0>
               holds)   case "$F1_HOLDS" in held) printf 'hdd/src@old\tzfssnapall_inflight\tWed Nov 25 18:00 2026\n'; return 0 ;;
                                            notag) printf 'hdd/src@old\tother_tag\tWed Nov 25 18:00 2026\n'; return 0 ;;
                                            *) echo "cannot open 'hdd/src@old': permission denied" >&2; return 1 ;; esac ;;
-              list)    case "$F1_LIST" in gone) echo "cannot open 'hdd/src@old': dataset does not exist" >&2; return 1 ;;
+              # REV-20261128-B01 F2: a legacy record whose name is gone is cleared only when no
+              # snapshot of the dataset carries the tag -- the scan reads userrefs (none here).
+              list)    case "$*" in *userrefs*) return 0 ;; esac
+                       case "$F1_LIST" in gone) echo "cannot open 'hdd/src@old': dataset does not exist" >&2; return 1 ;;
                                           *) echo "cannot open 'hdd/src@old': permission denied" >&2; return 1 ;; esac ;;
           esac
       }
@@ -565,6 +568,165 @@ if [ "$_f1" = "$_f1_want" ] && [ $_f1_wire -eq 1 ]; then
 else
     FAIL=$((FAIL+1)); echo "FAIL F1 (REV-20261125-B01) stale hold release fails open"
     echo "     got:  $_f1"; echo "     want: $_f1_want  wiring: $_f1_wire"
+fi
+
+# REV-20261128-B01 (round 2 of #61). The sent snapshot is found by its exact GUID, never by
+# the old name a rename may have given to ANOTHER snapshot, and the in-flight record (the only
+# reference to its hold) is dropped only when the hold is proved gone. One zfs stub, driven
+# by files: rows = `zfs list name,guid` (short name TAB guid), $d/relrc = release status,
+# $d/holds = `zfs holds` output, $d/bmguid = the GUID `zfs get guid` reports for a bookmark,
+# $d/old = an old bookmark exists. Every call lands in $d/calls.
+g1_lib() {   # <dir> -- sourced lib with the stub, in the caller's subshell
+    VERBOSE=0; LOCKDIR="$1"; G1D="$1"
+    . "$REPO/lib-zfs-snap.sh" 2>/dev/null
+    zfs() {
+        echo "zfs $*" >> "$G1D/calls"
+        case "$1 $*" in
+            "list "*name,guid*)    [ -f "$G1D/rows.fail" ] && return 1
+                                   sed 's#^#hdd/src@#' "$G1D/rows"; return 0 ;;
+            "list "*userrefs*)     return 0 ;;
+            "list "*bookmark*)     case "$*" in *-new) return 1 ;; esac; [ -f "$G1D/old" ] ;;
+            "list "*)              return 0 ;;
+            "release "*)           return "$(cat "$G1D/relrc" 2>/dev/null || echo 0)" ;;
+            "holds "*)             cat "$G1D/holds" 2>/dev/null; return 0 ;;
+            "get "*)               cat "$G1D/bmguid" 2>/dev/null; return 0 ;;
+            *)                     return 0 ;;
+        esac
+    }
+}
+GA=9007199254740992; GB=9007199254740993; GX=18446744073709551557
+# A -- exact GUID text: GA and GB are one apart above 2^53 (equal as awk doubles).
+d="$pg_tmp/g1a"; mkdir -p "$d"
+printf 'a\t%s\nb\t%s\n' "$GA" "$GB" > "$d/rows"
+( g1_lib "$d"
+  r1=$(snap_name_by_guid hdd/src "$GB"); e1=$?
+  r2=$(snap_name_by_guid hdd/src 9007199254740994); e2=$?
+  printf 'a\t%s\nb\t%s\n' "$GB" "$GB" > "$d/rows"; r3=$(snap_name_by_guid hdd/src "$GB"); e3=$?
+  touch "$d/rows.fail"; r4=$(snap_name_by_guid hdd/src "$GB"); e4=$?
+  echo "$r1:$e1 $r2:$e2 $r3:$e3 $r4:$e4" > "$d/out"
+) >/dev/null 2>&1
+if [ "$(cat "$d/out" 2>/dev/null)" = "b:0 :1 :2 :2" ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 snap_name_by_guid: exact text GUID above 2^53, none = 1, two = 2, unreadable = 2"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 snap_name_by_guid exact GUID"; echo "     got: $(cat "$d/out" 2>/dev/null) want: b:0 :1 :2 :2"
+fi
+# B -- reused name: @B now belongs to GX, the held snapshot (GB) is @recv-1. The hold is
+# released on @recv-1 and never on @B; the record is cleared.
+d="$pg_tmp/g1b"; mkdir -p "$d"
+printf 'B\t%s\nrecv-1\t%s\n' "$GX" "$GB" > "$d/rows"
+( g1_lib "$d"
+  record_inflight_snap tank/dst hdd/src hdd/src@B "$GB"
+  release_inflight tank/dst hdd/src; echo "rc=$?" > "$d/rc"
+  read_inflight_snap tank/dst hdd/src > "$d/left"
+) >/dev/null 2>&1
+if [ "$(cat "$d/rc")" = "rc=0" ] && [ ! -s "$d/left" ] \
+   && grep -qx 'zfs release zfssnapall_inflight hdd/src@recv-1' "$d/calls" \
+   && ! grep -q 'release .*hdd/src@B$' "$d/calls"; then
+    PASS=$((PASS+1)); echo "PASS B01r2 a reused name: the hold is released on the snapshot carrying the GUID, never on the name's new owner"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 reused name"; echo "     rc: $(cat "$d/rc") left: $(cat "$d/left") calls: $(tr '\n' '|' < "$d/calls")"
+fi
+# C -- lookup failure and release denied: rc 1, no release by name, record (both lines) kept.
+d="$pg_tmp/g1c"; mkdir -p "$d"; printf 'B\t%s\n' "$GB" > "$d/rows"; touch "$d/rows.fail"
+( g1_lib "$d"
+  record_inflight_snap tank/dst hdd/src hdd/src@B "$GB"
+  release_inflight tank/dst hdd/src; echo "rc=$?" > "$d/rc"
+  echo "$(read_inflight_snap tank/dst hdd/src) $(read_inflight_guid tank/dst hdd/src)" > "$d/left"
+) >/dev/null 2>&1
+d2="$pg_tmp/g1c2"; mkdir -p "$d2"; printf 'recv-1\t%s\n' "$GB" > "$d2/rows"; echo 1 > "$d2/relrc"
+printf 'hdd/src@recv-1\tzfssnapall_inflight\tFri Nov 28 10:00 2026\n' > "$d2/holds"
+( g1_lib "$d2"
+  record_inflight_snap tank/dst hdd/src hdd/src@B "$GB"
+  release_inflight tank/dst hdd/src; echo "rc=$?" > "$d2/rc"
+  echo "$(read_inflight_snap tank/dst hdd/src) $(read_inflight_guid tank/dst hdd/src)" > "$d2/left"
+) >/dev/null 2>&1
+if [ "$(cat "$d/rc")" = "rc=1" ] && [ "$(cat "$d/left")" = "hdd/src@B $GB" ] && ! grep -q '^zfs release' "$d/calls" \
+   && [ "$(cat "$d2/rc")" = "rc=1" ] && [ "$(cat "$d2/left")" = "hdd/src@B $GB" ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 GUID lookup unreadable / release denied on the renamed snapshot: rc 1, nothing released by name, record with its GUID kept"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 fail-open cleanup"; echo "     lookup: $(cat "$d/rc") $(cat "$d/left") | denied: $(cat "$d2/rc") $(cat "$d2/left")"
+fi
+# D -- legacy record (name only), name gone, the tag still on another snapshot: kept.
+d="$pg_tmp/g1d"; mkdir -p "$d"
+( g1_lib "$d"
+  zfs() {
+      echo "zfs $*" >> "$G1D/calls"
+      case "$*" in
+          release*) return 1 ;;
+          "holds -H hdd/src@old") echo "cannot open 'hdd/src@old': dataset does not exist" >&2; return 1 ;;
+          *userrefs*) printf 'hdd/src@recv-9\t1\n' ;;
+          "holds -H 'hdd/src@recv-9' "|"holds -H hdd/src@recv-9") printf 'hdd/src@recv-9\tzfssnapall_inflight\tx\n' ;;
+          "list -H -o name -- hdd/src@old") echo "cannot open 'hdd/src@old': dataset does not exist" >&2; return 1 ;;
+      esac
+  }
+  record_inflight_snap tank/dst hdd/src hdd/src@old
+  release_stale_inflight tank/dst hdd/src hdd/src@new "" "" "$GB"; echo "rc=$?" > "$d/rc"
+  read_inflight_snap tank/dst hdd/src > "$d/left"
+) >/dev/null 2>&1
+if [ "$(cat "$d/rc")" = "rc=1" ] && [ "$(cat "$d/left")" = "hdd/src@old" ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 a legacy record whose name is gone is kept while another snapshot still carries the tag"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 legacy record, renamed held snapshot"; echo "     rc: $(cat "$d/rc") left: $(cat "$d/left") calls: $(tr '\n' '|' < "$d/calls")"
+fi
+# E -- bookmark: reused name -> made from @recv-1 (GUID GB); old destroyed only after the new
+# one carries GB; final made, spare destroyed. F -- no snapshot carries the GUID -> nothing
+# made or destroyed, rc 1. G -- the new bookmark reports another GUID (renamed between the
+# lookup and the bookmark) -> spare destroyed, the old bookmark untouched, rc 1.
+bm_case() {   # <dir> <rows> <bmguid> -> "rc=<n>" and the zfs bookmark/destroy calls
+    local d="$1"; mkdir -p "$d"; printf "$2" > "$d/rows"; echo "$3" > "$d/bmguid"; touch "$d/old"
+    ( g1_lib "$d"
+      record_send_bookmark hdd/src B tank/dst "" "" "" "$GB"; echo "rc=$?" > "$d/rc"
+    ) >/dev/null 2>&1
+    printf '%s %s\n' "$(cat "$d/rc")" "$(grep -E '^zfs (bookmark|destroy)' "$d/calls" | sed 's/tgt-[0-9a-f]*/T/g' | tr '\n' '|')"
+}
+_e=$(bm_case "$pg_tmp/g1e" "B\t$GX\nrecv-1\t$GB\n" "$GB")
+_f=$(bm_case "$pg_tmp/g1f" "B\t$GX\n" "$GB")
+_g=$(bm_case "$pg_tmp/g1g" "B\t$GX\nrecv-1\t$GB\n" "$GX")
+_ew="rc=0 zfs bookmark hdd/src@recv-1 hdd/src#T-new|zfs destroy hdd/src#T|zfs bookmark hdd/src@recv-1 hdd/src#T|"
+_fw="rc=1 "
+_gw="rc=1 zfs bookmark hdd/src@recv-1 hdd/src#T-new|"
+if [ "$_e" = "$_ew" ] && [ "$_f" = "$_fw" ] && [ "$_g" = "$_gw" ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 send bookmark: by exact GUID, old one destroyed only after the new one carries it; no GUID or a wrong GUID keeps the old one"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 send bookmark"
+    echo "     E got: $_e"; echo "       want: $_ew"; echo "     F got: $_f"; echo "     G got: $_g"; echo "       want: $_gw"
+fi
+# I -- after a RESUMED transfer the record's GUID is bookmarked before the hold goes, but
+# only when the target carries that GUID (the stream landed): rows with GB -> a bookmark from
+# @recv-1; rows without it -> no bookmark call, rc 1. Both engines call it before the resume
+# branch's release_inflight.
+ri_case() {   # <dir> <rows>
+    local d="$1"; mkdir -p "$d"; printf "$2" > "$d/rows"; echo "$GB" > "$d/bmguid"
+    ( g1_lib "$d"
+      record_inflight_snap tank/dst hdd/src hdd/src@B "$GB"
+      bookmark_resumed hdd/src tank/dst "" "" "" ""; echo "rc=$?" > "$d/rc"
+    ) >/dev/null 2>&1
+    printf '%s %s\n' "$(cat "$d/rc")" "$(grep -cE '^zfs bookmark' "$d/calls")"
+}
+_ri1=$(ri_case "$pg_tmp/g1i1" "recv-1\t$GB\n"); _ri2=$(ri_case "$pg_tmp/g1i2" "B\t$GX\n")
+_riw=1
+for _e2 in snapget.sh snapsend.sh; do
+    grep -A1 '^ *bookmark_resumed "\$src_dataset" "\$tgt_dataset"' "$REPO/$_e2" | grep -q 'release_inflight "\$tgt_dataset" "\$src_dataset"' || _riw=0
+done
+if [ "$_ri1" = "rc=0 2" ] && [ "$_ri2" = "rc=1 0" ] && [ $_riw -eq 1 ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 a resumed transfer bookmarks the recorded GUID before its hold goes, only when the target carries it"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 bookmark after a resume"; echo "     landed: $_ri1 (want rc=0 2)  absent: $_ri2 (want rc=1 0)  wiring: $_riw"
+fi
+# H -- wiring, both engines: no cleanup by name is left; the success path releases the hold
+# only AFTER record_send_bookmark; the record carries the sent GUID.
+_hw=1
+for _e2 in snapget.sh snapsend.sh; do
+    grep -qE '^[^#]*(release_snapshot|clear_inflight_snap) ' "$REPO/$_e2" && _hw=0
+    _b=$(grep -n 'record_send_bookmark "\$src_dataset" "\$latest_snap"' "$REPO/$_e2" | tail -1 | cut -d: -f1)
+    _r=$(grep -n 'release_inflight "\$tgt_dataset" "\$src_dataset"' "$REPO/$_e2" | tail -1 | cut -d: -f1)
+    [ -n "$_b" ] && [ -n "$_r" ] && [ "$_r" -gt "$_b" ] || _hw=0
+    grep -q 'record_inflight_snap "\$tgt_dataset" "\$src_dataset" "\$snapshot" "\$sent_guid"' "$REPO/$_e2" || _hw=0
+done
+if [ $_hw -eq 1 ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 both engines: cleanup only through release_inflight, hold released after the bookmark, record with the sent GUID"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 engine wiring of the hold lifecycle"
 fi
 
 # #4/#16 (kancelaria 2026-11-25): "dopisane 0B" for a 43-minute passive replica copy -- the
