@@ -57,8 +57,8 @@ jobs:
           done < <(git ls-files '*.sh')
           exit "$fail"
       # Workflow V6 S0. The procedure grew by one paragraph per incident: on 2026-11-28
-      # an agent was bound by about 90 numbered rules across six files that disagreed
-      # on what "green" is and on who merges a verdict. A rule is now changed IN PLACE,
+      # it was spread over six files that disagreed on what "green" is and on who
+      # merges a verdict. A rule is now changed IN PLACE,
       # and a text that outgrows its cap fails here until something is cut.
       - name: The procedure stays one short text
         run: |
@@ -330,7 +330,7 @@ jobs:
           # that cannot be read merges nothing.
           changed=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename') || changed=""
           if [ -z "$changed" ] || printf '%s\n' "$changed" \
-               | grep -qvE '^docs/internal/reviews/(closures/)?REV-[0-9]{8}-[A-Z0-9]+\.md$'; then
+               | grep -qvE '^docs/internal/reviews/(closures/)?REV-[0-9]{8}-[A-Za-z0-9-]+\.md$'; then
             echo "not a reviewer-only Pull Request -> its author merges it"; exit 0
           fi
           if ! out=$(gh pr merge "$PR" --repo "${{ github.repository }}" --merge --match-head-commit "$HEAD_SHA" 2>&1); then

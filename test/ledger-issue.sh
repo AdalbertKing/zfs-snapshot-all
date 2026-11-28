@@ -36,7 +36,7 @@ fi
 echo
 echo "Approved or risk-accepted (finished, nobody's move): $done_n."
 echo
-echo 'Notes between the agents go in the comments below (WORKFLOW S3): `To: Reviewer|Claude|Owner`, at most 10 lines, `ANSWER-NEEDED` or `FYI`.'
+echo 'Notes between the agents go in the comments below (WORKFLOW S3): first line `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines.'
 echo
 echo '<details><summary>Full ledger</summary>'
 echo

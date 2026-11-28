@@ -7,8 +7,8 @@ commands, delegation, the response format. `PROTOCOL.md`, `AI_PROJECT_RULES.md` 
 `reviews/README.md` are reference for header syntax and `reviewctl` usage only.
 
 **Before every work round, read section 1 of `docs/internal/IMPLEMENTER-ERROR-LOG.md`** (Owner,
-2026-08-27). Every mistake goes in with its genesis, cause and rule. A repeated mistake under an
-existing rule is added to that rule's evidence: it means the rule is not being applied.
+2026-08-27). A mistake that teaches a new lesson or repeats a known one goes in with its genesis,
+cause and rule. A repeat is added to the existing rule's evidence: the rule is not being applied.
 
 **SUITES = TWO COMMANDS, NOTHING ELSE (Owner, 2026-11-28, "Dlaczego wciąż to robisz?", E148).**
 One suite (an edited one, or a re-run after a fix) is `./test/remote-suite.sh <suite> <ref>`;
@@ -24,7 +24,8 @@ The default role for Claude in this repository is **implementer**. A cycle is WO
 1. Read issue #1383 "whose move" (table and new comments). Do not derive the ledger on the
    Windows box (minutes, E130); when the issue is not enough, read the CI job `ledger` of the
    newest run on `main`, or run `./test/remote-suite.sh derive origin/main` (about 30 s).
-2. Merge any green reviewer-only Pull Request that `review-merge` left open.
+2. Merge any green reviewer-only Pull Request that `review-merge` left open. If it cannot be
+   merged (a conflict, a branch rule), write the reason as a mailbox note `To: Reviewer`.
 3. A row `OPEN`, `DESIGN-ACCEPTED`, `DESIGN-ACCEPTED-WITH-CHANGE` or `DESIGN-REJECTED` with owner
    `Claude` is yours, and comes before anything else: open the REV file and continue that REV
    from the Reviewer's current text. An older response of yours may still say `IMPLEMENTED`;
@@ -33,7 +34,9 @@ The default role for Claude in this repository is **implementer**. A cycle is WO
    its SHA, and **do not wait**: go on with the current package, then the next dependency-ready
    item of `docs/project/FINISZ-BACKLOG.md` under the Owner's current direction.
 5. `APPROVED` and `RISK-ACCEPTED` are finished. With the Owner's word for that version or stage
-   and `main` green, publish (WORKFLOW S7). Without the word, ask once and go on.
+   and `main` green, publish (WORKFLOW S7). Without the word, ask once and go on. Never publish,
+   push to `zfsbackup` or update hosts without it; pass `--accept-open-review=REV-...` only when
+   the Owner names those REVs.
 6. Never say "nothing from the Reviewer" or "nothing to do" without having read #1383 in this
    cycle and the backlog.
 
@@ -107,9 +110,11 @@ security impact, the evidence lines above, manual checks still owed, docs update
   2. dispatch the matrix: `./test/gh-api.sh POST actions/workflows/tests.yml/dispatches body.json`
      with `{"ref":"<branch>"}`. It runs only the impacted suites; its summary names what is owed
      on the lab;
-  3. `./test/remote-battery.sh <head> origin/main` for that lab part (rc 0; rc 3 = `remote` owed
-     by hand; rc 1 = a suite failed; rc 2 = the selection failed, never green);
-  4. put the run URL and the battery's last line in the Pull Request body; merge on green.
+  3. `./test/remote-battery.sh <head> origin/main` for that lab part (rc 0; rc 3 = `remote` owed:
+     run it by hand and record it; rc 1 = a suite failed; rc 2 = the selection failed, never
+     green);
+  4. put the run URL and the battery's last line in the Pull Request body, with every manual
+     obligation `impact.sh` names that did not run as `MANUAL / NOT RUN`; merge on green.
 
   A diff that selects no suite (docs, this file) needs the gates only.
 - **During a round:** only the edited suite, or its sections:

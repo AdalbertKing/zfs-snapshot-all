@@ -29,20 +29,22 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
 - One verdict for the whole submitted SHA, in `docs/internal/reviews/REV-YYYYMMDD-NNN.md`, with
   the machine headers `rev`, `verdict` (`APPROVED` or `CHANGES-REQUIRED`) and
-  `reviewed-implementation` (the SHA in the response's `implementation:` header). Use
-  `./test/reviewctl.sh approve` where you can run it; header syntax is in `reviews/README.md`.
+  `reviewed-implementation` (the SHA in the response's `implementation:` header). An approval
+  can be written by `./test/reviewctl.sh approve REV --implementation=<sha>
+  --expected-parent=<main sha>`; a rejection is written by hand. Syntax: `reviews/README.md`.
 - Sort every observation before writing it. A **BLOCKER** names the broken contract and carries a
   reproduction that fails on the submitted SHA, or names an impacted suite with no result for
   this code tree, or (destructive and security contracts only) gives the exact unsafe code path
   with its inputs. Everything else is a **NOTE** and does not change the verdict. No blocker
   means `APPROVED`.
-- List every blocker you can see in the first verdict, with its class. A second verdict looks at
-  the delta.
+- List every blocker you can see in the first verdict. Name each blocker's class (the kind of
+  defect, in a few words) and write "class repeated" when this REV already rejected that class
+  once: the Implementer then owes a design, not code. A second verdict looks at the delta.
 - Test evidence is the dispatched CI run and the battery line in the Pull Request body. Do not
   run suites, do not ask for a rerun of a code tree that has a result, and do not write "not
   independently verified" as a finding.
 - Release provenance, Owner authorisations, migration plans and process design are not findings.
-  Put them in a mailbox note.
+  Put them in a mailbox note `To: Claude`.
 
 ## Publishing the verdict (WORKFLOW S3)
 

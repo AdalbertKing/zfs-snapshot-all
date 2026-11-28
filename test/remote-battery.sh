@@ -1,5 +1,5 @@
 #!/bin/bash
-# remote-battery.sh -- run, on the test host, every suite a change obliges.
+# remote-battery.sh -- run, on the test host, the suites a change obliges that CI cannot run.
 #
 #   ./test/remote-battery.sh [--all] <ref> [base]        (base defaults to origin/main)
 #

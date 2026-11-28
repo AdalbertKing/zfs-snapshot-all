@@ -793,15 +793,16 @@ Co zmierzono (ślad w repo i w PR-ach, 2026-11-15..28) i co z tego wynikło w
 - **Blokery bez reprodukcji.** Z 15 rund odrzuceń w 20 wątkach 11 opierało się na kontrprzykładzie
   opisanym słowami. → S5: bloker ma reprodukcję, która nie przechodzi na zgłoszonym SHA (wyjątek:
   kontrakt destrukcyjny, którego nie wolno uruchomić); reszta to uwaga i nie zmienia werdyktu.
-- **Testy uruchamiane bez potrzeby.** Dyspozycja CI uruchamiała wszystkie 51 suit dla każdej
-  zmiany, a bateria na pve9 powtarzała seryjnie te same suity (37 suit: 1754 s, REV-20261127-B01).
-  → S6: jedna definicja zielonego; dyspozycja buduje macierz tylko z suit objętych zmianą
+- **Testy uruchamiane bez potrzeby.** Ręczne uruchomienie macierzy CI (`workflow_dispatch`)
+  wykonywało wszystkie 51 suit dla każdej zmiany, a bateria na pve9 powtarzała seryjnie te same suity (37 suit: 1754 s, REV-20261127-B01).
+  → S6: jedna definicja zielonego; ręczne uruchomienie buduje macierz tylko z suit objętych zmianą
   (`ci-suites.sh --impacted`), bateria uruchamia tylko to, czego CI nie potrafi; dowód należy do
   drzewa kodu i nie jest powtarzany.
-- **Pytania do właściciela.** → S8: tylko słowo „publikuj” (wolno z góry, także dla etapu),
-  produkcja, przyjęcie ryzyka, priorytet. Implementator nie czeka na werdykt: recenzja blokuje
+- **Pytania do właściciela.** → S8: tylko słowo „publikuj”, produkcja, przyjęcie ryzyka,
+  priorytet i zebrane uwagi do procedury raz na wydanie. Implementator nie czeka na werdykt: recenzja blokuje
   wydanie, nie rozwój.
 
-Do decyzji właściciela, nie włączone tą zmianą: stałe słowo „publikuj” dla całego etapu (S7.2);
-harmonogram cykli obu agentów zamiast uruchamiania ręcznego (S4); wpis dyspozycji
-`actions/workflows/tests.yml/dispatches` na listę dozwolonych poleceń w `.claude/settings.json`.
+Do decyzji właściciela. Procedura to dopuszcza, ale żadne z tych słów nie padło, więc nic z tego
+nie obowiązuje: słowo „publikuj” dane z góry dla całego etapu (S7.2); harmonogram cykli obu
+agentów zamiast uruchamiania ręcznego (S4); dopisanie wywołania
+`actions/workflows/tests.yml/dispatches` do dozwolonych poleceń w `.claude/settings.json`.
