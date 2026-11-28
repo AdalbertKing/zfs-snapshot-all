@@ -6,19 +6,32 @@
 # were -- see the reminder job at the bottom, which exists to keep that visible
 # rather than tucked in a comment.
 #
-# Work reaches main through Pull Requests (direct-main ended 2026-08-14,
-# docs/AI_PROJECT_RULES.md). The gates below -- syntax, graph, ledger, release --
-# are half of "green" before a merge; the other half is test/remote-battery.sh on
-# pve9 with rc 0 (docs/project/WORKFLOW.md W2). While the repository is private
-# the suite matrix runs only on a manual dispatch (see `discover`). This also runs
-# on push to main, to catch what a merge broke.
+# Work reaches main through Pull Requests (direct-main ended 2026-08-14). GREEN
+# before a merge is defined once, in docs/project/WORKFLOW.md S6:
+#   1. the gates below -- syntax, graph, ledger, release -- on every push;
+#   2. the impacted suites, each once per code tree: the ones CI can run by ONE
+#      dispatch of this workflow on the head branch (`discover` cuts the matrix to
+#      what the diff against origin/main obliges), the ones it cannot (root, real
+#      ZFS) by test/remote-battery.sh on the lab.
+# A diff that obliges no suite is green on the gates alone. While the repository
+# is private the matrix runs only on that dispatch. This also runs on push to
+# main, to catch what a merge broke.
 name: tests
 
 on:
   push:
     branches: [main]
   pull_request:
+    # ready_for_review: a reviewer-only Pull Request opened as a draft is merged by
+    # `review-merge` once it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "impacted = only the suites the diff against origin/main obliges; all = every CI suite"
+        type: choice
+        options: [impacted, all]
+        default: impacted
 
 permissions:
   contents: read
@@ -43,6 +56,24 @@ jobs:
             fi
           done < <(git ls-files '*.sh')
           exit "$fail"
+      # Workflow V6 S0. The procedure grew by one paragraph per incident: on 2026-11-28
+      # an agent was bound by about 90 numbered rules across six files that disagreed
+      # on what "green" is and on who merges a verdict. A rule is now changed IN PLACE,
+      # and a text that outgrows its cap fails here until something is cut.
+      - name: The procedure stays one short text
+        run: |
+          set -u
+          fail=0
+          while read -r max f; do
+            n=$(wc -l < "$f")
+            if [ "$n" -gt "$max" ]; then echo "FAIL $f: $n lines, cap $max -- cut text, do not append"; fail=1
+            else echo "ok   $f ($n/$max)"; fi
+          done <<'CAPS'
+          240 docs/project/WORKFLOW.md
+          200 CLAUDE.md
+          60 AGENTS.md
+          CAPS
+          exit "$fail"
 
   graph:
     name: dependency graph matches the tree
@@ -66,7 +97,8 @@ jobs:
     runs-on: ubuntu-latest
     # 2026-11-28 (owner: "I am not here to paste between you"): the Reviewer read docs/STAN.md
     # for whose move, because the ledger existed only in this job's summary. On a push to
-    # main the job also overwrites the body of issue #1383, the one place both sides read.
+    # main the job also overwrites the body of issue #1383, the one place both sides read
+    # (test/ledger-issue.sh writes the text; WORKFLOW S3, S4).
     permissions:
       contents: read
       issues: write
@@ -82,27 +114,15 @@ jobs:
       - run: |
           ./test/reviewctl.sh --derive "$(git rev-parse HEAD)" > "$RUNNER_TEMP/ledger.md"
           echo "== rows that are somebody's move"
-          grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|APPROVED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" || echo "(none)"
+          grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" || echo "(none)"
           cat "$RUNNER_TEMP/ledger.md" >> "$GITHUB_STEP_SUMMARY"
       - name: write the ledger into issue 1383
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          {
-            echo "**Whose move on \`main\` = \`$(git rev-parse --short=8 HEAD)\`** ($(date -u '+%Y-%m-%d %H:%M UTC'), CI run ${{ github.run_id }}). Written by CI on every push to main; do not edit."
-            echo
-            echo '| REV | State | Owner |'
-            echo '|---|---|---|'
-            grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|APPROVED|RISK-ACCEPTED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" \
-              | awk -F'|' '{ print "|" $2 "|" $3 "|" $4 "|" }' || true
-            echo
-            echo '<details><summary>Full ledger</summary>'
-            echo
-            cat "$RUNNER_TEMP/ledger.md"
-            echo
-            echo '</details>'
-          } > "$RUNNER_TEMP/issue.md"
+          ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$(git rev-parse HEAD)" \
+            "$(date -u '+%Y-%m-%d %H:%M UTC'), CI run ${{ github.run_id }}" > "$RUNNER_TEMP/issue.md"
           gh issue edit 1383 --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/issue.md"
 
   release:
@@ -155,30 +175,58 @@ jobs:
   # PRIVATE REPOSITORY (owner 2026-11-15): Actions minutes on a private repository are
   # counted: a full run had 55 jobs (measured 2026-11-15), each billed as at least a
   # minute, skipped bodies included. While the repository is private the matrix runs
-  # only on a manual dispatch; the battery runs on pve9 instead (test/remote-battery.sh),
-  # and the gates above -- syntax, graph, ledger, release -- keep running here.
+  # only on a manual dispatch, and the gates above -- syntax, graph, ledger, release --
+  # keep running here.
+  #
+  # ONE DISPATCH PER CODE TREE, IMPACTED SUITES ONLY (owner 2026-11-28, WORKFLOW S6). A
+  # dispatch used to run every CI suite whatever the diff was. On a branch it now builds
+  # the matrix from `ci-suites.sh --impacted=origin/main...HEAD`, so a suite the change
+  # cannot reach gets no job at all; that script widens back to everything on any doubt.
+  # A dispatch on main, or with scope=all, runs everything. The summary names what ran
+  # here and what is owed on the lab, so the evidence for a head is this run's page and
+  # not a sentence in a Pull Request.
   discover:
-    name: which suites need nothing but bash
+    name: which suites this run owes
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     outputs:
       suites: ${{ steps.list.outputs.suites }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: list
-        run: echo "suites=$(./test/ci-suites.sh --json)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -u
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ inputs.scope }}" != all ] \
+             && [ "${{ github.ref_name }}" != main ] && git rev-parse -q --verify origin/main >/dev/null; then
+            range=origin/main...HEAD
+            suites=$(./test/ci-suites.sh --json --impacted="$range")
+            lab=$(./test/impact.sh --suites "$range" 2>/dev/null | grep -vxF -f <(./test/ci-suites.sh) | tr '\n' ' ' || true)
+            {
+              echo "**Code tree** \`$(git ls-tree -r HEAD | grep -vP '\t(docs/|.*\.md$)' | git hash-object --stdin | cut -c1-12)\` at \`$(git rev-parse --short=8 HEAD)\`, diff \`$range\`."
+              echo "**Run here (impacted, CI-capable):** \`$suites\`"
+              echo "**Owed on the lab (test/remote-battery.sh):** ${lab:-none}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            suites=$(./test/ci-suites.sh --json)
+            echo "**Every CI suite** (event ${{ github.event_name }}, ref ${{ github.ref_name }})." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
 
   suites:
     name: ${{ matrix.suite }}
     runs-on: ubuntu-latest
     needs: discover
+    # An empty matrix is a change that obliges no CI suite: no job, not a failure.
+    if: ${{ needs.discover.outputs.suites != '[]' }}
     strategy:
       fail-fast: false
       matrix:
         # DERIVED from deps.conf, never listed here. This used to be seven names
         # inline under a comment claiming they were "exactly the suites whose
         # deps.conf entry says needs = nothing". They were not -- twenty-nine
-        # qualify -- and nothing checked it. The twenty-two that fell out did not
+        # qualified then -- and nothing checked it. The twenty-two that fell out did not
         # stop being run; they moved onto the implementer's machine, serially,
         # where a suite costs 13-25 minutes against seconds on a runner. See
         # test/ci-suites.sh, which is now the only list.
@@ -201,9 +249,10 @@ jobs:
       # runner. Selection is the SAME graph impact.sh --verify keeps honest, so a
       # skip here can never disagree with the declared dependency edges.
       #
-      # Fail SAFE, never silently narrow coverage: a push to main or a manual
-      # dispatch runs everything; a change to the graph or CI plumbing or a hub
-      # library runs everything; a file the graph does not know about makes
+      # Fail SAFE, never silently narrow coverage: a push to main runs everything;
+      # a dispatch runs every suite `discover` put in the matrix (already cut to the
+      # impacted ones, by the same rules); a change to the graph or CI plumbing or a
+      # hub library runs everything; a file the graph does not know about makes
       # impact.sh emit __ALL__, which also runs everything.
       - name: Gate on impact
         id: gate
@@ -211,7 +260,7 @@ jobs:
           set -u
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run=1" >> "$GITHUB_OUTPUT"
-            echo "event ${{ github.event_name }} -> full battery"; exit 0
+            echo "event ${{ github.event_name }} -> every suite in the matrix runs"; exit 0
           fi
           base='${{ github.event.pull_request.base.sha }}'
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
@@ -246,6 +295,52 @@ jobs:
           echo "${{ matrix.suite }}: $st" >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=$st::${{ matrix.suite }}"
           exit "$rc"
+
+  # A VERDICT REACHES MAIN WITHOUT WAITING FOR ANYBODY (Workflow V6 S3).
+  # Both agents work through one GitHub account and neither wakes the other. The
+  # Reviewer's verdict sat in an open Pull Request until the implementer's next
+  # session merged it: 9 h 45 min for #1362, 43 min for #1356, and the fix for the
+  # first was started before its rejection was on main. A Pull Request that changes
+  # ONLY reviewer-owned review files is merged here once the four gates are green,
+  # and the whose-move issue is rewritten at once (a merge made with this token
+  # starts no workflow of its own). Anything else is left to its author. A draft is
+  # left alone. If the merge is refused (branch rules, a conflict), the reason is
+  # printed and the Pull Request stays open for a hand merge (S3).
+  review-merge:
+    name: merge a reviewer-only pull request
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [shellcheck-syntax, graph, ledger, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -u
+          changed=$(git diff --name-only "$BASE"...HEAD)
+          if [ -z "$changed" ] || printf '%s\n' "$changed" \
+               | grep -qvE '^docs/internal/reviews/(closures/)?REV-[0-9]{8}-[A-Z0-9]+\.md$'; then
+            echo "not a reviewer-only Pull Request -> its author merges it"; exit 0
+          fi
+          if ! out=$(gh pr merge "$PR" --repo "${{ github.repository }}" --merge --match-head-commit "$HEAD_SHA" 2>&1); then
+            echo "::warning title=verdict NOT merged::$out"
+            echo "PENDING-MERGE: #$PR -- $out" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          echo "merged #$PR" >> "$GITHUB_STEP_SUMMARY"
+          git fetch -q origin main
+          ./test/reviewctl.sh --derive origin/main > "$RUNNER_TEMP/ledger.md"
+          ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$(git rev-parse origin/main)" \
+            "$(date -u '+%Y-%m-%d %H:%M UTC'), after merging #$PR" > "$RUNNER_TEMP/issue.md"
+          gh issue edit 1383 --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/issue.md"
 
   privileged-reminder:
     name: what this workflow did NOT run
