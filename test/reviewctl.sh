@@ -44,8 +44,13 @@ err() { echo "reviewctl: $*" >&2; ERRORS=$((ERRORS+1)); }
 # Deliberately anchored and whole-line: a header is a fact, not a phrase that
 # happens to appear. Anything malformed is left EMPTY so the caller fails
 # closed rather than inheriting a half-parsed value.
+#
+# One process, and it stops at the first match (2026-11-28): this used to be
+# `sed -n 's|...|\1|p' | head -1`, two processes for each of the ~1800 header
+# reads of one verification. The pattern and the answer (the first matching line)
+# are the same.
 hdr() {   # <file> <field>
-    sed -n "s|^<!-- $2: *\\([^ ][^>]*[^ ]\\) *-->$|\\1|p" "$1" 2>/dev/null | head -1
+    sed -n "\\|^<!-- $2: *\\([^ ][^>]*[^ ]\\) *-->$|{s||\\1|p;q;}" "$1" 2>/dev/null
 }
 
 # ---- commit-bearing headers must name something the reviewer can fetch -----
@@ -99,6 +104,44 @@ pubref() {
         || { echo "reviewctl: publication ref '$ref' does not resolve to a commit" >&2; return 1; }
     echo "$ref"
 }
+# gitrepo() is always called as $(gitrepo), in a subshell, so the GITREPO it set
+# never came back and every call asked git again: 1346 times in one verification
+# of 155 reviews (2026-11-28). Asked once here, in this shell, the answer is
+# inherited by every later subshell.
+gitrepo >/dev/null
+
+# THE FAST PATH OF REACHABILITY (2026-11-28). One verification asked git about
+# ~520 commit headers one by one: is there a repository, what is the publication
+# ref, does the commit exist, is it an ancestor -- over 7000 processes, 40 s on
+# Linux and 11.5 minutes on the Windows box (E130), in the graph gate, the ledger
+# gate, the issue writer and four times in test/impact.
+#
+# reach_fast answers ONLY "yes". The ancestors of a ref are listed once
+# (`git rev-list`), and a commit id found in that list exists and is reachable
+# from the ref: exactly what `cat-file -e` followed by `merge-base --is-ancestor`
+# establish. Anything not in the list -- a commit that does not exist, one that is
+# not reachable, a tag object, a ref that does not resolve, no repository at all --
+# is NOT decided here: the caller goes on to the unchanged checks below, which
+# produce the same refusals with the same words as before.
+declare -A REACH_SET=() REACH_LOADED=()
+reach_fast() {   # <ref> <40-hex sha> -> 0 when the sha is an ancestor of the ref (or the ref itself)
+    local ref="$1" sha="$2" g c tip
+    [ -n "$ref" ] || return 1
+    if [ -z "${REACH_LOADED[$ref]:-}" ]; then
+        REACH_LOADED[$ref]=1
+        g="$(gitrepo)"
+        tip="$(git -C "$g" rev-parse --verify -q "$ref^{commit}" 2>/dev/null)" || return 1
+        while IFS= read -r c; do REACH_SET["$ref $c"]=1; done < <(git -C "$g" rev-list "$tip" 2>/dev/null)
+    fi
+    [ -n "${REACH_SET["$ref $sha"]:-}" ]
+}
+# The publication ref as require_commit would compute it, when it can be read
+# without asking git: an explicit REVIEWCTL_PUBREF, or the choice already made.
+PUBREF_FAST=""
+pubref_fast() {
+    [ -n "$PUBREF_FAST" ] || PUBREF_FAST="$(pubref 2>/dev/null)" || PUBREF_FAST=""
+    [ -n "$PUBREF_FAST" ]
+}
 
 # REV-20260809-080 F1. A commit-bearing header must be CANONICAL before any
 # equality decision is made about it, and that is a separate property from
@@ -136,6 +179,9 @@ require_commit() {   # <rev> <field> <value>
     [ -z "$sha" ] && return 0
     [ "$sha" = "-" ] && return 0
     canonical_sha "$rev" "$field" "$sha" || return 1
+    # A canonical id among the ancestors of the publication ref needs no more
+    # questions; everything else takes the unchanged path below.
+    if pubref_fast && reach_fast "$PUBREF_FAST" "$sha"; then return 0; fi
     g="$(gitrepo)"
     # No git at all means the claim cannot be checked. Unverifiable is not the
     # same as verified -- the exact confusion REV-20260806-046 removed from the
@@ -185,6 +231,8 @@ canonref() {
 require_published() {   # <rev> <field> <sha>
     local rev="$1" field="$2" sha="$3" ref g
     [ -z "$sha" ] || [ "$sha" = "-" ] && return 0
+    # The same fast "yes" as in require_commit, against the canonical ref.
+    if reach_fast "${REVIEWCTL_CANONREF:-origin/main}" "$sha"; then return 0; fi
     g="$(gitrepo)"
     if ! ref="$(canonref)"; then
         err "$rev: $field names $sha but the canonical published ref (${REVIEWCTL_CANONREF:-origin/main}) does not resolve -- cannot prove the approval was published before the closure; fetch origin/main"
