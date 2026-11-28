@@ -309,6 +309,10 @@ collect() {
         # to that design's commit. Malformed = an error, never a ruling.
         R_DRULE[$rev]=""; R_DSHA[$rev]=""
         local dr; dr="$(hdr "$f" design-ruling)"
+        # Two rulings are ambiguous, and an ambiguous ruling is no ruling.
+        if [ "$(grep -c '^<!-- design-ruling: ' "$f")" -gt 1 ]; then
+            err "$rev: more than one design-ruling header in ${f#$REPO/}"; dr=""
+        fi
         if [ -n "$dr" ]; then
             case "${dr%% *}" in
                 ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED)
@@ -344,6 +348,8 @@ collect() {
         P_IMPL[$rev]="$(hdr "$f" implementation)"
         require_commit "$rev" implementation "${P_IMPL[$rev]}" || true
         P_DESIGN[$rev]="$(hdr "$f" design)"
+        [ "$(grep -c '^<!-- design: ' "$f")" -le 1 ] \
+            || err "$rev: more than one design header in ${f#$REPO/}"
         require_commit "$rev" design "${P_DESIGN[$rev]}" || true
         seen_rev "$rev" || REVS+=("$rev")
     done

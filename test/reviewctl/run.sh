@@ -1121,6 +1121,13 @@ dworld w6f "$D_D2" "ACCEPTED $D_D1";     dexpect "W6f: a changed design voids th
 dworld w6g "$D_D1" -
 printf '\nW6 design ruling -- ACCEPTED (posted as a PR comment)\n' >> "$W/docs/internal/reviews/$DR.md"
 dexpect "W6g: a ruling in prose / a comment routes nothing -> DESIGN-REVIEW" DESIGN-REVIEW Reviewer
+dgate "W6g: release gate closed on a prose-only ruling"
+dworld w6r "$D_D1" "ACCEPTED $D_D1"
+printf '<!-- design-ruling: REJECTED %s -->\n' "$D_D1" >> "$W/docs/internal/reviews/$DR.md"
+dexpect "W6r: two design-ruling headers (ambiguous) refuse the derivation" FAILED ""
+dworld w6s "$D_D1" -
+printf '<!-- design: %s -->\n' "$D_D2" >> "$W/docs/internal/reviews/responses/$DR.md"
+dexpect "W6s: two design headers (ambiguous) refuse the derivation" FAILED ""
 dworld w6h "$D_OLD" "ACCEPTED $D_OLD";   dexpect "W6h: a design older than the rejected implementation is history -> OPEN" OPEN Claude
 dworld w6i "$D_D1" "ACCEPTED";           dexpect "W6i: a malformed ruling (no sha) refuses the derivation" FAILED ""
 dworld w6j "$D_D1" "MAYBE $D_D1";        dexpect "W6j: an unknown ruling word refuses the derivation" FAILED ""
