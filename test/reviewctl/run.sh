@@ -1225,97 +1225,115 @@ echo "not a ledger" > "$TMPD/x.md"
 
 # ---- test/review-merge.sh: a verdict reaches main without waiting (Workflow V6 S3) ----
 # Over a stand-in `gh` and a scratch origin. The controls the Reviewer asked for on PR
-# #1387: only reviewer-owned files; the ledger of the exact tree that lands; a base that
-# moved; a refused merge. Every doubt must leave main untouched.
+# #1387: only reviewer-owned files land, and what lands is the tree the gates ran on, on
+# the main they ran on, or nothing. A base that moved must leave main WITHOUT the merge:
+# the first version merged through the API and only reported a moved base afterwards.
 RM="$(dirname "$CTL")/review-merge.sh"
 RV=REV-20260101-001
-rmfix() {   # [verdict] -> a scratch origin, a work clone on main, a reviewer branch pushed
+REALGIT="$(command -v git)"
+rmfix() {   # -> a scratch origin; a work clone standing on the test merge of the reviewer's head
     RMO="$TMPD/rm-origin.git"; RMW="$TMPD/rm-work"; RMB="$TMPD/rm-bin"; RML="$TMPD/rm.log"; RMF="$TMPD/rm.files"
-    rm -rf "$RMO" "$RMW" "$RMB"; : > "$RML"
+    rm -rf "$RMO" "$RMW" "$RMB" "$TMPD/rm.raced"; : > "$RML"
     git init -q --bare "$RMO"; git -C "$RMO" symbolic-ref HEAD refs/heads/main
     git init -q "$RMW"; git -C "$RMW" symbolic-ref HEAD refs/heads/main
     git -C "$RMW" config user.email t@example.invalid; git -C "$RMW" config user.name t
     mkdir -p "$RMW/test" "$RMW/docs/internal/reviews/responses"
-    cp "$CTL" "$RMW/test/reviewctl.sh"; cp "$RM" "$RMW/test/review-merge.sh"; echo 1 > "$RMW/code.sh"
-    : > "$RMW/docs/internal/reviews/README.md"
+    cp "$RM" "$RMW/test/review-merge.sh"; echo 1 > "$RMW/code.sh"
     git -C "$RMW" add -A; git -C "$RMW" commit -qm base
-    echo 2 > "$RMW/code.sh"; git -C "$RMW" commit -qam impl; RMIMPL="$(git -C "$RMW" rev-parse HEAD)"
-    printf '<!-- rev: %s -->\n<!-- response-status: IMPLEMENTED -->\n<!-- implementation: %s -->\n\n# t\n' "$RV" "$RMIMPL" \
-        > "$RMW/docs/internal/reviews/responses/$RV.md"
+    echo r > "$RMW/docs/internal/reviews/responses/$RV.md"
     git -C "$RMW" add -A; git -C "$RMW" commit -qm response
     git -C "$RMW" remote add origin "$RMO"; git -C "$RMW" push -q origin main; git -C "$RMW" fetch -q origin
     RMMAIN="$(git -C "$RMW" rev-parse HEAD)"
     git -C "$RMW" checkout -q -b review/v1
-    printf '<!-- rev: %s -->\n<!-- verdict: %s -->\n<!-- reviewed-implementation: %s -->\n\n# t\n' "$RV" "${1:-APPROVED}" "$RMIMPL" \
-        > "$RMW/docs/internal/reviews/$RV.md"
+    echo v > "$RMW/docs/internal/reviews/$RV.md"
     git -C "$RMW" add -A; git -C "$RMW" commit -qm verdict; RMHEAD="$(git -C "$RMW" rev-parse HEAD)"
-    git -C "$RMW" push -q origin review/v1; git -C "$RMW" checkout -q main
+    git -C "$RMW" push -q origin review/v1
+    # What actions/checkout gives the job: GitHub's test merge of the head into main.
+    git -C "$RMW" checkout -q --detach main; git -C "$RMW" merge -q --no-ff -m "Merge $RMHEAD into $RMMAIN" review/v1
+    RMTEST="$(git -C "$RMW" rev-parse HEAD)"
     echo "docs/internal/reviews/$RV.md" > "$RMF"
-    mkdir -p "$RMB"; cat > "$RMB/gh" <<'GH'
+    mkdir -p "$RMB"
+    cat > "$RMB/gh" <<'GH'
 #!/bin/bash
 echo "gh $*" >> "$RM_LOG"
-case "$1 $2" in
-    "api "*)   [ -z "${RM_FILES_FAIL:-}" ] || exit 1; cat "$RM_FILES"; exit 0 ;;
-    "pr merge")
-        [ -z "${RM_REFUSE:-}" ] || { echo "Pull request is not mergeable: a required check is missing"; exit 1; }
-        for a in "$@"; do h="$a"; done
-        c="$(mktemp -d)"; git clone -q "$RM_ORIGIN" "$c/c" 2>/dev/null; cd "$c/c" || exit 1
-        git config user.email g@example.invalid; git config user.name g
-        if [ -n "${RM_MOVE_MAIN:-}" ]; then echo x > moved.sh; git add moved.sh; git commit -qm "main moved"; fi
-        git merge -q --no-ff -m "Merge pull request" "$h" >/dev/null 2>&1 && git push -q origin main; rc=$?
-        rm -rf "$c"; exit "$rc" ;;
-esac
+case "$1" in api) [ -z "${RM_FILES_FAIL:-}" ] || exit 1; cat "$RM_FILES" ;; esac
 exit 0
 GH
-    chmod +x "$RMB/gh"
+    # A git that lets main move in the last possible moment: just before the push.
+    cat > "$RMB/git" <<GIT
+#!/bin/bash
+if [ -n "\${RM_RACE:-}" ] && [ "\${1:-}" = push ] && [ ! -e "\$RM_RACE" ]; then
+    : > "\$RM_RACE"; c="\$(mktemp -d)"
+    "$REALGIT" clone -q "\$RM_ORIGIN" "\$c/c" 2>/dev/null && ( cd "\$c/c" && "$REALGIT" config user.email g@example.invalid \\
+        && "$REALGIT" config user.name g && echo x > moved.sh && "$REALGIT" add moved.sh \\
+        && "$REALGIT" commit -qm "main moved" && "$REALGIT" push -q origin main )
+    rm -rf "\$c"
+fi
+exec "$REALGIT" "\$@"
+GIT
+    chmod +x "$RMB/gh" "$RMB/git"
 }
-rmrun() { RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?; }
-omain() { git -C "$RMO" rev-parse main; }
+movemain() {   # main gets a commit of its own, after the gates ran
+    local c; c="$(mktemp -d)"; git clone -q "$RMO" "$c/c" 2>/dev/null
+    ( cd "$c/c" && git config user.email g@example.invalid && git config user.name g && echo x > moved.sh \
+        && git add moved.sh && git commit -qm "main moved" && git push -q origin main ); rm -rf "$c"
+}
+rmrun() {   # [VAR=value ...] [-- head]
+    local envs=() h="$RMHEAD"
+    while [ $# -gt 0 ]; do case "$1" in --) h="$2"; shift 2 ;; *) envs+=("$1"); shift ;; esac; done
+    RMOUT="$(cd "$RMW" && env PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_ORIGIN="$RMO" "${envs[@]}" ./test/review-merge.sh o/r 7 "$h" 2>&1)"; RMRC=$?
+}
+omain() { git -C "$RMO" rev-parse -q --verify "main${1:-}" 2>/dev/null; }
 
 rmfix; rmrun
-if [ "$RMRC" -eq 0 ] && [ "$(git -C "$RMO" rev-parse main^1)" = "$RMMAIN" ] && [ "$(git -C "$RMO" rev-parse main^2)" = "$RMHEAD" ]; then
-    ok "review-merge: a reviewer-only Pull Request is merged, that head onto the tested main"
-else bad "review-merge: a reviewer-only Pull Request is merged, that head onto the tested main" "rc=$RMRC $RMOUT"; fi
-grep -q -- "--match-head-commit $RMHEAD" "$RML" && grep -q 'workflow run ledger-issue.yml' "$RML" \
-    && ok "review-merge: ...only that head, and the issue writer is dispatched" \
-    || bad "review-merge: ...only that head, and the issue writer is dispatched" "$(cat "$RML")"
-[ -z "$(git -C "$RMW" status --porcelain)" ] && [ "$(git -C "$RMW" worktree list | wc -l)" -eq 1 ] \
+if [ "$RMRC" -eq 0 ] && [ "$(omain ^1)" = "$RMMAIN" ] && [ "$(omain ^2)" = "$RMHEAD" ] \
+   && [ "$(omain '^{tree}')" = "$(git -C "$RMW" rev-parse "$RMTEST^{tree}")" ]; then
+    ok "review-merge: a reviewer-only Pull Request lands: that head, on the tested main, the tested tree"
+else bad "review-merge: a reviewer-only Pull Request lands: that head, on the tested main, the tested tree" "rc=$RMRC $RMOUT"; fi
+grep -q 'workflow run ledger-issue.yml' "$RML" && ! grep -q 'pr merge' "$RML" \
+    && ok "review-merge: ...by a push, not the merge API, and the issue writer is dispatched" \
+    || bad "review-merge: ...by a push, not the merge API, and the issue writer is dispatched" "$(cat "$RML")"
+[ -z "$(git -C "$RMW" status --porcelain)" ] && [ "$(git -C "$RMW" rev-parse HEAD)" = "$RMTEST" ] \
     && ok "review-merge: ...and the checkout it ran in is left as it was" \
-    || bad "review-merge: ...and the checkout it ran in is left as it was" "$(git -C "$RMW" status --porcelain; git -C "$RMW" worktree list)"
+    || bad "review-merge: ...and the checkout it ran in is left as it was" "$(git -C "$RMW" status --porcelain)"
 
 rmfix; printf 'docs/internal/reviews/%s.md\ndocs/internal/reviews/closures/REV-20260730-003-ZFS-BACKUP-UX.md\n' "$RV" > "$RMF"; rmrun
-[ "$(omain)" != "$RMMAIN" ] && ok "review-merge: a closure and a long REV name are reviewer-owned too" \
+[ "$(omain ^2)" = "$RMHEAD" ] && ok "review-merge: a closure and a long REV name are reviewer-owned too" \
     || bad "review-merge: a closure and a long REV name are reviewer-owned too" "$RMOUT"
 
-nomerge() {   # <label> <expected text in the output>
-    if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$RMMAIN" ] && ! grep -q 'pr merge' "$RML" && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
-    else bad "$1" "rc=$RMRC main=$(omain) want=$RMMAIN :: $RMOUT :: $(cat "$RML")"; fi
+nomerge() {   # <label> <expected text> [the commit main must still be]
+    local want="${3:-$RMMAIN}"
+    if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$want" ] && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
+    else bad "$1" "rc=$RMRC main=$(omain) want=$want :: $RMOUT"; fi
 }
 rmfix; printf 'docs/internal/reviews/%s.md\ntest/reviewctl.sh\n' "$RV" > "$RMF"; rmrun
-nomerge "review-merge: one path outside the review files -> not merged" "not a reviewer-only Pull Request"
+nomerge "review-merge: one path outside the review files -> nothing lands" "not a reviewer-only Pull Request"
 rmfix; echo "docs/internal/reviews/responses/$RV.md" > "$RMF"; rmrun
-nomerge "review-merge: a response file is the implementer's -> not merged" "not a reviewer-only Pull Request"
+nomerge "review-merge: a response file is the implementer's -> nothing lands" "not a reviewer-only Pull Request"
 rmfix; : > "$RMF"; rmrun
-nomerge "review-merge: an empty file list -> not merged" "not a reviewer-only Pull Request"
-rmfix; RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_FILES_FAIL=1 RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?
-nomerge "review-merge: a file list that cannot be read -> not merged" "cannot read the file list"
-# The gates ran on another base; what lands is re-derived here, and a tree that does not
-# derive is not merged.
-rmfix MAYBE; rmrun
-nomerge "review-merge: a verdict the ledger refuses -> PENDING, not merged" "PENDING-MERGE: #7 -- the ledger of the merged tree does not derive"
-rmfix
-printf '<!-- rev: %s -->\n<!-- verdict: CHANGES-REQUIRED -->\n<!-- reviewed-implementation: %s -->\n\n# other\n' "$RV" "$RMIMPL" > "$RMW/docs/internal/reviews/$RV.md"
-git -C "$RMW" add -A; git -C "$RMW" commit -qm "main got its own copy"; git -C "$RMW" push -q origin main; RMMAIN="$(git -C "$RMW" rev-parse HEAD)"; rmrun
-nomerge "review-merge: a head that conflicts with the main of now -> PENDING, not merged" "PENDING-MERGE: #7 -- the head does not merge into main"
-rmfix; RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_REFUSE=1 RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?
-if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$RMMAIN" ] && printf '%s' "$RMOUT" | grep -q 'PENDING-MERGE: #7 -- Pull request is not mergeable'; then
-    ok "review-merge: a refused merge -> PENDING with GitHub's reason, rc 0"
-else bad "review-merge: a refused merge -> PENDING with GitHub's reason, rc 0" "rc=$RMRC $RMOUT"; fi
-# Main moved between the trial and the merge: the merge happened on a base nobody tested.
-rmfix; RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_MOVE_MAIN=1 RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?
-if [ "$RMRC" -eq 1 ] && printf '%s' "$RMOUT" | grep -q 'merged onto a main that moved'; then
-    ok "review-merge: main moved under the merge -> rc 1, named"
-else bad "review-merge: main moved under the merge -> rc 1, named" "rc=$RMRC $RMOUT"; fi
+nomerge "review-merge: an empty file list -> nothing lands" "not a reviewer-only Pull Request"
+rmfix; rmrun RM_FILES_FAIL=1
+nomerge "review-merge: a file list that cannot be read -> nothing lands" "cannot read the file list"
+# The checkout must be the test merge of exactly this head, or there is no tested tree.
+rmfix; rmrun -- "$RMMAIN"
+nomerge "review-merge: a head that is not the one tested -> PENDING" "PENDING-MERGE: #7 -- this checkout is not the tested merge"
+rmfix; git -C "$RMW" checkout -q --detach main; rmrun
+nomerge "review-merge: a checkout that is not the test merge -> PENDING" "PENDING-MERGE: #7 -- this checkout is not the tested merge"
+# Main moved after the gates ran: nothing is re-tested here, so nothing lands.
+rmfix; movemain; RMMOVED="$(omain)"; rmrun
+nomerge "review-merge: main moved since the gates ran -> PENDING, no merge on the new main" "PENDING-MERGE: #7 -- main moved since the gates ran" "$RMMOVED"
+# ...and in the last moment, between the check and the push: the push is the
+# compare-and-swap, the server refuses it, and main carries no untested merge.
+rmfix; rmrun RM_RACE="$TMPD/rm.raced"
+if [ "$RMRC" -eq 0 ] && [ -e "$TMPD/rm.raced" ] && [ "$(omain ^1)" = "$RMMAIN" ] && [ -z "$(omain ^2)" ] \
+   && ! git -C "$RMO" merge-base --is-ancestor "$RMHEAD" main && printf '%s' "$RMOUT" | grep -q 'PENDING-MERGE: #7 -- the push onto main .* was refused'; then
+    ok "review-merge: main moves just before the push -> refused by the server, no untested merge on main"
+else bad "review-merge: main moves just before the push -> refused by the server, no untested merge on main" "rc=$RMRC raced=$([ -e "$TMPD/rm.raced" ] && echo y) :: $RMOUT"; fi
+grep -q 'workflow run' "$RML" && bad "review-merge: ...and nothing is dispatched for a merge that did not happen" "$(cat "$RML")" \
+    || ok "review-merge: ...and nothing is dispatched for a merge that did not happen"
+# A main that does not accept this push at all (a branch rule): automatic landing is off.
+rmfix; printf '#!/bin/sh\necho "protected branch hook declined" >&2\nexit 1\n' > "$RMO/hooks/pre-receive"; chmod +x "$RMO/hooks/pre-receive"; rmrun
+nomerge "review-merge: a main that refuses the push -> PENDING with the server's reason, rc 0" "PENDING-MERGE: #7 -- the push onto main .* was refused: .*protected branch hook declined"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

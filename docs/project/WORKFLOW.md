@@ -70,11 +70,11 @@ the measurements behind it and the map from the old numbers are in
 - **A message that changes state is a file on `main`**, and each move is exactly one Pull Request:
   the Implementer's response file, the Reviewer's REV file, the Owner's decision line. A move is
   made when it is merged and #1383 shows the new row. Until then it is `PENDING-MERGE`.
-- **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A
-  Pull Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`,
-  `closures/`) is merged by the CI job `review-merge` when the gates are green. If that merge is
-  refused, the Reviewer reports `PENDING-MERGE #n` and the Implementer's next cycle merges it
-  first. The Owner is never asked to merge, to relay or to confirm a merge. `review-merge`
+- **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A Pull
+  Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`, `closures/`) is
+  landed by the CI job `review-merge` on green gates: exactly the tested tree, on the `main` the
+  gates ran on, or nothing. Otherwise the Reviewer reports `PENDING-MERGE #n` and the Implementer's
+  next cycle merges it first. The Owner is never asked to merge, relay or confirm. `review-merge`
   filters what is merged and authenticates nobody: both agents use one account, and the release
   gates, not this job, judge the ledger.
 - **Everything else is a mailbox note:** a comment on issue #1383 whose first line is

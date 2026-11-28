@@ -301,8 +301,9 @@ jobs:
   # A Pull Request that changes ONLY reviewer-owned review files is merged once every
   # gate is green; anything else is left to its author, and so is a draft or a fork.
   # test/review-merge.sh holds the rules and their reasons: it filters what is merged and
-  # authenticates nobody, it re-derives the ledger of the exact tree that will land on
-  # the main of that moment, and every doubt leaves the Pull Request open.
+  # authenticates nobody; what lands is the very tree these gates ran on, on the main they
+  # ran on, pushed so that the server refuses it if main moved; every doubt leaves the
+  # Pull Request open for an ordinary merge on green.
   review-merge:
     name: merge a reviewer-only pull request
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}

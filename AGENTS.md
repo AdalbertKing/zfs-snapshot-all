@@ -53,8 +53,8 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 ## Publishing the verdict (WORKFLOW S3)
 
 Open **one** Pull Request that changes only your review file(s), not as a draft. The CI job
-`review-merge` merges it when the gates are green and rewrites issue #1383. Read #1383 once
-afterwards: if the row moved, the handoff is done. If the Pull Request is still open, report
-`PENDING-MERGE #n` with the reason CI printed; Claude's next cycle merges it. Never give a
-verdict or a ruling only in a comment or in chat: it routes nothing. Never comment on a merged
-Pull Request; use the mailbox.
+`review-merge` lands it when the gates are green and `main` has not moved since they ran. Read
+#1383 once afterwards: if the row moved, the handoff is done. If the Pull Request is still open,
+report `PENDING-MERGE #n` with the reason CI printed; Claude's next cycle merges it. Never give a
+verdict or a ruling only in a comment or in chat: it routes nothing. Never comment on a merged Pull
+Request; use the mailbox.
