@@ -657,6 +657,38 @@ check "run 2: with no common snapshot the copy goes on from the bookmark; the me
       "$?:$(snaps_of "$ROOT/s15med/$S15")"
 
 # ============================================================================
+# S16. An interrupted copy whose held snapshot is renamed (REV-20261128-B01 F2):
+#      the run dies mid-send (SIGKILL: no trap runs), its hold and in-flight
+#      record stay, pvesr renames the held @B to @recv-..., and the resume
+#      state is then dropped (`zfs receive -A`). Before: the next run released
+#      by the old name, read "@B does not exist" as "hold gone", dropped the
+#      record -- and the renamed snapshot stayed held for good (pvesr: "dataset
+#      is busy"). Now the record carries the GUID and the hold is found by it.
+# ============================================================================
+scenario "S16 interrupted copy, held snapshot renamed, resume state dropped" "release_stale_inflight + release_inflight by the recorded GUID"
+S16="$ROOT/s16src"
+zfs create -o mountpoint="$TMPD/s16m" "$S16" 2>/dev/null
+dd if=/dev/urandom of="$TMPD/s16m/f" bs=1M count=24 status=none; sync
+zfs snapshot "$S16@B"
+setsid "$SNAPGET" -v 1 -e -b 1M "$S16" "$ROOT/s16dst" >"$TMPD/s16.log" 2>&1 &
+_p16=$!
+sleep 5
+kill -KILL -- "-$_p16" 2>/dev/null; wait "$_p16" 2>/dev/null
+check "precondition: the killed run left its hold on @B" "1" \
+      "$(zfs holds -H "$S16@B" 2>/dev/null | grep -c zfssnapall)"
+zfs rename "$S16@B" "$S16@recv-5252-1"
+zfs receive -A "$ROOT/s16dst/$S16" 2>/dev/null || zfs receive -A "$ROOT/s16dst" 2>/dev/null
+zfs snapshot "$S16@C"
+"$SNAPGET" -v 1 -e "$S16" "$ROOT/s16dst" >>"$TMPD/s16.log" 2>&1
+_r16=$?
+check "run 2: the copy goes through" "0" "$_r16"
+check "...the hold left on the renamed snapshot is released (found by its GUID)" "0" \
+      "$(zfs holds -H "$S16@recv-5252-1" 2>/dev/null | grep -c zfssnapall)"
+zfs destroy "$S16@recv-5252-1" 2>/dev/null
+check "...and pvesr can destroy it now" "0" \
+      "$(zfs list -H -o name -t snapshot "$S16@recv-5252-1" >/dev/null 2>&1 && echo 1 || echo 0)"
+
+# ============================================================================
 # S7. Hygiene after everything: no held snapshots, no leftover state.
 #     Contract: hold-tag.
 # ============================================================================
