@@ -755,3 +755,10 @@ implementatora: „Tak”.
 - Defekt innej klasy, albo przypadek, który da się wywołać bez wyścigu w oknie dwóch kolejnych
   wywołań `zfs`, nie jest objęty tą decyzją.
 
+- 2026-11-28, po werdykcie rundy 4 (#1373: CHANGES-REQUIRED wyłącznie za szczątkowy wyścig
+  `name_hold_state`, „no fifth round”): 1.0.34 wydane (zfsbackup `cd4ed41`) na „Publikuj teraz”
+  z `--accept-open-review=REV-20261128-B01`. Na pytanie „Wpisać risk-accepted dla B01 na
+  61ddcbdc?” właściciel: „Tak” (W15). Luka w backlogu: `UWAGI-zfsbackup-paczka.md` P3-R2.
+
+<!-- risk-accepted: REV-20261128-B01 61ddcbdcca84cdae36af82578145026424106e5c -->
+
