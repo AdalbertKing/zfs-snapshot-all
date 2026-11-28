@@ -1157,6 +1157,33 @@ dexpect "W6q: resubmitting a design replaces the header and voids the ruling" DE
     && ok "W6q: ...one design header, not two" || bad "W6q: design header count"
 R="$R_SAVE"
 
+# ---- W15 RISK-ACCEPTED (Workflow V5.4; REV-20261128-B01, four rounds in one class) -------
+# The Owner's acceptance of a named residual on the exact SHA the Reviewer rejected ends the
+# routing loop: no one's move, the release gate passes, a new submission reviews normally.
+raworld() {   # <name> <risk line|->
+    dworld "$1" - -
+    [ "$2" = - ] || printf '# Owner decisions\n\n%s\n' "$2" > "$W/docs/project/OWNER-DECISIONS.md"
+}
+gatepass() {
+    if "$REPO/release/review-gate.sh" < "$W/docs/internal/reviews/REVIEW_LEDGER.md" > "$TMPD/gate" 2>&1 \
+       && grep -q "risk-accepted: $DR" "$TMPD/gate"; then ok "$1"; else bad "$1" "$(head -2 "$TMPD/gate")"; fi
+}
+raworld ra1 "<!-- risk-accepted: $DR $D_RI -->"
+dexpect "RA1: risk accepted on the rejected SHA -> RISK-ACCEPTED, no one's move" RISK-ACCEPTED "-"
+gatepass "RA1: the release gate passes it and names it"
+raworld ra2 "<!-- risk-accepted: $DR $D_D1 -->"
+dexpect "RA2: an acceptance of another SHA carries nothing -> OPEN, Claude" OPEN Claude
+raworld ra3 "<!-- risk-accepted: $DR $D_RI -->"
+sed -i "s|^<!-- implementation: .* -->$|<!-- implementation: $D_D2 -->|" "$W/docs/internal/reviews/responses/$DR.md"
+dexpect "RA3: a new submission after the acceptance is reviewed as usual -> IMPLEMENTED" IMPLEMENTED Reviewer
+raworld ra4 "<!-- risk-accepted: $DR deadbeef -->"
+dexpect "RA4: a malformed acceptance refuses the derivation" FAILED ""
+raworld ra5 "<!-- risk-accepted: $DR $D_RI -->"
+printf '%s\n' "<!-- risk-accepted: $DR $D_RI -->" >> "$W/docs/project/OWNER-DECISIONS.md"
+dexpect "RA5: two acceptances of one REV refuse the derivation" FAILED ""
+raworld ra6 -
+dexpect "RA6: no OWNER-DECISIONS.md at all -> unchanged OPEN" OPEN Claude
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

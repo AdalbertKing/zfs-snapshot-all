@@ -367,6 +367,32 @@ collect() {
     done
 }
 
+# W15 (Workflow V5.4, Owner 2026-11-28: "Niedopuszczalne jest takie kręcenie się wokół
+# komina"): the Owner's acceptance of a named residual on an exact submitted SHA, written in
+# docs/project/OWNER-DECISIONS.md as
+#   <!-- risk-accepted: REV-YYYYMMDD-NNN <implementation sha> -->
+# When the Reviewer's CHANGES-REQUIRED is on exactly that SHA, the REV is RISK-ACCEPTED: no
+# one's move, release passes, the residual lives in the backlog. A new submission reviews
+# normally again; an acceptance of another SHA carries nothing.
+declare -A RISK=()
+collect_risks() {
+    local f="$REPO/docs/project/OWNER-DECISIONS.md" line rev sha
+    local re='^<!-- risk-accepted: (REV-[0-9]{8}-[A-Z0-9]+) ([0-9a-f]{40}) -->$'
+    [ -f "$f" ] || return 0
+    while IFS= read -r line; do
+        line="${line%$'\r'}"
+        case "$line" in "<!-- risk-accepted: "*) ;; *) continue ;; esac
+        if [[ "$line" =~ $re ]]; then
+            rev="${BASH_REMATCH[1]}"; sha="${BASH_REMATCH[2]}"
+            [ -n "${RISK[$rev]:-}" ] && { err "$rev: more than one risk-accepted line in OWNER-DECISIONS.md"; continue; }
+            require_commit "$rev" risk-accepted "$sha" || continue
+            RISK[$rev]="$sha"
+        else
+            err "malformed risk-accepted line in OWNER-DECISIONS.md: '$line' (want '<!-- risk-accepted: REV-... <40-hex sha> -->')"
+        fi
+    done < "$f"
+}
+
 # States are computed ONCE, in the current shell, before anything renders.
 #
 # The first version called state_of() from inside the render loop, i.e. inside
@@ -409,7 +435,10 @@ state_of_raw() {   # <rev>  -> echoes STATE
     # Without this the generated routing would send the reviewer back to the
     # SHA they already rejected, and never route the correction to anyone
     # (REV-20260807-065 F1).
-    if [ -n "$im" ] && [ "$ri" = "$im" ]; then design_state "$rev" "$ri"; return; fi
+    if [ -n "$im" ] && [ "$ri" = "$im" ]; then
+        [ "${RISK[$rev]:-}" = "$im" ] && { echo RISK-ACCEPTED; return; }
+        design_state "$rev" "$ri"; return
+    fi
     # A rejection of an OLDER sha does not reopen a newer submission: Claude has
     # already advanced, and that newer sha is genuinely awaiting review.
     [ -n "$im" ] && { echo IMPLEMENTED; return; }
@@ -444,6 +473,7 @@ owner_of() {   # <state>
     case "$1" in
         OPEN)        echo "Claude" ;;
         DESIGN-REVIEW) echo "Reviewer" ;;
+        RISK-ACCEPTED) echo "-" ;;
         DESIGN-ACCEPTED|DESIGN-ACCEPTED-WITH-CHANGE|DESIGN-REJECTED) echo "Claude" ;;
         IMPLEMENTED) echo "Reviewer" ;;
         APPROVED)    echo "Reviewer" ;;
@@ -456,6 +486,7 @@ next_of() {
     case "$1" in
         OPEN)        echo "implement and respond" ;;
         DESIGN-REVIEW) echo "rule on the submitted design (design-ruling header)" ;;
+        RISK-ACCEPTED) echo "none -- the Owner accepted the named residual (OWNER-DECISIONS.md); a new submission is reviewed as usual" ;;
         DESIGN-ACCEPTED) echo "implement the accepted design and respond" ;;
         DESIGN-ACCEPTED-WITH-CHANGE) echo "implement the design with the ruled change and respond" ;;
         DESIGN-REJECTED) echo "revise the design and resubmit it" ;;
@@ -1082,7 +1113,7 @@ derive_at() {   # <ref> [--threads]
         || { echo "reviewctl: --derive: $sha has no docs/internal/reviews -- no artifact set, nothing derived" >&2; return 1; }
     d="$(mktemp -d)" || { echo "reviewctl: --derive: mktemp failed" >&2; return 1; }
     set -- docs/internal/reviews test/reviewctl.sh
-    for p in docs/project/DELIVERIES.md; do
+    for p in docs/project/DELIVERIES.md docs/project/OWNER-DECISIONS.md; do
         git -C "$g" cat-file -e "$sha:$p" 2>/dev/null && set -- "$@" "$p"
     done
     if ! git -C "$g" archive --format=tar "$sha" "$@" | tar -x -C "$d" 2>/dev/null \
@@ -1122,6 +1153,7 @@ case "${1:-}" in
 esac
 
 collect
+collect_risks
 collect_deliveries
 derive_all
 # An empty ledger is a legal starting state: V2 begins at the first REV that

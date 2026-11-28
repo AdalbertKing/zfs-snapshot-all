@@ -27,6 +27,8 @@ while IFS='|' read -r _ rev state owner _; do
     case "$rev" in REV-*) ;; *) continue ;; esac
     case "$state" in
         APPROVED|CLOSED) continue ;;
+        # W15: the Owner accepted the named residual on this exact SHA (OWNER-DECISIONS.md).
+        RISK-ACCEPTED) echo "risk-accepted: $rev -- Owner decision recorded in OWNER-DECISIONS.md"; continue ;;
     esac
     if [ "${accept#*,"$rev",}" != "$accept" ]; then
         echo "accepted: $rev ($state | $owner) -- Owner risk acceptance"

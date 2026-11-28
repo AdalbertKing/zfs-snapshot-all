@@ -1,4 +1,4 @@
-# Workflow V5.3 — lean execution
+# Workflow V5.4 — lean execution
 
 **Owner direction, 2026-11-16:** prioritise safe stage completion and token/tool cost together.
 This is the operative rule text, taking precedence over conflicting process instructions in
@@ -265,3 +265,23 @@ implementer saw `IMPLEMENTED -> Reviewer` and did not publish.
 - **The waiting side says what it waits for.** An implementer report that stops on review
   names the REV, the submitted SHA and what the verdict unlocks, e.g. "B02 `c9610244`:
   verdict needed to publish 1.0.31". The release-candidate PR body carries the same line.
+
+## W15. Convergence: green tests end the round (Owner, 2026-11-28)
+
+**Why:** REV-20261128-B01 (1.0.34, package P3) took 15 PRs in one day (#1360-#1374):
+- 4 code PRs, 6 Reviewer PRs, and 5 for process, Owner decisions and release.
+- F2 was rejected three times in one class (rounds 2-4). Each rejection named a narrower interleaving of two `zfs` calls by name, which a name-based CLI cannot close. The round 3 and round 4 blockers were counterexamples in prose; none came with a reproduction that fails on the submitted SHA.
+- Every test was green throughout.
+- After the Owner decided, the ledger still read `OPEN -> Claude`, and the release needed a flag the pve9 path could not pass on.
+- The Owner was asked four times for a word that only moved the queue.
+
+- **A blocker fails on the submitted SHA.** That means a test, a script, lab commands or a CI/lab result that fails there. A counterexample in prose only is advisory. The implementer adds its control with other work and names it in Remaining risk. It does not block a verdict or a release by itself.
+- **Two code rounds per finding class** after the first rejection. A residual in the same class after that gets no third round. Instead the implementer asks the Owner ONE question, with the residual in one line: "accept the risk on <sha>?". On a yes:
+  - the line `<!-- risk-accepted: REV-YYYYMMDD-NNN <rejected implementation sha> -->` goes into `docs/project/OWNER-DECISIONS.md`;
+  - the commit quotes the Owner's word;
+  - the residual gets one backlog line.
+
+  The implementer never writes that line without the Owner's word: it opens the release gate, and a gate that the gated side can open for itself is no gate.
+- **Platform-inherent residuals never block.** Examples: a race between separate calls of a name-based CLI such as `zfs`, or what happened behind an ssh 255. They are named in Remaining risk.
+- **Reviewer verdict PRs are merged by the implementer on green CI**, without an Owner question. The verdict is the Reviewer's, the merge is mechanics, and W14 needs the verdict on `main`.
+- **Ledger:** `RISK-ACCEPTED` is no one's move. It holds while the Reviewer's `CHANGES-REQUIRED` and the Owner's `risk-accepted:` name the same SHA. `release/review-gate.sh` passes it and names it in the release commit. A new submission is reviewed as usual. An acceptance of another SHA, a malformed acceptance, or two acceptances of one REV unlock nothing; the last two refuse the derivation.
