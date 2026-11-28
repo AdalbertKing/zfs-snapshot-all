@@ -53,15 +53,44 @@ names=$(awk '
 
 [ -n "$names" ] || { echo "ci-suites: no suite declares 'needs = nothing' -- deps.conf parse failed" >&2; exit 1; }
 
-# The same hub rule the pull_request gate in tests.yml applies: these files reach every
-# suite in ways the graph does not spell out, so a change to one runs everything.
-HUB='^(test/deps\.conf|test/impact\.sh|test/ci-suites\.sh|\.github/workflows/tests\.yml|lib-zfs-snap\.sh|lib-cron\.sh|lib-scope\.sh)$'
+# The hub rule: these files reach every suite in ways the graph does not spell out, so a
+# change to one runs everything. (The pull_request gate in tests.yml carries the same list
+# plus test/deps.conf; it does not run while the repository is private.)
+HUB='^(test/impact\.sh|test/ci-suites\.sh|\.github/workflows/tests\.yml|lib-zfs-snap\.sh|lib-cron\.sh|lib-scope\.sh)$'
+# A CHANGE TO THE GRAPH ITSELF (test/deps.conf) used to run everything too: one new
+# `suites =` line started all 51 suites (2026-11-28). What a graph edit can do is hide a
+# suite: drop a file's mapping in the same change that edits the file. So the selection is
+# made twice, with the graph of the range's merge base and with the new one, and the UNION
+# runs. A removed mapping still selects its suite (old graph), an added one selects the new
+# suite (new graph). Only files that existed at the base are put to the old graph; a new
+# file is the new graph's business. Any doubt -- no merge base, the old graph unreadable,
+# either answer __ALL__ -- is still everything.
+old_graph_hit() {   # <range> <changed files, one per line> -> the suites the base's graph selects for them
+    local a b base conf f files=() out
+    case "$1" in *...*) a="${1%%...*}"; b="${1#*...}" ;; *) return 1 ;; esac
+    base=$(git merge-base "$a" "${b:-HEAD}" 2>/dev/null) || return 1
+    conf=$(mktemp) || return 1
+    git show "$base:test/deps.conf" > "$conf" 2>/dev/null || { rm -f "$conf"; return 1; }
+    while IFS= read -r f; do
+        [ -n "$f" ] && git cat-file -e "$base:$f" 2>/dev/null && files+=("$f")
+    done <<< "$2"
+    if [ "${#files[@]}" -eq 0 ]; then rm -f "$conf"; return 0; fi
+    out=$(IMPACT_CONF="$conf" "${IMPACT:-./test/impact.sh}" --suites -f "${files[@]}" 2>/dev/null); rc=$?
+    rm -f "$conf"
+    [ "$rc" -eq 0 ] || return 1
+    printf '%s\n' "$out"
+}
 if [ -n "$range" ]; then
     why=""
     if ! changed=$(git diff --name-only "$range" 2>/dev/null); then why="git cannot diff '$range'"
-    elif printf '%s\n' "$changed" | grep -qE "$HUB"; then why="the graph, the CI plumbing or a hub library changed"
+    elif printf '%s\n' "$changed" | grep -qE "$HUB"; then why="the CI plumbing or a hub library changed"
     elif ! hit=$("${IMPACT:-./test/impact.sh}" --suites "$range" 2>/dev/null); then why="impact.sh failed on '$range'"
     elif printf '%s\n' "$hit" | grep -qx '__ALL__'; then why="a changed file is not in the graph"
+    elif printf '%s\n' "$changed" | grep -qx 'test/deps.conf'; then
+        if ! old=$(old_graph_hit "$range" "$changed"); then why="the graph changed and its old version cannot be asked"
+        elif printf '%s\n' "$old" | grep -qx '__ALL__'; then why="the graph changed and its old version does not know a changed file"
+        else hit=$(printf '%s\n%s\n' "$hit" "$old" | sort -u)
+        fi
     fi
     if [ -n "$why" ]; then
         echo "ci-suites: $why -> every CI suite" >&2

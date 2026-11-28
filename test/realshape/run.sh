@@ -250,6 +250,20 @@ if [ "$sel_own" -gt 0 ] && [ "$sel_foreign" -eq 0 ]; then
 else
     bad "selector: --section runs only the named section" "wlasnych=$sel_own obcych=$sel_foreign"
 fi
+# `./test/remote-suite.sh zfsbackup <ref> only=<section>` hands the word over as SUITE_ONLY.
+# It must select exactly as --section does, or one section cannot run on the lab host and
+# the whole suite (177 s in CI) runs for a change to one verb.
+env_out=$( SUITE_ONLY=statusjson bash "$REPO/test/zfsbackup/run.sh" 2>&1 )
+env_own=$(printf '%s' "$env_out" | grep -c '^PASS statusjson:' || true)
+env_foreign=$(printf '%s' "$env_out" | grep -cE '^(PASS|FAIL) (saveprof|listjobs|showscope|records|monitorjson):' || true)
+if [ "$sel_own" -gt 0 ] && [ "$env_own" -eq "$sel_own" ] && [ "$env_foreign" -eq 0 ]; then
+    ok "selector: SUITE_ONLY=statusjson selects the same section, and nothing else"
+else
+    bad "selector: SUITE_ONLY=statusjson selects the same section, and nothing else" "wlasnych=$env_own (--section: $sel_own) obcych=$env_foreign"
+fi
+SUITE_ONLY=no-such-section bash "$REPO/test/zfsbackup/run.sh" >/dev/null 2>&1
+[ $? -eq 2 ] && ok "selector: an unknown SUITE_ONLY word is refused (rc 2), it does not run everything" \
+    || bad "selector: an unknown SUITE_ONLY word is refused (rc 2), it does not run everything" ""
 # ...and every name the usage line offers must actually be a section, or the
 # operator is told to type something that silently runs everything.
 # The names the usage line offers, taken from the line itself and cut at the

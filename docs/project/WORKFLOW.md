@@ -174,7 +174,7 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
    tree:
    - those CI can run: **one** dispatch of `tests.yml` on the head branch (while the repository
      is private; on a public one the matrix runs on the Pull Request by itself). It builds its
-     matrix from the impacted suites only (every suite when the graph or the CI plumbing itself
+     matrix from the impacted suites only (every suite when the CI plumbing or a hub library
      changed), and its summary names the candidate, the base, the code tree, what ran and what
      the lab owes;
    - those it cannot (root, real ZFS): `./test/remote-battery.sh <head> origin/main`, which runs

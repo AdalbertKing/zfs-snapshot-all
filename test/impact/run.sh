@@ -249,6 +249,23 @@ stub 'echo a'
 check "V6: ci-suites --impacted: a hub library in the range -> every CI suite" "a b" "$(cis --impacted=HEAD~1...HEAD)"
 check "V6: ci-suites --impacted: a range git cannot diff -> every CI suite" "a b" "$(cis --impacted=nosuch...HEAD)"
 check "V6: ci-suites: without a range the list is whole" "a b" "$(cis)"
+# A change to the graph itself. It used to run every suite: one new `suites =` line started
+# all 51 (2026-11-28). The selection is now made with the old graph and with the new one, and
+# the union runs, so a mapping dropped in the same change still selects its suite.
+echo 3 > "$CIS/x.sh"; echo n > "$CIS/new.sh"; printf '[suite:c]\nneeds = nothing\n' >> "$CIS/test/deps.conf"
+git -C "$CIS" add -A; git -C "$CIS" commit -qm graph
+stub 'if [ -n "${IMPACT_CONF:-}" ]; then echo "$*" > "$(dirname "$0")/old-args"; echo b; else echo a; fi'
+check "E: ci-suites --impacted: the graph changed -> old and new selection together, not everything" "a b" "$(cis --impacted=HEAD~1...HEAD)"
+check "E: ...the old graph is asked about the files it could know, not the new one" "1:0" \
+      "$(grep -c 'x\.sh' "$CIS/old-args"):$(grep -c 'new\.sh' "$CIS/old-args")"
+stub '[ -n "${IMPACT_CONF:-}" ] || echo a'
+check "E: ci-suites --impacted: the old graph selects nothing -> the new selection alone" "a" "$(cis --impacted=HEAD~1...HEAD)"
+stub 'if [ -n "${IMPACT_CONF:-}" ]; then echo __ALL__; else echo a; fi'
+check "E: ci-suites --impacted: the old graph does not know a changed file -> every CI suite" "a b c" "$(cis --impacted=HEAD~1...HEAD)"
+stub 'if [ -n "${IMPACT_CONF:-}" ]; then exit 2; else echo a; fi'
+check "E: ci-suites --impacted: the old graph cannot be asked -> every CI suite" "a b c" "$(cis --impacted=HEAD~1...HEAD)"
+stub 'echo a'
+check "E: ci-suites --impacted: a graph change in a range with no merge base to read -> every CI suite" "a b c" "$(cis --impacted=HEAD~1..HEAD)"
 rm -rf "$CIS"
 
 # code-tree.sh: the fingerprint test evidence is keyed to (Workflow V6 S6). Prose no suite
@@ -275,6 +292,39 @@ check "V6: code-tree: code changes it" "1" "$([ -n "$(ct)" ] && [ "$(ct)" != "$K
 "$CT/test/code-tree.sh" nosuch >/dev/null 2>&1
 check "V6: code-tree: a commit that does not exist is rc 2, no fingerprint" "2" "$?"
 rm -rf "$CT"
+
+# .claude/hooks/suites-on-pve9.sh: no hand-written loop over suites, on any platform. The
+# rule was enforced only on Windows and over plink; on 2026-11-28 a session on Linux wrote
+# its own parallel runner (E149). The hook reads the tool call as JSON on stdin and refuses
+# with rc 2. These run on whatever platform the suite runs on: the loop part is the same
+# everywhere, and off Windows one named suite stays allowed.
+HOOK="$REPO/.claude/hooks/suites-on-pve9.sh"
+hook_rc() { printf '{"tool_input":{"command":%s}}' "$1" | bash "$HOOK" >/dev/null 2>&1; echo $?; }
+HK="$(mktemp -d)"
+LOOPVAR='$s'   # kept out of the literals below so this file never reads as a loop itself
+check "hook: a for-loop over suites is refused" "2" \
+      "$(hook_rc "\"for s in cron tui; do ./test/${LOOPVAR}/run.sh; done\"")"
+check "hook: ...also with a quoted or braced name, and with xargs" "2:2:2" \
+      "$(hook_rc "\"for s in a b; do bash test/\\\"${LOOPVAR}\\\"/run.sh; done\""):$(hook_rc "\"for s in a b; do test/\${s}/run.sh; done\""):$(hook_rc "\"ls test | xargs -I{} ./test/{}/run.sh\"")"
+printf '#!/bin/bash\nwhile read -r s; do "./test/%s/run.sh"; done\n' "$LOOPVAR" > "$HK/runner"
+check "hook: a scratch script that loops over suites is refused" "2" "$(hook_rc "\"bash $HK/runner\"")"
+printf 'notes: test/%s/run.sh was the mistake\n' "$LOOPVAR" > "$HK/notes.txt"
+check "hook: a text file that only mentions the pattern is not a script" "0" "$(hook_rc "\"git commit -F $HK/notes.txt\"")"
+check "hook: the battery, one remote suite and bash -n stay allowed" "0:0:0" \
+      "$(hook_rc '"./test/remote-battery.sh origin/x origin/main"'):$(hook_rc '"./test/remote-suite.sh tui origin/x only=f2"'):$(hook_rc '"for f in test/*.sh; do bash -n \"$f\"; done"')"
+# R16.4: code is edited with the Edit tool, never by an inline Python program that rewrites
+# the file (E141, E146, E150: the third repeat, so it is a refusal now, not a sentence).
+check "hook: an inline Python program that writes a file is refused" "2:2" \
+      "$(hook_rc "\"python3 - <<'EOF'\\np='x.sh'; s=open(p).read(); open(p,'w').write(s)\\nEOF\""):$(hook_rc "\"python -c \\\"open('x.sh', 'a').write('y')\\\"\"")"
+check "hook: reading with Python stays allowed" "0" \
+      "$(hook_rc "\"python3 -c \\\"import json; print(json.load(open('x.json')))\\\"\"")"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) check "hook: on Windows one named suite is refused" "2" "$(hook_rc '"./test/tui/run.sh"')" ;;
+    *)                    check "hook: off Windows one named suite is allowed" "0" "$(hook_rc '"./test/tui/run.sh"')"
+                          # This file holds the loop pattern as test data; tracked code is not scanned.
+                          check "hook: a tracked script is not scanned (it is reviewed code)" "0" "$(hook_rc '"./test/impact/run.sh"')" ;;
+esac
+rm -rf "$HK"
 
 # --- summary -----------------------------------------------------------------
 echo "--------------------------------------------"

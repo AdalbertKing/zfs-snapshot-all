@@ -74,6 +74,10 @@ source "$ZFSBACKUP"
 # REV-102/108/110 source-retention audit group) and numeric aliases.
 ONLY_SECTION=""
 if [ "${1:-}" = "--section" ]; then ONLY_SECTION="${2:-}"; fi
+# `./test/remote-suite.sh zfsbackup <ref> only=<section>` hands the word over as SUITE_ONLY,
+# the way test/snapsend reads it. Until 2026-11-28 only snapsend read it, so on the lab host
+# this suite always ran whole (177 s in CI) for a change to one verb. --section wins.
+[ -n "$ONLY_SECTION" ] || ONLY_SECTION="${SUITE_ONLY:-}"
 case "$ONLY_SECTION" in
     ""|retention|57|58|59|102|108|110|records|fataldie|invocation|flags|noeval|statusjson|showconfig|listprofiles|monitorjson|rev136|exportrel|saveprof|listjobs|showscope|gfsshape|jobstats|listdatasets|preparesource|delrel|passivepick|probehistory|mirrorguard|k4grant|editrel|runreplicas|statusquiesce|addsource|replicamonitor|editconfig|pairctl|snaponly) ;;
     *) echo "unknown --section '$ONLY_SECTION' (known: retention | 57 | 58 | 59 | 102 | 108 | 110 | records | fataldie | invocation | flags | noeval | statusjson | showconfig | listprofiles | monitorjson | rev136 | exportrel | saveprof | listjobs | showscope | gfsshape | jobstats | listdatasets | preparesource | delrel | passivepick | probehistory | mirrorguard | k4grant | editrel | runreplicas | statusquiesce | addsource | replicamonitor | editconfig | pairctl | snaponly)" >&2; exit 2 ;;
