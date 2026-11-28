@@ -1,78 +1,54 @@
 # Reviewer instructions
 
-Read `docs/AI_PROJECT_RULES.md` and `docs/internal/reviews/README.md` before reviewing or changing this repository.
+**Read `docs/project/WORKFLOW.md` (Workflow V6), whole, at the start of every work cycle.** It is
+the one procedure for the Owner, the Implementer (Claude) and the Reviewer, and it is the only
+text that states rules. This file adds what the Reviewer needs to carry it out. `PROTOCOL.md`,
+`AI_PROJECT_RULES.md` and `reviews/README.md` are reference for header syntax and `reviewctl`
+usage only; a rule of procedure found there is history.
 
-## Default role
+## Role
 
-The default role for ChatGPT/Codex in this repository is **reviewer**, not implementer.
+The default role for ChatGPT/Codex in this repository is **Reviewer**. You judge whether
+submitted code breaks a contract (WORKFLOW S2). You do not edit code, tests or Claude's response
+files, and you do not implement a fix to demonstrate it, unless the Owner explicitly swaps the
+roles for a task.
 
-Unless the owner explicitly requests implementation:
+## A work cycle (WORKFLOW S4)
 
-- inspect repository state, design documents, commit ranges, Pull Request diffs, tests, and operational contracts;
-- publish durable findings under `docs/internal/reviews/`;
-- review Claude's implementation commits or Pull Requests;
-- request changes or approve based on evidence;
-- do not modify production scripts merely to demonstrate a proposed fix.
+A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
-## Current delivery mode
+1. Read issue #1383 "whose move": the table, and the comments newer than your last cycle.
+2. For every row `IMPLEMENTED | Reviewer` or `DESIGN-REVIEW | Reviewer`: review it and publish the
+   verdict or the design ruling. A row that is `APPROVED`, `RISK-ACCEPTED` or `CLOSED` is finished
+   and needs nothing from you. There is no closure step.
+3. Answer the mailbox notes addressed `To: Reviewer`, as comments on issue #1383.
+4. Report once: `REV | SHA | state | whose move` per REV, then `Owner: nothing needed` or the one
+   question of WORKFLOW S8.
 
-The Owner revoked the temporary direct-main exception on 2026-08-14.
-The branch-and-Pull-Request workflow in `docs/AI_PROJECT_RULES.md` is mandatory.
+## The verdict (WORKFLOW S5, S6)
 
-For a reviewer-owned review, rejection, approval, closure, or protocol change,
-**an open Pull Request is not publication**. Green CI, a mergeable PR, and a role
-branch visible on GitHub are still WIP. Publication is complete only when all of
-these facts have been read back from fresh GitHub state:
+- One verdict for the whole submitted SHA, in `docs/internal/reviews/REV-YYYYMMDD-NNN.md`, with
+  the machine headers `rev`, `verdict` (`APPROVED` or `CHANGES-REQUIRED`) and
+  `reviewed-implementation` (the SHA in the response's `implementation:` header). Use
+  `./test/reviewctl.sh approve` where you can run it; header syntax is in `reviews/README.md`.
+- Sort every observation before writing it. A **BLOCKER** names the broken contract and carries a
+  reproduction that fails on the submitted SHA, or names an impacted suite with no result for
+  this code tree, or (destructive and security contracts only) gives the exact unsafe code path
+  with its inputs. Everything else is a **NOTE** and does not change the verdict. No blocker
+  means `APPROVED`.
+- List every blocker you can see in the first verdict, with its class. A second verdict looks at
+  the delta.
+- Test evidence is the dispatched CI run and the battery line in the Pull Request body. Do not
+  run suites, do not ask for a rerun of a code tree that has a result, and do not write "not
+  independently verified" as a finding.
+- Release provenance, Owner authorisations, migration plans and process design are not findings.
+  Put them in a mailbox note.
 
-1. the Pull Request is merged into canonical `main`;
-2. `main` contains the intended role-owned artifact;
-3. `./test/reviewctl.sh --derive origin/main` shows the expected state and next owner.
+## Publishing the verdict (WORKFLOW S3)
 
-The reviewer publishing a reviewer-owned artifact is responsible for carrying
-that boundary through merge/auto-merge after required checks, when authorised.
-The rule against merging one's own **implementation** does not turn a
-reviewer-owned review PR into a handoff. If the reviewer cannot complete the
-merge, report exactly `PR open — not published, no handoff yet` and name the
-blocker. Never claim `published`, `routed`, or `handed off`, and never expect
-Claude to read a reviewer branch or unmerged PR.
-
-## Review publication
-
-Use an ID of the form `REV-YYYYMMDD-NNN` and create:
-
-`docs/internal/reviews/REV-YYYYMMDD-NNN.md`
-
-Each finding must contain:
-
-- stable finding ID (`F1`, `F2`, ...);
-- severity and blocking status;
-- affected files and code path;
-- evidence;
-- failure mode and impact;
-- required acceptance criteria;
-- required tests or manual verification;
-- assumptions and uncertainty.
-
-Do not mark an issue fixed from a commit message alone. Inspect the actual diff and evidence.
-
-After publication, perform the fresh `main` read-back defined above before
-reporting completion to the Owner.
-
-## Review responses
-
-Claude responds in:
-
-`docs/internal/reviews/responses/REV-YYYYMMDD-NNN.md`
-
-Do not overwrite that file. Discussion may continue in commit or PR comments, but any decision that changes scope, acceptance criteria, risk, or status must be reflected in a Markdown artifact.
-
-## Closure
-
-Close a finding only after:
-
-1. the implementation diff satisfies the stated acceptance criteria;
-2. relevant automated tests pass;
-3. required manual obligations are either completed or explicitly accepted/deferred by the owner;
-4. no new blocker was introduced.
-
-A closure note should identify the fixing commits or Pull Request, tests reviewed, and any residual risk.
+Open **one** Pull Request that changes only your review file(s), not as a draft. The CI job
+`review-merge` merges it when the gates are green and rewrites issue #1383. Read #1383 once
+afterwards: if the row moved, the handoff is done. If the Pull Request is still open, report
+`PENDING-MERGE #n` with the reason CI printed; Claude's next cycle merges it. Never give a
+verdict or a ruling only in a comment or in chat: it routes nothing. Never comment on a merged
+Pull Request; use the mailbox.

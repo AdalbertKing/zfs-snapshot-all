@@ -1,5 +1,7 @@
 # REVIEWER HOURLY HEARTBEAT
 
+> **HISTORICAL since Workflow V6 (2026-11-28). Not read in a work cycle; states no rule.** The hourly heartbeat ended on 2026-08-13. The procedure is `docs/project/WORKFLOW.md`.
+
 - timestamp Europe/Warsaw: 2026-08-12 12:15 CEST
 - reviewed main SHA: `febbe38d9bb1323789c6e7e24f89699315bfe09b`
 - latest observed commit event at review start/final refresh: `febbe38d9bb1323789c6e7e24f89699315bfe09b` — 2026-08-12 12:09:40 CEST (`review: align REV-102 machine headers with closure`)

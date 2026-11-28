@@ -1,9 +1,11 @@
 # Review exchange protocol
 
-> **Workflow V5 (2026-11-13): `docs/project/WORKFLOW.md` is the rule text for a round and wins
-> where this file disagrees.** W6 (class, every observed instance, runnable reproduction;
-> repeated-class rejection requires design before more code) was accepted by the Reviewer
-> in [PR #1216](https://github.com/AdalbertKing/zfs-snapshot-all/pull/1216#issuecomment-6853698121).
+> **REFERENCE ONLY since Workflow V6 (Owner, 2026-11-28). The procedure is
+> `docs/project/WORKFLOW.md`, one text for both agents and the Owner. Do not read this file
+> for rules.** Use it for the artifact layout, the machine headers and the finding template.
+> Where it describes pickup, handoff, a closure step, who merges or what blocks, WORKFLOW.md
+> (S3-S6) replaces it: `APPROVED` is final, a closure is optional history, a blocker carries a
+> failing reproduction, and whose move it is stands in issue #1383.
 
 
 This directory is the durable communication channel between the reviewer and

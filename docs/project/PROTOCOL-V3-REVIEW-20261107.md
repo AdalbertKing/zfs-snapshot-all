@@ -1,5 +1,7 @@
 # Reviewer decision — Protocol V3 proposal (P1–P10)
 
+> **HISTORICAL since Workflow V6 (2026-11-28). Not read in a work cycle; states no rule.** It records the Reviewer's decision on the V3 proposal of 2026-11-07. The procedure is `docs/project/WORKFLOW.md`.
+
 Date: 2026-11-07  
 Reviewer: ChatGPT  
 Proposal: `docs/project/PROTOCOL-V3-PROPOSAL.md` on `main` at `e52af264f88f44dbb82a9a49d1c29cd234e765c3`  

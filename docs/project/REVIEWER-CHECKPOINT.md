@@ -1,5 +1,7 @@
 # REVIEWER CHECKPOINT
 
+> **HISTORICAL since Workflow V6 (2026-11-28). Not read in a work cycle; states no rule.** Its "current state" is dated 2026-08-10 and it describes a committed ledger, a write-probe and an engine freeze that no longer exist. The procedure is `docs/project/WORKFLOW.md`.
+
 Purpose: compact bootstrap for ChatGPT reviewer. This file is a convenience index, **not** the canonical source of volatile review state. If anything here disagrees with `main`, `docs/project/OPEN-THREADS.md`, `docs/internal/reviews/REVIEW_LEDGER.md`, exact review/response/closure artifacts, or `docs/project/ACTIVE-WORK-PLAN.md`, the fresher canonical artifact wins.
 
 ## Latest final-audit batch — 2026-10-25 (PR #477 replica deletion)

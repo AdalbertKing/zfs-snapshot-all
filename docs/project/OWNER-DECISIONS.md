@@ -762,3 +762,46 @@ implementatora: „Tak”.
 
 <!-- risk-accepted: REV-20261128-B01 61ddcbdcca84cdae36af82578145026424106e5c -->
 
+
+## 2026-11-28 — Workflow V6: jedna procedura, mniej kroków, testy tylko potrzebne
+
+Właściciel 2026-11-28: „Problem wciąż tkwi w procedurze. Prześledź ich dialog w projekcie. Znajdź
+przyczyny i napraw procedurę komunikacji i wspólnej pracy recenzenta, właściciela i dewelopera, bo
+tracę cierpliwość. […] Ma być redukcja kroków i postęp w etapach projektu z jak najmniejszą moją
+ingerencją. Priorytet to optymalizacja testów i redukcja niepotrzebnie uruchamianych testów i
+suit. Ale najważniejsze jest przywrócenie komunikacji.” (Pisownia poprawiona.)
+
+Co zmierzono (ślad w repo i w PR-ach, 2026-11-15..28) i co z tego wynikło w
+`docs/project/WORKFLOW.md` V6:
+
+- **Dwa regulaminy.** `AGENTS.md` kierował recenzenta do `AI_PROJECT_RULES.md` i
+  `reviews/README.md`, nigdy do `WORKFLOW.md`; implementator czytał `CLAUDE.md` i `WORKFLOW.md`.
+  Te teksty różniły się w tym, czym jest „zielone”, kto scala werdykt, czy zamknięcie jest
+  osobnym krokiem i co blokuje. Werdykt REV-20261128-B02 zażądał baterii pve9 osiem minut przed
+  tym, jak W2 ją zniosło. → S0: jeden tekst dla obu agentów, zmieniany w miejscu, z limitem linii
+  w CI; stare teksty są tylko opisem składni nagłówków.
+- **Przekazanie czekało na człowieka.** Recenzent odpowiadał medianowo w kilkanaście minut, ale
+  werdykt #1362 napisany o 01:18 trafił na `main` o 11:03, a #1356 po 43 minutach; ruling W6
+  został w komentarzu pod scalonym PR-em. Oba agenty piszą z jednego konta i żaden nie budzi
+  drugiego. → S3: PR z samym werdyktem scala CI (`review-merge`); tablica „czyj ruch” w issue
+  #1383 podaje akcję; uwagi poza stanem idą do komentarzy tego issue.
+- **Kroki bez treści.** Pięć zatwierdzonych paczek stało jako „ruch recenzenta: zamknięcie”
+  (ostatnie zamknięcie 2026-11-22), choć bramka wydania przepuszcza `APPROVED`. Kod i odpowiedź
+  szły dwoma PR-ami, notatki wydania trzecim. 2026-11-28: 25 scalonych PR-ów, z tego 5 z kodem.
+  → S5, S7: `APPROVED` kończy wątek; kod z odpowiedzią i CHANGELOG-iem to jeden PR; nie ma
+  osobnego PR-a kandydata.
+- **Blokery bez reprodukcji.** Z 15 rund odrzuceń w 20 wątkach 11 opierało się na kontrprzykładzie
+  opisanym słowami. → S5: bloker ma reprodukcję, która nie przechodzi na zgłoszonym SHA (wyjątek:
+  kontrakt destrukcyjny, którego nie wolno uruchomić); reszta to uwaga i nie zmienia werdyktu.
+- **Testy uruchamiane bez potrzeby.** Dyspozycja CI uruchamiała wszystkie 51 suit dla każdej
+  zmiany, a bateria na pve9 powtarzała seryjnie te same suity (37 suit: 1754 s, REV-20261127-B01).
+  → S6: jedna definicja zielonego; dyspozycja buduje macierz tylko z suit objętych zmianą
+  (`ci-suites.sh --impacted`), bateria uruchamia tylko to, czego CI nie potrafi; dowód należy do
+  drzewa kodu i nie jest powtarzany.
+- **Pytania do właściciela.** → S8: tylko słowo „publikuj” (wolno z góry, także dla etapu),
+  produkcja, przyjęcie ryzyka, priorytet. Implementator nie czeka na werdykt: recenzja blokuje
+  wydanie, nie rozwój.
+
+Do decyzji właściciela, nie włączone tą zmianą: stałe słowo „publikuj” dla całego etapu (S7.2);
+harmonogram cykli obu agentów zamiast uruchamiania ręcznego (S4); wpis dyspozycji
+`actions/workflows/tests.yml/dispatches` na listę dozwolonych poleceń w `.claude/settings.json`.

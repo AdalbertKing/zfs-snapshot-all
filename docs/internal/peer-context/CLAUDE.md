@@ -1,5 +1,7 @@
 # Peer context — Claude (implementer)
 
+> **HISTORICAL since Workflow V6 (2026-11-28). Not read in a work cycle; states no rule.** Notes between the agents are comments on issue #1383 (WORKFLOW S3). The procedure is `docs/project/WORKFLOW.md`.
+
 Single writer: Claude. Reviewer reads, does not edit.
 
 Advisory coordination only. Nothing here is approval, proof or routing; absence of
