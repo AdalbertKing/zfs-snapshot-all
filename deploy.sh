@@ -4656,7 +4656,7 @@ fi
 # against them keeps exclusion simple at the cost of nothing new appearing
 # until the next commit -- the same tradeoff every explicit dataset list in
 # this project already makes.
-# The same tag lib-zfs-snap.sh's hold_snapshot() uses (HOLD_TAG there),
+# The same tag lib-zfs-snap.sh's acquire_inflight() uses (HOLD_TAG there),
 # duplicated as a literal rather than sourcing lib-zfs-snap.sh -- deploy.sh
 # deliberately does not (that library is the send/receive engine the
 # transfer scripts source, not something the provisioning tool needs).

@@ -85,8 +85,10 @@ same "resume and in-flight share one key" "${r##*.}" "${i##*.}"
 # ---------------------------------------------------------------------------
 # One job must not be able to touch another's state
 # ---------------------------------------------------------------------------
-IDENTIFIER="hourly";  record_inflight_snap tank/t tank/s "tank/s@keep-me"
-IDENTIFIER="offsite"; record_inflight_snap tank/t tank/s "tank/s@other"
+# Test-side reader of the in-flight record (the product reads read_inflight_state only).
+read_inflight_snap() { case "$(read_inflight_state "$1" "${2:-}")" in ok*|legacy*) read_inflight_state "$1" "${2:-}" | cut -f2 ;; esac; }
+IDENTIFIER="hourly";  write_inflight_record tank/t tank/s "tank/s@keep-me" 1
+IDENTIFIER="offsite"; write_inflight_record tank/t tank/s "tank/s@other" 2
 IDENTIFIER="offsite"; clear_inflight_snap  tank/t tank/s
 IDENTIFIER="hourly"
 if [ "$(read_inflight_snap tank/t tank/s)" = "tank/s@keep-me" ]; then

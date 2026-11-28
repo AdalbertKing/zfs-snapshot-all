@@ -937,7 +937,7 @@ validate_snapshot() {
     # A20 (field 2026-11-06): the snapshot can no longer be read on the source, but its
     # GUID was recorded when it was sent -- the target carrying that GUID is the same
     # proof. Proxmox VE rotates its __replicate_ snapshots every few hours and a pvesr
-    # source is never held (see hold_snapshot), so a long first copy outlives the
+    # source is never held (see acquire_inflight), so a long first copy outlives the
     # snapshot it sent.
     if [ -z "$src_guid" ] && [ -n "$sent_guid" ]; then
         src_guid=$sent_guid
@@ -1783,8 +1783,8 @@ process_dataset() {
                 # can be pruned like normal again. A fresh $snapshot is about
                 # to be resolved below.
                 # REV-20261128-B01 F2: by the recorded GUID; a hold not proved gone
-                # keeps its record, and release_stale_inflight below fails this member.
-                release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host"
+                # keeps its record and fails this member (round 3, W6 design 7).
+                release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
                 log 1 "Abandoned - falling through to normal transfer logic"
             else
                 increment_resume_attempts "$tgt_dataset" "$src_dataset"
@@ -1804,8 +1804,11 @@ process_dataset() {
                     # REV-20261128-B01 F2: by the recorded GUID; not proved -> the
                     # record stays for the next run. The bookmark first, as on the
                     # normal path (source remote, target local here).
-                    bookmark_resumed "$src_dataset" "$tgt_dataset" "$remote_user" "$remote_host" "" ""
-                    release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host"
+                    # Round 3 (W6 design 9): the hold goes only after the anchor is verified.
+                    if ! bookmark_resumed "$src_dataset" "$tgt_dataset" "$remote_user" "$remote_host" "" ""; then
+                        unanchored "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
+                    fi
+                    release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
                     log 1 "Resumed transfer completed successfully"
                     # Round 5 (adversarial pass): the resumed stream is an
                     # older run's point. Inside a quiesce window this member
@@ -2019,9 +2022,11 @@ process_dataset() {
     # the resume branch above; deliberately left held on failure so a stuck
     # resume keeps its source snapshot until it either succeeds or is
     # abandoned.
+    # Round 3 (W6 design 2, 6, 9): an earlier run's point is anchored before its hold is
+    # released; the new record is durable before the new hold.
+    anchor_stale_inflight "$src_dataset" "$tgt_dataset" "$remote_user" "$remote_host" "" "" || return 1
     release_stale_inflight "$tgt_dataset" "$src_dataset" "$snapshot" "$remote_user" "$remote_host" "$sent_guid" || return 1
-    hold_snapshot "$snapshot" "$remote_user" "$remote_host"
-    record_inflight_snap "$tgt_dataset" "$src_dataset" "$snapshot" "$sent_guid"
+    acquire_inflight "$tgt_dataset" "$src_dataset" "$snapshot" "$sent_guid" "$remote_user" "$remote_host" || return 1
 
     # THE LEAF IS LEFT TO RECV under -w AND under an encrypted parent (W19, see
     # target_parent_encrypted in lib-zfs-snap.sh): a pre-created leaf would carry
@@ -2162,7 +2167,7 @@ process_dataset() {
         if [[ " ${tgt_snaps[*]} " == *" ${latest_snap} "* ]]; then
             if validate_snapshot "$src_dataset" "$tgt_dataset" "$latest_snap" "$remote_user" "$remote_host"; then
                 log 1 "Snapshot already exists in target - skipping"
-                release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host"
+                release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
                 return 0
             else
                 log 1 "Snapshot exists but timestamps differ - forcing full pull"
@@ -2621,7 +2626,7 @@ process_dataset() {
         # so release now instead of stranding it un-prunable forever. Target
         # is always local in snapget.sh.
         if [ -z "$(get_resume_token "$tgt_dataset" "" "")" ]; then
-            release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host"
+            release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
         fi
         return 1
     }
@@ -2698,13 +2703,19 @@ process_dataset() {
     # which path got us here (common-base incremental, bookmark incremental,
     # or FULL) -- see record_send_bookmark in lib-zfs-snap.sh. Source may be
     # remote here.
-    [ $RECURSIVE -ne 1 ] && record_send_bookmark "$src_dataset" "$latest_snap" "$tgt_dataset" "$remote_user" "$remote_host" "$IDENTIFIER" "$sent_guid"
+    # Round 3 (W6 design 9): without a verified anchor the hold is kept (unanchored).
+    local anchored=1
+    if [ $RECURSIVE -ne 1 ] && ! record_send_bookmark "$src_dataset" "$latest_snap" "$tgt_dataset" "$remote_user" "$remote_host" "$IDENTIFIER" "$sent_guid"; then
+        unanchored "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || anchored=0
+    fi
 
     # Now this snapshot is no longer "in flight", safe to prune like any other.
     # REV-20261128-B01 F2: a hold not proved gone keeps its record (the next run
     # retries the release before its own hold) and this member reports failure.
     local held_left=0
-    release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || held_left=1
+    if [ $anchored -eq 1 ]; then
+        release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || held_left=1
+    fi
 
     if [ "$SOURCE_KEEP" -gt 0 ]; then
         if [ $RECURSIVE -eq 1 ]; then
@@ -2718,6 +2729,7 @@ process_dataset() {
         log 0 "The transfer landed and is verified, but the in-flight hold '$HOLD_TAG' on the source is not proved released -- reported as FAILED so it is seen; the next run retries the release"
         return 1
     fi
+    [ $anchored -eq 1 ] || return 1
     log 1 "Transfer completed successfully"
     return 0
 }
