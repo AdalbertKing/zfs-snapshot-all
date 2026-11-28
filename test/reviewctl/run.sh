@@ -86,6 +86,16 @@ expect "response advances to sha2 -> IMPLEMENTED" $R IMPLEMENTED
 
 world e; review $R APPROVED $sha2;                 respond $R IMPLEMENTED $sha2
 expect "reviewer approves the submitted sha -> APPROVED" $R APPROVED
+# Workflow V6 S5: an approval ends the thread. The row used to read "Reviewer / write
+# the closure artifact": on 2026-11-28 five approved packages stood as the Reviewer's move
+# for a step nobody took, and the implementer's release trigger waited on them.
+row="$(awk -F'|' -v r=" $R " '$2==r {print}' "$W/docs/internal/reviews/REVIEW_LEDGER.md")"
+case "$row" in *"| APPROVED | - |"*) ok "an approval is nobody's move" ;;
+  *) bad "an approval is nobody's move" "$row" ;; esac
+case "$row" in *"closure artifact"*) bad "an approval asks nobody for a closure" "$row" ;;
+  *) ok "an approval asks nobody for a closure" ;; esac
+case "$(cat "$W/docs/project/OPEN-THREADS.md")" in *"$R"*) bad "an approved review is not an open thread" "$(cat "$W/docs/project/OPEN-THREADS.md")" ;;
+  *) ok "an approved review is not an open thread" ;; esac
 
 world f; review $R APPROVED $sha2; respond $R IMPLEMENTED $sha2; closure $R $deadbeef
 expect "closure on top of a matching approval -> CLOSED" $R CLOSED
@@ -1183,6 +1193,33 @@ printf '%s\n' "<!-- risk-accepted: $DR $D_RI -->" >> "$W/docs/project/OWNER-DECI
 dexpect "RA5: two acceptances of one REV refuse the derivation" FAILED ""
 raworld ra6 -
 dexpect "RA6: no OWNER-DECISIONS.md at all -> unchanged OPEN" OPEN Claude
+
+# ---- test/ledger-issue.sh: the "whose move" issue (Workflow V6 S3) --------------------
+# The Reviewer answered "next move: Claude" 16 minutes after a submission was on main,
+# because the ledger sat in a CI job summary. The issue body must show every row that is
+# somebody's move with its action, and must not show a finished row as waiting.
+LI="$(dirname "$CTL")/ledger-issue.sh"
+world li; review $R CHANGES-REQUIRED $sha1; respond $R IMPLEMENTED $sha1
+R2=REV-20260808-002; review $R2 APPROVED $sha2; respond $R2 IMPLEMENTED $sha2
+R3=REV-20260808-003; review $R3 CHANGES-REQUIRED $sha1; respond $R3 IMPLEMENTED $sha2
+REVIEWCTL_REPO="$W" "$CTL" --generate >/dev/null 2>&1
+body="$("$LI" "$W/docs/internal/reviews/REVIEW_LEDGER.md" "$sha2" "a note" 2>&1)"
+case "$body" in *"| $R | OPEN | **Claude** | implement and respond |"*) ok "issue: a rejection is Claude's move, with the action" ;;
+  *) bad "issue: a rejection is Claude's move, with the action" "$body" ;; esac
+case "$body" in *"| $R3 | IMPLEMENTED | **Reviewer** | verify the submitted implementation |"*) ok "issue: a submission is the Reviewer's move" ;;
+  *) bad "issue: a submission is the Reviewer's move" "$body" ;; esac
+case "$(printf '%s\n' "$body" | sed '/<details>/,$d')" in *"$R2"*) bad "issue: an approved row is not in the move table" "$body" ;;
+  *) ok "issue: an approved row is not in the move table" ;; esac
+case "$body" in *"(finished, nobody's move): 1."*) ok "issue: finished rows are counted in one line" ;;
+  *) bad "issue: finished rows are counted in one line" "$body" ;; esac
+case "$body" in *"= \`${sha2:0:8}\`** (a note)"*"<details><summary>Full ledger</summary>"*"| $R2 | APPROVED | - |"*) ok "issue: names the main SHA and keeps the full ledger folded" ;;
+  *) bad "issue: names the main SHA and keeps the full ledger folded" "$body" ;; esac
+world li2; review $R APPROVED $sha2; respond $R IMPLEMENTED $sha2
+REVIEWCTL_REPO="$W" "$CTL" --generate >/dev/null 2>&1
+case "$("$LI" "$W/docs/internal/reviews/REVIEW_LEDGER.md" "$sha2")" in *"**Nobody has a review move.**"*) ok "issue: no open row says so in words" ;;
+  *) bad "issue: no open row says so in words" "" ;; esac
+echo "not a ledger" > "$TMPD/x.md"
+"$LI" "$TMPD/x.md" "$sha2" >/dev/null 2>&1; [ $? -eq 2 ] && ok "issue: an input that is not a ledger is rc 2, no body" || bad "issue: an input that is not a ledger is rc 2, no body" ""
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
