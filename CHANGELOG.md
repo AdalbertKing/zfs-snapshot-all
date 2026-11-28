@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.34] — 2026-11-28
+
 - Replica from a Proxmox replication (pvesr) target (#61): pvesr renames the snapshot being sent to
   `@recv-<pid>-N` and later destroys it. The first copy used to end rc 1 ("order not provable") with no
   bookmark, and every later run refused ("full resend needs '-f'"). When the base's name is gone, the mirror
