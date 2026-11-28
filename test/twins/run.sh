@@ -691,6 +691,28 @@ else
     FAIL=$((FAIL+1)); echo "FAIL B01r2 send bookmark"
     echo "     E got: $_e"; echo "       want: $_ew"; echo "     F got: $_f"; echo "     G got: $_g"; echo "       want: $_gw"
 fi
+# I -- after a RESUMED transfer the record's GUID is bookmarked before the hold goes, but
+# only when the target carries that GUID (the stream landed): rows with GB -> a bookmark from
+# @recv-1; rows without it -> no bookmark call, rc 1. Both engines call it before the resume
+# branch's release_inflight.
+ri_case() {   # <dir> <rows>
+    local d="$1"; mkdir -p "$d"; printf "$2" > "$d/rows"; echo "$GB" > "$d/bmguid"
+    ( g1_lib "$d"
+      record_inflight_snap tank/dst hdd/src hdd/src@B "$GB"
+      bookmark_resumed hdd/src tank/dst "" "" "" ""; echo "rc=$?" > "$d/rc"
+    ) >/dev/null 2>&1
+    printf '%s %s\n' "$(cat "$d/rc")" "$(grep -cE '^zfs bookmark' "$d/calls")"
+}
+_ri1=$(ri_case "$pg_tmp/g1i1" "recv-1\t$GB\n"); _ri2=$(ri_case "$pg_tmp/g1i2" "B\t$GX\n")
+_riw=1
+for _e2 in snapget.sh snapsend.sh; do
+    grep -A1 '^ *bookmark_resumed "\$src_dataset" "\$tgt_dataset"' "$REPO/$_e2" | grep -q 'release_inflight "\$tgt_dataset" "\$src_dataset"' || _riw=0
+done
+if [ "$_ri1" = "rc=0 2" ] && [ "$_ri2" = "rc=1 0" ] && [ $_riw -eq 1 ]; then
+    PASS=$((PASS+1)); echo "PASS B01r2 a resumed transfer bookmarks the recorded GUID before its hold goes, only when the target carries it"
+else
+    FAIL=$((FAIL+1)); echo "FAIL B01r2 bookmark after a resume"; echo "     landed: $_ri1 (want rc=0 2)  absent: $_ri2 (want rc=1 0)  wiring: $_riw"
+fi
 # H -- wiring, both engines: no cleanup by name is left; the success path releases the hold
 # only AFTER record_send_bookmark; the record carries the sent GUID.
 _hw=1

@@ -633,7 +633,7 @@ check "nothing reached either target" "0" \
 #      ("shares no common snapshot ... full resend needs '-f'"). The copy is slowed
 #      with -b so the rename lands DURING the send, as on the lab.
 # ============================================================================
-scenario "S15 -e -M: the source snapshot renamed during the first copy, then destroyed" "snapget mirror_target + record_send_bookmark + release_snapshot by GUID"
+scenario "S15 -e -M: the source snapshot renamed during the first copy, then destroyed" "snapget mirror_target + record_send_bookmark + release_held by GUID via release_inflight"
 S15="$ROOT/s15src"
 zfs create -o mountpoint="$TMPD/s15m" "$S15" 2>/dev/null
 dd if=/dev/urandom of="$TMPD/s15m/f" bs=1M count=16 status=none; sync

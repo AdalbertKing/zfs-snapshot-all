@@ -773,6 +773,28 @@ snaps_held_by_tag() {
     printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { print $1 }'
 }
 
+# bookmark_resumed <src> <tgt> <src_user> <src_host> <tgt_user> <tgt_host>
+# After a RESUMED transfer, before its hold is released (REV-20261128-B01 round 2): the
+# resume branch returns without the normal path's bookmark, so a pvesr target could destroy
+# the resumed snapshot as soon as the hold went, and the old bookmark does not match the
+# target's new head -- the next run would need a full resend. The record's GUID is
+# bookmarked, but only when exactly one target snapshot carries it (the stream landed).
+bookmark_resumed() {
+    local src="$1" tgt="$2" su="$3" sh="$4" tu="$5" th="$6" g n
+    [ "${RECURSIVE:-0}" -ne 1 ] || return 0
+    g=$(read_inflight_guid "$tgt" "$src")
+    if [ -z "$g" ]; then
+        log 1 "Bookmark after the resume: the in-flight record has no GUID (written before 2026-11-28) -- not refreshed"
+        return 1
+    fi
+    if ! snap_name_by_guid "$tgt" "$g" "$tu" "$th" >/dev/null; then
+        log 1 "Bookmark after the resume: no single snapshot of $tgt carries GUID $g -- not refreshed"
+        return 1
+    fi
+    n=$(read_inflight_snap "$tgt" "$src"); n="${n#*@}"
+    record_send_bookmark "$src" "$n" "$tgt" "$su" "$sh" "${IDENTIFIER:-}" "$g"
+}
+
 # release_inflight <tgt> <src> [remote_user] [remote_host]: release the hold the record
 # names and drop the record only when the hold is proved gone. rc 1 = the record stays.
 release_inflight() {

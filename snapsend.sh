@@ -1443,7 +1443,9 @@ process_dataset() {
                     # Resumed stream landed -- release the hold placed on the
                     # original attempt (this run never recomputes $snapshot).
                     # REV-20261128-B01 F2: by the recorded GUID; not proved -> the
-                    # record stays for the next run.
+                    # record stays for the next run. The bookmark first, as on the
+                    # normal path (source local, target remote here).
+                    bookmark_resumed "$src_dataset" "$tgt_dataset" "" "" "$remote_user" "$remote_host"
                     release_inflight "$tgt_dataset" "$src_dataset" "" ""
                     log 1 "Resumed transfer completed successfully"
                     # Round 5 (adversarial pass): the resumed stream is an
