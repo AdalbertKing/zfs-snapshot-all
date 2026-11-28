@@ -588,6 +588,8 @@ fi
 #   rename_on_release  "OLD NEW": the first release renames OLD->NEW and fails (a rename
 #              between the lookup and the release)
 #   holdrc     `zfs hold` status (hold_applies: the hold lands anyway)
+#   swap_on_hold  "OLD NEW G": just before the hold lands, OLD is renamed NEW and a new
+#              snapshot with GUID G takes the name OLD (the hold then lands on it)
 #   bm/<name>  bookmarks of hdd/src: content = GUID; bmlist.rc = state read status (255);
 #              bmfail.<name> = making it fails; bmguid = the GUID a new bookmark gets;
 #              bmdestroyfail = destroying fails
@@ -626,6 +628,10 @@ g1_lib() {   # <dir> -- sourced lib with the stub, in the caller's subshell
                 grep -vx "$s" "$G1D/held" > "$G1D/held.t"; mv "$G1D/held.t" "$G1D/held"; return 0 ;;
             "hold "*)
                 s="${last#*@}"
+                if [ -f "$G1D/swap_on_hold" ]; then
+                    read -r _o _n _g < "$G1D/swap_on_hold"; rm -f "$G1D/swap_on_hold"
+                    sed -i "s#^${_o}\t#${_n}\t#" "$G1D/rows"; printf '%s\t%s\n' "$_o" "$_g" >> "$G1D/rows"
+                fi
                 _rc=$(cat "$G1D/holdrc" 2>/dev/null || echo 0)
                 if [ "$_rc" -eq 0 ] || [ -f "$G1D/hold_applies" ]; then
                     grep -qx "$s" "$G1D/held" || echo "$s" >> "$G1D/held"
@@ -849,6 +855,65 @@ if [ "$(cat "$d/rc")" = "rc=1" ] && [ "$(cat "$d/st")" = none ] && [ ! -s "$d/he
 else
     b01_no "B01r3 identity around the hold" "rc: $(cat "$d/rc") st: $(cat "$d/st") held: $(tr '\n' ',' < "$d/held")"
 fi
+# ---- REV-20261128-B01 round 4: the name changes owner between the lookup and the hold ----
+# The Reviewer's counterexample: G at B is chosen, G is renamed to B2 and H takes the name B,
+# the hold lands on H. The record must stay PENDING, the member fail, H's hold untouched --
+# on the attempt AND on every re-entry (stale check, release) -- and nothing is released.
+r4n_case() {   # <dir> <holdrc> [relrc]: hold lands on H; then a later run re-enters
+    local d="$1"; mkdir -p "$d"; printf 'B\t%s\n' "$GB" > "$d/rows"
+    echo "B B2 $GX" > "$d/swap_on_hold"; echo "$2" > "$d/holdrc"; touch "$d/hold_applies"
+    [ -n "${3:-}" ] && echo "$3" > "$d/relrc"
+    ( g1_lib "$d"
+      acquire_inflight tank/dst hdd/src hdd/src@B "$GB"; echo "a=$?" > "$d/rc"
+      read_inflight_state tank/dst hdd/src | cut -f1 > "$d/st1"
+      release_stale_inflight tank/dst hdd/src hdd/src@C "" "" "$GA"; echo "s=$?" >> "$d/rc"
+      release_inflight tank/dst hdd/src; echo "r=$?" >> "$d/rc"
+      read_inflight_state tank/dst hdd/src | cut -f1 > "$d/st2"
+    ) >/dev/null 2>&1
+    printf '%s %s %s %s rel=%s\n' "$(tr '\n' ' ' < "$d/rc")" "$(cat "$d/st1")" "$(cat "$d/st2")" \
+        "$(tr '\n' ',' < "$d/held")" "$(grep -c '^zfs release ' "$d/calls")"
+}
+_n1=$(r4n_case "$pg_tmp/r4n1" 255)
+_n1w="a=1 s=1 r=1  pending pending B, rel=0"
+if [ "$_n1" = "$_n1w" ]; then
+    b01_ok "B01r4 reused name + hold applied then ssh 255: pending kept, member fails, the other snapshot's hold untouched on re-entry"
+else
+    b01_no "B01r4 reused name + ssh 255" "got:  $_n1" "want: $_n1w"
+fi
+_n2=$(r4n_case "$pg_tmp/r4n2" 0 1)
+_n2w="a=1 s=1 r=1  pending pending B, rel=0"
+if [ "$_n2" = "$_n2w" ]; then
+    b01_ok "B01r4 successful wrong-name hold, cleanup would fail, then retry: pending kept, no automatic release, member fails"
+else
+    b01_no "B01r4 wrong-name hold + retry" "got:  $_n2" "want: $_n2w"
+fi
+# The name already carries the shared tag (another job's hold): not recorded as ours.
+d="$pg_tmp/r4n3"; mkdir -p "$d"; printf 'B\t%s\n' "$GB" > "$d/rows"; echo B > "$d/held"
+( g1_lib "$d"
+  acquire_inflight tank/dst hdd/src hdd/src@B "$GB"; echo "rc=$?" > "$d/rc"
+  read_inflight_state tank/dst hdd/src | cut -f1 > "$d/st"
+) >/dev/null 2>&1
+if [ "$(cat "$d/rc")" = "rc=0" ] && [ "$(cat "$d/st")" = none ] && ! grep -q '^zfs hold ' "$d/calls"; then
+    b01_ok "B01r4 a name already held under the shared tag is not recorded as this run's hold"
+else
+    b01_no "B01r4 already held by another job" "rc: $(cat "$d/rc") st: $(cat "$d/st") calls: $(tr '\n' '|' < "$d/calls")"
+fi
+# The pending record survives its own reader: line 3 "pending" only; anything else is bad.
+d="$pg_tmp/r4n4"; mkdir -p "$d"
+( g1_lib "$d"
+  write_inflight_record tank/dst hdd/src hdd/src@B "$GB" pending; echo "w=$?" > "$d/rc"
+  read_inflight_state tank/dst hdd/src > "$d/st"
+  printf 'hdd/src@B\nguid %s\npending\nx\n' "$GB" > "$(inflight_snap_file tank/dst hdd/src)"
+  read_inflight_state tank/dst hdd/src >> "$d/st"
+  printf 'hdd/src@B\n\npending\n' > "$(inflight_snap_file tank/dst hdd/src)"
+  read_inflight_state tank/dst hdd/src >> "$d/st"
+) >/dev/null 2>&1
+if [ "$(cat "$d/rc")" = "w=0" ] && [ "$(tr '\n' '|' < "$d/st")" = "$(printf 'pending\thdd/src@B\t%s|bad|bad|' "$GB")" ]; then
+    b01_ok "B01r4 the pending record is written, read back, and only its exact form is accepted"
+else
+    b01_no "B01r4 pending record form" "rc: $(cat "$d/rc") st: $(tr '\n' '|' < "$d/st")"
+fi
+
 # R6 -- malformed record: read as bad, kept, release and the stale check fail (design 3).
 d="$pg_tmp/r3r6"; mkdir -p "$d"; printf 'B\t%s\n' "$GB" > "$d/rows"
 ( g1_lib "$d"

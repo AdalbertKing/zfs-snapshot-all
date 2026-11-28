@@ -799,13 +799,34 @@ guid_hold_state() {
 # acquire_inflight <tgt> <src> <snapshot> <guid> [user] [host]  (REV-20261128-B01 round 3,
 # W6 design 2 and ruling 1). The record is written and read back BEFORE the hold, so a hold
 # never exists without the reference that releases it.
-#   0  held with its record; or not held by policy (pvesr) or best-effort (hold refused and
-#      proved absent by the GUID) -- then no record is left; or the hold outcome is unknown
-#      and the record is KEPT for release_inflight
-#   1  the record could not be written and read back, or the held name no longer carries
-#      <guid>: the member fails (no hold, or the wrong one released)
+#   0  held with its record (or already held by this job's record of the same GUID); or not
+#      held -- by policy (pvesr, GUID unknown), because the name already carries the shared
+#      tag (another job's), or best-effort (zfs refused, or the hold proved absent on the
+#      name still carrying <guid>) -- then no record is left
+#   1  the member fails: the name could not be read or no longer carries <guid> before the
+#      hold (nothing placed); the record could not be written; or the outcome could not be
+#      tied to <guid> -- the record is KEPT as pending and nothing is released
+#
+# Round 4 (REV-20261128-B01, Reviewer 2026-11-28): `zfs hold` addresses a NAME, and the name
+# can stop being G between the lookup and the hold (G renamed away, another snapshot H given
+# the name). So the record says "pending" while the hold is attempted, the name's identity is
+# read immediately before and after, and an outcome that cannot be tied to G stays pending:
+# the member fails and nothing is released -- the hold may be another job's snapshot's.
+# Never resolved by the absence of a hold on G alone.
+#   name_hold_state <snapshot> [user] [host]: "<guid> TAB <0|1 held>", rc 0; rc 2 unreadable
+name_hold_state() {
+    local snap="$1" ru="${2:-}" rh="${3:-}" gg out
+    gg=$(zfs_at "$ru" "$rh" get -H -o value guid "$snap" 2>/dev/null) || return 2
+    case "$gg" in ""|*[!0-9]*) return 2 ;; esac
+    out=$(zfs_at "$ru" "$rh" holds -H "$snap" 2>/dev/null) || return 2
+    if printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { f = 1 } END { exit !f }'; then
+        printf '%s\t1\n' "$gg"
+    else
+        printf '%s\t0\n' "$gg"
+    fi
+}
 acquire_inflight() {
-    local tgt="$1" src="$2" snap="$3" g="$4" ru="${5:-}" rh="${6:-}" got rc
+    local tgt="$1" src="$2" snap="$3" g="$4" ru="${5:-}" rh="${6:-}" st before after hrc rf
     if is_pvesr_managed "${snap%@*}" "$ru" "$rh"; then
         log 2 "Not holding $snap -- ${snap%@*} is replicated by Proxmox VE (pvesr); a hold there blocks its forced receive and wedges replication"
         return 0
@@ -814,32 +835,53 @@ acquire_inflight() {
         log 2 "Not holding $snap -- its GUID is not known, and a hold without the GUID in its record could not be released safely; continuing without in-flight protection"
         return 0
     fi
-    if ! write_inflight_record "$tgt" "$src" "$snap" "$g"; then
-        log 0 "Could not write and read back the in-flight record of $snap ($(inflight_snap_file "$tgt" "$src")) -- no hold placed, failing this member"
+    rf=$(inflight_snap_file "$tgt" "$src")
+    # The same snapshot already held by this job (release_stale_inflight kept it: same GUID).
+    st=$(read_inflight_state "$tgt" "$src")
+    case "$st" in ok*) [ "$(printf '%s\n' "$st" | cut -f3)" = "$g" ] && return 0 ;; esac
+    # Identity immediately before: the name must be G, and not already held under the tag
+    # (shared by every job -- a hold that is there is someone else's, not ours to record).
+    before=$(name_hold_state "$snap" "$ru" "$rh") || {
+        log 0 "Could not read the GUID and holds of $snap before holding it -- no hold placed, failing this member"
+        return 1; }
+    if [ "${before%	*}" != "$g" ]; then
+        log 0 "$snap no longer carries GUID $g (now ${before%	*}) -- renamed since it was chosen; no hold placed, failing this member"
         return 1
     fi
-    if zfs_at "$ru" "$rh" hold "$HOLD_TAG" "$snap" >/dev/null 2>&1; then
-        # Identity around the acquisition: the name held must still be the GUID recorded.
-        got=$(zfs_at "$ru" "$rh" get -H -o value guid "$snap" 2>/dev/null)
-        [ "$got" = "$g" ] && return 0
-        log 0 "Held $snap, but it no longer carries GUID $g (now '${got:-unreadable}') -- releasing that hold and failing this member"
-        if release_hold_verified "$snap" "$ru" "$rh"; then
-            clear_inflight_snap "$tgt" "$src" || log 0 "Could not remove the in-flight record $(inflight_snap_file "$tgt" "$src")"
-        else
-            log 0 "The hold '$HOLD_TAG' on $snap is not proved released; release it by hand: zfs release $HOLD_TAG $snap"
+    if [ "${before#*	}" = 1 ]; then
+        log 1 "$snap already carries '$HOLD_TAG' from another job -- not recording it as this run's; continuing without in-flight protection of our own"
+        return 0
+    fi
+    if ! write_inflight_record "$tgt" "$src" "$snap" "$g" pending; then
+        log 0 "Could not write and read back the in-flight record of $snap ($rf) -- no hold placed, failing this member"
+        return 1
+    fi
+    zfs_at "$ru" "$rh" hold "$HOLD_TAG" "$snap" >/dev/null 2>&1; hrc=$?
+    # A definite refusal is zfs's own answer (rc 1 or 2; zfs itself never exits 255); zfs
+    # places nothing on a refused single-snapshot hold. ssh 255 says nothing either way.
+    if [ $hrc -ne 0 ] && [ $hrc -ne 255 ]; then
+        if clear_inflight_snap "$tgt" "$src"; then
+            log 2 "Could not place hold on $snap (zfs refused it, rc $hrc -- missing delegated 'hold'?) -- continuing without in-flight protection"
+            return 0
         fi
+        log 0 "zfs refused the hold on $snap, and the pending record $rf could not be removed -- failing this member"
         return 1
     fi
-    # A refused hold is not proof that there is none (ssh 255 after the remote applied it).
-    guid_hold_state "${snap%@*}" "$g" "$ru" "$rh" >/dev/null; rc=$?
-    case $rc in
-        0) clear_inflight_snap "$tgt" "$src" \
-               || log 0 "Could not remove the in-flight record $(inflight_snap_file "$tgt" "$src") of a hold that was not placed"
-           log 2 "Could not place hold on $snap (missing delegated 'hold'?) -- continuing without in-flight protection" ;;
-        1) log 1 "zfs hold on $snap reported a failure, but the hold is there (GUID $g) -- keeping its record" ;;
-        *) log 0 "zfs hold on $snap failed and whether it is held is not known -- keeping its record for a later release" ;;
-    esac
-    return 0
+    # Identity immediately after: the name is still G -> the outcome belongs to G.
+    after=$(name_hold_state "$snap" "$ru" "$rh"); st=$?
+    if [ $st -eq 0 ] && [ "${after%	*}" = "$g" ]; then
+        if [ "${after#*	}" = 1 ]; then
+            write_inflight_record "$tgt" "$src" "$snap" "$g" && return 0
+            log 0 "Held $snap, but its record $rf could not be finalised -- left pending, failing this member"
+            return 1
+        fi
+        if [ $hrc -ne 0 ] && clear_inflight_snap "$tgt" "$src"; then
+            log 2 "The hold on $snap did not land (ssh $hrc) -- continuing without in-flight protection"
+            return 0
+        fi
+    fi
+    log 0 "Hold on $snap: the outcome cannot be tied to GUID $g (hold rc $hrc; the name now reads '${after:-unreadable}') -- the name may have been given to another snapshot, whose hold is not ours to release. Record $rf KEPT as pending, failing this member. Reconcile by hand: zfs holds on ${snap%@*}'s snapshots, release only this job's hold, then remove the record"
+    return 1
 }
 
 # bookmark_resumed <src> <tgt> <src_user> <src_host> <tgt_user> <tgt_host>
@@ -855,6 +897,7 @@ bookmark_resumed() {
     case "$st" in
         none) log 1 "Bookmark after the resume: no in-flight record (no hold was placed) -- not refreshed"; return 1 ;;
         ok*) ;;
+        pending*) log 1 "Bookmark after the resume: the in-flight record is pending (hold outcome never proved) -- not refreshed"; return 1 ;;
         *) log 1 "Bookmark after the resume: the in-flight record has no usable GUID (older or malformed) -- not refreshed"; return 1 ;;
     esac
     g=$(printf '%s\n' "$st" | cut -f3)
@@ -918,6 +961,12 @@ release_inflight() {
         none) return 0 ;;
         bad) log 0 "The in-flight record $(inflight_snap_file "$tgt" "$src") is unreadable or malformed -- kept; the hold it stands for is not known to be gone. Check it and 'zfs holds' on $src's snapshots by hand"
              return 1 ;;
+        pending*)
+             # Round 4: an acquisition whose outcome was never tied to its GUID. Releasing
+             # by GUID could leave a hold on whatever snapshot took the name; releasing by
+             # name could free another job's. Neither is automatic.
+             log 0 "The in-flight record $(inflight_snap_file "$tgt" "$src") is PENDING: the hold on $(printf '%s\n' "$st" | cut -f2) (GUID $(printf '%s\n' "$st" | cut -f3)) was attempted and its outcome never proved. Kept, failing this member. Reconcile by hand: zfs holds on $src's snapshots, release only this job's hold, then remove the record"
+             return 1 ;;
     esac
     snap=$(printf '%s\n' "$st" | cut -f2)
     guid=$(printf '%s\n' "$st" | cut -f3)
@@ -949,20 +998,30 @@ inflight_snap_file() {
 # write_inflight_record <tgt> <src> <snapshot> <guid>: temp file, mv, read back (round 3,
 # W6 design 2). rc 1 = not durable; no record of this run is left half-written. The temp
 # name starts with a dot so clean-relationships.sh's `*.inflight-snap.*` never reads it.
+#   write_inflight_record <tgt> <src> <snapshot> <guid> pending  -- line 3 "pending" (round 4):
+#   the hold on <snapshot> is being attempted and its outcome is not proved yet.
 write_inflight_record() {
-    local f t
+    local f t want="ok"
     f=$(inflight_snap_file "$1" "${2:-}")
     t="$(dirname "$f")/.$(basename "$f").tmp.$$"
-    { printf '%s\nguid %s\n' "$3" "$4" > "$t"; } 2>/dev/null || { rm -f "$t"; return 1; }
+    if [ "${5:-}" = pending ]; then
+        { printf '%s\nguid %s\npending\n' "$3" "$4" > "$t"; } 2>/dev/null || { rm -f "$t"; return 1; }
+        want=pending
+    else
+        { printf '%s\nguid %s\n' "$3" "$4" > "$t"; } 2>/dev/null || { rm -f "$t"; return 1; }
+    fi
     mv -f "$t" "$f" 2>/dev/null || { rm -f "$t"; return 1; }
-    [ "$(read_inflight_state "$1" "${2:-}")" = "$(printf 'ok\t%s\t%s' "$3" "$4")" ]
+    [ "$(read_inflight_state "$1" "${2:-}")" = "$(printf '%s\t%s\t%s' "$want" "$3" "$4")" ]
 }
 
 # read_inflight_state <tgt> <src> (round 3, W6 design 3) prints one line:
-#   none              no record
-#   ok<TAB>N<TAB>G    snapshot N, GUID G
-#   legacy<TAB>N      written before 2026-11-28: line 2 absent or empty
-#   bad               unreadable, line 1 not <dataset>@<snap>, or line 2 not "guid <digits>"
+#   none                 no record
+#   ok<TAB>N<TAB>G       snapshot N, GUID G, held
+#   pending<TAB>N<TAB>G  a hold on name N (GUID G when attempted) whose outcome is not proved
+#                        (round 4): kept for manual reconciliation, never resolved by GUID alone
+#   legacy<TAB>N         written before 2026-11-28: line 2 absent or empty
+#   bad                  unreadable, line 1 without '@', line 2 not "guid <digits>", or a
+#                        line 3 other than "pending" (or anything after it)
 read_inflight_state() {
     local f l1 l2 l3 g
     f=$(inflight_snap_file "$1" "${2:-}")
@@ -970,11 +1029,17 @@ read_inflight_state() {
     { l1=$(sed -n 1p "$f") && l2=$(sed -n 2p "$f") && l3=$(sed -n '3,$p' "$f"); } 2>/dev/null \
         || { echo bad; return 0; }
     case "$l1" in *@*) ;; *) echo bad; return 0 ;; esac
-    [ -z "$l3" ] || { echo bad; return 0; }
-    if [ -z "$l2" ]; then printf 'legacy\t%s\n' "$l1"; return 0; fi
+    case "$l3" in ""|pending) ;; *) echo bad; return 0 ;; esac
+    if [ -z "$l2" ]; then
+        [ -z "$l3" ] || { echo bad; return 0; }
+        printf 'legacy\t%s\n' "$l1"; return 0
+    fi
     g="${l2#guid }"
     case "$l2:$g" in
-        "guid "*:[0-9]*) case "$g" in *[!0-9]*) echo bad ;; *) printf 'ok\t%s\t%s\n' "$l1" "$g" ;; esac ;;
+        "guid "*:[0-9]*) case "$g" in
+                             *[!0-9]*) echo bad ;;
+                             *) printf '%s\t%s\t%s\n' "${l3:-ok}" "$l1" "$g" ;;
+                         esac ;;
         *) echo bad ;;
     esac
 }
@@ -1001,7 +1066,7 @@ release_stale_inflight() {
     st=$(read_inflight_state "$tgt" "$src")
     case "$st" in
         none) return 0 ;;
-        bad) release_inflight "$tgt" "$src" "$remote_user" "$remote_host"; return 1 ;;
+        bad|pending*) release_inflight "$tgt" "$src" "$remote_user" "$remote_host"; return 1 ;;
     esac
     old=$(printf '%s\n' "$st" | cut -f2)
     oldg=$(printf '%s\n' "$st" | cut -f3)
