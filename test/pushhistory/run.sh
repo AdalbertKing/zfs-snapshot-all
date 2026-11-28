@@ -30,8 +30,9 @@ check() {   # <name> <condition-command...>
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 B="$WORK/bin"; mkdir -p "$B"
-TRACE="$WORK/trace"; SNAPDB="$WORK/snaps"; DSDB="$WORK/datasets"
-export TRACE SNAPDB DSDB
+TRACE="$WORK/trace"; SNAPDB="$WORK/snaps"; DSDB="$WORK/datasets"; HOLDS="$WORK/holds"
+: > "$HOLDS"
+export TRACE SNAPDB DSDB HOLDS
 
 cat > "$B/zfs" <<'EOF'
 #!/bin/bash
@@ -65,6 +66,11 @@ case "$1" in
     send) exit 0 ;;
     recv|receive) cat >/dev/null; exit 0 ;;
     create|destroy) echo "MUTATION $*" >> "$TRACE"; exit 0 ;;
+    # 1.0.34 (B01 round 4) proves a hold by `zfs holds` after `zfs hold`; a stub that
+    # accepted the hold but listed none made every transfer ambiguous (rc 1).
+    hold) printf '%s\t%s\n' "$3" "$2" >> "$HOLDS"; exit 0 ;;
+    release) grep -vxF "$(printf '%s\t%s' "$3" "$2")" "$HOLDS" > "$HOLDS.n"; mv "$HOLDS.n" "$HOLDS"; exit 0 ;;
+    holds) awk -F'\t' -v n="$last" '$1 == n { print $1 "\t" $2 "\tSat Nov 28 12:00 2026" }' "$HOLDS"; exit 0 ;;
 esac
 exit 0
 EOF
