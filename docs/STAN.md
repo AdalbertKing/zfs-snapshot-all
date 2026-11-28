@@ -16,7 +16,7 @@ Stan na: 2026-11-28, `main` = `6897871d`; 1.0.34 wydane na całej flocie.
 
 ## Recenzje
 
-Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
+Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Review ledger — whose move”, które CI nadpisuje po każdym pushu na `main`.
 
 | REV | stan 2026-11-28 | źródło |
 |---|---|---|

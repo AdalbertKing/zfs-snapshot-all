@@ -64,6 +64,12 @@ jobs:
   ledger:
     name: review ledger (whose move)
     runs-on: ubuntu-latest
+    # 2026-11-28 (owner: "I am not here to paste between you"): the Reviewer read docs/STAN.md
+    # for whose move, because the ledger existed only in this job's summary. On a push to
+    # main the job also overwrites the body of issue #1383, the one place both sides read.
+    permissions:
+      contents: read
+      issues: write
     steps:
       # Workflow V5 (2026-11-13): the ledger is derived, never committed, and
       # deriving it on the Windows box takes minutes (11m29s measured, E130).
@@ -78,6 +84,26 @@ jobs:
           echo "== rows that are somebody's move"
           grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|APPROVED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" || echo "(none)"
           cat "$RUNNER_TEMP/ledger.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: write the ledger into issue 1383
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "**Whose move on \`main\` = \`$(git rev-parse --short=8 HEAD)\`** ($(date -u '+%Y-%m-%d %H:%M UTC'), CI run ${{ github.run_id }}). Written by CI on every push to main; do not edit."
+            echo
+            echo '| REV | State | Owner |'
+            echo '|---|---|---|'
+            grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|APPROVED|RISK-ACCEPTED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" \
+              | awk -F'|' '{ print "|" $2 "|" $3 "|" $4 "|" }' || true
+            echo
+            echo '<details><summary>Full ledger</summary>'
+            echo
+            cat "$RUNNER_TEMP/ledger.md"
+            echo
+            echo '</details>'
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue edit 1383 --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/issue.md"
 
   release:
     name: release package builds (manifest, scrub)
