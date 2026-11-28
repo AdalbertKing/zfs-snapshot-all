@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.35] — 2026-11-28
+
 - F2 shows a replica copy that has been running for longer than the runs window (#33): a first copy
   started two days ago, with the media gate skipping (rc 75) at every cron slot since, used to drop out
   of `job-stats --runs`, so F2 showed nothing running. An older open start now counts while a live
