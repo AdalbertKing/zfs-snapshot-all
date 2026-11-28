@@ -681,6 +681,10 @@ setsid "$SNAPGET" -v 1 -e -b 1M "$S16" "$ROOT/s16dst" >"$TMPD/s16.log" 2>&1 &
 _p16=$!
 sleep 5
 kill -KILL -- "-$_p16" 2>/dev/null; wait "$_p16" 2>/dev/null
+# The group's children (zfs send/recv) can outlive the kill for a moment on a loaded host and
+# still hold the engine's flock: run 2 then exits 75 ("already running"), as measured on pve9
+# 2026-11-28 with test/remote on the same host. Wait until the group is gone (30 s at most).
+for _i in $(seq 1 60); do kill -0 -- "-$_p16" 2>/dev/null || break; sleep 0.5; done
 check "precondition: the killed run left its hold on @B" "1" \
       "$(zfs holds -H "$S16@B" 2>/dev/null | grep -c zfssnapall)"
 zfs rename "$S16@B" "$S16@recv-5252-1"
