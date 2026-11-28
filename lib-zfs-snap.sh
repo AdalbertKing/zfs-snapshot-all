@@ -773,12 +773,6 @@ snaps_held_by_tag() {
     printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { print $1 }'
 }
 
-# release_snapshot <snapshot> [remote_user] [remote_host] [guid]: release_held with the
-# result returned (it used to return 0 always, and the record was cleared behind it).
-release_snapshot() {
-    release_held "$1" "${4:-}" "${2:-}" "${3:-}"
-}
-
 # release_inflight <tgt> <src> [remote_user] [remote_host]: release the hold the record
 # names and drop the record only when the hold is proved gone. rc 1 = the record stays.
 release_inflight() {
