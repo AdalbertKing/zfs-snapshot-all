@@ -641,7 +641,14 @@ zfs snapshot "$S15@A"; zfs snapshot "$S15@B"
 _g15="$(guid_of "$S15@B")"
 "$SNAPGET" -v 1 -e -M -b 1M "$S15" "$ROOT/s15med" >"$TMPD/s15.log" 2>&1 &
 _p15=$!
-sleep 4
+# The rename must land DURING the send, not before it: a fixed sleep raced the
+# engine's own setup on a loaded host (pve9b, 2026-11-28: run 1 rc 1 twice, the
+# same tree 82/0 on pve9). Wait for the transfer to start, then one second more.
+for _i in $(seq 1 60); do
+    grep -q 'Starting transfer' "$TMPD/s15.log" 2>/dev/null && break
+    sleep 0.5
+done
+sleep 1
 zfs rename "$S15@B" "$S15@recv-4242-1"
 wait "$_p15"; _r15=$?
 check "run 1: the copy succeeds though @B became @recv-4242-1 during it" "0" "$_r15"
