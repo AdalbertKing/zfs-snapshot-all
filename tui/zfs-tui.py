@@ -3532,10 +3532,11 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
     # 2026-11-25: an empty history still has the "now" line -- without the hint the operator
     # has no way back to the queue shown on the frame.
     # S2 (owner 2026-11-28): when four columns do not fit (80 columns), the relation gives way
-    # before "What" -- the panel title names the relation of the selected run.
+    # before "What" -- the panel title names the relation of the selected run. Grouped (Ctrl-G),
+    # column 1 is the task and the group header names the relation: it keeps its old rank.
     return render_tabbed(data, width, height, now, ch, "zadania", title,
                          [_(u"Kiedy"), _(u"Zadanie") if grouped else _(u"Relacja"), _(u"Co"), _(u"Wynik"), _(u"Czas"), _(u"Dane")], cells, cursor, foot,
-                         det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 3, 2, 1, 5, 4], flex=(2, 1), drop_first=True)
+                         det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 1, 3, 2, 5, 4] if grouped else [0, 3, 2, 1, 5, 4], flex=(2, 1), drop_first=True)
 
 
 def summarize(rows):
