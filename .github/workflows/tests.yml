@@ -309,9 +309,10 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     needs: [shellcheck-syntax, graph, ledger, release, awk-from-zero]
     runs-on: ubuntu-latest
+    # contents: the push of the tested merge. actions: the dispatch of the issue writer.
+    # Nothing else: the script calls neither the merge API nor the Pull Request API.
     permissions:
       contents: write
-      pull-requests: write
       actions: write
     steps:
       - uses: actions/checkout@v4
