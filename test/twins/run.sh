@@ -590,7 +590,7 @@ fi
 #   pvesr      the source is pvesr's
 # Every call lands in <dir>/calls.
 g1_lib() {   # <dir> -- sourced lib with the stub, in the caller's subshell
-    VERBOSE=0; LOCKDIR="$1"; G1D="$1"; mkdir -p "$1/bm"; touch "$1/held"
+    VERBOSE=0; LOCKDIR="$1"; G1D="$1"; mkdir -p "$1/bm"; touch "$1/held" "$1/calls"
     . "$REPO/lib-zfs-snap.sh" 2>/dev/null
     is_pvesr_managed() { [ -f "$G1D/pvesr" ]; }
     _g1_guid() { awk -F'\t' -v n="$1" '$1 == n { print $2 }' "$G1D/rows"; }
@@ -764,7 +764,7 @@ _ri1=$(ri_case "$pg_tmp/g1i1" "B\t$GB\n"); _ri2=$(ri_case "$pg_tmp/g1i2" "B\t$GX
 _riw=1
 for _e2 in snapget.sh snapsend.sh; do
     grep -A4 '^ *if ! bookmark_resumed "\$src_dataset" "\$tgt_dataset"' "$REPO/$_e2" \
-        | grep -A1 'unanchored "\$tgt_dataset" "\$src_dataset" .* || return 1' \
+        | grep -A2 'unanchored "\$tgt_dataset" "\$src_dataset" .* || return 1' \
         | grep -q 'release_inflight "\$tgt_dataset" "\$src_dataset" .* || return 1' || _riw=0
 done
 if [ "$_ri1" = "rc=0 1" ] && [ "$_ri2" = "rc=1 0" ] && [ $_riw -eq 1 ]; then
