@@ -3967,7 +3967,7 @@ bm_zfs() {
             # Measured 2026-11-28: a missing bookmark of an existing dataset is "cannot open
             # '<ds>#<bm>': no such pool or dataset" (ZFS 2.1.11 pve9, 2.2.10 pve10); a
             # missing dataset is "dataset does not exist".
-            [ $rc -eq 1 ] && printf '%s' "$why" | grep -qE 'no such pool or dataset|does not exist' && return 1
+            [ $rc -eq 1 ] && printf '%s' "$why" | grep_q -E 'no such pool or dataset|does not exist' && return 1
             return 2 ;;
         destroy-if)
             bm_zfs "$ru" "$rh" state "$a" >/dev/null; rc=$?
