@@ -143,12 +143,16 @@ git checkout -q -f -B remotesuite $ref
 set +e
 # Owner, 2026-11-13: the rules were written down and still broken, so the code
 # enforces two of them.
-# 1. The same code never runs twice. The key is the tree without docs/ and *.md:
-#    a commit that changes only prose returns the stored result at once.
+# 1. The same code never runs twice. The key is the code tree of test/code-tree.sh:
+#    the tree without the docs and Markdown that no suite reads, so a commit that
+#    changes only prose returns the stored result at once, and a change to
+#    docs/examples/ (configexamples) or release/README.md (release) does not. A ref
+#    older than that script keeps the old key (the tree without docs/ and *.md).
 #    REMOTE_SUITE_FRESH=1 forces a new run.
 # 2. Every run is timed; past ${budget}s it says SLOW -- a slow suite is a defect
 #    to measure (one engine call), not a wait.
-key=\$(git ls-tree -r HEAD | grep -vP '\t(docs/|.*\.md\$)' | git hash-object --stdin)
+key=\$([ -x test/code-tree.sh ] && ./test/code-tree.sh)
+[ -n \"\$key\" ] || key=\$(git ls-tree -r HEAD | grep -vP '\t(docs/|.*\.md\$)' | git hash-object --stdin)
 cache=/var/tmp/remote-suite-cache/$suite${only:+-$only}-\$key
 mkdir -p /var/tmp/remote-suite-cache
 if [ -z \"$fresh\" ] && [ -f \"\$cache.log\" ]; then

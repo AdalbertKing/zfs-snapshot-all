@@ -1,7 +1,10 @@
 # AI project rules
 
-> **Workflow V5 (2026-11-13): `docs/project/WORKFLOW.md` is the rule text for a round and wins
-> where this file disagrees** (status digest, engine freeze, response size, path map).
+> **REFERENCE ONLY since Workflow V6 (Owner, 2026-11-28). The procedure is
+> `docs/project/WORKFLOW.md`, one text for both agents and the Owner. Do not read this file
+> for rules.** What it says about roles, escalation, branches, merging, green, evidence and
+> release is history where WORKFLOW.md says otherwise, and it says otherwise on: what green is
+> (S6), who merges (S3), approval being final (S5), and when the Owner is asked (S8).
 
 
 This repository is the single source of truth for work performed by human maintainers and AI agents.

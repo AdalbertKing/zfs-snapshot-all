@@ -25,3 +25,7 @@ docs/project/OPEN-THREADS.md text eol=lf
 # open on Linux and absent locally, and only the PR check disagreed.
 docs/internal/reviews/**/*.md text eol=lf
 docs/project/DELIVERIES.md text eol=lf
+
+# The procedure text. It was committed with CRLF from the Windows box, and PR #1385
+# then showed a three-line change as 302 lines removed and 302 added.
+docs/project/WORKFLOW.md text eol=lf

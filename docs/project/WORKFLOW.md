@@ -1,302 +1,240 @@
-# Workflow V5.4 — lean execution
+# Workflow V6 — one procedure for Owner, Implementer and Reviewer
 
-**Owner direction, 2026-11-16:** prioritise safe stage completion and token/tool cost together.
-This is the operative rule text, taking precedence over conflicting process instructions in
-`PROTOCOL.md`, `AI_PROJECT_RULES.md`, `reviews/README.md` and `CLAUDE.md`.
-The latter remain sources for the four-state review FSM, tool headers and release gates;
-read only their relevant section, not the full historical protocol, during routine work.
+**Owner direction, 2026-11-28:** fewer steps, progress with the least Owner involvement, no
+needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15);
+the measurements behind it and the map from the old numbers are in
+`docs/project/OWNER-DECISIONS.md` (2026-11-28).
 
-**Why:** REV-197 spent ~1 h on code and ~8 h on review-cycle overhead; release 1.0.24
-added another avoidable review/dry-run loop. No weakened data, host or publication guards.
+## S0. One text
 
-## W1. Not negotiable (product safety, unchanged)
+- This file is the whole procedure for **both** agents and the Owner. Each agent reads it, whole,
+  at the start of a work cycle. `CLAUDE.md` and `AGENTS.md` add only what one role needs to carry
+  it out; they state no rule of procedure of their own.
+- `PROTOCOL.md`, `AI_PROJECT_RULES.md` and `reviews/README.md` are **reference** for header syntax
+  and `reviewctl` usage. A rule of procedure found there is history and binds nobody.
+- A rule is changed **in place**. Nothing is appended as an amendment, and the story of an incident
+  goes to the error log or the commit message, not here. CI refuses this file above 240 lines.
+- The procedure changes at most once per release, in one Pull Request of its own, unless the
+  Owner orders a change. An agent that wants a change writes one mailbox note `To: Claude` (S3)
+  and keeps working; the Implementer puts the collected notes to the Owner as one S8 question.
+- Where two readings of this file are possible, the one with fewer steps that keeps S1 is right.
+  Note the choice in the mailbox. That question is never put to the Owner.
+- Terms: **ledger** = the review states `test/reviewctl.sh` derives from `main`; **mailbox** = the
+  comments of issue #1383 (S3); **package** = one batch under one REV (S5); **code tree** = the
+  tree without the docs and Markdown that no suite reads, as `test/code-tree.sh` prints it (S6).
 
-- No destruction of snapshots or data without its guards (GUID identity, ownership,
-  bookmarks, Proxmox reservations). A destructive step is proved on real ZFS: it destroys
-  what it should, and the old code shows the hole.
+## S1. Not negotiable (product safety)
+
+- No destruction of snapshots or data without its guards (GUID identity, ownership, bookmarks,
+  Proxmox reservations). A destructive step is proved on real ZFS: it destroys what it should,
+  and the old code shows the hole.
 - Host-key checking, delegated-account isolation, Proxmox-reserved snapshots.
-- Production: plan plus the Owner's consent. Lab: free.
-- Release: only on an **explicit, version/scope-specific Owner instruction** to publish
-  (e.g. "publikuj 1.0.24" or "rozpocznij publikację 1.0.24"), from fresh `main` through
-  `publish.sh`. No permission from "check", silence or green CI. The two release gates stay.
-- Rewriting a public repository's history, changing visibility and production deployment
-  are **separate operations** requiring their own Owner authorisation and safety plan.
+- Production: a plan plus the Owner's consent. Lab: free.
+- Release: only on the Owner's explicit word for that version or stage (S7), from fresh `main`
+  through `publish.sh` with its gates. Not from "check", silence or green CI.
+- Rewriting a public repository's history, changing visibility and production rollout are separate
+  operations, each with its own Owner authorisation.
 - Config, manifest, host and dataset names are data: never `eval`, never `source`.
 - Backward compatibility of deployed configs and crontabs.
-- No suite on the Windows box.
+- No suite on the Windows box. `test/run.sh --bless` only after the output diff was read as an
+  intended contract change.
 
-## W2. Two lanes
+## S2. Who decides what
 
-- **Lane D (data):** the change touches one of the five engines (`snapsend.sh`,
-  `snapget.sh`, `delsnaps.sh`, `check-snap-age.sh`, `lib-zfs-snap.sh`) or anything in the
-  V4.1 list (identity, history and retention, selection and scheduling, permissions,
-  config as the only truth, release behaviour). Full evidence, W3.
-- **Lane Z (ordinary):** everything else. A focused regression when behaviour changes,
-  green applicable CI, merge; one response/review per coherent shipped batch before release.
-  A text-only edit does not need an invented runtime reproducer or lifecycle REV.
-
-A submission is what it was: merged to `main` on green CI, response ranges written by
-`reviewctl respond`.
-
-**Green CI on a private repository (Owner, 2026-11-15).** While the dev repository is
-private, CI runs only the gates (syntax, graph, `ledger`, `release`); the suite matrix
-runs only on a manual dispatch. "Green" then means both: the CI gates and the suite matrix
-dispatched on the head branch (`POST actions/workflows/tests.yml/dispatches`: every suite
-`test/ci-suites.sh` lists, in parallel, minutes). A lab host runs only what that list leaves
-out (root, real ZFS, a second host), each by `./test/remote-suite.sh <suite> <ref>`. A serial
-battery on pve9 is not the green check (Owner 2026-11-28, "Testy na lab?", the third repeat
-that day). The summary goes in the Pull Request body before the merge.
-**No other battery (Owner, 2026-11-28, W10 mechanism).** The battery is only
-`remote-battery.sh`; a single suite is only `./test/remote-suite.sh <suite> <ref>`; by hand,
-only `test/remote/run.sh`. A hand-written suite loop on a lab host replaced this three times,
-the last one for over an hour on 2026-11-28. `.claude/hooks/suites-on-pve9.sh` refuses it over
-plink/ssh and as a pscp'd script (E148).
-
-## W3. Lane-D round: one focused evidence set (target <=45 minutes, not a waiting period)
-
-1. Read the finding and map affected paths (W4, max 15 lines); fix **all known instances
-   of the same defect class in one round**. Write a discriminating regression and a
-   negative control on the rejected code (fails) and the corrected code (passes).
-2. Use **real ZFS** for destructive or ZFS-real contracts as required by W1; for non-ZFS
-   contracts use an isolated, exact-code-path fixture. Run focused pve9 sections and
-   the adversarial pass (W5) when relevant. Do not replay unrelated suites.
-3. Run the impacted final-head suites **once** in the required environment. Reuse an
-   already green exact-head CI suite result; a second full run is needed only when that
-   CI did not execute the relevant test (for example private-repo limited CI, real ZFS,
-   privileges or a second host). Record `MANUAL / NOT RUN` truthfully.
-4. One response delta <=40 lines with scope, result, reproducible failure and residual
-   risk. One implementation PR, exact-head applicable gates, merge and one CI-ledger
-   read-back. No redundant status digest, full retest or additional evidence document.
-
-Update CHANGELOG, affected operator docs, `--help` (only when changed), and `docs/STAN.md`
-**once per release**, not per technical correction. No engine freeze or `--bless` unless
-its actual twin hash changed.
-
-## W4. The path map (replaces the V4.3 six-case matrix)
-
-Four questions, answered in at most 15 lines, before the code:
-
-1. By which paths do data or snapshots reach the place this change reads, destroys or
-   overwrites? All of them, not only the one being fixed.
-2. Who else creates objects of the same kind or name: another run, another host, pvesr,
-   vzdump, quiesce, a rotated disk carrying the same pool name?
-3. What if the state changes between the read and the act (a concurrent run)?
-4. rc != 0, an empty answer, a partial answer.
-5. A ZFS mutation addressed by NAME (hold, release, bookmark, destroy, rename; V5.4, from
-   REV-20261128-B01): where is the atomicity boundary, and which invariant holds at each read
-   and act? Answer in the first round with identity, durable intent, act, postcondition,
-   crash/ssh-255 ambiguity and a concurrent actor. The control injects a rename, a name
-   reuse and a failure at every read/act boundary, through the shared helper's tests in `test/twins`.
-   The Reviewer challenges that boundary in the first verdict. No GUID-atomic CLI is demanded:
-   `zfs` has none.
-
-## W5. The adversarial pass (lane D, before submission)
-
-For a lane-D change, send **only the diff, affected path map and relevant contract**
-to a fresh independent reviewer/agent. Seek a small executable counterexample per risky
-path, not a second broad review narrative. A reproduced failure goes back into the same
-implementation round; preserve W1 real-ZFS evidence where applicable.
-
-## W6. The class rule (accepted by the Reviewer)
-
-- A rejection names the **class** of the defect and every instance of it the Reviewer
-  sees, and carries the Reviewer's reproduction (script or commands). The implementer
-  uses it as the negative control.
-- A second rejection in the same class stops the code. The implementer writes a design
-  of at most 20 lines (the invariant plus the full path map); the Reviewer rules on the
-  design; only then the third round.
-- **The design and its ruling are headers on `main`** (V5.3, 2026-11-28; incident: the
-  #1365 design was accepted in a PR comment while the REV on `main` still named the
-  rejected implementation). The implementer submits the design in the existing response
-  with `./test/reviewctl.sh design REV --design=<commit>` (`<!-- design: <sha> -->`). The
-  Reviewer rules in the existing REV with `./test/reviewctl.sh design-ruling REV
-  --ruling=ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED --design=<commit>`
-  (`<!-- design-ruling: <STATE> <sha> -->`), bound to exactly that design. The ledger then
-  routes: `DESIGN-REVIEW -> Reviewer`, `DESIGN-ACCEPTED[-WITH-CHANGE] -> Claude`
-  (implement), `DESIGN-REJECTED -> Claude` (revise the design). A design counts only when
-  it descends from the rejected implementation; an older one is history and the row stays
-  plain `OPEN -> Claude` (the rejection is answered by a new design or code). A missing or
-  stale ruling (another design) leaves `DESIGN-REVIEW`; a malformed one, or two `design`
-  or `design-ruling` headers, refuses the derivation. The functional verdict is
-  unchanged. Like `OPEN` and `IMPLEMENTED`, every W6 state blocks the release gate unless
-  the Owner names that REV in an explicit risk acceptance (V3.7).
-
-## W7. Green means zero failures
-
-A known failure is either fixed in the current batch or marked expected-fail with a
-backlog number and counted apart. A run with `FAIL>0` on `main` is red and needs no
-explaining. (Open: the pair "P -R -e over scaffolding" in `test/snapsend` still fails on
-every run; it is the first to be fixed or marked.)
-
-## W8. What was removed, and what holds its place
-
-| removed | what it was for | what enforces that now |
+| Question | Decides | The others |
 |---|---|---|
-| PROJECT_STATUS digest (`status-covers-digest`, `--refresh-status`, obligation `project-status`) | the status text follows the code | `docs/STAN.md`, at most 150 lines, refreshed once per release |
-| ENGINE-FREEZE (`frozen:` markers, `--refreeze`, the `twin:` line) | no silent engine change | `release/coverage-gate.sh` requires submitted coverage, without override; `release/review-gate.sh` separately requires the review verdict, with the existing named Owner risk-acceptance exception |
-| the `file:line` in a twins `direction:` reason | a checkable reason | one sentence; the hash check and sections A-M of `test/twins` are unchanged |
-| two ledger read-backs per round through pve9 | whose move | CI job `ledger` on every push and PR |
-| `gate-runner` agent | explaining a gate's drift report | the gate's own output |
+| What is built next, priority, scope, a compatibility break | Owner (backlog, standing direction) | propose in one line |
+| How it is built, how a finding is fixed, which tests prove it (within S6) | Implementer | Reviewer names the broken contract, not the code to write |
+| Whether submitted code breaks a contract: the verdict | Reviewer | Implementer may dispute once, with evidence |
+| Accepting a residual risk, publishing, anything on production | Owner | one question with a recommendation (S8) |
+| This procedure | Owner | mailbox note, applied once per release |
 
-## W9. Documents
+- Neither agent does the other's part. The Reviewer does not edit code, tests or responses. The
+  Implementer does not edit a REV file, a verdict or a `risk-accepted:` line.
+- A verdict judges the submitted code against its contracts. Release provenance, the Owner's
+  authorisations, migration plans and process design are not review findings: they are mailbox
+  notes at most.
+- A disagreement gets one exchange: the response marks the finding `DISPUTED` with code, a test or
+  a measurement, and the next verdict answers it. A response that only disputes is submitted like
+  any other (`reviewctl respond` naming the commit that carries it), so the ledger routes it to
+  the Reviewer. If the disagreement still stands after that verdict, it is an S8 question.
 
-- This file is the rule text. `PROTOCOL.md` stays as the definition of the states, the
-  headers and the release gates, and as history.
-- `docs/STAN.md` is the current state. `docs/PROJECT_STATUS.md` is frozen at 2026-11-13
-  and kept as history.
-- Run `text-checker` on the final response or release notes; **reuse results for the
-  same unchanged content** instead of rerunning it for formatting-only repetition.
-- Add an error-log entry only when a mistake creates a new lesson or repeats a known one;
-  do not manufacture process work for a successful, unchanged stage.
+## S3. One channel
 
-## W10. A rule broken twice becomes a mechanism (Owner, 2026-11-13)
+- **State** is the ledger of `main`. CI writes it into issue #1383 on every change of `main`:
+  each row that is somebody's move, whose it is, the action and the submitted SHA. Nothing else
+  answers "whose move": not `docs/STAN.md`, a chat message, a PR comment or an open Pull Request.
+  The issue is a projection and names the `main` SHA it was derived from. Before routing, or
+  saying there is no work, compare that SHA with `main`; if they differ, read the `ledger` job
+  of the newest run on `main` (or derive) and say that the issue was stale.
+- **A message that changes state is a file on `main`**, and each move is exactly one Pull Request:
+  the Implementer's response file, the Reviewer's REV file, the Owner's decision line. A move is
+  made when it is merged and #1383 shows the new row. Until then it is `PENDING-MERGE`.
+- **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A Pull
+  Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`, `closures/`) is
+  landed by the CI job `review-merge` on green gates: exactly the tested tree, on the `main` the
+  gates ran on, or nothing. Otherwise the Reviewer reports `PENDING-MERGE #n` and the Implementer's
+  next cycle merges it first. The Owner is never asked to merge, relay or confirm. `review-merge`
+  filters what is merged and authenticates nobody: both agents use one account, and the release
+  gates, not this job, judge the ledger.
+- **Everything else is a mailbox note:** a comment on issue #1383 whose first line is
+  `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines in all. The addressee
+  answers there in its next cycle. A note changes no state and blocks nothing. A comment on a
+  merged Pull Request is read by nobody and is not used.
 
-A rule kept only as text (CLAUDE.md, memory, this file) is not applied reliably in a long
-session. When the implementer breaks the same written rule a second time, the next change
-is a mechanism that refuses the wrong action: a hook in `.claude/hooks/` or a preflight
-check in the tool itself, failing in seconds. The mechanism gets a regression test.
-Evidence: no-suites-on-Windows was broken as text (E120b, 2026-11-05) and then given the
-hook `suites-on-pve9.sh`, which refuses `test/*/run.sh` and `test/impact.sh` here; what the
-hook does not match was broken again (E130, a whole `reviewctl --derive`, 2026-11-12). The
-stale release checkout (1.0.21) is now refused by `publish.sh --push` before the gates.
+## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-## W11. Release path (Owner, 2026-11-13)
+1. Read issue #1383 (table, SHA check of S3, comments newer than your last cycle). The
+   Implementer also merges any green reviewer-only Pull Request left open.
+2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
+3. No row of yours:
+   - **Implementer:** go on with the current package, then the next dependency-ready item of
+     `docs/project/FINISZ-BACKLOG.md` under the Owner's current direction. Review gates the
+     release, not development: do not wait for a verdict. A rejection (`OPEN -> Claude`) is fixed
+     before any other work goes on.
+   - **Reviewer:** nothing to review; say so with the `main` SHA read.
+4. Answer the mailbox notes addressed to you.
+5. Report once, at the end: one line per REV touched, `REV | SHA | state | whose move`, the
+   evidence links, then `Owner: nothing needed` or the one S8 question. A REV that was only
+   read, not reviewed, is reported with its ledger state and the words "not reviewed".
 
-1. **One candidate, one acceptance:** after the last technical closure, Claude prepares
-   **one** notes/status PR with the affected CHANGELOG, operator docs and STAN lines;
-   verify `--help` but edit it only if needed. Reviewer inspects the changed release
-   content **once in the PR**, not in a separate REV/PR. Green exact-head CI is required.
-   An explicit Owner instruction to publish **that version and scope** authorises merging
-   the accepted PR and continuing to step 2; it need not be the literal word "publikuj".
-   Do not request the same consent again for the expected post-merge SHA.
-2. Merge on green, then `release/publish-via-pve9.sh`: pve9 runs `publish.sh --push` with
-   every gate into a staging repository (about 50 s; the name list goes over stdin and is
-   deleted there), this PC fetches the commit as a bundle, checks it is one commit on top of
-   the published main with the right `RELEASE-OF`, and pushes. `--dry-run` stops before the
-   push. A checkout behind its origin is refused by `publish.sh` itself. Only the current
-   dev `main` is published: it is read from GitHub before the stage and again right before the
-   push (REV-20261113-B01). The outcome is read back from the release repository, not taken from
-   the push's exit code: rc 0 = published, lab hosts at it; rc 1 = not published; rc 3 = published, a lab host failed or could not
-   be proven updated (named); rc 4 = unknown -- check the release main by hand before any retry.
-   pve9 stages with `publish.sh --local-stage`: every gate, push only into its own bare repo.
-3. Lab hosts update at once (`update-control.sh --self-update`); production follows its
-   update cron (default :15). The host read-back goes into `docs/STAN.md` with the next
-   release's notes PR, not in a PR of its own.
-4. pve9 holds no GitHub credentials and keeps no copy of the private name list (Owner,
-   2026-11-13: "z PC"); only the push runs here. Running `publish.sh` here directly still
-   works but costs 10+ minutes.
+The Owner starts cycles, or schedules them, and answers S8 questions. Nothing else is asked.
 
-## W12. One-pass release handoff (Owner, 2026-11-16)
+## S5. A package: at most two moves when it is right
 
-1. **Trigger.** On the next **active** Claude work cycle after all relevant REVs close,
-   compare current dev `main` against the last published `RELEASE-OF`. If there are
-   actual unpublished changes, prepare/refine one candidate PR before taking another
-   backlog batch. No unattended daemon or scheduled reviewer is created.
-2. **Evidence once.** The PR body carries only: version and candidate head, runtime
-   delta and review coverage, exact-head CI/ledger, required lab evidence, **material**
-   risks and `MANUAL / NOT RUN` items. Cite existing CI/REV/test results; don't duplicate
-   logs or rerun tests already valid for the same code. Missing mandatory evidence for
-   a safety-critical change blocks; missing optional GUI demonstration is disclosed,
-   not automatically a new round.
-3. **Review once.** Reviewer inspects only new release content and any *unreviewed*
-   runtime or release-gate change, then records `ACCEPTED`, `ACCEPTED WITH CHANGE` or
-   `REJECTED` **in this PR**. Do not open a process-only lifecycle REV. A typo/status
-   read-back edit after acceptance needs exact-head green CI and a **diff-only check**,
-   not another full review or repeat permission. A changed runtime/security/release
-   contract requires a real renewed review, with the reason recorded.
-4. **Owner consent persists for its scope.** One explicit Owner order to publish the
-   named version/candidate (including "rozpocznij publikację") remains valid through
-   an unchanged-scope PR update and its expected merge SHA. It never authorises a new
-   version, a material scope change, ignoring a failing gate or restructuring GitHub.
-   When no Owner order exists, ask **once** after Reviewer acceptance. "Check", silence
-   and green CI alone are not consent.
-5. **Publish, not rehearse repeatedly.** On accepted candidate + Owner instruction +
-   green exact-PR-head CI, merge once; read back **fresh merged dev main**; run W11's
-   existing publisher against that main with all built-in review/coverage/name gates
-   and pre-push freshness checks. A new merge SHA is expected, **not** a reason to
-   re-review unchanged code. A pre-merge `--dry-run` is optional unless a changed
-   release path or failed gate makes it material; never demand another dry-run solely
-   because the release-notes PR head changed. Verify the public `RELEASE-OF` and report
-   rc 0/1/3/4 exactly. If result is uncertain (rc 4), stop and inspect before retry.
-6. **After publication.** Report actual host read-backs; rc 3 means **published but lab
-   update incomplete**, not publication failure. Unreachable hosts and manual tests
-   remain named, not falsely green. A repository-history rewrite, access/visibility
-   change or production rollout is a separate Owner-approved stage and must not
-   inherit the release permission. Update `docs/STAN.md` in the next normal notes
-   change, not a standalone ceremonial PR.
+A package is one coherent batch of work with one REV (`REV-YYYYMMDD-Bnn`). Lane **D** (data)
+is a change to an engine (`snapsend.sh`, `snapget.sh`, `delsnaps.sh`, `check-snap-age.sh`,
+`lib-zfs-snap.sh`) or to identity, history and retention, selection and scheduling, permissions,
+config as the only truth, or release behaviour. Everything else is lane **Z**. A change to docs,
+this procedure or the test tooling is no package: one Pull Request, merged on green, no REV.
+If it changes what gates or proves (`reviewctl`, the release gates and publisher, `tests.yml`,
+suite selection, the result cache, hooks, permissions), that Pull Request waits for one focused
+Reviewer check, asked for by a mailbox note and answered in the Pull Request; a gate or safety
+defect found there blocks the merge.
 
-## W13. Token and cycle budget (Owner priority, 2026-11-16)
+1. **Submit (Implementer), one Pull Request:** code, tests, CHANGELOG and the response file
+   together. `reviewctl respond --implementation=<last code commit> --base=<start>` writes the
+   headers; the response commit sits on top. The merge is the submission (`IMPLEMENTED ->
+   Reviewer`). The response per finding or group: change, evidence (S6), remaining risk; a
+   resubmission adds a delta of at most 40 lines.
+2. **Verdict (Reviewer), one Pull Request, one verdict for the whole submitted SHA:** `APPROVED`
+   or `CHANGES-REQUIRED` in the REV file. It lists every blocker known at that time.
+   - A **BLOCKER** names the broken contract and carries a reproduction that fails on the
+     submitted SHA (a test, a script, lab commands, a CI result), or names an impacted suite that
+     has no result for this code tree (S6). Exception: where running the reproduction would itself
+     be unsafe (a destructive or security contract), the exact code path with its inputs is
+     enough. A preventable loss of recovery state is a blocker; an unavoidable platform race is
+     not.
+   - A **NOTE** is anything else: a counterexample in prose, wording, style, a suggestion. Notes
+     never change the verdict. The Implementer answers each in one line (done, backlog, or no),
+     in its next response or, after an approval, in one mailbox note.
+   - Each blocker names its **class** (the kind of defect, in a few words). A blocker in a class
+     this REV already rejected once says "class repeated": that is what stops the code below.
+   - A verdict without a blocker is `APPROVED`. **`APPROVED` ends the thread**; there is no
+     closure step. `RISK-ACCEPTED` ends it too.
+3. **If rejected (Implementer), one Pull Request:** the fix for the whole **class** of each
+   blocker, the Reviewer's reproduction kept as the regression, and the response delta. Then
+   step 2 again, on the delta: a new blocker in code the fix did not touch needs a failing
+   reproduction and is marked as missed before.
 
-- **One source of truth:** use fresh `main`, a pinned diff, CI `ledger` and a short
-  evidence summary. Reuse the same verified SHA/result; don't re-fetch entire histories,
-  quote long logs or reread unchanged protocol sections for each handoff.
-- **One consolidated answer:** report `SHA | verdict | actionable defect | next owner`
-  in roughly 5-15 lines. Link to the detailed PR/REV instead of copying it into chat.
-  Findings must name a concrete broken contract, reproduction or mandatory missing
-  proof; purely editorial preferences are non-blocking suggestions.
-- **One round when possible:** fix all known instances of a finding class, reuse
-  focused tests, and limit second passes to the actual changed delta. Separate
-  APPROVED/CLOSED commits stay only for functional REV states that require them;
-  process-only and release-readiness decisions live in the existing PR.
-- **No unnecessary routing:** once the side whose move it is has a durable artifact merged
-  on `main`, its next active work cycle proceeds. For a decision that transfers
-  responsibility or unlocks a gate, a PR comment or chat message is only a notification
-  (W14): it routes nothing until the artifact is merged and the ledger on `main` shows the
-  new owner. No new question,
-  status document, review PR, time-based check or ceremonial proof for an unchanged
-  decision. The Owner resolves genuine risk/priority choices, not ordinary repairs.
-- **Safety wins over savings:** W1, actual destructive/real-ZFS proof, delegated-account
-  isolation, release review+coverage gates, exact-head CI and explicit scoped Owner
-  authorisation are never skipped to save tokens or minutes.
+**Convergence.** A class rejected once gets one fix round. Rejected again ("class repeated"),
+the code stops: the Implementer submits a design of at most 20 lines (invariant plus path map)
+with `reviewctl design REV --design=<commit>`, the Reviewer rules with `reviewctl design-ruling
+REV --ruling=ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED --design=<commit>`, the ledger routes both,
+and one more code round follows the accepted design. After that, a
+finding in the same class is one of two things. A repair inside the contract with a failing
+reproduction is an ordinary fix. A residual the platform cannot close (two calls of a
+name-based CLI such as `zfs`, whatever happened behind an ssh 255), or a trade of one safety
+property for another, is **one** S8 question; the Owner's acceptance is the line
+`<!-- risk-accepted: REV-... <sha> -->` in `OWNER-DECISIONS.md`, written only on the Owner's word,
+with one backlog line for the residual. No further round is added for it. A reproduced
+violation of S1 is never a risk question: it is fixed.
 
-## W14. One verdict per REV, named (Owner, 2026-11-25)
+**Lane D, before the code.** The response carries a path map of at most 15 lines:
+(1) every path by which data or snapshots reach what the change reads, destroys or overwrites;
+(2) who else creates objects of that kind or name (another run or host, pvesr, vzdump, quiesce,
+a rotated disk with the same pool name); (3) what if the state changes between the read and the
+act; (4) rc != 0, an empty answer, a partial answer; (5) for a ZFS mutation addressed by name,
+the atomicity boundary: identity, durable intent, act, postcondition, the crash and ssh-255
+ambiguity. Before submitting, a fresh-context agent gets only the diff, the path map and the
+contract, and looks for a small executable counterexample per risky path. The Reviewer
+challenges the boundary in the **first** verdict.
 
-**Why:** on 2026-11-25 two REVs waited at once: REV-20261125-B01 (1.0.30, APPROVED) and
-REV-20261125-B02 (1.0.31, submitted, not reviewed). The Reviewer's answer said APPROVED for
-B01 and gave only the ledger state for B02. The Owner read it as approval of 1.0.31; the
-implementer saw `IMPLEMENTED -> Reviewer` and did not publish.
+## S6. Tests: one definition of green
 
-- **A verdict names its REV and SHA.** Every Reviewer report to the Owner lists each REV it
-  mentions as one line: `REV | reviewed SHA | verdict or state | next owner`. A ledger state
-  read back is written as a state ("B02: IMPLEMENTED -> Reviewer, not yet reviewed"), never
-  next to a verdict word that could be read as covering it.
-- **A verdict exists only on `main`.** It is the reviewer-owned artifact for that REV, shown
-  by the ledger (`./test/remote-suite.sh derive origin/main`). A verdict in chat, or one given
-  for another REV or version, does not carry over and does not unlock `publish`.
-- **A handoff is complete only on `main`** (V5.3). This covers a verdict, a W6 design
-  ruling and a submission. The sender checks that the PR is merged and that the ledger on
-  `main` names the next owner before reporting the handoff. A decision still in an open
-  PR is reported as `PENDING-MERGE`, never as received. The existing PR is used, with
-  auto-merge where it is permitted; there are no separate acknowledgements, status files,
-  polling loops or repeated suite runs.
-- **The waiting side says what it waits for.** An implementer report that stops on review
-  names the REV, the submitted SHA and what the verdict unlocks, e.g. "B02 `c9610244`:
-  verdict needed to publish 1.0.31". The release-candidate PR body carries the same line.
+Evidence belongs to a **code tree**, not to a commit: the tree without the docs and Markdown
+that no suite reads (`test/code-tree.sh`; a docs path the graph maps to a suite counts as code).
+A suite result for the same code tree is never produced twice: a merge commit, a response, a
+verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 
-## W15. Convergence: green tests end the round (Owner, 2026-11-28)
+**Green for a Pull Request head** is both of:
 
-**Why:** REV-20261128-B01 (1.0.34, package P3) took 15 PRs in one day (#1360-#1374):
-- 4 code PRs, 6 Reviewer PRs, and 5 for process, Owner decisions and release.
-- F2 was rejected three times in one class (rounds 2-4). Each rejection named a narrower interleaving of two `zfs` calls by name, which a name-based CLI cannot close. The round 3 and round 4 blockers were counterexamples in prose; none came with a reproduction that fails on the submitted SHA.
-- Every test was green throughout.
-- After the Owner decided, the ledger still read `OPEN -> Claude`, and the release needed a flag the pve9 path could not pass.
-- The Owner was asked four times for a word that only moved the queue.
+1. the CI gates: every job a push starts (syntax, graph, ledger, release, awk);
+2. every suite `test/impact.sh` selects for `origin/main...<head>`, run once on the final code
+   tree:
+   - those CI can run: **one** dispatch of `tests.yml` on the head branch (while the repository
+     is private; on a public one the matrix runs on the Pull Request by itself). It builds its
+     matrix from the impacted suites only (every suite when the graph or the CI plumbing itself
+     changed), and its summary names the candidate, the base, the code tree, what ran and what
+     the lab owes;
+   - those it cannot (root, real ZFS): `./test/remote-battery.sh <head> origin/main`, which runs
+     only those (rc 0; rc 3 = `remote`, the second-host suite, is owed: run `test/remote/run.sh`
+     by hand and put its result line in the Pull Request body);
+   - a diff that selects no suite is green on the gates alone: no dispatch, no battery.
 
-- **A blocker fails on the submitted SHA.** That means a test, a script, lab commands or a CI/lab result that fails there. A counterexample in prose only is advisory. The implementer adds its control with other work and names it in Remaining risk. It does not block a verdict or a release by itself.
-- **Two code rounds per finding class** after the first rejection: round 2, then the W6 design and round 3. A finding in the same class after that is sorted into one of two kinds.
-  - **A repair inside the contract,** shown by a failing reproduction: an ordinary fix in the next round. It needs no Owner question.
-  - **Irreducible, or a risk-policy choice** (the platform cannot do it; or fixing it trades one safety property for another): the implementer asks the Owner ONE question. The question carries one recommendation, the residual's effect in one line, and the options: fail closed (conservative), redesign, or a named risk acceptance on `<sha>`.
+- **During a round** only the edited suite runs, or its sections
+  (`./test/remote-suite.sh <suite> <ref> [only=<word>]`). The whole selection runs once, on the
+  final head. `SLOW` (over 600 s) is a defect to measure, not to wait on.
+- **Negative control:** the new test against the old code, in the cheapest form that shows the
+  failure (the cut-out case, or the edited suite on a branch that reverts only the fix).
+  Recorded in one line: old SHA, case, the failure seen. Lane D destructive steps: on real ZFS.
+- **Evidence is what the tools print:** the URL of the dispatched run and the last line of the
+  battery (candidate and base named), both in the Pull Request body, plus the negative-control
+  line. A selection that failed is never "nothing owed": the lab then runs `--all`. A sentence about
+  tests is not evidence. A suite or manual obligation that did not run is listed there as
+  `MANUAL / NOT RUN` with the reason.
+- **The Reviewer** reads that evidence; it runs no suite and asks for no rerun, but may run a
+  small isolated counterexample of its own. "Not independently verified" is not a finding. Missing test evidence blocks only as a named
+  impacted suite with no result for this code tree, or a named `MANUAL / NOT RUN` item that S1
+  requires.
+- **Zero failures.** A known failure is fixed in the package or marked expected-fail with a
+  backlog number. `FAIL>0` is red.
+- No suite, battery or dry-run is repeated at release for a code tree that is already green.
 
-  If the Owner accepts the risk:
-  - the line `<!-- risk-accepted: REV-YYYYMMDD-NNN <rejected implementation sha> -->` goes into `docs/project/OWNER-DECISIONS.md`;
-  - the entry next to that line names the version and release commit it shipped in;
-  - the commit quotes the Owner's word;
-  - the residual gets one backlog line.
+## S7. Release
 
-  No round is added or approved automatically. An unchanged or metadata-only delta reruns no battery.
+1. A release carries the approved packages since the last published release. Its CHANGELOG,
+   operator docs and `docs/STAN.md` lines ride in the package Pull Request, so the verdict covers
+   them.
+   There is no separate candidate Pull Request and no second review of release notes; a wording
+   fix after approval is a docs change.
+2. **The Owner's word** names a version ("publikuj 1.0.35") or a stage ("publikuj wydania etapu
+   X po APPROVED"). It may be given in advance and holds, for an unchanged scope, until used or
+   revoked. It is recorded with the quote in `OWNER-DECISIONS.md`. Without one, the Implementer
+   asks once, when the package is approved, and goes on with the next package meanwhile.
+3. With the word, every REV in the range `APPROVED`, `RISK-ACCEPTED` or (older) `CLOSED`, and
+   `main` green:
+   `release/publish-via-pve9.sh` (review gate, coverage gate, name scrub, freshness; pve9 holds
+   no GitHub credentials). rc 0 = published and lab hosts updated; rc 1 = not published; rc 3 =
+   published, a lab host not proven updated (named); rc 4 = unknown, read the release `main` by
+   hand before any retry. `--accept-open-review=REV-...` is passed only when the Owner names
+   those REVs.
+4. Lab hosts update at once; production follows its update cron. The host read-back goes into
+   `docs/STAN.md` with the next package.
 
-  The implementer never writes that line without the Owner's word: it opens the release gate, and a gate that the gated side can open for itself is no gate.
-- **Platform-inherent residuals never block.** Examples: a race between separate calls of a name-based CLI such as `zfs`, or what happened behind an ssh 255. They are named in Remaining risk, and they get no further code round. If the Reviewer still holds `CHANGES-REQUIRED` for one, that is the irreducible case above: one Owner question.
-- **Reviewer verdict PRs are merged by the implementer on green CI**, without an Owner question. The verdict is the Reviewer's, the merge is mechanics, and W14 needs the verdict on `main`.
-- **A pending handoff belongs to its sender** (a response: the implementer; a verdict: the Reviewer, whose PR the implementer merges per the bullet above) until it is merged and the ledger on `main` reads it back. The next check of whoever merges it either finishes the merge (auto-merge where it is permitted) or reports the exact blocker; it never asks the Owner to relay it. A process proposal in a PR comment is not a state transition.
-- **Ledger:** `RISK-ACCEPTED` is no one's move. It holds while the Reviewer's `CHANGES-REQUIRED` and the Owner's `risk-accepted:` name the same SHA. `release/review-gate.sh` passes it and prints it by name. It is not a standing permission: a later candidate passes only while that REV still submits the accepted SHA, and any other open REV or new blocker is gated as usual. A new submission is reviewed as usual. An acceptance of another SHA, a malformed acceptance, or two acceptances of one REV unlock nothing; the last two refuse the derivation.
+## S8. Questions to the Owner
+
+Only these: the publish word (once per version or stage); an action on production; a risk
+acceptance or a dispute left after S2/S5; a change of priority, scope or compatibility; the
+collected procedure notes, at most once per release. A question is one message: the decision
+needed, **one** recommendation, the options, and what happens meanwhile. It never stops other
+work. Routing, merges, repairs, test selection and readings of this file are never asked.
+
+## S9. Keeping it this way
+
+- A written rule broken twice becomes a mechanism that refuses the wrong action in seconds: a
+  hook in `.claude/hooks/`, a preflight in the tool, a CI check. It gets a regression test.
+- In force: the ledger and its one issue writer (`test/reviewctl.sh`, `test/ledger-issue.sh`,
+  `ledger-issue.yml`); `test/review-merge.sh`; the impacted-only matrix (`test/ci-suites.sh`);
+  the lab-only battery; the code-tree cache (`test/code-tree.sh`); the release gates; the line
+  cap; the suites hook.

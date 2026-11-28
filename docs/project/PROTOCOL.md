@@ -1,11 +1,11 @@
 # REVIEW PROTOCOL V4 — state machine and release gates
 
-> **Workflow V5.4 (Owner, 2026-11-16; W6 design headers and W15 convergence 2026-11-28): `docs/project/WORKFLOW.md` controls the live
-> work cadence, release handoff, Owner consent scope and token budget (W11-W13).** If an
-> older section below conflicts, Workflow V5.4 wins. Read only the relevant sections;
-> this historical document still defines REV identities/headers, the four-state FSM,
-> role ownership and the unchanged release/coverage gates. Do not create a separate
-> lifecycle REV or approval PR for a process-only amendment or release-notes review.
+> **REFERENCE ONLY since Workflow V6 (Owner, 2026-11-28). The procedure is
+> `docs/project/WORKFLOW.md`, one text for both agents and the Owner. Do not read this file
+> for rules.** It remains the reference for REV identities, the machine headers, what
+> `reviewctl` derives from them, and the release review and coverage gates. Everything else
+> below (V2 principles, the V3 and V4 amendments, heartbeat, write-probe, committed ledger
+> views, engine freeze, approval-then-closure as two boundaries) is history and binds nobody.
 
 ## Claude + Reviewer + Owner workflow
 

@@ -1,7 +1,7 @@
 # STAN — bieżący stan projektu
 
 Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii.
-Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
+Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
 Stan na: 2026-11-28, `main` = `3d9485d0`; 1.0.35 wydane na całej flocie.
@@ -26,12 +26,12 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 | REV-20261118-B04 (okna przeglądania, F4: #1296, #1298, #1299, #1301, #1303) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261119-B01 (`install.sh`, README, izolacja testu tui: PR #1312) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
 | REV-20261122-B01 (`--smtp-relay`: PR #1321; F1/F2: #1323) | CLOSED | job CI `ledger`, `main` `6fd626b5` |
-| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
-| REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | APPROVED (#1346); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
-| REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`); zamknięcie = ruch recenzenta | `docs/internal/reviews/REV-20261127-B01.md` |
-| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2: #1358) | APPROVED (#1359); zamknięcie = ruch recenzenta | `docs/internal/reviews/REV-20261127-B02.md` |
+| REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342) | `remote-suite.sh derive origin/main`, `60950485` |
+| REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | APPROVED (#1346) | `remote-suite.sh derive origin/main`, `60950485` |
+| REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`) | `docs/internal/reviews/REV-20261127-B01.md` |
+| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2: #1358) | APPROVED (#1359) | `docs/internal/reviews/REV-20261127-B02.md` |
 | REV-20261128-B01 (1.0.34: paczka P3, PR #1360; runda 4: #1371) | RISK-ACCEPTED (decyzja właściciela, `61ddcbdc`); bez dalszych rund | `remote-suite.sh derive origin/main`, `6897871d` |
-| REV-20261128-B02 (1.0.35: paczka P4, PR #1380) | APPROVED (#1382); zamknięcie = ruch recenzenta | issue #1383 |
+| REV-20261128-B02 (1.0.35: paczka P4, PR #1380) | APPROVED (#1382) | issue #1383 |
 
 ## Hosty
 

@@ -476,7 +476,11 @@ owner_of() {   # <state>
         RISK-ACCEPTED) echo "-" ;;
         DESIGN-ACCEPTED|DESIGN-ACCEPTED-WITH-CHANGE|DESIGN-REJECTED) echo "Claude" ;;
         IMPLEMENTED) echo "Reviewer" ;;
-        APPROVED)    echo "Reviewer" ;;
+        # Workflow V6 S5: an approval ends the thread. Until 2026-11-28 this row read
+        # "Reviewer / write the closure artifact"; nobody wrote one after 2026-11-22 and
+        # five approved packages stood as somebody's move while the release gate passed
+        # them all along. A closure still derives CLOSED; nothing waits for it.
+        APPROVED)    echo "-" ;;
         CLOSED)      echo "-" ;;
         *)           echo "-" ;;
     esac
@@ -491,7 +495,7 @@ next_of() {
         DESIGN-ACCEPTED-WITH-CHANGE) echo "implement the design with the ruled change and respond" ;;
         DESIGN-REJECTED) echo "revise the design and resubmit it" ;;
         IMPLEMENTED) echo "verify the submitted implementation" ;;
-        APPROVED)    echo "write the closure artifact" ;;
+        APPROVED)    echo "none -- approved; no closure is needed (Workflow V6 S5)" ;;
         CLOSED)      echo "-" ;;
         *)           echo "INVALID -- see errors above" ;;
     esac
@@ -532,7 +536,8 @@ render_threads() {
     while IFS= read -r rev; do
         [ -n "$rev" ] || continue
         st="${STATE[$rev]}"
-        [ "$st" = CLOSED ] && continue
+        # APPROVED is as finished as CLOSED for routing (Workflow V6 S5).
+        [ "$st" = CLOSED ] || [ "$st" = APPROVED ] && continue
         any=1
         printf '| %s | %s | %s | %s |
 ' "$rev" "$st" "$(owner_of "$st")" "$(next_of "$st")"
