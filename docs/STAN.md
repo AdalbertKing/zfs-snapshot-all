@@ -4,22 +4,22 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` W8, W9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-27, `main` = `efee0e98`; kandydat 1.0.33 = `main` po scaleniu tego PR-a.
+Stan na: 2026-11-28, `main` = `a7b10f8b`; kandydat 1.0.34 = `main` po scaleniu tego PR-a.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.32 (wydana 2026-11-27), zfsbackup `d16b5f4` (`RELEASE-OF` `af4a4c26`): paczka P1 -- pierwsza kopia lustra od najnowszej migawki, prune odracza zajętą migawkę, alarmy strażnika w temacie, `[BEZ FIRMY]`, reguła udev bez zvoli (PR #1347, #1350) | `CHANGELOG.md` `[1.0.32]`; SHA z wyniku publikacji 2026-11-27 |
-| kandydat, niewydany | 1.0.33 (paczka P2, PR #1353, #1354): F2 czyta przebiegi w bezczynności, kolumny i zawijanie, prune bez źródła, F6 bajty i kolumna Dysk; kreator repliki: jedno okno „Co ma być na dysku repliki?”; F2 prune źródła przy znaczniku `(a+b)`; linia crona zostaje na miejscu („added” tylko przy nowej); `--unpair` podaje `rmdir` katalogu bramki; `--email` przy istniejącej konfiguracji ostrzega; `--smtp-relay` pokazuje host i pyta | `CHANGELOG.md` `[1.0.33]` |
+| ostatnia wersja (wydana) | 1.0.33 (wydana 2026-11-27), zfsbackup `df7037f` (`RELEASE-OF` `e7544fd7`): paczka P2 -- F2 czyta przebiegi w bezczynności, kolumny i zawijanie; kreator repliki: jedno okno; linia crona zostaje na miejscu; `--unpair` podaje `rmdir`; `--email` ostrzega, `--smtp-relay` pokazuje host i pyta | `CHANGELOG.md` `[1.0.33]`; SHA z wyniku publikacji 2026-11-27 |
+| kandydat, niewydany | 1.0.34 (paczka P3, PR #1360): replika z celu pvesr nie traci pierwszej kopii (#61, baza, zakładka i blokada po GUID); ostrzeżenie pvesr mówi, jak długo pvesr stoi (#62); postęp nośnika: bajty w drodze, K/s (#63); `remove-media-trigger --remove` (#57); bez `alerts.site` w mailu sama pełna nazwa hosta (#64); liczniki zapisu crona sprawdzane; temat raportu bez łamania | `CHANGELOG.md` `[1.0.34]` |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
-| gotowość kandydata (W12.1) | REV-20261127-B02 runda 2 (werdykt CHANGES-REQUIRED na `efee0e98`: F1 obietnice kreatora repliki, F2 zapis bloku crona bez sprawdzania kroków) -- poprawki: PR #1357 i ten PR; pve10 na `aa74a6e3`: wszystkie suity z `impact.sh` zielone (draftscope 70/0, restoregrant 211/0, localbackup 204/0 jako `tester` -- jako root czerwone ze względu na środowisko, W7), `scenarios` 74/0; na końcu gałęzi `e49b63f3`: `cron` 317/0, `tui` 534/0; publikacja dopiero po APPROVED i słowie właściciela | ten PR |
+| gotowość kandydata (W12.1) | REV-20261128-B01 (odpowiedź paczki, V3.14): S15 na prawdziwym ZFS pve9b 78/0 (na `main` 73/5), remote pve9 -> pve9b 145/0, wszystkie suity z `impact.sh` zielone na pve10 (bateria pisana ręcznie, E148); obowiązki MANUAL nie wykonane, lista w odpowiedzi; publikacja dopiero po APPROVED i słowie właściciela | `docs/internal/reviews/responses/REV-20261128-B01.md` |
 
 ## Recenzje
 
 Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 
-| REV | stan 2026-11-27 | źródło |
+| REV | stan 2026-11-28 | źródło |
 |---|---|---|
 | REV-20261118-B01 (od zera P0: PR #1294; F1 fail-closed: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B02 (`--recursive`, konto bez checkoutu: #1297; F1: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
@@ -30,7 +30,8 @@ Kto ma ruch: job CI `ledger` w najnowszym biegu na `main`.
 | REV-20261125-B01 (paczka 1.0.30: PR #1328-#1336; F1 nieudane `zfs release`: `8a9b011d`; runda 3: nazwy klientów w komentarzach `alert-digest.sh`, `f607fedd`) | APPROVED (runda 3, #1342); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
 | REV-20261125-B02 (1.0.31: etykiety migawek w F2, PR #1343) | APPROVED (#1346); zamknięcie = ruch recenzenta | `remote-suite.sh derive origin/main`, `60950485` |
 | REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`); zamknięcie = ruch recenzenta | `docs/internal/reviews/REV-20261127-B01.md` |
-| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2) | CHANGES-REQUIRED (werdykt: PR #1356) -> IMPLEMENTED po scaleniu tego PR-a | `docs/internal/reviews/responses/REV-20261127-B02.md` |
+| REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2: #1358) | APPROVED (#1359); zamknięcie = ruch recenzenta | `docs/internal/reviews/REV-20261127-B02.md` |
+| REV-20261128-B01 (1.0.34: paczka P3, PR #1360) | IMPLEMENTED -> recenzent po scaleniu tego PR-a | `docs/internal/reviews/responses/REV-20261128-B01.md` |
 
 ## Hosty
 
