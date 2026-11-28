@@ -10,7 +10,8 @@
 #
 # Reads the generated ledger of the revision being released. Every row in any state but
 # APPROVED or CLOSED (OPEN, IMPLEMENTED, the W6 DESIGN-* states) is a review without a
-# verdict for its current SHA and blocks; APPROVED and CLOSED pass.
+# verdict for its current SHA and blocks; APPROVED and CLOSED pass, and so does RISK-ACCEPTED
+# (W15: the Owner accepted the named residual on that exact SHA), printed by name.
 # The Owner may accept the risk of a named open review explicitly (Owner authority, V3.7):
 # such a REV is listed in the first argument. Exit 0 = may publish; prints one line per
 # accepted REV ("accepted: REV-..."), for the release commit message. Exit 1 = refused, and
