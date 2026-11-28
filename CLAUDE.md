@@ -263,7 +263,12 @@ optymalnej pracy pod kątem zużywania tokenów").** Before the call, not after:
 2. **Typing a fully specified change** of ~150 lines or more (test answer sequences,
    fixtures, docs from notes) -> `simple-coder`, with files, functions, inputs and the
    expected result in the brief.
-3. **A red CI check** -> `ci-reader`. **Prose before commit** -> `text-checker`.
+3. **A red CI check** -> `ci-reader`. **Prose before commit** -> `text-checker`, when the new
+   prose is more than ~20 lines; shorter prose the session checks itself against the diff
+   (Owner, 2026-11-28, "Za długo to trwa" -> "Tak").
+6. **Speed (Owner, 2026-11-28).** One Owner instruction is one PR: code, response and Owner
+   decision together, never a chain of one-line PRs. Waiting for CI and the merge runs in the
+   background (`wait-merge.sh`); the Owner gets one report at the end, not a step-by-step.
 4. **Suites** run on the pve9 clone (`remote-suite.sh`, `remote-battery.sh`), with output trimmed (`> file; grep FAIL;
    tail -1`), never streamed into the session.
 5. The session keeps: design, diagnosis, guards, engines, git, hosts, merge.
