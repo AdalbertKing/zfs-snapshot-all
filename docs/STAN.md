@@ -4,13 +4,13 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-11-28, `main` = `6897871d`; 1.0.34 wydane na całej flocie.
+Stan na: 2026-11-28, `main` = `3d9485d0`; 1.0.35 wydane na całej flocie.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.34 (wydana 2026-11-28), zfsbackup `cd4ed41` (dev `4ffc0101`): paczka P3 -- replika z celu pvesr nie traci pierwszej kopii (#61), ostrzeżenie pvesr z czasem postoju (#62), postęp nośnika (#63), `remove-media-trigger --remove` (#57), mail bez `alerts.site` (#64), B01 blokada w locie (`pending`); wydana z `--accept-open-review=REV-20261128-B01` | `CHANGELOG.md` `[1.0.34]`; wynik publikacji 2026-11-28 |
+| ostatnia wersja (wydana) | 1.0.35 (wydana 2026-11-28), zfsbackup `2dcaeb1` (dev `3d9485d0`): paczka P4 -- F2 pokazuje kopię repliki trwającą dłużej niż okno (#33, sprawdzone na pve0 po wydaniu), przy 80 kolumnach Relacja ustępuje kolumnie Co (S2), znaczniki ► ▼ (#41). Poprzednia: 1.0.34, paczka P3 -- replika z celu pvesr nie traci pierwszej kopii (#61), ostrzeżenie pvesr z czasem postoju (#62), postęp nośnika (#63), `remove-media-trigger --remove` (#57), mail bez `alerts.site` (#64), B01 blokada w locie (`pending`); wydana z `--accept-open-review=REV-20261128-B01` | `CHANGELOG.md` `[1.0.34]`; wynik publikacji 2026-11-28 |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
 | REV-20261128-B01 po wydaniu | RISK-ACCEPTED na `61ddcbdc` (W15): znana luka -- wyścig w `name_hold_state` (`zfs get guid`, potem `zfs holds`, osobne wywołania) | `docs/project/OWNER-DECISIONS.md`, job CI `ledger` |
 
@@ -31,20 +31,21 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 | REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`) | `docs/internal/reviews/REV-20261127-B01.md` |
 | REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2: #1358) | APPROVED (#1359) | `docs/internal/reviews/REV-20261127-B02.md` |
 | REV-20261128-B01 (1.0.34: paczka P3, PR #1360; runda 4: #1371) | RISK-ACCEPTED (decyzja właściciela, `61ddcbdc`); bez dalszych rund | `remote-suite.sh derive origin/main`, `6897871d` |
+| REV-20261128-B02 (1.0.35: paczka P4, PR #1380) | APPROVED (#1382); zamknięcie = ruch recenzenta | issue #1383 |
 
 ## Hosty
 
-Odczyt 1.0.34: 2026-11-28, wynik publikacji, lab po publikacji, produkcja po cronie 16:15 (deploy rc 0).
+Odczyt 1.0.35: 2026-11-28, wynik publikacji, lab po publikacji, produkcja po cronie 20:15.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `cd4ed41` (root i konto) | 2026-11-28 |
-| pve10 (192.168.28.97) | lab | `cd4ed41` (root i konto) | 2026-11-28 |
-| pve11 (192.168.28.96) | lab | `cd4ed41` (root i konto) | 2026-11-28 |
+| pve9b (192.168.28.98) | lab | `2dcaeb1` (root i konto) | 2026-11-28 |
+| pve10 (192.168.28.97) | lab | `2dcaeb1` (root i konto) | 2026-11-28 |
+| pve11 (192.168.28.96) | lab | `2dcaeb1` (root i konto) | 2026-11-28 |
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
-| site-A pve1, pve2 | produkcja | `cd4ed41` | 2026-11-28 |
-| Site-B pve0, pve1 | produkcja | `cd4ed41`; pvesr 100-0 i 106-0 wyłączone do końca pierwszej kopii repliki | 2026-11-28 |
+| site-A pve1, pve2 | produkcja | `2dcaeb1` | 2026-11-28 |
+| Site-B pve0, pve1 | produkcja | `2dcaeb1`; pvesr 100-0 i 106-0 wyłączone do końca pierwszej kopii repliki | 2026-11-28 |
 | PAGOK (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | 1.0.27 (`097a0f2`, root i konto zfsbackup); od 2026-11-18 23:29 wszystkie zadania crona rc=0 | odczyt 2026-11-19 |
 | trzecia firma | produkcja, osobny projekt | — | nie |
 

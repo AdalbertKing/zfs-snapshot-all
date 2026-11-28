@@ -36,7 +36,8 @@ B="$WORK/bin"
 mkdir -p "$B" "$WORK/pve/qemu-server"
 TRACE="$WORK/trace"
 SNAPDB="$WORK/snaps"
-export TRACE SNAPDB
+HOLDS="$WORK/holds"; : > "$HOLDS"
+export TRACE SNAPDB HOLDS
 
 cat > "$B/zfs" <<'EOF'
 #!/bin/bash
@@ -62,6 +63,11 @@ case "$1" in
         esac
         echo "-"; exit 0 ;;
     destroy) echo "DESTROYED $last" >> "$TRACE"; exit 0 ;;
+    # 1.0.34 (B01 round 4) proves a hold by `zfs holds` after `zfs hold`; a stub that
+    # accepted the hold but listed none made every transfer ambiguous (rc 1).
+    hold) printf '%s\t%s\t%s\n' "$side" "$3" "$2" >> "$HOLDS"; exit 0 ;;
+    release) grep -vxF "$(printf '%s\t%s\t%s' "$side" "$3" "$2")" "$HOLDS" > "$HOLDS.n"; mv "$HOLDS.n" "$HOLDS"; exit 0 ;;
+    holds) awk -F'\t' -v s="$side" -v n="$last" '$1 == s && $2 == n { print $2 "\t" $3 "\tSat Nov 28 12:00 2026" }' "$HOLDS"; exit 0 ;;
 esac
 exit 0
 EOF
