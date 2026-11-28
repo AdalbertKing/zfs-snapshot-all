@@ -31,7 +31,7 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 | REV-20261127-B01 (1.0.32: paczka P1, PR #1347; runda 2: #1350) | APPROVED (`622ddf80`) | `docs/internal/reviews/REV-20261127-B01.md` |
 | REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2: #1358) | APPROVED (#1359) | `docs/internal/reviews/REV-20261127-B02.md` |
 | REV-20261128-B01 (1.0.34: paczka P3, PR #1360; runda 4: #1371) | RISK-ACCEPTED (decyzja właściciela, `61ddcbdc`); bez dalszych rund | `remote-suite.sh derive origin/main`, `6897871d` |
-| REV-20261128-B02 (1.0.35: paczka P4, PR #1380) | APPROVED (#1382); zamknięcie = ruch recenzenta | issue #1383 |
+| REV-20261128-B02 (1.0.35: paczka P4, PR #1380) | APPROVED (#1382) | issue #1383 |
 
 ## Hosty
 
