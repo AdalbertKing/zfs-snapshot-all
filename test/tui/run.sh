@@ -344,7 +344,7 @@ fi
 
 # SZEROKOSC: KOLUMNY PO PRIORYTECIE (R3-4). F2 Przebiegi ma piec kolumn: Kiedy,
 # Relacja, Co, Wynik, Czas -- od najwazniejszej; gdy lista jest za waska, odpada
-# najpierw Czas, potem Co (Relacja sie zwija do 12 znakow, nie znika). Kierunek,
+# najpierw Czas, potem Relacja (S2, 2026-11-28), Co zostaje. Kierunek,
 # Prefiks, Nastepny, Kopie i retencja zniknely z LISTY (kierunek, harmonogram, retencja
 # -- w panelu; prefiks i werdykt -- na F3). Panel idzie OBOK listy od 150, nie od 120
 # jak wczesniej (punkt 3) -- 120 zabieral liscie miejsce, ktorego panelowi i tak nie
@@ -360,6 +360,14 @@ if has "$Z100H" 'Kiedy' && has "$Z100H" 'Relacja' && has "$Z100H" 'Co' && has "$
     ok "zadania: przy 100 kolumnach lista ma Kiedy, Relacje, Co i Wynik; uciete tylko Co (Czas spada pierwszy)"
 else
     bad "zadania: kolumny przy 100" "$(printf '%s' "$Z100" | sed -n '3,5p')"
+fi
+# S2 (wlasciciel 2026-11-28, wariant "Relacja ustepuje"): przy 80 kolumnach lista nie miesci
+# czterech kolumn -- odpada Relacja (jej nazwa stoi w tytule panelu), Co zostaje.
+Z80H="$(lst "$(screen zadania "" --width 80)" | sed -n '3p')"
+if has "$Z80H" 'Kiedy' && has "$Z80H" 'Co' && has "$Z80H" 'Wynik' && ! has "$Z80H" 'Relacja'; then
+    ok "zadania: przy 80 kolumnach lista ma Kiedy, Co i Wynik; Relacja ustepuje (S2)"
+else
+    bad "zadania: kolumny przy 80 (S2)" "$Z80H"
 fi
 # 260: od 150 panel stoi obok i lista ma 60% szerokosci; wszystkie piec kolumn
 Z160="$(screen zadania "" --width 260)"
