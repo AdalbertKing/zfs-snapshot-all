@@ -4,6 +4,13 @@ Read **`docs/project/WORKFLOW.md` V5.2** first. It wins over conflicting histori
 only inspect the relevant section of `PROTOCOL.md` / `reviews/README.md` for FSM, headers or release gates.
 Use **W13** to minimise token, tool and rerun cost without dropping W1 safety evidence.
 
+**SUITES = TWO COMMANDS, NOTHING ELSE (Owner, 2026-11-28, "Dlaczego wciąż to robisz?", E148).**
+Check this before every suite call. The battery is `./test/remote-battery.sh <head> origin/main`.
+One suite (an edited one, or a re-run after a fix) is `./test/remote-suite.sh <suite> <ref>`;
+nonroot suites are handled there. By hand, only the second-host campaign `test/remote/run.sh`.
+A hand-written suite loop on any host, over plink or as a pscp'd script, is forbidden.
+`.claude/hooks/suites-on-pve9.sh` refuses it. A hook refusal is a stop, not a puzzle.
+
 **Before every work round, read section 1 of `docs/internal/IMPLEMENTER-ERROR-LOG.md`.**
 Owner instruction, 2026-08-27. That section is the distilled rules, deliberately
 short; the entries under it are evidence, not a reading list. Every mistake goes

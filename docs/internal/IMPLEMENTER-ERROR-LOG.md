@@ -188,7 +188,7 @@ cost data rather than an argument:
   `bash -n` and the new cases cut out and run alone; the edited suite runs on pve9 or in CI. A whole
   `reviewctl --derive` took 11.5 minutes here and 31 s on pve9 (E130); `--generate` and `--verify`
   run the same generator, so all three go to pve9 (`remote-suite.sh derive`) or CI. A battery's base is
-  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. *(E120, E130, E139)*
+  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook). *(E120, E130, E139, E148)*
 - **R10** — verify a suite's targeted mode works before paying for the full run.
 - **R11** — never edit a suite that is running, or run one you are still editing. *(E11, E61, E81)*
 
@@ -2230,6 +2230,27 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E148 — a hand-written serial battery on pve10 instead of remote-battery.sh, again (2026-11-28, R9, R3, repeat)
+
+**Genesis.** Package P3 (#1360). I wrote `/root/p3bat.sh`, a loop over 37 suites, sent it
+with pscp to pve10 and ran it serially. Then I wrote two more scripts of the same kind
+(twins + quiesce, twins + alertmail). The battery ran for over an hour. The Owner asked
+"za długo to trwa. napewno dobrze dobierasz suity?", then "Dlaczego wciąż to robisz?". The
+selection was right: `impact.sh e7544fd7..HEAD` asks for those suites. The executor was
+wrong: W2 names `./test/remote-battery.sh <head> origin/main`, and `remote-suite.sh`
+already runs the nonroot suites as `tester`.
+
+**Cause.** R3. The rule was written in CLAUDE.md and W2, and the hook guarded only the
+Windows box: anything over plink passed. After a context compaction my carried-over plan
+said "battery on pve10", and the rule did not come with it. I also read REV-20261127-B02 W7
+("not a green full battery") as "run everything on a lab host by hand".
+
+**Rule.** R9. A lab suite runs only through `remote-battery.sh` (the battery) or
+`remote-suite.sh <suite> <ref>` (one suite). By hand, only `test/remote/run.sh`. The rule
+sits at the top of CLAUDE.md, which is in context every turn. Mechanism (W10):
+`.claude/hooks/suites-on-pve9.sh` now refuses a suite or a suite loop over plink/ssh, and a
+pscp'd script that runs suites.
 
 ### E147 — customer names in comments again; the release gate caught them (2026-11-25, R15, repeat)
 
