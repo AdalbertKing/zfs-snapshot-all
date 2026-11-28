@@ -2404,19 +2404,21 @@ check "REV-197 control: two media of one family, A B A B -- rc 0, incrementals, 
 tick; k197f bookmark "$A7"; ra=$RC; ah=$(head197 "$A7"); wa=$(printf '%s\n' "$OUT" | grep -c 'failed to refresh bookmark')
 tick; k197 "$B7"; ahs=$(onsrc197 "$ah")
 tick; k197 "$A7"; rn=$RC; inn=$(incr197)
-check "REV-197 F1: A's bookmark refresh fails, B's later prune leaves A's head; A's next run is incremental" "0|1|yes|0|incr" \
+# REV-20261128-B01 round 3 (accepted W6 design 9): a held point that is not anchored keeps its
+# hold and the run reports FAILED (rc 1) -- it used to be a non-fatal warning (rc 0).
+check "REV-197 F1: A's bookmark refresh fails, B's later prune leaves A's head; A's next run is incremental" "1|1|yes|0|incr" \
       "$ra|$wa|$ahs|$rn|$inn"
 # the OLD bookmark cannot be removed (so the new one cannot be made), then B prunes
 tick; k197f bmdestroy "$A7"; ra=$RC; ah=$(head197 "$A7")
 tick; k197 "$B7"
-check "REV-197 F1: A's old bookmark cannot be removed; after B's prune A's head is still on the source" "0|yes" "$ra|$(onsrc197 "$ah")"
+check "REV-197 F1: A's old bookmark cannot be removed; after B's prune A's head is still on the source" "1|yes" "$ra|$(onsrc197 "$ah")"
 tick; k197 "$A7"
 check "REV-197 F1: ... and A's next run is incremental" "0|incr" "$RC|$(incr197)"
 # a NEW medium C whose very first bookmark fails: B's prune leaves C's only base
 tick; k197f bookmark "$C7"; rc0=$RC; ch=$(head197 "$C7")
 tick; k197 "$B7"
 tick; k197 "$C7"
-check "REV-197 F1: a new medium's first bookmark fails; B's prune leaves its base; its next run is incremental" "0|0|incr" "$rc0|$RC|$(incr197)"
+check "REV-197 F1: a new medium's first bookmark fails; B's prune leaves its base; its next run is incremental" "1|0|incr" "$rc0|$RC|$(incr197)"
 # the window: B's whole job runs INSIDE A's bookmark call (A's hold released, no bookmark yet)
 tick; k197f race "$A7"; ra=$RC; ah=$(head197 "$A7")
 check "REV-197 F1: B runs inside A's hold-to-bookmark window -- B rc 0, A's head stays, A rc 0" "0|yes|0" \

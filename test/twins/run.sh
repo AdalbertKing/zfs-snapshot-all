@@ -485,6 +485,10 @@ else
     echo "     record: $(cat "$pg_tmp/rrecord" 2>/dev/null)"
 fi
 
+# Test-side readers of the in-flight record (the product reads read_inflight_state only).
+read_inflight_snap() { case "$(read_inflight_state "$1" "${2:-}")" in ok*|legacy*) read_inflight_state "$1" "${2:-}" | cut -f2 ;; esac; }
+read_inflight_guid() { case "$(read_inflight_state "$1" "${2:-}")" in ok*) read_inflight_state "$1" "${2:-}" | cut -f3 ;; esac; }
+
 # L9 (lab pve10 2026-11-25): a failed transfer keeps its hold while a resume token exists; when
 # the token then disappears (target destroyed, `zfs receive -A`), the next run recorded its own
 # snapshot over the old record and the old hold stayed for good. Discriminator: a record naming

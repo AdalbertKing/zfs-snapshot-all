@@ -979,16 +979,6 @@ read_inflight_state() {
     esac
 }
 
-read_inflight_snap() {
-    local s; s=$(read_inflight_state "$1" "${2:-}")
-    case "$s" in ok*|legacy*) printf '%s\n' "$s" | cut -f2 ;; esac
-}
-
-read_inflight_guid() {
-    local s; s=$(read_inflight_state "$1" "${2:-}")
-    case "$s" in ok*) printf '%s\n' "$s" | cut -f3 ;; esac
-}
-
 clear_inflight_snap() {
     rm -f "$(inflight_snap_file "$1" "${2:-}")"
 }
