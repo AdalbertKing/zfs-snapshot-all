@@ -76,7 +76,7 @@ jobs:
       - run: |
           ./test/reviewctl.sh --derive "$(git rev-parse HEAD)" > "$RUNNER_TEMP/ledger.md"
           echo "== rows that are somebody's move"
-          grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|APPROVED) ' "$RUNNER_TEMP/ledger.md" || echo "(none)"
+          grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|APPROVED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" || echo "(none)"
           cat "$RUNNER_TEMP/ledger.md" >> "$GITHUB_STEP_SUMMARY"
 
   release:
