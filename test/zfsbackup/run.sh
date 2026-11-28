@@ -13333,6 +13333,43 @@ if [ "$got" = "$want" ] && [ "$has_runs" = False ]; then
 else
     bad "jobstats --runs" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))" "without --runs: runs present=$has_runs" "$(cat "$JS/err")"
 fi
+# #33 (pve0 2026-11-25): a first copy started two days ago, the media gate skipping (rc 75) at
+# every cron slot since. Its open start is older than the window AND older than the skip's END:
+# running only while a live zfs-job.sh carries the label; otherwise -- and with an unreadable
+# process list -- left out, as before.
+cat > "$JS/runs33.log" <<RLOG
+$(rt 200) ZFS-JOB BEGIN pve10 replica copy (rp-live)
+$(rt 200) ZFS-JOB BEGIN pve10 replica copy (rp-gone)
+$(rt 60) ZFS-JOB BEGIN pve10 replica copy (rp-live)
+$(rt 60) ZFS-JOB END pve10 replica copy (rp-live) rc=75
+$(rt 60) ZFS-JOB BEGIN pve10 replica copy (rp-gone)
+$(rt 60) ZFS-JOB END pve10 replica copy (rp-gone) rc=75
+$(rt 50) ZFS-JOB BEGIN pve10 replica copy (rp-in)
+$(rt 30) ZFS-JOB BEGIN pve10 replica copy (rp-in)
+$(rt 30) ZFS-JOB END pve10 replica copy (rp-in) rc=75
+RLOG
+J33="$JS/proc33"; mkdir -p "$J33/1" "$J33/501" "$J33/502"
+printf 'init\0' > "$J33/1/cmdline"
+printf '/bin/bash\0/root/scripts/zfs-snapshot-all/zfs-job.sh\0pve10 replica copy (rp-live)\0--log=/x\0' > "$J33/501/cmdline"
+printf '/bin/bash\0/root/scripts/zfs-snapshot-all/zfs-job.sh\0pve10 replica copy (rp-in)\0--log=/x\0' > "$J33/502/cmdline"
+r33() { ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$J33" ZFS_CRON_LOGS="$JS/runs33.log" bash "$ZFSBACKUP" job-stats --json --runs=2 ) 2>"$JS/err" \
+    | "$PY_OR_PYTHON" -c '
+import sys,json; rs=json.load(sys.stdin)["runs"]
+for x in sorted(rs, key=lambda x: (x["label"], x["start"])): print(x["label"], x["rc"], x["end"] == "")' 2>&1 | tr -d '\r'; }
+got=$(r33); : > "$J33/1/cmdline"; goth=$(r33)
+want="replica copy (rp-gone) 75 False
+replica copy (rp-in) -1 True
+replica copy (rp-in) 75 False
+replica copy (rp-live) -1 True
+replica copy (rp-live) 75 False"
+wanth="replica copy (rp-gone) 75 False
+replica copy (rp-in) 75 False
+replica copy (rp-live) 75 False"
+if [ "$got" = "$want" ] && [ "$goth" = "$wanth" ]; then
+    ok "jobstats --runs #33: an open start older than the window or than a later skip END is running while a live zfs-job.sh carries its label; without one, or with the process list unreadable, it is left out"
+else
+    bad "jobstats --runs #33" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))" "hidepid: $(diff <(printf '%s\n' "$wanth") <(printf '%s\n' "$goth"))" "$(cat "$JS/err")"
+fi
 if ! bash "$ZFSBACKUP" job-stats --json --runs=x >/dev/null 2>"$JS/err" && grep -q 'count of hours' "$JS/err"; then
     ok "jobstats --runs: a non-number is refused"
 else
