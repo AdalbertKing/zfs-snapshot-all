@@ -78,7 +78,7 @@ zkeys() {   # <wzorzec wiersza listy> [argumenty zrodel: --status/--jobs/...] ->
     ln=$(printf '%s\n' "$full" | sed 's/║│.*//' | grep -nE -- "$rx" | head -1 | cut -d: -f1)
     [ -n "$ln" ] || return 1
     dv=0
-    [ "$ln" -gt 5 ] && dv=$(printf '%s\n' "$full" | sed -n "5,$((ln-1))p" | grep -cE '^║ (── teraz|▸ )')
+    [ "$ln" -gt 5 ] && dv=$(printf '%s\n' "$full" | sed -n "5,$((ln-1))p" | grep -cE '^║ (── teraz|► )')
     n=$((ln - 5 - dv))
     keys="${ZK_PRE:+$ZK_PRE,}home"   # ZK_PRE: klawisze przed home (np. ctrl-w = historia); liczymy od gory listy
     for ((i=0; i<n; i++)); do keys="$keys,down"; done
@@ -344,7 +344,7 @@ fi
 
 # SZEROKOSC: KOLUMNY PO PRIORYTECIE (R3-4). F2 Przebiegi ma piec kolumn: Kiedy,
 # Relacja, Co, Wynik, Czas -- od najwazniejszej; gdy lista jest za waska, odpada
-# najpierw Czas, potem Co (Relacja sie zwija do 12 znakow, nie znika). Kierunek,
+# najpierw Czas, potem Relacja (S2, 2026-11-28), Co zostaje. Kierunek,
 # Prefiks, Nastepny, Kopie i retencja zniknely z LISTY (kierunek, harmonogram, retencja
 # -- w panelu; prefiks i werdykt -- na F3). Panel idzie OBOK listy od 150, nie od 120
 # jak wczesniej (punkt 3) -- 120 zabieral liscie miejsce, ktorego panelowi i tak nie
@@ -360,6 +360,14 @@ if has "$Z100H" 'Kiedy' && has "$Z100H" 'Relacja' && has "$Z100H" 'Co' && has "$
     ok "zadania: przy 100 kolumnach lista ma Kiedy, Relacje, Co i Wynik; uciete tylko Co (Czas spada pierwszy)"
 else
     bad "zadania: kolumny przy 100" "$(printf '%s' "$Z100" | sed -n '3,5p')"
+fi
+# S2 (wlasciciel 2026-11-28, wariant "Relacja ustepuje"): przy 80 kolumnach lista nie miesci
+# czterech kolumn -- odpada Relacja (jej nazwa stoi w tytule panelu), Co zostaje.
+Z80H="$(lst "$(screen zadania "" --width 80)" | sed -n '3p')"
+if has "$Z80H" 'Kiedy' && has "$Z80H" 'Co' && has "$Z80H" 'Wynik' && ! has "$Z80H" 'Relacja'; then
+    ok "zadania: przy 80 kolumnach lista ma Kiedy, Co i Wynik; Relacja ustepuje (S2)"
+else
+    bad "zadania: kolumny przy 80 (S2)" "$Z80H"
 fi
 # 260: od 150 panel stoi obok i lista ma 60% szerokosci; wszystkie piec kolumn
 Z160="$(screen zadania "" --width 260)"
@@ -820,10 +828,10 @@ else
 fi
 ZG9="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-g --width 200 2>&1)"   # U84: wciecie wiersza grupy = 4 spacje + kreska
 ZG99="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-g,ctrl-g --width 200 2>&1)"
-if has "$ZG9" 'kolejka 6h, po relacjach' && hasE "$ZG9" '^║ Kiedy +Zadanie +Co +Wynik' && hasE "$ZG9" '^║ ▸ ' \
+if has "$ZG9" 'kolejka 6h, po relacjach' && hasE "$ZG9" '^║ Kiedy +Zadanie +Co +Wynik' && hasE "$ZG9" '^║ ► ' \
    && hasE "$ZG9" "^║     │ $KD " && has "$ZG9" 'Ctrl-G oś czasu' \
-   && ! has "$ZG99" 'po relacjach' && hasE "$ZG99" '^║ Kiedy +Relacja +Co +Wynik' && ! hasE "$ZG99" '^║ ▸ ' && has "$ZG99" 'Ctrl-G grupuj'; then
-    ok "zadania: Ctrl-G grupuje po relacji (naglowki '▸ NAZWA', wiersze '│ dd.mm HH:MM', kolumna Zadanie, tytul ', po relacjach'); drugi Ctrl-G wraca do jednej osi czasu"
+   && ! has "$ZG99" 'po relacjach' && hasE "$ZG99" '^║ Kiedy +Relacja +Co +Wynik' && ! hasE "$ZG99" '^║ ► ' && has "$ZG99" 'Ctrl-G grupuj'; then
+    ok "zadania: Ctrl-G grupuje po relacji (naglowki '► NAZWA', wiersze '│ dd.mm HH:MM', kolumna Zadanie, tytul ', po relacjach'); drugi Ctrl-G wraca do jednej osi czasu"
 else
     bad "zadania: F9 grupowanie" "$ZG9" "$ZG99"
 fi
@@ -1125,12 +1133,12 @@ GR="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --
 # (:05), d inny (:20; U189: :10 byloby 5 min po :05, czyli w tym samym wierszu). U171 (2026-11-09): linie jednej relacji, czynnosci i pory to JEDEN wiersz
 # "3 datasety" -- wierszy :05 jest tyle co :20, a :05 mowi "3 datasety"; d (inna pora) osobno.
 # Panel: kierunek synchro '<>' (z rekordu, choc linia crona to pull) i ZRODLO pierwszego datasetu.
-GN="$(lst "$G" | grep -E "^║ $KD +sync-test +(▸ )?pobranie " | sed -E 's/^║ [0-9]{4}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:([0-9]{2}) .*/\1/' | sort | uniq -c | sed -E 's/^ *//' | tr '\n' ',')"
+GN="$(lst "$G" | grep -E "^║ $KD +sync-test +(► )?pobranie " | sed -E 's/^║ [0-9]{4}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:([0-9]{2}) .*/\1/' | sort | uniq -c | sed -E 's/^ *//' | tr '\n' ',')"
 GN1="$(printf '%s' "$GN" | cut -d, -f1)"; GN2="$(printf '%s' "$GN" | cut -d, -f2)"
 GZ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GJ" --monitors "$GM" --screen zadania --width 200 --height 60 2>&1)"
 if [ "$(printf '%s' "$GN" | tr -cd ',' | wc -c | tr -d ' ')" -eq 2 ] && [ "${GN1#* }" = "05" ] && [ "${GN2#* }" = "20" ] \
     && [ "${GN1%% *}" -eq "${GN2%% *}" ] && [ "${GN2%% *}" -ge 1 ] \
-    && hasE "$G" "^║ $KD +sync-test +▸ pobranie standard_hourly: 3 datasety " \
+    && hasE "$G" "^║ $KD +sync-test +► pobranie standard_hourly: 3 datasety " \
     && hasE "$G" "^║ $KD +backup-test +pobranie +standard_hourly: e " \
     && hasE "$GZ" 'Kierunek +pve20 ↔ sync-test' && hasE "$GZ" 'Zakres +3 datasetów w .*: a, b, c'; then
     ok "zadania: F2 -- a/b/c pod :05 to jeden wiersz '3 datasety' na pore (U171), d pod :20 osobno; panel: synchro '<>' mimo ze linia to pull, zakres trzech datasetow"
@@ -1276,7 +1284,7 @@ fi
 # U166/U171: kursor startuje pod "teraz" (bieg jednego datasetu); panel trzech zadan ma wiersz
 # zbiorczy a/b/c -- ustawiamy kursor na nim.
 GEA="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES" --screen zadania --width 200 --height 50 \
-    --keys "$(zkeys "^║ $KD +sync-test +▸ pobranie .*3 datasety +nadchodzący" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES")" 2>&1)"
+    --keys "$(zkeys "^║ $KD +sync-test +► pobranie .*3 datasety +nadchodzący" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES")" 2>&1)"
 if hasE "$GEA" 'Błąd +2026\.09\.08 13:48 +[^ ]*/lab/b +rc=1' && has "$GEA" 'Refusing' \
    && hasE "$GEA" 'Wyrzucono +2026\.09\.08 12:16  hdd/lab/a: 1 snapshot' \
    && has "$GEA" 'błędów 1   w 3 zadaniach'; then
@@ -1285,7 +1293,7 @@ else
     bad "zadania: panel błąd/wyrzucono" "$(printf '%s\n' "$GEA" | grep -E 'Błąd|Wyrzuc|błędów|Zakres')"
 fi
 # PRZEBIEGI: WIERSZE TYLKO DO CZYTANIA. Kreska "── teraz HH:MM" (i w grupach naglowek
-# "▸ NAZWA") nie jest biegiem: kursor jej nie zaznacza (panel zawsze mowi o biegu: 'Ten przebieg'
+# "► NAZWA") nie jest biegiem: kursor jej nie zaznacza (panel zawsze mowi o biegu: 'Ten przebieg'
 # albo 'Nadchodzący przebieg'), a F7 na wykonanym biegu niczego nie uruchamia. Fikstura: jeden
 # wykonany bieg OK (etykieta pierwszej linii sync-test), reszta nadchodzaca; stan jak po
 # pierwszej godzinie dzialania -- [0] wykonany OK, [1] kreska, [2] pierwszy nadchodzacy.
@@ -1500,8 +1508,8 @@ if ! hasE "$PRHL" "^║ $KD +sync-test +pobranie .* nadchodzący" && hasE "$PRHL
    && [ "$(pr_when "$PRHR")" = "$(pr_when "$PRN")" ] && has "$PRHR" '-- kolejka 6h' && hasE "$(lst "$PRHR")" "^║ $KD +sync-test +pobranie .* nadchodzący" \
    && ! hasE "$PRHRL" "^║ $KD +sync-test +pobranie .* OK( |$)" \
    && [ "$(pr_when "$PRDN")" != "$(pr_when "$PRN")" ] && [ "$(pr_when "$PRG9")" = "$(pr_when "$PRDN")" ] && [ "$(pr_when "$PRGG")" = "$(pr_when "$PRDN")" ] \
-   && hasE "$PRG9L" '^║ ▸ sync-test' && hasE "$PRG9L" '^║ ── teraz' && [ "$(pr_when "$PRG9H")" = "$(pr_when "$PRH")" ] \
-   && hasE "$PRG9HL" '^║ ▸ sync-test' && hasE "$PRG9HL" "^║ +│ $KD .* OK( |$)"; then
+   && hasE "$PRG9L" '^║ ► sync-test' && hasE "$PRG9L" '^║ ── teraz' && [ "$(pr_when "$PRG9H")" = "$(pr_when "$PRH")" ] \
+   && hasE "$PRG9HL" '^║ ► sync-test' && hasE "$PRG9HL" "^║ +│ $KD .* OK( |$)"; then
     ok "przebiegi: Ctrl-W przelacza kolejke i historie, kursor trafia na pierwszy bieg pod kreska nowego widoku (nie zostaje na starym); Ctrl-G zostawia kursor na tym samym biegu, takze w historii (grupa ma swoja kreske)"
 else
     bad "przebiegi: Ctrl-W/Ctrl-G i kursor" "kolejka start: $(pr_when "$PRN") (pod kreska: '$PRUW', panel '$PRPW')" "historia: $(pr_when "$PRH") (pod kreska: '$PRHW', panel '$PRQW')" "ctrl-w,ctrl-w: $(pr_when "$PRHR")" "down: $(pr_when "$PRDN")" "down,ctrl-g: $(pr_when "$PRG9")" "down,ctrl-g,ctrl-g: $(pr_when "$PRGG")" "ctrl-w,ctrl-g: $(pr_when "$PRG9H")"
@@ -1989,7 +1997,7 @@ else
     bad "akcje: Del -> delete-relation --ask" "$(cat "$XL")"
 fi
 # F4 KOPIE (U82; dawny F11 Odzysk danych), DWA PANELE jak mc: lewy = datasety kopii w grupach
-# "▸ relacja NAZWA" i "▸ replika NAZWA" (+ przypiety na gorze '.. [przegląd]'), prawy = `zfs list -t snapshot DATASET`
+# "► relacja NAZWA" i "► replika NAZWA" (+ przypiety na gorze '.. [przegląd]'), prawy = `zfs list -t snapshot DATASET`
 # (NAME USED REFER CREATION), dol = Szczegoly. Enter/F7 na MIGAWCE = PRZEGLADAJ (browse NAZWA --ask
 # --snapshot=PELNA_NAZWA), F9 = PRZYWROC (restore NAZWA --ask --dataset=DS [--snapshot=KROTKA]);
 # na '.. [przegląd]' stare okna wyboru (browse --any --ask, restore --from-copy --ask). 'p' w oknie
@@ -2010,7 +2018,7 @@ if has "$A" '╔═ Kopie na pve10' && ! has "$A" 'Odzysk danych' && hasE "$A" '
    && hasE "$A" "^║ duplikat +$VM101 +3 " && hasE "$A" "^║ lab-ct201 +$CT201 +3 " \
    && has "$A" "$VM101: [Migawki]" && has "$A" '@automated_hourly_2026-09-09_11-20-01' \
    && has "$A" 'NAME' && has "$A" 'USED' && has "$A" 'REFER' && has "$A" 'CREATION' \
-   && has "$A" 'Enter/Tab do migawek' && ! has "$A" '▸ relacja'; then
+   && has "$A" 'Enter/Tab do migawek' && ! has "$A" '► relacja'; then
     ok "kopie: F4 w ukladzie F2 -- tabela Relacja/Kopia/Migawek/Najnowsza ('duplikat  VM101  3'), dolna zakladka '[Migawki]' z kolumnami NAME USED REFER CREATION i wierszami '@migawka'"
 else
     bad "kopie: ekran F4 Kopie" "$A"
@@ -2100,7 +2108,7 @@ else
     bad "kopie: jedna linia listy" "$(printf '%s\n' "$A" | sed -n 2,6p)"
 fi
 A="$(od ctrl-g,home)"
-if [ "$(printf '%s\n' "$A" | grep -nE "$PZ" | cut -d: -f1)" = 5 ] && hasE "$A" '^║ ▸ duplikat '; then
+if [ "$(printf '%s\n' "$A" | grep -nE "$PZ" | cut -d: -f1)" = 5 ] && hasE "$A" '^║ ► duplikat '; then
     ok "kopie Ctrl-G (po relacjach): '.. [przegląd]' przypiety nad pierwsza grupa"
 else
     bad "kopie Ctrl-G: '.. [przegląd]'" "$(printf '%s\n' "$A" | sed -n 2,7p)"
@@ -2160,13 +2168,13 @@ rm -f "$F4RXL"
 # Rodzaj (pusta w wierszach kopii), rodzaj i kierunek stoja w naglowku -- pelna nazwa VM101 wchodzi.
 A="$(od ctrl-g)"
 AF8="$(od F8)"
-if has "$A" 'Kopie na pve10, po relacjach' && hasE "$A" '▸ duplikat +backup' && hasE "$A" "│ $VM101 +3 " && has "$A" 'Ctrl-G jedna lista' \
+if has "$A" 'Kopie na pve10, po relacjach' && hasE "$A" '► duplikat +backup' && hasE "$A" "│ $VM101 +3 " && has "$A" 'Ctrl-G jedna lista' \
    && ! has "$AF8" 'po relacjach' && has "$AF8" 'Ctrl-G grupuj' && ! has "$(printf '%s\n' "$AF8" | tail -1)" 'Grupuj'; then
-    ok "kopie: Ctrl-G grupuje po relacji jak na F2 -- naglowek '▸ duplikat  backup', pod nim '│ VM101  3', ramka 'Ctrl-G jedna lista'; F8 nic nie robi"
+    ok "kopie: Ctrl-G grupuje po relacji jak na F2 -- naglowek '► duplikat  backup', pod nim '│ VM101  3', ramka 'Ctrl-G jedna lista'; F8 nic nie robi"
 else
     bad "kopie: grupowanie F8" "$(printf '%s\n' "$A" | head -12)"
 fi
-# Wybor w prawym panelu: zaznaczony wiersz lewego panelu dostaje znacznik "▸ ct-201", a dol
+# Wybor w prawym panelu: zaznaczony wiersz lewego panelu dostaje znacznik "► ct-201", a dol
 # podaje migawke i slowo Czas (godzine pomijamy: zalezy od TZ).
 A="$(od down,enter,down)"
 if has "$A" "$CT201: [Migawki]" && hasE "$A" "lab-ct201 +$CT201 " && hasE "$A" 'Migawka +@automated_hourly_2026-09-09_10-20-01' && hasE "$A" "Dataset +$CT201" && hasE "$A" 'Czas +20' && has "$A" 'Esc wraca'; then
