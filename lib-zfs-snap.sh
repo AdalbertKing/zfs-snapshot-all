@@ -3734,16 +3734,16 @@ record_send_bookmark() {
     bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
     if ! bm_zfs "$remote_user" "$remote_host" bookmark "${src_dataset}@${name}" "$new" "$sent_guid"; then
         bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
-        log 1 "Warning: could not make bookmark $new with GUID $sent_guid -- bookmark $full NOT refreshed, the previous one stays (non-fatal)"
+        log 1 "Warning: failed to refresh bookmark $full: could not make $new with GUID $sent_guid -- the previous one stays (non-fatal)"
         return 1
     fi
     if ! bm_zfs "$remote_user" "$remote_host" destroy-if "$full"; then
-        log 1 "Warning: could not destroy the previous bookmark $full -- $new anchors the next increment (non-fatal)"
+        log 1 "Warning: failed to refresh bookmark $full: could not destroy the previous one -- $new anchors the next increment (non-fatal)"
         return 1
     fi
     if ! bm_zfs "$remote_user" "$remote_host" bookmark "${src_dataset}@${name}" "$full" "$sent_guid"; then
         bm_zfs "$remote_user" "$remote_host" destroy-if "$full"
-        log 1 "Warning: could not make bookmark $full with GUID $sent_guid -- $new anchors the next increment (non-fatal)"
+        log 1 "Warning: failed to refresh bookmark $full: could not make it with GUID $sent_guid -- $new anchors the next increment (non-fatal)"
         return 1
     fi
     bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
