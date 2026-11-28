@@ -802,6 +802,19 @@ Co zmierzono (ślad w repo i w PR-ach, 2026-11-15..28) i co z tego wynikło w
   priorytet i zebrane uwagi do procedury raz na wydanie. Implementator nie czeka na werdykt: recenzja blokuje
   wydanie, nie rozwój.
 
+Skąd co przeszło (numery V5.4 w komentarzach kodu i w starszych odpowiedziach):
+
+| V5.4 | V6 |
+|---|---|
+| W1 safety | S1, unchanged |
+| W2 lanes and green; W7 zero failures | S5 (lanes), S6 (one definition; the scripts now agree) |
+| W3-W5 lane-D round, path map, adversarial pass | S5 "Lane D", S6 |
+| W6 class rule and design ruling; W15 convergence | S5 "Convergence" |
+| W8-W10 documents, mechanisms | S0, S9 |
+| W11-W12 release | S7; no separate candidate Pull Request or review of it |
+| W13 budget; W14 verdict per REV, handoff on `main` | S3, S4 |
+| Removed | approval-then-closure; the response in a second Pull Request; the Implementer merging verdicts |
+
 Do decyzji właściciela. Procedura to dopuszcza, ale żadne z tych słów nie padło, więc nic z tego
 nie obowiązuje: słowo „publikuj” dane z góry dla całego etapu (S7.2); harmonogram cykli obu
 agentów zamiast uruchamiania ręcznego (S4); dopisanie wywołania

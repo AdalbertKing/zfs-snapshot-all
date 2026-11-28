@@ -1,0 +1,55 @@
+# The ONE writer of issue #1383 "whose move" (docs/project/WORKFLOW.md S3).
+#
+# The issue is a projection of the ledger of main, never the authority: its body names
+# the main SHA it was derived from, and a reader compares that with main (S4).
+#
+# Two jobs of tests.yml used to write it, the ledger job on a push to main and
+# review-merge after merging a verdict. Unserialized, an older run could write after a
+# newer one and leave a stale table as the last word (Reviewer, PR #1387). So the write
+# lives here, alone, behind one concurrency group, and every run derives the main it
+# fetches INSIDE that group: whichever run is last has read the newest main. A pending
+# run replaced by a newer one loses nothing for the same reason.
+#
+# Starts on every push to main, and by dispatch from review-merge, because a merge made
+# with the workflow token starts no push workflow of its own.
+name: ledger issue
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ledger-issue
+  cancel-in-progress: false
+
+jobs:
+  write:
+    name: write whose move into issue 1383
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: reviewctl checks that every named commit is reachable.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin main
+          git checkout -q --detach origin/main
+          sha=$(git rev-parse HEAD)
+          ./test/reviewctl.sh --derive "$sha" > "$RUNNER_TEMP/ledger.md"
+          ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$sha" \
+            "$(date -u '+%Y-%m-%d %H:%M UTC'), run $RUN" > "$RUNNER_TEMP/issue.md"
+          # An empty or cut-off body must never replace the table.
+          grep -q '^<details><summary>Full ledger</summary>$' "$RUNNER_TEMP/issue.md"
+          gh issue edit 1383 --repo "$REPO" --body-file "$RUNNER_TEMP/issue.md"
+          cat "$RUNNER_TEMP/issue.md" >> "$GITHUB_STEP_SUMMARY"

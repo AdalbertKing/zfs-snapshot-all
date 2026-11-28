@@ -201,17 +201,28 @@ check "199: battery: only the manual suite impacted -> rc 3, not 0" "3" "$rc"
 # ran the CI-capable ones again. With a ci-suites.sh beside it, those are left to CI.
 printf '#!/bin/bash\n[ "$1" = list ] && { printf "tui\\nsnapsend\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
 printf '#!/bin/bash\necho tui\necho cron\n' > "$BAT/test/ci-suites.sh"; chmod +x "$BAT/test/ci-suites.sh"
-: > "$BAT/ran"; OUT="$("$BAT/test/remote-battery.sh" somesha 2>&1)"; rc=$?
+echo '[suite:tui]' > "$BAT/test/deps.conf"
+git -C "$BAT" init -q; git -C "$BAT" config user.email t@example.invalid; git -C "$BAT" config user.name t
+git -C "$BAT" add test/ci-suites.sh test/deps.conf; git -C "$BAT" commit -qm graph
+: > "$BAT/ran"; OUT="$("$BAT/test/remote-battery.sh" HEAD base1 2>&1)"; rc=$?
 check "V6: battery: a CI-capable suite is not run on the lab" "ran snapsend" "$(cat "$BAT/ran")"
 check "V6: battery: ...it is named as left to CI, and the lab part alone is rc 0" "1:0" \
       "$(printf '%s\n' "$OUT" | grep -c '^CI   tui '):$rc"
 check "V6: battery: the summary counts both parts" "1" \
-      "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '1 suite(s) run at somesha.*rc=0; left to the CI matrix: 1')"
-: > "$BAT/ran"; "$BAT/test/remote-battery.sh" --all somesha >/dev/null 2>&1
+      "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '1 suite(s) run at HEAD against base1, .*rc=0; left to the CI matrix: 1')"
+# The CI list must be the candidate's own (Reviewer, PR #1387): a checkout whose graph
+# differs from the ref's, or a ref that does not resolve here, leaves nothing to CI.
+echo '[suite:other]' >> "$BAT/test/deps.conf"
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" HEAD >/dev/null 2>&1
+check "V6: battery: a graph that is not the ref's -> everything runs here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
+git -C "$BAT" checkout -q -- test/deps.conf
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" nosuchref >/dev/null 2>&1
+check "V6: battery: a ref that does not resolve here -> everything runs here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" --all HEAD >/dev/null 2>&1
 check "V6: battery: --all runs every impacted suite here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
 # Fail safe: a ci-suites.sh that answers nothing must not shrink the lab run.
-printf '#!/bin/bash\nexit 1\n' > "$BAT/test/ci-suites.sh"
-: > "$BAT/ran"; "$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1
+printf '#!/bin/bash\nexit 1\n' > "$BAT/test/ci-suites.sh"; git -C "$BAT" commit -qam nolist
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" HEAD >/dev/null 2>&1
 check "V6: battery: no CI list -> everything runs here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
 rm -rf "$BAT"
 
@@ -239,6 +250,31 @@ check "V6: ci-suites --impacted: a hub library in the range -> every CI suite" "
 check "V6: ci-suites --impacted: a range git cannot diff -> every CI suite" "a b" "$(cis --impacted=nosuch...HEAD)"
 check "V6: ci-suites: without a range the list is whole" "a b" "$(cis)"
 rm -rf "$CIS"
+
+# code-tree.sh: the fingerprint test evidence is keyed to (Workflow V6 S6). Prose no suite
+# reads must not change it; a docs path the graph maps to a suite must (Reviewer, PR #1387:
+# the old key left out all of docs/, so a changed example config returned a stored result).
+CT="$(mktemp -d)"; mkdir -p "$CT/test" "$CT/docs/examples" "$CT/release" && cp "$REPO/test/code-tree.sh" "$CT/test/code-tree.sh"
+printf '[file:docs/examples/]\nsuites = configexamples\n[file:release/README.md]\nsuites    = release\n[file:docs/internal/x.sh]\nnote = no suite\n[suite:release]\nneeds = nothing\n' > "$CT/test/deps.conf"
+echo a > "$CT/a.sh"; echo n > "$CT/NOTES.md"; echo d > "$CT/docs/d.md"; echo e > "$CT/docs/examples/e.conf"; echo r > "$CT/release/README.md"
+git -C "$CT" init -q; git -C "$CT" config user.email t@example.invalid; git -C "$CT" config user.name t
+git -C "$CT" add -A; git -C "$CT" commit -qm one
+ct() { "$CT/test/code-tree.sh" "$@" 2>/dev/null; }
+K0="$(ct)"
+check "V6: code-tree: a fingerprint is 40 hex digits" "1" "$(printf '%s' "$K0" | grep -cE '^[0-9a-f]{40}$')"
+echo n2 > "$CT/NOTES.md"; echo d2 > "$CT/docs/d.md"; mkdir -p "$CT/docs/internal"; echo v > "$CT/docs/internal/REV.md"
+git -C "$CT" add -A; git -C "$CT" commit -qm prose
+check "V6: code-tree: prose no suite reads leaves it unchanged" "$K0" "$(ct)"
+check "V6: code-tree: ...and an older commit can be asked for by name" "$K0" "$(ct HEAD~1)"
+echo e2 > "$CT/docs/examples/e.conf"; git -C "$CT" commit -qam example; K1="$(ct)"
+check "V6: code-tree: a docs path the graph maps to a suite changes it" "1" "$([ -n "$K1" ] && [ "$K1" != "$K0" ] && echo 1)"
+echo r2 > "$CT/release/README.md"; git -C "$CT" commit -qam readme; K2="$(ct)"
+check "V6: code-tree: a mapped Markdown file changes it" "1" "$([ -n "$K2" ] && [ "$K2" != "$K1" ] && echo 1)"
+echo a2 > "$CT/a.sh"; git -C "$CT" commit -qam code
+check "V6: code-tree: code changes it" "1" "$([ -n "$(ct)" ] && [ "$(ct)" != "$K2" ] && echo 1)"
+"$CT/test/code-tree.sh" nosuch >/dev/null 2>&1
+check "V6: code-tree: a commit that does not exist is rc 2, no fingerprint" "2" "$?"
+rm -rf "$CT"
 
 # --- summary -----------------------------------------------------------------
 echo "--------------------------------------------"

@@ -17,11 +17,15 @@ roles for a task.
 
 A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
-1. Read issue #1383 "whose move": the table, and the comments newer than your last cycle.
+1. Read issue #1383 "whose move": the table, and the comments newer than your last cycle. It
+   names the `main` SHA it was derived from; if `main` is newer, read the `ledger` job of the
+   newest run on `main` instead.
 2. For every row `IMPLEMENTED | Reviewer` or `DESIGN-REVIEW | Reviewer`: review it and publish the
    verdict or the design ruling. A row that is `APPROVED`, `RISK-ACCEPTED` or `CLOSED` is finished
    and needs nothing from you. There is no closure step.
-3. Answer the mailbox notes addressed `To: Reviewer`, as comments on issue #1383.
+3. Answer the mailbox notes addressed `To: Reviewer`, as comments on issue #1383. A note that
+   asks for the check of a gate-changing Pull Request (WORKFLOW S5) is answered in that Pull
+   Request, once: `ACCEPTED`, `ACCEPTED WITH CHANGE` or `REJECTED`, defects with a counterexample.
 4. Report once: `REV | SHA | state | whose move` per REV, then `Owner: nothing needed` or the one
    question of WORKFLOW S8.
 
@@ -41,8 +45,8 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
   defect, in a few words) and write "class repeated" when this REV already rejected that class
   once: the Implementer then owes a design, not code. A second verdict looks at the delta.
 - Test evidence is the dispatched CI run and the battery line in the Pull Request body. Do not
-  run suites, do not ask for a rerun of a code tree that has a result, and do not write "not
-  independently verified" as a finding.
+  run suites or ask for a rerun of a code tree that has a result; a small isolated counterexample
+  of your own is welcome. "Not independently verified" is not a finding.
 - Release provenance, Owner authorisations, migration plans and process design are not findings.
   Put them in a mailbox note `To: Claude`.
 

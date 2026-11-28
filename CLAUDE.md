@@ -21,9 +21,10 @@ loop on any host, over plink or as a pscp'd script, is forbidden.
 
 The default role for Claude in this repository is **implementer**. A cycle is WORKFLOW S4:
 
-1. Read issue #1383 "whose move" (table and new comments). Do not derive the ledger on the
-   Windows box (minutes, E130); when the issue is not enough, read the CI job `ledger` of the
-   newest run on `main`, or run `./test/remote-suite.sh derive origin/main` (about 30 s).
+1. Read issue #1383 "whose move" (table and new comments) and compare the SHA it names with
+   fresh `main`. If they differ, or the issue is not enough, read the CI job `ledger` of the
+   newest run on `main`, or run `./test/remote-suite.sh derive origin/main` (about 30 s). Do not
+   derive the ledger on the Windows box (minutes, E130).
 2. Merge any green reviewer-only Pull Request that `review-merge` left open. If it cannot be
    merged (a conflict, a branch rule), write the reason as a mailbox note `To: Reviewer`.
 3. A row `OPEN`, `DESIGN-ACCEPTED`, `DESIGN-ACCEPTED-WITH-CHANGE` or `DESIGN-REJECTED` with owner
@@ -47,7 +48,9 @@ history. Never write a verdict, a closure or a `risk-accepted:` line.
 
 **One move is one Pull Request** (WORKFLOW S5): code, tests, CHANGELOG and the response file
 together; `./test/reviewctl.sh respond REV --implementation=<last code commit> --base=<start>`
-writes the headers, and the response commit sits on top. One Owner instruction is one Pull
+writes the headers, and the response commit sits on top. A Pull Request that changes what gates
+or proves (WORKFLOW S5) gets a mailbox note `To: Reviewer -- ANSWER-NEEDED` and waits for that
+one check before the merge. One Owner instruction is one Pull
 Request as well: code, response and the Owner's decision line together, never a chain of
 one-line Pull Requests. Waiting for CI and the merge runs in the background (`wait-merge.sh` in
 the scratchpad); the Owner gets one report at the end.
@@ -120,8 +123,8 @@ security impact, the evidence lines above, manual checks still owed, docs update
 - **During a round:** only the edited suite, or its sections:
   `./test/remote-suite.sh <suite> origin/<branch> [only=<word>]`. Without a ref it tests
   `origin/main`, not your edit. Not running a test you just wrote is its own defect.
-- **Never rerun a code tree.** `remote-suite.sh` keys results to the tree without `docs/` and
-  `*.md` and returns `CACHED` in a second; `REMOTE_SUITE_FRESH=1` forces a rerun. A docs, response
+- **Never rerun a code tree.** `remote-suite.sh` keys results to `test/code-tree.sh` (the tree
+  without the docs and Markdown no suite reads) and returns `CACHED` in a second; `REMOTE_SUITE_FRESH=1` forces a rerun. A docs, response
   or status commit never restarts a suite or a dispatch. Do not kill a running suite because the
   head moved.
 - **A slow suite is a defect.** Past `REMOTE_SUITE_BUDGET` (600 s) the run prints `SLOW`: time one

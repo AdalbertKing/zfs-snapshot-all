@@ -10,7 +10,10 @@
 # this loop ran them serially (37 suites: 1754 s on 2026-11-27) and the matrix then ran
 # them again. `--all` runs every impacted suite here, for when the matrix cannot be
 # dispatched. Without a readable `test/ci-suites.sh` it also runs everything: not knowing
-# what CI covers must not shrink what is tested.
+# what CI covers must not shrink what is tested. The same holds when this checkout's
+# test/deps.conf or test/ci-suites.sh differ from the ref's, or the ref does not resolve
+# here: the CI list must be the candidate's own list, the one the dispatch uses (Reviewer,
+# PR #1387), or it is not used.
 #
 # The history of this script, kept for the reason behind it:
 # Owner, 2026-11-15: the dev repository goes private, and GitHub Actions minutes on a
@@ -41,8 +44,13 @@ fi
 
 ci=""
 if [ "$all" -eq 0 ]; then
-    ci=$(./test/ci-suites.sh 2>/dev/null | tr -d '\r') || ci=""
-    [ -n "$ci" ] || echo "remote-battery: test/ci-suites.sh gave no list -- running every impacted suite here" >&2
+    if git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 \
+       && git diff --quiet "$ref" -- test/deps.conf test/ci-suites.sh 2>/dev/null; then
+        ci=$(./test/ci-suites.sh 2>/dev/null | tr -d '\r') || ci=""
+        [ -n "$ci" ] || echo "remote-battery: test/ci-suites.sh gave no list -- running every impacted suite here" >&2
+    else
+        echo "remote-battery: this checkout's suite graph is not provably $ref's -- running every impacted suite here" >&2
+    fi
 fi
 
 rc=0; ran=0; manual=""; left=""; t0=$(date +%s)
@@ -58,5 +66,5 @@ for s in $suites; do
     else rc=1; echo "FAIL $s  $tot"; printf '%s\n' "$out" | grep -E '^FAIL ' | head -n 5 | sed 's/^/    /'; fi
 done
 [ "$rc" -eq 0 ] && [ -n "$manual" ] && rc=3
-echo "remote-battery: $ran suite(s) run at $ref, $(( $(date +%s) - t0 ))s, rc=$rc${manual:+; NOT run (manual):$manual}${left:+; left to the CI matrix: $(echo $left | wc -w)}"
+echo "remote-battery: $ran suite(s) run at $ref against $base, $(( $(date +%s) - t0 ))s, rc=$rc${manual:+; NOT run (manual):$manual}${left:+; left to the CI matrix: $(echo $left | wc -w)}"
 exit $rc

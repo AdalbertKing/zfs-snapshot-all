@@ -20,15 +20,16 @@ led="${1:?usage: $0 <ledger.md> <main sha> [note]}"; sha="${2:?usage: $0 <ledger
 
 moves=$(awk -F'|' '
     function trim(s) { gsub(/^ +| +$/, "", s); return s }
-    /^\| REV-/ { o = trim($4); if (o != "-" && o != "") print "| " trim($2) " | " trim($3) " | **" o "** | " trim($8) " |" }
+    /^\| REV-/ { o = trim($4); if (o != "-" && o != "") print "| " trim($2) " | " trim($3) " | **" o "** | " trim($8) " | `" substr(trim($5), 1, 8) "` |" }
 ' "$led")
 done_n=$(grep -cE '^\| REV-[^|]*\| (APPROVED|RISK-ACCEPTED) ' "$led" || true)
 
 echo "**Whose move on \`main\` = \`${sha:0:8}\`**${note:+ ($note)}. Written by CI; do not edit. Procedure: \`docs/project/WORKFLOW.md\`."
+echo "If \`main\` is no longer \`${sha:0:8}\`, this table is stale: read the \`ledger\` job of the newest run on \`main\` instead (WORKFLOW S3)."
 echo
 if [ -n "$moves" ]; then
-    echo '| REV | State | Whose move | Action |'
-    echo '|---|---|---|---|'
+    echo '| REV | State | Whose move | Action | Submitted |'
+    echo '|---|---|---|---|---|'
     printf '%s\n' "$moves"
 else
     echo '**Nobody has a review move.** Claude: continue the current package or the backlog. Reviewer: nothing to review.'

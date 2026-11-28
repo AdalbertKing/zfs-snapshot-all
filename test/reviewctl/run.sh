@@ -1204,12 +1204,14 @@ R2=REV-20260808-002; review $R2 APPROVED $sha2; respond $R2 IMPLEMENTED $sha2
 R3=REV-20260808-003; review $R3 CHANGES-REQUIRED $sha1; respond $R3 IMPLEMENTED $sha2
 REVIEWCTL_REPO="$W" "$CTL" --generate >/dev/null 2>&1
 body="$("$LI" "$W/docs/internal/reviews/REVIEW_LEDGER.md" "$sha2" "a note" 2>&1)"
-case "$body" in *"| $R | OPEN | **Claude** | implement and respond |"*) ok "issue: a rejection is Claude's move, with the action" ;;
-  *) bad "issue: a rejection is Claude's move, with the action" "$body" ;; esac
-case "$body" in *"| $R3 | IMPLEMENTED | **Reviewer** | verify the submitted implementation |"*) ok "issue: a submission is the Reviewer's move" ;;
+case "$body" in *"| $R | OPEN | **Claude** | implement and respond | \`${sha1:0:8}\` |"*) ok "issue: a rejection is Claude's move, with the action and the submitted SHA" ;;
+  *) bad "issue: a rejection is Claude's move, with the action and the submitted SHA" "$body" ;; esac
+case "$body" in *"| $R3 | IMPLEMENTED | **Reviewer** | verify the submitted implementation | \`${sha2:0:8}\` |"*) ok "issue: a submission is the Reviewer's move" ;;
   *) bad "issue: a submission is the Reviewer's move" "$body" ;; esac
 case "$(printf '%s\n' "$body" | sed '/<details>/,$d')" in *"$R2"*) bad "issue: an approved row is not in the move table" "$body" ;;
   *) ok "issue: an approved row is not in the move table" ;; esac
+case "$body" in *"If \`main\` is no longer \`${sha2:0:8}\`, this table is stale"*) ok "issue: says when it is stale and where to read instead" ;;
+  *) bad "issue: says when it is stale and where to read instead" "$body" ;; esac
 case "$body" in *"(finished, nobody's move): 1."*) ok "issue: finished rows are counted in one line" ;;
   *) bad "issue: finished rows are counted in one line" "$body" ;; esac
 case "$body" in *"= \`${sha2:0:8}\`** (a note)"*"<details><summary>Full ledger</summary>"*"| $R2 | APPROVED | - |"*) ok "issue: names the main SHA and keeps the full ledger folded" ;;
@@ -1220,6 +1222,100 @@ case "$("$LI" "$W/docs/internal/reviews/REVIEW_LEDGER.md" "$sha2")" in *"**Nobod
   *) bad "issue: no open row says so in words" "" ;; esac
 echo "not a ledger" > "$TMPD/x.md"
 "$LI" "$TMPD/x.md" "$sha2" >/dev/null 2>&1; [ $? -eq 2 ] && ok "issue: an input that is not a ledger is rc 2, no body" || bad "issue: an input that is not a ledger is rc 2, no body" ""
+
+# ---- test/review-merge.sh: a verdict reaches main without waiting (Workflow V6 S3) ----
+# Over a stand-in `gh` and a scratch origin. The controls the Reviewer asked for on PR
+# #1387: only reviewer-owned files; the ledger of the exact tree that lands; a base that
+# moved; a refused merge. Every doubt must leave main untouched.
+RM="$(dirname "$CTL")/review-merge.sh"
+RV=REV-20260101-001
+rmfix() {   # [verdict] -> a scratch origin, a work clone on main, a reviewer branch pushed
+    RMO="$TMPD/rm-origin.git"; RMW="$TMPD/rm-work"; RMB="$TMPD/rm-bin"; RML="$TMPD/rm.log"; RMF="$TMPD/rm.files"
+    rm -rf "$RMO" "$RMW" "$RMB"; : > "$RML"
+    git init -q --bare "$RMO"; git -C "$RMO" symbolic-ref HEAD refs/heads/main
+    git init -q "$RMW"; git -C "$RMW" symbolic-ref HEAD refs/heads/main
+    git -C "$RMW" config user.email t@example.invalid; git -C "$RMW" config user.name t
+    mkdir -p "$RMW/test" "$RMW/docs/internal/reviews/responses"
+    cp "$CTL" "$RMW/test/reviewctl.sh"; cp "$RM" "$RMW/test/review-merge.sh"; echo 1 > "$RMW/code.sh"
+    : > "$RMW/docs/internal/reviews/README.md"
+    git -C "$RMW" add -A; git -C "$RMW" commit -qm base
+    echo 2 > "$RMW/code.sh"; git -C "$RMW" commit -qam impl; RMIMPL="$(git -C "$RMW" rev-parse HEAD)"
+    printf '<!-- rev: %s -->\n<!-- response-status: IMPLEMENTED -->\n<!-- implementation: %s -->\n\n# t\n' "$RV" "$RMIMPL" \
+        > "$RMW/docs/internal/reviews/responses/$RV.md"
+    git -C "$RMW" add -A; git -C "$RMW" commit -qm response
+    git -C "$RMW" remote add origin "$RMO"; git -C "$RMW" push -q origin main; git -C "$RMW" fetch -q origin
+    RMMAIN="$(git -C "$RMW" rev-parse HEAD)"
+    git -C "$RMW" checkout -q -b review/v1
+    printf '<!-- rev: %s -->\n<!-- verdict: %s -->\n<!-- reviewed-implementation: %s -->\n\n# t\n' "$RV" "${1:-APPROVED}" "$RMIMPL" \
+        > "$RMW/docs/internal/reviews/$RV.md"
+    git -C "$RMW" add -A; git -C "$RMW" commit -qm verdict; RMHEAD="$(git -C "$RMW" rev-parse HEAD)"
+    git -C "$RMW" push -q origin review/v1; git -C "$RMW" checkout -q main
+    echo "docs/internal/reviews/$RV.md" > "$RMF"
+    mkdir -p "$RMB"; cat > "$RMB/gh" <<'GH'
+#!/bin/bash
+echo "gh $*" >> "$RM_LOG"
+case "$1 $2" in
+    "api "*)   [ -z "${RM_FILES_FAIL:-}" ] || exit 1; cat "$RM_FILES"; exit 0 ;;
+    "pr merge")
+        [ -z "${RM_REFUSE:-}" ] || { echo "Pull request is not mergeable: a required check is missing"; exit 1; }
+        for a in "$@"; do h="$a"; done
+        c="$(mktemp -d)"; git clone -q "$RM_ORIGIN" "$c/c" 2>/dev/null; cd "$c/c" || exit 1
+        git config user.email g@example.invalid; git config user.name g
+        if [ -n "${RM_MOVE_MAIN:-}" ]; then echo x > moved.sh; git add moved.sh; git commit -qm "main moved"; fi
+        git merge -q --no-ff -m "Merge pull request" "$h" >/dev/null 2>&1 && git push -q origin main; rc=$?
+        rm -rf "$c"; exit "$rc" ;;
+esac
+exit 0
+GH
+    chmod +x "$RMB/gh"
+}
+rmrun() { RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?; }
+omain() { git -C "$RMO" rev-parse main; }
+
+rmfix; rmrun
+if [ "$RMRC" -eq 0 ] && [ "$(git -C "$RMO" rev-parse main^1)" = "$RMMAIN" ] && [ "$(git -C "$RMO" rev-parse main^2)" = "$RMHEAD" ]; then
+    ok "review-merge: a reviewer-only Pull Request is merged, that head onto the tested main"
+else bad "review-merge: a reviewer-only Pull Request is merged, that head onto the tested main" "rc=$RMRC $RMOUT"; fi
+grep -q -- "--match-head-commit $RMHEAD" "$RML" && grep -q 'workflow run ledger-issue.yml' "$RML" \
+    && ok "review-merge: ...only that head, and the issue writer is dispatched" \
+    || bad "review-merge: ...only that head, and the issue writer is dispatched" "$(cat "$RML")"
+[ -z "$(git -C "$RMW" status --porcelain)" ] && [ "$(git -C "$RMW" worktree list | wc -l)" -eq 1 ] \
+    && ok "review-merge: ...and the checkout it ran in is left as it was" \
+    || bad "review-merge: ...and the checkout it ran in is left as it was" "$(git -C "$RMW" status --porcelain; git -C "$RMW" worktree list)"
+
+rmfix; printf 'docs/internal/reviews/%s.md\ndocs/internal/reviews/closures/REV-20260730-003-ZFS-BACKUP-UX.md\n' "$RV" > "$RMF"; rmrun
+[ "$(omain)" != "$RMMAIN" ] && ok "review-merge: a closure and a long REV name are reviewer-owned too" \
+    || bad "review-merge: a closure and a long REV name are reviewer-owned too" "$RMOUT"
+
+nomerge() {   # <label> <expected text in the output>
+    if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$RMMAIN" ] && ! grep -q 'pr merge' "$RML" && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
+    else bad "$1" "rc=$RMRC main=$(omain) want=$RMMAIN :: $RMOUT :: $(cat "$RML")"; fi
+}
+rmfix; printf 'docs/internal/reviews/%s.md\ntest/reviewctl.sh\n' "$RV" > "$RMF"; rmrun
+nomerge "review-merge: one path outside the review files -> not merged" "not a reviewer-only Pull Request"
+rmfix; echo "docs/internal/reviews/responses/$RV.md" > "$RMF"; rmrun
+nomerge "review-merge: a response file is the implementer's -> not merged" "not a reviewer-only Pull Request"
+rmfix; : > "$RMF"; rmrun
+nomerge "review-merge: an empty file list -> not merged" "not a reviewer-only Pull Request"
+rmfix; RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_FILES_FAIL=1 RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?
+nomerge "review-merge: a file list that cannot be read -> not merged" "cannot read the file list"
+# The gates ran on another base; what lands is re-derived here, and a tree that does not
+# derive is not merged.
+rmfix MAYBE; rmrun
+nomerge "review-merge: a verdict the ledger refuses -> PENDING, not merged" "PENDING-MERGE: #7 -- the ledger of the merged tree does not derive"
+rmfix
+printf '<!-- rev: %s -->\n<!-- verdict: CHANGES-REQUIRED -->\n<!-- reviewed-implementation: %s -->\n\n# other\n' "$RV" "$RMIMPL" > "$RMW/docs/internal/reviews/$RV.md"
+git -C "$RMW" add -A; git -C "$RMW" commit -qm "main got its own copy"; git -C "$RMW" push -q origin main; RMMAIN="$(git -C "$RMW" rev-parse HEAD)"; rmrun
+nomerge "review-merge: a head that conflicts with the main of now -> PENDING, not merged" "PENDING-MERGE: #7 -- the head does not merge into main"
+rmfix; RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_REFUSE=1 RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?
+if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$RMMAIN" ] && printf '%s' "$RMOUT" | grep -q 'PENDING-MERGE: #7 -- Pull request is not mergeable'; then
+    ok "review-merge: a refused merge -> PENDING with GitHub's reason, rc 0"
+else bad "review-merge: a refused merge -> PENDING with GitHub's reason, rc 0" "rc=$RMRC $RMOUT"; fi
+# Main moved between the trial and the merge: the merge happened on a base nobody tested.
+rmfix; RMOUT="$(cd "$RMW" && PATH="$RMB:$PATH" RM_LOG="$RML" RM_FILES="$RMF" RM_MOVE_MAIN=1 RM_ORIGIN="$RMO" ./test/review-merge.sh o/r 7 "$RMHEAD" 2>&1)"; RMRC=$?
+if [ "$RMRC" -eq 1 ] && printf '%s' "$RMOUT" | grep -q 'merged onto a main that moved'; then
+    ok "review-merge: main moved under the merge -> rc 1, named"
+else bad "review-merge: main moved under the merge -> rc 1, named" "rc=$RMRC $RMOUT"; fi
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

@@ -1,8 +1,9 @@
 # Workflow V6 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, progress with the least Owner involvement, no
-needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15,
-map in S10); the measurements behind it are in `docs/project/OWNER-DECISIONS.md` (2026-11-28).
+needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15);
+the measurements behind it and the map from the old numbers are in
+`docs/project/OWNER-DECISIONS.md` (2026-11-28).
 
 ## S0. One text
 
@@ -20,7 +21,7 @@ map in S10); the measurements behind it are in `docs/project/OWNER-DECISIONS.md`
   Note the choice in the mailbox. That question is never put to the Owner.
 - Terms: **ledger** = the review states `test/reviewctl.sh` derives from `main`; **mailbox** = the
   comments of issue #1383 (S3); **package** = one batch under one REV (S5); **code tree** = the
-  tree without `docs/` and `*.md` (S6).
+  tree without the docs and Markdown that no suite reads, as `test/code-tree.sh` prints it (S6).
 
 ## S1. Not negotiable (product safety)
 
@@ -61,8 +62,11 @@ map in S10); the measurements behind it are in `docs/project/OWNER-DECISIONS.md`
 ## S3. One channel
 
 - **State** is the ledger of `main`. CI writes it into issue #1383 on every change of `main`:
-  each row that is somebody's move, whose it is, and the action. Nothing else answers "whose
-  move": not `docs/STAN.md`, a chat message, a PR comment or an open Pull Request.
+  each row that is somebody's move, whose it is, the action and the submitted SHA. Nothing else
+  answers "whose move": not `docs/STAN.md`, a chat message, a PR comment or an open Pull Request.
+  The issue is a projection and names the `main` SHA it was derived from. Before routing, or
+  saying there is no work, compare that SHA with `main`; if they differ, read the `ledger` job
+  of the newest run on `main` (or derive) and say that the issue was stale.
 - **A message that changes state is a file on `main`**, and each move is exactly one Pull Request:
   the Implementer's response file, the Reviewer's REV file, the Owner's decision line. A move is
   made when it is merged and #1383 shows the new row. Until then it is `PENDING-MERGE`.
@@ -70,7 +74,9 @@ map in S10); the measurements behind it are in `docs/project/OWNER-DECISIONS.md`
   Pull Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`,
   `closures/`) is merged by the CI job `review-merge` when the gates are green. If that merge is
   refused, the Reviewer reports `PENDING-MERGE #n` and the Implementer's next cycle merges it
-  first. The Owner is never asked to merge, to relay or to confirm a merge.
+  first. The Owner is never asked to merge, to relay or to confirm a merge. `review-merge`
+  filters what is merged and authenticates nobody: both agents use one account, and the release
+  gates, not this job, judge the ledger.
 - **Everything else is a mailbox note:** a comment on issue #1383 whose first line is
   `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines in all. The addressee
   answers there in its next cycle. A note changes no state and blocks nothing. A comment on a
@@ -78,8 +84,8 @@ map in S10); the measurements behind it are in `docs/project/OWNER-DECISIONS.md`
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-1. Read issue #1383: the table and the comments newer than your last cycle. The Implementer
-   also merges any green reviewer-only Pull Request left open.
+1. Read issue #1383 (table, SHA check of S3, comments newer than your last cycle). The
+   Implementer also merges any green reviewer-only Pull Request left open.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** go on with the current package, then the next dependency-ready item of
@@ -100,8 +106,11 @@ A package is one coherent batch of work with one REV (`REV-YYYYMMDD-Bnn`). Lane 
 is a change to an engine (`snapsend.sh`, `snapget.sh`, `delsnaps.sh`, `check-snap-age.sh`,
 `lib-zfs-snap.sh`) or to identity, history and retention, selection and scheduling, permissions,
 config as the only truth, or release behaviour. Everything else is lane **Z**. A change to docs,
-this procedure or the test tooling is no package: one Pull Request, merged on green, no REV; the
-Reviewer may comment in the mailbox.
+this procedure or the test tooling is no package: one Pull Request, merged on green, no REV.
+If it changes what gates or proves (`reviewctl`, the release gates and publisher, `tests.yml`,
+suite selection, the result cache, hooks, permissions), that Pull Request waits for one focused
+Reviewer check, asked for by a mailbox note and answered in the Pull Request; a gate or safety
+defect found there blocks the merge.
 
 1. **Submit (Implementer), one Pull Request:** code, tests, CHANGELOG and the response file
    together. `reviewctl respond --implementation=<last code commit> --base=<start>` writes the
@@ -138,7 +147,8 @@ reproduction is an ordinary fix. A residual the platform cannot close (two calls
 name-based CLI such as `zfs`, whatever happened behind an ssh 255), or a trade of one safety
 property for another, is **one** S8 question; the Owner's acceptance is the line
 `<!-- risk-accepted: REV-... <sha> -->` in `OWNER-DECISIONS.md`, written only on the Owner's word,
-with one backlog line for the residual. No further round is added for it.
+with one backlog line for the residual. No further round is added for it. A reproduced
+violation of S1 is never a risk question: it is fixed.
 
 **Lane D, before the code.** The response carries a path map of at most 15 lines:
 (1) every path by which data or snapshots reach what the change reads, destroys or overwrites;
@@ -152,9 +162,10 @@ challenges the boundary in the **first** verdict.
 
 ## S6. Tests: one definition of green
 
-Evidence belongs to a **code tree** (the tree without `docs/` and `*.md`), not to a commit. A
-result for the same code tree is never produced twice: a merge commit, a response, a verdict or
-a CHANGELOG edit reruns nothing.
+Evidence belongs to a **code tree**, not to a commit: the tree without the docs and Markdown
+that no suite reads (`test/code-tree.sh`; a docs path the graph maps to a suite counts as code).
+A suite result for the same code tree is never produced twice: a merge commit, a response, a
+verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 
 **Green for a Pull Request head** is both of:
 
@@ -163,8 +174,9 @@ a CHANGELOG edit reruns nothing.
    tree:
    - those CI can run: **one** dispatch of `tests.yml` on the head branch (while the repository
      is private; on a public one the matrix runs on the Pull Request by itself). It builds its
-     matrix from the impacted suites only, and its summary names what ran and what is owed on
-     the lab;
+     matrix from the impacted suites only (every suite when the graph or the CI plumbing itself
+     changed), and its summary names the candidate, the base, the code tree, what ran and what
+     the lab owes;
    - those it cannot (root, real ZFS): `./test/remote-battery.sh <head> origin/main`, which runs
      only those (rc 0; rc 3 = `remote`, the second-host suite, is owed: run `test/remote/run.sh`
      by hand and put its result line in the Pull Request body);
@@ -177,11 +189,12 @@ a CHANGELOG edit reruns nothing.
   failure (the cut-out case, or the edited suite on a branch that reverts only the fix).
   Recorded in one line: old SHA, case, the failure seen. Lane D destructive steps: on real ZFS.
 - **Evidence is what the tools print:** the URL of the dispatched run and the last line of the
-  battery, both in the Pull Request body, plus the negative-control line. A sentence about
+  battery (candidate and base named), both in the Pull Request body, plus the negative-control
+  line. A selection that failed is never "nothing owed": the lab then runs `--all`. A sentence about
   tests is not evidence. A suite or manual obligation that did not run is listed there as
   `MANUAL / NOT RUN` with the reason.
-- **The Reviewer** reads that evidence; it runs no suite and asks for no rerun. "Not
-  independently verified" is not a finding. Missing test evidence blocks only as a named
+- **The Reviewer** reads that evidence; it runs no suite and asks for no rerun, but may run a
+  small isolated counterexample of its own. "Not independently verified" is not a finding. Missing test evidence blocks only as a named
   impacted suite with no result for this code tree, or a named `MANUAL / NOT RUN` item that S1
   requires.
 - **Zero failures.** A known failure is fixed in the package or marked expected-fail with a
@@ -199,7 +212,8 @@ a CHANGELOG edit reruns nothing.
    X po APPROVED"). It may be given in advance and holds, for an unchanged scope, until used or
    revoked. It is recorded with the quote in `OWNER-DECISIONS.md`. Without one, the Implementer
    asks once, when the package is approved, and goes on with the next package meanwhile.
-3. With the word, every REV in the range `APPROVED` or `RISK-ACCEPTED`, and `main` green:
+3. With the word, every REV in the range `APPROVED`, `RISK-ACCEPTED` or (older) `CLOSED`, and
+   `main` green:
    `release/publish-via-pve9.sh` (review gate, coverage gate, name scrub, freshness; pve9 holds
    no GitHub credentials). rc 0 = published and lab hosts updated; rc 1 = not published; rc 3 =
    published, a lab host not proven updated (named); rc 4 = unknown, read the release `main` by
@@ -220,21 +234,7 @@ work. Routing, merges, repairs, test selection and readings of this file are nev
 
 - A written rule broken twice becomes a mechanism that refuses the wrong action in seconds: a
   hook in `.claude/hooks/`, a preflight in the tool, a CI check. It gets a regression test.
-- In force: the ledger and issue #1383 (`test/reviewctl.sh`, `test/ledger-issue.sh`);
-  `review-merge`; the impacted-only matrix (`test/ci-suites.sh --impacted`); the lab-only battery;
-  the code-tree cache of `remote-suite.sh`; the release gates; the line cap; the suites hook.
-- `docs/STAN.md` (at most 150 lines) is the product state, refreshed once per release. An
-  error-log entry is written only for a new lesson or a repeated one.
-
-## S10. From V5.4
-
-| V5.4 | V6 |
-|---|---|
-| W1 safety | S1, unchanged |
-| W2 lanes and green; W7 zero failures | S5 (lanes), S6 (one definition; the scripts now agree) |
-| W3-W5 lane-D round, path map, adversarial pass | S5 "Lane D", S6 |
-| W6 class rule and design ruling; W15 convergence | S5 "Convergence" |
-| W8-W10 documents, mechanisms | S0, S9 |
-| W11-W12 release | S7; no separate candidate Pull Request or review of it |
-| W13 budget; W14 verdict per REV, handoff on `main` | S3, S4 |
-| Removed | approval-then-closure; the response in a second Pull Request; the Implementer merging verdicts |
+- In force: the ledger and its one issue writer (`test/reviewctl.sh`, `test/ledger-issue.sh`,
+  `ledger-issue.yml`); `test/review-merge.sh`; the impacted-only matrix (`test/ci-suites.sh`);
+  the lab-only battery; the code-tree cache (`test/code-tree.sh`); the release gates; the line
+  cap; the suites hook.
