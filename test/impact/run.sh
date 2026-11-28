@@ -195,7 +195,50 @@ check "199: battery: a manual suite still owed is rc 3, not 0" "3" "$rc"
 printf '#!/bin/bash\n[ "$1" = list ] && { echo remote; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
 "$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
 check "199: battery: only the manual suite impacted -> rc 3, not 0" "3" "$rc"
+
+# Workflow V6 S6 (owner 2026-11-28, "Testy na lab?"): the lab runs only what CI cannot. The
+# battery ran every impacted suite serially (37 suites: 1754 s) and the dispatched matrix
+# ran the CI-capable ones again. With a ci-suites.sh beside it, those are left to CI.
+printf '#!/bin/bash\n[ "$1" = list ] && { printf "tui\\nsnapsend\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\necho tui\necho cron\n' > "$BAT/test/ci-suites.sh"; chmod +x "$BAT/test/ci-suites.sh"
+: > "$BAT/ran"; OUT="$("$BAT/test/remote-battery.sh" somesha 2>&1)"; rc=$?
+check "V6: battery: a CI-capable suite is not run on the lab" "ran snapsend" "$(cat "$BAT/ran")"
+check "V6: battery: ...it is named as left to CI, and the lab part alone is rc 0" "1:0" \
+      "$(printf '%s\n' "$OUT" | grep -c '^CI   tui '):$rc"
+check "V6: battery: the summary counts both parts" "1" \
+      "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '1 suite(s) run at somesha.*rc=0; left to the CI matrix: 1')"
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" --all somesha >/dev/null 2>&1
+check "V6: battery: --all runs every impacted suite here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
+# Fail safe: a ci-suites.sh that answers nothing must not shrink the lab run.
+printf '#!/bin/bash\nexit 1\n' > "$BAT/test/ci-suites.sh"
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1
+check "V6: battery: no CI list -> everything runs here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
 rm -rf "$BAT"
+
+# ci-suites.sh --impacted: a dispatched matrix ran all 51 suites for any diff. The list is
+# cut to what impact.sh names, and every doubt widens it back to the whole list.
+CIS="$(mktemp -d)"; mkdir -p "$CIS/test" && cp "$REPO/test/ci-suites.sh" "$CIS/test/ci-suites.sh"
+printf '[suite:a]\nneeds = nothing\n[suite:b]\nneeds = nothing\n[suite:z]\nneeds = root, zfs\n' > "$CIS/test/deps.conf"
+git -C "$CIS" init -q; git -C "$CIS" config user.email t@example.invalid; git -C "$CIS" config user.name t
+echo 1 > "$CIS/x.sh"; git -C "$CIS" add -A; git -C "$CIS" commit -qm one
+echo 2 > "$CIS/x.sh"; git -C "$CIS" commit -qam two
+echo 2 > "$CIS/lib-cron.sh"; git -C "$CIS" add -A; git -C "$CIS" commit -qm hub
+stub() { printf '#!/bin/bash\n%s\n' "$1" > "$CIS/impact-stub.sh"; chmod +x "$CIS/impact-stub.sh"; }
+cis() { IMPACT="$CIS/impact-stub.sh" "$CIS/test/ci-suites.sh" "$@" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+stub 'printf "a\nz\n"'
+check "V6: ci-suites --impacted: only the impacted CI suites" "a" "$(cis --impacted=HEAD~2...HEAD~1)"
+check "V6: ci-suites --impacted --json" '["a"]' "$(cis --json --impacted=HEAD~2...HEAD~1)"
+stub 'echo z'
+check "V6: ci-suites --impacted: nothing CI can run -> an empty matrix" '[]' "$(cis --impacted=HEAD~2...HEAD~1 --json)"
+stub 'echo __ALL__'
+check "V6: ci-suites --impacted: a file outside the graph -> every CI suite" "a b" "$(cis --impacted=HEAD~2...HEAD~1)"
+stub 'exit 2'
+check "V6: ci-suites --impacted: impact.sh fails -> every CI suite" "a b" "$(cis --impacted=HEAD~2...HEAD~1)"
+stub 'echo a'
+check "V6: ci-suites --impacted: a hub library in the range -> every CI suite" "a b" "$(cis --impacted=HEAD~1...HEAD)"
+check "V6: ci-suites --impacted: a range git cannot diff -> every CI suite" "a b" "$(cis --impacted=nosuch...HEAD)"
+check "V6: ci-suites: without a range the list is whole" "a b" "$(cis)"
+rm -rf "$CIS"
 
 # --- summary -----------------------------------------------------------------
 echo "--------------------------------------------"
