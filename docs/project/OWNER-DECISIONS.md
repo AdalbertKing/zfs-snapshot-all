@@ -742,3 +742,16 @@ opublikować i zamknąć wszystko”.
   `lab-dev.sh off` i czyszczenie czterech klonów (rc 0).
 - Otwarte pozycje z `FINISZ-BACKLOG.md` nie są robione w tym projekcie.
 
+## 2026-11-28 — REV-20261128-B01 F2: runda 4 ostatnia w tej klasie
+
+Właściciel 2026-11-28, po rundzie 4 („Kręcimy się znowu wokół komina”), na propozycję
+implementatora: „Tak”.
+
+- Runda 4 (`61ddcbdc`, #1371) to ostatnia runda kodu w klasie F2 (tożsamość blokady
+  `zfssnapall_inflight` przy zmianie nazwy migawki: rundy 2, 3 i 4).
+- Jeśli recenzent znajdzie w tej klasie kolejny przypadek, implementator nie robi rundy 5.
+  Właściciel przyjmuje ryzyko (V3.7): 1.0.34 wychodzi z `--accept-open-review=REV-20261128-B01`
+  na słowo „publikuj”, a przypadek trafia do backlogu jako znana luka.
+- Defekt innej klasy, albo przypadek, który da się wywołać bez wyścigu w oknie dwóch kolejnych
+  wywołań `zfs`, nie jest objęty tą decyzją.
+
