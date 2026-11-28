@@ -8376,7 +8376,7 @@ media_smr_warning() {   # <whole-disk device>
 # this GUID (what the replica list and the gate will see), 1 otherwise.
 media_scan_sees() {
     [ -n "$1" ] || return 1
-    zpool import 2>/dev/null | awk -v g="$1" '$1 == "id:" && $2 == g {f=1} END {exit !f}'
+    zpool import 2>/dev/null | awk -v g="$1" '$1 == "id:" && ($2 "") == (g "") {f=1} END {exit !f}'
 }
 
 # media_blkid_refresh DEVICE -- re-probe DEVICE and its partitions into the

@@ -682,34 +682,116 @@ hold_snapshot() {
 # destroy` then reported the misleading "dataset is busy".
 # The held snapshot lives on the SOURCE, which is local for snapsend but may be
 # remote for snapget -- hence the optional remote args.
+# REV-20261128-B01 F2: one cleanup for every path (abort, transfer failure, success,
+# stuck/resumed resume, "already on the target"). It reads the record -- the ONLY reference
+# to the hold -- and drops it only when the hold is proved gone (release_inflight).
+# rc 1 = not proved; the record stays for a later run (release_stale_inflight retries it).
 abort_held_snapshot() {
     local snap="$1" tgt_dataset="$2" remote_user="${3:-}" remote_host="${4:-}"
-    release_snapshot "$snap" "$remote_user" "$remote_host"
-    clear_inflight_snap "$tgt_dataset"
+    # The record is keyed by (target, source); the source is the held snapshot's dataset.
+    # Until 2026-11-28 this cleared the key without the source -- another file -- so the
+    # record was never dropped here.
+    release_inflight "$tgt_dataset" "${snap%@*}" "$remote_user" "$remote_host"
 }
 
-release_snapshot() {
-    local snap="$1" remote_user="${2:-}" remote_host="${3:-}" guid="${4:-}"
-    if [ -n "$remote_host" ]; then
-        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '$snap'" 2>/dev/null && return 0
-    else
-        zfs release "$HOLD_TAG" "$snap" 2>/dev/null && return 0
+# snap_name_by_guid <dataset> <guid> [remote_user] [remote_host]  (REV-20261128-B01 F1)
+#   0  exactly one snapshot of <dataset> (depth 1) carries <guid>; its short name is printed
+#   1  the list was read and no snapshot carries it
+#   2  not known: empty guid, the list could not be read, or more than one carries it
+# GUIDs are compared as TEXT: they are 64-bit, and awk compares numeric-looking fields
+# as doubles, so two GUIDs above 2^53 that differ in the last digits compare equal.
+snap_name_by_guid() {
+    local ds="$1" g="$2" ru="${3:-}" rh="${4:-}" gl out rc
+    [ -n "$g" ] || return 2
+    gl=$(RECURSIVE=0 get_snapshot_guids "$ds" "$ru" "$rh") || return 2
+    out=$(printf '%s\n' "$gl" | awk -F'\t' -v g="$g" '
+        ($2 "") == (g "") { n++; s = $1 }
+        END { if (n == 1) print s; exit (n == 1 ? 0 : (n > 1 ? 2 : 1)) }')
+    rc=$?
+    [ $rc -eq 0 ] && [ -n "$out" ] && { printf '%s\n' "$out"; return 0; }
+    [ $rc -eq 1 ] && return 1
+    return 2
+}
+
+# release_held <snapshot> <guid> [remote_user] [remote_host]
+#   0  the HOLD_TAG hold is gone: released, verified absent, or no snapshot carries <guid>
+#   1  not known (lookup failed, more than one match, release refused and not verified)
+# With a GUID the snapshot is found by its GUID only -- never by the old name, which a
+# rename may have given to ANOTHER snapshot (REV-20261128-B01 F1: releasing that one's hold
+# and reporting success). Without a GUID (a record written before 2026-11-28) the name is
+# all there is: it is released by name, and a name that no longer exists is "gone" only
+# when no snapshot of the dataset carries the tag at all -- a renamed, still-held snapshot
+# keeps the record, with the command to finish it by hand.
+release_held() {
+    local snap="$1" guid="$2" ru="${3:-}" rh="${4:-}" ds="${1%@*}" name rc
+    if [ -n "$guid" ]; then
+        name=$(snap_name_by_guid "$ds" "$guid" "$ru" "$rh"); rc=$?
+        if [ $rc -eq 1 ]; then
+            log 2 "Hold: no snapshot of $ds carries GUID $guid any more -- its hold went with it"
+            return 0
+        fi
+        if [ $rc -ne 0 ]; then
+            log 0 "Hold: could not find which snapshot of $ds carries GUID $guid (list unreadable or ambiguous) -- the hold '$HOLD_TAG' on it is not proved gone"
+            return 1
+        fi
+        [ "$name" != "${snap#*@}" ] && log 1 "Hold: ${snap} is now ${ds}@${name} on the source (same GUID $guid) -- releasing it there"
+        release_hold_verified "${ds}@${name}" "$ru" "$rh"; rc=$?
+        [ $rc -eq 3 ] && rc=0
+        return $rc
     fi
-    # #61: the held snapshot may have been renamed while it was sent; its hold went with
-    # it, and a release by the old name left it held -- undeletable -- for good. With the
-    # sent GUID the hold is released under the snapshot's current name.
-    [ -n "$guid" ] || return 0
-    local _gl _alt
-    _gl=$(RECURSIVE=0 get_snapshot_guids "${snap%@*}" "$remote_user" "$remote_host") || return 0
-    _alt=$(printf '%s\n' "$_gl" | awk -F'\t' -v g="$guid" '$2 == g { print $1; exit }')
-    [ -n "$_alt" ] && [ "$_alt" != "${snap#*@}" ] || return 0
-    log 1 "Hold: ${snap} is now @${_alt} on the source (same GUID $guid) -- releasing it there"
-    if [ -n "$remote_host" ]; then
-        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '${snap%@*}@${_alt}'" 2>/dev/null || true
-    else
-        zfs release "$HOLD_TAG" "${snap%@*}@${_alt}" 2>/dev/null || true
+    release_hold_verified "$snap" "$ru" "$rh"; rc=$?
+    [ $rc -eq 0 ] && return 0
+    [ $rc -eq 3 ] || return 1
+    # The name is gone. A legacy record cannot tell a rename from a destroy.
+    local held
+    held=$(snaps_held_by_tag "$ds" "$ru" "$rh") || { log 0 "Hold: $snap is gone and the holds on $ds could not be read -- a renamed snapshot may still carry '$HOLD_TAG'"; return 1; }
+    if [ -n "$held" ]; then
+        log 0 "Hold: $snap is gone, but '$HOLD_TAG' is still on: $(printf '%s ' $held)-- the record of this run names the old name only (written before 2026-11-28) and cannot tell which. Check it and release by hand: zfs release $HOLD_TAG <snapshot>"
+        return 1
     fi
     return 0
+}
+
+# snaps_held_by_tag <dataset> [remote_user] [remote_host]: the snapshots of <dataset>
+# (depth 1) that carry HOLD_TAG, one per line. rc 1 = could not read.
+snaps_held_by_tag() {
+    local ds="$1" ru="${2:-}" rh="${3:-}" refs names out
+    # Two checked calls, no remote pipe: the remote login shell is not ours to set pipefail in.
+    if [ -n "$rh" ]; then
+        refs=$(ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs list -H -o name,userrefs -t snapshot -d 1 '$ds'") || return 1
+    else
+        refs=$(zfs list -H -o name,userrefs -t snapshot -d 1 "$ds") || return 1
+    fi
+    names=$(printf '%s\n' "$refs" | awk -F'\t' '$2 ~ /^[0-9]+$/ && $2 > 0 { print $1 }')
+    [ -n "$names" ] || return 0
+    if [ -n "$rh" ]; then
+        out=$(ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs holds -H $(printf "'%s' " $names)") || return 1
+    else
+        # shellcheck disable=SC2086 # snapshot names carry no spaces (zfs naming rules)
+        out=$(zfs holds -H $names) || return 1
+    fi
+    printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { print $1 }'
+}
+
+# release_snapshot <snapshot> [remote_user] [remote_host] [guid]: release_held with the
+# result returned (it used to return 0 always, and the record was cleared behind it).
+release_snapshot() {
+    release_held "$1" "${4:-}" "${2:-}" "${3:-}"
+}
+
+# release_inflight <tgt> <src> [remote_user] [remote_host]: release the hold the record
+# names and drop the record only when the hold is proved gone. rc 1 = the record stays.
+release_inflight() {
+    local tgt="$1" src="$2" ru="${3:-}" rh="${4:-}" snap guid
+    snap=$(read_inflight_snap "$tgt" "$src")
+    [ -n "$snap" ] || return 0
+    guid=$(read_inflight_guid "$tgt" "$src")
+    if release_held "$snap" "$guid" "$ru" "$rh"; then
+        clear_inflight_snap "$tgt" "$src"
+        return 0
+    fi
+    log 0 "Keeping the in-flight record of $snap${guid:+ (GUID $guid)} -> $tgt: its hold '$HOLD_TAG' is not proved gone. The next run retries the release before it places a new hold; by hand: zfs release $HOLD_TAG <the snapshot carrying that GUID>"
+    return 1
 }
 
 # Which exact snapshot is currently held for a given target -- tracked
@@ -724,12 +806,20 @@ inflight_snap_file() {
     echo "${LOCKDIR:-/var/run}/$(basename "$0").inflight-snap.$(job_state_key "$1" "${2:-}")"
 }
 
+# The record: line 1 the snapshot name, line 2 "guid <n>" (REV-20261128-B01 F2, from
+# 2026-11-28; a record without line 2 is an older one and is read by name only). Line 1
+# stays alone on its line: clean-relationships.sh matches the record's lines exactly and
+# adopt_legacy_state reads the name's dataset.
 record_inflight_snap() {
-    echo "$3" > "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null || true
+    printf '%s\n%s\n' "$3" "${4:+guid $4}" > "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null || true
 }
 
 read_inflight_snap() {
-    cat "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null
+    head -n 1 "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null
+}
+
+read_inflight_guid() {
+    sed -n '2s/^guid \([0-9][0-9]*\)$/\1/p' "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null
 }
 
 clear_inflight_snap() {
@@ -750,20 +840,29 @@ clear_inflight_snap() {
 # later run and the caller must not place a new hold over it (record_inflight_snap would
 # overwrite the reference) -- it fails this member before anything is touched.
 release_stale_inflight() {
-    local tgt="$1" src="$2" snap="$3" remote_user="${4:-}" remote_host="${5:-}" old
+    local tgt="$1" src="$2" snap="$3" remote_user="${4:-}" remote_host="${5:-}" guid="${6:-}" old oldg
     old=$(read_inflight_snap "$tgt" "$src")
-    [ -n "$old" ] && [ "$old" != "$snap" ] || return 0
-    log 1 "Releasing the hold on $old -- left by an earlier failed transfer whose resume state is gone"
-    if ! release_hold_verified "$old" "$remote_user" "$remote_host"; then
-        log 0 "Could not release the hold '$HOLD_TAG' on $old${remote_host:+ on $remote_user@$remote_host}, nor confirm it is gone -- keeping its record and failing this member, so the hold is not lost. Release it by hand (zfs release $HOLD_TAG $old) or let a later run retry."
+    [ -n "$old" ] || return 0
+    oldg=$(read_inflight_guid "$tgt" "$src")
+    # The same snapshot is the same GUID (REV-20261128-B01 F1); a name alone is the same
+    # snapshot only when neither side has a GUID to compare.
+    if [ -n "$oldg" ] && [ -n "$guid" ]; then
+        [ "$oldg" = "$guid" ] && return 0
+    else
+        [ "$old" = "$snap" ] && return 0
+    fi
+    log 1 "Releasing the hold on $old${oldg:+ (GUID $oldg)} -- left by an earlier transfer whose resume state or cleanup is gone"
+    if ! release_inflight "$tgt" "$src" "$remote_user" "$remote_host"; then
+        log 0 "Could not release the hold '$HOLD_TAG' on $old${remote_host:+ on $remote_user@$remote_host}, nor confirm it is gone -- keeping its record and failing this member, so the hold is not lost. Release it by hand (zfs release $HOLD_TAG <the snapshot${oldg:+ with GUID $oldg}>) or let a later run retry."
         return 1
     fi
-    clear_inflight_snap "$tgt" "$src"
 }
 
 # release_hold_verified <snapshot> [remote_user] [remote_host]
-#   0  the HOLD_TAG hold is gone: released now, or verified absent -- `zfs holds` read the
-#      snapshot and the tag is not there, or zfs said the snapshot does not exist
+#   0  the HOLD_TAG hold is gone: released now, or `zfs holds` read the snapshot and the tag
+#      is not there
+#   3  zfs said the snapshot does not exist (the hold went with it -- or, after a rename,
+#      it is on the same snapshot under another name; release_held tells them apart)
 #   1  not known: release failed and the check proved nothing (ssh 255, permission, pool)
 release_hold_verified() {
     local snap="$1" ru="${2:-}" rh="${3:-}" out rc
@@ -781,7 +880,7 @@ release_hold_verified() {
         return 1
     fi
     dataset_presence "$snap" "$ru" "$rh"
-    [ $? -eq 1 ] && return 0
+    [ $? -eq 1 ] && return 3
     return 1
 }
 
@@ -3610,34 +3709,71 @@ record_send_bookmark() {
     local remote_host="${5:-}"
     local identifier="${6:-}"
     local sent_guid="${7:-}"
-    local tag mark full
+    local tag mark full new name rc
     # #61 (lab pve9b 2026-11-27): the snapshot may carry another name by now -- pvesr renames
     # the one it is receiving to @recv-<pid>-N while a replica sends it, and its next forced
-    # receive destroys it. A bookmark by the old name failed ("dataset does not exist"), and
-    # once @recv-... was gone neither side had a common point: every later run refused, a
-    # full resend. The bookmark follows the GUID that was sent, whatever the name is now.
-    if [ -n "$sent_guid" ]; then
-        local _gl _alt
-        if _gl=$(get_snapshot_guids "$src_dataset" "$remote_user" "$remote_host"); then
-            _alt=$(printf '%s\n' "$_gl" | awk -F'\t' -v g="$sent_guid" '$2 == g { print $1; exit }')
-            if [ -n "$_alt" ] && [ "$_alt" != "$sent_snap" ]; then
-                log 1 "Bookmark: ${src_dataset}@${sent_snap} is now @${_alt} on the source (same GUID $sent_guid) -- bookmarking that"
-                sent_snap="$_alt"
-            fi
-        fi
-    fi
+    # receive destroys it. The bookmark follows the GUID that was sent, whatever the name is.
+    # REV-20261128-B01 F1: the GUID decides, never the old name -- a rename may have given
+    # that name to another snapshot, and a bookmark on it would anchor a point that was
+    # never sent. No exact GUID, no refresh: the previous bookmark stays.
+    # The callers release the in-flight hold only AFTER this, so pvesr cannot destroy the
+    # snapshot between the lookup and the bookmark; a rename still can, hence the GUID check
+    # of every bookmark made here before the old one is destroyed.
     tag=$(bookmark_target_tag "$tgt_dataset" "$identifier")
     mark="tgt-${tag}"
     full="${src_dataset}#${mark}"
-    if [ -n "$remote_host" ]; then
-        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
-            "zfs list -H -t bookmark -o name '$full' >/dev/null 2>&1 && zfs destroy '$full'; zfs bookmark '${src_dataset}@${sent_snap}' '$full'" \
-            || log 1 "Warning: failed to refresh bookmark $full on $remote_host (non-fatal)"
-    else
-        zfs list -H -t bookmark -o name "$full" >/dev/null 2>&1 && zfs destroy "$full"
-        zfs bookmark "${src_dataset}@${sent_snap}" "$full" \
-            || log 1 "Warning: failed to refresh bookmark $full (non-fatal)"
+    new="${full}-new"
+    if [ -z "$sent_guid" ]; then
+        log 1 "Warning: the GUID of ${src_dataset}@${sent_snap} is not known -- bookmark $full NOT refreshed, the previous one stays (non-fatal)"
+        return 1
     fi
+    name=$(snap_name_by_guid "$src_dataset" "$sent_guid" "$remote_user" "$remote_host"); rc=$?
+    if [ $rc -ne 0 ]; then
+        log 1 "Warning: no single snapshot of $src_dataset carries the sent GUID $sent_guid ($([ $rc -eq 1 ] && echo none || echo 'list unreadable or more than one')) -- bookmark $full NOT refreshed, the previous one stays (non-fatal)"
+        return 1
+    fi
+    [ "$name" != "$sent_snap" ] && log 1 "Bookmark: ${src_dataset}@${sent_snap} is now @${name} on the source (same GUID $sent_guid) -- bookmarking that"
+    # 1. a new bookmark beside the old one, proved to carry the sent GUID;
+    # 2. the old one destroyed; 3. the final name made the same way; 4. the spare destroyed.
+    # find_bookmark_base matches bookmarks by GUID, not by name, so if step 3 fails the
+    # spare still anchors the next increment.
+    bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
+    if ! bm_zfs "$remote_user" "$remote_host" bookmark "${src_dataset}@${name}" "$new" "$sent_guid"; then
+        bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
+        log 1 "Warning: could not make bookmark $new with GUID $sent_guid -- bookmark $full NOT refreshed, the previous one stays (non-fatal)"
+        return 1
+    fi
+    if ! bm_zfs "$remote_user" "$remote_host" destroy-if "$full"; then
+        log 1 "Warning: could not destroy the previous bookmark $full -- $new anchors the next increment (non-fatal)"
+        return 1
+    fi
+    if ! bm_zfs "$remote_user" "$remote_host" bookmark "${src_dataset}@${name}" "$full" "$sent_guid"; then
+        bm_zfs "$remote_user" "$remote_host" destroy-if "$full"
+        log 1 "Warning: could not make bookmark $full with GUID $sent_guid -- $new anchors the next increment (non-fatal)"
+        return 1
+    fi
+    bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
+    return 0
+}
+
+# bm_zfs <user> <host> destroy-if <bookmark>                  rc 0 = absent afterwards
+# bm_zfs <user> <host> bookmark <snapshot> <bookmark> <guid>  rc 0 = made AND carries <guid>
+# Local when <host> is empty; each zfs call has its own status.
+bm_zfs() {
+    local ru="$1" rh="$2" op="$3" a="$4" b="${5:-}" g="${6:-}" got
+    _bmz() {
+        if [ -n "$rh" ]; then ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs $(printf "'%s' " "$@")"
+        else zfs "$@"; fi
+    }
+    case "$op" in
+        destroy-if)
+            _bmz list -H -t bookmark -o name "$a" >/dev/null 2>&1 || return 0
+            _bmz destroy "$a" >/dev/null 2>&1 ;;
+        bookmark)
+            _bmz bookmark "$a" "$b" >/dev/null 2>&1 || return 1
+            got=$(_bmz get -H -o value guid "$b" 2>/dev/null) || return 1
+            [ "$got" = "$g" ] ;;
+    esac
 }
 
 # EXCLUSION STEP PLAN (REV-20261107-191, round 3). A single `-I common latest`

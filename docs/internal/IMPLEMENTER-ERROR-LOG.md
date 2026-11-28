@@ -2282,6 +2282,12 @@ route was then used for the code too, as "one script for several places".
 re-anchored on a shorter unique line, not routed around with a script. Throwaway mutants for
 a negative control (never committed to a branch) are not code edits.
 
+**Repeat, 2026-11-28 (REV-20261128-B01 round 2).** Three blocks of `lib-zfs-snap.sh`
+(`release_held`'s return codes, `release_hold_verified`'s rc 3) went in through a scratchpad
+Python `str.replace` with asserts, in the middle of a round otherwise done with Edit. No CRLF
+miss this time: it was "three small spots at once". The rule held in text and not in the
+hand; the next mechanism candidate is a hook that refuses a Python write to a tracked `*.sh`.
+
 ### E145 — a rollback claim wider than the rollback; a log line not tied to its message (2026-11-22, R3, R2)
 
 **Genesis.** P1 (`--smtp-relay`, PR #1321, `4f119217`). The Reviewer's REV-20261122-B01:
