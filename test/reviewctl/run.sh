@@ -1076,6 +1076,87 @@ dg "$C2" --threads; grep -q '^# Open threads' "$TMPD/dout" && grep -q "$DX" "$TM
     || bad "derive DV9: --threads" "$(head -3 "$TMPD/dout")"
 dgrefuses "derive DV10: an unknown option refuses" "not '--bogus'" "$C2" --bogus
 
+# ---- W6 design substate (Workflow V5.3; REV-20261128-B01 process follow-up) ---
+# Incident: the #1365 design was accepted in a PR comment while the canonical REV
+# on main still named the rejected implementation. The routing now follows two
+# headers: the response's `design:` and the REV's `design-ruling:`, bound to it.
+# D_RI = the rejected implementation; D_D1/D_D2 = designs that descend from it
+# (first-parent of main); D_OLD = a commit older than D_RI.
+D_OLD="$(git -C "$REPO" rev-parse origin/main~4)"
+D_RI="$(git -C "$REPO" rev-parse origin/main~3)"
+D_D1="$(git -C "$REPO" rev-parse origin/main~2)"
+D_D2="$(git -C "$REPO" rev-parse origin/main~1)"
+DR=REV-20990201-601
+dworld() {   # <name> <design|-> <ruling line|-> : a rejection of D_RI, plus W6 headers
+    world "$1"
+    { printf '<!-- rev: %s -->\n<!-- verdict: CHANGES-REQUIRED -->\n<!-- reviewed-implementation: %s -->\n' "$DR" "$D_RI"
+      [ "$3" = - ] || printf '<!-- design-ruling: %s -->\n' "$3"
+      printf '\n# t\n'; } > "$W/docs/internal/reviews/$DR.md"
+    { printf '<!-- rev: %s -->\n<!-- response-status: IMPLEMENTED -->\n<!-- implementation: %s -->\n' "$DR" "$D_RI"
+      [ "$2" = - ] || printf '<!-- design: %s -->\n' "$2"
+      printf '\n# t\n'; } > "$W/docs/internal/reviews/responses/$DR.md"
+}
+downer() { awk -F'|' -v r=" $DR " '$2==r {gsub(/^ +| +$/,"",$4); print $4}' "$W/docs/internal/reviews/REVIEW_LEDGER.md" 2>/dev/null; }
+dexpect() {   # <name> <state> <owner>
+    local got; got="$(state "$DR")"
+    if [ "$got" = "$2" ] && [ "$(downer)" = "$3" ]; then ok "$1"; else bad "$1" "want=$2/$3 got=$got/$(downer)"; fi
+}
+dgate() {   # <name>: the release gate refuses this world's ledger
+    if "$REPO/release/review-gate.sh" < "$W/docs/internal/reviews/REVIEW_LEDGER.md" >/dev/null 2>&1; then
+        bad "$1" "review-gate passed"; else ok "$1"; fi
+}
+
+dworld w6a - -;                          dexpect "W6a: rejection, no design -> OPEN, Claude" OPEN Claude
+dworld w6b "$D_D1" -;                    dexpect "W6b: design submitted, no ruling -> DESIGN-REVIEW, Reviewer" DESIGN-REVIEW Reviewer
+dgate "W6b: release gate closed on DESIGN-REVIEW"
+dworld w6c "$D_D1" "ACCEPTED $D_D1";     dexpect "W6c: ruling ACCEPTED on that design -> DESIGN-ACCEPTED, Claude" DESIGN-ACCEPTED Claude
+dgate "W6c: release gate closed on DESIGN-ACCEPTED"
+dworld w6d "$D_D1" "ACCEPTED-WITH-CHANGE $D_D1"
+dexpect "W6d: ACCEPTED-WITH-CHANGE, verdict still CHANGES-REQUIRED -> Claude" DESIGN-ACCEPTED-WITH-CHANGE Claude
+dgate "W6d: release gate closed on DESIGN-ACCEPTED-WITH-CHANGE"
+dworld w6e "$D_D1" "REJECTED $D_D1";     dexpect "W6e: ruling REJECTED -> DESIGN-REJECTED, Claude" DESIGN-REJECTED Claude
+dgate "W6e: release gate closed on DESIGN-REJECTED"
+dworld w6f "$D_D2" "ACCEPTED $D_D1";     dexpect "W6f: a changed design voids the old ruling -> DESIGN-REVIEW" DESIGN-REVIEW Reviewer
+# The incident itself: acceptance only in a PR comment = no header on main.
+dworld w6g "$D_D1" -
+printf '\nW6 design ruling -- ACCEPTED (posted as a PR comment)\n' >> "$W/docs/internal/reviews/$DR.md"
+dexpect "W6g: a ruling in prose / a comment routes nothing -> DESIGN-REVIEW" DESIGN-REVIEW Reviewer
+dgate "W6g: release gate closed on a prose-only ruling"
+dworld w6r "$D_D1" "ACCEPTED $D_D1"
+printf '<!-- design-ruling: REJECTED %s -->\n' "$D_D1" >> "$W/docs/internal/reviews/$DR.md"
+dexpect "W6r: two design-ruling headers (ambiguous) refuse the derivation" FAILED ""
+dworld w6s "$D_D1" -
+printf '<!-- design: %s -->\n' "$D_D2" >> "$W/docs/internal/reviews/responses/$DR.md"
+dexpect "W6s: two design headers (ambiguous) refuse the derivation" FAILED ""
+dworld w6h "$D_OLD" "ACCEPTED $D_OLD";   dexpect "W6h: a design older than the rejected implementation is history -> OPEN" OPEN Claude
+dworld w6i "$D_D1" "ACCEPTED";           dexpect "W6i: a malformed ruling (no sha) refuses the derivation" FAILED ""
+dworld w6j "$D_D1" "MAYBE $D_D1";        dexpect "W6j: an unknown ruling word refuses the derivation" FAILED ""
+# A new implementation after the design leaves W6: the submission waits for review.
+dworld w6k "$D_D1" "ACCEPTED $D_D1"
+sed -i "s|^<!-- implementation: .* -->$|<!-- implementation: $D_D2 -->|" "$W/docs/internal/reviews/responses/$DR.md"
+dexpect "W6k: implementation submitted after the accepted design -> IMPLEMENTED, Reviewer" IMPLEMENTED Reviewer
+# Writers: the design header from a ref; the ruling refuses a design not submitted.
+dworld w6l - -
+R_SAVE="$R"; R="$DR"
+if tx design "$DR" --design=origin/main~2 && grep -qx "<!-- design: $D_D1 -->" "$W/docs/internal/reviews/responses/$DR.md"; then
+    ok "W6l: design writes the resolved design header"; else bad "W6l: design writer" "$(head -2 "$TMPD/out")"; fi
+dexpect "W6l: ...and the ledger routes it to the Reviewer" DESIGN-REVIEW Reviewer
+refuses "W6m: design-ruling refuses a design the response does not submit" "rule on the current design" \
+    design-ruling "$DR" --ruling=ACCEPTED --design=origin/main~1
+refuses "W6n: design-ruling refuses an unknown ruling" "--ruling must be" \
+    design-ruling "$DR" --ruling=MAYBE --design=origin/main~2
+refuses "W6o: design does not take --ruling" "the ruling is the Reviewer's" \
+    design "$DR" --ruling=ACCEPTED --design=origin/main~2
+if tx design-ruling "$DR" --ruling=ACCEPTED-WITH-CHANGE --design=origin/main~2 \
+   && [ "$(grep -c '^<!-- design-ruling: ' "$W/docs/internal/reviews/$DR.md")" = 1 ]; then
+    ok "W6p: design-ruling writes one header"; else bad "W6p: design-ruling writer" "$(head -2 "$TMPD/out")"; fi
+dexpect "W6p: ...and the ledger routes back to Claude" DESIGN-ACCEPTED-WITH-CHANGE Claude
+tx design "$DR" --design=origin/main~1 >/dev/null
+dexpect "W6q: resubmitting a design replaces the header and voids the ruling" DESIGN-REVIEW Reviewer
+[ "$(grep -c '^<!-- design: ' "$W/docs/internal/reviews/responses/$DR.md")" = 1 ] \
+    && ok "W6q: ...one design header, not two" || bad "W6q: design header count"
+R="$R_SAVE"
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -1,4 +1,4 @@
-# Workflow V5.2 — lean execution
+# Workflow V5.3 — lean execution
 
 **Owner direction, 2026-11-16:** prioritise safe stage completion and token/tool cost together.
 This is the operative rule text, taking precedence over conflicting process instructions in
@@ -98,6 +98,21 @@ implementation round; preserve W1 real-ZFS evidence where applicable.
 - A second rejection in the same class stops the code. The implementer writes a design
   of at most 20 lines (the invariant plus the full path map); the Reviewer rules on the
   design; only then the third round.
+- **The design and its ruling are headers on `main`** (V5.3, 2026-11-28; incident: the
+  #1365 design was accepted in a PR comment while the REV on `main` still named the
+  rejected implementation). The implementer submits the design in the existing response
+  with `./test/reviewctl.sh design REV --design=<commit>` (`<!-- design: <sha> -->`). The
+  Reviewer rules in the existing REV with `./test/reviewctl.sh design-ruling REV
+  --ruling=ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED --design=<commit>`
+  (`<!-- design-ruling: <STATE> <sha> -->`), bound to exactly that design. The ledger then
+  routes: `DESIGN-REVIEW -> Reviewer`, `DESIGN-ACCEPTED[-WITH-CHANGE] -> Claude`
+  (implement), `DESIGN-REJECTED -> Claude` (revise the design). A design counts only when
+  it descends from the rejected implementation; an older one is history and the row stays
+  plain `OPEN -> Claude` (the rejection is answered by a new design or code). A missing or
+  stale ruling (another design) leaves `DESIGN-REVIEW`; a malformed one, or two `design`
+  or `design-ruling` headers, refuses the derivation. The functional verdict is
+  unchanged. Like `OPEN` and `IMPLEMENTED`, every W6 state blocks the release gate unless
+  the Owner names that REV in an explicit risk acceptance (V3.7).
 
 ## W7. Green means zero failures
 
@@ -216,8 +231,11 @@ stale release checkout (1.0.21) is now refused by `publish.sh --push` before the
   focused tests, and limit second passes to the actual changed delta. Separate
   APPROVED/CLOSED commits stay only for functional REV states that require them;
   process-only and release-readiness decisions live in the existing PR.
-- **No unnecessary routing:** after the recipient has a durable merged artifact or a
-  comment on its existing PR, the next active work cycle proceeds. No new question,
+- **No unnecessary routing:** once the side whose move it is has a durable artifact merged
+  on `main`, its next active work cycle proceeds. For a decision that transfers
+  responsibility or unlocks a gate, a PR comment or chat message is only a notification
+  (W14): it routes nothing until the artifact is merged and the ledger on `main` shows the
+  new owner. No new question,
   status document, review PR, time-based check or ceremonial proof for an unchanged
   decision. The Owner resolves genuine risk/priority choices, not ordinary repairs.
 - **Safety wins over savings:** W1, actual destructive/real-ZFS proof, delegated-account
@@ -238,6 +256,12 @@ implementer saw `IMPLEMENTED -> Reviewer` and did not publish.
 - **A verdict exists only on `main`.** It is the reviewer-owned artifact for that REV, shown
   by the ledger (`./test/remote-suite.sh derive origin/main`). A verdict in chat, or one given
   for another REV or version, does not carry over and does not unlock `publish`.
+- **A handoff is complete only on `main`** (V5.3). This covers a verdict, a W6 design
+  ruling and a submission. The sender checks that the PR is merged and that the ledger on
+  `main` names the next owner before reporting the handoff. A decision still in an open
+  PR is reported as `PENDING-MERGE`, never as received. The existing PR is used, with
+  auto-merge where it is permitted; there are no separate acknowledgements, status files,
+  polling loops or repeated suite runs.
 - **The waiting side says what it waits for.** An implementer report that stops on review
   names the REV, the submitted SHA and what the verdict unlocks, e.g. "B02 `c9610244`:
   verdict needed to publish 1.0.31". The release-candidate PR body carries the same line.

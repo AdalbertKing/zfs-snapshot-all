@@ -8,8 +8,9 @@
 # required before the PUBLICATION instead. Hosts only ever receive the release repository, so
 # this is where an unreviewed change would reach production.
 #
-# Reads the generated ledger of the revision being released. Every row in state OPEN or
-# IMPLEMENTED is a review without a verdict for its current SHA; APPROVED and CLOSED pass.
+# Reads the generated ledger of the revision being released. Every row in any state but
+# APPROVED or CLOSED (OPEN, IMPLEMENTED, the W6 DESIGN-* states) is a review without a
+# verdict for its current SHA and blocks; APPROVED and CLOSED pass.
 # The Owner may accept the risk of a named open review explicitly (Owner authority, V3.7):
 # such a REV is listed in the first argument. Exit 0 = may publish; prints one line per
 # accepted REV ("accepted: REV-..."), for the release commit message. Exit 1 = refused, and

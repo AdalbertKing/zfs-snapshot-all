@@ -25,6 +25,8 @@
 #   ./test/reviewctl.sh --generate   write an uncommitted local copy of both views
 #   ./test/reviewctl.sh --verify     refuse unless the artifacts derive cleanly
 #   ./test/reviewctl.sh --migrate    one-shot: canonicalise legacy artifacts
+#   ./test/reviewctl.sh design REV --design=REF / design-ruling REV --ruling=STATE --design=REF
+#                                    W6 design headers (Workflow V5.3)
 #
 # Principle 17: this manages communication only. It never touches runtime code.
 set -u
@@ -274,8 +276,8 @@ delivery_open() {   # <sha>
     return 0
 }
 
-declare -A R_VERDICT R_REVIEWED R_FILE
-declare -A P_STATUS P_IMPL P_FILE
+declare -A R_VERDICT R_REVIEWED R_FILE R_DRULE R_DSHA
+declare -A P_STATUS P_IMPL P_FILE P_DESIGN
 declare -A C_BY C_FILE
 declare -a REVS=()
 
@@ -303,6 +305,26 @@ collect() {
             APPROVED|CHANGES-REQUIRED) ;;
             *) err "$rev: verdict '${R_VERDICT[$rev]}' is not APPROVED or CHANGES-REQUIRED" ;;
         esac
+        # W6 (Workflow V5.3): the Reviewer's ruling on a submitted design, bound
+        # to that design's commit. Malformed = an error, never a ruling.
+        R_DRULE[$rev]=""; R_DSHA[$rev]=""
+        local dr; dr="$(hdr "$f" design-ruling)"
+        # Two rulings are ambiguous, and an ambiguous ruling is no ruling.
+        if [ "$(grep -c '^<!-- design-ruling: ' "$f")" -gt 1 ]; then
+            err "$rev: more than one design-ruling header in ${f#$REPO/}"; dr=""
+        fi
+        if [ -n "$dr" ]; then
+            case "${dr%% *}" in
+                ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED)
+                    if [ "$dr" != "${dr%% *}" ] && [ "${dr#* }" = "${dr##* }" ]; then
+                        R_DRULE[$rev]="${dr%% *}"; R_DSHA[$rev]="${dr#* }"
+                        require_commit "$rev" design-ruling "${R_DSHA[$rev]}" || true
+                    else
+                        err "$rev: design-ruling '$dr' is not '<ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED> <design sha>'"
+                    fi ;;
+                *) err "$rev: design-ruling '$dr' is not '<ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED> <design sha>'" ;;
+            esac
+        fi
         seen_rev "$rev" || REVS+=("$rev")
     done
     for f in "$RDIR"/responses/REV-*.md; do
@@ -325,6 +347,10 @@ collect() {
         P_STATUS[$rev]="$(hdr "$f" response-status)"
         P_IMPL[$rev]="$(hdr "$f" implementation)"
         require_commit "$rev" implementation "${P_IMPL[$rev]}" || true
+        P_DESIGN[$rev]="$(hdr "$f" design)"
+        [ "$(grep -c '^<!-- design: ' "$f")" -le 1 ] \
+            || err "$rev: more than one design header in ${f#$REPO/}"
+        require_commit "$rev" design "${P_DESIGN[$rev]}" || true
         seen_rev "$rev" || REVS+=("$rev")
     done
     for f in "$RDIR"/closures/REV-*.md; do
@@ -383,16 +409,42 @@ state_of_raw() {   # <rev>  -> echoes STATE
     # Without this the generated routing would send the reviewer back to the
     # SHA they already rejected, and never route the correction to anyone
     # (REV-20260807-065 F1).
-    if [ -n "$im" ] && [ "$ri" = "$im" ]; then echo OPEN; return; fi
+    if [ -n "$im" ] && [ "$ri" = "$im" ]; then design_state "$rev" "$ri"; return; fi
     # A rejection of an OLDER sha does not reopen a newer submission: Claude has
     # already advanced, and that newer sha is genuinely awaiting review.
     [ -n "$im" ] && { echo IMPLEMENTED; return; }
     echo OPEN
 }
 
+# W6 (Workflow V5.3): after a rejection the next move may be a design round
+# instead of code. A design is the response's `design:` commit; it counts only
+# when it DESCENDS from the rejected implementation -- a design left over from
+# an earlier round, before a later implementation was rejected, is history and
+# routes nothing. The ruling counts only when it names exactly that commit: a
+# missing, stale (another design) or malformed ruling leaves DESIGN-REVIEW, so
+# nothing but the Reviewer's ruling on the current design unlocks code. None of
+# these states is APPROVED or CLOSED, so the release gate stays closed for all.
+design_state() {   # <rev> <rejected-implementation>  -> echoes STATE
+    local rev="$1" ri="$2" d="${P_DESIGN[$1]:-}" g
+    if [ -z "$d" ] || [ "$d" = "-" ]; then echo OPEN; return; fi
+    g="$(gitrepo)"
+    if ! git -C "$g" merge-base --is-ancestor "$ri" "$d" 2>/dev/null || [ "$ri" = "$d" ]; then
+        echo OPEN; return
+    fi
+    if [ "${R_DSHA[$rev]:-}" != "$d" ]; then echo DESIGN-REVIEW; return; fi
+    case "${R_DRULE[$rev]:-}" in
+        ACCEPTED)             echo DESIGN-ACCEPTED ;;
+        ACCEPTED-WITH-CHANGE) echo DESIGN-ACCEPTED-WITH-CHANGE ;;
+        REJECTED)             echo DESIGN-REJECTED ;;
+        *)                    echo DESIGN-REVIEW ;;
+    esac
+}
+
 owner_of() {   # <state>
     case "$1" in
         OPEN)        echo "Claude" ;;
+        DESIGN-REVIEW) echo "Reviewer" ;;
+        DESIGN-ACCEPTED|DESIGN-ACCEPTED-WITH-CHANGE|DESIGN-REJECTED) echo "Claude" ;;
         IMPLEMENTED) echo "Reviewer" ;;
         APPROVED)    echo "Reviewer" ;;
         CLOSED)      echo "-" ;;
@@ -403,6 +455,10 @@ owner_of() {   # <state>
 next_of() {
     case "$1" in
         OPEN)        echo "implement and respond" ;;
+        DESIGN-REVIEW) echo "rule on the submitted design (design-ruling header)" ;;
+        DESIGN-ACCEPTED) echo "implement the accepted design and respond" ;;
+        DESIGN-ACCEPTED-WITH-CHANGE) echo "implement the design with the ruled change and respond" ;;
+        DESIGN-REJECTED) echo "revise the design and resubmit it" ;;
         IMPLEMENTED) echo "verify the submitted implementation" ;;
         APPROVED)    echo "write the closure artifact" ;;
         CLOSED)      echo "-" ;;
@@ -893,6 +949,69 @@ tx_respond() {   # <rev> <impl-ref> <base-ref>
     echo "reviewctl: commit the response; nothing is published yet (the views are derived, PROTOCOL V4.4)."
 }
 
+# ---- W6 design headers (Workflow V5.3) ---------------------------------------
+#
+#   design REV --design=REF                         (Implementer, responses/<REV>.md)
+#   design-ruling REV --ruling=STATE --design=REF   (Reviewer, <REV>.md)
+#
+# Each writes ONE header line from a resolved commit, so nobody types a SHA:
+#   <!-- design: <sha> -->
+#   <!-- design-ruling: ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED <sha> -->
+# The ruling refuses unless the response currently submits exactly that design.
+# A PR comment or chat message is a notification, not a ruling: the routing
+# changes only when this header is on main (W13/W14).
+tx_put_header() {   # <file> <field> <value>: replace, or add after the rev line
+    local f="$1" field="$2" val="$3" tmp="$TXDIR/p.$$"
+    grep -q '^<!-- rev: ' "$f" || tx_die "${f#$REPO/} has no rev header"
+    awk -v fld="$field" -v line="<!-- $field: $val -->" '
+        $0 ~ "^<!-- " fld ": .* -->$" { if (!done) print line; done = 1; next }
+        { print }
+    ' "$f" > "$tmp" || tx_die "could not rewrite ${f#$REPO/}"
+    if ! grep -qxF "<!-- $field: $val -->" "$tmp"; then
+        awk -v line="<!-- $field: $val -->" '{ print } /^<!-- rev: / && !s { print line; s = 1 }' "$f" > "$tmp" \
+            || tx_die "could not rewrite ${f#$REPO/}"
+    fi
+    [ "$(grep -c "^<!-- $field: " "$tmp")" = 1 ] && grep -qxF "<!-- $field: $val -->" "$tmp" \
+        || tx_die "${f#$REPO/}: the $field header did not come out as exactly one line -- nothing written"
+    cat "$tmp" > "$f"
+}
+if [ "${1:-}" = "design" ] || [ "${1:-}" = "design-ruling" ]; then
+    tx_op="$1"; shift
+    tx_rev="${1:-}"; shift || true
+    [ -n "$tx_rev" ] || { echo "usage: $0 design REV --design=REF | design-ruling REV --ruling=STATE --design=REF" >&2; exit 1; }
+    tx_design=""; tx_ruling=""
+    tx_begin
+    for a in "$@"; do
+        case "$a" in
+            --design=*) tx_design="${a#*=}" ;;
+            --ruling=*) [ "$tx_op" = design-ruling ] || tx_die "design does not take --ruling; the ruling is the Reviewer's"
+                        tx_ruling="${a#*=}" ;;
+            *) tx_die "unknown option '$a'" ;;
+        esac
+    done
+    tx_rev_id "$tx_rev"
+    dsha="$(tx_resolve --design "$tx_design")" || exit 1
+    pfile="$RDIR/responses/$tx_rev.md"
+    [ -f "$pfile" ] || tx_die "$tx_rev: no response at ${pfile#$REPO/}"
+    if [ "$tx_op" = design ]; then
+        tx_put_header "$pfile" design "$dsha"
+        echo "reviewctl: $tx_rev submits design ${dsha:0:12}; commit it -- routing changes once it is on main"
+    else
+        case "$tx_ruling" in
+            ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED) ;;
+            *) tx_die "--ruling must be ACCEPTED, ACCEPTED-WITH-CHANGE or REJECTED" ;;
+        esac
+        [ "$(hdr "$pfile" design)" = "$dsha" ] \
+            || tx_die "$tx_rev: the response submits design '$(hdr "$pfile" design)', not $dsha -- rule on the current design"
+        rfile="$RDIR/$tx_rev.md"
+        [ -f "$rfile" ] || tx_die "$tx_rev: no review artifact at ${rfile#$REPO/}"
+        tx_put_header "$rfile" design-ruling "$tx_ruling $dsha"
+        echo "reviewctl: $tx_rev design ${dsha:0:12} $tx_ruling; commit it -- the ruling exists once it is on main"
+    fi
+    tx_cleanup
+    exit 0
+fi
+
 if [ "${1:-}" = "respond" ]; then
     shift
     tx_rev="${1:-}"; shift || true
@@ -999,7 +1118,7 @@ fi
 MODE=""
 case "${1:-}" in
     --generate|--verify|--migrate) MODE="${1#--}" ;;
-    *) echo "usage: $0 --generate | --verify | --migrate | --derive SHA [--threads] | approve REV ... | close REV ... | respond REV ..." >&2; exit 1 ;;
+    *) echo "usage: $0 --generate | --verify | --migrate | --derive SHA [--threads] | approve REV ... | close REV ... | respond REV ... | design REV ... | design-ruling REV ..." >&2; exit 1 ;;
 esac
 
 collect
