@@ -27,6 +27,11 @@ of one pinned commit:
 Nobody edits ledger rows manually; there is no committed ledger file to edit,
 and none is ever committed.
 
+**Where both sides read it (2026-11-28):** issue #1383 "Review ledger — whose move". The CI job
+`ledger` overwrites its body with the ledger of `main` on every push to `main`. A "Check" from the
+Owner means: read that issue first. `docs/STAN.md` is product state, refreshed once per release,
+and never answers whose move.
+
 The ledger is derived deterministically from small machine facts in the
 role-owned review, response and closure artifacts. Those files preserve
 evidence and authorship; they are not competing current-state tables.
