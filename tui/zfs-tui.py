@@ -3460,7 +3460,7 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
             cells.append([(u"-- " if ch.ascii else u"\u2500\u2500 ") + _(u"teraz %s") % time.strftime("%H:%M", time.localtime(r["at"])), u" ", u" ", u" ", u" ", u" "])
         elif r["kind"] == "grp":
             it = r["item"]
-            cells.append([(u"> " if ch.ascii else u"\25ba ") + r["name"], it.get("dir") or u" ", u" ", _(u"błąd przebiegu") if r["bad"] else u" ", u" ", u" "])
+            cells.append([(u"> " if ch.ascii else u"► ") + r["name"], it.get("dir") or u" ", u" ", _(u"błąd przebiegu") if r["bad"] else u" ", u" ", u" "])
         else:
             it = r["item"]
             # Na jednej osi czasu Co mowi tez, KTORYCH datasetow (pve10: dwa 'ab lokalny prune
