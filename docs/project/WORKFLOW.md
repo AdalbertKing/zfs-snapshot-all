@@ -65,8 +65,8 @@ the old numbers is in S10 and the measurements behind each change are in
 - **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A
   Pull Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`,
   `closures/`) is merged by the CI job `review-merge` when the gates are green. If that merge is
-  refused, the next agent to start a cycle merges it first. The Owner is never asked to merge,
-  to relay or to confirm a merge.
+  refused, the Reviewer reports `PENDING-MERGE #n` and the Implementer's next cycle merges it
+  first. The Owner is never asked to merge, to relay or to confirm a merge.
 - **Everything else is a mailbox note:** a comment on issue #1383. First line `To: Reviewer`,
   `To: Claude` or `To: Owner`, then `ANSWER-NEEDED` or `FYI`, at most 10 lines. The addressee
   answers there in its next cycle. A note changes no state and blocks nothing. A comment on a
@@ -74,8 +74,8 @@ the old numbers is in S10 and the measurements behind each change are in
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-1. Read issue #1383: the table and the comments newer than your last cycle. Merge any green
-   reviewer-only Pull Request left open.
+1. Read issue #1383: the table and the comments newer than your last cycle. The Implementer
+   also merges any green reviewer-only Pull Request left open.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** go on with the current package, then the next dependency-ready item of
@@ -153,8 +153,10 @@ a CHANGELOG edit reruns nothing.
 1. the CI gates (syntax, graph, ledger, release), which run on every push;
 2. every suite `test/impact.sh` selects for `origin/main...<head>`, run once on the final code
    tree:
-   - those CI can run: **one** dispatch of `tests.yml` on the head branch. It builds its matrix
-     from the impacted suites only, and its summary names what ran and what is owed on the lab;
+   - those CI can run: **one** dispatch of `tests.yml` on the head branch (while the repository
+     is private; on a public one the matrix runs on the Pull Request by itself). It builds its
+     matrix from the impacted suites only, and its summary names what ran and what is owed on
+     the lab;
    - those it cannot (root, real ZFS): `./test/remote-battery.sh <head> origin/main`, which runs
      only those (rc 0; rc 3 = `remote`, the second-host suite, is still owed by hand);
    - a diff that selects no suite is green on the gates alone: no dispatch, no battery.

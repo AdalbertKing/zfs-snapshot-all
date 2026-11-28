@@ -322,11 +322,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -u
-          changed=$(git diff --name-only "$BASE"...HEAD)
+          # The file list comes from the Pull Request itself, not from a diff of refs: a
+          # main that moved since the event would add its files to such a diff. A list
+          # that cannot be read merges nothing.
+          changed=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename') || changed=""
           if [ -z "$changed" ] || printf '%s\n' "$changed" \
                | grep -qvE '^docs/internal/reviews/(closures/)?REV-[0-9]{8}-[A-Z0-9]+\.md$'; then
             echo "not a reviewer-only Pull Request -> its author merges it"; exit 0
