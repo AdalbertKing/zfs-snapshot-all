@@ -22,6 +22,14 @@ when they change how the tool is used.
 - Daily report mail: the subject is written unfolded. Python 3.11 (Debian 12) folded it before an encoded
   word and left the space at the end of the line, so a mail client showed two spaces ("na  źródle").
 - Crontab block writer: the counts behind its line-count checks have their own status check.
+- In-flight hold and bookmark (REV-20261128-B01): the hold record is written before the hold and names
+  the snapshot's GUID; a hold is released, and a bookmark replaced, only when the outcome is proved.
+  Changes you can see: a run whose sent point could not be bookmarked while a hold stands (or on a
+  pvesr-managed source) now ends FAILED "Unanchored" instead of a warning -- the next run bookmarks it,
+  then releases. A hold whose snapshot changed name during the hold leaves the record PENDING and the
+  dataset FAILED until it is reconciled by hand (the log says how). A snapshot already held by another
+  job is no longer recorded as this run's hold. Released with the Owner's risk acceptance before the
+  Reviewer's verdict on the last round (`61ddcbdc`).
 
 ## [1.0.33] — 2026-11-27
 

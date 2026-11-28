@@ -1,7 +1,7 @@
 #!/bin/bash
 # release/publish-stage.sh -- the pve9 half of release/publish-via-pve9.sh. Not run by hand.
 #
-#   release/publish-stage.sh <dev-sha> <stage-dir> < private-name-list
+#   release/publish-stage.sh <dev-sha> <stage-dir> [--accept-open-review=REV-...] < private-name-list
 #
 # Runs release/publish.sh with --push, so every gate it has runs here (review state, review
 # coverage, scrub, name gate) -- on Linux, where they take seconds. The release clone fetches
@@ -17,6 +17,14 @@ die() { echo "publish-stage: $*" >&2; exit 1; }
 rev="${1:?usage: publish-stage.sh <dev-sha> <stage-dir>}"
 st="${2:?usage: publish-stage.sh <dev-sha> <stage-dir>}"
 case "$rev" in *[!0-9a-f]*|"") die "'$rev' is not a full SHA" ;; esac
+acc=""
+case "${3:-}" in
+    "") ;;
+    --accept-open-review=*)
+        acc="${3#*=}"
+        [[ "$acc" =~ ^REV-[0-9]{8}-[A-Z0-9]+(,REV-[0-9]{8}-[A-Z0-9]+)*$ ]] || die "bad --accept-open-review '$acc'" ;;
+    *) die "unknown option '$3'" ;;
+esac
 [ "${#rev}" -eq 40 ] || die "'$rev' is not a full SHA"
 dev="$(cd "$(dirname "$0")/.." && pwd)"
 [ "$(git -C "$dev" rev-parse HEAD)" = "$rev" ] || die "the dev checkout is not at $rev"
@@ -38,7 +46,7 @@ git -C "$st/rel" remote set-url --push origin "$st/out.git"
 # --local-stage (REV-20261113-B01): every gate runs, the push lands in out.git only, and the
 # current-dev-main decision stays with the PC half, which pushes the release. So a dry run of
 # a branch commit stages too.
-ZFS_NAME_DENYLIST="$dl" bash "$dev/release/publish.sh" "$rev" "$st/rel" --push --local-stage="$st/out.git" >&2
+ZFS_NAME_DENYLIST="$dl" bash "$dev/release/publish.sh" "$rev" "$st/rel" --push --local-stage="$st/out.git" ${acc:+--accept-open-review="$acc"} >&2
 out=$(git -C "$st/out.git" rev-parse refs/heads/main)
 [ "$out" != "$base" ] || die "publish.sh made no new release commit (unchanged tree?) -- nothing to push"
 [ "$(git -C "$st/out.git" rev-parse "$out^")" = "$base" ] || die "the staged commit is not one commit on top of the published release"

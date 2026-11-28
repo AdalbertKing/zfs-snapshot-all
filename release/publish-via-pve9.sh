@@ -1,11 +1,12 @@
 #!/bin/bash
 # release/publish-via-pve9.sh -- publish a release: pve9 builds it, this PC pushes it.
 #
-#   release/publish-via-pve9.sh [<dev-ref>] [--dry-run] [--no-lab]
+#   release/publish-via-pve9.sh [<dev-ref>] [--dry-run] [--no-lab] [--accept-open-review=REV-...[,REV-...]]
 #
 #   <dev-ref>   default origin/main (fetched first); resolved here to a full SHA
 #   --dry-run   build and check on pve9, fetch the commit here, do not push
 #   --no-lab    do not self-update the lab hosts after the push
+#   --accept-open-review=REV-...  the Owner's named risk acceptance (V3.7), passed to publish.sh
 #
 #   rc 0  published, and every lab host is at it (unless --no-lab); --dry-run: checked
 #   rc 1  NOT published: refused before the push, or the push failed and the release main
@@ -35,11 +36,17 @@ DL="${ZFS_NAME_DENYLIST:-/d/projekty/zfs-cron-configs/release-name-denylist.txt}
 LAB_HOSTS="${PUBLISH_LAB_HOSTS:-192.168.28.98 192.168.28.96 192.168.28.97}"
 STAGE="${PUBLISH_STAGE:-/root/relstage}"
 
-ref="origin/main" dry=0 lab=1
+ref="origin/main" dry=0 lab=1 acc=""
 for a in "$@"; do
     case "$a" in
         --dry-run) dry=1 ;;
         --no-lab) lab=0 ;;
+        --accept-open-review=*)
+            # Owner risk acceptance (V3.7), passed through to publish.sh's review gate. Data,
+            # not a command: REV ids only, or refused.
+            acc="${a#*=}"
+            [[ "$acc" =~ ^REV-[0-9]{8}-[A-Z0-9]+(,REV-[0-9]{8}-[A-Z0-9]+)*$ ]] \
+                || die "--accept-open-review needs REV ids (REV-YYYYMMDD-NNN[,...]), got '$acc'" ;;
         -*) die "unknown option '$a'" ;;
         *) ref="$a" ;;
     esac
@@ -82,7 +89,7 @@ if [ -f \$k ] && [ \"\$u\" = https://github.com/AdalbertKing/zfs-snapshot-all.gi
 git -C \$d remote set-url origin \$u
 git -C \$d fetch -q origin
 git -C \$d checkout -q --detach $rev
-bash \$d/release/publish-stage.sh $rev $STAGE"
+bash \$d/release/publish-stage.sh $rev $STAGE${acc:+ --accept-open-review=$acc}"
 out=$(pl "$remote" < "$DL") || die "the pve9 stage failed (its output is above)"
 line=$(printf '%s\n' "$out" | grep '^STAGED ' | tail -n 1)
 [ -n "$line" ] || die "pve9 did not report a staged commit"
