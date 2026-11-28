@@ -1497,10 +1497,6 @@ mirror_target() {
         log 0 "Mirror (-M) on '$tgt': no common base with '$src' -- NOTHING deleted"
         return 1
     fi
-    if ! printf '%s\n' "$tgt_list" | grep_q -xF -- "$base"; then
-        log 0 "Mirror (-M) on '$tgt': the common base '$base' is not on the target under that name (matched by GUID) -- order not provable, NOTHING deleted"
-        return 1
-    fi
     # REV-20261112-196 F1: "ON THE SOURCE" MEANS THE SAME GUID, the identity the transfer
     # itself uses (find_common_snapshot). This used to compare NAMES: a snapshot renamed on
     # the source was "no longer on the source" and its only copy here was destroyed, rc 0,
@@ -1572,10 +1568,32 @@ mirror_target() {
         log 0 "Mirror (-M) on '$tgt': the target lists $_ns snapshot(s) by name but $_cnt row(s) by GUID -- the lists disagree or changed while read, NOTHING deleted"
         return 1
     fi
+    # #61 (lab pve9b 2026-11-27): the common base is found by GUID, and its NAME may differ
+    # between the sides -- pvesr renames the snapshot it is receiving to @recv-<pid>-N while
+    # a replica sends it. Its place in the target's list is then taken by GUID too (the
+    # decision below is GUID-based already, REV-20261112-196). It used to need the source's
+    # name on the target: "order not provable", rc 1, on every first copy from a pvesr target.
+    # Still refused: a base whose GUID the target does not hold at all.
+    local tbase="$base"
+    if ! printf '%s\n' "$tgt_list" | grep_q -xF -- "$base"; then
+        local _bg="" _tn
+        while IFS=$'\t' read -r _n _g; do [ "$_n" = "$base" ] && _bg="$_g"; done <<< "$src_gl"
+        tbase=""
+        if [ -n "$_bg" ]; then
+            while IFS= read -r _tn; do
+                [ -n "$_tn" ] && [ "${tgt_guid[$_tn]:-}" = "$_bg" ] && { tbase="$_tn"; break; }
+            done <<< "$tgt_list"
+        fi
+        if [ -z "$tbase" ]; then
+            log 0 "Mirror (-M) on '$tgt': the common base '$base' is not on the target, by name or by GUID -- order not provable, NOTHING deleted"
+            return 1
+        fi
+        log 1 "Mirror (-M) on '$tgt': the common base is @$tbase here and @$base on the source (same GUID $_bg)"
+    fi
     local doomed=() kept=0 gone=0 stuck=0 reserved=0
     while IFS= read -r s; do
         [ -n "$s" ] || continue
-        [ "$s" = "$base" ] && break
+        [ "$s" = "$tbase" ] && break
         _g="${tgt_guid[$s]:-}"
         if [ -z "$_g" ]; then
             log 0 "Mirror (-M) on '$tgt': '$tgt@$s' is not in the target's GUID list (changed while it was read?) -- NOTHING deleted"
@@ -2598,7 +2616,7 @@ process_dataset() {
         # so release now instead of stranding it un-prunable forever. Target
         # is always local in snapget.sh.
         if [ -z "$(get_resume_token "$tgt_dataset" "" "")" ]; then
-            release_snapshot "$snapshot" "$remote_user" "$remote_host"
+            release_snapshot "$snapshot" "$remote_user" "$remote_host" "$sent_guid"
             clear_inflight_snap "$tgt_dataset" "$src_dataset"
         fi
         return 1
@@ -2650,7 +2668,7 @@ process_dataset() {
 
     # Transfer landed -- this snapshot is no longer "in flight", safe to prune
     # on the next delsnaps.sh run like any other.
-    release_snapshot "$snapshot" "$remote_user" "$remote_host"
+    release_snapshot "$snapshot" "$remote_user" "$remote_host" "$sent_guid"
     clear_inflight_snap "$tgt_dataset" "$src_dataset"
 
     # Under -w the leaf was created by recv, not by us, so it never got
@@ -2677,7 +2695,7 @@ process_dataset() {
     # which path got us here (common-base incremental, bookmark incremental,
     # or FULL) -- see record_send_bookmark in lib-zfs-snap.sh. Source may be
     # remote here.
-    [ $RECURSIVE -ne 1 ] && record_send_bookmark "$src_dataset" "$latest_snap" "$tgt_dataset" "$remote_user" "$remote_host" "$IDENTIFIER"
+    [ $RECURSIVE -ne 1 ] && record_send_bookmark "$src_dataset" "$latest_snap" "$tgt_dataset" "$remote_user" "$remote_host" "$IDENTIFIER" "$sent_guid"
 
     if [ "$SOURCE_KEEP" -gt 0 ]; then
         if [ $RECURSIVE -eq 1 ]; then

@@ -469,6 +469,15 @@ for m3v in install remove; do
         "$m3rc|$(grep -c . "$CRONTAB_DIR/.writes")|$m3same|$(case "$CRON_ERR" in *"could not render"*) echo yes ;; *) echo "no:$CRON_ERR" ;; esac)"
 done
 unset -f awk sed
+# REV-20261127-B02 round 2, residual: the counts feeding the line-count checks have their own
+# status. grep -c failing (rc 2, no number) used to turn into a wrong count; now it stops.
+grep() { case "$*" in "-cFf "*) return 2 ;; esac; command grep "$@"; }
+m3_seed; before="$(cat "$(tab)")"; : > "$CRONTAB_DIR/.writes"; CRON_ERR=""
+cron_block_ensure_line "$ME" zfs-backup-host '/root/scripts/capacity.sh' '0 2 * * * /root/scripts/capacity.sh' '(host)'
+m3rc=$?; unset -f grep
+m3same=differs; [ "$before" = "$(cat "$(tab)")" ] && m3same=same
+check "M3 a failing count (grep -c rc 2): rc 1, no write, crontab byte-identical, CRON_ERR names the count" "1|0|same|yes" \
+    "$m3rc|$(grep -c . "$CRONTAB_DIR/.writes")|$m3same|$(case "$CRON_ERR" in *"could not count"*) echo yes ;; *) echo "no:$CRON_ERR" ;; esac)"
 # Control: the same call with nothing failing does write (the checks above are not
 # passing because nothing ever writes).
 m3_seed; : > "$CRONTAB_DIR/.writes"

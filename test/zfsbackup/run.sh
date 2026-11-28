@@ -14968,6 +14968,17 @@ if [ "$(printf '%s\n' "$ur_act" | wc -l)" -eq 1 ] \
 else
     bad "installmedia: udev rule shape" "$(cat "$UR/r.rules")" "$ur_out"
 fi
+# #57 (pve2 2026-11-27): remove-media-trigger removes with --remove (and --install, kept for
+# the GUI); without either it is a plan that names --remove. Control: the plan leaves the file.
+cp "$UR/r.rules" "$UR/r2.rules"; cp "$UR/r.rules" "$UR/r3.rules"
+rm_plan=$( ( source "$ZFSBACKUP"; udevadm() { :; }; cmd_remove_media_trigger --rules="$UR/r2.rules" ) 2>&1 ); rm_p=$([ -f "$UR/r2.rules" ] && echo kept || echo gone)
+rm_rem=$( ( source "$ZFSBACKUP"; udevadm() { :; }; cmd_remove_media_trigger --remove --rules="$UR/r2.rules" ) 2>&1 ); rm_r=$([ -f "$UR/r2.rules" ] && echo kept || echo gone)
+( source "$ZFSBACKUP"; udevadm() { :; }; cmd_remove_media_trigger --install --rules="$UR/r3.rules" ) >/dev/null 2>&1; rm_i=$([ -f "$UR/r3.rules" ] && echo kept || echo gone)
+if [ "$rm_p:$rm_r:$rm_i" = "kept:gone:gone" ] && printf '%s' "$rm_plan" | grep -q 'repeat the same command with --remove'; then
+    ok "removemedia #57: no flag = plan naming --remove (file kept); --remove removes; --install still removes"
+else
+    bad "removemedia #57" "plan=$rm_p remove=$rm_r install=$rm_i" "$rm_plan" "$rm_rem"
+fi
 if command -v udevadm >/dev/null 2>&1 && udevadm verify --help >/dev/null 2>&1; then
     if udevadm verify "$UR/r.rules" >/dev/null 2>&1; then ok "installmedia: udevadm verify accepts the written rule"
     else bad "installmedia: udevadm verify" "$(udevadm verify "$UR/r.rules" 2>&1)"; fi
@@ -15165,8 +15176,9 @@ fi
 p6=$(U46_PV=1 U183_FREE=1 u183p); p7=$(U46_PV=1 U46_X=vm-100 U183_FREE=1 u183p)
 if printf '%s' "$p6" | grep -q 'a Proxmox replication (pvesr) target is in this replica: hdd/data/vm-100-disk-0\. pvesr receives there' \
    && ! printf '%s' "$p6" | grep -q 'replica: hdd/data/vm-100-disk-0 hdd/data/vm-101' \
+   && printf '%s' "$p6" | grep -q 'the FIRST copy is a full one.*every later copy only for its increment' \
    && ! printf '%s' "$p2$p7" | grep -q 'pvesr) target'; then
-    ok "addreplica #46: a source holding a pvesr target is named in a warning with --exclude-child; none without one or with it left out"
+    ok "addreplica #46/#62: a source holding a pvesr target is named in a warning (first copy full, later ones only their increment) with --exclude-child; none without one or with it left out"
 else
     bad "addreplica #46: pvesr target warning" "pv: $(printf '%s' "$p6" | grep -i pvesr)" "excluded: $(printf '%s' "$p7" | grep -i pvesr)"
 fi

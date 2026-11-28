@@ -6382,7 +6382,8 @@ if [ "$CHECK_ONLY" -eq 0 ] && [ -x "${REPO_DIR:-}/zfs-backup.sh" ]; then
         esac
     else
         _site=$("$REPO_DIR/zfs-backup.sh" settings get alerts.site 2>/dev/null | tail -1)
-        case "$_site" in ''|-) warn "no installation name for mails: every subject and sender says '[BEZ FIRMY] <host>' until it is set. Set it: --site=FIRM, or zfs-backup settings set alerts.site FIRM (F10)" ;; esac
+        # #64: unset is a valid state now (the full host name names the mails), so it is said, not warned.
+        case "$_site" in ''|-) log "no firm name for mails: subjects and senders carry the full host name. To put a firm in front of it: --site=FIRM, or zfs-backup settings set alerts.site FIRM (F10)" ;; esac
     fi
 fi
 

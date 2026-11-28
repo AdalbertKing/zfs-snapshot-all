@@ -5651,6 +5651,28 @@ if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--instal
 else
     bad "replica F1: flagi i obietnice planu" "$F1C_ZB" "$F1N_ZB" "$(printf '%s\n' "$F1C_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$F1N_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)"
 fi
+# (1g) #62 (wlasciciel 2026-11-28, "Ostrzezenie dokladne"): cel pvesr w zrodle -> plan mowi,
+#      ze pvesr pada na czas kopii (pierwsza pelna, potem przyrosty). Atrapa zfs zwraca
+#      migawke __replicate_ pod hdd/backups. Kontrola: (1f) -- bez niej linii nie ma.
+cp "$RP/bin/zfs" "$RP/bin/zfs.orig"
+printf '#!/bin/sh\necho "zfs $*" >> "$NR_DIR/zb.log"\ncase "$*" in *"-t filesystem,volume"*) printf "hdd\\nhdd/backups\\nhdd/backups/192.168.28.96\\nhdd/backups/192.168.28.96/hdd/vm\\nhdd/data\\n" ;; *"-t snapshot"*hdd/backups*) printf "hdd/backups/192.168.28.96/hdd/vm@__replicate_100-0_1\\n" ;; esac\nexit 0\n' > "$RP/bin/zfs"
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}usb2h
+0${T}collector
+0${T}removable
+0${T}repl
+0${T}0 22 * * 5
+0${T}
+0${T}
+" RP_TREE='goto:hdd/backups,space,enter')
+F1P_WT="$(cat "$RP/wt.log")"
+mv "$RP/bin/zfs.orig" "$RP/bin/zfs"
+if has "$F1P_WT" 'UWAGA pvesr: hdd/backups/192.168.28.96/hdd/vm -- cel replikacji Proxmox' && has "$F1P_WT" 'pierwsza kopia jest pełna' \
+   && ! has "$F1C_WT" 'UWAGA pvesr'; then
+    ok "replica #62: cel pvesr w zrodle -> plan ostrzega (pierwsza kopia pelna, potem przyrost); bez celu pvesr -- nic"
+else
+    bad "replica #62: ostrzezenie pvesr w planie" "$(printf '%s\n' "$F1P_WT" | grep -F 'pvesr' | head -2 | cut -c1-250)" "$(cat "$RP/err")"
+fi
 # (3): "tylko po wlozeniu" nie pyta o B, regula i tak zakladana; bez --on-insert w komendzie
 RPOUT=$(rp_run "0${T}usb3
 0${T}keep

@@ -46,6 +46,11 @@ change impacts no suite). rc 3 means every suite
 that ran passed but `remote` (second host) is still owed: run it by hand and record it
 in the Pull Request. rc 2 means the selection itself failed (REV-20261116-199) and is
 never green. The summary goes in the Pull Request body before the merge.
+**No other battery (Owner, 2026-11-28, W10 mechanism).** The battery is only
+`remote-battery.sh`; a single suite is only `./test/remote-suite.sh <suite> <ref>`; by hand,
+only `test/remote/run.sh`. A hand-written suite loop on a lab host replaced this three times,
+the last one for over an hour on 2026-11-28. `.claude/hooks/suites-on-pve9.sh` refuses it over
+plink/ssh and as a pscp'd script (E148).
 
 ## W3. Lane-D round: one focused evidence set (target <=45 minutes, not a waiting period)
 

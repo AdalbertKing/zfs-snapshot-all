@@ -11,7 +11,26 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) exit 0 ;; esac
 in=$(cat)
 cmd=$(printf '%s' "$in" | python -c 'import sys,json; print(json.load(sys.stdin).get("tool_input",{}).get("command",""))' 2>/dev/null) || cmd=$in
 [ -n "$cmd" ] || exit 0
-printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])(plink|ssh)[[:space:]]' && exit 0
+# Owner 2026-11-28 ("Dlaczego wciąż to robisz?", E148): a hand-written suite loop on a lab
+# host, sent over plink or as a pscp'd script, replaced test/remote-battery.sh three times and
+# cost hours. A suite on a lab host goes through ./test/remote-battery.sh <head> origin/main
+# (the battery) or ./test/remote-suite.sh <suite> <ref> (one suite, nonroot handled there).
+# Only the manual second-host campaign test/remote/run.sh is run by hand.
+SUITE_RE='test/(run\.sh|[A-Za-z0-9_-]+/run\.sh|[A-Za-z0-9_-]+/\$|\$[A-Za-z_]+/)|for[[:space:]]+[a-z_]+[[:space:]]+in[^;]*(alertmail|cron|tui|zfsbackup|snapsend|scenarios|mediagate)'
+lab_refuse() {
+    echo "REFUSED (owner rule 2026-11-28, .claude/hooks/suites-on-pve9.sh, WORKFLOW W2): $1. A lab suite runs only through ./test/remote-battery.sh <head> origin/main (battery) or ./test/remote-suite.sh <suite> <ref> (one suite); test/remote/run.sh by hand. No hand-written suite loops." >&2
+    exit 2
+}
+if printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])pscp[[:space:]]'; then
+    for f in $cmd; do
+        [ -f "$f" ] || continue
+        sed 's#test/remote/run\.sh##g' "$f" | grep -Eq "$SUITE_RE" && lab_refuse "pscp sends '$f', a script that runs suites itself"
+    done
+fi
+if printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])(plink|ssh)[[:space:]]'; then
+    printf '%s' "$cmd" | sed 's#test/remote/run\.sh##g' | grep -Eq "$SUITE_RE" && lab_refuse "a suite started by hand over plink/ssh"
+    exit 0
+fi
 refuse() {
     echo "REFUSED (owner rule, .claude/hooks/suites-on-pve9.sh): $1 does not run on this Windows box. Run it on the pve9 clone (plink root@192.168.28.99 ...) or let CI run it. Here: bash -n, cut-out cases." >&2
     exit 2

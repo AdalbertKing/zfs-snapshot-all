@@ -689,12 +689,27 @@ abort_held_snapshot() {
 }
 
 release_snapshot() {
-    local snap="$1" remote_user="${2:-}" remote_host="${3:-}"
+    local snap="$1" remote_user="${2:-}" remote_host="${3:-}" guid="${4:-}"
     if [ -n "$remote_host" ]; then
-        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '$snap'" 2>/dev/null || true
+        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '$snap'" 2>/dev/null && return 0
     else
-        zfs release "$HOLD_TAG" "$snap" 2>/dev/null || true
+        zfs release "$HOLD_TAG" "$snap" 2>/dev/null && return 0
     fi
+    # #61: the held snapshot may have been renamed while it was sent; its hold went with
+    # it, and a release by the old name left it held -- undeletable -- for good. With the
+    # sent GUID the hold is released under the snapshot's current name.
+    [ -n "$guid" ] || return 0
+    local _gl _alt
+    _gl=$(RECURSIVE=0 get_snapshot_guids "${snap%@*}" "$remote_user" "$remote_host") || return 0
+    _alt=$(printf '%s\n' "$_gl" | awk -F'\t' -v g="$guid" '$2 == g { print $1; exit }')
+    [ -n "$_alt" ] && [ "$_alt" != "${snap#*@}" ] || return 0
+    log 1 "Hold: ${snap} is now @${_alt} on the source (same GUID $guid) -- releasing it there"
+    if [ -n "$remote_host" ]; then
+        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs release '$HOLD_TAG' '${snap%@*}@${_alt}'" 2>/dev/null || true
+    else
+        zfs release "$HOLD_TAG" "${snap%@*}@${_alt}" 2>/dev/null || true
+    fi
+    return 0
 }
 
 # Which exact snapshot is currently held for a given target -- tracked
@@ -3594,7 +3609,23 @@ record_send_bookmark() {
     local remote_user="${4:-}"
     local remote_host="${5:-}"
     local identifier="${6:-}"
+    local sent_guid="${7:-}"
     local tag mark full
+    # #61 (lab pve9b 2026-11-27): the snapshot may carry another name by now -- pvesr renames
+    # the one it is receiving to @recv-<pid>-N while a replica sends it, and its next forced
+    # receive destroys it. A bookmark by the old name failed ("dataset does not exist"), and
+    # once @recv-... was gone neither side had a common point: every later run refused, a
+    # full resend. The bookmark follows the GUID that was sent, whatever the name is now.
+    if [ -n "$sent_guid" ]; then
+        local _gl _alt
+        if _gl=$(get_snapshot_guids "$src_dataset" "$remote_user" "$remote_host"); then
+            _alt=$(printf '%s\n' "$_gl" | awk -F'\t' -v g="$sent_guid" '$2 == g { print $1; exit }')
+            if [ -n "$_alt" ] && [ "$_alt" != "$sent_snap" ]; then
+                log 1 "Bookmark: ${src_dataset}@${sent_snap} is now @${_alt} on the source (same GUID $sent_guid) -- bookmarking that"
+                sent_snap="$_alt"
+            fi
+        fi
+    fi
     tag=$(bookmark_target_tag "$tgt_dataset" "$identifier")
     mark="tgt-${tag}"
     full="${src_dataset}#${mark}"
