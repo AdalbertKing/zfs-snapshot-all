@@ -649,23 +649,9 @@ pvesr_planned_gone() {
     return 1
 }
 
-# Best-effort: a hold that fails to apply (e.g. a non-root user missing the
-# delegated 'hold' permission) must not abort a backup that would otherwise
-# succeed -- it just runs without the extra protection.
-hold_snapshot() {
-    local snap="$1" remote_user="${2:-}" remote_host="${3:-}"
-    if is_pvesr_managed "${snap%@*}" "$remote_user" "$remote_host"; then
-        log 2 "Not holding $snap -- ${snap%@*} is replicated by Proxmox VE (pvesr); a hold there blocks its forced receive and wedges replication"
-        return 0
-    fi
-    if [ -n "$remote_host" ]; then
-        ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "zfs hold '$HOLD_TAG' '$snap'" 2>/dev/null \
-            || log 2 "Could not place hold on $snap (missing delegated 'hold'?) -- continuing without in-flight protection"
-    else
-        zfs hold "$HOLD_TAG" "$snap" 2>/dev/null \
-            || log 2 "Could not place hold on $snap (missing delegated 'hold'?) -- continuing without in-flight protection"
-    fi
-}
+# The hold itself is placed by acquire_inflight (below): best-effort as before -- a hold
+# that fails to apply (a non-root user missing the delegated 'hold' permission) does not
+# abort a backup -- but only after its record is durable, and its outcome is read by GUID.
 
 # Best-effort in the other direction too: releasing a hold that is already
 # gone (already released, or never got placed) is not an error worth failing
@@ -723,21 +709,24 @@ snap_name_by_guid() {
 # when no snapshot of the dataset carries the tag at all -- a renamed, still-held snapshot
 # keeps the record, with the command to finish it by hand.
 release_held() {
-    local snap="$1" guid="$2" ru="${3:-}" rh="${4:-}" ds="${1%@*}" name rc
+    local snap="$1" guid="$2" ru="${3:-}" rh="${4:-}" ds="${1%@*}" name rc i
     if [ -n "$guid" ]; then
-        name=$(snap_name_by_guid "$ds" "$guid" "$ru" "$rh"); rc=$?
-        if [ $rc -eq 1 ]; then
-            log 2 "Hold: no snapshot of $ds carries GUID $guid any more -- its hold went with it"
-            return 0
-        fi
-        if [ $rc -ne 0 ]; then
-            log 0 "Hold: could not find which snapshot of $ds carries GUID $guid (list unreadable or ambiguous) -- the hold '$HOLD_TAG' on it is not proved gone"
-            return 1
-        fi
-        [ "$name" != "${snap#*@}" ] && log 1 "Hold: ${snap} is now ${ds}@${name} on the source (same GUID $guid) -- releasing it there"
-        release_hold_verified "${ds}@${name}" "$ru" "$rh"; rc=$?
-        [ $rc -eq 3 ] && rc=0
-        return $rc
+        # REV-20261128-B01 round 3 (W6 design 4): the outcome is read by the GUID, never by
+        # the name a lookup gave -- a rename between the lookup and the release would make
+        # "that name is gone" look like "released" while the renamed snapshot keeps the hold.
+        for i in 1 2 3; do
+            name=$(guid_hold_state "$ds" "$guid" "$ru" "$rh"); rc=$?
+            case $rc in
+                0) return 0 ;;
+                1) [ "$name" != "${snap#*@}" ] && log 1 "Hold: ${snap} is now ${ds}@${name} on the source (same GUID $guid) -- releasing it there"
+                   zfs_at "$ru" "$rh" release "$HOLD_TAG" "${ds}@${name}" >/dev/null 2>&1 ;;
+                *) log 0 "Hold: could not read which snapshot of $ds carries GUID $guid, or its holds (unreadable, ambiguous, or renamed while read) -- the hold '$HOLD_TAG' on it is not proved gone"
+                   return 1 ;;
+            esac
+        done
+        name=$(guid_hold_state "$ds" "$guid" "$ru" "$rh") && return 0
+        log 0 "Hold: '$HOLD_TAG' is still on the snapshot of $ds carrying GUID $guid${name:+ (now @$name)} after 3 releases"
+        return 1
     fi
     release_hold_verified "$snap" "$ru" "$rh"; rc=$?
     [ $rc -eq 0 ] && return 0
@@ -773,6 +762,86 @@ snaps_held_by_tag() {
     printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { print $1 }'
 }
 
+# zfs_at <user> <host> <zfs args...>: one zfs call, local when <host> is empty. Its status
+# is the call's (ssh's 255 included); output and stderr are the caller's.
+zfs_at() {
+    local ru="$1" rh="$2"; shift 2
+    if [ -n "$rh" ]; then ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs $(printf "'%s' " "$@")"
+    else zfs "$@"; fi
+}
+
+# guid_hold_state <dataset> <guid> [user] [host]  (REV-20261128-B01 round 3)
+#   0  no snapshot carries <guid>, or the one that does is read without HOLD_TAG
+#   1  the snapshot carrying <guid> holds HOLD_TAG; its current short name is printed
+#   2  not known: lookup unreadable or ambiguous, holds unreadable, or renamed on every read
+# The name is looked up again after `zfs holds`: an answer read under a name that moved
+# meanwhile belongs to whatever carries that name now, so it is read again (3 times).
+guid_hold_state() {
+    local ds="$1" g="$2" ru="${3:-}" rh="${4:-}" n n2 out hrc rc i
+    for i in 1 2 3; do
+        n=$(snap_name_by_guid "$ds" "$g" "$ru" "$rh"); rc=$?
+        [ $rc -eq 1 ] && return 0
+        [ $rc -eq 0 ] || return 2
+        out=$(zfs_at "$ru" "$rh" holds -H "${ds}@${n}" 2>/dev/null); hrc=$?
+        n2=$(snap_name_by_guid "$ds" "$g" "$ru" "$rh"); rc=$?
+        [ $rc -eq 1 ] && return 0
+        [ $rc -eq 0 ] || return 2
+        [ "$n2" = "$n" ] || continue
+        [ $hrc -eq 0 ] || return 2
+        if printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { f = 1 } END { exit !f }'; then
+            printf '%s\n' "$n"; return 1
+        fi
+        return 0
+    done
+    return 2
+}
+
+# acquire_inflight <tgt> <src> <snapshot> <guid> [user] [host]  (REV-20261128-B01 round 3,
+# W6 design 2 and ruling 1). The record is written and read back BEFORE the hold, so a hold
+# never exists without the reference that releases it.
+#   0  held with its record; or not held by policy (pvesr) or best-effort (hold refused and
+#      proved absent by the GUID) -- then no record is left; or the hold outcome is unknown
+#      and the record is KEPT for release_inflight
+#   1  the record could not be written and read back, or the held name no longer carries
+#      <guid>: the member fails (no hold, or the wrong one released)
+acquire_inflight() {
+    local tgt="$1" src="$2" snap="$3" g="$4" ru="${5:-}" rh="${6:-}" got rc
+    if is_pvesr_managed "${snap%@*}" "$ru" "$rh"; then
+        log 2 "Not holding $snap -- ${snap%@*} is replicated by Proxmox VE (pvesr); a hold there blocks its forced receive and wedges replication"
+        return 0
+    fi
+    if [ -z "$g" ]; then
+        log 2 "Not holding $snap -- its GUID is not known, and a hold without the GUID in its record could not be released safely; continuing without in-flight protection"
+        return 0
+    fi
+    if ! write_inflight_record "$tgt" "$src" "$snap" "$g"; then
+        log 0 "Could not write and read back the in-flight record of $snap ($(inflight_snap_file "$tgt" "$src")) -- no hold placed, failing this member"
+        return 1
+    fi
+    if zfs_at "$ru" "$rh" hold "$HOLD_TAG" "$snap" >/dev/null 2>&1; then
+        # Identity around the acquisition: the name held must still be the GUID recorded.
+        got=$(zfs_at "$ru" "$rh" get -H -o value guid "$snap" 2>/dev/null)
+        [ "$got" = "$g" ] && return 0
+        log 0 "Held $snap, but it no longer carries GUID $g (now '${got:-unreadable}') -- releasing that hold and failing this member"
+        if release_hold_verified "$snap" "$ru" "$rh"; then
+            clear_inflight_snap "$tgt" "$src" || log 0 "Could not remove the in-flight record $(inflight_snap_file "$tgt" "$src")"
+        else
+            log 0 "The hold '$HOLD_TAG' on $snap is not proved released; release it by hand: zfs release $HOLD_TAG $snap"
+        fi
+        return 1
+    fi
+    # A refused hold is not proof that there is none (ssh 255 after the remote applied it).
+    guid_hold_state "${snap%@*}" "$g" "$ru" "$rh" >/dev/null; rc=$?
+    case $rc in
+        0) clear_inflight_snap "$tgt" "$src" \
+               || log 0 "Could not remove the in-flight record $(inflight_snap_file "$tgt" "$src") of a hold that was not placed"
+           log 2 "Could not place hold on $snap (missing delegated 'hold'?) -- continuing without in-flight protection" ;;
+        1) log 1 "zfs hold on $snap reported a failure, but the hold is there (GUID $g) -- keeping its record" ;;
+        *) log 0 "zfs hold on $snap failed and whether it is held is not known -- keeping its record for a later release" ;;
+    esac
+    return 0
+}
+
 # bookmark_resumed <src> <tgt> <src_user> <src_host> <tgt_user> <tgt_host>
 # After a RESUMED transfer, before its hold is released (REV-20261128-B01 round 2): the
 # resume branch returns without the normal path's bookmark, so a pvesr target could destroy
@@ -780,31 +849,82 @@ snaps_held_by_tag() {
 # target's new head -- the next run would need a full resend. The record's GUID is
 # bookmarked, but only when exactly one target snapshot carries it (the stream landed).
 bookmark_resumed() {
-    local src="$1" tgt="$2" su="$3" sh="$4" tu="$5" th="$6" g n
+    local src="$1" tgt="$2" su="$3" sh="$4" tu="$5" th="$6" st g n
     [ "${RECURSIVE:-0}" -ne 1 ] || return 0
-    g=$(read_inflight_guid "$tgt" "$src")
-    if [ -z "$g" ]; then
-        log 1 "Bookmark after the resume: the in-flight record has no GUID (written before 2026-11-28) -- not refreshed"
-        return 1
-    fi
+    st=$(read_inflight_state "$tgt" "$src")
+    case "$st" in
+        none) log 1 "Bookmark after the resume: no in-flight record (no hold was placed) -- not refreshed"; return 1 ;;
+        ok*) ;;
+        *) log 1 "Bookmark after the resume: the in-flight record has no usable GUID (older or malformed) -- not refreshed"; return 1 ;;
+    esac
+    g=$(printf '%s\n' "$st" | cut -f3)
+    # Ruling 2: anchor only after the target is proved to carry the GUID (the stream landed).
     if ! snap_name_by_guid "$tgt" "$g" "$tu" "$th" >/dev/null; then
         log 1 "Bookmark after the resume: no single snapshot of $tgt carries GUID $g -- not refreshed"
         return 1
     fi
-    n=$(read_inflight_snap "$tgt" "$src"); n="${n#*@}"
+    n=$(printf '%s\n' "$st" | cut -f2); n="${n#*@}"
     record_send_bookmark "$src" "$n" "$tgt" "$su" "$sh" "${IDENTIFIER:-}" "$g"
+}
+
+# unanchored <tgt> <src> [src_user] [src_host]: called when the bookmark of the sent point
+# was not made (round 3, W6 design 9). rc 1 = the member fails: a hold stands, and it is KEPT
+# with its record until a run anchors that point; or the source is pvesr's, which holds
+# nothing, so nothing protects the sent point any more. rc 0 = neither (no hold was placed
+# on a source that is not pvesr's): a warning, as before.
+unanchored() {
+    local tgt="$1" src="$2" su="${3:-}" sh="${4:-}"
+    if [ "$(read_inflight_state "$tgt" "$src")" != none ]; then
+        log 0 "Unanchored: no verified bookmark carries the point just sent from $src -- its hold '$HOLD_TAG' and record are KEPT, reported as FAILED; the next run makes the bookmark, then releases"
+        return 1
+    fi
+    if is_pvesr_managed "$src" "$su" "$sh"; then
+        log 0 "Unanchored: no verified bookmark carries the point just sent from $src, which Proxmox VE replicates and which is never held -- pvesr may destroy that snapshot, and the next run may need a full resend. Reported as FAILED"
+        return 1
+    fi
+    log 1 "Warning: no verified bookmark carries the point just sent from $src (no hold was placed) -- the common snapshot alone anchors the next increment"
+    return 0
+}
+
+# anchor_stale_inflight <src> <tgt> <su> <sh> <tu> <th>: before a NEW hold replaces the
+# record of an earlier run (round 3, W6 design 9): that run's point is bookmarked first when
+# the target still carries its GUID. rc 0 = anchored, or nothing to anchor (no record with a
+# GUID, -R, the target no longer carries it); rc 1 = the target carries it and no bookmark
+# could be made, or the target could not be read -- the hold stays, the member fails.
+anchor_stale_inflight() {
+    local src="$1" tgt="$2" su="$3" sh="$4" tu="$5" th="$6" st g n rc
+    [ "${RECURSIVE:-0}" -ne 1 ] || return 0
+    st=$(read_inflight_state "$tgt" "$src")
+    case "$st" in ok*) ;; *) return 0 ;; esac
+    g=$(printf '%s\n' "$st" | cut -f3)
+    snap_name_by_guid "$tgt" "$g" "$tu" "$th" >/dev/null; rc=$?
+    [ $rc -eq 1 ] && return 0
+    if [ $rc -ne 0 ]; then
+        log 0 "Could not read whether $tgt still carries GUID $g (the earlier run's point) -- keeping its hold and failing this member"
+        return 1
+    fi
+    n=$(printf '%s\n' "$st" | cut -f2); n="${n#*@}"
+    record_send_bookmark "$src" "$n" "$tgt" "$su" "$sh" "${IDENTIFIER:-}" "$g" && return 0
+    log 0 "The earlier run's point (GUID $g) is still not anchored by a bookmark -- keeping its hold and failing this member"
+    return 1
 }
 
 # release_inflight <tgt> <src> [remote_user] [remote_host]: release the hold the record
 # names and drop the record only when the hold is proved gone. rc 1 = the record stays.
 release_inflight() {
-    local tgt="$1" src="$2" ru="${3:-}" rh="${4:-}" snap guid
-    snap=$(read_inflight_snap "$tgt" "$src")
-    [ -n "$snap" ] || return 0
-    guid=$(read_inflight_guid "$tgt" "$src")
+    local tgt="$1" src="$2" ru="${3:-}" rh="${4:-}" st snap guid
+    st=$(read_inflight_state "$tgt" "$src")
+    case "$st" in
+        none) return 0 ;;
+        bad) log 0 "The in-flight record $(inflight_snap_file "$tgt" "$src") is unreadable or malformed -- kept; the hold it stands for is not known to be gone. Check it and 'zfs holds' on $src's snapshots by hand"
+             return 1 ;;
+    esac
+    snap=$(printf '%s\n' "$st" | cut -f2)
+    guid=$(printf '%s\n' "$st" | cut -f3)
     if release_held "$snap" "$guid" "$ru" "$rh"; then
-        clear_inflight_snap "$tgt" "$src"
-        return 0
+        clear_inflight_snap "$tgt" "$src" && return 0
+        log 0 "The hold of $snap is gone, but its record $(inflight_snap_file "$tgt" "$src") could not be removed"
+        return 1
     fi
     log 0 "Keeping the in-flight record of $snap${guid:+ (GUID $guid)} -> $tgt: its hold '$HOLD_TAG' is not proved gone. The next run retries the release before it places a new hold; by hand: zfs release $HOLD_TAG <the snapshot carrying that GUID>"
     return 1
@@ -826,16 +946,47 @@ inflight_snap_file() {
 # 2026-11-28; a record without line 2 is an older one and is read by name only). Line 1
 # stays alone on its line: clean-relationships.sh matches the record's lines exactly and
 # adopt_legacy_state reads the name's dataset.
-record_inflight_snap() {
-    printf '%s\n%s\n' "$3" "${4:+guid $4}" > "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null || true
+# write_inflight_record <tgt> <src> <snapshot> <guid>: temp file, mv, read back (round 3,
+# W6 design 2). rc 1 = not durable; no record of this run is left half-written. The temp
+# name starts with a dot so clean-relationships.sh's `*.inflight-snap.*` never reads it.
+write_inflight_record() {
+    local f t
+    f=$(inflight_snap_file "$1" "${2:-}")
+    t="$(dirname "$f")/.$(basename "$f").tmp.$$"
+    { printf '%s\nguid %s\n' "$3" "$4" > "$t"; } 2>/dev/null || { rm -f "$t"; return 1; }
+    mv -f "$t" "$f" 2>/dev/null || { rm -f "$t"; return 1; }
+    [ "$(read_inflight_state "$1" "${2:-}")" = "$(printf 'ok\t%s\t%s' "$3" "$4")" ]
+}
+
+# read_inflight_state <tgt> <src> (round 3, W6 design 3) prints one line:
+#   none              no record
+#   ok<TAB>N<TAB>G    snapshot N, GUID G
+#   legacy<TAB>N      written before 2026-11-28: line 2 absent or empty
+#   bad               unreadable, line 1 not <dataset>@<snap>, or line 2 not "guid <digits>"
+read_inflight_state() {
+    local f l1 l2 l3 g
+    f=$(inflight_snap_file "$1" "${2:-}")
+    [ -e "$f" ] || { echo none; return 0; }
+    { l1=$(sed -n 1p "$f") && l2=$(sed -n 2p "$f") && l3=$(sed -n '3,$p' "$f"); } 2>/dev/null \
+        || { echo bad; return 0; }
+    case "$l1" in *@*) ;; *) echo bad; return 0 ;; esac
+    [ -z "$l3" ] || { echo bad; return 0; }
+    if [ -z "$l2" ]; then printf 'legacy\t%s\n' "$l1"; return 0; fi
+    g="${l2#guid }"
+    case "$l2:$g" in
+        "guid "*:[0-9]*) case "$g" in *[!0-9]*) echo bad ;; *) printf 'ok\t%s\t%s\n' "$l1" "$g" ;; esac ;;
+        *) echo bad ;;
+    esac
 }
 
 read_inflight_snap() {
-    head -n 1 "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null
+    local s; s=$(read_inflight_state "$1" "${2:-}")
+    case "$s" in ok*|legacy*) printf '%s\n' "$s" | cut -f2 ;; esac
 }
 
 read_inflight_guid() {
-    sed -n '2s/^guid \([0-9][0-9]*\)$/\1/p' "$(inflight_snap_file "$1" "${2:-}")" 2>/dev/null
+    local s; s=$(read_inflight_state "$1" "${2:-}")
+    case "$s" in ok*) printf '%s\n' "$s" | cut -f3 ;; esac
 }
 
 clear_inflight_snap() {
@@ -853,19 +1004,27 @@ clear_inflight_snap() {
 # REV-20261125-B01 F1: the record is the ONLY reference to that hold, so it is dropped only
 # when the hold is known to be gone; release_snapshot's blanket `|| true` is not that.
 # rc 1 = not known (ssh failed, release refused, holds unreadable): the record stays for a
-# later run and the caller must not place a new hold over it (record_inflight_snap would
+# later run and the caller must not place a new hold over it (acquire_inflight would
 # overwrite the reference) -- it fails this member before anything is touched.
 release_stale_inflight() {
-    local tgt="$1" src="$2" snap="$3" remote_user="${4:-}" remote_host="${5:-}" guid="${6:-}" old oldg
-    old=$(read_inflight_snap "$tgt" "$src")
-    [ -n "$old" ] || return 0
-    oldg=$(read_inflight_guid "$tgt" "$src")
-    # The same snapshot is the same GUID (REV-20261128-B01 F1); a name alone is the same
-    # snapshot only when neither side has a GUID to compare.
-    if [ -n "$oldg" ] && [ -n "$guid" ]; then
+    local tgt="$1" src="$2" snap="$3" remote_user="${4:-}" remote_host="${5:-}" guid="${6:-}" st old oldg
+    st=$(read_inflight_state "$tgt" "$src")
+    case "$st" in
+        none) return 0 ;;
+        bad) release_inflight "$tgt" "$src" "$remote_user" "$remote_host"; return 1 ;;
+    esac
+    old=$(printf '%s\n' "$st" | cut -f2)
+    oldg=$(printf '%s\n' "$st" | cut -f3)
+    # Round 3 (W6 design 6, ruling 3): the same snapshot is the same GUID. A record GUID
+    # with no new GUID to compare is not known to be the same: fail before anything is
+    # written. A legacy record (no GUID) is never "the same" by its name alone -- it is
+    # released by the legacy rule first, and a new hold follows only when that is proved.
+    if [ -n "$oldg" ]; then
+        if [ -z "$guid" ]; then
+            log 0 "The in-flight record names $old (GUID $oldg), and the GUID of $snap is not known -- not known to be the same snapshot; keeping the record and failing this member"
+            return 1
+        fi
         [ "$oldg" = "$guid" ] && return 0
-    else
-        [ "$old" = "$snap" ] && return 0
     fi
     log 1 "Releasing the hold on $old${oldg:+ (GUID $oldg)} -- left by an earlier transfer whose resume state or cleanup is gone"
     if ! release_inflight "$tgt" "$src" "$remote_user" "$remote_host"; then
@@ -3749,45 +3908,87 @@ record_send_bookmark() {
         return 1
     fi
     [ "$name" != "$sent_snap" ] && log 1 "Bookmark: ${src_dataset}@${sent_snap} is now @${name} on the source (same GUID $sent_guid) -- bookmarking that"
-    # 1. a new bookmark beside the old one, proved to carry the sent GUID;
-    # 2. the old one destroyed; 3. the final name made the same way; 4. the spare destroyed.
-    # find_bookmark_base matches bookmarks by GUID, not by name, so if step 3 fails the
-    # spare still anchors the next increment.
-    bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
-    if ! bm_zfs "$remote_user" "$remote_host" bookmark "${src_dataset}@${name}" "$new" "$sent_guid"; then
-        bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
-        log 1 "Warning: failed to refresh bookmark $full: could not make $new with GUID $sent_guid -- the previous one stays (non-fatal)"
+    # Round 3 (W6 design 8, ruling 2): both members are read first, a member is destroyed only
+    # while the OTHER one exists with a verified GUID, and a new member is made before the one
+    # it replaces goes. An unknown read destroys nothing. find_bookmark_base matches by GUID,
+    # so whichever member carries the sent GUID anchors the next increment.
+    local fg ng frc nrc snapf="${src_dataset}@${name}" ru="$remote_user" rh="$remote_host"
+    fg=$(bm_zfs "$ru" "$rh" state "$full"); frc=$?
+    ng=$(bm_zfs "$ru" "$rh" state "$new"); nrc=$?
+    if [ $frc -eq 2 ] || [ $nrc -eq 2 ]; then
+        log 1 "Warning: failed to refresh bookmark $full: $full or $new could not be read -- nothing destroyed, the previous bookmark stays"
         return 1
     fi
-    if ! bm_zfs "$remote_user" "$remote_host" destroy-if "$full"; then
-        log 1 "Warning: failed to refresh bookmark $full: could not destroy the previous one -- $new anchors the next increment (non-fatal)"
+    if [ $frc -eq 0 ] && [ "$fg" = "$sent_guid" ]; then
+        [ $nrc -eq 0 ] && bm_zfs "$ru" "$rh" destroy-if "$new"
+        return 0
+    fi
+    if [ $frc -eq 1 ]; then
+        # No final member: make it; a spare (any GUID) goes only after it is verified.
+        if ! bm_zfs "$ru" "$rh" bookmark "$snapf" "$full" "$sent_guid"; then
+            log 1 "Warning: failed to refresh bookmark $full: could not make it with GUID $sent_guid${ng:+ -- $new (GUID $ng) stays}"
+            return 1
+        fi
+        [ $nrc -eq 0 ] && bm_zfs "$ru" "$rh" destroy-if "$new"
+        return 0
+    fi
+    # The final member exists with another GUID. The spare slot must be free (or already the
+    # sent GUID) before the new anchor is made there; the final member stays meanwhile.
+    if [ $nrc -eq 0 ] && [ "$ng" != "$sent_guid" ]; then
+        if ! bm_zfs "$ru" "$rh" destroy-if "$new"; then
+            log 1 "Warning: failed to refresh bookmark $full: could not destroy the old spare $new -- $full stays"
+            return 1
+        fi
+        nrc=1
+    fi
+    if [ $nrc -eq 1 ] && ! bm_zfs "$ru" "$rh" bookmark "$snapf" "$new" "$sent_guid"; then
+        log 1 "Warning: failed to refresh bookmark $full: could not make $new with GUID $sent_guid -- the previous one stays"
         return 1
     fi
-    if ! bm_zfs "$remote_user" "$remote_host" bookmark "${src_dataset}@${name}" "$full" "$sent_guid"; then
-        bm_zfs "$remote_user" "$remote_host" destroy-if "$full"
-        log 1 "Warning: failed to refresh bookmark $full: could not make it with GUID $sent_guid -- $new anchors the next increment (non-fatal)"
+    if ! bm_zfs "$ru" "$rh" destroy-if "$full"; then
+        log 1 "Warning: failed to refresh bookmark $full: could not destroy the previous one -- $new anchors the next increment"
         return 1
     fi
-    bm_zfs "$remote_user" "$remote_host" destroy-if "$new"
+    if ! bm_zfs "$ru" "$rh" bookmark "$snapf" "$full" "$sent_guid"; then
+        log 1 "Warning: failed to refresh bookmark $full: could not make it with GUID $sent_guid -- $new anchors the next increment"
+        return 1
+    fi
+    bm_zfs "$ru" "$rh" destroy-if "$new"
     return 0
 }
 
-# bm_zfs <user> <host> destroy-if <bookmark>                  rc 0 = absent afterwards
+# bm_zfs <user> <host> state <bookmark>        rc 0 present (its GUID printed), 1 absent
+#                                              (zfs's own "not found" answer), 2 unknown
+# bm_zfs <user> <host> destroy-if <bookmark>   rc 0 = proved absent afterwards; else 1
 # bm_zfs <user> <host> bookmark <snapshot> <bookmark> <guid>  rc 0 = made AND carries <guid>
-# Local when <host> is empty; each zfs call has its own status.
+# Local when <host> is empty. Absent is only zfs's own answer: any other failure, ssh's 255
+# included, is unknown (REV-20261128-B01 round 2 F1).
 bm_zfs() {
-    local ru="$1" rh="$2" op="$3" a="$4" b="${5:-}" g="${6:-}" got
-    _bmz() {
-        if [ -n "$rh" ]; then ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs $(printf "'%s' " "$@")"
-        else zfs "$@"; fi
-    }
+    local ru="$1" rh="$2" op="$3" a="$4" b="${5:-}" g="${6:-}" got errf rc why
     case "$op" in
+        state)
+            errf=$(mktemp) || return 2
+            got=$(zfs_at "$ru" "$rh" list -H -t bookmark -o guid "$a" 2>"$errf"); rc=$?
+            why=$(head -c 400 "$errf"); rm -f "$errf"
+            if [ $rc -eq 0 ]; then
+                case "$got" in ''|*[!0-9]*) return 2 ;; esac
+                printf '%s\n' "$got"; return 0
+            fi
+            # Measured 2026-11-28: a missing bookmark of an existing dataset is "cannot open
+            # '<ds>#<bm>': no such pool or dataset" (ZFS 2.1.11 pve9, 2.2.10 pve10); a
+            # missing dataset is "dataset does not exist".
+            [ $rc -eq 1 ] && printf '%s' "$why" | grep -qE 'no such pool or dataset|does not exist' && return 1
+            return 2 ;;
         destroy-if)
-            _bmz list -H -t bookmark -o name "$a" >/dev/null 2>&1 || return 0
-            _bmz destroy "$a" >/dev/null 2>&1 ;;
+            bm_zfs "$ru" "$rh" state "$a" >/dev/null; rc=$?
+            [ $rc -eq 1 ] && return 0
+            [ $rc -eq 0 ] || return 1
+            zfs_at "$ru" "$rh" destroy "$a" >/dev/null 2>&1
+            bm_zfs "$ru" "$rh" state "$a" >/dev/null
+            [ $? -eq 1 ] ;;
         bookmark)
-            _bmz bookmark "$a" "$b" >/dev/null 2>&1 || return 1
-            got=$(_bmz get -H -o value guid "$b" 2>/dev/null) || return 1
+            zfs_at "$ru" "$rh" bookmark "$a" "$b" >/dev/null 2>&1 || return 1
+            got=$(zfs_at "$ru" "$rh" get -H -o value guid "$b" 2>/dev/null) || return 1
             [ "$got" = "$g" ] ;;
     esac
 }
