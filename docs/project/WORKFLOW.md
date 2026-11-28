@@ -82,6 +82,13 @@ Four questions, answered in at most 15 lines, before the code:
    vzdump, quiesce, a rotated disk carrying the same pool name?
 3. What if the state changes between the read and the act (a concurrent run)?
 4. rc != 0, an empty answer, a partial answer.
+5. A ZFS mutation addressed by NAME (hold, release, bookmark, destroy, rename; V5.4, from
+   REV-20261128-B01): where is the atomicity boundary, and which invariant holds at each read
+   and act? Answer in the first round with identity, durable intent, act, postcondition,
+   crash/ssh-255 ambiguity and a concurrent actor. The control injects a rename, a name
+   reuse and a failure at every read/act boundary, through the shared helper's tests in `test/twins`.
+   The Reviewer challenges that boundary in the first verdict. No GUID-atomic CLI is demanded:
+   `zfs` has none.
 
 ## W5. The adversarial pass (lane D, before submission)
 
@@ -272,16 +279,24 @@ implementer saw `IMPLEMENTED -> Reviewer` and did not publish.
 - 4 code PRs, 6 Reviewer PRs, and 5 for process, Owner decisions and release.
 - F2 was rejected three times in one class (rounds 2-4). Each rejection named a narrower interleaving of two `zfs` calls by name, which a name-based CLI cannot close. The round 3 and round 4 blockers were counterexamples in prose; none came with a reproduction that fails on the submitted SHA.
 - Every test was green throughout.
-- After the Owner decided, the ledger still read `OPEN -> Claude`, and the release needed a flag the pve9 path could not pass on.
+- After the Owner decided, the ledger still read `OPEN -> Claude`, and the release needed a flag the pve9 path could not pass.
 - The Owner was asked four times for a word that only moved the queue.
 
 - **A blocker fails on the submitted SHA.** That means a test, a script, lab commands or a CI/lab result that fails there. A counterexample in prose only is advisory. The implementer adds its control with other work and names it in Remaining risk. It does not block a verdict or a release by itself.
-- **Two code rounds per finding class** after the first rejection. A residual in the same class after that gets no third round. Instead the implementer asks the Owner ONE question, with the residual in one line: "accept the risk on <sha>?". On a yes:
+- **Two code rounds per finding class** after the first rejection: round 2, then the W6 design and round 3. A finding in the same class after that is sorted into one of two kinds.
+  - **A repair inside the contract,** shown by a failing reproduction: an ordinary fix in the next round. It needs no Owner question.
+  - **Irreducible, or a risk-policy choice** (the platform cannot do it; or fixing it trades one safety property for another): the implementer asks the Owner ONE question. The question carries one recommendation, the residual's effect in one line, and the options: fail closed (conservative), redesign, or a named risk acceptance on `<sha>`.
+
+  If the Owner accepts the risk:
   - the line `<!-- risk-accepted: REV-YYYYMMDD-NNN <rejected implementation sha> -->` goes into `docs/project/OWNER-DECISIONS.md`;
+  - the entry next to that line names the version and release commit it shipped in;
   - the commit quotes the Owner's word;
   - the residual gets one backlog line.
 
+  No round is added or approved automatically. An unchanged or metadata-only delta reruns no battery.
+
   The implementer never writes that line without the Owner's word: it opens the release gate, and a gate that the gated side can open for itself is no gate.
-- **Platform-inherent residuals never block.** Examples: a race between separate calls of a name-based CLI such as `zfs`, or what happened behind an ssh 255. They are named in Remaining risk.
+- **Platform-inherent residuals never block.** Examples: a race between separate calls of a name-based CLI such as `zfs`, or what happened behind an ssh 255. They are named in Remaining risk, and they get no further code round. If the Reviewer still holds `CHANGES-REQUIRED` for one, that is the irreducible case above: one Owner question.
 - **Reviewer verdict PRs are merged by the implementer on green CI**, without an Owner question. The verdict is the Reviewer's, the merge is mechanics, and W14 needs the verdict on `main`.
-- **Ledger:** `RISK-ACCEPTED` is no one's move. It holds while the Reviewer's `CHANGES-REQUIRED` and the Owner's `risk-accepted:` name the same SHA. `release/review-gate.sh` passes it and names it in the release commit. A new submission is reviewed as usual. An acceptance of another SHA, a malformed acceptance, or two acceptances of one REV unlock nothing; the last two refuse the derivation.
+- **A pending handoff belongs to its sender** (a response: the implementer; a verdict: the Reviewer, whose PR the implementer merges per the bullet above) until it is merged and the ledger on `main` reads it back. The next check of whoever merges it either finishes the merge (auto-merge where it is permitted) or reports the exact blocker; it never asks the Owner to relay it. A process proposal in a PR comment is not a state transition.
+- **Ledger:** `RISK-ACCEPTED` is no one's move. It holds while the Reviewer's `CHANGES-REQUIRED` and the Owner's `risk-accepted:` name the same SHA. `release/review-gate.sh` passes it and prints it by name. It is not a standing permission: a later candidate passes only while that REV still submits the accepted SHA, and any other open REV or new blocker is gated as usual. A new submission is reviewed as usual. An acceptance of another SHA, a malformed acceptance, or two acceptances of one REV unlock nothing; the last two refuse the derivation.
