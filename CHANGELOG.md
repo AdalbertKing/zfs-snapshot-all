@@ -7,12 +7,13 @@ when they change how the tool is used.
 ## [Unreleased]
 
 - **Scrub of a removable replica medium.**
-  - **By itself:** after a good copy, when the disk's own last scrub is older than 30 days
-    (or there was none), the medium gate scrubs it before the export.
+  - **By itself:** after a good copy, the medium gate scrubs the disk before the export when
+    the disk's own last scrub is at least 30 days old. It also scrubs when there was none,
+    when the last scrub was paused, or when its date cannot be read.
   - **Time limit:** the export waits at most 60 minutes. Then the scrub is paused and the
     next attach resumes it.
-  - **Errors:** errors found, or a pool not ONLINE after the scrub, make the medium monitor
-    say WARNING, which reaches the mail as [WARNING].
+  - **Errors:** errors found, a pool not ONLINE after the scrub, or a scrub that could not
+    run make the medium monitor say WARNING, which reaches the mail as [WARNING].
   - **On demand:** `zfs-backup.sh scrub-media NAME --yes`, or "Check the disk now" in the
     replica's edit window. It scrubs to the end and runs in the background.
   - **Settings:** `MEDIA_SCRUB_DAYS` (0 = off) and `MEDIA_SCRUB_WAIT` in the environment.

@@ -1,6 +1,6 @@
 # Scrub of a replica medium (owner note #29) -- design, 2026-11-29
 
-Owner, 2026-11-29: "30 dni, sam według progu plus przycisk w GUI". Later the same day, on
+Owner, 2026-11-29: "30 dni, sam według progu plus przycisk w GUI". Later the same day, about
 when it runs: after a good copy, the export waits for the scrub at most 60 minutes, then
 pauses it and exports. Later attaches finish it.
 
@@ -38,29 +38,38 @@ before `bounded_export`:
 2. **Only after a good copy** (`--engine-rc 0`). A failed run exports at once, as today.
 3. **Run:** `zpool scrub POOL` (starts or resumes), then `timeout MEDIA_SCRUB_WAIT zpool wait
    -t scrub POOL` (3600 s).
-   - Finished: read "with N errors" and `zpool status -x POOL`.
+   - Finished: read "with N errors" from the scan line and the health from `zpool list -H
+     -o health POOL`.
    - Timed out: `zpool scrub -p POOL`.
    - A failed start or pause is said and the export still runs. If the export then fails,
      the existing "DO NOT UNPLUG" path speaks.
-4. **Record:** `$STATE_DIR/$LABEL.scrub`, one line `<epoch> <state> <errors>`, where state is
-   done, paused or failed. It is written by the gate on this path only.
+4. **Record:** `$STATE_DIR/$LABEL.scrub`, one line `<epoch> <state> <errors> <health>`, where
+   state is done, paused or failed. It is written by the gate's scrub code only.
 5. **Report:** the existing age monitor (`zfs-media-gate.sh age`, already in cron with
-   `notify-warn`) reads the record. Scrub errors > 0, or a pool not healthy after a scrub,
-   give a WARNING verdict, which becomes a [WARNING] in the digest.
-6. **GUI button:** F6 (replica) gets "scrub now". It runs one verb, `zfs-backup.sh
-   scrub-media --name=<replica>`, which attaches through the gate, scrubs with no time
-   limit, and detaches.
+   `notify-warn`) reads the record. Scrub errors > 0, a pool not ONLINE after a scrub, or a
+   `failed` record give a WARNING verdict, which becomes a [WARNING] in the digest.
+6. **GUI button:** the replica's edit window (F6, Enter, `e`) offers "Sprawdź dysk teraz
+   (zpool scrub)…" for a removable medium. It runs `zfs-backup.sh scrub-media NAME --yes` in
+   the background: gate `attach`, then the gate's `scrub` verb, then `detach`.
+   - The `scrub` verb scrubs the imported pool whoever imported it, whatever the date, and
+     with `MEDIA_SCRUB_DAYS=0` too, with no time limit (`MEDIA_SCRUB_WAIT=0`). It imports
+     and exports nothing.
+   - A medium left imported, as on the lab, is scrubbed too. The detach path alone would
+     never reach it.
 
 ## Path map (lane D, WORKFLOW S5)
 
-1. **What it touches:** only the medium pool of this replica, by name, after the gate
-   proved it ours (`marker_is_ours`). It only reads blocks. No dataset, snapshot or
-   retention change.
+1. **What it touches:** only the medium pool of this replica, by name. In `detach`, only
+   after the gate proved it ours (`marker_is_ours`). The `scrub` verb takes any imported pool
+   of that name. It only reads blocks. No dataset, snapshot or retention change.
 2. **Who else acts on that pool:**
-   - another run holds it (`running_holder`): detach leaves it alone before this point;
+   - another run holds it (`running_holder`): detach leaves it alone before this point. The
+     `scrub` verb does not check this, so a scrub may run beside a copy. That only reads, and
+     it slows the copy;
    - a resilver: not touched;
    - a scrub somebody started by hand: waited for, then paused like ours;
-   - the udev trigger or the GUI restarting the same replica: one job lock.
+   - the cron job and the udev trigger: one job lock. `scrub-media` takes no job lock; its
+     attach and detach go through the gate's run record like any run.
 3. **State changing between read and act:**
    - the scan line is read just before the start;
    - a scrub ending between the read and `zpool scrub` makes `zpool scrub` start a new one.

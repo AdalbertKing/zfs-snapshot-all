@@ -243,14 +243,15 @@ MEDIA_SCRUB_DAYS="${MEDIA_SCRUB_DAYS:-30}"
 MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-3600}"   # 0 = no limit (GNU timeout: a duration of 0 disables it)
 scan_line() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/^[[:space:]]*scan: //p' | head -n 1; }
 scrub_due() {   # rc 0 = start or resume one now
-    case "$MEDIA_SCRUB_DAYS" in ''|*[!0-9]*|0) return 1 ;; esac
     local s t
     s="$(scan_line)"
     case "$s" in
         *resilver*) return 1 ;;
     esac
-    # `zfs-backup.sh scrub-media` (the GUI button): now, whatever the date.
+    # `zfs-backup.sh scrub-media` (the GUI button): now, whatever the date -- and also when
+    # the automatic scrub is off (MEDIA_SCRUB_DAYS=0), which is about the automatic one only.
     [ "${MEDIA_SCRUB_FORCE:-0}" = 1 ] && return 0
+    case "$MEDIA_SCRUB_DAYS" in ''|*[!0-9]*|0) return 1 ;; esac
     case "$s" in
         "scrub paused"*|"scrub in progress"*) return 0 ;;
         "scrub repaired"*" on "*)
@@ -543,6 +544,11 @@ if [ "$VERB" = age ]; then
         [ "$_ss" = done ] && _stxt="$_stxt errors=${_se:-?} health=${_sh:-?}"
         if [ "$_ss" = done ] && { [ "${_se:-0}" != 0 ] || [ "${_sh:-ONLINE}" != ONLINE ]; }; then
             _stxt="$_stxt -- THE LAST SCRUB FOUND A PROBLEM: run 'zpool status -v $POOL' with the disk attached"
+            [ "$_rc" -eq 0 ] && { _v=WARNING; _rc=1; }
+        elif [ "$_ss" = failed ]; then
+            # A scrub that could not start, be paused or report is a failure too (owner:
+            # "błąd = [WARNING]"); the detach said why in the job's log.
+            _stxt="$_stxt -- THE LAST SCRUB COULD NOT RUN OR REPORT: see the replica job's log"
             [ "$_rc" -eq 0 ] && { _v=WARNING; _rc=1; }
         fi
     fi
