@@ -1650,7 +1650,7 @@ _allow_fields relation  tiers gfs $RELATION_ENGINE_FIELDS
 #   * and there are N of them, which is the whole point.
 #
 # The name in the header is just a label -- it names the medium, not a dataset.
-_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw
+_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum
 _allow_fields excluded  keep
 # [snaponly:<[user@]host:dataset>] (REV-20261017-152 round 1): snapshots on a
 # REMOTE source, taken from here by `snapget.sh -s`, with NO copy anywhere. The
@@ -3436,6 +3436,33 @@ build_replica_section() {
         *[!0-9]*|0*) die "[replica:$name]: keep='$keep' -- how many of the replica's own snapshots the medium keeps, a whole number above 0" ;;
     esac
     [ -z "$keep" ] || [ "$passive" != 1 ] || die "[replica:$name]: keep = $keep with passive = yes -- a passive replica takes no snapshots of its own, so there is nothing of its own to keep. Use prefix (its own family) or drop keep."
+    # THE VACUUM (owner note #42, 2026-11-29: "potrzebny w trzech firmach z małym rpool").
+    # vacuum = <family>:<N> ...: a passive replica WITHOUT the mirror (-M), so what the
+    # source's own retention drops stays on the medium, and after each copy the medium
+    # keeps the N newest of each named family (one delsnaps per family, as keep = N does
+    # for its own). A family not named is never pruned. N >= 1 keeps the newest snapshot
+    # of every family, so the next increment's base (the newest on the medium) is never
+    # destroyed. Measured on pve10 the same day: the source's dropped hourlies stayed,
+    # the grid pruned per family, the bookmark bridge carried a run whose base the source
+    # had destroyed; passive without vacuum lost them (docs/project/DESIGN-VACUUM-REPLICA-2026-11-29.md).
+    local vacuum; vacuum="$(resolve_field vacuum "$sec" "" "")" || vacuum=""
+    if [ -n "$vacuum" ]; then
+        [ "$passive" = 1 ] || die "[replica:$name]: vacuum = '$vacuum' needs passive = yes -- the vacuum carries the source's own snapshot families, it takes none of its own"
+        case "$history" in ''|all) ;; *) die "[replica:$name]: vacuum with history='$history' -- the vacuum collects every snapshot in between (history = all), or it has nothing to collect" ;; esac
+        [ -z "$hist_flags" ] || die "[replica:$name]: vacuum with -i/-T in flags -- the vacuum collects every snapshot in between"
+        local _vt _vf _vn _vo _vseen=""
+        for _vt in $vacuum; do
+            _vf="${_vt%:*}"; _vn="${_vt##*:}"
+            case "$_vt" in *:*) ;; *) die "[replica:$name]: vacuum entry '$_vt' -- expected <family>:<count>, e.g. automated_hourly:48" ;; esac
+            case "$_vf" in ''|*[!A-Za-z0-9._-]*) die "[replica:$name]: vacuum family '$_vf' -- letters, digits, dot, dash, underscore only (it is a snapshot name prefix in a cron line)" ;; esac
+            case "$_vn" in ''|*[!0-9]*|0*) die "[replica:$name]: vacuum $_vf:$_vn -- how many of that family the medium keeps, a whole number above 0" ;; esac
+            for _vo in $_vseen; do
+                case "$_vf" in "$_vo"*) die "[replica:$name]: vacuum families '$_vo' and '$_vf' -- one is the start of the other, and delsnaps matches the start of a name, so '$_vo' would count both" ;; esac
+                case "$_vo" in "$_vf"*) die "[replica:$name]: vacuum families '$_vf' and '$_vo' -- one is the start of the other, and delsnaps matches the start of a name, so '$_vf' would count both" ;; esac
+            done
+            _vseen="$_vseen $_vf"
+        done
+    fi
     # ...and only the replica's own snapshot travels (-i, "history = newest"): with -I
     # the snapshots the relationship stamped in between landed on the medium too and
     # nothing there ever pruned them (measured on pve9b, 2026-10-12: keep = 2 left
@@ -3456,7 +3483,7 @@ build_replica_section() {
         *) die "[replica:$name]: raw='$rraw' -- expected yes or no" ;;
     esac
 
-    REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${prefix}${SEP}${notify}${SEP}${media}${SEP}${recursive}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${passive}${SEP}${guids}${SEP}${on_insert}${SEP}${keep}")
+    REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${prefix}${SEP}${notify}${SEP}${media}${SEP}${recursive}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${passive}${SEP}${guids}${SEP}${on_insert}${SEP}${keep}${SEP}${vacuum}")
 }
 
 build_bookmark_prune_section() {
@@ -4577,7 +4604,7 @@ emit_replicas() {
     local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets passive fam
     local -a srcs=(); local s one
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
-        IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep <<< "$e"
+        IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep vacuum <<< "$e"
         # What the gate and the monitor look for: the replica's own family, or
         # with passive = yes any snapshot ("-", as check-snap-age and the gate read it).
         fam="$prefix"; [ "$passive" = 1 ] && fam="-"
@@ -4613,15 +4640,22 @@ emit_replicas() {
         cmd=""
         # keep = N (W18): after a successful copy the medium keeps the N newest of the
         # replica's family under <dst>/<source>; its rc folds into the copy's.
-        local _keepcmd=""
+        # vacuum (#42): one delsnaps per family, joined with && -- a failed prune stops
+        # the rest of this run's pruning (pruning less is the safe side) and its rc folds
+        # into the copy's; the next run prunes again.
+        local _keepcmd="" _vt _vd
+        _vd="$REPO_DIR/delsnaps.sh$([ "$recursive" = 1 ] && printf ' -R')"
         if [ -n "$keep" ]; then
-            _keepcmd="$REPO_DIR/delsnaps.sh$([ "$recursive" = 1 ] && printf ' -R') \"$dst/%s\" \"$prefix\" -M$keep"
+            _keepcmd="$_vd \"$dst/%s\" \"$prefix\" -M$keep"
+        elif [ -n "$vacuum" ]; then
+            for _vt in $vacuum; do
+                _keepcmd="${_keepcmd:+$_keepcmd && }$_vd \"$dst/%s\" \"${_vt%:*}\" -M${_vt##*:}"
+            done
         fi
         if [ "${#srcs[@]}" -le 1 ]; then
-            cmd="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp$source" "$dst" "$passive" "$keep")"
-            if [ -n "$keep" ]; then
-                # shellcheck disable=SC2059
-                cmd="$cmd; m=\$?; [ \$m -eq 0 ] && { $(printf "$_keepcmd" "$source"); m=\$?; }"
+            cmd="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp$source" "$dst" "$passive" "$keep" "$vacuum")"
+            if [ -n "$_keepcmd" ]; then
+                cmd="$cmd; m=\$?; [ \$m -eq 0 ] && { $(medium_prune "$_keepcmd" "$source"); m=\$?; }"
                 [ "$media" = removable ] || cmd="$(sh_subshell "$cmd; exit \$m")"
             elif [ "$media" = removable ]; then
                 cmd="$cmd; m=\$?"
@@ -4640,10 +4674,9 @@ emit_replicas() {
             # replica_engine_cmd quotes its source argument, so passing the
             # literal $s yields "$s" in the emitted line -- expanded by the
             # shell cron runs it in, and quoted there, which is what we want.
-            one="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp"'$s' "$dst" "$passive" "$keep")"
-            if [ -n "$keep" ]; then
-                # shellcheck disable=SC2059
-                one="$one; r=\$?; [ \$r -eq 0 ] && { $(printf "$_keepcmd" '$s'); r=\$?; }"
+            one="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp"'$s' "$dst" "$passive" "$keep" "$vacuum")"
+            if [ -n "$_keepcmd" ]; then
+                one="$one; r=\$?; [ \$r -eq 0 ] && { $(medium_prune "$_keepcmd" '$s'); r=\$?; }"
                 cmd="m=0; for s in${quoted}; do $one; [ \$m -eq 0 ] && m=\$r; done"
             else
                 cmd="m=0; for s in${quoted}; do $one; r=\$?; [ \$m -eq 0 ] && m=\$r; done"
@@ -4719,11 +4752,21 @@ emit_replicas() {
 #       overwrote it.
 # The #tgt- anchor bookmark is the same one: both engines tag it with
 # md5(target, -j), and neither sets -j here.
-replica_engine_cmd() {   # <prefix> <recursive> <hist> <flags> <source> <dst> [passive] [keep]
-    local prefix="$1" recursive="$2" hist="$3" flags="$4" src="$5" dst="$6" passive="${7:-0}" keep="${8:-}" c
+# The medium's prune command(s) for one source: every %s in the template becomes the
+# source (keep = N has one, a vacuum one per family). Not printf: the template is not a
+# format, and a source repeated per %s would need as many arguments.
+medium_prune() {   # <template> <source>
+    local t="$1" out=""
+    while [[ "$t" == *%s* ]]; do out="$out${t%%\%s*}$2"; t="${t#*%s}"; done
+    printf '%s' "$out$t"
+}
+replica_engine_cmd() {   # <prefix> <recursive> <hist> <flags> <source> <dst> [passive] [keep] [vacuum]
+    local prefix="$1" recursive="$2" hist="$3" flags="$4" src="$5" dst="$6" passive="${7:-0}" keep="${8:-}" vacuum="${9:-}" c
     # passive: -e, no -m -- the newest snapshot already there, whatever family.
     # keep (W18): no -M -- the medium keeps its own N, not the collector's set.
-    if [ "$passive" = 1 ]; then c="$REPO_DIR/snapget.sh -e -M"
+    # vacuum (#42): passive without -M -- what the source dropped stays on the medium.
+    if [ "$passive" = 1 ] && [ -n "$vacuum" ]; then c="$REPO_DIR/snapget.sh -e"
+    elif [ "$passive" = 1 ]; then c="$REPO_DIR/snapget.sh -e -M"
     # keep + --source-keep=1 (W5, owner 2026-11-12: the source keeps only the newest
     # replica snapshot; the #tgt- bookmark carries the next increment). Not for the -M
     # variant: there the medium mirrors the source, so pruning the source would prune it.

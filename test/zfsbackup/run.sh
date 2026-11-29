@@ -15346,6 +15346,21 @@ if printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"prefix":"-"'; then
 else
     bad "addreplica: list-replicas passive" "$lr"
 fi
+# #42 (owner 2026-11-29): the vacuum -- the section carries `vacuum = <family>:<N> ...`,
+# list-replicas reads it back, and add-replica refuses it without --passive or with --keep.
+( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" vac "rpool/data" "repl/replica" "0 * * * *" "" 1 removable "" "" "" "" 1 "" "" "" "" 0 "automated_hourly:48 automated_daily:30" ) 2>&1
+lr=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --json --config="$PV/c.conf" ) 2>&1 )
+out=$(bash "$ZFSBACKUP" add-replica vac --source=rpool/data --dst=repl/replica --vacuum='automated_hourly:48' 2>&1); rc=$?
+out2=$(bash "$ZFSBACKUP" add-replica vac --source=rpool/data --dst=repl/replica --passive --keep=3 --vacuum='automated_hourly:48' 2>&1); rc2=$?
+if grep -q "^$(printf '\t')vacuum    = automated_hourly:48 automated_daily:30\$" "$PV/c.conf" \
+   && printf '%s' "$lr" | grep -q '"name":"vac"[^}]*"vacuum":"automated_hourly:48 automated_daily:30"' \
+   && printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"vacuum":""' \
+   && [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--vacuum needs --passive' \
+   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q -- '--vacuum and --keep'; then
+    ok "#42 addreplica: vacuum is written, read back by list-replicas, refused without --passive and with --keep"
+else
+    bad "#42 addreplica: vacuum" "$(cat "$PV/c.conf")" "$lr" "rc=$rc $out" "rc=$rc2 $out2"
+fi
 # A22 (field 2026-11-06): a passive replica skips snapshot families as a relationship does
 # (exclude_family -> -E). pvesr renames and rotates __replicate_ under a long copy; a copy
 # standing on it reported VERIFY FAILED. -E in the section's flags, read back as
