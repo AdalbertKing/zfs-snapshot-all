@@ -1713,6 +1713,19 @@ check "S29l age: a clean scrub stays OK and names its date" "0|1" "$rc|$(has "sc
 echo "$(date +%s) done 3 DEGRADED" > "$STATE/sc.scrub"
 out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
 check "S29m age: a scrub with errors is a WARNING (rc 1)" "1|1" "$rc|$(has 'THE LAST SCRUB FOUND A PROBLEM' "$out" && echo 1)"
+# The `scrub` verb (scrub-media, the GUI button): on an imported pool, whoever imported it,
+# whatever the date; nothing exported. Not imported: rc 1, nothing run.
+: > "$EXPORTED_LOG"; : > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"; POOLS="hdd rotpool"
+out="$(SCAN_AFTER="$_ok" g scrub rotpool sc)"; rc=$?
+check "S29n scrub verb on a pool imported by someone else: scrubbed, recorded, rc 0, not exported" \
+      "0|scrub rotpool|done|" "$rc|$(cat "$SCRUB_LOG")|$(cut -d' ' -f2 "$STATE/sc.scrub" 2>/dev/null)|$(cat "$EXPORTED_LOG")"
+: > "$SCRUB_LOG"; rm -f "$STATE/sc."*; POOLS="hdd"
+out="$(g scrub rotpool sc)"; rc=$?
+check "S29o scrub verb, pool not imported: rc 1, nothing run" "1|" "$rc|$(cat "$SCRUB_LOG")"
+: > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"; POOLS="hdd rotpool"
+out="$(SCRUB_RC=1 g scrub rotpool sc)"; rc=$?
+check "S29p scrub verb, the scrub cannot start: rc 2" "2" "$rc"
+POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
 
 echo "--------------------------------------------"

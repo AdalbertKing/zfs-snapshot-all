@@ -81,6 +81,10 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running> <pool> <label
            1 no. Changes nothing.
   forget   remove this replica's state files (remove-replica). 0 done; 75 a
            copy is running -- its own run records stay for its detach.
+  scrub    scrub the imported pool now, whatever the date, within
+           MEDIA_SCRUB_WAIT (0 = no limit), and record it for `age`. Imports and
+           exports nothing (scrub-media brackets it with attach/detach).
+           0 done or paused; 1 not imported; 2 the scrub could not run.
 EOF
     exit 2
 }
@@ -172,7 +176,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$PREFIX" = "-" ] && { PREFIX=""; PREFIX_ANY=1; }
 [ -n "$VERB" ] && [ -n "$POOL" ] && [ -n "$LABEL" ] || usage
-case "$VERB" in attach|detach|status|age|forget|running) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
+case "$VERB" in attach|detach|status|age|forget|running|scrub) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
 
 # SOURCE is the first one, for the messages that name a dataset.
 [ "${#SOURCES[@]}" -gt 0 ] && SOURCE="${SOURCES[0]}"
@@ -414,6 +418,20 @@ clear_running() {   # only this run's record
     return 0
 }
 mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>/dev/null || :; }
+
+# scrub (owner note #29, the GUI button through `zfs-backup.sh scrub-media`): on the
+# imported pool, whoever imported it -- a medium left attached is scrubbed too, which the
+# detach path (ours only) would never reach.
+if [ "$VERB" = scrub ]; then
+    imported || { say "'$POOL' is not imported -- nothing to scrub."; exit 1; }
+    MEDIA_SCRUB_FORCE=1
+    rm -f "$SCRUBREC.tmp."* 2>/dev/null || :
+    _sb=$(date +%s)
+    scrub_window
+    _sa=""; _ss=""; read -r _sa _ss _ 2>/dev/null < "$SCRUBREC" || :
+    if [ "${_sa:-0}" -ge "$_sb" ] 2>/dev/null && [ "$_ss" != failed ]; then exit 0; fi
+    exit 2
+fi
 
 if [ "$VERB" = age ]; then
     to_sec() {   # 90m / 36h / 9d / 2w -> seconds; empty on anything else

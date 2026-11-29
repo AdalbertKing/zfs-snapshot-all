@@ -9410,9 +9410,9 @@ cmd_replica_restart() {
 
 # scrub-media NAME [--yes] -- the GUI button of owner note #29 (2026-11-29): scrub the
 # replica's removable medium now, to the end. Attached and detached through the gate as a
-# cron run is; the gate's detach runs the scrub with no time limit (MEDIA_SCRUB_WAIT=0)
-# whatever the date (MEDIA_SCRUB_FORCE=1), records it for the age monitor, then exports.
-# Detach gets no --source, so the medium is NOT marked current: no copy happened.
+# cron run is; between them the gate's `scrub` verb scrubs with no time limit
+# (MEDIA_SCRUB_WAIT=0) whatever the date, and records it for the age monitor. Detach gets
+# no --source, so the medium is NOT marked current: no copy happened.
 cmd_scrub_media() {
     local name="" yes=0 config="" a
     for a in "$@"; do
@@ -9440,10 +9440,14 @@ cmd_scrub_media() {
         echo "plan only. Re-run with --yes to do it. Nothing was changed."
         return 0
     fi
-    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0
+    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0
     bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
     [ "$a_rc" -eq 0 ] || die "scrub-media: the medium '$pool' of '$name' could not be attached (gate rc=$a_rc) -- nothing was done"
-    MEDIA_SCRUB_FORCE=1 MEDIA_SCRUB_WAIT=0 bash "$gate" detach "$pool" "$name" --engine-rc 0
+    # The gate's own verb: it scrubs whoever imported the pool. The detach then exports only
+    # what attach imported (the scrub is finished, so it does not scrub again: not due).
+    MEDIA_SCRUB_WAIT=0 bash "$gate" scrub "$pool" "$name"; s_rc=$?
+    bash "$gate" detach "$pool" "$name" --engine-rc "$s_rc" || return 2
+    return "$s_rc"
 }
 
 # A replica that takes snapshots of its own and reads one of these copies starts
