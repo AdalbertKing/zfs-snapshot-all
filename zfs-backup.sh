@@ -487,6 +487,13 @@ front end never edits the config file:
                                     end, then exports it. On its own the gate scrubs a
                                     medium every 30 days after a good copy, waiting at
                                     most 60 minutes before it pauses and exports.
+  zfs-backup.sh stop-replica NAME [--yes]
+                                    Stops the replica's running copy: its engine's
+                                    zfs send/recv get TERM, then KILL after 10 s. The
+                                    job then detaches the medium; the next run resumes
+                                    from the hold and the resume point it left. The
+                                    monitor does this by itself after 6 h with no
+                                    bytes written (CRITICAL; ZFS_STALL_STOP=0: off).
   zfs-backup.sh remove-replica NAME [--install] [--yes]
                                     Stops the job. The copy on that medium is left
                                     alone -- it is still a copy. Removing the LAST
@@ -9406,6 +9413,40 @@ cmd_replica_restart() {
         bash "$gate" detach "$pool" "$name" --engine-rc "$rc" || :
     fi
     return "$rc"
+}
+
+# stop-replica NAME [--yes] -- owner note #46b (2026-11-29): the GUI button "Przerwij bieg".
+# The gate does the stop (zfs-media-gate.sh stop: what is signalled, and why, is there);
+# this verb finds the replica's pool and label and says what it would do.
+cmd_stop_replica() {
+    local name="" yes=0 config="" a
+    for a in "$@"; do
+        case "$a" in
+            --yes|-y)   yes=1 ;;
+            --config=*) config="${a#*=}" ;;
+            -*)         die "stop-replica: unknown option '$a' (only --yes, --config=)" ;;
+            *)          [ -z "$name" ] || die "stop-replica: takes exactly one NAME"; name="$a" ;;
+        esac
+    done
+    [ -n "$name" ] || die "usage: zfs-backup.sh stop-replica NAME [--yes]"
+    local resolver_user; resolver_user="$(cron_target_user)"
+    cron_context_resolve adopt "$config" "$resolver_user" "" ""
+    config="$CRON_CTX_FILE"
+    grep -qxF "[replica:$name]" "$config" 2>/dev/null || die "stop-replica: there is no [replica:$name] in $config"
+    local dst pool gate="$SCRIPT_DIR/zfs-media-gate.sh"
+    dst=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*dst[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    [ -n "$dst" ] || die "stop-replica: [replica:$name] names no dst"
+    pool="${dst%%/*}"
+    if ! bash "$gate" running "$pool" "$name" 2>&1; then
+        echo "stop-replica '$name': no copy is running -- nothing to stop."
+        return 1
+    fi
+    echo "stop-replica '$name': TERM to the engine's zfs send/recv, KILL after 10 s; the job then detaches '$pool'. The next run resumes from where this one stopped."
+    if [ "$yes" -ne 1 ]; then
+        echo "plan only. Re-run with --yes to do it. Nothing was changed."
+        return 0
+    fi
+    bash "$gate" stop "$pool" "$name" 2>&1
 }
 
 # scrub-media NAME [--yes] -- the GUI button of owner note #29 (2026-11-29): scrub the
@@ -24263,6 +24304,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         set-tiers)        shift; cmd_set_tiers "$@" ;;
         replica-restart)  shift; cmd_replica_restart "$@" ;;
         scrub-media)      shift; cmd_scrub_media "$@" ;;
+        stop-replica)     shift; cmd_stop_replica "$@" ;;
         run-replicas)     shift; cmd_run_replicas "$@" ;;
         run-relation)     shift; cmd_run_relation "$@" ;;
         settings)         shift; cmd_settings "$@" ;;

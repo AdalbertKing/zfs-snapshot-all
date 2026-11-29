@@ -38,11 +38,14 @@ So:
    - Without `--yes`: the plan (PID, dataset, bytes, how long without bytes).
    - With `--yes`: TERM to the engine's child processes. After 10 s, KILL to the ones still
      alive, except a process in state D (it cannot die; this is said).
-   - Then `release_inflight` for this run's record, which is checked by GUID as today. The
-     progress record is marked `interrupted`.
+   - The hold is NOT released, and this is changed after the measurement below. The engine
+     keeps its in-flight record and its hold after a failed transfer on purpose: they and the
+     medium's receive token are how the next run resumes. The verb names the hold and gives
+     the manual `zfs release` for an admin who would rather free the snapshot. The engine
+     writes the progress record `failed` by itself.
    - It does not export the medium. The job wrapper's detach runs when the engine ends; when
      the medium is gone, the existing "DO NOT UNPLUG" path speaks.
-2. **GUI:** the replica's edit window gets "Przerwij bieg" while a run of it is running. It
+2. **GUI:** the replica's edit window gets "Przerwij bieg" (always shown: the plan says whether a run is going on). It
    shows the plan, then asks Przerwij/Wstecz, with Wstecz as the default.
 3. **Automatic:** `zfs-media-gate.sh age` at CRITICAL (6 h with no bytes, `ZFS_STALL_CRIT`)
    runs `stop-replica NAME --yes` once per run. Its verdict line says "stopped by the
@@ -53,24 +56,21 @@ So:
 1. **What it touches:**
    - processes: only the children of one engine PID, proved by `/proc` to be this replica's
      run;
-   - the hold: the one hold this run's record names (by GUID);
-   - one progress record.
-   - No dataset, no snapshot destroy, no pool export.
+   - No hold, no record, no dataset, no snapshot destroy, no pool export.
 2. **Who else acts:**
-   - the engine itself: its trap runs later. `release_inflight` is safe to run twice, because
-     the record and the hold are read again;
-   - the next run: `release_stale_inflight` as today;
-   - pvesr: it is freed;
-   - the GUI and the monitor at once: one lock file per replica around the stop.
-3. **State changing between read and act:** the PID is reused after the run ends, so the
-   `/proc` start time is compared with the record. A run that ended meanwhile means there is
-   nothing to stop, rc 0.
-4. **rc != 0:**
-   - no record, or a record that is not running: nothing to stop, said, rc 0;
-   - a child in state D: said, and the hold is still released (the source is freed by the
-     send's death, as measured);
-   - `release_inflight` failing: said, rc 1, and the next run retries.
-5. **Atomicity:** only signals and the existing hold/record code; nothing is destroyed.
+   - the engine itself fails the transfer and writes its progress record;
+   - the job wrapper runs detach;
+   - the next run resumes from the hold and the receive token (`release_stale_inflight` as
+     today);
+   - the GUI and the monitor at once: no lock. A second stop finds the children gone, then
+     the engine gone (rc 1) or the run between phases (rc 3). Signals are idempotent.
+3. **State changing between read and act:** the holder's PID is checked by its `/proc` start
+   time against the record (`running_holder`). The engine is looked up among the holder's own
+   children by its command line, never by a `pgrep` over the whole host. That `pgrep`
+   matched `zfs-job.sh` in the first lab run.
+4. **rc:** 0 stopped; 1 nothing running; 3 the run is not copying now (attach, detach or
+   scrub): nothing done; 4 the engine outlived the stop (a child in D: the medium hangs).
+5. **Atomicity:** only signals; nothing is written or destroyed.
 
 ## Measured with the real engine (pve10, 2026-11-29)
 
@@ -89,7 +89,8 @@ process ignores TERM, like one in D.
    KILL of the `recv`, the engine logged `Transfer failed`. Detach left the pool imported (it
    was already imported), and the job ended `rc=1` within a second.
 3. **The in-flight hold stays.** `zfssnapall_inflight` was still on the source snapshot after
-   the job ended. `zfs destroy` gave "dataset is busy". So `release_inflight` is required.
+   the job ended, and `zfs destroy` gave "dataset is busy". Reading the code showed that this
+   is the engine's resume policy, not a leak. So the stop keeps the hold (step 1).
 4. The progress record ended `state: failed`, and the engine wrote it itself, so the verb does
    not need to mark it. `media/<name>.running` still names the dead pid after the job ends.
    How `age` reads a stale record is not measured.

@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **Stopping a hung replica copy** (owner note #46b). `zfs-backup.sh stop-replica NAME --yes`
+  sends TERM to the engine's `zfs send`/`recv` and KILL after 10 s. The job then detaches the
+  medium. In the GUI it is "Przerwij bieg" in the replica's edit window. The medium monitor
+  does the same by itself at CRITICAL: 6 h with no bytes written, and the alarm line says so.
+  `ZFS_STALL_STOP=0` turns that off. The source snapshot keeps its in-flight hold and the
+  medium its resume point, so the next run continues where the copy stopped. A process stuck
+  in the kernel (D) cannot be killed: the verb says the disk hangs and ends rc 4.
+
 - **Scrub of a removable replica medium.**
   - **By itself:** after a good copy, the medium gate scrubs the disk before the export when
     the disk's own last scrub is at least 30 days old. It also scrubs when there was none,
