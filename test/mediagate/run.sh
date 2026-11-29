@@ -1790,6 +1790,13 @@ out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
 check "S29x3 age, pool no longer imported: no export warning" "0|" "$rc|$(has 'THE LAST EXPORT' "$out" && echo 1)"
 IMPORTABLE="rotpool"; g attach rotpool sc --dataset rotpool/replica >/dev/null 2>&1
 check "S29x4 the next import by the gate clears the export record" "" "$([ -f "$STATE/sc.export" ] && echo kept)"
+# ...and the other detach paths that leave the pool imported write it too (text-checker on
+# round 2): a marker of another disk under the same name.
+rm -f "$STATE/sc."*; printf 'pool=rotpool\nguid=11111111\n' > "$STATE/sc.imported-by-us"
+POOLS="hdd rotpool"; IMPORTABLE=""; : > "$EXPORTED_LOG"
+out="$(POOL_GUID=99999999 g detach rotpool sc --engine-rc 0)"; rc=$?
+check "S29x5 an ambiguous marker: not exported, rc 2, export record refused" "2||refused" \
+      "$rc|$(cat "$EXPORTED_LOG")|$(cut -d' ' -f2 "$STATE/sc.export" 2>/dev/null)"
 # B3, the GUI's background path: `scrub_media_run` from zfs-backup.sh over a stand-in gate.
 # Its last line is the outcome, and the GUID read after the attach reaches scrub and detach.
 ZB_SRC="${ZB_SRC:-$REPO/zfs-backup.sh}"

@@ -332,7 +332,7 @@ scrub_window() {
     # Not finished in time (or the wait failed): pause, so the export is not refused busy.
     if zpool scrub -p "$POOL" 2>/dev/null; then
         scrub_record paused
-        say "scrub of '$POOL' paused after ${MEDIA_SCRUB_WAIT}s (wait rc $wrc); a later attach resumes it."
+        say "scrub of '$POOL' paused after ${MEDIA_SCRUB_WAIT}s (wait rc $wrc); the next good copy of this medium resumes it."
         emit scrub_paused
     else
         scrub_record failed
@@ -1186,6 +1186,7 @@ detach)
         case "${_p:-x}/${_s:-x}/${_t:-x}/${_x}" in *[!0-9/]*|*[0-9])
             if imported; then
                 say "$RUNNING is not a readable run record -- cannot tell which run holds '$POOL', so it is NOT exported. DO NOT UNPLUG: the pool is still imported. Check that no copy is running, remove $RUNNING, then run detach again."
+                export_record failed   # B3: the age monitor keeps saying DO NOT UNPLUG
             else
                 say "$RUNNING is not a readable run record -- '$POOL' is not imported; nothing was done."
             fi
@@ -1256,7 +1257,7 @@ detach)
             say "leaving '$POOL' imported: this run did not import it, so putting it away is not this run's call."
             emit left_alone; exit 0 ;;
         2)  say "REFUSING to export '$POOL': this package holds an ownership marker that does not match the pool currently imported under that name (marker guid: $(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -1 | sed 's/^$/none/'); pool guid: $(pool_guid | sed 's/^$/unreadable/')). Exporting would hit a disk this run never imported, and clearing the marker would discard the record that an export is still owed elsewhere. A human is needed."
-            emit export_refused_ambiguous; exit 2 ;;
+            export_record refused; emit export_refused_ambiguous; exit 2 ;;
     esac
     # THE ONE FAILURE THAT MUST BE LOUD. An un-exported pool on a disk somebody
     # is about to unplug is how a replica gets corrupted, and this is the last
