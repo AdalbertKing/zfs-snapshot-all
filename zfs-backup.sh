@@ -482,6 +482,11 @@ front end never edits the config file:
                                     reads was deleted and created again) starts again
                                     on the same disk: a full copy NEXT to the old one,
                                     which is destroyed only after the new one succeeded.
+  zfs-backup.sh scrub-media NAME [--yes]
+                                    Scrubs the replica's removable medium now, to the
+                                    end, then exports it. On its own the gate scrubs a
+                                    medium every 30 days after a good copy, waiting at
+                                    most 60 minutes before it pauses and exports.
   zfs-backup.sh remove-replica NAME [--install] [--yes]
                                     Stops the job. The copy on that medium is left
                                     alone -- it is still a copy. Removing the LAST
@@ -9401,6 +9406,44 @@ cmd_replica_restart() {
         bash "$gate" detach "$pool" "$name" --engine-rc "$rc" || :
     fi
     return "$rc"
+}
+
+# scrub-media NAME [--yes] -- the GUI button of owner note #29 (2026-11-29): scrub the
+# replica's removable medium now, to the end. Attached and detached through the gate as a
+# cron run is; the gate's detach runs the scrub with no time limit (MEDIA_SCRUB_WAIT=0)
+# whatever the date (MEDIA_SCRUB_FORCE=1), records it for the age monitor, then exports.
+# Detach gets no --source, so the medium is NOT marked current: no copy happened.
+cmd_scrub_media() {
+    local name="" yes=0 config="" a
+    for a in "$@"; do
+        case "$a" in
+            --yes|-y)   yes=1 ;;
+            --config=*) config="${a#*=}" ;;
+            -*)         die "scrub-media: unknown option '$a' (only --yes, --config=)" ;;
+            *)          [ -z "$name" ] || die "scrub-media: takes exactly one NAME"; name="$a" ;;
+        esac
+    done
+    [ -n "$name" ] || die "usage: zfs-backup.sh scrub-media NAME [--yes]"
+    local resolver_user; resolver_user="$(cron_target_user)"
+    cron_context_resolve adopt "$config" "$resolver_user" "" ""
+    config="$CRON_CTX_FILE"
+    grep -qxF "[replica:$name]" "$config" 2>/dev/null || die "scrub-media: there is no [replica:$name] in $config"
+    local dst media guids
+    dst=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*dst[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    media=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*media[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    guids=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*media_guids[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    [ -n "$dst" ] || die "scrub-media: [replica:$name] names no dst"
+    local pool="${dst%%/*}"
+    [ "$media" = removable ] || die "scrub-media: '$name' is not on a removable medium -- its pool stays imported, scrub it directly: zpool scrub $pool"
+    echo "scrub-media '$name': attach '$pool' through the gate, scrub it to the end (no time limit; hours on a large disk), then export it."
+    if [ "$yes" -ne 1 ]; then
+        echo "plan only. Re-run with --yes to do it. Nothing was changed."
+        return 0
+    fi
+    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0
+    bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
+    [ "$a_rc" -eq 0 ] || die "scrub-media: the medium '$pool' of '$name' could not be attached (gate rc=$a_rc) -- nothing was done"
+    MEDIA_SCRUB_FORCE=1 MEDIA_SCRUB_WAIT=0 bash "$gate" detach "$pool" "$name" --engine-rc 0
 }
 
 # A replica that takes snapshots of its own and reads one of these copies starts
@@ -24186,6 +24229,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         show-tiers)       shift; cmd_show_tiers "$@" ;;
         set-tiers)        shift; cmd_set_tiers "$@" ;;
         replica-restart)  shift; cmd_replica_restart "$@" ;;
+        scrub-media)      shift; cmd_scrub_media "$@" ;;
         run-replicas)     shift; cmd_run_replicas "$@" ;;
         run-relation)     shift; cmd_run_relation "$@" ;;
         settings)         shift; cmd_settings "$@" ;;

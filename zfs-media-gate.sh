@@ -236,7 +236,7 @@ pool_guid() { zpool get -H -o value guid "$POOL" 2>/dev/null; }
 # The due date comes from the pool's own scan line: the disk carries its last scrub, so two
 # rotating disks under one label never share an answer.
 MEDIA_SCRUB_DAYS="${MEDIA_SCRUB_DAYS:-30}"
-MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-3600}"
+MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-3600}"   # 0 = no limit (GNU timeout: a duration of 0 disables it)
 scan_line() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/^[[:space:]]*scan: //p' | head -n 1; }
 scrub_due() {   # rc 0 = start or resume one now
     case "$MEDIA_SCRUB_DAYS" in ''|*[!0-9]*|0) return 1 ;; esac
@@ -244,6 +244,10 @@ scrub_due() {   # rc 0 = start or resume one now
     s="$(scan_line)"
     case "$s" in
         *resilver*) return 1 ;;
+    esac
+    # `zfs-backup.sh scrub-media` (the GUI button): now, whatever the date.
+    [ "${MEDIA_SCRUB_FORCE:-0}" = 1 ] && return 0
+    case "$s" in
         "scrub paused"*|"scrub in progress"*) return 0 ;;
         "scrub repaired"*" on "*)
             # A date that does not parse is a doubt, and a scrub only reads: due.

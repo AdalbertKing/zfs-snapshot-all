@@ -387,6 +387,11 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         if [ "$np" -gt 0 ]; then CARD_ACT_LABELS=("$(Tv 'ZAPISZ ZMIANY ($np) -- najpierw plan do potwierdzenia' '$np' "$np")")
         else CARD_ACT_LABELS=("$(T 'Zapisz zmiany (brak zmian)')"); fi
         CARD_ACT_LABELS+=("$(T 'Zacznij od nowa na tym dysku (pełna kopia)…')")
+        # #29 (właściciel 2026-11-29): scrub nośnika na żądanie; sam robi się co 30 dni.
+        if [ "$MEDIA" = removable ]; then
+            CARD_ACT_TAGS+=(scrub)
+            CARD_ACT_LABELS+=("$(T 'Sprawdź dysk teraz (zpool scrub)…')")
+        fi
         card_menu "$(Tv 'Zmiana repliki $NAME' '$NAME' "$NAME")" "$(Tv 'replika $NAME   kolektor $(hostname)\nCo zmienić? Zapis dopiero w "Zapisz zmiany".' '$NAME' "$NAME" '$(hostname)' "$(hostname)")" "${LAST_ITEM:-zrodla}" "$(T Wstecz)" || {
             if [ "$np" -gt 0 ]; then
                 wt --title "$(T 'Porzucić zmiany?')" --yes-button "$(T Porzuć)" --no-button "$(T Wstecz)" --defaultno \
@@ -424,6 +429,16 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
                 result_box "$(Tv 'Replika $NAME: zacznij od nowa' '$NAME' "$NAME")" "$RC" "$TMPD/run.log" "" "$(cat "$TMPD/result.txt")"
             fi
             exit "$RC" ;;
+            scrub)
+            # #29: scrub czyta cały dysk -- godziny na dużym USB. W tle, jak pierwsza kopia;
+            # wynik w raporcie dziennym (monitor wieku nośnika), błędy jako [WARNING].
+            "$ZB" scrub-media "$NAME" >"$TMPD/sc.txt" 2>&1 || { wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(verb_refusal "$TMPD/sc.txt")" 10 "$W"; continue; }
+            { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo; grep -v '^plan only' "$TMPD/sc.txt"; echo
+              echo "$(T 'Komenda:')  $(shq "$ZB") scrub-media $NAME --yes"; } >"$TMPD/sc2.txt"
+            yesno_text "$TMPD/sc2.txt" "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" "$(T Uruchom)" "$(T Wstecz)" --defaultno || continue
+            setsid -f "$ZB" scrub-media "$NAME" --yes >/dev/null 2>&1 </dev/null
+            wt --title "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" --msgbox "$(T 'Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa: dysk zostanie odłączony sam, po końcu. Błędy zgłosi monitor nośnika jako [WARNING].')" 10 "$W"
+            continue ;;
         esac
     done
 }
