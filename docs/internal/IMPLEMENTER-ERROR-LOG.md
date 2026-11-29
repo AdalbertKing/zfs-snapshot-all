@@ -2397,7 +2397,7 @@ Before merging any PR, read its reviews and comments, not only its checks.
 ### E143 — the from-zero test ran the job by hand, not from cron (2026-11-18, R12)
 
 **Genesis.** Both from-zero labs (Debian 10, Debian 12) ended with `run-relation` rc 0 and
-I reported the relation working. On PAGOK (PVE 6.4, ZFS 2.0.7) every job cron started
+I reported the relation working. On Site-X (PVE 6.4, ZFS 2.0.7) every job cron started
 for the account died `zfs: command not found`: cron's PATH is `/usr/bin:/bin`, and ZFS
 2.0 has no `/usr/bin/zfs`. A run by hand inherits root's login PATH and hides this.
 

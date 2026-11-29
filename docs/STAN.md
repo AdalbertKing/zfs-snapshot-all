@@ -46,7 +46,7 @@ Odczyt 1.0.35: 2026-11-28, wynik publikacji, lab po publikacji, produkcja po cro
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
 | site-A pve1, pve2 | produkcja | `2dcaeb1` | 2026-11-28 |
 | Site-B pve0, pve1 | produkcja | `2dcaeb1`; pvesr 100-0 i 106-0 wyłączone do końca pierwszej kopii repliki | 2026-11-28 |
-| PAGOK (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | 1.0.27 (`097a0f2`, root i konto zfsbackup); od 2026-11-18 23:29 wszystkie zadania crona rc=0 | odczyt 2026-11-19 |
+| Site-X (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | 1.0.27 (`097a0f2`, root i konto zfsbackup); od 2026-11-18 23:29 wszystkie zadania crona rc=0 | odczyt 2026-11-19 |
 | trzecia firma | produkcja, osobny projekt | — | nie |
 
 Wersje kont z wyniku publikacji i `lab-dev.sh off`, nie z osobnego `git log`. Blokadę aktualizacji na pve10 zdjęto 2026-11-25 (`update-control.sh --resume-updates`).
