@@ -81,6 +81,10 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running> <pool> <label
            1 no. Changes nothing.
   forget   remove this replica's state files (remove-replica). 0 done; 75 a
            copy is running -- its own run records stay for its detach.
+  scrub    scrub the imported pool now, whatever the date, within
+           MEDIA_SCRUB_WAIT (0 = no limit), and record it for `age`. Imports and
+           exports nothing (scrub-media brackets it with attach/detach).
+           0 done or paused; 1 not imported; 2 the scrub could not run.
 EOF
     exit 2
 }
@@ -172,7 +176,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$PREFIX" = "-" ] && { PREFIX=""; PREFIX_ANY=1; }
 [ -n "$VERB" ] && [ -n "$POOL" ] && [ -n "$LABEL" ] || usage
-case "$VERB" in attach|detach|status|age|forget|running) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
+case "$VERB" in attach|detach|status|age|forget|running|scrub) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
 
 # SOURCE is the first one, for the messages that name a dataset.
 [ "${#SOURCES[@]}" -gt 0 ] && SOURCE="${SOURCES[0]}"
@@ -190,6 +194,7 @@ command -v zpool >/dev/null || { echo "zfs-media-gate: 'zpool' not found in PATH
 STATE_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
 SEEN="$STATE_DIR/$LABEL.last-seen"
 OURS="$STATE_DIR/$LABEL.imported-by-us"
+SCRUBREC="$STATE_DIR/$LABEL.scrub"     # <epoch> <done|paused|failed> <errors> <health> (owner note #29)
 
 say() { [ "$QUIET" -eq 1 ] || printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
 emit() {
@@ -226,6 +231,86 @@ bounded_export() {
     zpool export "$POOL" 2>/dev/null
 }
 pool_guid() { zpool get -H -o value guid "$POOL" 2>/dev/null; }
+
+# THE SCRUB OF THE MEDIUM (owner note #29, 2026-11-29: every 30 days by itself, after a good
+# copy; the export waits at most 60 minutes, then the scrub is paused and resumed at a later
+# attach). docs/project/DESIGN-MEDIA-SCRUB-2026-11-29.md. Lab the same day (ZFS 2.1.11 and
+# 2.2.10): a paused scrub survives export and import and resumes where it stopped; on 2.2 an
+# export during a running scrub is refused "pool is busy" -- so it is ALWAYS paused first.
+# The due date comes from the pool's own scan line: the disk carries its last scrub, so two
+# rotating disks under one label never share an answer.
+MEDIA_SCRUB_DAYS="${MEDIA_SCRUB_DAYS:-30}"
+MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-3600}"   # 0 = no limit (GNU timeout: a duration of 0 disables it)
+scan_line() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/^[[:space:]]*scan: //p' | head -n 1; }
+scrub_due() {   # rc 0 = start or resume one now
+    local s t
+    s="$(scan_line)"
+    case "$s" in
+        *resilver*) return 1 ;;
+    esac
+    # `zfs-backup.sh scrub-media` (the GUI button): now, whatever the date -- and also when
+    # the automatic scrub is off (MEDIA_SCRUB_DAYS=0), which is about the automatic one only.
+    [ "${MEDIA_SCRUB_FORCE:-0}" = 1 ] && return 0
+    case "$MEDIA_SCRUB_DAYS" in ''|*[!0-9]*|0) return 1 ;; esac
+    case "$s" in
+        "scrub paused"*|"scrub in progress"*) return 0 ;;
+        "scrub repaired"*" on "*)
+            # A date that does not parse is a doubt, and a scrub only reads: due.
+            t="$(date -d "${s##* on }" +%s 2>/dev/null)" || return 0
+            [ $(( $(date +%s) - t )) -ge $(( MEDIA_SCRUB_DAYS * 86400 )) ] ;;
+        *) return 0 ;;   # none requested, canceled, unreadable
+    esac
+}
+scrub_record() {   # <state> [errors] [health]
+    local tmp="$SCRUBREC.tmp.$$"
+    { mkdir -p "$STATE_DIR" && printf '%s %s %s %s\n' "$(date +%s)" "$1" "${2:--}" "${3:--}" > "$tmp" && mv -f "$tmp" "$SCRUBREC"; } 2>/dev/null \
+        || rm -f "$tmp" 2>/dev/null || :
+}
+scrub_window() {
+    scrub_due || return 0
+    command -v timeout >/dev/null 2>&1 || { say "note: no 'timeout' here -- the scrub of '$POOL' is not started, it could hold the export without a limit."; return 0; }
+    local s wrc e h lim="at most ${MEDIA_SCRUB_WAIT}s"
+    [ "$MEDIA_SCRUB_WAIT" = 0 ] && lim="with no time limit"
+    s="$(scan_line)"
+    case "$s" in
+        "scrub in progress"*) say "a scrub of '$POOL' is already running; waiting $lim." ;;
+        *)  if ! zpool scrub "$POOL" 2>/dev/null; then
+                say "WARNING: could not start a scrub of '$POOL' (${s:-no scan line}) -- exporting without it."
+                scrub_record failed; emit scrub_failed; return 0
+            fi
+            say "scrub of '$POOL' started (last: ${s:-unknown}); waiting $lim." ;;
+    esac
+    timeout "$MEDIA_SCRUB_WAIT" zpool wait -t scrub "$POOL" 2>/dev/null; wrc=$?
+    if [ "$wrc" -eq 0 ]; then
+        s="$(scan_line)"
+        e="$(printf '%s' "$s" | sed -n 's/.* with \([0-9][0-9]*\) errors.*/\1/p')"
+        h="$(zpool list -H -o health "$POOL" 2>/dev/null)"
+        case "$s" in
+            "scrub repaired"*) ;;
+            *) say "WARNING: the scrub of '$POOL' ended without a result line (${s:-none})."
+               scrub_record failed "${e:--}" "${h:--}"; emit scrub_failed; return 0 ;;
+        esac
+        scrub_record done "${e:--}" "${h:--}"
+        if [ "${e:-0}" != 0 ] || [ "${h:-ONLINE}" != ONLINE ]; then
+            say "WARNING: the scrub of '$POOL' found ${e:-?} error(s), pool ${h:-?}. Run 'zpool status -v $POOL' with the disk attached before trusting the copy on it."
+            emit scrub_errors
+        else
+            say "scrub of '$POOL' finished: $s"
+            emit scrub_done
+        fi
+        return 0
+    fi
+    # Not finished in time (or the wait failed): pause, so the export is not refused busy.
+    if zpool scrub -p "$POOL" 2>/dev/null; then
+        scrub_record paused
+        say "scrub of '$POOL' paused after ${MEDIA_SCRUB_WAIT}s (wait rc $wrc); a later attach resumes it."
+        emit scrub_paused
+    else
+        scrub_record failed
+        say "WARNING: could not pause the scrub of '$POOL' (wait rc $wrc) -- the export may be refused as busy."
+        emit scrub_failed
+    fi
+}
 
 # The GUID of the medium in the slot, WITHOUT importing it. `zpool import`'s scan
 # prints `id: <guid>` for every importable pool, which is what makes a per-medium
@@ -336,6 +421,20 @@ clear_running() {   # only this run's record
 }
 mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>/dev/null || :; }
 
+# scrub (owner note #29, the GUI button through `zfs-backup.sh scrub-media`): on the
+# imported pool, whoever imported it -- a medium left attached is scrubbed too, which the
+# detach path (ours only) would never reach.
+if [ "$VERB" = scrub ]; then
+    imported || { say "'$POOL' is not imported -- nothing to scrub."; exit 1; }
+    MEDIA_SCRUB_FORCE=1
+    rm -f "$SCRUBREC.tmp."* 2>/dev/null || :
+    _sb=$(date +%s)
+    scrub_window
+    _sa=""; _ss=""; read -r _sa _ss _ 2>/dev/null < "$SCRUBREC" || :
+    if [ "${_sa:-0}" -ge "$_sb" ] 2>/dev/null && [ "$_ss" != failed ]; then exit 0; fi
+    exit 2
+fi
+
 if [ "$VERB" = age ]; then
     to_sec() {   # 90m / 36h / 9d / 2w -> seconds; empty on anything else
         case "$1" in
@@ -434,7 +533,26 @@ if [ "$VERB" = age ]; then
     if [ "$_age" -ge "$_c" ]; then _v=CRITICAL; _rc=2
     elif [ "$_age" -ge "$_w" ]; then _v=WARNING; _rc=1
     else _v=OK; _rc=0; fi
-    echo "$_v replica=$LABEL pool=$POOL last_current=$_when age=${_d}d${_h}h (warn=$AGE_WARN crit=$AGE_CRIT)"
+    # THE LAST SCRUB (owner note #29): what the detach wrote. Errors found, or a pool not
+    # ONLINE after its scrub, are a WARNING -- the existing [WARNING] path of this monitor.
+    _stxt=""
+    if [ -f "$SCRUBREC" ]; then
+        _sa=""; _ss=""; _se=""; _sh=""
+        read -r _sa _ss _se _sh 2>/dev/null < "$SCRUBREC" || :
+        _swhen=$(date -d "@${_sa:-0}" '+%Y-%m-%d' 2>/dev/null || echo "?")
+        _stxt=" scrub=$_swhen:${_ss:-?}"
+        [ "$_ss" = done ] && _stxt="$_stxt errors=${_se:-?} health=${_sh:-?}"
+        if [ "$_ss" = done ] && { [ "${_se:-0}" != 0 ] || [ "${_sh:-ONLINE}" != ONLINE ]; }; then
+            _stxt="$_stxt -- THE LAST SCRUB FOUND A PROBLEM: run 'zpool status -v $POOL' with the disk attached"
+            [ "$_rc" -eq 0 ] && { _v=WARNING; _rc=1; }
+        elif [ "$_ss" = failed ]; then
+            # A scrub that could not start, be paused or report is a failure too (owner:
+            # "błąd = [WARNING]"); the detach said why in the job's log.
+            _stxt="$_stxt -- THE LAST SCRUB COULD NOT RUN OR REPORT: see the replica job's log"
+            [ "$_rc" -eq 0 ] && { _v=WARNING; _rc=1; }
+        fi
+    fi
+    echo "$_v replica=$LABEL pool=$POOL last_current=$_when age=${_d}d${_h}h$_stxt (warn=$AGE_WARN crit=$AGE_CRIT)"
     exit "$_rc"
 fi
 
@@ -1126,6 +1244,9 @@ detach)
         fi
     fi
 
+    # The scrub window (owner note #29): only after a good copy, only on the path that exports
+    # (this run imported the pool and owns it). A failed run exports at once, as before.
+    [ "$ENGINE_RC" = 0 ] && scrub_window
     bounded_export; _erc=$?
     if [ "$_erc" -eq 0 ]; then
         rm -f "$OURS" 2>/dev/null || :

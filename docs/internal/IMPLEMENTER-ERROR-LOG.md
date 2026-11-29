@@ -190,7 +190,7 @@ cost data rather than an argument:
   `bash -n` and the new cases cut out and run alone; the edited suite runs on pve9 or in CI. A whole
   `reviewctl --derive` took 11.5 minutes here and 31 s on pve9 (E130); `--generate` and `--verify`
   run the same generator, so all three go to pve9 (`remote-suite.sh derive`) or CI. A battery's base is
-  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook), on any host: a session without a lab runs one named suite and asks for the CI dispatch. *(E120, E130, E139, E148, E149)*
+  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook), on any host: a session without a lab runs one named suite and asks for the CI dispatch. *(E120, E130, E139, E148, E149, E153)*
 - **R10** — verify a suite's targeted mode works before paying for the full run.
 - **R11** — never edit a suite that is running, or run one you are still editing. *(E11, E61, E81)*
 
@@ -2232,6 +2232,19 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E153 — `impact.sh --verify` run on the Windows box (2026-11-29, R9, repeat of E130)
+
+**Genesis.** In the scrub package (PR #1398) I chained `./test/impact.sh --verify` into the
+commit command on this box. It passed the 2-minute limit and went on in the background. The
+owner stopped it: "Miało nie być uruchamianych rzeczy na windows!".
+
+**Cause.** CLAUDE.md "Which executor" still calls `--verify` "seconds", and I took that over
+R9. R9 already says `--verify` runs the same generator as `--derive` and goes to pve9 or CI.
+The CI gates run it on every push anyway, so the local run bought nothing.
+
+**Rule.** R9, unchanged. On this box: `bash -n`, git, and the `remote-*` scripts only.
+`--verify` is read from the CI gates of the pushed SHA.
 
 ### E152 — `sed` with backslashes broke a line of zfs-backup.sh (2026-11-29, R16, repeat)
 
