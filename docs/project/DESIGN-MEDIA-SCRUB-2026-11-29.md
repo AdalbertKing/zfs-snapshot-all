@@ -2,10 +2,11 @@
 
 Owner, 2026-11-29: "30 dni, sam według progu plus przycisk w GUI". Later the same day, about
 when it runs: after a good copy, the export waits for the scrub at most 60 minutes, then
-pauses it and exports. Later attaches finish it.
+pauses it and exports. The next good copy of that disk resumes it.
 
 **Case.** A rotating disk lies in a drawer for weeks. A bad block shows up only at restore.
-A scrub only reads, so it is safe on SMR. It takes hours on a large USB disk, so it cannot
+A scrub reads; on a single-disk medium it repairs nothing (on a redundant pool ZFS may rewrite
+damaged blocks). How it behaves on SMR is not measured. On a large USB disk it can take hours, so it cannot
 hold every run.
 
 ## Lab facts (2026-11-29, a pool on a file on ext4; one try each)
@@ -84,8 +85,22 @@ before `bounded_export`:
 5. **Atomicity:** no destroy anywhere. The record is written with a temp file and `mv`.
    Losing it only means the next run asks the pool again.
 
+## Round 2 (REV-20261129-B02, CHANGES-REQUIRED on 7ae9f4a4)
+
+- **B1, identity across the wait:** `SCRUB_GUID` is the GUID proved before the scrub (in
+  `detach` on the exporting path after the ownership check, just before the scrub; for `scrub-media` the GUID read after its attach, passed
+  as `MEDIA_SCRUB_GUID`). Before the pause, the result and the export the pool under the name
+  must still have it. If not, or if it cannot be read: no pause, no export, the marker stays, the
+  record is `failed`, `<label>.export` says `refused`, rc 2.
+- **B2:** only "resilver in progress" is left alone; a finished resilver is due.
+- **B3, the outcome outlives the run:** every detach path that ends rc 2 with the pool
+  imported writes `<label>.export` (`failed` or `refused`). `age` turns it into a WARNING "DO NOT UNPLUG" while
+  the pool is imported. The gate's next import of the medium removes it. `scrub-media` writes
+  `<NAME>.scrub-media.log`; its last line is the outcome.
+- **Note:** a result without an error count or a health is `failed`, never a clean scrub.
+
 ## Limits
 
 - A run that is killed during the wait leaves the scrub running. The next detach pauses it,
-  or the next attach finds it.
-- The job takes up to 60 minutes longer once per 30 days per disk.
+  or the next good copy resumes it.
+- After a good copy the job takes up to 60 minutes longer whenever a scrub is due or paused: once a scrub has started, each good copy waits again until it finishes.

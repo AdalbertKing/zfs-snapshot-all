@@ -1489,7 +1489,7 @@
 "Zacznij od nowa na tym dysku (pełna kopia)…": "Start over on this disk (full copy)…",
 "Sprawdź dysk teraz (zpool scrub)…": "Check the disk now (zpool scrub)…",
 "Replika $NAME -- sprawdź dysk": "Replica $NAME -- check the disk",
-"Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa. Błędy zgłosi monitor nośnika jako [WARNING].": "The scrub runs in the background. Do not unplug the disk while it runs. The medium monitor reports errors as [WARNING].",
+"Scrub ruszył w tle. Dysk odłączaj dopiero, gdy ostatnia linia $LOG kończy się słowami „the disk can be unplugged”. Nieudany eksport zgłosi też monitor nośnika jako [WARNING] (DO NOT UNPLUG).": "The scrub runs in the background. Unplug the disk only when the last line of $LOG ends with \"the disk can be unplugged\". A failed export is also reported by the medium monitor as [WARNING] (DO NOT UNPLUG).",
 "Zadania": "Jobs",
 "Zadania na %s": "Jobs on %s",
 "Zadania na %s (%s, %s) -- %s": "Jobs on %s (%s, %s) -- %s",

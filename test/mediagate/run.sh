@@ -51,10 +51,13 @@ case "$1 $2" in
       for a in "$@"; do
           [ "$a" = failmode ] && { echo "${POOL_FAILMODE:-continue}"; exit 0; }
       done
+      # REV-20261129-B02 B1: GUID_FILE, when it holds a GUID, is the disk in the slot NOW --
+      # `wait` can swap it (WAIT_SWAP_GUID), as a rotated disk imported meanwhile would.
+      [ -n "${GUID_FILE:-}" ] && [ -s "$GUID_FILE" ] && { cat "$GUID_FILE"; exit 0; }
       echo "${POOL_GUID:-11111111}"; exit 0 ;;
   "list -H")
       for p in $POOLS; do [ "$p" = "$last" ] || continue
-          case " $* " in *" health "*) echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done; exit 1 ;;
+          case " $* " in *" health "*) [ -n "${NO_HEALTH:-}" ] || echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done; exit 1 ;;
 esac
 # #29 scrub. The scan line is SCAN_LINE, or what the last `zpool scrub` left in SCAN_STATE
 # (SCAN_AFTER). Default: a scrub that finished today -- not due -- so no other case scrubs.
@@ -70,6 +73,7 @@ case "$1" in
       exit "${SCRUB_RC:-0}" ;;
   wait)
       [ -n "${WAIT_HANGS:-}" ] && sleep 5
+      [ -n "${WAIT_SWAP_GUID:-}" ] && [ -n "${GUID_FILE:-}" ] && echo "$WAIT_SWAP_GUID" > "$GUID_FILE"
       exit "${WAIT_RC:-0}" ;;
 esac
 case "$1" in
@@ -1731,6 +1735,84 @@ check "S29p scrub verb, the scrub cannot start: rc 2" "2" "$rc"
 : > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"
 out="$(MEDIA_SCRUB_DAYS=0 SCAN_AFTER="$_ok" g scrub rotpool sc)"; rc=$?
 check "S29r scrub verb with the automatic scrub off (DAYS=0): the button still scrubs" "0|scrub rotpool" "$rc|$(cat "$SCRUB_LOG")"
+# REV-20261129-B02 B2: a FINISHED resilver stays in the scan line and is no scrub -- due,
+# automatic and forced alike. A running one stays untouched (S29h).
+_rsv="resilvered 1G in 00:01:00 with 0 errors on $(LC_ALL=C date)"
+POOLS="hdd"; IMPORTABLE="rotpool"
+SCAN_LINE="$_rsv" SCAN_AFTER="$_ok" sc 0
+check "S29s a finished resilver, good copy: scrubbed, then exported" "scrub rotpool|rotpool|0" \
+      "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")|$rc"
+: > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"; POOLS="hdd rotpool"
+out="$(SCAN_LINE="$_rsv" SCAN_AFTER="$_ok" g scrub rotpool sc)"; rc=$?
+check "S29t scrub verb after a finished resilver: scrubs, rc 0" "0|scrub rotpool" "$rc|$(cat "$SCRUB_LOG")"
+: > "$SCRUB_LOG"; rm -f "$SCAN_STATE"
+out="$(SCAN_LINE="resilver in progress since $(LC_ALL=C date)" g scrub rotpool sc)"; rc=$?
+check "S29t2 scrub verb during a running resilver: not touched" "" "$(cat "$SCRUB_LOG")"
+# B1: another disk under the same pool name appears while the scrub waits. The gate does not
+# pause it, does not export it, keeps its own marker, says why, and records the refusal.
+GUID_FILE="$(mktemp)"; export GUID_FILE
+POOLS="hdd"; IMPORTABLE="rotpool"
+SCAN_LINE="none requested" WAIT_RC=124 WAIT_SWAP_GUID=99999999 sc 0
+check "S29u disk swapped during the wait: no pause, no export, marker kept, rc 2, refusal recorded" \
+      "scrub rotpool||1|2|refused|1" \
+      "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")|$([ -f "$STATE/sc.imported-by-us" ] && echo 1)|$rc|$(cut -d' ' -f2 "$STATE/sc.export" 2>/dev/null)|$(has 'no longer the medium' "$out" && echo 1)"
+: > "$GUID_FILE"
+SCAN_LINE="none requested" SCAN_AFTER="$_ok" WAIT_SWAP_GUID=99999999 sc 0
+check "S29u2 disk swapped during a scrub that finished: no export, rc 2" "|2" "$(cat "$EXPORTED_LOG")|$rc"
+: > "$GUID_FILE"
+# The button pins the GUID read after its attach: a different disk under the name is refused.
+: > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"; POOLS="hdd rotpool"
+out="$(MEDIA_SCRUB_GUID=22222222 g scrub rotpool sc)"; rc=$?
+check "S29v scrub verb, the disk is not the one scrub-media attached: rc 2, no scrub" "2|" "$rc|$(cat "$SCRUB_LOG")"
+# Ours (attach imported it, marker matches), but not the GUID scrub-media pinned: refused.
+rm -f "$STATE/sc."*; POOLS="hdd"; IMPORTABLE="rotpool"
+g attach rotpool sc --dataset rotpool/replica >/dev/null 2>&1
+POOLS="hdd rotpool"; IMPORTABLE=""; : > "$EXPORTED_LOG"
+out="$(MEDIA_SCRUB_GUID=22222222 g detach rotpool sc --engine-rc 2)"; rc=$?
+check "S29v2 detach for scrub-media, not the disk it attached: no export, marker kept, rc 2" "2||1" \
+      "$rc|$(cat "$EXPORTED_LOG")|$([ -f "$STATE/sc.imported-by-us" ] && echo 1)"
+rm -f "$GUID_FILE"; unset GUID_FILE
+# Note of the review: an incomplete result (no health) is a failed scrub, not a clean one.
+POOLS="hdd"; IMPORTABLE="rotpool"
+SCAN_LINE="none requested" SCAN_AFTER="$_ok" NO_HEALTH=1 sc 0
+check "S29w scrub result without health: record failed, never 'finished'" "failed|" \
+      "$(cut -d' ' -f2 "$STATE/sc.scrub" 2>/dev/null)|$(has "scrub of 'rotpool' finished" "$out" && echo 1)"
+# B3: a good scrub, then the export fails. The record outlives the run, `age` says DO NOT
+# UNPLUG while the pool is imported, and the next import by the gate clears it.
+SCAN_LINE="none requested" SCAN_AFTER="$_ok" EXPORT_FAILS=1 sc 0
+check "S29x good scrub, export refused: rc 2, export record failed" "2|failed" "$rc|$(cut -d' ' -f2 "$STATE/sc.export" 2>/dev/null)"
+date +%s > "$STATE/sc.current"; echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"
+POOLS="hdd rotpool"
+out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "S29x2 age, pool still imported: WARNING DO NOT UNPLUG (rc 1)" "1|1" "$rc|$(has 'THE LAST EXPORT failed' "$out" && has 'DO NOT UNPLUG' "$out" && echo 1)"
+POOLS="hdd"
+out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "S29x3 age, pool no longer imported: no export warning" "0|" "$rc|$(has 'THE LAST EXPORT' "$out" && echo 1)"
+IMPORTABLE="rotpool"; g attach rotpool sc --dataset rotpool/replica >/dev/null 2>&1
+check "S29x4 the next import by the gate clears the export record" "" "$([ -f "$STATE/sc.export" ] && echo kept)"
+# ...and the other detach paths that leave the pool imported write it too (text-checker on
+# round 2): a marker of another disk under the same name.
+rm -f "$STATE/sc."*; printf 'pool=rotpool\nguid=11111111\n' > "$STATE/sc.imported-by-us"
+POOLS="hdd rotpool"; IMPORTABLE=""; : > "$EXPORTED_LOG"
+out="$(POOL_GUID=99999999 g detach rotpool sc --engine-rc 0)"; rc=$?
+check "S29x5 an ambiguous marker: not exported, rc 2, export record refused" "2||refused" \
+      "$rc|$(cat "$EXPORTED_LOG")|$(cut -d' ' -f2 "$STATE/sc.export" 2>/dev/null)"
+# B3, the GUI's background path: `scrub_media_run` from zfs-backup.sh over a stand-in gate.
+# Its last line is the outcome, and the GUID read after the attach reaches scrub and detach.
+ZB_SRC="${ZB_SRC:-$REPO/zfs-backup.sh}"
+SMR="$TMPD/smr"; mkdir -p "$SMR"
+printf '#!/bin/bash\necho "gate $1 ${MEDIA_SCRUB_GUID:-none}" >> "%s/calls"\n[ "$1" = detach ] && exit "${GATE_DETACH_RC:-0}"\nexit 0\n' "$SMR" > "$SMR/zfs-media-gate.sh"
+awk '/^scrub_media_run\(\) \{/,/^\}/' "$ZB_SRC" > "$SMR/fn.sh"
+smr() { : > "$SMR/calls"; ( PATH="$BIN:$PATH"; SCRIPT_DIR="$SMR"; . "$SMR/fn.sh"; scrub_media_run rotpool sc rotpool/replica "" ); }
+POOLS="hdd"
+out="$(smr)"; rc=$?
+check "S29y scrub-media run, exported: last line says the disk can be unplugged; GUID pinned" \
+      "0|1|gate attach none gate scrub 11111111 gate detach 11111111" \
+      "$rc|$(printf '%s\n' "$out" | tail -n 1 | grep -c 'exported -- the disk can be unplugged')|$(tr '\n' ' ' < "$SMR/calls" | sed 's/ $//')"
+POOLS="hdd rotpool"
+out="$(GATE_DETACH_RC=2 smr)"; rc=$?
+check "S29y2 scrub-media run, export refused: rc 2, last line DO NOT UNPLUG" "2|1" \
+      "$rc|$(printf '%s\n' "$out" | tail -n 1 | grep -c 'NOT exported.*DO NOT UNPLUG')"
 POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
 

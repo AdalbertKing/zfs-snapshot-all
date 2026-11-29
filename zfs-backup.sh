@@ -9435,18 +9435,47 @@ cmd_scrub_media() {
     [ -n "$dst" ] || die "scrub-media: [replica:$name] names no dst"
     local pool="${dst%%/*}"
     [ "$media" = removable ] || die "scrub-media: '$name' is not on a removable medium -- its pool stays imported, scrub it directly: zpool scrub $pool"
+    # THE OUTCOME OUTLIVES THE RUN (REV-20261129-B02 B3): the GUI starts this in the
+    # background, so everything it says also goes to a log whose LAST line says whether
+    # the disk was exported. A failed export is also kept by the gate for the age monitor.
+    local logdir="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
+    local log="$logdir/$name.scrub-media.log"
     echo "scrub-media '$name': attach '$pool' through the gate, scrub it to the end (no time limit; hours on a large disk), then export it."
+    echo "log: $log (its last line says whether the disk was exported)"
     if [ "$yes" -ne 1 ]; then
         echo "plan only. Re-run with --yes to do it. Nothing was changed."
         return 0
     fi
-    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0
+    mkdir -p "$logdir" 2>/dev/null && : >> "$log" 2>/dev/null || log=/dev/null
+    local rc=0
+    scrub_media_run "$pool" "$name" "$dst" "$guids" 2>&1 | tee -a "$log"; rc=${PIPESTATUS[0]}
+    return "$rc"
+}
+# scrub_media_run POOL NAME DST GUIDS: attach, scrub, detach; the last line is the outcome.
+scrub_media_run() {
+    local pool="$1" name="$2" dst="$3" guids="$4"
+    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0 d_rc=0 g
+    echo "$(date '+%F %T') scrub-media '$name' start"
     bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
-    [ "$a_rc" -eq 0 ] || die "scrub-media: the medium '$pool' of '$name' could not be attached (gate rc=$a_rc) -- nothing was done"
+    if [ "$a_rc" -ne 0 ]; then
+        echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done"
+        return 1
+    fi
+    # The identity is pinned here (B1): the scrub and the detach act only on this GUID.
+    g="$(zpool get -H -o value guid "$pool" 2>/dev/null)"
     # The gate's own verb: it scrubs whoever imported the pool. The detach then exports only
     # what attach imported (the scrub is finished, so it does not scrub again: not due).
-    MEDIA_SCRUB_WAIT=0 bash "$gate" scrub "$pool" "$name"; s_rc=$?
-    bash "$gate" detach "$pool" "$name" --engine-rc "$s_rc" || return 2
+    MEDIA_SCRUB_GUID="$g" MEDIA_SCRUB_WAIT=0 bash "$gate" scrub "$pool" "$name"; s_rc=$?
+    MEDIA_SCRUB_GUID="$g" bash "$gate" detach "$pool" "$name" --engine-rc "$s_rc"; d_rc=$?
+    if [ "$d_rc" -ne 0 ]; then
+        echo "$(date '+%F %T') scrub-media '$name' END rc=2: scrub rc=$s_rc; '$pool' was NOT exported (gate rc=$d_rc). DO NOT UNPLUG THE DISK."
+        return 2
+    fi
+    if zpool list -H -o name "$pool" >/dev/null 2>&1; then
+        echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' stays imported (this run did not import it)."
+    else
+        echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' exported -- the disk can be unplugged."
+    fi
     return "$s_rc"
 }
 
