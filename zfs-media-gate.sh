@@ -268,15 +268,16 @@ scrub_record() {   # <state> [errors] [health]
 scrub_window() {
     scrub_due || return 0
     command -v timeout >/dev/null 2>&1 || { say "note: no 'timeout' here -- the scrub of '$POOL' is not started, it could hold the export without a limit."; return 0; }
-    local s wrc e h
+    local s wrc e h lim="at most ${MEDIA_SCRUB_WAIT}s"
+    [ "$MEDIA_SCRUB_WAIT" = 0 ] && lim="with no time limit"
     s="$(scan_line)"
     case "$s" in
-        "scrub in progress"*) say "a scrub of '$POOL' is already running; waiting at most ${MEDIA_SCRUB_WAIT}s before the export." ;;
+        "scrub in progress"*) say "a scrub of '$POOL' is already running; waiting $lim." ;;
         *)  if ! zpool scrub "$POOL" 2>/dev/null; then
                 say "WARNING: could not start a scrub of '$POOL' (${s:-no scan line}) -- exporting without it."
                 scrub_record failed; emit scrub_failed; return 0
             fi
-            say "scrub of '$POOL' started (last: ${s:-unknown}); the export waits at most ${MEDIA_SCRUB_WAIT}s." ;;
+            say "scrub of '$POOL' started (last: ${s:-unknown}); waiting $lim." ;;
     esac
     timeout "$MEDIA_SCRUB_WAIT" zpool wait -t scrub "$POOL" 2>/dev/null; wrc=$?
     if [ "$wrc" -eq 0 ]; then
