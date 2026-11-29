@@ -1745,8 +1745,9 @@ check "S29s a finished resilver, good copy: scrubbed, then exported" "scrub rotp
 : > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"; POOLS="hdd rotpool"
 out="$(SCAN_LINE="$_rsv" SCAN_AFTER="$_ok" g scrub rotpool sc)"; rc=$?
 check "S29t scrub verb after a finished resilver: scrubs, rc 0" "0|scrub rotpool" "$rc|$(cat "$SCRUB_LOG")"
+: > "$SCRUB_LOG"; rm -f "$SCAN_STATE"
 out="$(SCAN_LINE="resilver in progress since $(LC_ALL=C date)" g scrub rotpool sc)"; rc=$?
-check "S29t2 scrub verb during a running resilver: not touched" "scrub rotpool" "$(cat "$SCRUB_LOG")"
+check "S29t2 scrub verb during a running resilver: not touched" "" "$(cat "$SCRUB_LOG")"
 # B1: another disk under the same pool name appears while the scrub waits. The gate does not
 # pause it, does not export it, keeps its own marker, says why, and records the refusal.
 GUID_FILE="$(mktemp)"; export GUID_FILE
@@ -1763,8 +1764,13 @@ check "S29u2 disk swapped during a scrub that finished: no export, rc 2" "|2" "$
 : > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"; POOLS="hdd rotpool"
 out="$(MEDIA_SCRUB_GUID=22222222 g scrub rotpool sc)"; rc=$?
 check "S29v scrub verb, the disk is not the one scrub-media attached: rc 2, no scrub" "2|" "$rc|$(cat "$SCRUB_LOG")"
-out="$(MEDIA_SCRUB_GUID=22222222 g detach rotpool sc --engine-rc 0)"; rc=$?
-check "S29v2 detach for scrub-media, not the disk it attached: no export, rc 2" "2|" "$rc|$(cat "$EXPORTED_LOG")"
+# Ours (attach imported it, marker matches), but not the GUID scrub-media pinned: refused.
+rm -f "$STATE/sc."*; POOLS="hdd"; IMPORTABLE="rotpool"
+g attach rotpool sc --dataset rotpool/replica >/dev/null 2>&1
+POOLS="hdd rotpool"; IMPORTABLE=""; : > "$EXPORTED_LOG"
+out="$(MEDIA_SCRUB_GUID=22222222 g detach rotpool sc --engine-rc 2)"; rc=$?
+check "S29v2 detach for scrub-media, not the disk it attached: no export, marker kept, rc 2" "2||1" \
+      "$rc|$(cat "$EXPORTED_LOG")|$([ -f "$STATE/sc.imported-by-us" ] && echo 1)"
 rm -f "$GUID_FILE"; unset GUID_FILE
 # Note of the review: an incomplete result (no health) is a failed scrub, not a clean one.
 POOLS="hdd"; IMPORTABLE="rotpool"
