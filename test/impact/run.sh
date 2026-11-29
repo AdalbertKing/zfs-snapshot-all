@@ -82,6 +82,15 @@ check "--suites prints nothing for a file carrying no suite obligation" "" "$OUT
 OUT="$(run_impact "$FIX/basic.conf" --suites -f brand-new.sh)"
 check "--suites falls back to __ALL__ on an undeclared shell file (never a silent skip)" "__ALL__" "$OUT"
 
+# A change to the graph itself is __ALL__ even where deps.conf is declared (Reviewer, PR #1391
+# B2): its own mapping (here snapsend) is not every suite a dropped mapping used to select.
+GC="$(mktemp)"; { cat "$FIX/basic.conf"; printf '\n[file:test/deps.conf]\nsuites = snapsend\n'; } > "$GC"
+OUT="$(run_impact "$GC" --suites -f test/deps.conf)"
+check "E: --suites: a change to test/deps.conf is __ALL__, not its own mapping" "__ALL__" "$OUT"
+OUT="$(run_impact "$GC" --suites -f snapsend.sh)"
+check "E: --suites: ...while another file in the same graph still selects its suite" "snapsend" "$OUT"
+rm -f "$GC"
+
 # --- parsing -----------------------------------------------------------------
 # A wrapped prose line containing '=' (e.g. "canmount=on") must extend the
 # previous field, not start a new one. Getting this wrong truncates exactly the
@@ -224,6 +233,18 @@ check "V6: battery: --all runs every impacted suite here" "ran tui ran snapsend"
 printf '#!/bin/bash\nexit 1\n' > "$BAT/test/ci-suites.sh"; git -C "$BAT" commit -qam nolist
 : > "$BAT/ran"; "$BAT/test/remote-battery.sh" HEAD >/dev/null 2>&1
 check "V6: battery: no CI list -> everything runs here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
+# __ALL__ (an unknown file, or the graph changed) is decided by `list` on the test host, which
+# also names the CANDIDATE's suites as all:<suite> (Reviewer, PR #1391 B2). The refs need not
+# exist in this checkout, and the suites run are the host's names, not this checkout's
+# runners: `oncand` has no runner here and this checkout's own `zz` is not run.
+mkdir -p "$BAT/test/zz"; printf '#!/bin/bash\n' > "$BAT/test/zz/run.sh"; chmod +x "$BAT/test/zz/run.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { printf "__ALL__\\nall:gencron\\nall:oncand\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" --all nosuchref nosuchbase >/dev/null 2>&1; rc=$?
+check "E: battery: __ALL__ from the host, refs missing here -> the host's suites run" "ran gencron ran oncand:0" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//'):$rc"
+# Fail closed: __ALL__ that names no suite is a failed selection, not an empty run.
+printf '#!/bin/bash\n[ "$1" = list ] && { echo __ALL__; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" nosuchref >/dev/null 2>&1; rc=$?
+check "E: battery: __ALL__ without suite names -> rc 2, nothing runs" "2:" "$rc:$(cat "$BAT/ran")"
 rm -rf "$BAT"
 
 # ci-suites.sh --impacted: a dispatched matrix ran all 51 suites for any diff. The list is
@@ -249,6 +270,13 @@ stub 'echo a'
 check "V6: ci-suites --impacted: a hub library in the range -> every CI suite" "a b" "$(cis --impacted=HEAD~1...HEAD)"
 check "V6: ci-suites --impacted: a range git cannot diff -> every CI suite" "a b" "$(cis --impacted=nosuch...HEAD)"
 check "V6: ci-suites: without a range the list is whole" "a b" "$(cis)"
+# A change to the graph itself runs every CI suite (Reviewer, PR #1391 B1: a union of the old
+# and the new graph's answers lost obligations -- impact.sh takes one file per -f, and a
+# rename hides the old path). The stub answers "a" only, as the new graph would.
+echo 3 > "$CIS/x.sh"; printf '[suite:c]\nneeds = nothing\n' >> "$CIS/test/deps.conf"
+git -C "$CIS" add -A; git -C "$CIS" commit -qm graph
+stub 'echo a'
+check "E: ci-suites --impacted: the graph changed -> every CI suite" "a b c" "$(cis --impacted=HEAD~1...HEAD)"
 rm -rf "$CIS"
 
 # code-tree.sh: the fingerprint test evidence is keyed to (Workflow V6 S6). Prose no suite
@@ -275,6 +303,39 @@ check "V6: code-tree: code changes it" "1" "$([ -n "$(ct)" ] && [ "$(ct)" != "$K
 "$CT/test/code-tree.sh" nosuch >/dev/null 2>&1
 check "V6: code-tree: a commit that does not exist is rc 2, no fingerprint" "2" "$?"
 rm -rf "$CT"
+
+# .claude/hooks/suites-on-pve9.sh: no hand-written loop over suites, on any platform. The
+# rule was enforced only on Windows and over plink; on 2026-11-28 a session on Linux wrote
+# its own parallel runner (E149). The hook reads the tool call as JSON on stdin and refuses
+# with rc 2. These run on whatever platform the suite runs on: the loop part is the same
+# everywhere, and off Windows one named suite stays allowed.
+HOOK="$REPO/.claude/hooks/suites-on-pve9.sh"
+hook_rc() { printf '{"tool_input":{"command":%s}}' "$1" | bash "$HOOK" >/dev/null 2>&1; echo $?; }
+HK="$(mktemp -d)"
+LOOPVAR='$s'   # kept out of the literals below so this file never reads as a loop itself
+check "hook: a for-loop over suites is refused" "2" \
+      "$(hook_rc "\"for s in cron tui; do ./test/${LOOPVAR}/run.sh; done\"")"
+check "hook: ...also with a quoted or braced name, and with xargs" "2:2:2" \
+      "$(hook_rc "\"for s in a b; do bash test/\\\"${LOOPVAR}\\\"/run.sh; done\""):$(hook_rc "\"for s in a b; do test/\${s}/run.sh; done\""):$(hook_rc "\"ls test | xargs -I{} ./test/{}/run.sh\"")"
+printf '#!/bin/bash\nwhile read -r s; do "./test/%s/run.sh"; done\n' "$LOOPVAR" > "$HK/runner"
+check "hook: a scratch script that loops over suites is refused" "2" "$(hook_rc "\"bash $HK/runner\"")"
+printf 'notes: test/%s/run.sh was the mistake\n' "$LOOPVAR" > "$HK/notes.txt"
+check "hook: a text file that only mentions the pattern is not a script" "0" "$(hook_rc "\"git commit -F $HK/notes.txt\"")"
+check "hook: the battery, one remote suite and bash -n stay allowed" "0:0:0" \
+      "$(hook_rc '"./test/remote-battery.sh origin/x origin/main"'):$(hook_rc '"./test/remote-suite.sh tui origin/x only=f2"'):$(hook_rc '"for f in test/*.sh; do bash -n \"$f\"; done"')"
+# R16.4: code is edited with the Edit tool, never by an inline Python program that rewrites
+# the file (E141, E146, E150: the third repeat, so it is a refusal now, not a sentence).
+check "hook: an inline Python program that writes a file is refused" "2:2" \
+      "$(hook_rc "\"python3 - <<'EOF'\\np='x.sh'; s=open(p).read(); open(p,'w').write(s)\\nEOF\""):$(hook_rc "\"python -c \\\"open('x.sh', 'a').write('y')\\\"\"")"
+check "hook: reading with Python stays allowed" "0" \
+      "$(hook_rc "\"python3 -c \\\"import json; print(json.load(open('x.json')))\\\"\"")"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) check "hook: on Windows one named suite is refused" "2" "$(hook_rc '"./test/tui/run.sh"')" ;;
+    *)                    check "hook: off Windows one named suite is allowed" "0" "$(hook_rc '"./test/tui/run.sh"')"
+                          # This file holds the loop pattern as test data; tracked code is not scanned.
+                          check "hook: a tracked script is not scanned (it is reviewed code)" "0" "$(hook_rc '"./test/impact/run.sh"')" ;;
+esac
+rm -rf "$HK"
 
 # --- summary -----------------------------------------------------------------
 echo "--------------------------------------------"

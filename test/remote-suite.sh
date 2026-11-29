@@ -81,7 +81,14 @@ git checkout -q -f -B remotesuite $ref
 # and proves nothing -- refuse it rather than report an empty, successful selection.
 b=\$(git rev-parse --verify -q '$base^{commit}') || { echo 'remote-suite: base $base does not resolve' >&2; exit 2; }
 [ \"\$b\" != \"\$(git rev-parse HEAD)\" ] || { echo 'remote-suite: base $base and ref $ref are the same commit; a regression run needs a distinct base' >&2; exit 2; }
-./test/impact.sh --suites $base...$ref"
+sel=\$(./test/impact.sh --suites $base...$ref)
+printf '%s\n' \"\$sel\"
+# __ALL__: name every suite of the CANDIDATE checkout (all:<suite>), so the battery never
+# enumerates its own, possibly stale, runners (Reviewer, PR #1391 B2).
+if printf '%s\n' \"\$sel\" | grep -qx __ALL__; then
+    echo all:gencron
+    for d in test/*/; do d=\${d%/}; if [ -x \$d/run.sh ]; then echo all:\${d#test/}; fi; done
+fi"
     MSYS_NO_PATHCONV=1 plink -batch "root@$HOST" "$remote_cmd"
     exit $?
 fi

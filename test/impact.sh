@@ -544,7 +544,10 @@ if [ "$SUITES_ONLY" = 1 ]; then
     # to __ALL__ so the CI gate runs every suite rather than silently skipping the
     # coverage of an untracked change. (--verify separately makes such a file fail
     # the graph job, but the gate must be safe on its own, in the same run.)
-    if [ ${#UNKNOWN_FILES[@]} -gt 0 ]; then
+    # A change to the graph itself is __ALL__ too: the new graph cannot say which suite a
+    # mapping dropped in the same change used to select (Reviewer, PR #1391 B2). Here, so
+    # that CI and the lab battery decide it on the refs the selection was computed from.
+    if [ ${#UNKNOWN_FILES[@]} -gt 0 ] || printf '%s\n' "${CHANGED[@]}" | grep -qx 'test/deps.conf'; then
         echo "__ALL__"
     elif [ ${#NEED_SUITE[@]} -gt 0 ]; then
         printf '%s\n' "${!NEED_SUITE[@]}" | sort

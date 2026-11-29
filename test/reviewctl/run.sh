@@ -1194,6 +1194,41 @@ dexpect "RA5: two acceptances of one REV refuse the derivation" FAILED ""
 raworld ra6 -
 dexpect "RA6: no OWNER-DECISIONS.md at all -> unchanged OPEN" OPEN Claude
 
+# ---- the cost of one verification does not grow with the number of reviews -----------
+# 2026-11-28: one verification of 155 reviews started over 7000 processes, 3700 of them
+# git (40 s on Linux, 11.5 minutes on the Windows box, E130), because the repository, the
+# publication ref and each commit's reachability were asked again for every header. With
+# the ancestors listed once, git is asked a fixed number of times. Counted here through a
+# git on PATH that logs each call; the old code needed five or more calls per commit header.
+GC="$TMPD/gitcount"; mkdir -p "$GC/bin"; REALGIT_C="$(command -v git)"
+printf '#!/bin/bash\necho x >> "%s/calls"\nexec "%s" "$@"\n' "$GC" "$REALGIT_C" > "$GC/bin/git"; chmod +x "$GC/bin/git"
+gitcalls() {   # <number of reviews> -> git calls of one --generate over that many approved reviews
+    local n="$1" i r
+    world gc
+    for i in $(seq 1 "$n"); do
+        r="REV-20260808-$(printf '%03d' "$i")"
+        review "$r" APPROVED "$sha2"; respond "$r" IMPLEMENTED "$sha2"
+    done
+    : > "$GC/calls"
+    PATH="$GC/bin:$PATH" REVIEWCTL_REPO="$W" "$CTL" --generate >/dev/null 2>&1 || { echo FAILED; return; }
+    wc -l < "$GC/calls" | tr -d ' '
+}
+G3="$(gitcalls 3)"; G30="$(gitcalls 30)"
+case "$G3:$G30" in *FAILED*) bad "git calls: the counted runs derive" "3 reviews: $G3, 30 reviews: $G30" ;; *)
+    [ "$G30" -le $((G3 + 4)) ] && ok "git calls: thirty reviews ask git no more than three do" \
+        || bad "git calls: thirty reviews ask git no more than three do" "3 reviews: $G3 calls, 30 reviews: $G30 calls"
+    [ "$G30" -le 20 ] && ok "git calls: ...and that is a handful, not hundreds" \
+        || bad "git calls: ...and that is a handful, not hundreds" "30 reviews: $G30 calls" ;;
+esac
+# The fast path says only "yes": a commit outside the publication ref is still refused,
+# by the unchanged check and with its own words.
+world gcx; review $R APPROVED $sha2; respond $R IMPLEMENTED $sha2
+REVIEWCTL_PUBREF="$sha1" REVIEWCTL_REPO="$W" "$CTL" --generate > "$TMPD/out" 2>&1 \
+    && bad "git calls: a commit outside the publication ref is still refused" "$(cat "$TMPD/out")" \
+    || { grep -q "implementation names $sha2, which is a commit but is not reachable from $sha1" "$TMPD/out" \
+            && ok "git calls: a commit outside the publication ref is still refused" \
+            || bad "git calls: a commit outside the publication ref is still refused" "$(cat "$TMPD/out")"; }
+
 # ---- test/ledger-issue.sh: the "whose move" issue (Workflow V6 S3) --------------------
 # The Reviewer answered "next move: Claude" 16 minutes after a submission was on main,
 # because the ledger sat in a CI job summary. The issue body must show every row that is

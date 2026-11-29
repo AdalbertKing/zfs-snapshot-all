@@ -37,8 +37,14 @@ ref="${1:?usage: $0 [--all] <ref> [base]}"; base="${2:-origin/main}"
 
 list=$(./test/remote-suite.sh list "$ref" "$base") || { echo "remote-battery: cannot list the suites" >&2; exit 2; }
 suites=$(printf '%s\n' "$list" | tr -d '\r' | grep -E '^[a-z0-9_]+$' || true)
+# __ALL__ (an unknown file, or a change to the graph itself) comes from `list`, which the test
+# host computes on freshly fetched refs, with the candidate's suite names as `all:<suite>`
+# lines. Nothing here reads this checkout's refs or runners for it (Reviewer, PR #1391 B2):
+# a stale or missing local ref cannot shrink the run. __ALL__ without names fails closed.
 if printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
-    suites=$(echo gencron; for d in test/*/; do d=${d%/}; [ -x "$d/run.sh" ] && basename "$d"; done)
+    suites=$(printf '%s\n' "$list" | tr -d '\r' | sed -n 's/^all:\([a-z0-9_]\{1,\}\)$/\1/p')
+    [ -n "$suites" ] || { echo "remote-battery: the selection is __ALL__ but names no suite" >&2; exit 2; }
+    echo "remote-battery: every suite of $ref (the test host's selection is __ALL__)" >&2
 fi
 [ -n "$suites" ] || { echo "remote-battery: no suite is impacted by $base...$ref"; exit 0; }
 
