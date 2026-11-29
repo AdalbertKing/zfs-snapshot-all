@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **Vacuum replica** (`vacuum = <family>:<N> ...` on a passive replica; `add-replica --passive
+  --vacuum='automated_hourly:48 automated_daily:30'`; in the replica wizard the fourth answer of
+  "What should be on the replica's disk?"). For a host with a small rpool and a short retention:
+  the copy runs without the mirror, so what the source destroys stays on the disk. After each good
+  copy the disk keeps the N newest of each named family. Families not listed are never pruned.
+  The history on the disk starts at the first copy. The job must run more often than the source's
+  shortest retention window, or those snapshots never reach the disk.
+
 ## [1.0.35] — 2026-11-28
 
 - F2 shows a replica copy that has been running for longer than the runs window (#33): a first copy

@@ -319,7 +319,7 @@ Full flags: `zfs-backup.sh --help`. Verbs without `--yes` only plan.
 
 `add-replica` options worth knowing: `--passive` (no snapshots of its own, it carries the existing ones;
 `--exclude-family=A,B` skips families such as `__replicate_`), `--keep=N` (the medium keeps its own N
-newest snapshots), `--media-guid=GUID` (the disks of the replica by pool GUID, repeat for a rotation),
+newest snapshots), `--vacuum='family:N ...'` with `--passive` (the vacuum: no mirror, what the source destroys stays on the medium, which keeps the N newest of each named family; families not listed are never pruned; it must run more often than the source's shortest retention window), `--media-guid=GUID` (the disks of the replica by pool GUID, repeat for a rotation),
 `--on-insert=yes` (also run when the disk is plugged in), `--schedule=auto|'30 2 * * *'|on-insert`.
 A run of one replica never overlaps another: the second ends with rc 75. A first copy that cannot fit
 on the disk is refused before anything is written. An encrypted dataset without its key loaded goes

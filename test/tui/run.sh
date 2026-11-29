@@ -5659,6 +5659,27 @@ if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--instal
 else
     bad "replica F1: flagi i obietnice planu" "$F1C_ZB" "$F1N_ZB" "$(printf '%s\n' "$F1C_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$F1N_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)"
 fi
+# (1f2) #42: czwarty wybor "odkurzacz" -> --passive --vacuum=<siatka>, bez --keep i --history;
+#       plan podaje siatke i mowi, ze skasowane na zrodle zostaje na dysku.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}usb2v
+0${T}vacuum
+0${T}automated_hourly:24 automated_daily:7
+0${T}removable
+0${T}repl
+0${T}0 22 * * 5
+0${T}
+0${T}
+" RP_TREE='goto:hdd/backups,space,enter')
+V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"
+if printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .* --passive .*--vacuum=automated_hourly:24 automated_daily:7 .*--install --yes$' \
+   && ! printf '%s' "$V42_ZB" | grep -q -e '--keep=' -e '--history=' \
+   && has "$V42_WT" 'odkurzacz -- z każdej rodziny: automated_hourly:24 automated_daily:7' \
+   && has "$V42_WT" 'Historia:   wszystkie migawki źródła od pierwszej kopii'; then
+    ok "replica #42: odkurzacz -> --passive --vacuum=..., plan names the grid and keeps what the source destroys"
+else
+    bad "replica #42: odkurzacz" "$V42_ZB" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(cat "$RP/err")"
+fi
 # (1g) #62 (wlasciciel 2026-11-28, "Ostrzezenie dokladne"): cel pvesr w zrodle -> plan mowi,
 #      ze pvesr pada na czas kopii (pierwsza pelna, potem przyrosty). Atrapa zfs zwraca
 #      migawke __replicate_ pod hdd/backups. Kontrola: (1f) -- bez niej linii nie ma.
