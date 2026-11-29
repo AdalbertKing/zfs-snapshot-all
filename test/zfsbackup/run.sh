@@ -6688,7 +6688,9 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # record, assert_cron_config_matches_installed, then atomic_replace_and_install).
 # 18/25 since 2026-10-26: relation-sources -- the GUI's read of what a relationship covers,
 # aimed at the relationship's own config like the others (a READER, no install).
-if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 25 ]; then
+# 18/26 since 2026-11-29 (owner note #29): scrub-media -- reads the replica's medium from
+# its config, aimed like the others (a READER, no install).
+if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 26 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \
