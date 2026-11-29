@@ -488,8 +488,8 @@ front end never edits the config file:
                                     medium every 30 days after a good copy, waiting at
                                     most 60 minutes before it pauses and exports.
   zfs-backup.sh stop-replica NAME [--yes]
-                                    Stops the replica's running copy: its engine's
-                                    zfs send/recv get TERM, then KILL after 10 s. The
+                                    Stops the replica's running copy: every process
+                                    under its engine gets TERM, then KILL after 10 s. The
                                     job then detaches the medium; the next run resumes
                                     from the hold and the resume point it left. The
                                     monitor does this by itself after 6 h with no
@@ -9441,7 +9441,7 @@ cmd_stop_replica() {
         echo "stop-replica '$name': no copy is running -- nothing to stop."
         return 1
     fi
-    echo "stop-replica '$name': TERM to the engine's zfs send/recv, KILL after 10 s; the job then detaches '$pool'. The next run resumes from where this one stopped."
+    echo "stop-replica '$name': TERM to every process under the engine (zfs send, zfs recv), KILL after 10 s; the job then detaches '$pool'. The next run resumes from where this one stopped."
     if [ "$yes" -ne 1 ]; then
         echo "plan only. Re-run with --yes to do it. Nothing was changed."
         return 0

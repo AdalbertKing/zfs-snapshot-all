@@ -8,10 +8,10 @@ bytes written (the CRITICAL threshold), with an [ALERT].
 - the `weekly-rotate` replica sent from a pvesr target to a medium that had stopped writing;
 - the snapshot being sent could not be destroyed ("dataset is busy");
 - pvesr 100-0 failed every run for days;
-- today the code only reports STALLED (`zfs-media-gate.sh age`: WARNING after 1 h, CRITICAL
-  after 6 h) and hints `kill <pid>` (`zfs-backup.sh`, the replica restart warning).
+- until this change the code only reported STALLED (`zfs-media-gate.sh age`: WARNING after
+  1 h, CRITICAL after 6 h); nothing stopped the run.
 
-## Lab facts (pve10, ZFS 2.2.10, 2026-11-29, one try)
+## Lab facts without the engine (pve10, ZFS 2.2.10, 2026-11-29, one try)
 
 Two pools on files on ext4. The medium pool was on `dm-linear`, hung with `dmsetup suspend`
 during `zfs send | zfs recv`, under a `bash` with a TERM trap like the engine's.
@@ -24,38 +24,41 @@ during `zfs send | zfs recv`, under a `bash` with a TERM trap like the engine's.
 | `dmsetup resume` | recv and the shell end |
 
 So:
-- the stop is a signal to the engine's CHILDREN, not to the engine PID;
-- it frees the source even while the medium still hangs;
-- the engine's own trap runs only when recv returns. It cannot be relied on to release the
-  in-flight hold.
+- the stop is a signal to the engine's DESCENDANTS, not to the engine PID;
+- without the engine the source was freed while the medium still hung. With the real engine
+  the in-flight hold stays, by its resume policy (measurement below, point 3).
 
 ## What it is
 
-1. **`zfs-backup.sh stop-replica NAME [--yes]`**:
-   - It finds the running engine from its progress record (`"pid":<engine $$>`, state
-     `running`, label of this replica), checked against `/proc/<pid>` (cmdline holds
-     `snapget.sh`/`snapsend.sh` and `-L NAME`).
-   - Without `--yes`: the plan (PID, dataset, bytes, how long without bytes).
-   - With `--yes`: TERM to the engine's child processes. After 10 s, KILL to the ones still
-     alive, except a process in state D (it cannot die; this is said).
-   - The hold is NOT released, and this is changed after the measurement below. The engine
-     keeps its in-flight record and its hold after a failed transfer on purpose: they and the
-     medium's receive token are how the next run resumes. The verb names the hold and gives
-     the manual `zfs release` for an admin who would rather free the snapshot. The engine
-     writes the progress record `failed` by itself.
+1. **`zfs-backup.sh stop-replica NAME [--yes]`**, which calls `zfs-media-gate.sh stop`:
+   - It finds the run from the pid in `media/<name>.running`, checked by its `/proc` start
+     time (`running_holder`). The engine is that pid's own child whose command line names
+     `snapget.sh` or `snapsend.sh`.
+   - Without `--yes`: the plan (the run's pid and start time, and what will be signalled).
+   - With `--yes`: TERM to every process under the engine (recursively). After 10 s
+     (`MEDIA_STOP_WAIT`), KILL to the ones still alive, except a process in state D (it
+     cannot die; this is said). Then up to 30 s more (`MEDIA_STOP_ENGINE_WAIT`) for the
+     engine to end, else rc 4.
+   - The hold is NOT released (measurement, point 3). The engine keeps its in-flight record
+     and its hold after a failed transfer on purpose: they and the medium's receive token
+     are how the next run resumes (measured, point 5). The verb names the hold and gives the
+     manual `zfs release` for an admin who would rather free the snapshot. The engine writes
+     the progress record `failed` by itself.
    - It does not export the medium. The job wrapper's detach runs when the engine ends; when
      the medium is gone, the existing "DO NOT UNPLUG" path speaks.
-2. **GUI:** the replica's edit window gets "Przerwij bieg" (always shown: the plan says whether a run is going on). It
-   shows the plan, then asks Przerwij/Wstecz, with Wstecz as the default.
+2. **GUI:** the replica's edit window gets "Przerwij bieg" (always shown; with no run going on,
+   the verb's refusal is shown instead of a plan). It shows the plan, then asks
+   Przerwij/Wstecz, with Wstecz as the default.
 3. **Automatic:** `zfs-media-gate.sh age` at CRITICAL (6 h with no bytes, `ZFS_STALL_CRIT`)
-   runs `stop-replica NAME --yes` once per run. Its verdict line says "stopped by the
-   monitor", so the [ALERT] reaches the mail. `ZFS_STALL_STOP=0` turns this off.
+   calls the same `stop_run`, on each CRITICAL check (a repeat is harmless). Its line says
+   "STOPPED automatically (ZFS_STALL_STOP=0 turns this off)", or why the stop failed, so the
+   [ALERT] tells what was done. `ZFS_STALL_STOP=0` turns this off.
 
 ## Path map (lane D, WORKFLOW S5)
 
 1. **What it touches:**
-   - processes: only the children of one engine PID, proved by `/proc` to be this replica's
-     run;
+   - Processes: only the descendants of one engine PID, the child of the replica's run
+     holder (proved by `/proc`).
    - No hold, no record, no dataset, no snapshot destroy, no pool export.
 2. **Who else acts:**
    - the engine itself fails the transfer and writes its progress record;
@@ -70,7 +73,8 @@ So:
    matched `zfs-job.sh` in the first lab run.
 4. **rc:** 0 stopped; 1 nothing running; 3 the run is not copying now (attach, detach or
    scrub): nothing done; 4 the engine outlived the stop (a child in D: the medium hangs).
-5. **Atomicity:** only signals; nothing is written or destroyed.
+5. **Atomicity:** only signals; no state record is written and nothing is destroyed (a stats
+   line may be appended).
 
 ## Measured with the real engine (pve10, 2026-11-29)
 
@@ -94,8 +98,14 @@ process ignores TERM, like one in D.
 4. The progress record ended `state: failed`, and the engine wrote it itself, so the verb does
    not need to mark it. `media/<name>.running` still names the dead pid after the job ends.
    How `age` reads a stale record is not measured.
-5. The medium kept a partial receive with a `receive_resume_token` (`-s`). Whether the next
-   run resumes it or starts again is not measured.
+5. The medium kept a partial receive with a `receive_resume_token` (`-s`). **The next run
+   resumes it.** Measured later the same evening, after a stop through the GUI: the next
+   cron line printed the "resume token contents" with `toname` = the stopped snapshot. That
+   resume then failed "out of space", because the lab medium is 960 MiB and the dataset
+   1.5 GB.
+6. GUI walk (tmux on pve10, the branch's tree): "Stop the run (hung disk)…" on the replica's
+   edit card. The plan showed the pid. Back changed nothing (the `recv` was still there).
+   Abort gave "DONE: the copy is stopped…" and the job ended `rc=1`; the hold stayed.
 
 ## Not measured yet
 

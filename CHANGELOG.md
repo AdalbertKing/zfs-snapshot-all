@@ -7,7 +7,7 @@ when they change how the tool is used.
 ## [Unreleased]
 
 - **Stopping a hung replica copy** (owner note #46b). `zfs-backup.sh stop-replica NAME --yes`
-  sends TERM to the engine's `zfs send`/`recv` and KILL after 10 s. The job then detaches the
+  sends TERM to every process under the engine (`zfs send`, `zfs recv`) and KILL after 10 s. The job then detaches the
   medium. In the GUI it is "Przerwij bieg" in the replica's edit window. The medium monitor
   does the same by itself at CRITICAL: 6 h with no bytes written, and the alarm line says so.
   `ZFS_STALL_STOP=0` turns that off. The source snapshot keeps its in-flight hold and the
