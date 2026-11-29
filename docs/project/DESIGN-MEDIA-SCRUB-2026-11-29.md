@@ -1,0 +1,82 @@
+# Scrub of a replica medium (owner note #29) -- design, 2026-11-29
+
+Owner, 2026-11-29: "30 dni, sam według progu plus przycisk w GUI". Later the same day, on
+when it runs: after a good copy, the export waits for the scrub at most 60 minutes, then
+pauses it and exports. Later attaches finish it.
+
+**Case.** A rotating disk lies in a drawer for weeks. A bad block shows up only at restore.
+A scrub only reads, so it is safe on SMR. It takes hours on a large USB disk, so it cannot
+hold every run.
+
+## Lab facts (2026-11-29, a pool on a file on ext4; one try each)
+
+| | pve10, ZFS 2.2.10 | pve14, ZFS 2.1.11 (fleet) |
+|---|---|---|
+| `scrub -p`, export, import | still "scrub paused", same start date | the same |
+| `zpool scrub` after that | resumes where it stopped | the same |
+| export while a scrub runs | `pool is busy`, rc 1, pool stays | not decided (the scrub ended in 2 s) |
+| `zpool scrub -w` on a running scrub | error "currently scrubbing" | -- |
+| waiting | `zpool wait -t scrub` | `zpool wait -t scrub` |
+
+So the gate pauses the scrub before every export. It never relies on export to stop it.
+
+## What it is
+
+In `zfs-media-gate.sh detach`, only on the path that exports (this run imported the pool),
+before `bounded_export`:
+
+1. **Due?** The answer comes from the pool's own `zpool status` scan line, not from a state
+   file. The disk carries its own last scrub, so two rotating disks under one label do not
+   share an answer.
+   - "scrub paused": due (resume).
+   - "scrub in progress": somebody started it; wait as below.
+   - "resilver": not touched.
+   - "scrub repaired ... on <date>" older than `MEDIA_SCRUB_DAYS` (30): due.
+   - "none requested", "scrub canceled", or a date that does not parse: due. A scrub only
+     reads, so a doubt starts one.
+   - `MEDIA_SCRUB_DAYS=0` turns it off.
+2. **Only after a good copy** (`--engine-rc 0`). A failed run exports at once, as today.
+3. **Run:** `zpool scrub POOL` (starts or resumes), then `timeout MEDIA_SCRUB_WAIT zpool wait
+   -t scrub POOL` (3600 s).
+   - Finished: read "with N errors" and `zpool status -x POOL`.
+   - Timed out: `zpool scrub -p POOL`.
+   - A failed start or pause is said and the export still runs. If the export then fails,
+     the existing "DO NOT UNPLUG" path speaks.
+4. **Record:** `$STATE_DIR/$LABEL.scrub`, one line `<epoch> <state> <errors>`, where state is
+   done, paused or failed. It is written by the gate on this path only.
+5. **Report:** the existing age monitor (`zfs-media-gate.sh age`, already in cron with
+   `notify-warn`) reads the record. Scrub errors > 0, or a pool not healthy after a scrub,
+   give a WARNING verdict, which becomes a [WARNING] in the digest.
+6. **GUI button:** F6 (replica) gets "scrub now". It runs one verb, `zfs-backup.sh
+   scrub-media --name=<replica>`, which attaches through the gate, scrubs with no time
+   limit, and detaches.
+
+## Path map (lane D, WORKFLOW S5)
+
+1. **What it touches:** only the medium pool of this replica, by name, after the gate
+   proved it ours (`marker_is_ours`). It only reads blocks. No dataset, snapshot or
+   retention change.
+2. **Who else acts on that pool:**
+   - another run holds it (`running_holder`): detach leaves it alone before this point;
+   - a resilver: not touched;
+   - a scrub somebody started by hand: waited for, then paused like ours;
+   - the udev trigger or the GUI restarting the same replica: one job lock.
+3. **State changing between read and act:**
+   - the scan line is read just before the start;
+   - a scrub ending between the read and `zpool scrub` makes `zpool scrub` start a new one.
+     That is harmless and only reads;
+   - a disk pulled during the wait makes `zpool wait` return or hang. It is bounded by
+     `timeout`, and the export path then reports as it does today.
+4. **rc != 0, empty, partial:**
+   - a start that fails: say, record failed, export;
+   - a pause that fails: say, export (it may fail busy and say DO NOT UNPLUG);
+   - a scan line that cannot be read: due;
+   - a status that cannot be read after the wait: record failed.
+5. **Atomicity:** no destroy anywhere. The record is written with a temp file and `mv`.
+   Losing it only means the next run asks the pool again.
+
+## Limits
+
+- A run that is killed during the wait leaves the scrub running. The next detach pauses it,
+  or the next attach finds it.
+- The job takes up to 60 minutes longer once per 30 days per disk.
