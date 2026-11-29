@@ -53,7 +53,24 @@ case "$1 $2" in
       done
       echo "${POOL_GUID:-11111111}"; exit 0 ;;
   "list -H")
-      for p in $POOLS; do [ "$p" = "$last" ] && exit 0; done; exit 1 ;;
+      for p in $POOLS; do [ "$p" = "$last" ] || continue
+          case " $* " in *" health "*) echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done; exit 1 ;;
+esac
+# #29 scrub. The scan line is SCAN_LINE, or what the last `zpool scrub` left in SCAN_STATE
+# (SCAN_AFTER). Default: a scrub that finished today -- not due -- so no other case scrubs.
+case "$1" in
+  status)
+      if [ -n "${SCAN_STATE:-}" ] && [ -s "$SCAN_STATE" ]; then s=$(cat "$SCAN_STATE")
+      else s="${SCAN_LINE:-scrub repaired 0B in 00:00:01 with 0 errors on $(LC_ALL=C date)}"; fi
+      printf '  pool: %s\n state: ONLINE\n  scan: %s\n' "$last" "$s"; exit 0 ;;
+  scrub)
+      echo "$*" >> "${SCRUB_LOG:-/dev/null}"
+      [ "${2:-}" != -p ] && [ -n "${SCAN_AFTER:-}" ] && [ -n "${SCAN_STATE:-}" ] && echo "$SCAN_AFTER" > "$SCAN_STATE"
+      [ "${2:-}" = -p ] && exit "${PAUSE_RC:-0}"
+      exit "${SCRUB_RC:-0}" ;;
+  wait)
+      [ -n "${WAIT_HANGS:-}" ] && sleep 5
+      exit "${WAIT_RC:-0}" ;;
 esac
 case "$1" in
   import)
@@ -1646,6 +1663,57 @@ check "R194-F3g: ...and exported" "rotpool" "$(cat "$EXPORTED_LOG")"
 unset SNAPS_tank_src SNAPS_rotpool_replica_tank_src
 r194_reset; POOLS="hdd"; IMPORTABLE="rotpool"
 DATASETS="hdd rotpool/replica tank/src tank/src/a"
+
+# ---------------------------------------------------------------------------
+# #29 (owner 2026-11-29): the scrub of the medium, on the detach that exports, after a good
+# copy, when the pool's own last scrub is older than 30 days (or missing, paused, unreadable).
+# The export waits at most MEDIA_SCRUB_WAIT, then the scrub is paused. Lab: pve10/pve14 live.
+export SCRUB_LOG="$TMPD/scrub.log" SCAN_STATE="$TMPD/scan"
+sc() {   # detach <engine-rc> after an attach of rotpool for label sc; env from the caller
+    : > "$EXPORTED_LOG"; : > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"
+    POOLS="hdd"; IMPORTABLE="rotpool"
+    g attach rotpool sc --dataset rotpool/replica >/dev/null 2>&1
+    POOLS="hdd rotpool"; IMPORTABLE=""
+    out="$(g detach rotpool sc --engine-rc "$1")"; rc=$?
+    POOLS="hdd"; IMPORTABLE="rotpool"
+}
+_ok="scrub repaired 0B in 00:00:09 with 0 errors on $(LC_ALL=C date)"
+SCAN_LINE="none requested" SCAN_AFTER="$_ok" sc 0
+check "S29a never scrubbed, good copy: scrub, record done 0 ONLINE, exported" "scrub rotpool|done 0 ONLINE|rotpool|0" \
+      "$(cat "$SCRUB_LOG")|$(cut -d' ' -f2- "$STATE/sc.scrub" 2>/dev/null)|$(cat "$EXPORTED_LOG")|$rc"
+SCAN_LINE="none requested" SCAN_AFTER="$_ok" sc 1
+check "S29b a failed copy: no scrub, exported at once" "|rotpool" "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")"
+SCAN_LINE="scrub repaired 0B in 00:00:01 with 0 errors on $(LC_ALL=C date -d '-40 days')" SCAN_AFTER="$_ok" sc 0
+check "S29c last scrub 40 days ago: due" "scrub rotpool" "$(cat "$SCRUB_LOG")"
+SCAN_LINE="scrub repaired 0B in 00:00:01 with 0 errors on $(LC_ALL=C date -d '-10 days')" sc 0
+check "S29d last scrub 10 days ago: not due, exported" "|rotpool" "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")"
+SCAN_LINE="none requested" WAIT_RC=124 sc 0
+check "S29e not finished within the wait: paused before the export, record paused" \
+      "scrub rotpool scrub -p rotpool|paused|rotpool" \
+      "$(tr '\n' ' ' < "$SCRUB_LOG" | sed 's/ $//')|$(cut -d' ' -f2 "$STATE/sc.scrub" 2>/dev/null)|$(cat "$EXPORTED_LOG")"
+SCAN_LINE="none requested" WAIT_RC=124 PAUSE_RC=1 sc 0
+check "S29f the pause fails: said, record failed, the export still tried" "1|failed|rotpool" \
+      "$(has 'could not pause' "$out" && echo 1)|$(cut -d' ' -f2 "$STATE/sc.scrub" 2>/dev/null)|$(cat "$EXPORTED_LOG")"
+SCAN_LINE="none requested" SCAN_AFTER="scrub repaired 4K in 00:00:09 with 2 errors on $(LC_ALL=C date)" sc 0
+check "S29g errors found: WARNING said, record done 2" "1|done 2 ONLINE" \
+      "$(has "found 2 error(s)" "$out" && echo 1)|$(cut -d' ' -f2- "$STATE/sc.scrub" 2>/dev/null)"
+SCAN_LINE="resilver in progress since $(LC_ALL=C date)" sc 0
+check "S29h a resilver is not touched" "|rotpool" "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")"
+MEDIA_SCRUB_DAYS=0 SCAN_LINE="none requested" sc 0
+check "S29i MEDIA_SCRUB_DAYS=0 turns it off" "" "$(cat "$SCRUB_LOG")"
+MEDIA_SCRUB_FORCE=1 SCAN_AFTER="$_ok" sc 0
+check "S29j MEDIA_SCRUB_FORCE=1 (scrub-media): a fresh scrub is done again" "scrub rotpool" "$(cat "$SCRUB_LOG")"
+SCAN_LINE="scrub repaired 0B in 00:00:01 with 0 errors on Garbage 99" SCAN_AFTER="$_ok" sc 0
+check "S29k a date that does not parse: due (a scrub only reads)" "scrub rotpool" "$(cat "$SCRUB_LOG")"
+# The age monitor turns a scrub with errors into a WARNING; a clean one only adds its date.
+date +%s > "$STATE/sc.current"
+echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"
+out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "S29l age: a clean scrub stays OK and names its date" "0|1" "$rc|$(has "scrub=$(date +%F):done errors=0" "$out" && echo 1)"
+echo "$(date +%s) done 3 DEGRADED" > "$STATE/sc.scrub"
+out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "S29m age: a scrub with errors is a WARNING (rc 1)" "1|1" "$rc|$(has 'THE LAST SCRUB FOUND A PROBLEM' "$out" && echo 1)"
+rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
