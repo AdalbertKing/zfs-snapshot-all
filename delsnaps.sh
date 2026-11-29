@@ -566,6 +566,19 @@ parse_time_arguments() {
         echo "Error: cannot mix age-based (-y/-m/-w/-d/-h) and count-based (-Y/-M/-W/-D/-H) flags in one invocation" >&2
         exit 1
     fi
+    # FAIL CLOSED on a value that is not a plain count (REV-20261129-B01 B1). Bash
+    # arithmetic wraps 9223372036854775808 to a negative number, the keep-count was then
+    # clamped to 0 and every matching snapshot was destroyed despite a positive N. A
+    # name or an empty string evaluated as 0 the same way. 1-6 digits, or no run.
+    local _dv
+    for _dv in "$years" "$months" "$weeks" "$days" "$hours" \
+               "$keep_years" "$keep_months" "$keep_weeks" "$keep_days" "$keep_hours"; do
+        case "$_dv" in
+            ''|*[!0-9]*|???????*)
+                echo "Error: '$_dv' is not a count of 0-999999 -- refusing to prune with it" >&2
+                exit 1 ;;
+        esac
+    done
 
     if [ "$BOOKMARK_MODE" = true ] && [ "$count_flag_seen" = true ]; then
         echo "Error: -B (bookmark mode) only supports age-based flags (-y/-m/-w/-d/-h) -- count-based retention doesn't apply to bookmarks (exactly one exists per target at a time by design)" >&2
