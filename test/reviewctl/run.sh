@@ -1311,6 +1311,7 @@ if [ -n "\${RM_RACE:-}" ] && [ "\${1:-}" = push ] && [ ! -e "\$RM_RACE" ]; then
         && "$REALGIT" commit -qm "main moved" && "$REALGIT" push -q origin main )
     rm -rf "\$c"
 fi
+[ -n "\${RM_LSREMOTE_FAILS:-}" ] && [ "\${1:-}" = ls-remote ] && exit 128
 exec "$REALGIT" "\$@"
 GIT
     chmod +x "$RMB/gh" "$RMB/git"
@@ -1420,6 +1421,17 @@ git -C "$RMW" checkout -q review/v1; echo v3 > "$RMW/docs/internal/reviews/$RV.m
 git -C "$RMW" push -q origin review/v1 "review/v1:refs/pull/7/head"; git -C "$RMW" checkout -q --detach "$RMTEST"; rmrun
 if [ "$RMRC" -eq 0 ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.1: a head its author replaced: rc 0, no note (the new head's run decides)"
 else bad "review-merge V6.1: a head its author replaced: rc 0, no note (the new head's run decides)" "rc=$RMRC :: $(cat "$RML")"; fi
+# Reviewer, #1401: a head that cannot be read is stuck (red, noted), never "replaced" (green).
+rmfix; rmrun RM_LSREMOTE_FAILS=1
+if [ "$RMRC" -eq 1 ] && [ "$(omain)" = "$RMMAIN" ] && tr '\n' ' ' < "$RML" | grep -q -- "-X POST .*head could not be read"; then
+    ok "review-merge V6.1: the Pull Request head cannot be read -> rc 1 and a note, nothing lands"
+else bad "review-merge V6.1: the Pull Request head cannot be read -> rc 1 and a note, nothing lands" "rc=$RMRC :: $(cat "$RML") :: $RMOUT"; fi
+# ...and a long mailbox that holds the note (pipefail + grep -q falsely said it did not).
+rmfix; movemain
+{ printf '%s\n' "<!-- review-merge-pending #7 $RMHEAD -->"; yes 'other mailbox comment' | head -n 100000; } > "$TMPD/rm.comments"
+rmrun RM_COMMENTS="$TMPD/rm.comments"
+if [ "$RMRC" -eq 1 ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.1: a long mailbox that already has the note gets no second one"
+else bad "review-merge V6.1: a long mailbox that already has the note gets no second one" "rc=$RMRC :: $(grep -c -- '-X POST' "$RML") posts"; fi
 # The stale ledger: the verdict landed, but the issue writer could not be dispatched.
 rmfix; rmrun RM_DISPATCH_FAILS=1
 if [ "$RMRC" -eq 1 ] && [ "$(omain ^2)" = "$RMHEAD" ] && printf '%s' "$RMOUT" | grep -q 'ledger issue NOT refreshed'; then

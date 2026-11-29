@@ -79,8 +79,14 @@ main() {
     pending() { echo "::warning title=verdict NOT merged::$1"; echo "PENDING-MERGE: #$pr -- $1" | tee -a "$sum"; }
     stuck() {   # a PENDING that needs the implementer's merge: say it in the mailbox, rc 1
         pending "$1"
-        local mark="<!-- review-merge-pending #$pr $head -->"
-        if gh api "repos/$repo/issues/$MAILBOX/comments" --paginate --jq '.[].body' 2>/dev/null | grep -qF -- "$mark"; then
+        local mark="<!-- review-merge-pending #$pr $head -->" bodies
+        # The mailbox is read whole first (Reviewer, #1401): `| grep -q` under pipefail
+        # made a long mailbox look like one without the note. An unreadable mailbox gets the
+        # note: a duplicate is better than silence.
+        if ! bodies=$(gh api "repos/$repo/issues/$MAILBOX/comments" --paginate --jq '.[].body' 2>/dev/null); then
+            echo "review-merge: the mailbox could not be read; the note is posted anyway"; bodies=""
+        fi
+        if [[ "$bodies" == *"$mark"* ]]; then
             echo "review-merge: the mailbox already has the note for #$pr at ${head:0:12}"
         elif ! gh api -X POST "repos/$repo/issues/$MAILBOX/comments" -f body="To: Claude -- ANSWER-NEEDED
 review-merge could not land #$pr (head ${head:0:12}): $1
@@ -91,7 +97,11 @@ $mark" >/dev/null; then
         return 1
     }
 
-    live=$(git ls-remote origin "refs/pull/$pr/head" 2>/dev/null | cut -f1) || live=""
+    # A head that cannot be read is not a replaced head (Reviewer, #1401): stuck, not green.
+    if ! live=$(git ls-remote origin "refs/pull/$pr/head" 2>/dev/null) || [ -z "$live" ]; then
+        stuck "the Pull Request head could not be read (git ls-remote failed or answered nothing)"; return
+    fi
+    live=${live%%[[:space:]]*}
     if [ "$live" != "$head" ]; then
         pending "the Pull Request head is no longer the tested ${head:0:12} (now ${live:0:12}); the run of the new head decides"; return 0
     fi
