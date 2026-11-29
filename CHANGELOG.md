@@ -11,9 +11,9 @@ when they change how the tool is used.
     the disk's own last scrub is at least 30 days old. It also scrubs when there was none,
     when the last scrub was paused, after a finished resilver, or when its date cannot be read.
   - **Same disk only:** the disk's GUID is checked again after the wait. Another disk under
-    the same pool name is neither paused nor exported, and the medium monitor says so.
+    the same pool name is neither paused nor exported; the medium monitor warns DO NOT UNPLUG.
   - **Time limit:** the export waits at most 60 minutes. Then the scrub is paused and the
-    next attach resumes it.
+    next good copy of that disk resumes it.
   - **Errors:** errors found, a pool not ONLINE after the scrub, or a scrub that could not
     run make the medium monitor say WARNING, which reaches the mail as [WARNING].
   - **On demand:** `zfs-backup.sh scrub-media NAME --yes`, or "Check the disk now" in the
