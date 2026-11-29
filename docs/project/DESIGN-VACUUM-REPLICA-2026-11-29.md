@@ -22,7 +22,7 @@ vacuum  = automated_hourly:48 automated_daily:30 automated_weekly:8 automated_mo
 - **Copy:** `snapget.sh -e [-R] [-E ...] SRC DST`. That is passive without `-M`: it takes the
   source's newest snapshot and `-I` carries every snapshot in between. Nothing on the disk is
   destroyed because the source lost it.
-  - When the source destroyed the common base, the `#tgt-` bookmark bridge (snapget, 2026-11-11)
+  - When the source destroyed the common base, the bookmark bridge of snapget.sh (2026-11-11; the `#tgt-` bookmark is lib-zfs-snap.sh `record_send_bookmark`)
     sends `-i` bookmark -> oldest remaining, then `-I` to the newest. No gap is left beyond what
     the source no longer has.
 - **Prune on the disk:** only after a successful copy, inside the same media-gate window as
@@ -37,7 +37,7 @@ vacuum  = automated_hourly:48 automated_daily:30 automated_weekly:8 automated_mo
 ## Validation (gen-cron and add-replica refuse)
 
 - `vacuum` needs `passive = yes`. It refuses `keep`, and a `history` other than `all`.
-- Every count is a whole number >= 1. A family name matches `[A-Za-z0-9_.:-]+` (it lands in a
+- Every count is a whole number >= 1. A family name matches `[A-Za-z0-9._-]+` (it lands in a
   cron line).
 - A family must not be a prefix of another listed one, because delsnaps matches literally
   (`automated_daily` would also catch `automated_daily_x`).

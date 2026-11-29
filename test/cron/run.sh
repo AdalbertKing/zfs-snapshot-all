@@ -1938,21 +1938,21 @@ check "PRK3 keep with passive = yes is refused (nothing of its own to keep)" "1:
 printf '[defaults]\n\thost_label = f\n[replica:vac]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\tmedia = removable\n\trecursive = yes\n\tflags = -E __replicate_\n\tvacuum = automated_hourly:48 automated_daily:30\n' > "$FOR/c.conf"
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vac)')
-check "PRV1 vacuum renders rc=0: snapget -e -R without -M, then delsnaps per family on usb/rep/tank/a only after a good copy" "0:1:0:1" \
+check "PVAC1 vacuum renders rc=0: snapget -e -R without -M, then delsnaps per family on usb/rep/tank/a only after a good copy" "0:1:0:1" \
       "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -R "usb/rep/tank/a" "automated_daily" -M30; m=\$?; }')"
-check "PRV1b the vacuum line parses as shell" "0" \
+check "PVAC1b the vacuum line parses as shell" "0" \
       "$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
 for _bad in 'passive = no' 'history = newest' 'vacuum = automated_hourly:0' 'vacuum = auto;id:3' 'vacuum = automated_hourly' 'vacuum = automated_daily:3 automated_daily_x:4' 'keep = 3'; do
     sed -E "s/^\tvacuum = .*/\tvacuum = automated_hourly:48 automated_daily:30/" "$FOR/c.conf" > "$FOR/c2.conf"
     case "$_bad" in vacuum*) sed -i "s/^\tvacuum = .*/\t$_bad/" "$FOR/c2.conf" ;; passive*) sed -i "s/^\tpassive = yes/\t$_bad/" "$FOR/c2.conf" ;; *) printf '\t%s\n' "$_bad" >> "$FOR/c2.conf" ;; esac
     cp "$FOR/c2.conf" "$FOR/c.conf"; fo=$(for_run); frc=$?
-    check "PRV2 '$_bad' with a vacuum is refused and no replica line is emitted" "1:0" \
+    check "PVAC2 '$_bad' with a vacuum is refused and no replica line is emitted" "1:0" \
           "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'replica copy (vac)')"
 done
 printf '[defaults]\n\thost_label = f\n[replica:vm]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\tvacuum = automated_hourly:24\n' > "$FOR/c.conf"
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vm)')
-check "PRV3 vacuum with several sources: one loop, the prune per source (\$s), parses as shell" "0:1:0" \
+check "PVAC3 vacuum with several sources: one loop, the prune per source (\$s), parses as shell" "0:1:0" \
       "$frc:$(printf '%s' "$_l" | grep -c 'delsnaps.sh "disk/rep/\$s" "automated_hourly" -M24'):$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
 # A22 (field 2026-11-06): a passive replica's -E (add-replica --exclude-family, in flags)
 # reaches the engine, so the pickup skips pvesr's __replicate_ as a relationship does.
