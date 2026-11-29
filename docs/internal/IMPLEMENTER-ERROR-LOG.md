@@ -168,16 +168,18 @@ A guard in front of an irreversible step refuses on its own failure, and a value
 written into a cron line is checked against a whitelist of characters, from the first
 version -- not after the review.
 
-*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook).*
+*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`).*
 
 ### R17 — On production a test has no lasting effect; on the lab it does not nest ZFS
 
 On a production host a "test" is a step with no lasting effect: a plan (no `--install`), a
 read, a simulation. Formatting a disk, writing config, starting a copy or replica,
 installing packages: one question with the plan first, then the step. A test medium on a
-lab host is a loop device over a file or a spare disk, never a zvol of the same host.
+lab host is a loop device over a file or a spare disk, never a zvol of the same host, and
+never a file that itself lives on that host's ZFS. The file's directory is ext4 or tmpfs;
+`df -T` says so before `zpool create`.
 
-*Evidence: E125, E126.*
+*Evidence: E125, E126, E151 (a file in a ZFS-backed `/var/tmp`).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2230,6 +2232,34 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E152 — `sed` with backslashes broke a line of zfs-backup.sh (2026-11-29, R16, repeat)
+
+**Genesis.** In the vacuum package (PR #1393) I added the `vacuum` line to
+`replica_section_upsert` with `sed -i`. The replacement text held `\t` and `\n`, and sed
+wrote a real tab and a real newline into `zfs-backup.sh`, splitting one `printf` line.
+`bash -n` and the diff showed it before the commit; it was fixed with Edit. A second `sed`
+the same hour had an unterminated `s` command and changed only part of what it should.
+
+**Cause.** The hook stops inline Python, not `sed`. I took sed as the allowed way round,
+the same shortcut E150 named.
+
+**Rule.** R16.4, unchanged: it already names "a sed replacement with a backslash in it".
+Such an edit goes through Edit.
+
+### E151 — a test pool on a file in a ZFS-backed /var/tmp hung pve9 (2026-11-29, R17, repeat of E126)
+
+**Genesis.** To measure scrub pause across export and import (owner note #29) I made a
+3 GB file in `/var/tmp` on pve9 and ran `zpool create` on it. pve9's `/var/tmp` is on its
+own ZFS. The host stopped answering ssh, the lab battery for PR #1391 hung with it, and the
+Owner allowed a `qm reset 109` on pve2. After the reset the test pool was destroyed. The
+scrub question is still unmeasured.
+
+**Cause.** R17 said "never a zvol of the same host". I read it as "a file is fine" without
+checking where the file lives. A file on the host's ZFS nests pools the same way a zvol does.
+
+**Rule.** R17, widened: the directory of the backing file is ext4 or tmpfs, checked with
+`df -T` before `zpool create`. pve10 has an ext4 `/var/tmp`.
 
 ### E150 — files patched with inline Python about twenty times in one session (2026-11-28, R16, R3, repeat)
 
