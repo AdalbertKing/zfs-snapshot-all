@@ -320,7 +320,7 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 
 Opcje `add-replica` warte znania: `--passive` (bez własnych snapshotów, niesie istniejące;
 `--exclude-family=A,B` pomija rodziny takie jak `__replicate_`), `--keep=N` (nośnik trzyma własnych N
-najnowszych snapshotów), `--media-guid=GUID` (dyski repliki według GUID puli, powtarzaj dla rotacji),
+najnowszych snapshotów), `--vacuum='rodzina:N ...'` z `--passive` (odkurzacz: bez lustra, to, co źródło skasuje, zostaje na nośniku, który trzyma N najnowszych z każdej podanej rodziny; rodzin spoza listy nie kasuje; bieg musi iść częściej niż najkrótsze okno retencji źródła), `--media-guid=GUID` (dyski repliki według GUID puli, powtarzaj dla rotacji),
 `--on-insert=yes` (uruchom też po włożeniu dysku), `--schedule=auto|'30 2 * * *'|on-insert`.
 Przebiegi jednej repliki nigdy się nie nakładają: drugi kończy się z rc 75. Pierwsza kopia, która się
 nie zmieści na dysku, jest odrzucana, zanim cokolwiek zostanie zapisane. Zaszyfrowany dataset bez
