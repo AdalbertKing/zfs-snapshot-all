@@ -304,16 +304,24 @@ jobs:
   # authenticates nobody; what lands is the very tree these gates ran on, on the main they
   # ran on, pushed so that the server refuses it if main moved; every doubt leaves the
   # Pull Request open for an ordinary merge on green.
+  #
+  # IT RUNS LAST (V6.1, 2026-11-29). Its push must satisfy branch protection, which requires
+  # the suite jobs and "what this workflow did NOT run" too. #1400: the job ran before them,
+  # its push was refused ("2 of 10 required status checks have not succeeded") and it ended
+  # green. So it needs every required job; a skipped suite matrix (an empty selection) still
+  # lets it run, a failed or cancelled one does not.
   review-merge:
     name: merge a reviewer-only pull request
-    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
-    needs: [shellcheck-syntax, graph, ledger, release, awk-from-zero]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [shellcheck-syntax, graph, ledger, release, awk-from-zero, suites, privileged-reminder]
     runs-on: ubuntu-latest
     # contents: the push of the tested merge. actions: the dispatch of the issue writer.
-    # Nothing else: the script calls neither the merge API nor the Pull Request API.
+    # issues: the one mailbox note when the verdict cannot land (V6.1). Nothing else: the
+    # script calls neither the merge API nor the Pull Request API.
     permissions:
       contents: write
       actions: write
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:

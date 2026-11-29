@@ -1290,7 +1290,17 @@ rmfix() {   # [commands run in the reviewer's branch before its commit] -> origi
     git -C "$RMW" checkout -q --detach main; git -C "$RMW" merge -q --no-ff -m "Merge $RMHEAD into $RMMAIN" review/v1
     RMTEST="$(git -C "$RMW" rev-parse HEAD)"
     mkdir -p "$RMB"
-    printf '#!/bin/bash\necho "gh $*" >> "$RM_LOG"\nexit 0\n' > "$RMB/gh"
+    # V6.1: RM_COMMENTS = the mailbox bodies `gh api ... --jq` returns (the dedup read);
+    # RM_DISPATCH_FAILS = the dispatch of the issue writer fails.
+    cat > "$RMB/gh" <<'GH'
+#!/bin/bash
+echo "gh $*" >> "$RM_LOG"
+case "$*" in
+    *--jq*) [ -n "${RM_COMMENTS:-}" ] && cat "$RM_COMMENTS" ;;
+    "workflow run"*) [ -n "${RM_DISPATCH_FAILS:-}" ] && exit 1 ;;
+esac
+exit 0
+GH
     # A git that lets main move in the last possible moment: just before the push.
     cat > "$RMB/git" <<GIT
 #!/bin/bash
@@ -1333,9 +1343,9 @@ rmfix 'echo c > docs/internal/reviews/closures/REV-20260730-003-ZFS-BACKUP-UX.md
 [ "$(omain ^2)" = "$RMHEAD" ] && ok "review-merge: a closure and a long REV name are reviewer-owned too" \
     || bad "review-merge: a closure and a long REV name are reviewer-owned too" "$RMOUT"
 
-nomerge() {   # <label> <expected text> [the commit main must still be]
-    local want="${3:-$RMMAIN}"
-    if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$want" ] && ! grep -q 'workflow run' "$RML" && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
+nomerge() {   # <label> <expected text> [the commit main must still be] [rc, default 0]
+    local want="${3:-$RMMAIN}" wrc="${4:-0}"
+    if [ "$RMRC" -eq "$wrc" ] && [ "$(omain)" = "$want" ] && ! grep -q 'workflow run' "$RML" && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
     else bad "$1" "rc=$RMRC main=$(omain) want=$want :: $RMOUT"; fi
 }
 rmfix 'echo new > runtime.sh'; rmrun
@@ -1373,11 +1383,20 @@ rmfix; git -C "$RMW" checkout -q --detach main; rmrun
 nomerge "review-merge: a checkout that is not the test merge -> nothing lands" "this checkout is not the tested merge"
 # Main moved after the gates ran: nothing is re-tested here, so nothing lands.
 rmfix; movemain; RMMOVED="$(omain)"; rmrun
-nomerge "review-merge: main moved since the gates ran -> PENDING, no merge on the new main" "PENDING-MERGE: #7 -- main moved since the gates ran" "$RMMOVED"
+nomerge "review-merge: main moved since the gates ran -> PENDING, no merge on the new main, rc 1" "PENDING-MERGE: #7 -- main moved since the gates ran" "$RMMOVED" 1
+# V6.1: that PENDING reaches the mailbox, once per Pull Request and head.
+tr '\n' ' ' < "$RML" | grep -q "gh api -X POST repos/o/r/issues/1383/comments -f body=To: Claude -- ANSWER-NEEDED.*main moved since the gates ran.*review-merge-pending #7 $RMHEAD" \
+    && ok "review-merge V6.1: a verdict that cannot land leaves one mailbox note with the reason" \
+    || bad "review-merge V6.1: a verdict that cannot land leaves one mailbox note with the reason" "$(cat "$RML")"
+printf '%s\n' "<!-- review-merge-pending #7 $RMHEAD -->" > "$TMPD/rm.comments"; : > "$RML"
+rmrun RM_COMMENTS="$TMPD/rm.comments"
+if [ "$RMRC" -eq 1 ] && ! grep -q -- "-X POST" "$RML" && printf '%s' "$RMOUT" | grep -q 'already has the note'; then
+    ok "review-merge V6.1: the same Pull Request and head are not noted twice"
+else bad "review-merge V6.1: the same Pull Request and head are not noted twice" "rc=$RMRC :: $(cat "$RML") :: $RMOUT"; fi
 # ...and in the last moment, between the check and the push: the push is the
 # compare-and-swap, the server refuses it, and main carries no untested merge.
 rmfix; rmrun RM_RACE="$TMPD/rm.raced"
-if [ "$RMRC" -eq 0 ] && [ -e "$TMPD/rm.raced" ] && [ "$(omain ^1)" = "$RMMAIN" ] && [ -z "$(omain ^2)" ] \
+if [ "$RMRC" -eq 1 ] && [ -e "$TMPD/rm.raced" ] && [ "$(omain ^1)" = "$RMMAIN" ] && [ -z "$(omain ^2)" ] \
    && ! git -C "$RMO" merge-base --is-ancestor "$RMHEAD" main && printf '%s' "$RMOUT" | grep -q 'PENDING-MERGE: #7 -- the push onto main .* was refused'; then
     ok "review-merge: main moves just before the push -> refused by the server, no untested merge on main"
 else bad "review-merge: main moves just before the push -> refused by the server, no untested merge on main" "rc=$RMRC raced=$([ -e "$TMPD/rm.raced" ] && echo y) :: $RMOUT"; fi
@@ -1385,7 +1404,27 @@ grep -q 'workflow run' "$RML" && bad "review-merge: ...and nothing is dispatched
     || ok "review-merge: ...and nothing is dispatched for a merge that did not happen"
 # A main that does not accept this push at all (a branch rule): automatic landing is off.
 rmfix; printf '#!/bin/sh\necho "protected branch hook declined" >&2\nexit 1\n' > "$RMO/hooks/pre-receive"; chmod +x "$RMO/hooks/pre-receive"; rmrun
-nomerge "review-merge: a main that refuses the push -> PENDING with the server's reason, rc 0" "PENDING-MERGE: #7 -- the push onto main .* was refused: .*protected branch hook declined"
+nomerge "review-merge: a main that refuses the push -> PENDING with the server's reason, rc 1 (V6.1: no green job)" "PENDING-MERGE: #7 -- the push onto main .* was refused: .*protected branch hook declined" "$RMMAIN" 1
+tr '\n' ' ' < "$RML" | grep -q -- "-X POST repos/o/r/issues/1383/comments .*protected branch hook declined" \
+    && ok "review-merge V6.1: ...and the refusal is in the mailbox with the server's reason" \
+    || bad "review-merge V6.1: ...and the refusal is in the mailbox with the server's reason" "$(cat "$RML")"
+# V6.1: the paths that need nobody leave the mailbox alone.
+rmfix; rmrun
+grep -q -- "-X POST" "$RML" && bad "review-merge V6.1: a verdict that lands posts no note" "$(cat "$RML")" \
+    || ok "review-merge V6.1: a verdict that lands posts no note"
+rmfix "echo new > runtime.sh"; rmrun
+grep -q -- "-X POST" "$RML" && bad "review-merge V6.1: a Pull Request that is not reviewer-only posts no note" "$(cat "$RML")" \
+    || ok "review-merge V6.1: a Pull Request that is not reviewer-only posts no note"
+rmfix
+git -C "$RMW" checkout -q review/v1; echo v3 > "$RMW/docs/internal/reviews/$RV.md"; git -C "$RMW" commit -qam "verdict, replaced"
+git -C "$RMW" push -q origin review/v1 "review/v1:refs/pull/7/head"; git -C "$RMW" checkout -q --detach "$RMTEST"; rmrun
+if [ "$RMRC" -eq 0 ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.1: a head its author replaced: rc 0, no note (the new head's run decides)"
+else bad "review-merge V6.1: a head its author replaced: rc 0, no note (the new head's run decides)" "rc=$RMRC :: $(cat "$RML")"; fi
+# The stale ledger: the verdict landed, but the issue writer could not be dispatched.
+rmfix; rmrun RM_DISPATCH_FAILS=1
+if [ "$RMRC" -eq 1 ] && [ "$(omain ^2)" = "$RMHEAD" ] && printf '%s' "$RMOUT" | grep -q 'ledger issue NOT refreshed'; then
+    ok "review-merge V6.1: landed but the issue writer not dispatched: rc 1, said (the ledger issue is stale)"
+else bad "review-merge V6.1: landed but the issue writer not dispatched: rc 1, said (the ledger issue is stale)" "rc=$RMRC main^2=$(omain ^2) :: $RMOUT"; fi
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

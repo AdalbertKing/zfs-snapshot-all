@@ -39,9 +39,13 @@
 #     API, which pins the head but not the base, and only DETECTED a moved base after the
 #     merge.) A refused push -- main moved, or a branch rule that does not accept the
 #     workflow token -- is PENDING.
-# PENDING is rc 0 with the reason printed: the Pull Request stays open and the
-# implementer's next cycle merges it in the ordinary way, on green (S3). Where main never
-# accepts this push, automatic landing is simply off and that ordinary merge is the rule.
+# PENDING leaves the Pull Request open for the implementer's ordinary merge on green (S3).
+# V6.1 (Reviewer's proposal, Owner 2026-11-29): a PENDING that needs that merge -- main
+# moved, or the push refused -- is rc 1 (a red job, not a green one with a warning) and one
+# mailbox note `To: Claude` in issue #1383 with the exact reason, once per Pull Request and
+# head (a marker line in the note). #1400 showed why: its push was refused by branch
+# protection, the job ended green, and the verdict waited 24 minutes unseen. A head its
+# author has since replaced is rc 0 and no note: the run of the new head decides.
 # GitHub marks the Pull Request merged when its head is reachable from main. After
 # landing, the one serialized writer of issue #1383 is dispatched
 # (.github/workflows/ledger-issue.yml): a push made with the workflow token starts no
@@ -73,24 +77,41 @@ main() {
         echo "review-merge: #$pr changes nothing -> nothing lands"; return 0
     fi
     pending() { echo "::warning title=verdict NOT merged::$1"; echo "PENDING-MERGE: #$pr -- $1" | tee -a "$sum"; }
+    stuck() {   # a PENDING that needs the implementer's merge: say it in the mailbox, rc 1
+        pending "$1"
+        local mark="<!-- review-merge-pending #$pr $head -->"
+        if gh api "repos/$repo/issues/$MAILBOX/comments" --paginate --jq '.[].body' 2>/dev/null | grep -qF -- "$mark"; then
+            echo "review-merge: the mailbox already has the note for #$pr at ${head:0:12}"
+        elif ! gh api -X POST "repos/$repo/issues/$MAILBOX/comments" -f body="To: Claude -- ANSWER-NEEDED
+review-merge could not land #$pr (head ${head:0:12}): $1
+Merge it on green in the ordinary way (WORKFLOW S3, S4 step 1).
+$mark" >/dev/null; then
+            echo "::warning title=mailbox note NOT posted::#$pr -- read this job's log"
+        fi
+        return 1
+    }
 
     live=$(git ls-remote origin "refs/pull/$pr/head" 2>/dev/null | cut -f1) || live=""
     if [ "$live" != "$head" ]; then
-        pending "the Pull Request head is no longer the tested ${head:0:12} (now ${live:0:12})"; return 0
+        pending "the Pull Request head is no longer the tested ${head:0:12} (now ${live:0:12}); the run of the new head decides"; return 0
     fi
     gated=$(git rev-parse 'HEAD^1')
     git fetch -q origin main
     now=$(git rev-parse origin/main)
     if [ "$now" != "$gated" ]; then
-        pending "main moved since the gates ran (they ran on ${gated:0:12}, main is ${now:0:12}); merge it on green in the ordinary way"; return 0
+        stuck "main moved since the gates ran (they ran on ${gated:0:12}, main is ${now:0:12}); merge it on green in the ordinary way"; return
     fi
     land=$(git -c user.name="review-merge" -c user.email="review-merge@users.noreply.github.com" \
                commit-tree 'HEAD^{tree}' -p "$gated" -p "$head" \
                -m "Merge pull request #$pr (review-merge: reviewer-only, gates green on this tree)")
     if ! out=$(git push -q origin "$land:refs/heads/main" 2>&1); then
-        pending "the push onto main ${gated:0:12} was refused: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"; return 0
+        stuck "the push onto main ${gated:0:12} was refused: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"; return
     fi
     echo "review-merge: #$pr landed on main ${gated:0:12} as ${land:0:12}, the tree the gates ran on" | tee -a "$sum"
-    gh workflow run ledger-issue.yml --repo "$repo" --ref main
+    if ! gh workflow run ledger-issue.yml --repo "$repo" --ref main; then
+        echo "::error title=ledger issue NOT refreshed::#$pr landed, but issue #$MAILBOX still shows the state before it (the dispatch of ledger-issue.yml failed); the next push onto main refreshes it"
+        return 1
+    fi
 }
+MAILBOX="${REVIEW_MERGE_MAILBOX:-1383}"
 main
