@@ -437,7 +437,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
               echo "$(T 'Komenda:')  $(shq "$ZB") scrub-media $NAME --yes"; } >"$TMPD/sc2.txt"
             yesno_text "$TMPD/sc2.txt" "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" "$(T Uruchom)" "$(T Wstecz)" --defaultno || continue
             setsid -f "$ZB" scrub-media "$NAME" --yes >/dev/null 2>&1 </dev/null
-            wt --title "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" --msgbox "$(T 'Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa: dysk zostanie odłączony sam, po końcu. Błędy zgłosi monitor nośnika jako [WARNING].')" 10 "$W"
+            wt --title "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" --msgbox "$(T 'Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa. Błędy zgłosi monitor nośnika jako [WARNING].')" 10 "$W"
             continue ;;
         esac
     done

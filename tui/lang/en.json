@@ -1489,7 +1489,7 @@
 "Zacznij od nowa na tym dysku (pełna kopia)…": "Start over on this disk (full copy)…",
 "Sprawdź dysk teraz (zpool scrub)…": "Check the disk now (zpool scrub)…",
 "Replika $NAME -- sprawdź dysk": "Replica $NAME -- check the disk",
-"Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa: dysk zostanie odłączony sam, po końcu. Błędy zgłosi monitor nośnika jako [WARNING].": "The scrub runs in the background. Do not unplug the disk while it runs: it is exported by itself when it ends. The medium monitor reports errors as [WARNING].",
+"Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa. Błędy zgłosi monitor nośnika jako [WARNING].": "The scrub runs in the background. Do not unplug the disk while it runs. The medium monitor reports errors as [WARNING].",
 "Zadania": "Jobs",
 "Zadania na %s": "Jobs on %s",
 "Zadania na %s (%s, %s) -- %s": "Jobs on %s (%s, %s) -- %s",
