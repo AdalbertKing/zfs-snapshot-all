@@ -58,7 +58,7 @@ source "$_GATE_DIR/lib-backup-common.sh"
 
 usage() {
     cat >&2 <<'EOF'
-Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running> <pool> <label> [--dataset D] [--dir DIR]...
+Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running|scrub|stop> <pool> <label> [--dataset D] [--dir DIR]...
                          [--source DS]... [--prefix P|-] [--stats FILE] [--quiet]
 
   --prefix - means ANY snapshot: a passive replica takes none of its own.
@@ -176,7 +176,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$PREFIX" = "-" ] && { PREFIX=""; PREFIX_ANY=1; }
 [ -n "$VERB" ] && [ -n "$POOL" ] && [ -n "$LABEL" ] || usage
-case "$VERB" in attach|detach|status|age|forget|running|scrub) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
+case "$VERB" in attach|detach|status|age|forget|running|scrub|stop) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
 
 # SOURCE is the first one, for the messages that name a dataset.
 [ "${#SOURCES[@]}" -gt 0 ] && SOURCE="${SOURCES[0]}"
@@ -448,6 +448,53 @@ clear_running() {   # only this run's record
     [ "${h%% *}" = "$PPID" ] && rm -f "$RUNNING" 2>/dev/null
     return 0
 }
+# STOPPING A HUNG COPY (#46b, owner 2026-11-29: a GUI button, and the monitor by itself at
+# CRITICAL). Measured on pve10 the same day with the replica's own cron line:
+#   - The holder in .running is the job's inner `sh`; its child snapget.sh/snapsend.sh is the
+#     engine. TERM to the job's wrappers made zfs-job log END rc=143 while the engine, now
+#     PPID 1, copied on for minutes: so only the ENGINE's descendants are signalled.
+#   - TERM to them ends `zfs send`; a `zfs recv` that hangs (D, or stopped) ignores it, and
+#     KILL after MEDIA_STOP_WAIT seconds ends it unless it is in D. The engine then fails the
+#     transfer by itself (progress record `failed`), and the job goes on to its detach.
+#   - The in-flight hold and the receive token on the medium STAY. That is the engine's own
+#     policy for a failed transfer: the next run resumes from them. The hold is named here,
+#     with how to release it by hand; this verb does not trade the resume away.
+# rc 0 stopped; 1 nothing running; 3 not copying now (attach/detach/scrub); 4 the engine
+# outlived the stop (a process in D: the medium hangs in the kernel).
+stop_desc() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p"; stop_desc "$p"; done; }
+stop_run() {
+    local h hp eng="" c kids p s i left="" w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
+    h=$(running_holder)
+    if [ -z "$h" ]; then
+        say "no copy of '$LABEL' is running -- nothing to stop."; emit stop_none; return 1
+    fi
+    hp=${h%% *}
+    for c in $(pgrep -P "$hp" 2>/dev/null); do
+        case " $(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null)" in
+            *"/snapget.sh "*|*" snapget.sh "*|*"/snapsend.sh "*|*" snapsend.sh "*) eng=$c; break ;;
+        esac
+    done
+    if [ -z "$eng" ]; then
+        say "the run of '$LABEL' (pid $hp, since $(running_since "$h")) is not copying now (attach, detach or scrub) -- nothing stopped; try again in a minute."
+        emit stop_not_copying; return 3
+    fi
+    say "stopping the copy of '$LABEL': engine pid $eng (run since $(running_since "$h"))."
+    kids=$(stop_desc "$eng")
+    # shellcheck disable=SC2086
+    [ -n "$kids" ] && kill -TERM $kids 2>/dev/null
+    for ((i = 0; i < w; i++)); do [ -z "$(stop_desc "$eng")" ] && break; sleep 1; done
+    for p in $(stop_desc "$eng"); do
+        s=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
+        if [ "$s" = D ]; then left="$left $p"; else kill -KILL "$p" 2>/dev/null; fi
+    done
+    for ((i = 0; i < ew; i++)); do kill -0 "$eng" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$eng" 2>/dev/null; then
+        say "the engine of '$LABEL' (pid $eng) is still there after the stop${left:+; in the kernel (D), cannot be killed:$left} -- the medium hangs: check the disk and its cable, then the run ends by itself or with a reboot."
+        emit stop_stuck; return 4
+    fi
+    say "the copy of '$LABEL' is stopped; its job now detaches the medium. The source snapshot keeps its hold 'zfssnapall_inflight' and the medium its resume point, so the next run continues where this one stopped. To free the snapshot instead (the next run then sends it again): zfs holds -r <source> | grep zfssnapall_inflight, then zfs release zfssnapall_inflight <snapshot>."
+    emit stopped; return 0
+}
 mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>/dev/null || :; }
 
 # scrub (owner note #29, the GUI button through `zfs-backup.sh scrub-media`): on the
@@ -541,7 +588,18 @@ if [ "$VERB" = age ]; then
         if [ -z "$_recs" ]; then _st=0; _ptxt=", progress not visible here"; fi
         if [ "$_st" -ge "${ZFS_STALL_CRIT:-21600}" ] || [ "$_st" -ge "${ZFS_STALL_WARN:-3600}" ]; then
             if [ "$_st" -ge "${ZFS_STALL_CRIT:-21600}" ]; then _v=CRITICAL; _rc=2; else _v=WARNING; _rc=1; fi
-            echo "$_v replica=$LABEL pool=$POOL -- STALLED: $_rtxt, but no bytes written for $(( _st / 3600 ))h$(( (_st % 3600) / 60 ))m$_ptxt; later runs are skipped behind it (warn=$AGE_WARN crit=$AGE_CRIT)"
+            # #46b (owner 2026-11-29): at CRITICAL the monitor stops the copy by itself and
+            # says so in the same line, so the [ALERT] tells what was done. ZFS_STALL_STOP=0
+            # leaves it running, as before.
+            _stxt="later runs are skipped behind it"
+            if [ "$_v" = CRITICAL ] && [ "${ZFS_STALL_STOP:-1}" != 0 ]; then
+                _so=$(QUIET=0 stop_run 2>&1); _sr=$?
+                case "$_sr" in
+                    0) _stxt="STOPPED automatically (ZFS_STALL_STOP=0 turns this off); the next run resumes it" ;;
+                    *) _stxt="the automatic stop failed (rc $_sr): $(printf '%s\n' "$_so" | tail -n 1 | sed 's/^[0-9: -]* - //')" ;;
+                esac
+            fi
+            echo "$_v replica=$LABEL pool=$POOL -- STALLED: $_rtxt, but no bytes written for $(( _st / 3600 ))h$(( (_st % 3600) / 60 ))m$_ptxt; $_stxt (warn=$AGE_WARN crit=$AGE_CRIT)"
             exit "$_rc"
         fi
         if [ -z "$_at" ]; then
@@ -679,6 +737,10 @@ running)
     [ -n "$h" ] || exit 1
     say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *})."
     exit 0
+    ;;
+
+stop)
+    stop_run; exit $?
     ;;
 
 forget)

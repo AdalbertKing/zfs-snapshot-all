@@ -387,6 +387,9 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         if [ "$np" -gt 0 ]; then CARD_ACT_LABELS=("$(Tv 'ZAPISZ ZMIANY ($np) -- najpierw plan do potwierdzenia' '$np' "$np")")
         else CARD_ACT_LABELS=("$(T 'Zapisz zmiany (brak zmian)')"); fi
         CARD_ACT_LABELS+=("$(T 'Zacznij od nowa na tym dysku (pełna kopia)…')")
+        # #46b (właściciel 2026-11-29): przerwanie kopii, która wisi; plan mówi, czy coś biegnie.
+        CARD_ACT_TAGS+=(stop)
+        CARD_ACT_LABELS+=("$(T 'Przerwij bieg (zawieszony dysk)…')")
         # #29 (właściciel 2026-11-29): scrub nośnika na żądanie; sam robi się co 30 dni.
         if [ "$MEDIA" = removable ]; then
             CARD_ACT_TAGS+=(scrub)
@@ -427,6 +430,23 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             else
                 T 'Nie udało się -- stara kopia na dysku została.' >"$TMPD/result.txt"
                 result_box "$(Tv 'Replika $NAME: zacznij od nowa' '$NAME' "$NAME")" "$RC" "$TMPD/run.log" "" "$(cat "$TMPD/result.txt")"
+            fi
+            exit "$RC" ;;
+            stop)
+            info "$(Tv 'Replika $NAME' '$NAME' "$NAME")" "$(T 'Liczę plan...')"
+            "$ZB" stop-replica "$NAME" >"$TMPD/st.txt" 2>&1 || { wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(verb_refusal "$TMPD/st.txt")" 10 "$W"; continue; }
+            { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo; grep -v '^plan only' "$TMPD/st.txt"; echo
+              echo "$(T 'Komenda:')  $(shq "$ZB") stop-replica $NAME --yes"; } >"$TMPD/st2.txt"
+            yesno_text "$TMPD/st2.txt" "$(Tv 'Replika $NAME -- przerwij bieg' '$NAME' "$NAME")" "$(T Przerwij)" "$(T Wstecz)" --defaultno || continue
+            : >"$TMPD/run.log"
+            RC=0; run_progress "$(Tv 'Replika $NAME: przerwij bieg' '$NAME' "$NAME")" "$TMPD/run.log" "$ZB" stop-replica "$NAME" --yes || RC=$?
+            [ -n "${ZFS_TUI_LOG:-}" ] && { cat "$TMPD/run.log"; echo "rc=$RC"; } >>"$ZFS_TUI_LOG" 2>/dev/null
+            if [ "$RC" -eq 0 ]; then
+                { T 'GOTOWE: kopia przerwana; następny bieg wznowi ją od miejsca przerwania.'; echo
+                  tail -n 1 "$TMPD/run.log" | sed 's/^[0-9: -]* - //'; } >"$TMPD/result.txt"
+                result_box "$(Tv 'Replika $NAME: przerwij bieg: GOTOWE' '$NAME' "$NAME")" 0 "$TMPD/run.log" "$(cat "$TMPD/result.txt")"
+            else
+                result_box "$(Tv 'Replika $NAME: przerwij bieg' '$NAME' "$NAME")" "$RC" "$TMPD/run.log" "" "$(tail -n 1 "$TMPD/run.log" | sed 's/^[0-9: -]* - //')"
             fi
             exit "$RC" ;;
             scrub)

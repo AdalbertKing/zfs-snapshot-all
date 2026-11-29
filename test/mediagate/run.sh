@@ -1816,6 +1816,88 @@ check "S29y2 scrub-media run, export refused: rc 2, last line DO NOT UNPLUG" "2|
 POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
 
+# ST. STOPPING A HUNG COPY (#46b, owner 2026-11-29; measured on pve10 the same day). The
+# holder in .running is the job's inner sh, its child the engine; only the engine's
+# descendants are signalled. Real processes: the engine is a stand-in named snapget.sh.
+STD="$TMPD/stop"; mkdir -p "$STD"
+cat > "$STD/snapget.sh" <<'EOF'
+#!/bin/bash
+case "${ST_MODE:-plain}" in
+    plain)   sleep 300 | sleep 300; echo "Transfer failed" ;;
+    deaf)    bash -c 'trap "" TERM; exec sleep 300' | sleep 300; echo "Transfer failed" ;;
+    undying) trap '' TERM; while :; do sleep 1; done ;;
+esac
+EOF
+st_start() {   # <mode> <label> -> ST_H: a holder whose child is the engine, its record written
+    ST_MODE="$1" bash -c "bash '$STD/snapget.sh' -e -M -R src dst; exit 0" &
+    ST_H=$!
+    sleep 0.5
+    printf '%s %s %s\n' "$ST_H" "$(awk '{print $22}' "/proc/$ST_H/stat")" "$(date +%s)" > "$STATE/$2.running"
+}
+st_eng() { pgrep -P "$ST_H" 2>/dev/null | head -n 1; }
+if [ ! -r /proc/self/stat ] || ! command -v pgrep >/dev/null 2>&1; then
+    echo "SKIP ST: no /proc or no pgrep on this host"
+else
+    export MEDIA_STOP_WAIT=2 MEDIA_STOP_ENGINE_WAIT=5
+    st_start plain stp; e=$(st_eng)
+    out="$(g stop stppool stp)"; rc=$?
+    sleep 0.5
+    check "ST1 stop: the engine's children get TERM, the engine ends, rc 0" "0|gone|gone" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)|$(kill -0 "$ST_H" 2>/dev/null && echo alive || echo gone)"
+    has "is stopped" "$out" && has "zfssnapall_inflight" "$out" && has "resume" "$out" \
+        && ok "ST1 ...and it names the hold that stays and the resume" || bad "ST1 ...names the hold" "$out"
+    st_start deaf stp; e=$(st_eng)
+    out="$(g stop stppool stp)"; rc=$?
+    sleep 0.5
+    check "ST2 a child that ignores TERM is KILLed after the wait: rc 0, engine gone" "0|gone" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+    rm -f "$STATE/stp.running"
+    out="$(g stop stppool stp)"; rc=$?
+    check "ST3 nothing running: rc 1, nothing done" "1" "$rc"
+    has "nothing to stop" "$out" && ok "ST3 ...and says so" || bad "ST3 ...says so" "$out"
+    sleep 300 & ST_H=$!
+    printf '%s %s %s\n' "$ST_H" "$(awk '{print $22}' "/proc/$ST_H/stat")" "$(date +%s)" > "$STATE/stp.running"
+    out="$(g stop stppool stp)"; rc=$?
+    check "ST4 a run with no engine child (attach/detach/scrub): rc 3, the run is not touched" "3|alive" \
+          "$rc|$(kill -0 "$ST_H" 2>/dev/null && echo alive || echo gone)"
+    kill "$ST_H" 2>/dev/null; wait "$ST_H" 2>/dev/null
+    st_start undying stp; e=$(st_eng)
+    out="$(MEDIA_STOP_ENGINE_WAIT=2 g stop stppool stp)"; rc=$?
+    check "ST5 an engine that outlives the stop: rc 4, said" "4|alive" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+    has "still there after the stop" "$out" && ok "ST5 ...and it says the medium hangs" || bad "ST5 ...says" "$out"
+    kill -KILL "$e" 2>/dev/null; wait "$ST_H" 2>/dev/null
+    rm -f "$STATE/stp.running"
+    # ST6: the monitor at CRITICAL stops it by itself (RU5's stall machinery, label rep).
+    if type _rurec >/dev/null 2>&1; then
+        POOLS="hdd rotpool"; IMPORTABLE=""
+        ZFS_PROGRESS_DIR="$TMPD/ruprog"; export ZFS_PROGRESS_DIR; mkdir -p "$ZFS_PROGRESS_DIR"
+        for want in on off; do
+            st_start plain rep; e=$(st_eng); RU_PID=$ST_H
+            date +%s > "$STATE/rep.current"; rm -f "$STATE/rep.flow"; _rurec 247000000000
+            g age rotpool rep --warn 3d --crit 5d >/dev/null 2>&1
+            _ruflow 25200
+            if [ "$want" = on ]; then
+                out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+                sleep 0.5
+                check "ST6 age CRITICAL (7 h no bytes) stops the copy by itself: rc 2, engine gone" "2|gone" \
+                      "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+                has "STOPPED automatically" "$out" && ok "ST6 ...and the alarm line says so" || bad "ST6 ...says so" "$out"
+            else
+                out="$(ZFS_STALL_STOP=0 g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+                check "ST6b control: ZFS_STALL_STOP=0 leaves it running (rc 2, engine alive)" "2|alive" \
+                      "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+                has "later runs are skipped behind it" "$out" && ok "ST6b ...the old text" || bad "ST6b ...old text" "$out"
+                pkill -P "$e" 2>/dev/null; wait "$ST_H" 2>/dev/null
+            fi
+        done
+        rm -f "$STATE/rep.running" "$ZFS_PROGRESS_DIR/j.json"; unset ZFS_PROGRESS_DIR
+    else
+        echo "SKIP ST6: the RU stall helpers did not run on this host"
+    fi
+    unset MEDIA_STOP_WAIT MEDIA_STOP_ENGINE_WAIT
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
