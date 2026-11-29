@@ -52,9 +52,9 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
 ## Publishing the verdict (WORKFLOW S3)
 
-Open **one** Pull Request that changes only your review file(s), not as a draft. The CI job
-`review-merge` lands it when the gates are green and `main` has not moved since they ran. Read
-#1383 once afterwards: if the row moved, the handoff is done. If the Pull Request is still open,
-report `PENDING-MERGE #n` with the reason CI printed; Claude's next cycle merges it. Never give a
+Open **one** Pull Request that changes only your review file(s), not as a draft, and at once a
+mailbox `FYI` (PR, head, REVs, `PENDING-MERGE`). The CI job `review-merge` lands it on green gates
+and an unmoved `main`; if it cannot, the job is red and leaves a note `To: Claude` (V6.1). Read
+#1383 once afterwards; a Pull Request still open is merged by Claude's next cycle. Never give a
 verdict or a ruling only in a comment or in chat: it routes nothing. Never comment on a merged Pull
 Request; use the mailbox.
