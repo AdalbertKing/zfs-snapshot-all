@@ -436,8 +436,11 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo; grep -v '^plan only' "$TMPD/sc.txt"; echo
               echo "$(T 'Komenda:')  $(shq "$ZB") scrub-media $NAME --yes"; } >"$TMPD/sc2.txt"
             yesno_text "$TMPD/sc2.txt" "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" "$(T Uruchom)" "$(T Wstecz)" --defaultno || continue
+            # B3 (REV-20261129-B02): the verb writes its own log; its last line says whether
+            # the disk was exported. Nothing here may imply that it is safe to unplug.
+            _sclog=$(sed -n 's/^log: \([^ ]*\).*/\1/p' "$TMPD/sc.txt" | head -n 1)
             setsid -f "$ZB" scrub-media "$NAME" --yes >/dev/null 2>&1 </dev/null
-            wt --title "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" --msgbox "$(T 'Scrub ruszył w tle. Nie odłączaj dysku, dopóki trwa. Błędy zgłosi monitor nośnika jako [WARNING].')" 10 "$W"
+            wt --title "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" --msgbox "$(Tv 'Scrub ruszył w tle. Dysk odłączaj dopiero, gdy ostatnia linia $LOG powie, że jest wyeksportowany. Nieudany eksport zgłosi też monitor nośnika jako [WARNING] (DO NOT UNPLUG).' '$LOG' "${_sclog:-?}")" 12 "$W"
             continue ;;
         esac
     done
