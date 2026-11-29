@@ -169,6 +169,18 @@ mksnaps keepzero auto_1 auto_2
 run_del "$POOL/keepzero" "auto_" -H0
 check "count: keep 0 deletes every match" "" "$(snaps_of keepzero)"
 
+# REV-20261129-B01 B1: a count bash cannot hold wrapped to a negative keep, clamped to 0,
+# and destroyed every match (measured on pve10 with the old delsnaps: 3 -> 0, rc 0). A value
+# that is not 0-999999 now refuses the run before anything is listed or destroyed.
+mkds keephuge
+mksnaps keephuge auto_1 auto_2 auto_3
+run_del "$POOL/keephuge" "auto_" -M9223372036854775808
+check "count: a 19-digit keep is refused (rc 1) and destroys nothing" \
+      "1|auto_1 auto_2 auto_3" "$RC|$(snaps_of keephuge)"
+run_del "$POOL/keephuge" "auto_" -Habc
+check "count: a non-numeric keep is refused (rc 1) and destroys nothing" \
+      "1|auto_1 auto_2 auto_3" "$RC|$(snaps_of keephuge)"
+
 # Retention flags are slots that SUM into one keep-count -- -D1 -H2 means keep
 # 3, not "1 daily and 2 hourly". Worth pinning: reading them as independent
 # per-tier budgets is the obvious wrong assumption.

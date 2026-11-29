@@ -8718,7 +8718,11 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
             # keeps N of each named family ("automated_hourly:48 automated_daily:30").
             # gen-cron validates the list; the plan shows its verdict before anything is written.
             --vacuum=*)    vacuum="${a#*=}"
-                           case "$vacuum" in *[!A-Za-z0-9._:\ -]*) die "add-replica: --vacuum='$vacuum' -- <family>:<count> entries separated by spaces, e.g. --vacuum='automated_hourly:48 automated_daily:30'" ;; esac ;;
+                           case "$vacuum" in *[!A-Za-z0-9._:\ -]*) die "add-replica: --vacuum='$vacuum' -- <family>:<count> entries separated by spaces, e.g. --vacuum='automated_hourly:48 automated_daily:30'" ;; esac
+                           # REV-20261129-B01 B1: the count is refused here too, not only by gen-cron.
+                           for _vt in $vacuum; do
+                               case "${_vt##*:}" in ''|*[!0-9]*|0*|???????*) die "add-replica: --vacuum entry '$_vt' -- the count is a whole number from 1 to 999999" ;; esac
+                           done ;;
             --notify=*)    notify="${a#*=}" ;;
             # Staleness thresholds (2026-10-08). Without them gen-cron derives
             # them from the schedule; an on-insert replica is watched only with them.

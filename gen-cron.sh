@@ -3449,13 +3449,24 @@ build_replica_section() {
     if [ -n "$vacuum" ]; then
         [ "$passive" = 1 ] || die "[replica:$name]: vacuum = '$vacuum' needs passive = yes -- the vacuum carries the source's own snapshot families, it takes none of its own"
         case "$history" in ''|all) ;; *) die "[replica:$name]: vacuum with history='$history' -- the vacuum collects every snapshot in between (history = all), or it has nothing to collect" ;; esac
-        [ -z "$hist_flags" ] || die "[replica:$name]: vacuum with -i/-T in flags -- the vacuum collects every snapshot in between"
+        # The flags themselves, through the option parser, so a compact form (-eM, -iT3)
+        # is seen too (REV-20261129-B01 B2): -M mirrors the medium and destroys what the
+        # source dropped before the vacuum keeps it; -i/-T skip the snapshots in between.
+        local _vl
+        for _vl in $(flags_opt_letters "$flags"); do
+            case "$_vl" in
+                M)   die "[replica:$name]: vacuum with -M in flags ('$flags') -- -M mirrors the medium and destroys there what the source dropped; the vacuum keeps it. Drop -M." ;;
+                i|T) die "[replica:$name]: vacuum with -$_vl in flags ('$flags') -- the vacuum collects every snapshot in between; -$_vl skips them. Drop -$_vl." ;;
+            esac
+        done
         local _vt _vf _vn _vo _vseen=""
         for _vt in $vacuum; do
             _vf="${_vt%:*}"; _vn="${_vt##*:}"
             case "$_vt" in *:*) ;; *) die "[replica:$name]: vacuum entry '$_vt' -- expected <family>:<count>, e.g. automated_hourly:48" ;; esac
             case "$_vf" in ''|*[!A-Za-z0-9._-]*) die "[replica:$name]: vacuum family '$_vf' -- letters, digits, dot, dash, underscore only (it is a snapshot name prefix in a cron line)" ;; esac
-            case "$_vn" in ''|*[!0-9]*|0*) die "[replica:$name]: vacuum $_vf:$_vn -- how many of that family the medium keeps, a whole number above 0" ;; esac
+            # At most 6 digits (REV-20261129-B01 B1): a longer count overflowed delsnaps'
+            # arithmetic into a negative keep, which destroyed the whole family.
+            case "$_vn" in ''|*[!0-9]*|0*|???????*) die "[replica:$name]: vacuum $_vf:$_vn -- how many of that family the medium keeps, a whole number from 1 to 999999" ;; esac
             for _vo in $_vseen; do
                 case "$_vf" in "$_vo"*) die "[replica:$name]: vacuum families '$_vo' and '$_vf' -- one is the start of the other, and delsnaps matches the start of a name, so '$_vo' would count both" ;; esac
                 case "$_vo" in "$_vf"*) die "[replica:$name]: vacuum families '$_vf' and '$_vo' -- one is the start of the other, and delsnaps matches the start of a name, so '$_vf' would count both" ;; esac

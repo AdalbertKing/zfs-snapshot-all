@@ -1942,13 +1942,41 @@ check "PVAC1 vacuum renders rc=0: snapget -e -R without -M, then delsnaps per fa
       "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -R "usb/rep/tank/a" "automated_daily" -M30; m=\$?; }')"
 check "PVAC1b the vacuum line parses as shell" "0" \
       "$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
-for _bad in 'passive = no' 'history = newest' 'vacuum = automated_hourly:0' 'vacuum = auto;id:3' 'vacuum = automated_hourly' 'vacuum = automated_daily:3 automated_daily_x:4' 'keep = 3'; do
-    sed -E "s/^\tvacuum = .*/\tvacuum = automated_hourly:48 automated_daily:30/" "$FOR/c.conf" > "$FOR/c2.conf"
-    case "$_bad" in vacuum*) sed -i "s/^\tvacuum = .*/\t$_bad/" "$FOR/c2.conf" ;; passive*) sed -i "s/^\tpassive = yes/\t$_bad/" "$FOR/c2.conf" ;; *) printf '\t%s\n' "$_bad" >> "$FOR/c2.conf" ;; esac
-    cp "$FOR/c2.conf" "$FOR/c.conf"; fo=$(for_run); frc=$?
-    check "PVAC2 '$_bad' with a vacuum is refused and no replica line is emitted" "1:0" \
-          "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'replica copy (vac)')"
-done
+# Each case starts from the same good config and must be refused for ITS reason (the
+# message), not for one a previous case left behind. REV-20261129-B01: B1 the count range
+# (a 19-digit count wrapped delsnaps' arithmetic and destroyed the family), B2 -M/-i/-T in
+# flags, compact forms included.
+cp "$FOR/c.conf" "$FOR/vac-base.conf"
+while IFS='|' read -r _bad _why; do
+    cp "$FOR/vac-base.conf" "$FOR/c.conf"
+    case "$_bad" in
+        vacuum*)  sed -i "s/^\tvacuum = .*/\t$_bad/" "$FOR/c.conf" ;;
+        passive*) sed -i "s/^\tpassive = yes/\t$_bad\n\tprefix = replica_/" "$FOR/c.conf" ;;
+        flags*)  sed -i "s/^\tflags = .*/\t$_bad/" "$FOR/c.conf" ;;
+        *)        printf '\t%s\n' "$_bad" >> "$FOR/c.conf" ;;
+    esac
+    fo=$(for_run); frc=$?
+    check "PVAC2 '$_bad' with a vacuum is refused ($_why) and no replica line is emitted" "1:1:0" \
+          "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c -- "$_why"):$(printf '%s\n' "$fo" | grep -c 'replica copy (vac)')"
+done <<'PVAC2'
+passive = no|needs passive = yes
+history = newest|vacuum with history=
+vacuum = automated_hourly:0|from 1 to 999999
+vacuum = automated_hourly:9223372036854775808|from 1 to 999999
+vacuum = automated_hourly:1000000|from 1 to 999999
+vacuum = auto;id:3|letters, digits, dot
+vacuum = automated_hourly|expected <family>:<count>
+vacuum = automated_daily:3 automated_daily_x:4|one is the start of the other
+keep = 3|keep
+flags = -E __replicate_ -M|vacuum with -M
+flags = -eM|vacuum with -M
+flags = -E __replicate_ -i|vacuum with -i
+flags = -T 3|vacuum with -T
+PVAC2
+cp "$FOR/vac-base.conf" "$FOR/c.conf"
+fo=$(for_run); frc=$?
+check "PVAC2 control: the same base config renders (rc 0, one replica line)" "0:1" \
+      "$frc:$(printf '%s\n' "$fo" | grep -c 'replica copy (vac)')"
 printf '[defaults]\n\thost_label = f\n[replica:vm]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\tvacuum = automated_hourly:24\n' > "$FOR/c.conf"
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vm)')

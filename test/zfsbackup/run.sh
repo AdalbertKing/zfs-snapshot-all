@@ -15365,6 +15365,15 @@ if grep -q "^$(printf '\t')vacuum    = automated_hourly:48 automated_daily:30\$"
 else
     bad "#42 addreplica: vacuum" "$(cat "$PV/c.conf")" "$lr" "rc=$rc $out" "rc=$rc2 $out2"
 fi
+# REV-20261129-B01 B1: a count past 6 digits wrapped delsnaps' arithmetic into a negative
+# keep and destroyed the family. The CLI refuses it before anything is written.
+out=$(bash "$ZFSBACKUP" add-replica pve --source=hdd/data --dst=repl/replica --passive --vacuum='automated_hourly:9223372036854775808' 2>&1); rc=$?
+out2=$(bash "$ZFSBACKUP" add-replica pve --source=hdd/data --dst=repl/replica --passive --vacuum='automated_hourly:1000000' 2>&1); rc2=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'from 1 to 999999' && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'from 1 to 999999'; then
+    ok "#42 addreplica: a vacuum count past 999999 is refused (B1: it wrapped delsnaps to a negative keep)"
+else
+    bad "#42 addreplica: vacuum count range" "rc=$rc $out" "rc=$rc2 $out2"
+fi
 # A22 (field 2026-11-06): a passive replica skips snapshot families as a relationship does
 # (exclude_family -> -E). pvesr renames and rotates __replicate_ under a long copy; a copy
 # standing on it reported VERIFY FAILED. -E in the section's flags, read back as
