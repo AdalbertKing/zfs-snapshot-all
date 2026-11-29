@@ -1871,7 +1871,7 @@ def own_inline_prunes(j):
             break
     if not own_tag:
         return []
-    # P2 #40 F2 (PAGOK 2026-11-26): jedna linia wysylki dla dwoch datasetow niesie znacznik
+    # P2 #40 F2 (Site-X 2026-11-26): jedna linia wysylki dla dwoch datasetow niesie znacznik
     # "(a+b)", a porzadki zrodla sa osobne: "(a)" i "(b)". Skladnik znacznika liczy sie
     # tylko z linia, ktora czysci scope TEGO zadania (cala sciezka, nie przedrostek).
     parts = [t for t in own_tag.split("+") if t] if "+" in own_tag else []
