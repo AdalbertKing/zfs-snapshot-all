@@ -72,9 +72,32 @@ So:
    - `release_inflight` failing: said, rc 1, and the next run retries.
 5. **Atomicity:** only signals and the existing hold/record code; nothing is destroyed.
 
+## Measured with the real engine (pve10, 2026-11-29)
+
+Replica `sejf-a` (`hdd/backups` -> `replab`), started by its own cron line. `replab` is a
+file vdev, which ZFS would not open through a loop or `dm-linear` device ("cannot open"), so
+the stall stand-in was SIGSTOP on `zfs recv -F -s -u` of a new 1.5 GB dataset. A stopped
+process ignores TERM, like one in D.
+
+1. **Target the engine, not the job.** In the first try `pgrep` matched `zfs-job.sh`, whose
+   command line carries the cron text. TERM to the job's children made the job log
+   `END rc=143`, while `snapget` (now PPID 1) went on copying and finished 14 datasets
+   `verified`. So the verb finds the engine from the pid in `media/<name>.running`. That pid
+   is the inner `sh`, and its child is `snapget.sh`. The verb never signals `zfs-job.sh` or
+   the wrappers.
+2. With the engine's children TERMed, `zfs send` died and the stopped `recv` stayed. After
+   KILL of the `recv`, the engine logged `Transfer failed`. Detach left the pool imported (it
+   was already imported), and the job ended `rc=1` within a second.
+3. **The in-flight hold stays.** `zfssnapall_inflight` was still on the source snapshot after
+   the job ended. `zfs destroy` gave "dataset is busy". So `release_inflight` is required.
+4. The progress record ended `state: failed`, and the engine wrote it itself, so the verb does
+   not need to mark it. `media/<name>.running` still names the dead pid after the job ends.
+   How `age` reads a stale record is not measured.
+5. The medium kept a partial receive with a `receive_resume_token` (`-s`). Whether the next
+   run resumes it or starts again is not measured.
+
 ## Not measured yet
 
-- The same with the real engine on pve10 (`snapget -e -M -R`, the replica `replab` on a
-  `dm-linear` medium): the hold and the progress record after the stop.
+- A real hung medium (USB pulled, or a disk vdev on `dm-linear`), not SIGSTOP.
 - A medium that is pulled out (USB), not suspended.
 - ZFS 2.1.11 (pve14).
