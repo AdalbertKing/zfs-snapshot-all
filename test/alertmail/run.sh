@@ -300,7 +300,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# U2 (PAGOK 2026-11-18): a stuck test mail says WHY, with the one remedy its cause
+# U2 (Site-X 2026-11-18): a stuck test mail says WHY, with the one remedy its cause
 # has. The reason is the "(...)" line postfix prints under a deferred message in
 # `postqueue -p`; run_verdict/run_probe read it from $TMPD/pq.
 # ---------------------------------------------------------------------------

@@ -142,7 +142,7 @@ def main():
     got = m.replica_run_bytes(xrow, {"prefix": "-", "source": "hdd/backups"}, d2)
     check("replica-no-xfers-dash", got is None, "got=%r" % got)
 
-    # --- #40 F2 (PAGOK 2026-11-26): one send line "(lp+ld)" for two datasets, source prunes "(lp)", "(ld)"
+    # --- #40 F2 (Site-X 2026-11-26): one send line "(lp+ld)" for two datasets, source prunes "(lp)", "(ld)"
     pl = ['9 * * * * /r/zfs-job.sh "pve lsrc_hourly snapshot (lp+ld)" -- /r/zfs-snapshot-all.sh -r "rpool/data" "hdd/data" automated_hourly',
           '10 * * * * /r/zfs-job.sh "pve lsrc_hourly prune (lp)" -- /r/delsnaps.sh "rpool/data" "automated" -H24',
           '9 * * * * /r/zfs-job.sh "pve lsrc_hourly prune (ld)" -- /r/delsnaps.sh "hdd/data" "automated" -H24',
