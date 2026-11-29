@@ -2292,6 +2292,14 @@ also added nothing.
 Mechanism (WORKFLOW S9): `.claude/hooks/suites-on-pve9.sh` refuses, on every platform, an
 inline Python program that opens a file for writing. Cases in `test/impact/run.sh`.
 
+**Repeat, 2026-11-29 (local Windows session).** The same shape was used three times:
+- `tui/replica.sh` and `tui/lang/en.json` in the scrub round 2 (PR #1402);
+- twice the owner's notes file outside the repository.
+
+Each was `python - <<'EOF' ... open(p,'w',encoding='utf-8',newline='')`, and the hook did not
+stop any of them. Either the hook does not see that form or it is not active in that session.
+Not checked yet; it is the first thing to measure before the rule is called enforced.
+
 ### E149 — a hand-written parallel suite runner in a cloud container (2026-11-28, R9, R3, repeat)
 
 **Genesis.** The same session, the same day the Owner restated "suites = two commands"

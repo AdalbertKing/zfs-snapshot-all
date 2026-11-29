@@ -25,8 +25,9 @@ The default role for Claude in this repository is **implementer**. A cycle is WO
    fresh `main`. If they differ, or the issue is not enough, read the CI job `ledger` of the
    newest run on `main`, or run `./test/remote-suite.sh derive origin/main` (about 30 s). Do not
    derive the ledger on the Windows box (minutes, E130).
-2. Merge any green reviewer-only Pull Request that `review-merge` left open. If it cannot be
-   merged (a conflict, a branch rule), write the reason as a mailbox note `To: Reviewer`.
+2. Before reading the rows (V6.1): list the open Pull Requests and read the comments on your own.
+   Merge every reviewer-only one whose required gates are green on that exact head. If it cannot
+   be merged (a conflict, a branch rule), write the reason as a mailbox note `To: Reviewer`.
 3. A row `OPEN`, `DESIGN-ACCEPTED`, `DESIGN-ACCEPTED-WITH-CHANGE` or `DESIGN-REJECTED` with owner
    `Claude` is yours, and comes before anything else: open the REV file and continue that REV
    from the Reviewer's current text. An older response of yours may still say `IMPLEMENTED`;

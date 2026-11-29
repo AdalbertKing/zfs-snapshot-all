@@ -93,8 +93,10 @@ fi"
     exit $?
 fi
 
-# The name must be one this checkout actually has. That is what makes it a NAME
-# and not an argument: `foo; rm -rf /` names no suite, and neither does `../..`.
+# The name is a bare word of [a-z0-9]. That is what makes it a NAME and not an argument:
+# `foo; rm -rf /` is no such word, and neither is `../..`. Whether the suite EXISTS is
+# asked on the test host, in the clone checked out at <ref> (reviewer E-R1, #1391): a
+# suite that only the candidate has is a suite, even when this checkout is older.
 # `gencron` is the one suite whose runner is test/run.sh (test/deps.conf; CI has the same case).
 runner="./test/$suite/run.sh"; [ "$suite" = gencron ] && runner="./test/run.sh"
 # NON-ROOT SUITES (owner 2026-11-15, pve9 battery): these model a delegated account or a
@@ -103,10 +105,8 @@ runner="./test/$suite/run.sh"; [ "$suite" = gencron ] && runner="./test/run.sh"
 # `tester` on a copy of the clone; every other suite runs as root as before.
 asuser=""
 case " alertmail cleanclone quiesce restoregrant " in *" $suite "*) asuser=tester ;; esac
-[ -x "$REPO/${runner#./}" ] \
-    || die "'$suite' is not a suite in this checkout (expected test/$suite/run.sh)"
 case "$suite" in
-    *[!a-z0-9]*) die "'$suite' is not a bare suite name" ;;
+    ''|*[!a-z0-9]*) die "'$suite' is not a bare suite name" ;;
 esac
 
 # Same for the ref: a branch/tag/SHA, nothing that could continue the command.
@@ -147,6 +147,7 @@ cd $CLONE
 git remote set-url origin \$u
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
 git checkout -q -f -B remotesuite $ref
+[ -x $runner ] || { echo \"remote-suite: '$suite' is not a suite at $ref (expected test/$suite/run.sh)\" >&2; exit 1; }
 set +e
 # Owner, 2026-11-13: the rules were written down and still broken, so the code
 # enforces two of them.

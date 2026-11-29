@@ -1,4 +1,4 @@
-# Workflow V6 — one procedure for Owner, Implementer and Reviewer
+# Workflow V6.1 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, progress with the least Owner involvement, no
 needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15);
@@ -73,10 +73,9 @@ the measurements behind it and the map from the old numbers are in
 - **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A Pull
   Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`, `closures/`) is
   landed by the CI job `review-merge` on green gates: exactly the tested tree, on the `main` the
-  gates ran on, or nothing. Otherwise the Reviewer reports `PENDING-MERGE #n` and the Implementer's
-  next cycle merges it first. The Owner is never asked to merge, relay or confirm. `review-merge`
-  filters what is merged and authenticates nobody: both agents use one account, and the release
-  gates, not this job, judge the ledger.
+  gates ran on, or nothing; a verdict it cannot land turns it red with a note (`To: Claude`, once
+  per PR and head). The Reviewer opening one sends a mailbox `FYI` (PR, head, REVs). Nobody asks the Owner
+  to merge or relay. The job authenticates nobody (one account); release gates judge the ledger.
 - **Everything else is a mailbox note:** a comment on issue #1383 whose first line is
   `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines in all. The addressee
   answers there in its next cycle. A note changes no state and blocks nothing. A comment on a
@@ -84,8 +83,9 @@ the measurements behind it and the map from the old numbers are in
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-1. Read issue #1383 (table, SHA check of S3, comments newer than your last cycle). The
-   Implementer also merges any green reviewer-only Pull Request left open.
+1. Read issue #1383 (table, SHA check of S3, new comments), then the open Pull Requests. The
+   Implementer first merges each reviewer-only one whose required gates are green on that exact
+   head; only then are the ledger rows read. A verdict not yet merged authorises no release.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** go on with the current package, then the next dependency-ready item of

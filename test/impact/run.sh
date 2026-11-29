@@ -247,6 +247,22 @@ printf '#!/bin/bash\n[ "$1" = list ] && { echo __ALL__; exit 0; }\necho "ran $1"
 check "E: battery: __ALL__ without suite names -> rc 2, nothing runs" "2:" "$rc:$(cat "$BAT/ran")"
 rm -rf "$BAT"
 
+# E-R1 (reviewer, #1391): whether a suite exists is asked on the test host, at <ref>. A
+# suite that only the candidate has must not be refused by an older local checkout. A
+# stand-in plink records the command the host would get; nothing leaves this machine.
+RSUITE="${RSUITE:-$REPO/test/remote-suite.sh}"
+RS="$(mktemp -d)"; mkdir -p "$RS/test" "$RS/bin" && cp "$RSUITE" "$RS/test/remote-suite.sh"
+printf '#!/bin/bash\nprintf "%%s" "$3" > "%s/cmd"\necho PASS=1 FAIL=0\n' "$RS" > "$RS/bin/plink"
+chmod +x "$RS/test/remote-suite.sh" "$RS/bin/plink"
+PATH="$RS/bin:$PATH" "$RS/test/remote-suite.sh" onlycand somesha >/dev/null 2>&1; rc=$?
+check "E-R1: a suite missing locally reaches the host" "0" "$rc"
+check "E-R1: the host checks the runner after checking out the ref" "1" \
+      "$(grep -A1 'git checkout -q -f -B remotesuite somesha' "$RS/cmd" 2>/dev/null | grep -c 'x ./test/onlycand/run.sh ]')"
+rm -f "$RS/cmd"
+PATH="$RS/bin:$PATH" "$RS/test/remote-suite.sh" 'only;cand' somesha >/dev/null 2>&1; rc=$?
+check "E-R1: a name that is not a bare word is refused here" "1:0" "$rc:$([ -f "$RS/cmd" ] && echo 1 || echo 0)"
+rm -rf "$RS"
+
 # ci-suites.sh --impacted: a dispatched matrix ran all 51 suites for any diff. The list is
 # cut to what impact.sh names, and every doubt widens it back to the whole list.
 CIS="$(mktemp -d)"; mkdir -p "$CIS/test" && cp "$REPO/test/ci-suites.sh" "$CIS/test/ci-suites.sh"

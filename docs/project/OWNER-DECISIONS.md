@@ -819,3 +819,20 @@ Do decyzji właściciela. Procedura to dopuszcza, ale żadne z tych słów nie p
 nie obowiązuje: słowo „publikuj” dane z góry dla całego etapu (S7.2); harmonogram cykli obu
 agentów zamiast uruchamiania ręcznego (S4); dopisanie wywołania
 `actions/workflows/tests.yml/dispatches` do dozwolonych poleceń w `.claude/settings.json`.
+
+## 2026-11-29 — Workflow V6.1: werdykt widać od razu, nieudane scalenie jest czerwone
+
+Właściciel 29.11: „Zgoda” recenzentowi (#1383, 21:24Z) i „Tak, rób PR V6.1” Implementerowi, na
+stanowisko z #1383 (21:01Z). Powód: werdykt #1400 czekał 24 minuty. Job `review-merge` wypchnął
+scalenie przed wymaganymi suitami („2 of 10 required status checks have not succeeded”) i
+skończył się na zielono. Implementer czytał tylko #1383, a nie listę PR-ów.
+
+| punkt | zmiana |
+|---|---|
+| S3 | recenzent przy otwarciu PR werdyktu wysyła `FYI`; werdykt, którego job nie scali, daje czerwony job i jedną notkę na PR i head |
+| S4 | Implementer najpierw scala zielone PR-y recenzenta (dokładny head), potem czyta ledger |
+| CI | `review-merge` czeka na suity i „what this workflow did NOT run”; `issues: write` |
+| S9 | testy ścieżek w `test/reviewctl` |
+| odłożone | S6 (bez macierzy dla zmiany samych plików recenzji): najpierw pomiar na próbnym PR |
+
+Bez nowego REV i bez dodatkowej zgody. Nie upoważnia do wydania ani do działań na produkcji.

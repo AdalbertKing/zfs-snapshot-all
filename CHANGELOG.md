@@ -9,13 +9,19 @@ when they change how the tool is used.
 - **Scrub of a removable replica medium.**
   - **By itself:** after a good copy, the medium gate scrubs the disk before the export when
     the disk's own last scrub is at least 30 days old. It also scrubs when there was none,
-    when the last scrub was paused, or when its date cannot be read.
+    when the last scrub was paused, after a finished resilver, or when its date cannot be read.
+  - **Same disk only:** the disk's GUID is checked again after the wait. Another disk under
+    the same pool name is neither paused nor exported; the medium monitor warns DO NOT UNPLUG.
   - **Time limit:** the export waits at most 60 minutes. Then the scrub is paused and the
-    next attach resumes it.
+    next good copy of that disk resumes it.
   - **Errors:** errors found, a pool not ONLINE after the scrub, or a scrub that could not
     run make the medium monitor say WARNING, which reaches the mail as [WARNING].
   - **On demand:** `zfs-backup.sh scrub-media NAME --yes`, or "Check the disk now" in the
-    replica's edit window. It scrubs to the end and runs in the background.
+    replica's edit window. It scrubs to the end and runs in the background. Its log
+    (`<NAME>.scrub-media.log` in the medium state directory) ends with whether the disk was
+    exported.
+  - **Export failed:** while a disk the gate could not export is still imported, the medium
+    monitor says WARNING "DO NOT UNPLUG THE DISK", also when the copy itself is current.
   - **Settings:** `MEDIA_SCRUB_DAYS` (0 = off) and `MEDIA_SCRUB_WAIT` in the environment.
 - **Vacuum replica** (`vacuum = <family>:<N> ...` on a passive replica; `add-replica --passive
   --vacuum='automated_hourly:48 automated_daily:30'`; in the replica wizard the fourth answer of
