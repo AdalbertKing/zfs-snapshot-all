@@ -1871,6 +1871,7 @@ else
     # ST6: the monitor at CRITICAL stops it by itself (RU5's stall machinery, label rep).
     if type _rurec >/dev/null 2>&1; then
         POOLS="hdd rotpool"; IMPORTABLE=""
+        ZFS_PROGRESS_DIR="$TMPD/ruprog"; export ZFS_PROGRESS_DIR; mkdir -p "$ZFS_PROGRESS_DIR"
         for want in on off; do
             st_start plain rep; e=$(st_eng); RU_PID=$ST_H
             date +%s > "$STATE/rep.current"; rm -f "$STATE/rep.flow"; _rurec 247000000000
@@ -1890,7 +1891,7 @@ else
                 pkill -P "$e" 2>/dev/null; wait "$ST_H" 2>/dev/null
             fi
         done
-        rm -f "$STATE/rep.running" "$ZFS_PROGRESS_DIR/j.json"
+        rm -f "$STATE/rep.running" "$ZFS_PROGRESS_DIR/j.json"; unset ZFS_PROGRESS_DIR
     else
         echo "SKIP ST6: the RU stall helpers did not run on this host"
     fi
