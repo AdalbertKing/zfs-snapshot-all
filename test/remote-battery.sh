@@ -37,7 +37,16 @@ ref="${1:?usage: $0 [--all] <ref> [base]}"; base="${2:-origin/main}"
 
 list=$(./test/remote-suite.sh list "$ref" "$base") || { echo "remote-battery: cannot list the suites" >&2; exit 2; }
 suites=$(printf '%s\n' "$list" | tr -d '\r' | grep -E '^[a-z0-9_]+$' || true)
-if printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
+# A change to the graph itself runs everything here too, as in CI (ci-suites.sh hub rule):
+# the candidate's graph alone cannot say which suite a dropped mapping used to select
+# (Reviewer, PR #1391 B2). A range this checkout cannot read is left to `list`, which the
+# test host computes.
+graph_changed=0
+if git diff --name-only "$base...$ref" -- test/deps.conf 2>/dev/null | grep -q .; then
+    graph_changed=1
+    echo "remote-battery: the suite graph changed in $base...$ref -- every suite" >&2
+fi
+if [ "$graph_changed" -eq 1 ] || printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
     suites=$(echo gencron; for d in test/*/; do d=${d%/}; [ -x "$d/run.sh" ] && basename "$d"; done)
 fi
 [ -n "$suites" ] || { echo "remote-battery: no suite is impacted by $base...$ref"; exit 0; }

@@ -224,6 +224,13 @@ check "V6: battery: --all runs every impacted suite here" "ran tui ran snapsend"
 printf '#!/bin/bash\nexit 1\n' > "$BAT/test/ci-suites.sh"; git -C "$BAT" commit -qam nolist
 : > "$BAT/ran"; "$BAT/test/remote-battery.sh" HEAD >/dev/null 2>&1
 check "V6: battery: no CI list -> everything runs here" "ran tui ran snapsend" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
+# A change to the graph in the range runs every suite on the lab, as in CI (Reviewer, PR #1391
+# B2): the candidate's graph cannot say which suite a mapping dropped in the same change used
+# to select. `list` (the candidate's impact.sh) still answers "tui, snapsend" here.
+mkdir -p "$BAT/test/zz"; printf '#!/bin/bash\n' > "$BAT/test/zz/run.sh"; chmod +x "$BAT/test/zz/run.sh"
+echo '[suite:zz]' >> "$BAT/test/deps.conf"; git -C "$BAT" add -A; git -C "$BAT" commit -qm graph2
+: > "$BAT/ran"; "$BAT/test/remote-battery.sh" HEAD HEAD~1 >/dev/null 2>&1
+check "E: battery: the graph changed in the range -> every suite runs here" "ran gencron ran zz" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//')"
 rm -rf "$BAT"
 
 # ci-suites.sh --impacted: a dispatched matrix ran all 51 suites for any diff. The list is
@@ -249,23 +256,13 @@ stub 'echo a'
 check "V6: ci-suites --impacted: a hub library in the range -> every CI suite" "a b" "$(cis --impacted=HEAD~1...HEAD)"
 check "V6: ci-suites --impacted: a range git cannot diff -> every CI suite" "a b" "$(cis --impacted=nosuch...HEAD)"
 check "V6: ci-suites: without a range the list is whole" "a b" "$(cis)"
-# A change to the graph itself. It used to run every suite: one new `suites =` line started
-# all 51 (2026-11-28). The selection is now made with the old graph and with the new one, and
-# the union runs, so a mapping dropped in the same change still selects its suite.
-echo 3 > "$CIS/x.sh"; echo n > "$CIS/new.sh"; printf '[suite:c]\nneeds = nothing\n' >> "$CIS/test/deps.conf"
+# A change to the graph itself runs every CI suite (Reviewer, PR #1391 B1: a union of the old
+# and the new graph's answers lost obligations -- impact.sh takes one file per -f, and a
+# rename hides the old path). The stub answers "a" only, as the new graph would.
+echo 3 > "$CIS/x.sh"; printf '[suite:c]\nneeds = nothing\n' >> "$CIS/test/deps.conf"
 git -C "$CIS" add -A; git -C "$CIS" commit -qm graph
-stub 'if [ -n "${IMPACT_CONF:-}" ]; then echo "$*" > "$(dirname "$0")/old-args"; echo b; else echo a; fi'
-check "E: ci-suites --impacted: the graph changed -> old and new selection together, not everything" "a b" "$(cis --impacted=HEAD~1...HEAD)"
-check "E: ...the old graph is asked about the files it could know, not the new one" "1:0" \
-      "$(grep -c 'x\.sh' "$CIS/old-args"):$(grep -c 'new\.sh' "$CIS/old-args")"
-stub '[ -n "${IMPACT_CONF:-}" ] || echo a'
-check "E: ci-suites --impacted: the old graph selects nothing -> the new selection alone" "a" "$(cis --impacted=HEAD~1...HEAD)"
-stub 'if [ -n "${IMPACT_CONF:-}" ]; then echo __ALL__; else echo a; fi'
-check "E: ci-suites --impacted: the old graph does not know a changed file -> every CI suite" "a b c" "$(cis --impacted=HEAD~1...HEAD)"
-stub 'if [ -n "${IMPACT_CONF:-}" ]; then exit 2; else echo a; fi'
-check "E: ci-suites --impacted: the old graph cannot be asked -> every CI suite" "a b c" "$(cis --impacted=HEAD~1...HEAD)"
 stub 'echo a'
-check "E: ci-suites --impacted: a graph change in a range with no merge base to read -> every CI suite" "a b c" "$(cis --impacted=HEAD~1..HEAD)"
+check "E: ci-suites --impacted: the graph changed -> every CI suite" "a b c" "$(cis --impacted=HEAD~1...HEAD)"
 rm -rf "$CIS"
 
 # code-tree.sh: the fingerprint test evidence is keyed to (Workflow V6 S6). Prose no suite
