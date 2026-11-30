@@ -30,6 +30,8 @@ when they change how the tool is used.
   `ZFS_STALL_STOP=0` turns that off. The source snapshot keeps its in-flight hold and the
   medium its resume point, so the next run continues where the copy stopped. A process stuck
   in the kernel (D) cannot be killed: the verb says the disk hangs and ends rc 4.
+  It also ends rc 4 ("NOT proved stopped") when the run neither ends nor reaches its detach
+  within 30 s after the stop.
 
 - **Scrub of a removable replica medium.**
   - **By itself:** after a good copy, the medium gate scrubs the disk before the export when

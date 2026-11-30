@@ -580,7 +580,8 @@ stop_engine() {   # <engine pid> <start>; rc 0 gone, 1 still there (STOP_LEFT = 
     return 1
 }
 stop_run() {
-    local pin="${1:-}" h hp hs e n=0 idle=0
+    local pin="${1:-}" h hp hs e n=0 idle=0 iw="${MEDIA_STOP_IDLE:-30}"
+    case "$iw" in *[!0-9]*) iw=30 ;; esac   # not a number: the wait must stay bounded
     h=$(running_claim)
     if [ -z "$h" ]; then
         say "no copy of '$LABEL' is running -- nothing to stop."; emit stop_none; return 1
@@ -613,9 +614,9 @@ stop_run() {
             # No engine, no detach, the holder lives: the next source may still start. That is
             # no proof of an end (REV-20261130-B01 B2), so a wait that runs out is not rc 0.
             idle=$((idle + 1))
-            if [ "$idle" -gt "${MEDIA_STOP_IDLE:-30}" ]; then
+            if [ "$idle" -gt "$iw" ]; then
                 same_proc "$hp" "$hs" || break
-                say "the copy that was running is ended ($n), but the run of '$LABEL' (pid $hp) lives on with no copy and no detach after ${MEDIA_STOP_IDLE:-30} s -- NOT proved stopped: it may start the next copy; look at it, then try again."
+                say "the copy that was running is ended ($n), but the run of '$LABEL' (pid $hp) lives on with no copy and no detach after $iw s -- NOT proved stopped: it may start the next copy; look at it, then try again."
                 emit stop_stuck; return 4
             fi
             sleep 1
