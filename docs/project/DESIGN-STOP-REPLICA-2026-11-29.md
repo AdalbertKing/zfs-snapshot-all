@@ -114,7 +114,8 @@ process ignores TERM, like one in D.
 3. **The in-flight hold stays.** `zfssnapall_inflight` was still on the source snapshot after
    the job ended, and `zfs destroy` gave "dataset is busy". Reading the code showed that this
    is the engine's resume policy, not a leak. So the stop keeps the hold (step 1).
-4. The progress record ended `state: failed`, and the engine wrote it itself, so the verb does
+4. The progress record ended `state: failed` (first form of the stop, which did not
+   TERM the engine; now `interrupted`), and the engine wrote it itself, so the verb does
    not need to mark it. `media/<name>.running` still names the dead pid after the job ends.
    How `age` reads a stale record is not measured.
 5. The medium kept a partial receive with a `receive_resume_token` (`-s`). **The next run
