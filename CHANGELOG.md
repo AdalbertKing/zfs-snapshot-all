@@ -6,6 +6,11 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **The automatic stop is pinned to the stalled run.** The medium monitor stops only the run it
+  measured (its PID and start time); if another run holds the medium by then, nothing is
+  stopped (rc 5). Every process is checked by its start time just before a signal, so a
+  reused PID is not signalled. `zfs-media-gate.sh stop … --expect PID:START` is the pinned
+  form; the GUI's "Przerwij bieg" and `stop-replica` stay unpinned.
 - **Stopping a hung replica copy** (owner note #46b). `zfs-backup.sh stop-replica NAME --yes`
   sends TERM to every process under the engine (`zfs send`, `zfs recv`) and KILL after 10 s. The job then detaches the
   medium. In the GUI it is "Przerwij bieg" in the replica's edit window. The medium monitor
