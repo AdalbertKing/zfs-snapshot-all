@@ -1830,7 +1830,7 @@ last_has() { printf '%s\n' "$2" | tail -n 1 | grep -c -- "$1"; }
 calls() { tr '\n' ' ' < "$SMR/calls" | sed 's/ $//'; }
 POOLS="hdd"
 out="$(smr)"; rc=$?
-check "S29y scrub-media run, exported: last line says the disk can be unplugged; GUID pinned" \
+check "S29y scrub-media run, exported: last line ends SAFE TO UNPLUG; GUID pinned" \
       "0|1|gate attach none gate scrub 11111111 gate detach 11111111" \
       "$rc|$(last_has 'exported by this run\. SAFE TO UNPLUG\.$' "$out")|$(calls)"
 POOLS="hdd rotpool"

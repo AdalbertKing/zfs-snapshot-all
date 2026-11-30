@@ -117,6 +117,19 @@ before `bounded_export`:
   log with `flock` and accepts it only while it holds nothing but its PENDING line. No log
   means no run.
 
+## Round 4 (CHANGES-REQUIRED on 12cf227b, local repairs within the ruling)
+
+- **The accepted GUID is carried, not re-read.** With the pool already imported, attach reads
+  its GUID once and checks it against `--guids`. Before it publishes the pin, it checks the
+  pool under the name is still that disk (`attach_pin_ok`): `check_dataset` and the preflight
+  run in between. Our interrupted import needs the marker's GUID to equal it as well. A
+  change means rc 2, no pin, nothing exported, and the marker kept. A new import must have a
+  readable, allowed GUID, the same as the id it was imported by when there was one. Otherwise
+  it is exported again and refused.
+- **One success status.** Only the success line of `scrub_media_run` ends `SAFE TO UNPLUG.`
+  Every other END line, attach busy or failed included, ends `DO NOT UNPLUG THE DISK.` The
+  GUI tells the operator to wait for `SAFE TO UNPLUG`.
+
 ## Limits
 
 - A run that is killed during the wait leaves the scrub running. The next detach pauses it,
