@@ -489,8 +489,25 @@ check "-G, GFS_NOW not a number: refused, nothing destroyed" "1|1 2" "$grc|$(gsi
 printf 'sim/d@a_1 99999999999999999999\nsim/d@a_2 1764500100\n' > "$GSIM/state"
 PATH="$GSIM/bin:$PATH" "$DELSNAPS" -G sim/d a_ -D7 >/dev/null 2>&1; grc=$?
 check "-G, a creation time no integer holds: refused, nothing destroyed" "1|2" "$grc|$(grep -c . "$GSIM/state")"
-check "-G, an unreadable UTC offset is a failure, not an offset of zero" "1" \
-      "$(eval "$(sed -n '/^gfs_local()/,/^}/p' "$DELSNAPS")"; printf() { z=""; }; gfs_local 1764500000; echo $?)"
+# An unreadable UTC offset, in the whole script (BASH_ENV puts a printf in front of the builtin that
+# fails for ONE epoch): the run's now, a snapshot's, and the start of the hour rung alone -- the epoch no
+# snapshot has (REV-20261130-B05 B1: a stale value moved the daily rung and lost auto_a).
+cat > "$GSIM/env" <<'ENV'
+printf() { if [ "$1" = -v ] && [ "$3" = '%(%z)T' ] && [ "$4" = "$GOFF_BAD" ]; then return 1; fi; builtin printf "$@"; }
+ENV
+goff() {   # <epoch whose offset cannot be read> -> "rc|names left|named"
+    local rc=0
+    builtin printf 'sim/d@a_a %s\nsim/d@a_b %s\nsim/d@a_c %s\n' "$GO_A" "$GO_B" "$GO_C" > "$GSIM/state"
+    TZ=UTC GOFF_BAD="$1" BASH_ENV="$GSIM/env" GFS_NOW=$GO_NOW PATH="$GSIM/bin:$PATH" "$DELSNAPS" -G sim/d a_ -H1 -D1 >"$GSIM/out" 2>&1 || rc=$?
+    builtin printf '%s|%s|%s' "$rc" "$(gsim_names)" "$(grep -c 'UTC offset at .* is unreadable' "$GSIM/out")"
+}
+GO_NOW=$(date -d '2026-11-30 00:30 UTC' +%s); GO_A=$(date -d '2026-11-29 23:45 UTC' +%s)
+GO_B=$(date -d '2026-11-30 00:05 UTC' +%s); GO_C=$(date -d '2026-11-30 00:10 UTC' +%s)
+check "-G -H1 -D1, every offset readable: the hour and the day before it" "0|a c|0" "$(goff none)"
+check "-G, the offset of the hour rung's start unreadable: refused, no destroy" "1|a b c|1" "$(goff "$(date -d '2026-11-30 00:00 UTC' +%s)")"
+check "-G, the offset of now unreadable: refused, no destroy" "1|a b c|1" "$(goff "$GO_NOW")"
+check "-G, the offset of a snapshot unreadable: refused, no destroy" "1|a b c|1" "$(goff "$GO_A")"
+check "-G, the offset of the newest snapshot unreadable: refused, no destroy" "1|a b c|1" "$(goff "$GO_C")"
 # The integer calendar against date(1): every month from 1999 to 2101, first and last day.
 gcal=$(eval "$(sed -n '/^gfs_month_of()/,/^}/p; /^gfs_month_day()/,/^}/p' "$DELSNAPS")"
        for ((gm = 1999 * 12; gm < 2102 * 12; gm++)); do

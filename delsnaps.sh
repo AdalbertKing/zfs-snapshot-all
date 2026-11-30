@@ -225,6 +225,11 @@ gfs_month_day() {      # <year*12 + month-1> -> GFS_DAY, local day number of its
     doe=$(( yoe * 365 + yoe / 4 - yoe / 100 + doy ))
     GFS_DAY=$(( era * 146097 + doe - 719468 ))
 }
+gfs_refuse_offset() {  # <epoch> <ds label> <pattern> <ds start> -- the caller returns 1 after it
+    echo "Error: GFS on $2: this host's UTC offset at $1 is unreadable -- the ladder cannot be computed; nothing was deleted on this dataset" >&2
+    emit_stats "$2" "$3" "failed" "$(( $(date +%s) - $4 ))" 0 0
+    EXIT_CODE=1
+}
 gfs_bucket() {         # <tier> <epoch> <local seconds> -> GFS_IDX, the bucket's number
     case "$1" in
         H) GFS_IDX=$(( $2 / 3600 )) ;;
@@ -234,7 +239,7 @@ gfs_bucket() {         # <tier> <epoch> <local seconds> -> GFS_IDX, the bucket's
         Y) gfs_month_of $(( $3 / 86400 )); GFS_IDX=$(( GFS_MONTH / 12 )) ;;
     esac
 }
-gfs_bucket_start() {   # <tier> <bucket number> -> GFS_L, local seconds of its first moment
+gfs_bucket_start() {   # <tier> <bucket number> -> GFS_L, local seconds of its first moment; 1 = offset unreadable (H)
     case "$1" in
         H) gfs_local $(( $2 * 3600 )) ;;
         D) GFS_L=$(( $2 * 86400 )) ;;
@@ -809,18 +814,14 @@ delete_snapshots() {
         # holding the last moment before the previous (finer) tier's oldest.
         local -a gfs_tiers=()
         local -A gfs_first=() gfs_last=() gfs_best=() gfs_best_t=() gfs_survivor_label=()
-        local gfs_tier gfs_n gfs_idx gfs_t gfs_label gfs_key gfs_at gfs_at_l gfs_newest=-1
+        local gfs_tier gfs_n gfs_idx gfs_t gfs_label gfs_key gfs_at gfs_at_l gfs_newest=-1 gfs_newest_l=0
         local -a gfs_locals=()
         # Every UTC offset is read before the first destroy: one unreadable refuses the dataset.
         for gfs_t in "$GFS_NOW" "${gfs_times[@]}"; do
-            if ! gfs_local "$gfs_t"; then
-                echo "Error: GFS on $ds_label: this host's UTC offset at $gfs_t is unreadable -- the ladder cannot be computed; nothing was deleted on this dataset" >&2
-                emit_stats "$ds_label" "$pat" "failed" "$(( $(date +%s) - ds_start ))" 0 0
-                EXIT_CODE=1
-                return 1
-            fi
+            gfs_local "$gfs_t" || { gfs_refuse_offset "$gfs_t" "$ds_label" "$pat" "$ds_start"; return 1; }
             gfs_locals+=("$GFS_L")
-            [ "$gfs_t" -le "$GFS_NOW" ] && [ "${#gfs_locals[@]}" -gt 1 ] && [ "$gfs_t" -gt "$gfs_newest" ] && gfs_newest="$gfs_t"
+            [ "$gfs_t" -le "$GFS_NOW" ] && [ "${#gfs_locals[@]}" -gt 1 ] && [ "$gfs_t" -gt "$gfs_newest" ] \
+                && { gfs_newest="$gfs_t"; gfs_newest_l="$GFS_L"; }
         done
         gfs_at="$GFS_NOW"; gfs_at_l="${gfs_locals[0]}"
         for gfs_tier in H D W M Y; do
@@ -831,11 +832,13 @@ delete_snapshots() {
             gfs_first[$gfs_tier]=$GFS_IDX
             if [ "${#gfs_tiers[@]}" -eq 1 ] && [ "$gfs_newest" -ge 0 ]; then
                 # no snapshot in the current hour/day/... yet: start one bucket back
-                gfs_local "$gfs_newest"; gfs_bucket "$gfs_tier" "$gfs_newest" "$GFS_L"
+                gfs_bucket "$gfs_tier" "$gfs_newest" "$gfs_newest_l"
                 [ "$GFS_IDX" -ge "${gfs_first[$gfs_tier]}" ] || gfs_first[$gfs_tier]=$(( ${gfs_first[$gfs_tier]} - 1 ))
             fi
             gfs_last[$gfs_tier]=$(( ${gfs_first[$gfs_tier]} - gfs_n + 1 ))
-            gfs_bucket_start "$gfs_tier" "${gfs_last[$gfs_tier]}"
+            # an hour's start is a NEW epoch: its offset can fail too, and a stale GFS_L would move the next rung
+            gfs_bucket_start "$gfs_tier" "${gfs_last[$gfs_tier]}" \
+                || { gfs_refuse_offset "the start of $gfs_tier bucket ${gfs_last[$gfs_tier]}" "$ds_label" "$pat" "$ds_start"; return 1; }
             gfs_at_l=$(( GFS_L - 1 ))     # only H reads gfs_at, and H is always the first tier
         done
         # One pass: each snapshot goes to the first rung that reaches back to it;
