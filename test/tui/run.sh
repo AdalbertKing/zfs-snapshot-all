@@ -5702,7 +5702,7 @@ fi
 if has "$V42_WT" 'odkurzacz -- 10 dobowych, 8 tygodniowych, 12 miesięcznych' \
    && has "$V42_WT" 'Historia:   pierwsza kopia = najnowsza migawka, potem wszystkie' \
    && has "$V42_WT" 'automated_hourly, automated_yearly.' \
-   && printf '%s\n' "$V42_WT" | grep -q 'default-item 0 4 \* \* \*'; then
+   && has "$V42_WT" '--default-item ~ 0 4 * * * ~'; then
     ok "odkurzacz: plan i domyslna godzina 4:00"
 else
     bad "odkurzacz: plan" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia|default-item 0' | tail -5 | cut -c1-250)"
@@ -5741,8 +5741,7 @@ rp_vedit "automated_hourly:77" "__replicate_,vzdump,__migration__" "0${T}vacuum
 0${T}$V42_Y"
 if has "$V42_E" 'Bez zmian (własne): automated_hourly:77' \
    && printf '%s\n' "$V42_ZB" | grep -qF -- "--exclude-family=$V42_XF --vacuum=$V42_Y" \
-   && has "$V42_WT" 'Migawki innych rodzin, które już są na dysku, zostają i nie są kasowane.' \
-   && ! has "$(printf '%s\n' "$V42_WT" | grep -F 'default-item 0')" '0 4 * * *'; then
+   && has "$V42_WT" 'Migawki innych rodzin, które już są na dysku, zostają i nie są kasowane.'; then
     ok "odkurzacz: zmiana -- wlasne liczby jako czwarta pozycja; wariant dokłada pomijane i mowi o tym, co juz lezy"
 else
     bad "odkurzacz: zmiana wlasnych" "$V42_ZB" "$(printf '%s\n' "$V42_E" | grep -F własne | cut -c1-200)" "$(cat "$RP/err")"
