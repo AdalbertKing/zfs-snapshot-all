@@ -24,7 +24,10 @@
 #            (@recv-...) and returns 1. The copy must then either leave a common point on the
 #            source (snapshot or bookmark, by GUID) or fail with "Unanchored" -- never rc 0
 #            with neither.
-#   SM_ONLY=flow|stall|drop   one section (default: flow and stall; setup and end always run)
+#   stop  -- (only with SM_ONLY=stop) media-gate stop during the first of TWO sources: rc 0,
+#            nothing of the run is left, the second source is not started, the job detaches as
+#            failed, the medium keeps its resume point, and the next run resumes and completes.
+#   SM_ONLY=flow|stall|drop|stop   one section (default: flow and stall; setup and end always run)
 #   SM_SIZE_MB=160       data per source dataset (the run takes ~SIZE/RATE seconds)
 #   SM_RATE=1M           the copies' -b throttle
 #   SM_STALL_WARN=45     the age monitor's WARN threshold for this run, in seconds
@@ -48,7 +51,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 ONLY="${SM_ONLY:-}"; SIZE="${SM_SIZE_MB:-160}"; RATE="${SM_RATE:-1M}"; WARN="${SM_STALL_WARN:-45}"
-case "$ONLY" in ''|flow|stall|drop) ;; *) echo "SM_ONLY must be flow, stall or drop" >&2; exit 2 ;; esac
+case "$ONLY" in ''|flow|stall|drop|stop) ;; *) echo "SM_ONLY must be flow, stall, drop or stop" >&2; exit 2 ;; esac
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS: $1"; }
@@ -86,7 +89,11 @@ cleanup() {
     zpool destroy -f "$MED" 2>/dev/null
     [ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null
     rm -f "$IMG"
-    zfs destroy -r "$B" 2>/dev/null
+    # A copy cut short keeps its in-flight hold on purpose; the scratch snapshots are ours.
+    for p in $(zfs list -H -t snapshot -o name -r "$B" 2>/dev/null); do
+        zfs release zfssnapall_inflight "$p" 2>/dev/null
+    done
+    zfs destroy -r "$B" || echo "NOTE: $B could not be destroyed" >&2
     rm -rf "$W"
 }
 trap cleanup EXIT
@@ -127,16 +134,23 @@ zfs get -H -o name,value -t snapshot -r guid "$P" > "$W/guids"
 G=$(zpool get -H -o value guid "$MED")
 
 # ---- the two copies ----------------------------------------------------------------------
-(   "$GATE" attach "$MED" "$LABEL" --dataset "$MED/replica" --source "$P" --prefix - \
-        --guids "$G" --recursive > "$W/R1.log" 2>&1
+job() {   # the cron line's shape: attach, the engine per source, detach
+    local a m r src srcs="$P"
+    [ "$ONLY" = stop ] && srcs="$C $P"   # first a source that is no pvesr target (design, point 6)
+    rm -f "$W/R1.rc"
+    "$GATE" attach "$MED" "$LABEL" --dataset "$MED/replica" --source "${srcs// /,}" --prefix -         --guids "$G" --recursive > "$W/R1.log" 2>&1
     a=$?; m=$a
     if [ "$a" -eq 0 ]; then
-        "$SNAPGET" -e -M -R -b "$RATE" -E __replicate_ -E vzdump -E __migration__ \
-            "$P" "$MED/replica" >> "$W/R1.log" 2>&1
-        m=$?
+        m=0
+        for src in $srcs; do
+            "$SNAPGET" -e -M -R -b "$RATE" -E __replicate_ -E vzdump -E __migration__                 "$src" "$MED/replica" >> "$W/R1.log" 2>&1
+            r=$?; [ "$m" -eq 0 ] && m=$r
+        done
     fi
-    "$GATE" detach "$MED" "$LABEL" --source "$P" >> "$W/R1.log" 2>&1
-    echo "$a $m $?" > "$W/R1.rc" ) &
+    "$GATE" detach "$MED" "$LABEL" --source "${srcs// /,}" --engine-rc "$m" >> "$W/R1.log" 2>&1
+    echo "$a $m $?" > "$W/R1.rc"
+}
+job &
 R1PID=$!
 ( "$SNAPGET" -e -M -b "$RATE" "$C" "$R2" > "$W/R2.log" 2>&1; echo $? > "$W/R2.rc" ) &
 R2PID=$!
@@ -174,6 +188,37 @@ if [ -z "$ONLY" ] || [ "$ONLY" = flow ]; then
     if [ -n "$st" ]; then fail "the age monitor said STALLED on a moving copy" "$st"
     elif [ -s "$W/R1.rc" ]; then fail "R1 ended before the no-stall window closed -- raise SM_SIZE_MB"
     else pass "no STALLED over $(( $(date +%s) - t0 ))s of a moving copy ($n age runs, warn ${WARN}s)"; fi
+fi
+
+# ---- stop: the whole run of a replica of two sources, with the real engine ----------------
+if [ "$ONLY" = stop ]; then
+    kill $(tree_of "$R2PID") "$R2PID" 2>/dev/null; R2PID=""
+    t0=$(date +%s); out=$("$GATE" stop "$MED" "$LABEL" 2>&1); rc=$?; el=$(( $(date +%s) - t0 ))
+    [ "$rc" -eq 0 ] && pass "stop during the first of two sources: rc 0 in ${el}s" || fail "stop rc $rc after ${el}s" "$out"
+    sleep 2
+    left=$(pgrep -af "$B" | grep -E 'snapget|zfs (send|recv)' | head -n 3)
+    [ -z "$left" ] && pass "no engine, send or recv of this run is left" || fail "something of the run is still there" "$left"
+    for _ in $(seq 1 20); do [ -s "$W/R1.rc" ] && break; sleep 1; done
+    read -r ra rm rd < "$W/R1.rc" 2>/dev/null
+    { [ "${ra:-}" = 0 ] && [ "${rm:-0}" -ne 0 ] && [ "${rd:-}" = 0 ]; } \
+        && pass "the job went on to its detach and ended as failed (engine rc $rm)" \
+        || fail "job rc attach=${ra:-?} engine=${rm:-?} detach=${rd:-?}" "$(tail -n 8 "$W/R1.log")"
+    zfs list -H -o name "$MED/replica/$P" >/dev/null 2>&1 \
+        && fail "the second source was started after the stop" "$(tail -n 8 "$W/R1.log")" \
+        || pass "the second source was not copied"
+    grep -l '"state":"interrupted"' "$ZFS_PROGRESS_DIR"/*.json >/dev/null 2>&1 \
+        && pass "the progress record says interrupted" || fail "no interrupted progress record" "$(cat "$ZFS_PROGRESS_DIR"/*.json | tail -n 2)"
+    tok=$(zfs get -H -o value -r receive_resume_token "$MED/replica" 2>/dev/null | grep -v '^-$' | head -n 1)
+    [ -n "$tok" ] && pass "the medium keeps its resume point" || fail "no receive_resume_token on the medium"
+    ! grep -q '^[0-9]' "$MEDIA_STATE_DIR/$LABEL.current" 2>/dev/null \
+        && pass "the medium is not recorded as current" || fail "a stopped run marked the medium current"
+    RATE=500M; job > /dev/null 2>&1 & R1PID=$!
+    wait "$R1PID"
+    read -r ra rm rd < "$W/R1.rc"
+    [ "$ra $rm $rd" = "0 0 0" ] && pass "the next run resumes and completes both sources" \
+        || fail "next run rc attach=$ra engine=$rm detach=$rd" "$(tail -n 10 "$W/R1.log")"
+    grep -q -i 'resum' "$W/R1.log" && pass "...and its log says it resumed" || fail "no resume in the next run's log" "$(tail -n 10 "$W/R1.log")"
+    echo "PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit
 fi
 
 # ---- drop: the sent snapshot is pruned under the copy (known limit) ---------------------

@@ -115,6 +115,7 @@ screen names the datasets below it that have snapshots. Open it with the → arr
 
 **A key path that does not exist on this host** is reported at once and nothing is tried (except on
 a passphrase medium, where text with a slash may be the passphrase).
+On a medium with a hex key, an answer that is neither a file nor 64 hex digits is not tried either.
 
 **Restored datasets are not mounted** — `recv -u`, deliberately. To look inside:
 `zfs set mountpoint=… && zfs mount`.
