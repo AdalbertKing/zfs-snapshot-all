@@ -25,7 +25,7 @@
 "co ma być na dysku": "what goes on the disk",
 "Co ma być na dysku repliki?": "What should be on the replica's disk?",
 "Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.": "Collector snapshots: the state as of the newest of them goes, not the current state; a dataset without snapshots is not copied.",
-"Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma": "Collector copy -- snapshots since the first copy, while the collector keeps them",
+"Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma": "Collector copy -- snapshots since the first copy, while it keeps them",
 "Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca": "Newest snapshot each run -- no intermediates; less space",
 "N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich": "N versions back -- own replica_ snapshots, the disk keeps the last N",
 "ile wersji na dysku": "how many versions on the disk",
