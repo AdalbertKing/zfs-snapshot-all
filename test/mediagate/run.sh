@@ -1963,6 +1963,18 @@ g8 "S29g11 swapped at the dataset check, which then refuses the dataset" 'NOT ex
 : > "$GUID_FILE"; rm -f "$STATE/sc."*; : > "$EXPORTED_LOG"; POOLS="hdd"; IMPORTABLE="rotpool"
 out="$(g attach rotpool sc --dataset rotpool/nosuch --guids 11111111 2>&1)"; rc=$?
 check "S29g12 the same dataset refusal with our own disk: rc 2, exported" "2|rotpool" "$rc|$(tr '\n' ' ' < "$EXPORTED_LOG" | sed 's/ $//')"
+# The preflight's refusal (a first copy that does not fit) after a swap at the dataset check:
+# a new import and our interrupted one. Not exported, marker kept.
+_ds="$DATASETS"; DATASETS="hdd rotpool/replica tank/src"
+export SRC_USED=1000000000 SRC_UDS=1000000000 SRC_USN=0 MED_AVAIL=1000
+g8 "S29g13 new import, swapped, then the preflight refuses the size" 'NOT exporting' SWAP_AT_CHECK=99999999 --dataset rotpool/replica --source tank/src --prefix - --guids 11111111
+check "S29g13 ...it was the size refusal, and the marker is kept" "1|11111111" "$(has 'cannot fit' "$out" && echo 1)|$(sed -n 's/^guid=//p' "$STATE/sc.imported-by-us" 2>/dev/null)"
+: > "$GUID_FILE"; rm -f "$STATE/sc."*; : > "$EXPORTED_LOG"; POOLS="hdd rotpool"; IMPORTABLE=""
+printf 'pool=rotpool\nguid=11111111\n' > "$STATE/sc.imported-by-us"
+out="$(SWAP_AT_CHECK=99999999 g attach rotpool sc --dataset rotpool/replica --source tank/src --prefix - --guids 11111111 2>&1)"; rc=$?
+check "S29g14 our interrupted import, the same: rc 2, size refusal, NOT exported, marker kept" "2|1|1||kept" \
+      "$rc|$(has 'cannot fit' "$out" && echo 1)|$(has 'NOT exporting' "$out" && echo 1)|$(cat "$EXPORTED_LOG")|$([ -f "$STATE/sc.imported-by-us" ] && echo kept)"
+unset SRC_USED SRC_UDS SRC_USN MED_AVAIL; DATASETS="$_ds"
 unset GUID_FILE; rm -f "$TMPD/agf"; : > "$EXPORTED_LOG"
 POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
