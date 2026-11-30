@@ -2091,7 +2091,7 @@ else
     # the stop, or during its wait. Nothing of the replacement is signalled; a child proved
     # earlier (202) still is. Discovery, start times, kill and sleep are stand-ins.
     { grep -E '^(proc_start|same_proc)\(\)' "$REPO/zfs-media-gate.sh"
-      sed -n '/^proc_pst()/,/^stop_run()/p' "$REPO/zfs-media-gate.sh" | sed '$d'; } > "$STD/eng.sh"
+      sed -n '/^stop_desc()/,/^stop_run()/p' "$REPO/zfs-media-gate.sh" | sed '$d'; } > "$STD/eng.sh"
     cat > "$STD/eng-t.sh" <<'EOT'
 . "$1"; F=$3
 [ "$2" = before ] && echo r > "$F.reused"
