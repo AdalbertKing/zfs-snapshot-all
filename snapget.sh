@@ -3728,10 +3728,6 @@ if [ $DRY_RUN -eq 1 ]; then
         exit 0
     fi
 else
-    # zfs-job.sh reads this line and queues a WARNING (it is not a failure: rc stays).
-    for _sn in ${NOT_COPIED[@]+"${NOT_COPIED[@]}"}; do
-        echo "NOT COPIED: $_sn -- it holds only snapshots of skipped families (-E)" >&2
-    done
     if [ ${#FAILED_DATASETS[@]} -gt 0 ]; then
         printf "%s\n" "${FAILED_DATASETS[@]}" >&2
         exit 1
@@ -3750,6 +3746,11 @@ else
         if [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_EMPTY" -ge ${#DATASETS[@]} ]; then
             echo "No snapshots anywhere under the requested root(s) -- nothing to copy (-e -R); not a failure" >&2
         fi
+        # zfs-job.sh reads this line and queues a WARNING (not a failure: rc stays).
+        # On a failed run it would push the cause out of the alert's last lines.
+        for _sn in ${NOT_COPIED[@]+"${NOT_COPIED[@]}"}; do
+            echo "NOT COPIED: $_sn -- it holds only snapshots of skipped families (-E)" >&2
+        done
         echo "All datasets processed successfully" >&2
         # Reviewer contract condition 6, identical to snapsend.sh: a real
         # transfer error OUTRANKS the degradation, so this is decided last and

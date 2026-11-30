@@ -722,6 +722,11 @@ check "every member has a kept snapshot, or none, or only Proxmox's own, or is e
 zfs destroy "$S17/b@daily_1"; zfs snapshot "$S17/b@hourly_2"; zfs snapshot "$S17/a@daily_2"
 check "b is left with hourly_ only: named once by pull and push, rc 0" "0|b|0|b" "$(s17)"
 check "...and a went on" "daily_1 daily_2|daily_1 daily_2" "$(snaps_of "$ROOT/s17get/$S17/a" | paste -sd' ' -)|$(snaps_of "$ROOT/s17put/$S17/a" | paste -sd' ' -)"
+zfs create -o canmount=noauto "$ROOT/s17get/$S17/z" 2>/dev/null; zfs snapshot "$ROOT/s17get/$S17/z@foreign"
+mk "$S17/z"; zfs snapshot "$S17/z@daily_1"
+"$SNAPGET" -e -R -E hourly_ -X '/out$' "$S17" "$ROOT/s17get" >"$TMPD/s17.f" 2>&1; _r17=$?
+check "another member fails: rc 1, and the alert's lines are the failure's, not this" "1|0" "$_r17|$(grep -c '^NOT COPIED' "$TMPD/s17.f")"
+zfs destroy -r "$S17/z"; zfs destroy -r "$ROOT/s17get/$S17/z"
 zfs snapshot "$S17/b@daily_3"
 check "b has a kept snapshot again: silent" "0||0|" "$(s17)"
 

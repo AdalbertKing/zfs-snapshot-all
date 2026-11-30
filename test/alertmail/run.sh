@@ -1314,19 +1314,24 @@ for p in m.walk():
             _ncj='h profile__relacja-alfa__hourly snapshot (vm-1) -- datasets not copied'
             _n50=$({ printf '%s\tWARN\t%s\tNOT COPIED: tank/old -- it holds only snapshots of skipped families (-E)\n' "$(( $(date +%s) - 60 ))" "$_ncj"
                      printf '%s\tWARN\t%s\tNOT COPIED: tank/vm-8 -- it holds only snapshots of skipped families (-E)\001NOT COPIED: tank/vm-9 -- it holds only snapshots of skipped families (-E)\n' "$(date +%s)" "$_ncj"
+                     printf '%s\tWARN\th profile__relacja-alfa__hourly backup (vm-1) -- datasets not copied\tNOT COPIED: tank/vm-8 -- it holds only snapshots of skipped families (-E)\n' "$(date +%s)"
                    } | _nc50)
+            # repaired: the job's last good run (yesterday 10:00) is later than the event.
+            _n50r=$(printf '%s\tWARN\t%s\tNOT COPIED: tank/vm-8 -- it holds only snapshots of skipped families (-E)\n' "$(date -d "$_yd 08:00" +%s)" "$_ncj" | _nc50)
             _n50c=$(_nc50 </dev/null)
             if printf '%s' "$_n50" | grep -q 'SUBJECT: *\[ZFS\]\[REPORT\].*: 3 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_n50" | grep -qE '^alfa +.*dataset bez kopii$' \
                && printf '%s' "$_n50" | grep -qE '^beta +.*błąd biegu' \
-               && printf '%s' "$_n50" | grep -qE '^[0-9]\. alfa -- dataset bez kopii, migawka godzinowa \([0-9.]+ [0-9:]+\)$' \
+               && printf '%s' "$_n50" | grep -qE '^[0-9]\. alfa -- dataset bez kopii, kopia godzinowa, migawka godzinowa \([0-9.]+ [0-9:]+\)$' \
                && printf '%s' "$_n50" | grep -q '^   tank/vm-8, tank/vm-9$' \
                && ! printf '%s' "$_n50" | grep -q 'tank/old' \
+               && [ "$(printf '%s' "$_n50" | grep -c 'tank/vm-8')" = 1 ] \
+               && printf '%s' "$_n50r" | grep -q '2 z 3 relacji wymaga uwagi' && ! printf '%s' "$_n50r" | grep -q 'bez kopii' \
                && printf '%s' "$_n50c" | grep -q '2 z 3 relacji wymaga uwagi' \
                && ! printf '%s' "$_n50c" | grep -q 'bez kopii'; then
                 ok "digest #50: a good run that named datasets it did not copy -- the relation needs attention, DO ZROBIENIA names them, the latest event of the job counts"
             else
-                bad "digest #50: datasets not copied" "$_n50" "control: $_n50c" "stderr: $(head -5 "$hb_dir/n50.err")"
+                bad "digest #50: datasets not copied" "$_n50" "repaired: $_n50r" "control: $_n50c" "stderr: $(head -5 "$hb_dir/n50.err")"
             fi
 
             # U158: a single alert in the admin's words. notify-fail.sh in immediate mode:
