@@ -842,3 +842,15 @@ Bez nowego REV i bez dodatkowej zgody. Nie upoważnia do wydania ani do działa�
 Na pytanie „Wydać 1.0.36: Tak, wydaj czy Jeszcze nie?” właściciel odpowiedział: „Tak, wydaj”.
 Zakres: main `e7056f26` (REV-20261129-B01, REV-20261129-B02, REV-20261130-B01, REV-20261130-B02,
 wszystkie APPROVED) i ten PR z samymi dokumentami.
+
+## 2026-11-30 — zamrożenie kodu (Workflow V6.2) i słowo na wydanie 1.0.37
+
+Właściciel: „Kręcimy się w kółko znowu. Nie może tak byc”. Na pytanie „Przyjmujesz: stop zmian i po
+werdykcie B06 wydanie 1.0.37 — Tak czy Nie, inaczej?” odpowiedział: „Proszę to zatrzymać i zmienić
+politykę tworzenia projektu. To nie do przyjęcia. Tak”.
+
+- Po tym, co zlecone, kod stoi. Praca zaczyna się tylko od pozycji nazwanej przez właściciela,
+  odtworzonego blokera recenzenta albo awarii na używanym hoście (WORKFLOW S4.3).
+- Inne znaleziska: jedna linia na liście właściciela, bez naprawy, pytania i paczki.
+- Wydanie 1.0.37 po werdykcie APPROVED dla REV-20261130-B06, zakres bez zmian: REV-20261130-B04
+  (odkurzacz), B05 (#49), B06 (#50) i PR-y z samymi dokumentami. Nic więcej do niego nie wchodzi.

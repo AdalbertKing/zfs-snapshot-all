@@ -1,4 +1,4 @@
-# Workflow V6.1 — one procedure for Owner, Implementer and Reviewer
+# Workflow V6.2 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, progress with the least Owner involvement, no
 needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15);
@@ -43,7 +43,7 @@ the measurements behind it and the map from the old numbers are in
 
 | Question | Decides | The others |
 |---|---|---|
-| What is built next, priority, scope, a compatibility break | Owner (backlog, standing direction) | propose in one line |
+| What is built, priority, scope, a compatibility break | Owner, by naming the item (S4.3) | one line on the list, no question |
 | How it is built, how a finding is fixed, which tests prove it (within S6) | Implementer | Reviewer names the broken contract, not the code to write |
 | Whether submitted code breaks a contract: the verdict | Reviewer | Implementer may dispute once, with evidence |
 | Accepting a residual risk, publishing, anything on production | Owner | one question with a recommendation (S8) |
@@ -88,17 +88,17 @@ the measurements behind it and the map from the old numbers are in
    head; only then are the ledger rows read. A verdict not yet merged authorises no release.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
-   - **Implementer:** go on with the current package, then the next dependency-ready item of
-     `docs/project/FINISZ-BACKLOG.md` under the Owner's current direction. Review gates the
-     release, not development: do not wait for a verdict. A rejection (`OPEN -> Claude`) is fixed
-     before any other work goes on.
+   - **Implementer:** finish what the Owner ordered, then **stop: the code is frozen.** Work
+     starts only from an item the Owner named, a reproduced blocker (`OPEN -> Claude`), or a failure
+     on a host in use. Anything else found, by whomever, is one line on the Owner's list: not fixed,
+     not asked about, no package. Backlogs are lists, not orders.
    - **Reviewer:** nothing to review; say so with the `main` SHA read.
 4. Answer the mailbox notes addressed to you.
 5. Report once, at the end: one line per REV touched, `REV | SHA | state | whose move`, the
    evidence links, then `Owner: nothing needed` or the one S8 question. A REV that was only
    read, not reviewed, is reported with its ledger state and the words "not reviewed".
 
-The Owner starts cycles, or schedules them, and answers S8 questions. Nothing else is asked.
+The Owner starts cycles and answers S8 questions. Nothing else is asked; no report proposes work.
 
 ## S5. A package: at most two moves when it is right
 
@@ -211,7 +211,7 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 2. **The Owner's word** names a version ("publikuj 1.0.35") or a stage ("publikuj wydania etapu
    X po APPROVED"). It may be given in advance and holds, for an unchanged scope, until used or
    revoked. It is recorded with the quote in `OWNER-DECISIONS.md`. Without one, the Implementer
-   asks once, when the package is approved, and goes on with the next package meanwhile.
+   asks once, when the package is approved, and stops.
 3. With the word, every REV in the range `APPROVED`, `RISK-ACCEPTED` or (older) `CLOSED`, and
    `main` green:
    `release/publish-via-pve9.sh` (review gate, coverage gate, name scrub, freshness; pve9 holds
