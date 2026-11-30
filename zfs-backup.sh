@@ -482,11 +482,13 @@ front end never edits the config file:
                                     reads was deleted and created again) starts again
                                     on the same disk: a full copy NEXT to the old one,
                                     which is destroyed only after the new one succeeded.
-  zfs-backup.sh scrub-media NAME [--yes]
+  zfs-backup.sh scrub-media NAME [--yes] [--log=PATH] | NAME --new-log
                                     Scrubs the replica's removable medium now, to the
                                     end, then exports it. On its own the gate scrubs a
                                     medium every 30 days after a good copy, waiting at
-                                    most 60 minutes before it pauses and exports.
+                                    most 60 minutes before it pauses and exports. Each
+                                    run writes its own log (--new-log makes one first);
+                                    its last line says whether the disk was exported.
   zfs-backup.sh stop-replica NAME [--yes]
                                     Stops the replica's running copy: every process
                                     under its engine gets TERM, then KILL after 10 s. The

@@ -99,6 +99,24 @@ before `bounded_export`:
   `<NAME>.scrub-media.log`; its last line is the outcome.
 - **Note:** a result without an error count or a health is `failed`, never a clean scrub.
 
+## Round 3 (REV-20261129-B02, design 8cfb8fac, ruled ACCEPTED-WITH-CHANGE)
+
+- **Pin:** the gate's `attach` writes the GUID it accepted to `MEDIA_ATTACH_GUID_FILE`: on
+  its own import, the GUID it records in the marker; with a marker of an interrupted run, that
+  marker's GUID; on someone else's import, the pool's GUID at that point. `scrub-media` pins
+  that GUID, not a later `zpool get`. Empty or not a number: no scrub, no detach, rc 2. In the
+  gate, a `MEDIA_SCRUB_GUID` that is set but empty or malformed is refused by `scrub` and by
+  `detach` (the marker stays). Unset means a direct call, which pins what is there.
+- **Outcome:** `emit` also writes its status word to `MEDIA_OUTCOME`, a file in a private
+  directory of this run (`mktemp -d`). "The disk can be unplugged" needs detach rc 0 AND
+  `exported`. `left_alone` says "stays imported ... DO NOT UNPLUG", and anything else is rc 2.
+  The `zpool list` probe is gone.
+- **Log:** each run gets its own `<NAME>.scrub-media.<run>.log`, created with a PENDING first
+  line (noclobber) before anything touches the disk. The GUI calls `scrub-media NAME
+  --new-log` first and starts the background run with `--yes --log=PATH`. The run holds the
+  log with `flock` and accepts it only while it holds nothing but its PENDING line. No log
+  means no run.
+
 ## Limits
 
 - A run that is killed during the wait leaves the scrub running. The next detach pauses it,
