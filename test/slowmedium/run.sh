@@ -54,7 +54,7 @@ skip_all() { echo "SKIP: $1"; echo "RESULT: PASS=0 FAIL=0 (skipped)"; exit 0; }
 command -v zfs >/dev/null && command -v zpool >/dev/null || skip_all "needs zfs"
 command -v mbuffer >/dev/null || skip_all "needs mbuffer (-b)"
 zfs list -H -o name "$PARENT" >/dev/null 2>&1 || skip_all "no parent dataset $PARENT"
-case "$(df -T --output=fstype "$MDIR" 2>/dev/null | tail -n 1 | tr -d ' ')" in
+case "$(df --output=fstype "$MDIR" 2>/dev/null | tail -n 1 | tr -d ' ')" in
     tmpfs|ext4) ;;
     *) echo "refusing: $MDIR is not tmpfs/ext4 -- the medium never goes on this host's ZFS" >&2; exit 2 ;;
 esac
@@ -206,7 +206,7 @@ else fail "R2 did not finish within ${lim}s" "$(tail -n 4 "$W/R2.log")"; fi
 zpool import -d "$MDIR" "$MED" >/dev/null 2>&1 || zpool import -d /dev "$MED" >/dev/null 2>&1
 dst=$(zfs list -H -t snapshot -o name -s createtxg -r "$MED/replica" 2>/dev/null | grep -v '__replicate_' | tail -n 1)
 if [ -n "$dst" ]; then
-    sg=$(awk -v n="$P@${dst#*@}" "$1==n{print $2}" "$W/guids"); dg=$(zfs get -H -o value guid "$dst")
+    sg=$(grep -F -- "$P@${dst#*@}	" "$W/guids" | cut -f2); dg=$(zfs get -H -o value guid "$dst")
     [ -n "$sg" ] && [ "$sg" = "$dg" ] && pass "replica's newest ($dst) has its source's GUID" \
         || fail "replica GUID $dg != source GUID '${sg:-<source snapshot gone>}' for $dst"
 else fail "no snapshot on the medium after R1"; fi
