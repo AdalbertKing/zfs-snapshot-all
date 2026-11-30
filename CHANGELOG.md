@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.37] — 2026-11-30
+
 - **Vacuum replica: its own retention, three variants.** The wizard and the replica's edit offer
   10 daily, 8 weekly and 12, 36 or 60 monthly snapshots on the disk; hourly and yearly ones are not
   copied. The numbers do not come from the relation. A replica with other numbers (`--vacuum=` on the
