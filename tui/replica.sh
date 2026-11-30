@@ -15,6 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ZB="${ZFS_BACKUP:-$HERE/zfs-backup.sh}"
 . "$HERE/tui/wt-lib.sh" || { echo "replica: brak $HERE/tui/wt-lib.sh -- katalog programu jest niekompletny" >&2; exit 1; }
 . "$HERE/tui/basket-lib.sh" || { echo "replica: brak $HERE/tui/basket-lib.sh -- katalog programu jest niekompletny" >&2; exit 1; }
+. "$HERE/tui/retention-lib.sh" || { echo "replica: brak $HERE/tui/retention-lib.sh -- katalog programu jest niekompletny" >&2; exit 1; }
 NAME="${1:-}"
 EDIT=0; [ -n "$NAME" ] && EDIT=1
 if [ "$EDIT" -eq 1 ]; then WT_BACKTITLE="$(Tv 'Zmiana repliki $NAME -- kolektor $(hostname)' '$NAME' "$NAME" '$(hostname)' "$(hostname)")"
@@ -79,14 +80,22 @@ RULE_HERE=no; grep -qs 'Managed by zfs-backup.sh install-media-trigger' "$RULES"
 
 # Lądowiska relacji na tym kolektorze (managed_datasets z status --json): replika,
 # której źródło je obejmuje, ma domyślnie NIE robić własnych migawek (uwaga 20).
+# landings.rel: relacja <TAB> target|source <TAB> dataset TEGO hosta (kopia albo lokalne źródło).
+: >"$TMPD/landings.rel"
 "$ZB" status --json 2>/dev/null | "$PY" -c '
 import sys, json
 try: d = json.load(sys.stdin)
 except Exception: d = {}
+rel = open(sys.argv[1], "w", encoding="utf-8", newline="\n")
 for r in d.get("relations", []):
     if r.get("state") == "removed": continue
     for m in r.get("managed_datasets") or []:
-        if m and m != "*": print(m)' >"$TMPD/landings" 2>/dev/null
+        if m and m != "*":
+            print(m)
+            rel.write("%s\ttarget\t%s\n" % (r.get("name"), m))
+    for m in r.get("sources") or []:
+        if m and ":" not in m and m != "*":
+            rel.write("%s\tsource\t%s\n" % (r.get("name"), m))' "$TMPD/landings.rel" 2>/dev/null | tr -d '\r' >"$TMPD/landings"
 covers_landing() {   # -> 0, gdy któreś źródło z $SRCS jest lądowiskiem albo je zawiera
     local s l
     for s in ${SRCS//,/ }; do
@@ -238,16 +247,97 @@ add_guid() {   # <id> -> GUIDS bez powtórzeń
 # kopia jest lokalna, więc bez kompresji, szyfru i limitu łącza. Zmiana idzie tym samym
 # add-replica co cały kreator (plan, potem Uruchom), z pozostałymi ustawieniami bez zmian.
 eng_hist_words() { case "$1" in all) echo "$(T 'wszystkie migawki pomiędzy')" ;; newest) echo "$(T 'tylko różnica do najnowszej')" ;; auto:*) echo "$(T 'auto (po %s odstępach tylko różnica)' "${1#auto:}")" ;; *) echo "$1" ;; esac; }
-vac_ok() {   # odkurzacz: spacjami rodzina:liczba (rodzina [A-Za-z0-9._-], liczba całkowita > 0 bez zera z przodu); co najmniej jeden wpis
-    local t n=0 toks
-    read -ra toks <<<"$1"
-    for t in "${toks[@]}"; do
-        n=$((n + 1))
-        case "${t%%:*}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
-        case "$t" in *:*) ;; *) return 1 ;; esac
-        case "${t#*:}" in ''|*[!0-9]*|0*) return 1 ;; esac
-    done
-    [ "$n" -gt 0 ]
+# ODKURZACZ: ILE NA DYSKU (właściciel 2026-11-30, "wykorzystajmy istniejące okna i mechanizmy"):
+# to samo okno-tabela co retencja relacji (source_retention_editor). Wiersze = szczeble relacji,
+# których kopię (albo lokalne źródło) replika kopiuje, z configu (show-tiers); źródło spoza relacji
+# -- pięć szczebli automated_*. Wynik jak dotąd: "rodzina:liczba ..." dla --vacuum.
+vac_editor() {   # <tytuł> <bieżąca siatka> -> VAC_OUT; 1 = Wstecz
+    local s r k ds hit bad="" x rels=""
+    : >"$TMPD/vacrel.jsonl"
+    while IFS=$'\t' read -r r k ds; do
+        hit=0
+        for s in ${SRCS//,/ }; do
+            case "$s" in "$ds"|"$ds"/*) hit=1 ;; esac
+            [ "$REC" = yes ] && case "$ds" in "$s"/*) hit=1
+                for x in ${XARGS[@]+"${XARGS[@]}"}; do [[ "$ds" =~ ${x#--exclude-child=} ]] && hit=0; done ;;
+            esac
+            [ "$hit" -eq 1 ] && break
+        done
+        [ "$hit" -eq 1 ] || continue
+        case " $rels " in *" $r/$k "*) continue ;; esac
+        rels="$rels $r/$k"
+        if "$ZB" show-tiers "$r" --json >"$TMPD/vac1.json" 2>/dev/null && [ -s "$TMPD/vac1.json" ]; then
+            { printf '%s\t' "$k"; tr -d '\r\n' <"$TMPD/vac1.json"; echo; } >>"$TMPD/vacrel.jsonl"
+        else
+            bad="${bad:+$bad, }$r"
+        fi
+    done <"$TMPD/landings.rel"
+    "$PY" - "$TMPD/vacrel.jsonl" "$2" "$TMPD/prof.json.tiers" "$TMPD/vackeep" <<'PYEOF' || { wt --title "$1" --msgbox "$(T 'Nie udało się przygotować tabeli szczebli. Nic nie zmieniono.')" 8 "$W"; return 1; }
+import io, json, re, sys
+import os as _os
+_C = json.load(io.open(_os.environ["ZFS_TUI_CAT"], encoding="utf-8")) if _os.environ.get("ZFS_TUI_CAT") else {}
+def _(s): return _C.get(s, s)
+rel, cur, out, keepf = sys.argv[1:5]
+ORD = ["hourly", "daily", "weekly", "monthly", "yearly"]
+DEF = {"hourly": 48, "daily": 30, "weekly": 8, "monthly": 12, "yearly": 3}
+UNIT = {"h": _(u"godz."), "d": _(u"dni"), "w": _(u"tyg."), "m": _(u"mies."), "y": _(u"lat")}
+have = dict(t.rsplit(":", 1) for t in cur.split() if ":" in t)
+
+
+def word(f):
+    f = f.rstrip("_-")
+    for w in ORD:
+        if f.endswith(w):
+            return w
+    return "yearly" if f.endswith("annual") else ""
+
+
+src = {}                                          # rodzina -> liczby u zrodla (teksty)
+for line in io.open(rel, encoding="utf-8"):
+    kind, js = line.rstrip("\n").split("\t", 1)
+    d = json.loads(js)
+    for t in d.get(kind) or d.get("target") or []:
+        f = t.get("pattern") or ""
+        if not re.match(r"^[A-Za-z0-9._-]+$", f) or f == "-":
+            continue
+        n = t.get("keep") or ""
+        m = re.match(r"^-([hdwmy])([0-9]+)$", t.get("retain") or "")
+        src.setdefault(f, []).append(n or (u"%s %s" % (m.group(2), UNIT[m.group(1)]) if m else u"?"))
+fams = list(have)
+# delsnaps dopasowuje poczatek nazwy, gen-cron odmawia dwoch rodzin, z ktorych jedna zaczyna
+# druga: dluzsza liczy sie z krotsza, wiec nie ma wlasnego wiersza.
+pool = list(src) or ["automated_" + w for w in ORD]
+for f in pool:
+    if f not in fams and not any(o != f and f.startswith(o) for o in pool) \
+            and not any(f.startswith(o) or o.startswith(f) for o in have):
+        fams.append(f)
+fams.sort(key=lambda f: (ORD.index(word(f)) if word(f) else 9, f))
+words = [word(f) for f in fams]
+keep = []
+with io.open(out, "w", encoding="utf-8", newline="\n") as o:
+    for f in fams:
+        w = word(f)
+        # slowo ("godzinowe") tylko gdy mowi, o ktora rodzine chodzi; inaczej sama rodzina
+        lab = w if w and words.count(w) == 1 else f
+        vals = sorted(set(src.get(f, [])))
+        left = u"—" if not vals else vals[0] if len(vals) == 1 else _(u"różnie")
+        dv = max([DEF.get(w, 7)] + [int(v) for v in vals if v.isdigit()])
+        dv = have.get(f) or str(dv)
+        o.write(u"%s\t%s\t%s\t%s\t%s\t%s\n" % ("@vac", lab, f, left, "keep", dv))
+        keep.append(dv if (not have or f in have) else "off")
+io.open(keepf, "w", encoding="utf-8").write(u" ".join(keep))
+PYEOF
+    local PROFILE="@vac" SRCPROF="" SRC_SHOWN=0 SRCKEEP SRC_TITLE="$1" SRC_VAL_OUT="$TMPD/vacval"
+    local SRC_HEADS="$(T 'SZCZEBEL')|$(T 'U ŹRÓDŁA')|$(T 'NA DYSKU')" SRC_NOTE
+    SRCKEEP="@vac:$(cat "$TMPD/vackeep")"
+    SRC_NOTE="$(T 'Kopiowane są wszystkie migawki; tu ile zostaje na dysku.')
+$(T 'Bez kratki = z tego szczebla nic nie jest kasowane.')
+$(T 'Odkurzacz musi biec, zanim źródło skasuje swoje migawki.')"
+    [ -z "$bad" ] || SRC_NOTE="$SRC_NOTE
+$(T 'Nie udało się odczytać szczebli relacji: %s.' "$bad")"
+    source_retention_editor || return 1
+    VAC_OUT="$(cat "$TMPD/vacval")"
+    [ -n "$VAC_OUT" ]
 }
 replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez zmian
     local p_pas="$PASSIVE" p_keep="$KEEP" p_h="$HIST" p_vac="$VAC" items v N
@@ -294,10 +384,8 @@ replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez 
                    keep "$(T 'Trzymaj N ostatnich kopii -- własna historia dysku, niezależna od kolektora')" \
                    vacuum "$(T 'Odkurzacz -- N migawek z każdej rodziny źródła')" || continue
                 if [ "$WT_OUT" = vacuum ]; then
-                    wt --title "$(T 'odkurzacz -- ile na dysku')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-                       --inputbox "$(T 'Ile migawek każdej rodziny ma zostawać na dysku?\nRodzina:liczba, spacjami. Rodziny spoza listy nie są kasowane.')" 11 "$W" "${p_vac:-automated_hourly:48 automated_daily:30 automated_weekly:8 automated_monthly:12 automated_yearly:3}" || continue
-                    vac_ok "$WT_OUT" || { wt --title "$(T 'Nieprawidłowy wpis')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- rodzina:liczba (liczba większa od 0), np. automated_hourly:48.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue; }
-                    p_pas=yes; p_keep=""; p_h=all; p_vac="$WT_OUT"
+                    vac_editor "$(T 'odkurzacz -- ile na dysku')" "$p_vac" || continue
+                    p_pas=yes; p_keep=""; p_h=all; p_vac="$VAC_OUT"
                 elif [ "$WT_OUT" = keep ]; then
                     wt --title "$(T 'Ile kopii na dysku')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
                        --inputbox "$(T 'Ile ostatnich kopii (migawek replica_) ma zostawać na dysku?')" 9 "$W" "${p_keep:-12}" || continue
@@ -566,13 +654,15 @@ PYEOF
         if [ "$PASSIVE" = yes ]; then def=collector; [ "$HIST" = newest ] && def=newest; fi
         [ "$PASSIVE" = no ] && def=keep
         [ -n "$VAC" ] && def=vacuum
+        [ "${DYSK_LAST:-}" = vacuum ] && def=vacuum    # Wstecz z okna szczebli: kursor na odkurzaczu
         lead=""; covers_landing && lead="$(T 'Źródło obejmuje kopie relacji tego kolektora.\n\n')"
         wt --title "$(rtitle 3 "$(T 'co ma być na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
            --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 14)" "$W" 4 \
            collector "$(T 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma')" \
            newest "$(T 'Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca')" \
            keep "$(T 'N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich')" \
-           vacuum "$(T 'Odkurzacz -- zbiera migawki źródła; to, co źródło skasuje, zostaje na dysku (N z każdej rodziny)')" || { step=2; continue; }
+           vacuum "$(T 'Odkurzacz -- zbiera migawki źródła i trzyma je, gdy źródło je skasuje')" || { step=2; continue; }
+        DYSK_LAST="$WT_OUT"
         case "$WT_OUT" in
             collector) PASSIVE=yes; KEEP=""; VAC=""; HIST=all; step=3 ;;
             newest)    PASSIVE=yes; KEEP=""; VAC=""; HIST=newest; step=3 ;;
@@ -589,15 +679,9 @@ PYEOF
         [ -n "$WT_OUT" ] || { step=25; continue; }
         KEEP="$WT_OUT"
         step=3 ;;
-    27) # Odkurzacz (#42): siatka rodzina:liczba; --vacuum zbiera migawki źródła, skasowane na źródle zostają.
-        while :; do
-            wt --title "$(rtitle 3 "$(T 'odkurzacz -- ile na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-               --inputbox "$(T 'Ile migawek każdej rodziny ma zostawać na dysku?\nRodzina:liczba, spacjami. Rodziny spoza listy nie są kasowane.')" 11 "$W" "${VAC:-automated_hourly:48 automated_daily:30 automated_weekly:8 automated_monthly:12 automated_yearly:3}" || { WT_OUT=""; break; }
-            vac_ok "$WT_OUT" || { wt --title "$(T 'Nieprawidłowy wpis')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- rodzina:liczba (liczba większa od 0), np. automated_hourly:48.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue; }
-            break
-        done
-        [ -n "$WT_OUT" ] || { step=25; continue; }
-        VAC="$WT_OUT"
+    27) # Odkurzacz (#42): okno retencji; --vacuum zbiera migawki źródła, skasowane na źródle zostają.
+        vac_editor "$(rtitle 3 "$(T 'odkurzacz -- ile na dysku')")" "$VAC" || { step=25; continue; }
+        VAC="$VAC_OUT"
         step=3 ;;
     3)  # rodzaj nośnika -- PRZED wyborem nośnika (P5, uwaga 7): od niego zależy lista
         wt --title "$(rtitle 4 "$(T 'rodzaj nośnika')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$MEDIA" \

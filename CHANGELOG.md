@@ -4,6 +4,14 @@ Every release of this repository is one commit; its message and the `RELEASE-OF`
 development revision it was built from. Releases between tagged versions are listed here only
 when they change how the tool is used.
 
+## [Unreleased]
+
+- **Vacuum replica: the numbers are set in the relation's retention window.** Instead of one line of
+  text the wizard and the replica's edit show a table: the tiers of the relation whose copy is the
+  source, what the source keeps, and how many stay on the disk. No tick = nothing of that tier is
+  destroyed there. A source outside any relation gets the five `automated_*` tiers. The saved form
+  (`--vacuum=`) is unchanged.
+
 ## [1.0.36] — 2026-11-30
 
 - **Restore from a disk** (owner note #32). A container without its own snapshot names the datasets
