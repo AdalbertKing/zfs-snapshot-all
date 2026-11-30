@@ -6,11 +6,12 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
-- **Vacuum replica: the numbers are set in the relation's retention window.** Instead of one line of
-  text the wizard and the replica's edit show a table: the tiers of the relation whose copy is the
-  source, what the source keeps, and how many stay on the disk. No tick = nothing of that tier is
-  destroyed there. A source outside any relation gets the five `automated_*` tiers. The saved form
-  (`--vacuum=`) is unchanged.
+- **Vacuum replica: its own retention, three variants.** The wizard and the replica's edit offer
+  10 daily, 8 weekly and 12, 36 or 60 monthly snapshots on the disk; hourly and yearly ones are not
+  copied. The numbers do not come from the relation. A replica with other numbers (`--vacuum=` on the
+  command line) shows them and may keep them. The proposed time is 4:00, after the source's night
+  snapshots. The plan names the tiers the source does not have, the datasets that get no copy because
+  they hold only skipped snapshots, and the families copied and never destroyed.
 
 ## [1.0.36] — 2026-11-30
 

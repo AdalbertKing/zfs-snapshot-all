@@ -8,11 +8,6 @@
 #   profil <TAB> szczebel <TAB> rodzina <TAB> liczba <TAB> keep|retain:<litera>
 # Wynik: SRCPROF (pochodny szablon "<PROFILE>-src-<litery>" albo pusty = jak cel),
 # SRCKEEP (pamięć liczb przy powrocie do okna).
-#
-# Odkurzacz repliki (replica.sh, vac_editor) używa tego samego okna: SRC_VAL_OUT = plik na
-# "rodzina:liczba ..." zaznaczonych szczebli (nic innego się nie zapisuje), SRC_HEADS = trzy
-# nagłówki przez '|', SRC_NOTE = uwagi, po jednej w wierszu. W wierszu prof.json.tiers lewa
-# liczba to wtedy tylko tekst, a 6. pole to liczba odznaczonego szczebla po zaznaczeniu.
 
 tier_word() {   # <nazwa szczebla> -> słowo
     case "$1" in
@@ -27,12 +22,12 @@ age_unit() {   # <litera jednostki retain> -> słowo
 source_retention_editor() {   # 0 = dalej (SRCPROF ustawiony albo pusty), 1 = wstecz
     # UWAGA 2 (właściciel, 2026-10-09): bez menu szczebli z pozycją "Gotowe" (OK robiło
     # podświetloną pozycję, więc "Dalej" nie szło dalej). Teraz jedno okno-tabela.
-    local -a tn=() tp=() tk=() sk=() tm=() td=()
-    local t p k m d i n v name out u
+    local -a tn=() tp=() tk=() sk=() tm=()
+    local t p k m i n v name out u
     SRC_SHOWN=0     # X5: 1 = okno bylo pokazane (Wstecz z planu wraca do niego)
-    while IFS=$'\t' read -r n t p k m d; do
+    while IFS=$'\t' read -r n t p k m; do
         [ "$n" = "$PROFILE" ] || continue
-        k="${k%$'\r'}"; m="${m%$'\r'}"; td+=("${d%$'\r'}")
+        k="${k%$'\r'}"; m="${m%$'\r'}"
         tn+=("$t"); tp+=("$p"); tk+=("$k"); sk+=("$k"); tm+=("${m:-keep}")
     done <"$TMPD/prof.json.tiers"
     [ "${#tn[@]}" -gt 0 ] || { SRCPROF=""; return 0; }
@@ -45,27 +40,22 @@ source_retention_editor() {   # 0 = dalej (SRCPROF ustawiony albo pusty), 1 = ws
     : >"$TMPD/srcrows.tsv"
     for i in "${!tn[@]}"; do
         u=""; case "${tm[$i]}" in retain:*) u="$(age_unit "${tm[$i]#retain:}")" ;; esac
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$([ -n "${SRC_VAL_OUT:-}" ] && [ "${tn[$i]}" = "${tp[$i]}" ] && printf '%s' "${tn[$i]}" || tier_word "${tn[$i]}")" \
-            "${tk[$i]}" "${sk[$i]}" "$u" "${tp[$i]}" "${td[$i]}" >>"$TMPD/srcrows.tsv"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$(tier_word "${tn[$i]}")" "${tk[$i]}" "${sk[$i]}" "$u" "${tp[$i]}" >>"$TMPD/srcrows.tsv"
     done
-    SRC_ZERO_OK="$([ -n "${SRC_ARGS_OUT:-}" ] && echo 1)" SRC_VAC="${SRC_VAL_OUT:-}" SRC_HEADS="${SRC_HEADS:-}" SRC_NOTE="${SRC_NOTE:-}" "$PY" - "$TMPD/srcrows.tsv" "$TMPD/srcspec.json" "${SRC_TITLE:-$(Tv 'Jak długo trzymać u źródła ($HOST)?' '$HOST' "$HOST")}" <<'PYEOF'
+    SRC_ZERO_OK="$([ -n "${SRC_ARGS_OUT:-}" ] && echo 1)" "$PY" - "$TMPD/srcrows.tsv" "$TMPD/srcspec.json" "${SRC_TITLE:-$(Tv 'Jak długo trzymać u źródła ($HOST)?' '$HOST' "$HOST")}" <<'PYEOF'
 import json, sys
 import os as _os
 _C = json.load(open(_os.environ["ZFS_TUI_CAT"], encoding="utf-8")) if _os.environ.get("ZFS_TUI_CAT") else {}
 def _(s): return _C.get(s, s)
 rows = []
 for line in open(sys.argv[1], encoding="utf-8"):
-    i, lab, here, src, unit, fam, dflt = (line.rstrip("\n").split("\t") + [""] * 7)[:7]
+    i, lab, here, src, unit, fam = (line.rstrip("\n").split("\t") + [""] * 6)[:6]
     off = src in ("off", "")
-    # odkurzacz: odznaczony szczebel = nic z niego nie jest kasowane, więc odznaczyć wolno każdy
-    if _os.environ.get("SRC_VAC"):
-        fam = ""
-    rows.append({"key": i, "label": lab, "on": not off, "value": ((dflt or here) if off else src), "unit": unit,
+    rows.append({"key": i, "label": lab, "on": not off, "value": (here if off else src), "unit": unit,
                  "ref": ("%s %s" % (here, unit)).strip(), "q": None, "family": fam or None,
                  "zero_ok": _os.environ.get("SRC_ZERO_OK") == "1"})
-heads, note = _os.environ.get("SRC_HEADS"), _os.environ.get("SRC_NOTE")
-json.dump({"title": sys.argv[3], "head": heads.split("|") if heads else [_(u"SZCZEBEL"), _(u"TUTAJ (cel)"), _(u"U ŹRÓDŁA")], "rows": rows,
-           "note": note.split("\n") if note else [_(u"W źródle zostaje mniej migawek niż w celu kopii."),
+json.dump({"title": sys.argv[3], "head": [_(u"SZCZEBEL"), _(u"TUTAJ (cel)"), _(u"U ŹRÓDŁA")], "rows": rows,
+           "note": [_(u"W źródle zostaje mniej migawek niż w celu kopii."),
                     _(u"Bez zmian = źródło jak cel. Pole wyboru = szczebel na źródle w ogóle.")]
                    + ([_(u"0 = po skopiowaniu nic z tego szczebla u źródła (baza kopii to inne szczeble).")]
                       if _os.environ.get("SRC_ZERO_OK") == "1" else [])},
@@ -81,12 +71,6 @@ import json, sys
 for r in json.load(open(sys.argv[1], encoding="utf-8"))["rows"]:
     print("%s\t%s" % (r["key"], r["value"] if r["on"] else "off"))' "$TMPD/srcout.json" | tr -d '\r')
     SRCKEEP="$PROFILE:${sk[*]}"
-    if [ -n "${SRC_VAL_OUT:-}" ]; then
-        # 10# -- "007" wpisane w tabeli to 7 (generator odrzuca zero z przodu)
-        for i in "${!tn[@]}"; do [ "${sk[$i]}" = off ] || printf '%s:%d ' "${tp[$i]}" "$((10#${sk[$i]}))"; done | sed 's/ $//' >"$SRC_VAL_OUT"
-        SRCPROF=""
-        return 0
-    fi
     # CONFIG JAKO JEDYNE ŹRÓDŁO (właściciel 2026-10-13): w "Zmień relację" okno nie zapisuje
     # szablonu -- oddaje argumenty set-tiers (--src-tier ...) w pliku SRC_ARGS_OUT, liczone
     # względem OBECNEGO źródła relacji (CUR_S w prof.json.tiers), nie względem celu.

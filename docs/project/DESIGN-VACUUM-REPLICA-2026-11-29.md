@@ -91,3 +91,18 @@ Lab pve9, loop pools, the generated cron line run by hand. Each step must hold:
    (base) stays.
 3. The source destroyed the base: the bookmark bridge carries the next run.
 4. Negative control: `passive` without `vacuum` destroys the dropped ones (the old behaviour).
+
+## The GUI offers three variants (owner, 2026-11-30)
+
+The vacuum has its own retention, independent of the relation, and the choice is limited:
+`automated_daily:10 automated_weekly:8 automated_monthly:` 12, 36 or 60, with `-E automated_hourly
+-E automated_yearly` added to the skipped families. `--vacuum=` still takes any grid.
+
+Measured on the lab the same day (pve9, pools on tmpfs, snapget.sh of main 1426b3a5):
+- excluded families between the kept ones do not reach the disk, from a common snapshot and from a bookmark;
+- an earlier mirror or full-grid vacuum whose newest common snapshot is an hourly one goes on without a full copy;
+- the first copy carries one snapshot, the newest that is not excluded; `-H` with `-E` refuses when an
+  excluded snapshot comes first;
+- under `-R` a dataset holding only excluded snapshots is skipped and the run ends 0 while another one
+  is copied; with none left the run ends 1. The plan therefore lists such datasets; a dataset that
+  becomes like that later raises no alarm of its own.
