@@ -87,6 +87,8 @@ case "$1" in
       for p in $IMPORTABLE; do
           g="${p#*:}"; [ "$g" = "$p" ] && g="${POOL_GUID:-11111111}"
           if [ "${p%%:*}" = "$2" ] || [ "$g" = "$2" ]; then
+              # Round 5 B1: SWAP_AT_IMPORT=<guid> -- another disk is under the name right after it.
+              [ -n "${SWAP_AT_IMPORT:-}" ] && [ -n "${GUID_FILE:-}" ] && printf '%s\n' "$SWAP_AT_IMPORT" > "$GUID_FILE"
               echo "${p%%:*}" >> "$IMPORTED_LOG"; [ -n "${IMPORT_ARG_LOG:-}" ] && echo "$2" >> "$IMPORT_ARG_LOG"; exit 0
           fi
       done
@@ -1892,6 +1894,9 @@ LGD="$TMPD/smrlog"
 lg="$( ( . "$SMR/fn.sh"; scrub_media_new_log "$LGD" sc ) 2>&1 )"; rc=$?; lg="${lg#log: }"
 check "S29z new log: rc 0, one PENDING line, path of this replica" "0|1|1|1" \
       "$rc|$(grep -c '' "$lg" 2>/dev/null)|$(grep -c '^PENDING run .*DO NOT UNPLUG' "$lg" 2>/dev/null)|$(case "$lg" in "$LGD"/sc.scrub-media.*.log) echo 1 ;; *) echo 0 ;; esac)"
+# B3 round 5: the initial state too must not match what the GUI waits for.
+check "S29z1 the PENDING line ends DO NOT UNPLUG THE DISK. and does not name the success status" "1|0" \
+      "$(tail -n 1 "$lg" 2>/dev/null | grep -c 'DO NOT UNPLUG THE DISK\.$')|$(grep -c 'SAFE TO UNPLUG' "$lg" 2>/dev/null)"
 ( . "$SMR/fn.sh"; scrub_media_log_ok "$LGD" sc "$lg" ) 2>/dev/null; rc=$?
 check "S29z2 a fresh PENDING log is accepted" "0" "$rc"
 echo "2026-11-29 22:00:00 scrub-media 'sc' END rc=0: scrub rc=0; 'rotpool' exported by this run. SAFE TO UNPLUG." >> "$lg"
@@ -1940,8 +1945,24 @@ check "S29g7 our interrupted import, swapped after the check: rc 2, no pin, mark
 : > "$GUID_FILE"; rm -f "$STATE/sc."* "$TMPD/agf"
 POOLS="hdd"; IMPORTABLE="rotpool"
 out="$(SWAP_AT_CHECK=99999999 MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc --dataset rotpool/replica --guids 11111111 2>&1)"; rc=$?
-check "S29g8 our new import (by id 11111111), another disk under the name after it: rc 2, no pin, put back" \
-      "2|none|1|rotpool" "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has 'not the disk selected' "$out" && echo 1)|$(tr '\n' ' ' < "$EXPORTED_LOG" | sed 's/ $//')"
+check "S29g8 our new import (by id 11111111), another disk under the name at the dataset check: rc 2, no pin, NOT exported, our guid in the marker" \
+      "2|none|1||11111111" "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has 'not the disk this attach accepted' "$out" && echo 1)|$(cat "$EXPORTED_LOG")|$(sed -n 's/^guid=//p' "$STATE/sc.imported-by-us" 2>/dev/null)"
+# Round 5 B1: an identity that is not proved is never exported, in any cleanup of the new import.
+g8() {   # <case> <expected message> <swap var=guid> [args...]: out/rc of an attach that imports rotpool
+    : > "$GUID_FILE"; rm -f "$STATE/sc."* "$TMPD/agf"; : > "$EXPORTED_LOG"; POOLS="hdd"; IMPORTABLE="rotpool"
+    local name="$1" msg="$2" sw="$3"; shift 3
+    out="$( export "$sw"; MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc "$@" 2>&1 )"; rc=$?
+    check "$name: rc 2, no pin, NOT exported, export record refused, says DO NOT UNPLUG" "2|none|1||refused|1" \
+          "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has "$msg" "$out" && echo 1)|$(cat "$EXPORTED_LOG")|$(awk '{print $2}' "$STATE/sc.export" 2>/dev/null)|$(has 'DO NOT UNPLUG' "$out" && echo 1)"
+}
+g8 "S29g9 new import, a foreign guid under the name right after it" 'not the disk selected' SWAP_AT_IMPORT=99999999 --dataset rotpool/replica --guids 11111111
+check "S29g9 ...and the id that was imported is recorded as owed" "11111111" "$(sed -n 's/^guid=//p' "$STATE/sc.imported-by-us" 2>/dev/null)"
+g8 "S29g10 new import, an unreadable guid right after it" 'not the disk selected' SWAP_AT_IMPORT=- --dataset rotpool/replica --guids 11111111
+g8 "S29g11 swapped at the dataset check, which then refuses the dataset" 'NOT exporting' SWAP_AT_CHECK=99999999 --dataset rotpool/nosuch --guids 11111111
+# ...and with the right disk under the name the same refusal still puts it away.
+: > "$GUID_FILE"; rm -f "$STATE/sc."*; : > "$EXPORTED_LOG"; POOLS="hdd"; IMPORTABLE="rotpool"
+out="$(g attach rotpool sc --dataset rotpool/nosuch --guids 11111111 2>&1)"; rc=$?
+check "S29g12 the same dataset refusal with our own disk: rc 2, exported" "2|rotpool" "$rc|$(tr '\n' ' ' < "$EXPORTED_LOG" | sed 's/ $//')"
 unset GUID_FILE; rm -f "$TMPD/agf"; : > "$EXPORTED_LOG"
 POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
