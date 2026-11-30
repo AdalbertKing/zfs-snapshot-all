@@ -5691,7 +5691,7 @@ rp_vac() {   # <wariant z menu> <harmonogram> [ENV=...] -> nowa replika "odkurza
     V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"
 }
 V42_B=hdd/backups/192.168.28.96/hdd/vm
-rp_vac "$V42_Y" "0 4 * * *" "RP_VSNAPS=$V42_B/a@automated_hourly_2026-11-30_01\n$V42_B/a@automated_daily_2026-11-30\n$V42_B/a@automated_weekly_2026-11-29\n$V42_B/a@reczna_2026-11-01\n$V42_B/b@automated_daily_crash_2026-11-30\n$V42_B/c@automated_hourly_2026-11-30_01\n$V42_B/c@__replicate_100-0_1__"
+rp_vac "$V42_Y" "0 4 * * *" "RP_VSNAPS=$V42_B/a@automated_hourly_2026-11-30_01\n$V42_B/a@automated_daily_2026-11-30\n$V42_B/a@automated_weekly_2026-11-29\n$V42_B/a@reczna_2026-11-01\n$V42_B/b@automated_daily_crash_2026-11-30\n$V42_B/c@automated_hourly_2026-11-30_01\n$V42_B/c@__replicate_100-0_1__\nhdd/backups@replica_1"
 if printf '%s\n' "$V42_ZB" | grep -qF -- "--passive --exclude-family=$V42_XF --vacuum=$V42_Y" \
    && printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .*--schedule=0 4 \* \* \* .*--install --yes$' \
    && ! printf '%s' "$V42_ZB" | grep -q -e '--keep=' -e '--history='; then
@@ -5708,9 +5708,9 @@ else
     bad "odkurzacz: plan" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia|default-item 0' | tail -5 | cut -c1-250)"
 fi
 if has "$V42_WT" 'UWAGA: źródło nie ma teraz migawek: automated_monthly --' \
-   && has "$V42_WT" "UWAGA: bez migawek automated_weekly: $V42_B/b" && ! has "$V42_WT" 'UWAGA: bez migawek automated_daily' \
+   && has "$V42_WT" "UWAGA: bez migawek automated_weekly: $V42_B/b" && ! has "$V42_WT" 'automated_weekly: hdd/backups,' && ! has "$V42_WT" 'UWAGA: bez migawek automated_daily' \
    && printf '%s\n' "$V42_WT" | tr -d '\n' | grep -qF "mają tylko pomijane migawki: $V42_B/c" \
-   && has "$V42_WT" 'Inne:       reczna -- kopiowane, nigdy nie kasowane'; then
+   && has "$V42_WT" 'Inne:       reczna, replica -- kopiowane, nigdy nie kasowane'; then
     ok "odkurzacz: plan wymienia brak szczebla (calkiem i w jednym datasecie), dataset bez kopii i inne rodziny"
 else
     bad "odkurzacz: uwagi planu" "$(printf '%s\n' "$V42_WT" | grep -E 'UWAGA|Inne' | tail -6 | cut -c1-250)" "$(cat "$RP/err")"

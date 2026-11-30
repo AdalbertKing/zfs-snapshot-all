@@ -259,16 +259,20 @@ exfam_eff() {    # -> pomijane rodziny: wariant odkurzacza dokłada godzinowe i 
     printf '%s' "$x"
 }
 vac_menu() {     # <tytuł> <bieżąca siatka> -> VAC_OUT; 1 = Wstecz
-    local def="${VAC_BASE}12" items
+    local def="${VAC_BASE}12" items note
     items=("${VAC_BASE}12" "$(T 'Rok     10 dobowych, 8 tygodniowych, 12 miesięcznych')"
            "${VAC_BASE}36" "$(T '3 lata  10 dobowych, 8 tygodniowych, 36 miesięcznych')"
            "${VAC_BASE}60" "$(T '5 lat   10 dobowych, 8 tygodniowych, 60 miesięcznych')")
+    note="$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane.')"
     if [ -n "$2" ]; then
         def="$2"
-        vac_months "$2" >/dev/null || items+=("$2" "$(T 'Bez zmian (własne): %s' "$(printf '%s' "$2" | cut -c1-$((W - 38)))")")
+        if ! vac_months "$2" >/dev/null; then
+            items+=("$2" "$(T 'Bez zmian (własne): %s' "$(printf '%s' "$2" | cut -c1-$((W - 38)))")")
+            note="$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane (własne: bez zmian).')"
+        fi
     fi
     wt --title "$1" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-       --menu "$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane (własne: bez zmian).')" 13 "$W" $((${#items[@]} / 2)) "${items[@]}" || return 1
+       --menu "$note" 13 "$W" $((${#items[@]} / 2)) "${items[@]}" || return 1
     VAC_OUT="$WT_OUT"
 }
 # Co źródło ma teraz dla odkurzacza -- wiersze do planu. Czyta migawki źródeł bez wykluczonych
@@ -309,7 +313,8 @@ gone = [f for f in fams if not any(s.startswith(f) for d in live for s in have[d
 out.append(("gone", ", ".join(gone), ""))
 for f in fams:
     if f not in gone:
-        out.append(("lack", f, some([d for d in live if not any(s.startswith(f) for s in have[d])])))
+        out.append(("lack", f, some([d for d in live if not any(s.startswith(f) for s in have[d])
+                                        and not all(s.startswith("replica_") for s in have[d])])))
 out.append(("bare", some(bare), ""))
 other = sorted(set(re.sub(r"[-_.:]*[0-9].*$", "", s) or s for d in live for s in have[d]
                    if keeps(s) and not any(s.startswith(f) for f in fams)))

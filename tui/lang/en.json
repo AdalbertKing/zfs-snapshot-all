@@ -7,6 +7,7 @@
 "3 lata  10 dobowych, 8 tygodniowych, 36 miesięcznych": "3 years  10 daily, 8 weekly, 36 monthly",
 "5 lat   10 dobowych, 8 tygodniowych, 60 miesięcznych": "5 years  10 daily, 8 weekly, 60 monthly",
 "Bez zmian (własne): %s": "Unchanged (own): %s",
+"Ile zostaje na dysku, także po skasowaniu na źródle.\\nGodzinowe i roczne nie są kopiowane.": "How much stays on the disk, also after the source destroys it.\\nHourly and yearly are not copied.",
 "Ile zostaje na dysku, także po skasowaniu na źródle.\\nGodzinowe i roczne nie są kopiowane (własne: bez zmian).": "How much stays on the disk, also after the source destroys it.\\nHourly and yearly are not copied (own: unchanged).",
 "UWAGA: nie udało się odczytać migawek źródła %s -- nie sprawdzono, co pójdzie na dysk": "NOTE: could not read the snapshots of the source %s -- what goes to the disk was not checked",
 "UWAGA: źródło nie ma teraz migawek: %s -- na dysku ich nie będzie, dopóki źródło ich nie robi": "NOTE: the source has none of these now: %s -- the disk gets none until the source makes them",
