@@ -71,8 +71,18 @@ So:
    time against the record (`running_holder`). The engine is looked up among the holder's own
    children by its command line, never by a `pgrep` over the whole host. That `pgrep`
    matched `zfs-job.sh` in the first lab run.
+   - Pinned (Reviewer FYI on #1405): `age` reads the claim once (`running_claim`: pid, start
+     time, since) and its automatic stop passes that "pid start". If another run holds the
+     medium by then (the stalled one ended, a new one started), the stop refuses with rc 5
+     and signals nothing. The manual stop has no pin; `--expect PID:START` is the pinned
+     form for scripts.
+   - Every PID is carried with its start time from `/proc` (engine and each descendant) and
+     re-read just before TERM, before KILL, and in the wait loops. A PID that now belongs to
+     another process is not signalled. Bash has no pidfd, so a reuse in the short window
+     between that read and `kill` stays possible.
 4. **rc:** 0 stopped; 1 nothing running; 3 the run is not copying now (attach, detach or
-   scrub): nothing done; 4 the engine outlived the stop (a child in D: the medium hangs).
+   scrub): nothing done; 4 the engine outlived the stop (a child in D: the medium hangs);
+   5 pinned stop, and the holder is not the run that was assessed.
 5. **Atomicity:** only signals; no state record is written and nothing is destroyed (a stats
    line may be appended).
 

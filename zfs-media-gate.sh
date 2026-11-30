@@ -85,6 +85,10 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running|scrub|stop> <p
            MEDIA_SCRUB_WAIT (0 = no limit), and record it for `age`. Imports and
            exports nothing (scrub-media brackets it with attach/detach).
            0 done or paused; 1 not imported; 2 the scrub could not run.
+  stop     stop the copy holding this medium (a hung disk): its engine fails the
+           transfer and the job detaches; the resume point stays. --expect
+           PID:START stops only that run. 0 stopped; 1 none running; 3 not
+           copying now; 4 the engine outlived the stop; 5 not the expected run.
 EOF
     exit 2
 }
@@ -100,7 +104,7 @@ EOF
 VERB=""; POOL=""; LABEL=""; DATASET=""; STATS=""; QUIET=0; _own=0; _erc=0; _fm=""
 _skip=no; _rec_guid=""; _rec_snap=""; _now_guid=""; _new_snap=""; _src=""
 RECURSIVE=0; _need=0; _new=""; _ok=""; _b=""; _free=""
-SOURCE=""; PREFIX=""; ENGINE_RC=""; AGE_WARN=""; AGE_CRIT=""
+SOURCE=""; PREFIX=""; ENGINE_RC=""; AGE_WARN=""; AGE_CRIT=""; STOP_PIN=""
 # --prefix - : ANY snapshot (a passive replica, which takes none of its own and
 # carries every family already there -- owner note 20, 2026-10-08). PREFIX is
 # then empty, so "@${PREFIX}" matches every snapshot name; has_family says the
@@ -156,6 +160,7 @@ while [ "$#" -gt 0 ]; do
         --recursive)  RECURSIVE=1; shift ;;
         --source)     _msrc_add "${2:-}"; shift 2 ;;
         --source=*)   _msrc_add "${1#--source=}"; shift ;;
+        --expect)     STOP_PIN="${2:-}"; STOP_PIN="${STOP_PIN/:/ }"; shift 2 ;;
         --engine-rc)   ENGINE_RC="${2:-}"; shift 2 ;;
         --engine-rc=*) ENGINE_RC="${1#--engine-rc=}"; shift ;;
         --guids)      ALLOWED_GUIDS="${2:-}"; shift 2 ;;
@@ -462,12 +467,17 @@ CURRENT="$STATE_DIR/$LABEL.current"
 # longer alive is a run that died; its record is ignored.
 RUNNING="$STATE_DIR/$LABEL.running"
 proc_start() { awk '{print $22}' "/proc/$1/stat" 2>/dev/null; }
-running_holder() {   # -> "pid since" of a LIVE run holding this medium, or nothing
+running_claim() {   # -> "pid start since" of a LIVE run holding this medium, or nothing
     local pid st since
     [ -r "$RUNNING" ] || return 0
     read -r pid st since < "$RUNNING" 2>/dev/null || return 0
     case "$pid$st$since" in ''|*[!0-9]*) return 0 ;; esac
-    [ "$(proc_start "$pid")" = "$st" ] && printf '%s %s\n' "$pid" "$since"
+    [ "$(proc_start "$pid")" = "$st" ] && printf '%s %s %s\n' "$pid" "$st" "$since"
+    return 0
+}
+running_holder() {   # -> "pid since" of a LIVE run holding this medium, or nothing
+    local c; c=$(running_claim)
+    [ -n "$c" ] && printf '%s %s\n' "${c%% *}" "${c##* }"
     return 0
 }
 running_since() { date -d "@${1#* }" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "${1#* }"; }
@@ -488,35 +498,52 @@ clear_running() {   # only this run's record
 #     policy for a failed transfer: the next run resumes from them. The hold is named here,
 #     with how to release it by hand; this verb does not trade the resume away.
 # rc 0 stopped; 1 nothing running; 3 not copying now (attach/detach/scrub); 4 the engine
-# outlived the stop (a process in D: the medium hangs in the kernel).
-stop_desc() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p"; stop_desc "$p"; done; }
+# outlived the stop (a process in D: the medium hangs in the kernel); 5 the run is not the
+# one that was assessed (pinned stop only).
+# Identity, not numbers (REV FYI on #1405): every pid is carried with its start time from
+# /proc and re-read just before a signal; a pid that now belongs to another process is not
+# signalled. The automatic stop in `age` passes the holder it measured as stalled ("pid
+# start"); a different holder -- the stalled run ended and a new one took the medium in
+# between -- is refused (rc 5), never stopped. The manual `stop` verb passes no pin: it
+# stops whatever copy holds the medium when it is called, and says which.
+stop_desc() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p:$(proc_start "$p")"; stop_desc "$p"; done; }
+same_proc() { [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]; }   # pid start
 stop_run() {
-    local h hp eng="" c kids p s i left="" w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
-    h=$(running_holder)
+    local pin="${1:-}" h hp hs eng="" es="" c kids p s i left="" w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
+    h=$(running_claim)
     if [ -z "$h" ]; then
         say "no copy of '$LABEL' is running -- nothing to stop."; emit stop_none; return 1
     fi
-    hp=${h%% *}
+    hp=${h%% *}; hs=${h#* }; hs=${hs%% *}
+    if [ -n "$pin" ] && [ "$pin" != "$hp $hs" ]; then
+        say "the run of '$LABEL' is not the one assessed (pid ${pin%% *} then, pid $hp now) -- nothing stopped."
+        emit stop_changed; return 5
+    fi
+    h="$hp ${h##* }"
     for c in $(pgrep -P "$hp" 2>/dev/null); do
         case " $(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null)" in
-            *"/snapget.sh "*|*" snapget.sh "*|*"/snapsend.sh "*|*" snapsend.sh "*) eng=$c; break ;;
+            *"/snapget.sh "*|*" snapget.sh "*|*"/snapsend.sh "*|*" snapsend.sh "*) eng=$c; es=$(proc_start "$c"); break ;;
         esac
     done
-    if [ -z "$eng" ]; then
+    # The holder must still be the claimed one after the scan (its children are its own).
+    same_proc "$hp" "$hs" || eng=""
+    if [ -z "$eng" ] || [ -z "$es" ]; then
         say "the run of '$LABEL' (pid $hp, since $(running_since "$h")) is not copying now (attach, detach or scrub) -- nothing stopped; try again in a minute."
         emit stop_not_copying; return 3
     fi
     say "stopping the copy of '$LABEL': engine pid $eng (run since $(running_since "$h"))."
     kids=$(stop_desc "$eng")
-    # shellcheck disable=SC2086
-    [ -n "$kids" ] && kill -TERM $kids 2>/dev/null
-    for ((i = 0; i < w; i++)); do [ -z "$(stop_desc "$eng")" ] && break; sleep 1; done
-    for p in $(stop_desc "$eng"); do
-        s=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
-        if [ "$s" = D ]; then left="$left $p"; else kill -KILL "$p" 2>/dev/null; fi
-    done
-    for ((i = 0; i < ew; i++)); do kill -0 "$eng" 2>/dev/null || break; sleep 1; done
-    if kill -0 "$eng" 2>/dev/null; then
+    for c in $kids; do same_proc "${c%%:*}" "${c#*:}" && kill -TERM "${c%%:*}" 2>/dev/null; done
+    for ((i = 0; i < w; i++)); do { ! same_proc "$eng" "$es" || [ -z "$(stop_desc "$eng")" ]; } && break; sleep 1; done
+    if same_proc "$eng" "$es"; then
+        for c in $(stop_desc "$eng"); do
+            p=${c%%:*}
+            s=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
+            if [ "$s" = D ]; then left="$left $p"; else same_proc "$p" "${c#*:}" && kill -KILL "$p" 2>/dev/null; fi
+        done
+    fi
+    for ((i = 0; i < ew; i++)); do same_proc "$eng" "$es" || break; sleep 1; done
+    if same_proc "$eng" "$es"; then
         say "the engine of '$LABEL' (pid $eng) is still there after the stop${left:+; in the kernel (D), cannot be killed:$left} -- the medium hangs: check the disk and its cable, then the run ends by itself or with a reboot."
         emit stop_stuck; return 4
     fi
@@ -571,7 +598,10 @@ if [ "$VERB" = age ]; then
     #   how old is the protection? Counted from the last COMPLETED copy, as when
     #     nothing runs: a copy in progress does not make the medium current. The FIRST
     #     copy has nothing to age from -- it says so, with its progress, not "overdue".
-    _run=$(running_holder)
+    # One read of the claim: the stall below is measured on this holder, and the automatic
+    # stop is pinned to it ("pid start"), not to whatever holds the medium a moment later.
+    _claim=$(running_claim); _run=""; _pin=""
+    if [ -n "$_claim" ]; then _run="${_claim%% *} ${_claim##* }"; _pin="${_claim% *}"; fi
     if [ -n "$_run" ]; then
         _now=$(date +%s); _rs=${_run#* }; _ra=$(( _now - _rs ))
         _rtxt="a copy is running since $(running_since "$_run") ($(( _ra / 86400 ))d$(( (_ra % 86400) / 3600 ))h, pid ${_run%% *})"
@@ -621,7 +651,7 @@ if [ "$VERB" = age ]; then
             # leaves it running, as before.
             _stxt="later runs are skipped behind it"
             if [ "$_v" = CRITICAL ] && [ "${ZFS_STALL_STOP:-1}" != 0 ]; then
-                _so=$(QUIET=0 stop_run 2>&1); _sr=$?
+                _so=$(QUIET=0 stop_run "$_pin" 2>&1); _sr=$?
                 case "$_sr" in
                     0) _stxt="STOPPED automatically (ZFS_STALL_STOP=0 turns this off); the next run resumes it" ;;
                     *) _stxt="the automatic stop failed (rc $_sr): $(printf '%s\n' "$_so" | tail -n 1 | sed 's/^[0-9: -]* - //')" ;;
@@ -768,7 +798,9 @@ running)
     ;;
 
 stop)
-    stop_run; exit $?
+    # --expect PID:START stops only that run (what the automatic stop does); without it, the
+    # manual stop takes whatever copy holds the medium now.
+    stop_run "${STOP_PIN:-}"; exit $?
     ;;
 
 forget)
