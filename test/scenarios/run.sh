@@ -700,6 +700,32 @@ check "...and pvesr can destroy it now" "0" \
       "$(zfs list -H -o name -t snapshot "$S16@recv-5252-1" >/dev/null 2>&1 && echo 1 || echo 0)"
 
 # ============================================================================
+# S17. A member left with snapshots of skipped families only (#50, 2026-11-30):
+#      the run copied the rest and ended rc 0 without a word. Both engines name
+#      it at the end (zfs-job.sh makes that a WARNING); rc stays 0.
+# ============================================================================
+scenario "S17 -e -R -E: a member holding only skipped families is named, rc 0" "pull and push: NOT COPIED"
+S17="$ROOT/s17src"
+mk "$S17"; for c in a b pve empty out; do mk "$S17/$c"; done
+zfs snapshot "$S17/a@daily_1"; zfs snapshot "$S17/a@hourly_1"
+zfs snapshot "$S17/b@daily_1"; zfs snapshot "$S17/b@hourly_1"
+zfs snapshot "$S17/pve@__replicate_100-0_1__"; zfs snapshot "$S17/pve@vzdump"
+zfs snapshot "$S17/out@hourly_1"
+s17() {   # -> "pull rc|datasets named|push rc|datasets named"
+    local r o=""
+    "$SNAPGET" -e -R -E hourly_ -X '/out$' "$S17" "$ROOT/s17get" >"$TMPD/s17.g" 2>&1; r=$?
+    o="$r|$(sed -n "s#^NOT COPIED: $S17/\([a-z]*\) -- .*#\1#p" "$TMPD/s17.g" | paste -sd' ' -)"
+    "$SNAPSEND" -e -R -E hourly_ -X '/out$' "$S17" "$ROOT/s17put" >"$TMPD/s17.p" 2>&1; r=$?
+    echo "$o|$r|$(sed -n "s#^NOT COPIED: $S17/\([a-z]*\) -- .*#\1#p" "$TMPD/s17.p" | paste -sd' ' -)"
+}
+check "every member has a kept snapshot, or none, or only Proxmox's own, or is excluded: nothing named" "0||0|" "$(s17)"
+zfs destroy "$S17/b@daily_1"; zfs snapshot "$S17/b@hourly_2"; zfs snapshot "$S17/a@daily_2"
+check "b is left with hourly_ only: named once by pull and push, rc 0" "0|b|0|b" "$(s17)"
+check "...and a went on" "daily_1 daily_2|daily_1 daily_2" "$(snaps_of "$ROOT/s17get/$S17/a" | paste -sd' ' -)|$(snaps_of "$ROOT/s17put/$S17/a" | paste -sd' ' -)"
+zfs snapshot "$S17/b@daily_3"
+check "b has a kept snapshot again: silent" "0||0|" "$(s17)"
+
+# ============================================================================
 # S7. Hygiene after everything: no held snapshots, no leftover state.
 #     Contract: hold-tag.
 # ============================================================================

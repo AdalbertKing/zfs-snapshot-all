@@ -1166,6 +1166,24 @@ check "X9 control: exit 1 still goes to notify-fail.sh only" "FAIL|lbl" "$(cat "
 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/engine.sh" 8
 check "X9b exit 8 calls notify-warn.sh (without quiescing), never notify-fail" \
       "WARN|lbl -- without quiescing the guest (rc=8)" "$(cat "$X_N/calls")"
+# X9c-X9f (#50): a good run that names a dataset it did not copy is a WARNING of its own.
+cat > "$X_N/nc.sh" <<'NC'
+#!/bin/bash
+for ((i = 0; i < $2; i++)); do
+    echo "NOT COPIED: tank/vm-$i -- it holds only snapshots of skipped families (-E)" >&2
+    echo "NOT COPIED: tank/vm-$i -- it holds only snapshots of skipped families (-E)" >&2
+done
+for ((i = 0; i < 12; i++)); do echo "later line $i" >&2; done
+exit "$1"
+NC
+sed 's/echo "WARN|$1"/printf "WARN|%s|%s\n" "$1" "$2"/' "$X_N/notify-warn.sh" > "$X_N/w" && cat "$X_N/w" > "$X_N/notify-warn.sh"
+nc_run() { : > "$X_N/calls"; bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- bash "$X_N/nc.sh" "$@"; cat "$X_N/calls"; }
+check "X9c rc 0 and a dataset not copied (said twice, far from the end): one WARNING naming it once" \
+      "WARN|lbl -- datasets not copied|NOT COPIED: tank/vm-0 -- it holds only snapshots of skipped families (-E)" "$(nc_run 0 1)"
+check "X9d nothing named: no call (control)" "" "$(nc_run 0 0)"
+check "X9e rc 8: the quiesce WARNING and this one, both" "1 1 0"       "$(nc_run 8 1 >/dev/null; grep -c 'without quiescing' "$X_N/calls") $(grep -c 'datasets not copied' "$X_N/calls") $(grep -c '^FAIL' "$X_N/calls")"
+check "X9f a failed run is an alert, no second call" "FAIL|lbl" "$(nc_run 1 1)"
+check "X9g more than 20: the first 20 and the count of the rest" "20 1"       "$(nc_run 0 23 >/dev/null; grep -c 'NOT COPIED: ' "$X_N/calls") $(grep -c '^\.\.\. and 3 more' "$X_N/calls")"
 # 2026-10-12: started by a human (run-replicas, F8 on F2) the wrapper hands back the
 # command's status; for cron (variable unset) it stays 0.
 ZFS_JOB_PROPAGATE_RC=1 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/engine.sh" 3; x10=$?

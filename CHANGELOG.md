@@ -21,6 +21,12 @@ when they change how the tool is used.
   first run after the update may destroy a snapshot that shares its calendar day, week or month with a
   newer one.
 
+- **A dataset that drops out of a passive copy is reported** (owner note #50). Under `-e -R` with `-E`, a
+  dataset left with snapshots of skipped families only was skipped with rc 0 and no word, while the rest
+  was copied. The run now names it (`NOT COPIED: ...`) and the daily report carries a WARNING. The run's status,
+  the cron lines and the datasets with no snapshots, with Proxmox's own ones only, or excluded by `-X`,
+  stay as they were.
+
 ## [1.0.36] — 2026-11-30
 
 - **Restore from a disk** (owner note #32). A container without its own snapshot names the datasets

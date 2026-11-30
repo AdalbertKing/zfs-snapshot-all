@@ -1385,6 +1385,8 @@ PL_LINES = [
      u"migawki zrobione BEZ zamrożenia gościa -- spójne jak po awarii (nazwa %s)"),
     (re.compile(r"^Quiesce: the transfer completed, but this run was DEGRADED -- .*?named '([^']*)'"),
      u"kopia przeszła, ale BEZ zamrożenia gościa -- migawki spójne jak po awarii (nazwa %s)"),
+    (re.compile(r"^NOT COPIED: (\S+) -- it holds only snapshots of skipped families"),
+     u"bez kopii: %s -- ma tylko migawki pomijanych rodzin"),
     (re.compile(r"^Quiesce: (\S+) could not quiesce \(reason above\) -- DEGRADING"),
      u"zamrożenie gościa na %s nie powiodło się -- migawki będą spójne jak po awarii, z '_crash_' w nazwie"),
     (re.compile(r"^Quiesce: (.*?) -- DEGRADING \("),
@@ -1632,6 +1634,27 @@ for task, (ep, det) in alarms.items():
     except ValueError:
         t = ep
     todo.append((11, u"ALARM " + t, task, wrap("", pl_line(det[-1]), 75) if det else [], u""))
+# #50 (2026-11-30): a good run that named datasets it did not copy (zfs-job.sh, "datasets not
+# copied"). No job failed and no monitor sees it, so without this it was one row of the
+# attachment. The latest event of each job counts: a later run may name fewer.
+nocopy = {}
+for ep, sev, job, det in events:
+    if job.endswith(" -- datasets not copied"):
+        nocopy[job] = (ep, [m.group(1) for m in (re.match(r"NOT COPIED: (\S+) -- ", d) for d in det) if m], len(det))
+for job, (ep, dss, n) in sorted(nocopy.items()):
+    try:
+        t = time.strftime("%d.%m %H:%M", time.localtime(int(ep)))
+    except ValueError:
+        t = ep
+    relname, task, _b, _s = parse_label(job)
+    k = re.sub(r"^\S+ (?=profile__)", "", job[:-len(" -- datasets not copied")])
+    x = next((r for r in rels.values() if any(j["k"] == k for j in r["jobs"])), rels.get(relname))
+    if x is not None and x["rank"] < 5:
+        x["rank"], x["state"] = 5, u"dataset bez kopii"
+    todo.append((6, x["name"] if x else task, u"dataset bez kopii, %s (%s)" % (task, t),
+                 wrap("", ", ".join(dss[:5]) + (u" (i dalsze -- log biegu)" if n > 5 else ""), 75)
+                 + [u"ma tylko migawki pomijanych rodzin, reszta się skopiowała"],
+                 u"przywróć migawki kopiowanej rodziny albo wyklucz dataset z kopii"))
 todo.sort(key=lambda t: (-t[0], t[1]))
 
 order = sorted(rels.values(), key=lambda x: (-x["rank"], x["name"]))
