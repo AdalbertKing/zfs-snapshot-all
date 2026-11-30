@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
+*Evidence: E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -2232,6 +2232,17 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E158 — a refusal promised in the path map, one of its three reads unchecked (2026-11-30, R3)
+
+**Genesis.** After the fresh-context read I made an unreadable UTC offset refuse the dataset and
+wrote that into the response. The preflight was checked; the hour rung's start, a third epoch, was
+not, and the test exercised the helper alone. The Reviewer reproduced a lost daily survivor.
+
+**Cause.** A new failure return added to a helper, without a grep for its callers.
+
+**Rule.** R3. A helper that gains a failure return is grepped at once, and the regression drives the
+whole script through each caller.
 
 ### E157 — "the built-in templates are unaffected", said without running them (2026-11-30, R2)
 
