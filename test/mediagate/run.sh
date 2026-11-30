@@ -1989,6 +1989,10 @@ case "${ST_MODE:-plain}" in
     plain)   sleep 300 | sleep 300; echo "Transfer failed" ;;
     deaf)    bash -c 'trap "" TERM; exec sleep 300' | sleep 300; echo "Transfer failed" ;;
     undying) trap '' TERM; while :; do sleep 1; done ;;
+    # As the real engine: TERM is trapped, runs after the transfer, and -R goes on to the next
+    # dataset after a failed one.
+    many)    trap 'echo "engine $$ interrupted" >> "$ST_LOG"; exit 143' TERM
+             for d in a b c d e; do echo "copy $d" >> "$ST_LOG"; sleep 300 | sleep 300; done; exit 1 ;;
 esac
 EOF
 st_start() {   # <mode> <label> -> ST_H: a holder whose child is the engine, its record written
@@ -2031,6 +2035,31 @@ else
     has "still there after the stop" "$out" && ok "ST5 ...and it says the medium hangs" || bad "ST5 ...says" "$out"
     kill -KILL "$e" 2>/dev/null; wait "$ST_H" 2>/dev/null
     rm -f "$STATE/stp.running"
+    # ST9, ST10: the whole run. One -R engine with many datasets, and several sources (the cron
+    # line's loop starts the next engine after a failed one): rc 0, no transfer left, and the
+    # line goes on past the loop.
+    export ST_LOG="$STD/many.log"; : > "$ST_LOG"
+    st_start many stp; e=$(st_eng)
+    out="$(g stop stppool stp)"; rc=$?; sleep 0.5
+    check "ST9 stop of a -R engine: rc 0, it ends at the first dataset, no transfer left" "0|gone|1|1" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)|$(grep -c '^copy' "$ST_LOG")|$(grep -c interrupted "$ST_LOG")"
+    wait "$ST_H" 2>/dev/null; : > "$ST_LOG"; rm -f "$STD/detached"
+    # The detach child is called zfs-media-gate.sh, as in the cron line.
+    printf '#!/bin/bash\necho yes > "%s"\nsleep 1\n' "$STD/detached" > "$STD/zfs-media-gate.sh"
+    ST_MODE=many bash -c "m=0; for s in x y z; do bash '$STD/snapget.sh' -e -M -R \$s dst; r=\$?; [ \$m -eq 0 ] && m=\$r; done; bash '$STD/zfs-media-gate.sh' detach stppool; exit \$m" &
+    ST_H=$!; sleep 0.5
+    printf '%s %s %s\n' "$ST_H" "$(awk '{print $22}' "/proc/$ST_H/stat")" "$(date +%s)" > "$STATE/stp.running"
+    out="$(g stop stppool stp)"; rc=$?
+    check "ST10 stop of a replica of three sources: rc 0, every engine stopped at its first dataset, the job reached its detach" "0|3|3|1" \
+          "$rc|$(grep -c '^copy' "$ST_LOG")|$(grep -c interrupted "$ST_LOG")|$([ -s "$STD/detached" ] && echo 1 || { sleep 1; [ -s "$STD/detached" ] && echo 1; })"
+    wait "$ST_H" 2>/dev/null; rm -f "$STATE/stp.running" "$STD/zfs-media-gate.sh"
+    # ST11: a pin that is given and empty or malformed is refused, never an unpinned stop.
+    for _p in "" ":" "12" "12:" ":34" "a:b" "1:2:3"; do
+        st_start plain stp; e=$(st_eng)
+        out="$(g stop stppool stp --expect "$_p")"; rc=$?
+        check "ST11 --expect '$_p': rc 2, refused, the run is untouched" "2|alive" "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+        pkill -P "$e" 2>/dev/null; wait "$ST_H" 2>/dev/null; rm -f "$STATE/stp.running"
+    done
     # ST7 (REV FYI on #1405): the stop is pinned to the run that was assessed. A holder with
     # the same pid but another start time (pid reuse) or another pid is not that run: rc 5,
     # nothing signalled. The right pin stops it.

@@ -812,8 +812,13 @@ restore_copy_key_ready() {
     # answer is a path that does not exist: say that, and try nothing.
     case "$ans" in
         */*) if [ ! -f "$ans" ] && [ "$(zfs get -H -o value keyformat "$root" 2>/dev/null)" != passphrase ]; then
-                 log 0 "restore: no key file '$ans' on this host -- nothing was tried"
+                 # Not echoed: a typed secret with a '/' would land in the log.
+                 log 0 "restore: the answer looks like a key-file path, and there is no such file on this host -- nothing was tried"
                  return 1
+             fi ;;
+        *)   if [ ! -f "$ans" ] && [ "$(zfs get -H -o value keyformat "$root" 2>/dev/null)" = hex ]; then
+                 [[ "$ans" =~ ^[0-9a-fA-F]{64}$ ]] \
+                     || { log 0 "restore: a hex key is 64 hex digits, and there is no key file of that name here -- nothing was tried"; return 1; }
              fi ;;
     esac
     if [ -f "$ans" ]; then

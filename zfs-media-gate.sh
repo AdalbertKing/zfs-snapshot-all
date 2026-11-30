@@ -160,7 +160,7 @@ while [ "$#" -gt 0 ]; do
         --recursive)  RECURSIVE=1; shift ;;
         --source)     _msrc_add "${2:-}"; shift 2 ;;
         --source=*)   _msrc_add "${1#--source=}"; shift ;;
-        --expect)     STOP_PIN="${2:-}"; STOP_PIN="${STOP_PIN/:/ }"; shift 2 ;;
+        --expect)     STOP_PIN="${2:-}"; STOP_PIN="${STOP_PIN/:/ }"; STOP_PIN_SET=1; shift 2 ;;
         --engine-rc)   ENGINE_RC="${2:-}"; shift 2 ;;
         --engine-rc=*) ENGINE_RC="${1#--engine-rc=}"; shift ;;
         --guids)      ALLOWED_GUIDS="${2:-}"; shift 2 ;;
@@ -492,8 +492,8 @@ clear_running() {   # only this run's record
 #     engine. TERM to the job's wrappers made zfs-job log END rc=143 while the engine, now
 #     PPID 1, copied on for minutes: so only the ENGINE's descendants are signalled.
 #   - TERM to them ends `zfs send`; a `zfs recv` that hangs (D, or stopped) ignores it, and
-#     KILL after MEDIA_STOP_WAIT seconds ends it unless it is in D. The engine then fails the
-#     transfer by itself (progress record `failed`), and the job goes on to its detach.
+#     KILL after MEDIA_STOP_WAIT seconds ends it unless it is in D. The engine then ends
+#     (progress record `interrupted`, rc 143), and the job goes on to its detach.
 #   - The in-flight hold and the receive token on the medium STAY. That is the engine's own
 #     policy for a failed transfer: the next run resumes from them. The hold is named here,
 #     with how to release it by hand; this verb does not trade the resume away.
@@ -508,8 +508,50 @@ clear_running() {   # only this run's record
 # stops whatever copy holds the medium when it is called, and says which.
 stop_desc() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p:$(proc_start "$p")"; stop_desc "$p"; done; }
 same_proc() { [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]; }   # pid start
+# THE RUN, not one transfer (counterexamples on the package, 2026-11-30). A replica of several
+# sources is one `for s in ...` line that starts the next engine after a failed one, and one
+# `-R` engine goes on to its next dataset. So the engine itself is TERMed FIRST -- its trap runs
+# when the transfer under it ends, marks the progress `interrupted` and exits 143 -- then its
+# descendants, and every further engine the same holder starts, until the holder is gone or at
+# its detach.
+argv_c() { local a b; { IFS= read -r -d '' a; IFS= read -r -d '' b; } 2>/dev/null < "/proc/$1/cmdline"; [ "${b:-}" = -c ]; }
+stop_child() {   # <holder pid> <start> <engine|gate> -> "pid start" of the holder's own child
+    local c t
+    for c in $(pgrep -P "$1" 2>/dev/null); do
+        argv_c "$c" && continue   # `sh -c <cron text>`: forked by the holder, not exec'ed yet
+        t=" $(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null)"
+        case "$3:$t" in
+            engine:*"/snapget.sh "*|engine:*" snapget.sh "*|engine:*"/snapsend.sh "*|engine:*" snapsend.sh "*) ;;
+            gate:*"/zfs-media-gate.sh "*|gate:*" zfs-media-gate.sh "*) ;;
+            *) continue ;;
+        esac
+        t=$(proc_start "$c")
+        # The holder must still be the claimed one after the scan (its children are its own).
+        [ -n "$t" ] && same_proc "$1" "$2" && printf '%s %s\n' "$c" "$t"
+        return 0
+    done
+}
+stop_engine() {   # <engine pid> <start>; rc 0 gone, 1 still there (STOP_LEFT = its processes in D)
+    local eng="$1" es="$2" c p i kids alive w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
+    STOP_LEFT=""
+    kids=$(stop_desc "$eng")
+    same_proc "$eng" "$es" && kill -TERM "$eng" 2>/dev/null
+    for c in $kids; do same_proc "${c%%:*}" "${c#*:}" && kill -TERM "${c%%:*}" 2>/dev/null; done
+    stop_alive() {   # what is left: the enumerated processes, the engine's present ones, the engine
+        for c in $kids $(stop_desc "$eng"); do same_proc "${c%%:*}" "${c#*:}" && printf '%s ' "$c"; done
+        same_proc "$eng" "$es" && printf '%s:%s ' "$eng" "$es"
+    }
+    for ((i = 0; i < w; i++)); do [ -n "$(stop_alive)" ] || return 0; sleep 1; done
+    for c in $(stop_alive); do
+        p=${c%%:*}; [ "$p" != "$eng" ] || continue
+        if [ "$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)" = D ]; then STOP_LEFT="$STOP_LEFT $p"
+        else same_proc "$p" "${c#*:}" && kill -KILL "$p" 2>/dev/null; fi
+    done
+    for ((i = 0; i < ew; i++)); do alive=$(stop_alive); [ -n "$alive" ] || return 0; sleep 1; done
+    return 1
+}
 stop_run() {
-    local pin="${1:-}" h hp hs eng="" es="" c kids p s i left="" w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
+    local pin="${1:-}" h hp hs e n=0 idle=0
     h=$(running_claim)
     if [ -z "$h" ]; then
         say "no copy of '$LABEL' is running -- nothing to stop."; emit stop_none; return 1
@@ -520,33 +562,30 @@ stop_run() {
         emit stop_changed; return 5
     fi
     h="$hp ${h##* }"
-    for c in $(pgrep -P "$hp" 2>/dev/null); do
-        case " $(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null)" in
-            *"/snapget.sh "*|*" snapget.sh "*|*"/snapsend.sh "*|*" snapsend.sh "*) eng=$c; es=$(proc_start "$c"); break ;;
-        esac
-    done
-    # The holder must still be the claimed one after the scan (its children are its own).
-    same_proc "$hp" "$hs" || eng=""
-    if [ -z "$eng" ] || [ -z "$es" ]; then
+    e=$(stop_child "$hp" "$hs" engine)
+    if [ -z "$e" ]; then
         say "the run of '$LABEL' (pid $hp, since $(running_since "$h")) is not copying now (attach, detach or scrub) -- nothing stopped; try again in a minute."
         emit stop_not_copying; return 3
     fi
-    say "stopping the copy of '$LABEL': engine pid $eng (run since $(running_since "$h"))."
-    kids=$(stop_desc "$eng")
-    for c in $kids; do same_proc "${c%%:*}" "${c#*:}" && kill -TERM "${c%%:*}" 2>/dev/null; done
-    for ((i = 0; i < w; i++)); do { ! same_proc "$eng" "$es" || [ -z "$(stop_desc "$eng")" ]; } && break; sleep 1; done
-    if same_proc "$eng" "$es"; then
-        for c in $(stop_desc "$eng"); do
-            p=${c%%:*}
-            s=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
-            if [ "$s" = D ]; then left="$left $p"; else same_proc "$p" "${c#*:}" && kill -KILL "$p" 2>/dev/null; fi
-        done
-    fi
-    for ((i = 0; i < ew; i++)); do same_proc "$eng" "$es" || break; sleep 1; done
-    if same_proc "$eng" "$es"; then
-        say "the engine of '$LABEL' (pid $eng) is still there after the stop${left:+; in the kernel (D), cannot be killed:$left} -- the medium hangs: check the disk and its cable, then the run ends by itself or with a reboot."
-        emit stop_stuck; return 4
-    fi
+    say "stopping the copy of '$LABEL': engine pid ${e%% *} (run since $(running_since "$h"))."
+    while [ -n "$e" ] || same_proc "$hp" "$hs"; do
+        if [ -n "$e" ]; then
+            idle=0; n=$((n + 1))
+            if [ "$n" -gt 200 ]; then
+                say "the run of '$LABEL' (pid $hp) keeps starting new copies ($n stopped) -- it is NOT stopped; look at it."
+                emit stop_stuck; return 4
+            fi
+            if ! stop_engine ${e%% *} ${e##* }; then
+                say "the engine of '$LABEL' (pid ${e%% *}) is still there after the stop${STOP_LEFT:+; in the kernel (D), cannot be killed:$STOP_LEFT} -- the medium hangs: check the disk and its cable, then try again."
+                emit stop_stuck; return 4
+            fi
+        else
+            [ -z "$(stop_child "$hp" "$hs" gate)" ] || break   # at its detach
+            idle=$((idle + 1)); [ "$idle" -lt 4 ] || break
+            sleep 1
+        fi
+        e=$(stop_child "$hp" "$hs" engine)
+    done
     say "the copy of '$LABEL' is stopped; its job now detaches the medium. The source snapshot keeps its hold 'zfssnapall_inflight' and the medium its resume point, so the next run continues where this one stopped. To free the snapshot instead (the next run then sends it again): zfs holds -r <source> | grep zfssnapall_inflight, then zfs release zfssnapall_inflight <snapshot>."
     emit stopped; return 0
 }
@@ -804,7 +843,13 @@ running)
 
 stop)
     # --expect PID:START stops only that run (what the automatic stop does); without it, the
-    # manual stop takes whatever copy holds the medium now.
+    # manual stop takes whatever copy holds the medium now. A pin that is given but is not two
+    # numbers (an empty variable in a script) is refused, never an unpinned stop.
+    if [ -n "${STOP_PIN_SET:-}" ]; then
+        case "${STOP_PIN%% *}|${STOP_PIN#* }" in
+            *[!0-9\|]*|\|*|*\||"${STOP_PIN}|${STOP_PIN}") say "REFUSING: --expect needs PID:START (two numbers) -- nothing stopped."; emit stop_bad_pin; exit 2 ;;
+        esac
+    fi
     stop_run "${STOP_PIN:-}"; exit $?
     ;;
 

@@ -3032,13 +3032,18 @@ mk_run() {   # <answer> -> "rc|load-key calls|log"
     echo "$rc|$(grep -c . "$MK/loadkey" 2>/dev/null || echo 0)|$o"
 }
 r1=$(mk_run /root/nie-ma-takiego.key)
-r2=$(mk_run abc)
+r2=$(mk_run "$(printf 'aB%.0s' {1..32})")
 r3=$(MK_FMT=passphrase mk_run 'pass/with/slash')
-if [ "${r1%%|*}" = 1 ] && [ "$(printf '%s' "$r1" | cut -d'|' -f2)" = 0 ] && printf '%s' "$r1" | grep -q "no key file '/root/nie-ma-takiego.key'" \
-   && [ "$(printf '%s' "$r2" | cut -d'|' -f2)" = 1 ] && [ "$(printf '%s' "$r3" | cut -d'|' -f2)" = 1 ]; then
-    ok "medium key: a missing key-file path is said and not sent as the key; a key without '/' and a passphrase with '/' are still tried"
+r4=$(mk_run medium.kye)
+r5=$(MK_FMT=passphrase mk_run medium.kye)
+mk_n() { printf '%s' "$1" | cut -d'|' -f2; }
+if [ "${r1%%|*}" = 1 ] && [ "$(mk_n "$r1")" = 0 ] && printf '%s' "$r1" | grep -q "no such file on this host" \
+   && ! printf '%s' "$r1" | grep -q 'nie-ma-takiego' \
+   && [ "$(mk_n "$r2")" = 1 ] && [ "$(mk_n "$r3")" = 1 ] && [ "$(mk_n "$r5")" = 1 ] \
+   && [ "${r4%%|*}" = 1 ] && [ "$(mk_n "$r4")" = 0 ] && printf '%s' "$r4" | grep -q '64 hex digits'; then
+    ok "medium key: a missing key-file path (with or without '/') is said, not echoed and not sent as a hex key; a 64-digit hex key and any passphrase are still tried"
 else
-    bad "medium key: missing key-file path" "typo=[$r1]" "abc=[$r2]" "passphrase=[$r3]"
+    bad "medium key: missing key-file path" "typo=[$r1]" "hex=[$r2]" "passphrase=[$r3]" "name=[$r4]" "passphrase2=[$r5]"
 fi
 
 echo "--------------------------------------------"
