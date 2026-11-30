@@ -2233,6 +2233,17 @@ before the round.
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
 
+### E156 — a "non-root" test section ran four real installs on the lab host (2026-11-30)
+
+**Genesis.** Section 29 of `test/selfupdate` runs a bare `deploy.sh` and relied on the runner not
+being root. The lab runs suites as root: 22 lines under `/tmp` stood in root's crontab on pve9, and
+the accounts' checkouts there were at dev commits (the release update then failed on them).
+
+**Cause.** "Runs as non-root" was an assumption about the runner, not something the test made true.
+
+**Rule.** A test that relies on a refusal forces the refusing condition itself (a stand-in for `id`)
+and asserts that the refusal happened. After a lab suite the host's crontab is as before it.
+
 ### E155 — stop-replica merged in three PRs with no lane-D step (2026-11-30, S5)
 
 **Genesis.** #1405, #1408 and #1411 shipped a verb that kills processes with no fresh-context agent
