@@ -1,6 +1,6 @@
 {
 "UWAGA pvesr:%s -- cel replikacji Proxmox. Póki replika z niego wysyła, pvesr pada: pierwsza kopia jest pełna (godziny albo dni na dysku USB), każda następna tylko na czas przyrostu, zwykle minuty; potem pvesr nadrabia. Jeśli pvesr nie może stanąć -- odznacz go w koszyku.": "NOTE pvesr:%s -- a Proxmox replication target. While the replica sends from it, pvesr fails: the first copy is a full one (hours or days on a USB disk), every later one only for its increment, usually minutes; then pvesr catches up. If pvesr must not stop -- untick it in the basket.",
-"Odkurzacz -- zbiera migawki źródła; to, co źródło skasuje, zostaje na dysku (N z każdej rodziny)": "Vacuum -- collects the source's snapshots; what the source destroys stays on the disk (N of each family)",
+"Odkurzacz -- zbiera migawki źródła i trzyma je, gdy źródło je skasuje": "Vacuum -- collects source snapshots, keeps what the source destroys",
 "odkurzacz -- ile na dysku": "vacuum -- how many on the disk",
 "Nie udało się przygotować tabeli szczebli. Nic nie zmieniono.": "Could not prepare the table of tiers. Nothing changed.",
 "różnie": "varies",

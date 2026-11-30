@@ -654,13 +654,15 @@ PYEOF
         if [ "$PASSIVE" = yes ]; then def=collector; [ "$HIST" = newest ] && def=newest; fi
         [ "$PASSIVE" = no ] && def=keep
         [ -n "$VAC" ] && def=vacuum
+        [ "${DYSK_LAST:-}" = vacuum ] && def=vacuum    # Wstecz z okna szczebli: kursor na odkurzaczu
         lead=""; covers_landing && lead="$(T 'Źródło obejmuje kopie relacji tego kolektora.\n\n')"
         wt --title "$(rtitle 3 "$(T 'co ma być na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
            --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 14)" "$W" 4 \
            collector "$(T 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma')" \
            newest "$(T 'Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca')" \
            keep "$(T 'N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich')" \
-           vacuum "$(T 'Odkurzacz -- zbiera migawki źródła; to, co źródło skasuje, zostaje na dysku (N z każdej rodziny)')" || { step=2; continue; }
+           vacuum "$(T 'Odkurzacz -- zbiera migawki źródła i trzyma je, gdy źródło je skasuje')" || { step=2; continue; }
+        DYSK_LAST="$WT_OUT"
         case "$WT_OUT" in
             collector) PASSIVE=yes; KEEP=""; VAC=""; HIST=all; step=3 ;;
             newest)    PASSIVE=yes; KEEP=""; VAC=""; HIST=newest; step=3 ;;
