@@ -339,16 +339,7 @@ class Grid(object):
                 add(u"   " + _(ch["locked"]))
             add(u"")
         head = [_(x) for x in (self.spec.get("head") or [u"SZCZEBEL", u"TRZYMA", u""])]
-        # Kolumna etykiet: 16 znaków jak dotąd, szersza tylko dla dłuższej (rodzina bez słowa).
-        cl = max([16] + [len(_(r["label"])) for r in self.rows])
-        cl = min(cl, max(16, w - 38))
-
-        def lab_(r):
-            t = _(r["label"])
-            return (t if len(t) <= cl else t[:cl - 1] + u"…").ljust(cl)
-
-        hd = (head + [u"", u"", u""])[:3]
-        add(u"      %s %-14s %s" % (hd[0].ljust(cl), hd[1], hd[2]))
+        add(u"      %-16s %-14s %s" % tuple((head + [u"", u"", u""])[:3]))
         for i, r in enumerate(self.rows):
             on = u"[X]" if r.get("on") else u"[ ]"
             if not r.get("can_off", True):
@@ -357,13 +348,13 @@ class Grid(object):
             if r.get("ref") is not None:
                 mid = u"%-14s" % r["ref"]
                 vtxt = (u"%s %s" % (val, r.get("unit") or "")).strip() if r.get("on") else u"—"
-                text = u"  %s %s %s %s" % (on, lab_(r), mid, vtxt)
-                vpos = 2 + 3 + 1 + cl + 1 + 14 + 1
+                text = u"  %s %-16s %s %s" % (on, _(r["label"]), mid, vtxt)
+                vpos = 2 + 3 + 1 + 16 + 1 + 14 + 1
                 qtxt = None
             else:
                 vtxt = (u"%s %s" % (val, r.get("unit") or "")).strip() if (val not in ("", "-") and r.get("on")) else u"—"
-                text = u"  %s %s %-13s" % (on, lab_(r), vtxt)
-                vpos = 2 + 3 + 1 + cl + 1
+                text = u"  %s %-16s %-13s" % (on, _(r["label"]), vtxt)
+                vpos = 2 + 3 + 1 + 16 + 1
                 qtxt = (u"[X]" if r.get("q") else u"[ ]") if r.get("q") is not None else (u" — " if r.get("ref") is None else None)
                 if qtxt is not None:
                     text += u" " + qtxt

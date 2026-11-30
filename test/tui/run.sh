@@ -5410,10 +5410,6 @@ printf '%s\n' "$*" >> "${NR_DIR:?}/zb.log"
 case "$1" in
     list-replicas) if [ -n "${RP_REPS:-}" ]; then printf '%s\n' "$RP_REPS"; else echo '{"replicas":[]}'; fi ;;
     status) echo '{"relations":[{"name":"pve11b","state":"active","managed_datasets":["hdd/backups/192.168.28.96/hdd/vm"]}]}' ;;
-    show-tiers) [ -n "${RP_TIERS:-}" ] || exit 1
-        tj() { printf '{"name":"%s","pattern":"%s","keep":"%s","retain":"%s"}' "$1" "$2" "$3" "$4"; }
-        printf '{"name":"%s","target":[%s,%s,%s,%s],"source":[]}\n' "$2" "$(tj hourly automated_hourly 24 '')" "$(tj daily automated_daily '' -d7)" \
-            "$(tj weekly automated_weekly 20 '')" "$(tj x automated_daily_x 3 '')" ;;
     list-datasets) if [ -n "${RP_SNAPS:-}" ]; then
                        echo '{"datasets":[{"name":"hdd","snapshots":0},{"name":"hdd/backups","snapshots":12},{"name":"hdd/data","snapshots":0},{"name":"hdd/data/mail","snapshots":3},{"name":"hdd/data/docs","snapshots":0}]}'
                    elif [ -n "${RP_ENC:-}" ]; then
@@ -5438,13 +5434,9 @@ esac
 EOF
 printf '#!/bin/sh\ncase "$1" in list) echo hdd ;; import) printf "   pool: repl\\n     id: 4242\\n" ;; esac\nexit 0\n' > "$RP/bin/zpool"
 printf '#!/bin/sh\necho "zfs $*" >> "$NR_DIR/zb.log"\ncase "$*" in *"-t filesystem,volume"*) printf "hdd\\nhdd/backups\\nhdd/backups/192.168.28.96\\nhdd/backups/192.168.28.96/hdd/vm\\nhdd/data\\n" ;; esac\nexit 0\n' > "$RP/bin/zfs"
-cat > "$RP/bin/grid" <<'EOF'
-#!/bin/bash
-$GRID_PY "$GRID_REPO/tui/grid.py" --keys "$RP_GRID_KEYS" "$@" >> "$NR_DIR/grid.out"
-EOF
 chmod +x "$RP/bin/"*
 rp_run() {   # <odpowiedzi> [ENV=...] -> stdout kreatora; dzienniki w $RP
-    rm -f "$RP/wt.log" "$RP/wt.n" "$RP/zb.log" "$RP/grid.out" "$RP/tree.n" "$RP/tree.log" "$RP/treekeys"
+    rm -f "$RP/wt.log" "$RP/wt.n" "$RP/zb.log" "$RP/tree.n" "$RP/tree.log" "$RP/treekeys"
     printf '%s' "$1" > "$RP/answers"; shift
     ( export NR_DIR="$RP" WHIPTAIL="$RP/bin/whiptail" ZFS_BACKUP="$RP/bin/zb" PYTHON="$PY" PATH="$RP/bin:$PATH" \
              ZFS_REPLICA_RULES="$RP/rules" "$@"
@@ -5452,8 +5444,6 @@ rp_run() {   # <odpowiedzi> [ENV=...] -> stdout kreatora; dzienniki w $RP
       # na wywolanie okna, linie rozdzielone '|' (jak odpowiedzi); brak linii = Esc.
       printf '%s\n' "${RP_TREE:-}" | tr '|' '\n' > "$RP/treekeys"
       export TREE_PY="$PY" TREE_REPO="$REPO" ZFS_TREE="$RP/bin/tree"
-      # Okno retencji odkurzacza (tui/grid.py): prawdziwy kod, klawisze z RP_GRID_KEYS; obraz w grid.out.
-      export ZFS_GRID="$RP/bin/grid" GRID_PY="$PY" GRID_REPO="$REPO" RP_GRID_KEYS="${RP_GRID_KEYS:-enter}"
       bash "$REPO/tui/replica.sh" ${RP_NAME:+"$RP_NAME"} ) 2>"$RP/err" </dev/null
 }
 # Kampania 3 (2026-10-23): Esc w kroku 1 nowej repliki wychodzil bez pytania. Teraz pyta jak
@@ -5669,81 +5659,102 @@ if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--instal
 else
     bad "replica F1: flagi i obietnice planu" "$F1C_ZB" "$F1N_ZB" "$(printf '%s\n' "$F1C_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$F1N_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)"
 fi
-# (1f2) #42: czwarty wybor "odkurzacz" -> okno retencji relacji (source_retention_editor,
-#       tui/grid.py) -> --passive --vacuum=<siatka>, bez --keep i --history. Szczeble z show-tiers
-#       relacji, ktorej kopia lezy w zrodle; rodzina zaczynajaca sie od innej nie ma wiersza.
+# (1f2) #42 (wlasciciel 2026-11-30: odkurzacz ma wlasna retencje, trzy warianty): menu -> --passive
+#       --vacuum=<wariant>, godzinowe i roczne na liste pomijanych, bez --keep i --history; domyslnie
+#       codziennie 4:00. Plan mowi, czego zrodlo nie ma i co zostanie bez kopii.
 rm -f "$RP/rules"
-rp_vac() {   # <klawisze tabeli> <drzewo> [ENV=...] -> kreator "odkurzacz" do konca
-    local keys="$1" tree="$2"; shift 2
-    RPOUT=$(RP_GRID_KEYS="$keys" RP_TREE="$tree" rp_run "0${T}usb2v
+V42_Y="automated_daily:10 automated_weekly:8 automated_monthly:12"
+V42_3="automated_daily:10 automated_weekly:8 automated_monthly:36"
+V42_XF="__replicate_,vzdump,__migration__,automated_hourly,automated_yearly"
+cp "$RP/bin/zfs" "$RP/bin/zfs.orig"
+cat > "$RP/bin/zfs" <<'EOF'
+#!/bin/sh
+echo "zfs $*" >> "$NR_DIR/zb.log"
+case "$*" in
+    *"-t filesystem,volume"*) printf "hdd\nhdd/backups\nhdd/backups/192.168.28.96\nhdd/backups/192.168.28.96/hdd/vm\nhdd/data\n" ;;
+    *"-t snapshot"*hdd/backups*) [ "${RP_VSNAPS:-}" = FAIL ] && exit 1; [ -n "${RP_VSNAPS:-}" ] && printf "%b\n" "$RP_VSNAPS" ;;
+esac
+exit 0
+EOF
+chmod +x "$RP/bin/zfs"
+rp_vac() {   # <wariant z menu> <harmonogram> [ENV=...] -> nowa replika "odkurzacz" do konca
+    local v="$1" s="$2"; shift 2
+    RPOUT=$(RP_TREE='goto:hdd/backups,space,enter' rp_run "0${T}usb2v
 0${T}vacuum
+0${T}$v
 0${T}removable
 0${T}repl
-0${T}0 22 * * 5
+0${T}$s
 0${T}
 0${T}
 " "$@")
-    V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"; V42_G="$(tr -d '\r' <"$RP/grid.out" 2>/dev/null)"
+    V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"
 }
-V42_T='goto:hdd/backups,space,enter'
-rp_vac enter "$V42_T" RP_TIERS=1
-if printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .* --passive .*--vacuum=automated_hourly:48 automated_daily:30 automated_weekly:20 .*--install --yes$' \
-   && ! printf '%s' "$V42_ZB" | grep -q -e '--keep=' -e '--history=' -e 'save-profile' \
-   && has "$V42_WT" 'odkurzacz -- z każdej rodziny: automated_hourly:48 automated_daily:30 automated_weekly:20' \
-   && has "$V42_WT" 'Historia:   wszystkie migawki źródła od pierwszej kopii'; then
-    ok "replica #42: odkurzacz -> okno retencji -> --passive --vacuum=..., plan names the grid and keeps what the source destroys"
+V42_B=hdd/backups/192.168.28.96/hdd/vm
+rp_vac "$V42_Y" "0 4 * * *" "RP_VSNAPS=$V42_B/a@automated_hourly_2026-11-30_01\n$V42_B/a@automated_daily_2026-11-30\n$V42_B/a@automated_weekly_2026-11-29\n$V42_B/a@reczna_2026-11-01\n$V42_B/b@automated_daily_crash_2026-11-30\n$V42_B/c@automated_hourly_2026-11-30_01\n$V42_B/c@__replicate_100-0_1__\nhdd/backups@replica_1"
+if printf '%s\n' "$V42_ZB" | grep -qF -- "--passive --exclude-family=$V42_XF --vacuum=$V42_Y" \
+   && printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .*--schedule=0 4 \* \* \* .*--install --yes$' \
+   && ! printf '%s' "$V42_ZB" | grep -q -e '--keep=' -e '--history='; then
+    ok "odkurzacz: wariant Rok -> --passive --exclude-family=...,hourly,yearly --vacuum=10/8/12, 4:00"
 else
-    bad "replica #42: odkurzacz" "$V42_ZB" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$V42_G" "$(cat "$RP/err")"
+    bad "odkurzacz: wariant Rok" "$V42_ZB" "$(cat "$RP/err")"
 fi
-if printf '%s\n' "$V42_G" | grep -q 'SZCZEBEL  *U ŹRÓDŁA  *NA DYSKU' \
-   && printf '%s\n' "$V42_G" | grep -q '\[X\] godzinowe  *24  *48 ' \
-   && printf '%s\n' "$V42_G" | grep -q '\[X\] dobowe  *7 dni  *30 ' \
-   && printf '%s\n' "$V42_G" | grep -q '\[X\] tygodniowe  *20  *20 ' \
-   && ! has "$V42_G" 'automated_daily_x' && ! has "$V42_G" 'roczne' \
-   && has "$V42_G" 'Bez kratki = z tego szczebla nic nie jest kasowane.'; then
-    ok "odkurzacz: szczeble i lewa kolumna z configu relacji (licznik i wiek), na dysku nie mniej niz u zrodla"
+if has "$V42_WT" 'odkurzacz -- 10 dobowych, 8 tygodniowych, 12 miesięcznych' \
+   && has "$V42_WT" 'Historia:   pierwsza kopia = najnowsza migawka, potem wszystkie' \
+   && has "$V42_WT" 'automated_hourly, automated_yearly.' \
+   && has "$V42_WT" '--default-item ~ 0 4 * * * ~'; then
+    ok "odkurzacz: plan i domyslna godzina 4:00"
 else
-    bad "odkurzacz: tabela" "$V42_G"
+    bad "odkurzacz: plan" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia|default-item 0' | tail -5 | cut -c1-250)"
 fi
-# liczba zmieniona, jeden szczebel odznaczony
-rp_vac 'right,bs,bs,0,9,9,down,left,space,enter' "$V42_T" RP_TIERS=1
-if printf '%s\n' "$V42_ZB" | grep -q -- '--vacuum=automated_hourly:99 automated_weekly:20 '; then
-    ok "odkurzacz: zmiana liczby (099 -> 99) i odznaczony szczebel -> --vacuum=automated_hourly:99 automated_weekly:20"
+if has "$V42_WT" 'UWAGA: źródło nie ma teraz migawek: automated_monthly --' \
+   && has "$V42_WT" "UWAGA: bez migawek automated_weekly: $V42_B/b" && ! has "$V42_WT" 'automated_weekly: hdd/backups,' && ! has "$V42_WT" 'UWAGA: bez migawek automated_daily' \
+   && printf '%s\n' "$V42_WT" | tr -d '\n' | grep -qF "mają tylko pomijane migawki: $V42_B/c" \
+   && has "$V42_WT" 'Inne:       reczna, replica -- kopiowane, nigdy nie kasowane'; then
+    ok "odkurzacz: plan wymienia brak szczebla (calkiem i w jednym datasecie), dataset bez kopii i inne rodziny"
 else
-    bad "odkurzacz: edycja tabeli" "$V42_ZB" "$V42_G"
+    bad "odkurzacz: uwagi planu" "$(printf '%s\n' "$V42_WT" | grep -E 'UWAGA|Inne' | tail -6 | cut -c1-250)" "$(cat "$RP/err")"
 fi
-# wszystkie kratki zdjete -> okno nie puszcza dalej
-rp_vac 'space,down,space,down,space,enter,esc' "$V42_T" RP_TIERS=1
-if has "$V42_G" 'Zostaw włączony choć jeden szczebel.' && ! printf '%s' "$V42_ZB" | grep -q -- '--vacuum='; then
-    ok "odkurzacz: bez zadnej kratki nie ma Dalej"
+# komplet szczebli -> zadnej uwagi; nieudany odczyt -> uwaga, nie cisza; 3 lata przechodzi
+rp_vac "$V42_3" "0 4 * * *" "RP_VSNAPS=$V42_B/a@automated_daily_1\n$V42_B/a@automated_weekly_1\n$V42_B/a@automated_monthly_1"
+V42_E="$V42_WT"; V42_EZ="$V42_ZB"
+rp_vac "$V42_3" "0 4 * * *" RP_VSNAPS=FAIL
+if printf '%s\n' "$V42_EZ" | grep -qF -- "--vacuum=$V42_3" && ! has "$V42_E" 'UWAGA: ' && ! has "$V42_E" 'Inne:       ' \
+   && has "$V42_WT" 'UWAGA: nie udało się odczytać migawek źródła hdd/backups'; then
+    ok "odkurzacz: komplet szczebli -> bez uwag; nieudany odczyt zrodla -> uwaga w planie"
 else
-    bad "odkurzacz: zero kratek" "$V42_ZB" "$V42_G"
+    bad "odkurzacz: komplet / nieudany odczyt" "$(printf '%s\n' "$V42_E" | grep -E 'UWAGA|Inne')" "$(printf '%s\n' "$V42_WT" | grep UWAGA | cut -c1-200)"
 fi
-# zrodlo spoza relacji -> piec szczebli, lewa kolumna pusta; show-tiers odmawia -> uwaga, nie cisza
-rp_vac enter 'goto:hdd/data,space,enter' RP_TIERS=1
-V42_E="$V42_G"; V42_EZ="$V42_ZB"
-rp_vac enter "$V42_T"
-if printf '%s' "$V42_EZ" | grep -q -- '--vacuum=automated_hourly:48 automated_daily:30 automated_weekly:8 automated_monthly:12 automated_yearly:3 ' \
-   && printf '%s\n' "$V42_E" | grep -q '\[X\] roczne  *—  *3 ' && ! has "$V42_E" 'Nie udało się odczytać' \
-   && ! printf '%s' "$V42_EZ" | grep -q '^show-tiers' \
-   && has "$V42_G" 'Nie udało się odczytać szczebli relacji: pve11b.'; then
-    ok "odkurzacz: zrodlo spoza relacji -> piec szczebli bez lewej kolumny; nieczytelna relacja -> uwaga w oknie"
-else
-    bad "odkurzacz: zrodlo spoza relacji / nieczytelna relacja" "$V42_EZ" "$V42_E" "$V42_G"
-fi
-# zmiana istniejacej: wpisane zostaja (takze rodzina spoza szczebli), reszta bez kratki z liczba domyslna
-RPOUT=$(RP_GRID_KEYS=enter rp_run "0${T}dysk
-0${T}vacuum
+# zmiana: wlasne liczby sa czwarta pozycja i zostaja (bez dokladania godzinowych do pominietych)
+rp_vedit() {   # <siatka w configu> <pomijane rodziny json> <odpowiedz "na dysku" ...>
+    RPOUT=$(RP_NAME=usb2v rp_run "0${T}dysk
+$3
 0${T}zapisz
 0${T}
-" RP_TIERS=1 'RP_REPS={"replicas":[{"name":"usb2v","sources":["hdd/backups"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","history":"all","vacuum":"automated_hourly:77 moja_bardzo_dluga_rodzina:5"}]}' RP_NAME=usb2v)
-V42_G="$(tr -d '\r' <"$RP/grid.out" 2>/dev/null)"
-if printf '%s\n' "$V42_G" | grep -q '\[X\] moja_bardzo_dluga_rodzina  *—  *5 ' && printf '%s\n' "$V42_G" | grep -q '\[X\] godzinowe  *24  *77 ' \
-   && printf '%s\n' "$V42_G" | grep -q '\[ \] dobowe  *7 dni  *— '; then
-    ok "odkurzacz: zmiana repliki -- wpisane rodziny zostaja (takze spoza szczebli), reszta bez kratki"
+" "RP_REPS={\"replicas\":[{\"name\":\"usb2v\",\"sources\":[\"hdd/backups\"],\"dst\":\"repl/replica\",\"schedule\":\"0 22 * * *\",\"media\":\"removable\",\"recursive\":\"yes\",\"prefix\":\"-\",\"exclude_child\":[],\"media_guids\":\"4242\",\"on_insert\":\"no\",\"history\":\"all\",\"vacuum\":\"$1\",\"exclude_family\":\"$2\"}]}")
+    V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"
+}
+rp_vedit "automated_hourly:77" "__replicate_,vzdump,__migration__" "0${T}vacuum
+0${T}automated_hourly:77"
+V42_E="$V42_WT"
+rp_vedit "automated_hourly:77" "__replicate_,vzdump,__migration__" "0${T}vacuum
+0${T}$V42_Y"
+if has "$V42_E" 'Bez zmian (własne): automated_hourly:77' \
+   && printf '%s\n' "$V42_ZB" | grep -qF -- "--exclude-family=$V42_XF --vacuum=$V42_Y" \
+   && has "$V42_WT" 'Migawki innych rodzin, które już są na dysku, zostają i nie są kasowane.'; then
+    ok "odkurzacz: zmiana -- wlasne liczby jako czwarta pozycja; wariant dokłada pomijane i mowi o tym, co juz lezy"
 else
-    bad "odkurzacz: zmiana repliki" "$V42_G" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+    bad "odkurzacz: zmiana wlasnych" "$V42_ZB" "$(printf '%s\n' "$V42_E" | grep -F własne | cut -c1-200)" "$(cat "$RP/err")"
 fi
+# wariant -> kopia kolektora: godzinowe i roczne znikaja z pomijanych
+rp_vedit "$V42_Y" "$V42_XF" "0${T}collector"
+if printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .*--exclude-family=__replicate_,vzdump,__migration__ ' \
+   && ! printf '%s' "$V42_ZB" | grep -q -e '--vacuum='; then
+    ok "odkurzacz: wyjscie z wariantu -> godzinowe i roczne znow kopiowane"
+else
+    bad "odkurzacz: wyjscie z wariantu" "$V42_ZB" "$(cat "$RP/err")"
+fi
+mv "$RP/bin/zfs.orig" "$RP/bin/zfs"
 # (1g) #62 (wlasciciel 2026-11-28, "Ostrzezenie dokladne"): cel pvesr w zrodle -> plan mowi,
 #      ze pvesr pada na czas kopii (pierwsza pelna, potem przyrosty). Atrapa zfs zwraca
 #      migawke __replicate_ pod hdd/backups. Kontrola: (1f) -- bez niej linii nie ma.
