@@ -2233,6 +2233,17 @@ before the round.
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
 
+### E155 — stop-replica merged in three PRs with no lane-D step (2026-11-30, S5)
+
+**Genesis.** #1405, #1408 and #1411 shipped a verb that kills processes with no fresh-context agent
+and no REV. Before the package such an agent found in minutes that the stop ended one transfer
+while the run went on (several sources, and `-R`).
+
+**Cause.** Every case stopped a stand-in with one transfer; none had a next one to start.
+
+**Rule.** A verb that ends a process is tested on the shape that starts the next one, with the real
+engine. The fresh-context search runs before the FIRST merge of a lane-D change.
+
 ### E154 — the merge watcher hung for hours and the owner had to ask (2026-11-30, R16)
 
 **Genesis.** `wait-merge.sh` for #1410 stood on a `gh-api.sh` call with no timeout from 09:02.

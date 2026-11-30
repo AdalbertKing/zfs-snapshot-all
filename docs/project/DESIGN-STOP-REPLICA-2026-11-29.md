@@ -35,15 +35,19 @@ So:
      time (`running_holder`). The engine is that pid's own child whose command line names
      `snapget.sh` or `snapsend.sh`.
    - Without `--yes`: the plan (the run's pid and start time, and what will be signalled).
-   - With `--yes`: TERM to every process under the engine (recursively). After 10 s
-     (`MEDIA_STOP_WAIT`), KILL to the ones still alive, except a process in state D (it
-     cannot die; this is said). Then up to 30 s more (`MEDIA_STOP_ENGINE_WAIT`) for the
-     engine to end, else rc 4.
+   - With `--yes`: TERM to the engine first, then to every process under it (recursively). The
+     engine's trap runs when the transfer under it ends, marks the progress `interrupted` and
+     exits 143. After 10 s (`MEDIA_STOP_WAIT`), KILL to the processes still alive, except one in
+     state D (it cannot die; this is said). Then up to 30 s more (`MEDIA_STOP_ENGINE_WAIT`) for
+     them all to end, else rc 4.
+   - The whole run: after an engine ends, every further engine the same holder starts (the next
+     source of the cron line) is stopped the same way, until the holder is gone or at its detach.
+     TERM to the engine alone also keeps a `-R` engine from its next dataset.
    - The hold is NOT released (measurement, point 3). The engine keeps its in-flight record
      and its hold after a failed transfer on purpose: they and the medium's receive token
      are how the next run resumes (measured, point 5). The verb names the hold and gives the
      manual `zfs release` for an admin who would rather free the snapshot. The engine writes
-     the progress record `failed` by itself.
+     the progress record by itself: `interrupted` after the TERM.
    - It does not export the medium. The job wrapper's detach runs when the engine ends; when
      the medium is gone, the existing "DO NOT UNPLUG" path speaks.
 2. **GUI:** the replica's edit window gets "Przerwij bieg" (always shown; with no run going on,
@@ -61,12 +65,12 @@ So:
      holder (proved by `/proc`).
    - No hold, no record, no dataset, no snapshot destroy, no pool export.
 2. **Who else acts:**
-   - the engine itself fails the transfer and writes its progress record;
+   - the engine itself ends the transfer and writes its progress record;
    - the job wrapper runs detach;
    - the next run resumes from the hold and the receive token (`release_stale_inflight` as
      today);
-   - the GUI and the monitor at once: no lock. A second stop finds the children gone, then
-     the engine gone (rc 1) or the run between phases (rc 3). Signals are idempotent.
+   - the GUI and the monitor at once: no lock. A second stop finds no live
+     holder (rc 1), or the holder still there with no engine (rc 3). Signals are idempotent.
 3. **State changing between read and act:** the holder's PID is checked by its `/proc` start
    time against the record (`running_holder`). The engine is looked up among the holder's own
    children by its command line, never by a `pgrep` over the whole host. That `pgrep`
@@ -121,6 +125,20 @@ process ignores TERM, like one in D.
 6. GUI walk (tmux on pve10, the branch's tree): "Stop the run (hung disk)…" on the replica's
    edit card. The plan showed the pid. Back changed nothing (the `recv` was still there).
    Abort gave "DONE: the copy is stopped…" and the job ended `rc=1`; the hold stayed.
+
+## Counterexamples before the submission (2026-11-30, fresh-context agent)
+
+The first form signalled only the engine's descendants. Two counterexamples, both confirmed on
+the code: a replica of several sources went on to the next engine after `stop` said rc 0, and one
+`-R` engine went on to its next dataset. Measured with the real engine on pve10,
+`SM_ONLY=stop ./test/slowmedium/run.sh`, two sources: the new gate 10/0; the old gate 4/6 (it
+reported rc 0 while the second source was copying). An empty `--expect` was an unpinned stop; now
+it is refused (rc 2).
+
+6. **Resume from a pvesr target.** When the stopped copy read from a pvesr target, the next run
+   completes it and then reports FAILED once ("Unanchored": that source is never held, so no
+   record carries the point). The run after it was rc 0 (pve10). That is the engine's rule
+   (REV-20261128-B01), not the stop's.
 
 ## Not measured yet
 

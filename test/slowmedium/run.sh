@@ -89,7 +89,11 @@ cleanup() {
     zpool destroy -f "$MED" 2>/dev/null
     [ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null
     rm -f "$IMG"
-    zfs destroy -r "$B" 2>/dev/null
+    # A copy cut short keeps its in-flight hold on purpose; the scratch snapshots are ours.
+    for p in $(zfs list -H -t snapshot -o name -r "$B" 2>/dev/null); do
+        zfs release zfssnapall_inflight "$p" 2>/dev/null
+    done
+    zfs destroy -r "$B" || echo "NOTE: $B could not be destroyed" >&2
     rm -rf "$W"
 }
 trap cleanup EXIT
@@ -132,7 +136,7 @@ G=$(zpool get -H -o value guid "$MED")
 # ---- the two copies ----------------------------------------------------------------------
 job() {   # the cron line's shape: attach, the engine per source, detach
     local a m r src srcs="$P"
-    [ "$ONLY" = stop ] && srcs="$P $C"
+    [ "$ONLY" = stop ] && srcs="$C $P"   # first a source that is no pvesr target (design, point 6)
     rm -f "$W/R1.rc"
     "$GATE" attach "$MED" "$LABEL" --dataset "$MED/replica" --source "${srcs// /,}" --prefix -         --guids "$G" --recursive > "$W/R1.log" 2>&1
     a=$?; m=$a
@@ -199,7 +203,7 @@ if [ "$ONLY" = stop ]; then
     { [ "${ra:-}" = 0 ] && [ "${rm:-0}" -ne 0 ] && [ "${rd:-}" = 0 ]; } \
         && pass "the job went on to its detach and ended as failed (engine rc $rm)" \
         || fail "job rc attach=${ra:-?} engine=${rm:-?} detach=${rd:-?}" "$(tail -n 8 "$W/R1.log")"
-    zfs list -H -o name "$MED/replica/$C" >/dev/null 2>&1 \
+    zfs list -H -o name "$MED/replica/$P" >/dev/null 2>&1 \
         && fail "the second source was started after the stop" "$(tail -n 8 "$W/R1.log")" \
         || pass "the second source was not copied"
     grep -l '"state":"interrupted"' "$ZFS_PROGRESS_DIR"/*.json >/dev/null 2>&1 \

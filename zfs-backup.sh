@@ -490,8 +490,9 @@ front end never edits the config file:
                                     run writes its own log (--new-log makes one first);
                                     its last line says whether the disk was exported.
   zfs-backup.sh stop-replica NAME [--yes]
-                                    Stops the replica's running copy: every process
-                                    under its engine gets TERM, then KILL after 10 s. The
+                                    Stops the replica's running copy: its engine and
+                                    every process under it get TERM, the processes KILL
+                                    after 10 s; its further sources do not start. The
                                     job then detaches the medium; the next run resumes
                                     from the hold and the resume point it left. The
                                     monitor does this by itself after 6 h with no
@@ -9443,7 +9444,7 @@ cmd_stop_replica() {
         echo "stop-replica '$name': no copy is running -- nothing to stop."
         return 1
     fi
-    echo "stop-replica '$name': TERM to every process under the engine (zfs send, zfs recv), KILL after 10 s; the job then detaches '$pool'. The next run resumes from where this one stopped."
+    echo "stop-replica '$name': TERM to the engine and every process under it (zfs send, zfs recv), KILL to those processes after 10 s, the same for any further source the job starts; the job then detaches '$pool'. The next run resumes from where this one stopped."
     if [ "$yes" -ne 1 ]; then
         echo "plan only. Re-run with --yes to do it. Nothing was changed."
         return 0

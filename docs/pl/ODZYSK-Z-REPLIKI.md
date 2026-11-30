@@ -113,6 +113,7 @@ datasety pod nim, które mają migawki. Otwórz go strzałką → i zaznacz je.
 
 **Ścieżka klucza, której nie ma na tym hoście**, jest zgłaszana od razu i niczego się nie próbuje
 (poza nośnikiem z hasłem, gdzie tekst z ukośnikiem może być hasłem).
+Przy nośniku z kluczem hex nie jest też próbowana odpowiedź, która nie jest plikiem ani 64 cyframi hex.
 
 **Odtworzone datasety nie są montowane** — `recv -u`, celowo. Żeby zajrzeć:
 `zfs set mountpoint=… && zfs mount`.

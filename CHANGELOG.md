@@ -23,7 +23,8 @@ when they change how the tool is used.
   per run (PID and start time), so a new run with a reused PID starts its own clock; the
   first check after the update restarts every clock once.
 - **Stopping a hung replica copy** (owner note #46b). `zfs-backup.sh stop-replica NAME --yes`
-  sends TERM to every process under the engine (`zfs send`, `zfs recv`) and KILL after 10 s. The job then detaches the
+  sends TERM to the engine and every process under it (`zfs send`, `zfs recv`) and KILL after 10 s,
+  and stops the further sources and datasets of the run too. The job then detaches the
   medium. In the GUI it is "Przerwij bieg" in the replica's edit window. The medium monitor
   does the same by itself at CRITICAL: 6 h with no bytes written, and the alarm line says so.
   `ZFS_STALL_STOP=0` turns that off. The source snapshot keeps its in-flight hold and the
