@@ -4,6 +4,14 @@ Every release of this repository is one commit; its message and the `RELEASE-OF`
 development revision it was built from. Releases between tagged versions are listed here only
 when they change how the tool is used.
 
+## [Unreleased]
+
+- **Vacuum replica: the numbers are a table.** The wizard and "Na dysku" in the replica's edit show
+  the snapshot families of the source (how many, how long a span) with a tick and a number, instead of
+  one line of text. No tick = nothing of that family is destroyed on the disk. A family whose name
+  starts with another family's name has no row of its own: pruning matches the start of a name, so it
+  counts with the shorter one, and the note says so. The saved form (`--vacuum=`) is unchanged.
+
 ## [1.0.36] — 2026-11-30
 
 - **Restore from a disk** (owner note #32). A container without its own snapshot names the datasets
