@@ -13,6 +13,14 @@ when they change how the tool is used.
   snapshots. The plan names the tiers the source does not have, the datasets that get no copy because
   they hold only skipped snapshots, and the families copied and never destroyed.
 
+- **GFS ladder (`delsnaps.sh -G`): weeks, months and years fill up.** Buckets are now calendar hours,
+  days, weeks, months and years. Counted back from "now", their edges moved with every run: with several
+  rungs on one pattern (`gfs = yes`) nothing outlived the daily rung for long -- 80 daily snapshots under
+  `-D5 -W4 -M2` left 6 -- and with `-M` alone (templates `*-gfs`) February's monthly snapshot was
+  destroyed next to March's. A snapshot taken by another job during the run is no longer destroyed. The
+  first run after the update may destroy a snapshot that shares its calendar day, week or month with a
+  newer one.
+
 ## [1.0.36] — 2026-11-30
 
 - **Restore from a disk** (owner note #32). A container without its own snapshot names the datasets

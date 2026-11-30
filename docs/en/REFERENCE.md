@@ -901,11 +901,18 @@ walked in a fixed order, each tier's coverage starting where the previous one's 
 
 | Flag | Tier | Bucket width | Survivor kept |
 |---|---|---|---|
-| `-H<N>` | Hourly | 1 hour | newest snapshot in that hour |
-| `-D<N>` | Daily | 1 day, right after the hourly tier's coverage ends | newest snapshot in that day |
-| `-W<N>` | Weekly | 1 week, right after the daily tier ends | newest snapshot in that week |
-| `-M<N>` | Monthly | 30 days, right after the weekly tier ends | newest snapshot in that month |
-| `-Y<N>` | Yearly | 365 days, right after the monthly tier ends | newest snapshot in that year |
+| `-H<N>` | Hourly | 1 clock hour | newest snapshot in that hour |
+| `-D<N>` | Daily | 1 local day, right after the hourly tier's coverage ends | newest snapshot in that day |
+| `-W<N>` | Weekly | 1 week (Monday-Sunday), right after the daily tier ends | newest snapshot in that week |
+| `-M<N>` | Monthly | 1 calendar month, right after the weekly tier ends | newest snapshot in that month |
+| `-Y<N>` | Yearly | 1 calendar year, right after the monthly tier ends | newest snapshot in that year |
+
+The buckets are calendar ones (local time of the host that prunes, hours in UTC), so a bucket does
+not move from run to run and keeps its survivor until the rung drops it. The bucket holding "now" is
+the first one of the first rung: `-D7` is today and the six days before; while it holds no
+snapshot yet, the one before it is. The first bucket of a later
+rung is the part of that week, month or year the finer rungs left. A snapshot newer than the run
+itself (another job took it meanwhile) is kept.
 
 A letter left out simply has no rung (`-H24 -D7` alone is a valid two-tier ladder). An empty bucket
 (a gap in the source's own cadence) has no survivor and nothing is invented to fill it. Anything

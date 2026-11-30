@@ -347,6 +347,9 @@ check "mixing age and count flags destroys nothing" \
 # Burst: several snapshots seconds apart all land in the SAME hourly bucket
 # (H#1) -- only the newest one should survive it, everyone else in that
 # bucket is a loser, not a keeper.
+# Buckets are calendar hours: do not start a burst that the next hour would split.
+gfs_hour_room() { [ $(( $(date +%s) % 3600 )) -lt 3540 ] || sleep 65; }
+gfs_hour_room
 mkds gfsburst
 mksnaps gfsburst auto_1 auto_2 auto_3 auto_4
 run_del -G "$POOL/gfsburst" "auto_" -H24
@@ -356,9 +359,8 @@ check "-G burst: exit code 0" "0" "$RC"
 
 # Cascade boundary: shift the anchor so this cluster looks ~26h old -- outside
 # the 24h hourly window entirely, so H must end up with ZERO survivors and the
-# cluster's newest must land in D's FIRST bucket instead (D starts exactly
-# where H's range ends, at -24h, so a 26h-old snapshot is squarely inside
-# D#1's (-48h,-24h] window). Proves the cascade actually starts the next tier
+# cluster's newest must land in a DAILY bucket instead (D starts exactly where
+# H's range ends). Proves the cascade actually starts the next tier
 # where the previous one stops, not independently from "now".
 mkds gfscascade
 mksnaps gfscascade auto_1 auto_2 auto_3
@@ -377,6 +379,7 @@ check "-G outside every rung: deleted, not silently kept" "" "$(snaps_of gfsouts
 
 # -R: parent and child each get their OWN independent ladder, same as every
 # other retention mode already does under -R.
+gfs_hour_room
 mkds gfsr gfsr/child
 mksnaps gfsr p1 p2 p3
 mksnaps gfsr/child c1 c2 c3
@@ -386,6 +389,7 @@ check "-G -R: child's own ladder keeps only its newest" "c3" "$(snaps_of gfsr/ch
 
 # Hold guard: a snapshot that LOSES its bucket but is still held must be
 # skipped, not destroyed -- same protection every other mode already gets.
+gfs_hour_room
 mkds gfshold
 mksnaps gfshold auto_1 auto_2
 zfs hold zfssnapall_inflight "$POOL/gfshold@auto_1" || exit 1
@@ -394,6 +398,110 @@ check "-G hold guard: a held loser survives anyway" \
       "auto_1 auto_2" "$(snaps_of gfshold)"
 check "-G hold guard: not reported as a failure" "0" "$RC"
 zfs release zfssnapall_inflight "$POOL/gfshold@auto_1" 2>/dev/null
+
+# --- -G over many runs: the ladder must FILL (#49, 2026-11-30) ------------------
+# One run cannot show it: the old ladder was right on any single input and emptied
+# itself over a month of daily runs. A stub zfs keeps the snapshots in a file (name,
+# creation epoch), so a season of "snapshot, then prune" takes seconds. Times are
+# Warsaw local, the range crosses the end of DST (2026-10-25).
+GSIM="$(mktemp -d)"; mkdir "$GSIM/bin"
+cat > "$GSIM/bin/zfs" <<SIM
+#!/bin/bash
+last="\${!#}"
+case "\$1" in
+    list)    case " \$* " in *" snapshot "*) sort -k2,2n "$GSIM/state" | sed 's/ .*//' ;; *) echo sim/d ;; esac ;;
+    get)     case " \$* " in *" creation "*) sed -n "s|^\$last ||p" "$GSIM/state" ;; *) echo - ;; esac ;;
+    destroy) grep -v "^\$last " "$GSIM/state" > "$GSIM/new"; mv "$GSIM/new" "$GSIM/state" ;;
+esac
+exit 0
+SIM
+chmod +x "$GSIM/bin/zfs"
+gsim() {   # <local "YYYY-MM-DD HH:MM" of the run> <ladder...>: prune at that moment
+    local at; at=$(TZ=Europe/Warsaw date -d "$1" +%s); shift
+    TZ=Europe/Warsaw GFS_NOW=$at PATH="$GSIM/bin:$PATH" "$DELSNAPS" -G sim/d a_ "$@" >"$GSIM/out" 2>&1 || GSIM_RC=$?
+}
+gsim_add() { printf 'sim/d@a_%s %s\n' "$2" "$(TZ=Europe/Warsaw date -d "$1" +%s)" >> "$GSIM/state"; }
+gsim_names() { sort -k2,2n "$GSIM/state" | sed 's/.*@a_//; s/ .*//' | paste -sd' ' -; }
+GSIM_RC=0; : > "$GSIM/state"
+for ((gd = 0; gd < 113; gd++)); do
+    gday=$(date -u -d "2026-08-10 12:00 UTC + $gd days" +%Y-%m-%d)
+    gsim_add "$gday 01:11" "${gday//-/}"
+    gsim "$gday 01:31" -D5 -W4 -M2
+done
+check "-G, 113 daily runs of -D5 -W4 -M2: five days, four weeks, two months are really there" \
+      "20261025 20261101 20261108 20261115 20261122 20261125 20261126 20261127 20261128 20261129 20261130" "$(gsim_names)"
+# A rung left out: hours straight to weeks, a snapshot every six hours.
+: > "$GSIM/state"
+for ((gd = 0; gd < 144; gd++)); do
+    gday=$(date -u -d "2026-06-01 00:00 UTC + $(( gd * 6 )) hours" '+%Y-%m-%d %H:%M')
+    gsim_add "$gday" "$(printf '%s' "$gday" | tr -d -- '-: ')"
+    gsim "$gday" -H24 -W3
+done
+check "-G -H24 -W3 (no days), a snapshot every six hours: the last day, then Sunday's last of each week" \
+      "202606211800 202606281800 202607051800 202607060000 202607060600 202607061200 202607061800" \
+      "$(gsim_names)"
+# One rung of months, a snapshot on the 1st: February 1st and March 1st are 28 days apart
+# and shared one 30-day bucket; a calendar month holds one.
+: > "$GSIM/state"
+for ((gd = 0; gd < 20; gd++)); do
+    gday=$(date -u -d "2025-01-01 12:00 UTC + $gd months" +%Y-%m-%d)
+    gsim_add "$gday 03:31" "${gday//-/}"
+    gsim "$gday 03:51" -M12
+    gsim "$(date -u -d "$gday 12:00 UTC + 14 days" +%Y-%m-%d) 03:51" -M12
+done
+check "-G -M12, monthly snapshots on the 1st: the last twelve, none shared a bucket" \
+      "20250901 20251001 20251101 20251201 20260101 20260201 20260301 20260401 20260501 20260601 20260701 20260801" "$(gsim_names)"
+# The night the clock goes back 02:xx happens twice: both hourly snapshots stay.
+printf 'sim/d@a_first %s\nsim/d@a_second %s\n' "$(date -d '2026-10-25 00:30 UTC' +%s)" "$(date -d '2026-10-25 01:30 UTC' +%s)" > "$GSIM/state"
+gsim "2026-10-25 06:00" -H24
+check "-G, the repeated hour at the end of DST: two hourly snapshots, two buckets" "first second" "$(gsim_names)"
+# Newer than the run's own "now": another job's snapshot is kept, not swept as "in no bucket".
+printf 'sim/d@a_old %s\nsim/d@a_new %s\nsim/d@a_ahead %s\n' "$(date -d '2026-11-30 10:05 UTC' +%s)" "$(date -d '2026-11-30 10:20 UTC' +%s)" "$(date -d '2026-11-30 10:31 UTC' +%s)" > "$GSIM/state"
+gsim "2026-11-30 11:30" -H24
+check "-G, a snapshot newer than the run: kept, and it does not displace this hour's survivor" "new ahead" "$(gsim_names)"
+# A prune ahead of the unit's first snapshot: the empty current hour/day/week/month/year is
+# not counted, so a lone -X1 keeps the newest instead of destroying everything.
+gempty() {   # <run at> <ladder> <name=local time>... -> names left
+    local at="$1" lad="$2" kv; shift 2; : > "$GSIM/state"
+    for kv in "$@"; do gsim_add "${kv#*=}" "${kv%%=*}"; done
+    gsim "$at" $lad; gsim_names
+}
+check "-G -H1 before the hour's first snapshot" "b" "$(gempty '2026-11-30 10:05' -H1 'a=2026-11-30 08:45' 'b=2026-11-30 09:45')"
+check "-G -D1 after midnight" "b" "$(gempty '2026-11-30 01:00' -D1 'a=2026-11-28 23:00' 'b=2026-11-29 23:00')"
+check "-G -W1 on Monday morning" "c" "$(gempty '2026-11-30 00:30' -W1 'a=2026-11-23 12:00' 'b=2026-11-26 12:00' 'c=2026-11-29 12:00')"
+check "-G -M1 on the 1st" "c" "$(gempty '2026-12-01 00:30' -M1 'a=2026-11-10 12:00' 'b=2026-11-20 12:00' 'c=2026-11-30 12:00')"
+check "-G -Y1 on New Year's night" "b" "$(gempty '2027-01-01 00:10' -Y1 'a=2026-12-30 12:00' 'b=2026-12-31 12:00')"
+check "-G -H1 -D1 after midnight: hour and day both kept" "a b" "$(gempty '2026-11-30 00:05' '-H1 -D1' 'a=2026-11-29 22:45' 'b=2026-11-29 23:45')"
+check "-G -D3 after midnight: still three days" "b c d" "$(gempty '2026-11-30 01:00' -D3 'a=2026-11-26 23:00' 'b=2026-11-27 23:00' 'c=2026-11-28 23:00' 'd=2026-11-29 23:00')"
+check "-G -D1, the source stopped a week ago: it ages out as before" "" "$(gempty '2026-11-30 01:00' -D1 'a=2026-11-22 23:00')"
+check "-G, every simulated run above ended 0" "0" "$GSIM_RC"
+# A half-hour zone behind UTC (POSIX form, no tzdata needed): a day is the host's own day.
+: > "$GSIM/state"
+for kv in 'a=2026-11-28 00:30' 'b=2026-11-28 23:40' 'c=2026-11-29 00:10' 'd=2026-11-29 23:50'; do
+    printf 'sim/d@a_%s %s\n' "${kv%%=*}" "$(TZ=XNT3:30 date -d "${kv#*=}" +%s)" >> "$GSIM/state"
+done
+TZ=XNT3:30 GFS_NOW=$(TZ=XNT3:30 date -d '2026-11-29 23:55' +%s) PATH="$GSIM/bin:$PATH" "$DELSNAPS" -G sim/d a_ -D7 >/dev/null 2>&1
+check "-G, a half-hour zone behind UTC: one per local day" "b d" "$(gsim_names)"
+# Not an epoch; a creation time no integer holds: refused, nothing destroyed.
+printf 'sim/d@a_1 1764500000\nsim/d@a_2 1764500100\n' > "$GSIM/state"
+GFS_NOW=abc PATH="$GSIM/bin:$PATH" "$DELSNAPS" -G sim/d a_ -D7 >/dev/null 2>&1; grc=$?
+check "-G, GFS_NOW not a number: refused, nothing destroyed" "1|1 2" "$grc|$(gsim_names)"
+printf 'sim/d@a_1 99999999999999999999\nsim/d@a_2 1764500100\n' > "$GSIM/state"
+PATH="$GSIM/bin:$PATH" "$DELSNAPS" -G sim/d a_ -D7 >/dev/null 2>&1; grc=$?
+check "-G, a creation time no integer holds: refused, nothing destroyed" "1|2" "$grc|$(grep -c . "$GSIM/state")"
+check "-G, an unreadable UTC offset is a failure, not an offset of zero" "1" \
+      "$(eval "$(sed -n '/^gfs_local()/,/^}/p' "$DELSNAPS")"; printf() { z=""; }; gfs_local 1764500000; echo $?)"
+# The integer calendar against date(1): every month from 1999 to 2101, first and last day.
+gcal=$(eval "$(sed -n '/^gfs_month_of()/,/^}/p; /^gfs_month_day()/,/^}/p' "$DELSNAPS")"
+       for ((gm = 1999 * 12; gm < 2102 * 12; gm++)); do
+           gfs_month_day "$gm"; printf '%s %s\n' "$gm" "$GFS_DAY"
+           gfs_month_of "$GFS_DAY"; [ "$GFS_MONTH" -eq "$gm" ] || echo "BAD $gm first"
+           gfs_month_of $(( GFS_DAY - 1 )); [ "$GFS_MONTH" -eq $(( gm - 1 )) ] || echo "BAD $gm last"
+       done)
+gwant=$(for ((gm = 1999 * 12; gm < 2102 * 12; gm++)); do printf '%04d-%02d-01\n' $(( gm / 12 )) $(( gm % 12 + 1 )); done \
+        | date -u -f - +%s | awk '{ print 1999 * 12 + NR - 1, $1 / 86400 }')
+check "-G calendar: month starts agree with date(1), 1999-2101, and the day before belongs to the month before" "$gwant" "$gcal"
+rm -rf "$GSIM"
 
 # --- -G validation ------------------------------------------------------------
 
@@ -749,7 +857,8 @@ rs_case() {   # <dataset> <entry prefix: "" local | "root@shimhost:" remote> <ti
     printf '%s|%s|%s|%s|%s' "$RC" "$(grep -c . "$RSHIM/destroys")" "$(snaps_of "$ds")" \
         "$(grep -c . "$RSHIM/ssh.log")" "$(printf '%s' "$err" | grep -c "creation time unreadable for")"
 }
-RT=$(( $(date +%s) + 7200 ))
+# quarter to the hour: the buckets are calendar hours, a burst at RT-30m stays in one
+RT=$(( ($(date +%s) + 7200) / 3600 * 3600 + 2700 ))
 # Positive, single tier: three snapshots in one hour bucket (faked creation, so no
 # bucket edge can split the burst) -> the newest survives, two go.
 mkds rsone

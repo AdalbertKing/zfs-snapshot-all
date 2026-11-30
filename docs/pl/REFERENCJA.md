@@ -915,11 +915,18 @@ kolejności, a zasięg każdego szczebla zaczyna się tam, gdzie kończy się po
 
 | Flaga | Szczebel | Szerokość kubełka | Zachowany ocalały |
 |---|---|---|---|
-| `-H<N>` | Godzinowy | 1 godzina | najnowsza migawka w tej godzinie |
-| `-D<N>` | Dzienny | 1 doba, zaraz po końcu zasięgu godzinowego | najnowsza migawka w tej dobie |
-| `-W<N>` | Tygodniowy | 1 tydzień, zaraz po końcu dziennego | najnowsza migawka w tym tygodniu |
-| `-M<N>` | Miesięczny | 30 dni, zaraz po końcu tygodniowego | najnowsza migawka w tym miesiącu |
-| `-Y<N>` | Roczny | 365 dni, zaraz po końcu miesięcznego | najnowsza migawka w tym roku |
+| `-H<N>` | Godzinowy | 1 godzina zegarowa | najnowsza migawka w tej godzinie |
+| `-D<N>` | Dzienny | 1 doba czasu lokalnego, zaraz po końcu zasięgu godzinowego | najnowsza migawka w tej dobie |
+| `-W<N>` | Tygodniowy | 1 tydzień (poniedziałek-niedziela), zaraz po końcu dziennego | najnowsza migawka w tym tygodniu |
+| `-M<N>` | Miesięczny | 1 miesiąc kalendarzowy, zaraz po końcu tygodniowego | najnowsza migawka w tym miesiącu |
+| `-Y<N>` | Roczny | 1 rok kalendarzowy, zaraz po końcu miesięcznego | najnowsza migawka w tym roku |
+
+Kubełki są kalendarzowe (czas lokalny hosta, który sprząta; godziny w UTC), więc kubełek nie przesuwa
+się z biegu na bieg i trzyma swojego ocalałego, dopóki szczebel go nie odrzuci. Kubełek z „teraz” jest
+pierwszym kubełkiem pierwszego szczebla: `-D7` to dziś i sześć poprzednich dni; dopóki nie ma w nim
+żadnej migawki, pierwszym jest poprzedni. Pierwszy kubełek
+następnego szczebla to ta część tygodnia, miesiąca albo roku, której nie objęły drobniejsze. Migawka
+nowsza niż sam bieg (zrobiło ją w tym czasie inne zadanie) zostaje.
 
 Pominięta litera po prostu nie ma szczebla (`-H24 -D7` samo to prawidłowa drabina dwuszczeblowa).
 Pusty kubełek (dziura w kadencji samego źródła) nie ma ocalałego i nic nie jest zmyślane, by go
