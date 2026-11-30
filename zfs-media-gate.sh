@@ -635,10 +635,15 @@ if [ "$VERB" = age ]; then
         # 2>/dev/null BEFORE the input redirection: redirections apply left to right, so the
         # other order printed "weekly-rotate.flow: No such file or directory" into cron.log on
         # the first run after an update (a third firm's pve1, 2026-11-25).
+        # The record is keyed by the holder's full identity, "pid:start" (Reviewer on #1408): a
+        # new run that reuses a PID and shows the same progress signature must not inherit the
+        # old run's stall clock -- and its automatic stop. An old-format record (pid alone) never
+        # matches, so it restarts the clock once.
+        _fid="${_pin/ /:}"
         read -r _fp _ft _fs 2>/dev/null < "$_ff" || :
-        if [ "$_fp" != "${_run%% *}" ] || [ "$_fs" != "$_sig" ] || ! [ "${_ft:-x}" -gt 0 ] 2>/dev/null; then
+        if [ "$_fp" != "$_fid" ] || [ "$_fs" != "$_sig" ] || ! [ "${_ft:-x}" -gt 0 ] 2>/dev/null; then
             _ft=$_now
-            { mkdir -p "$STATE_DIR" && printf '%s %s %s\n' "${_run%% *}" "$_now" "$_sig" > "$_ff"; } 2>/dev/null || :
+            { mkdir -p "$STATE_DIR" && printf '%s %s %s\n' "$_fid" "$_now" "$_sig" > "$_ff"; } 2>/dev/null || :
         fi
         _st=$(( _now - _ft ))
         # No record visible (another account's progress dir, a run still listing its

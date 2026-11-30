@@ -1392,6 +1392,20 @@ else
     _ruflow 25200
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
     check "RU5b: control -- both counters frozen 7 h is CRITICAL" "2" "$rc"
+    # Reviewer on #1408: the stall record is keyed by "pid:start". The same PID with another
+    # start time (a reused PID), or an old-format record (pid alone), carrying the same
+    # signature and an 8 h old clock, is not this run's stall: the clock restarts.
+    read -r _a _b _c < "$STATE/rep.flow"
+    check "RU8: the stall record names the holder as pid:start" "$RU_PID:$RU_ST" "$_a"
+    printf '%s %s %s\n' "$RU_PID:1" "$(( $(date +%s) - 30001 ))" "$_c" > "$STATE/rep.flow"
+    out="$(ZFS_STALL_STOP=0 g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU8b: a record of the same PID with another start time does not carry its stall: OK" "0" "$rc"
+    printf '%s %s %s\n' "$RU_PID" "$(( $(date +%s) - 30001 ))" "$_c" > "$STATE/rep.flow"
+    out="$(ZFS_STALL_STOP=0 g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU8c: an old-format record (pid alone) restarts the clock: OK" "0" "$rc"
+    printf '%s %s %s\n' "$RU_PID:$RU_ST" "$(( $(date +%s) - 30001 ))" "$_c" > "$STATE/rep.flow"
+    out="$(ZFS_STALL_STOP=0 g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU8d: control -- the same pid:start 8 h unchanged is CRITICAL" "2" "$rc"
     _rurec 248000000000
     rm -f "$ZFS_PROGRESS_DIR/j.json"; _ruflow 25200
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
