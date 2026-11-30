@@ -1083,6 +1083,19 @@ EOF
         say "REFUSING: '$POOL' is not the disk this attach accepted any more (accepted guid ${1:-none}, now $(pool_guid | sed 's/^$/unreadable/')). Nothing is copied or scrubbed, nothing is exported; $( [ "$2" = theirs ] && echo "it is left as it is" || echo "the ownership marker is kept" ). DO NOT UNPLUG until a human has looked at it."
         emit attach_identity_changed; exit 2
     }
+    # attach_put_back <guid this run imported>: the ONLY export attach makes (round 5 B1). The
+    # pool under the name must be that disk, read and compared just before the export; another
+    # or an unreadable one is never exported -- it may be somebody else's. rc 0 exported, 1 the
+    # export failed, 2 the identity is not proved. Both failures leave the export record, so the
+    # age monitor keeps saying DO NOT UNPLUG while the pool is imported.
+    attach_put_back() {
+        if ! attach_pin_ok "$1"; then
+            say "NOT exporting '$POOL': the disk under that name (guid $(pool_guid | sed 's/^$/unreadable/')) is not the one this run imported (${1:-unknown}). DO NOT UNPLUG until a human has looked at it."
+            export_record refused; return 2
+        fi
+        bounded_export >/dev/null 2>&1 && return 0
+        export_record failed; return 1
+    }
     # REV-20261112-194 F3: THE SAME PREFLIGHT IN EVERY STATE. A pool imported before
     # this run -- our own interrupted run, or an operator's import -- used to return
     # 0 before the lineage and capacity checks below, so a first copy too big for the
@@ -1096,9 +1109,12 @@ EOF
             say "'$POOL' was imported before this run by somebody else, so it is left imported, as it was found."
             return 0
         fi
-        if bounded_export >/dev/null 2>&1; then
+        # The disk is the marker's: 'new' wrote it from the GUID read after the import, 'ours'
+        # was matched to it by marker_is_ours.
+        attach_put_back "$(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -n 1)"; local _pb=$?
+        if [ "$_pb" -eq 0 ]; then
             rm -f "$OURS" 2>/dev/null || :
-        else
+        elif [ "$_pb" -eq 1 ]; then
             say "DO NOT UNPLUG '$POOL': the refusal above stands, but exporting the pool afterwards did not succeed, so it is STILL IMPORTED. The ownership marker is kept so this run's detach can export it; pulling the disk now can hang this host."
         fi
     }
@@ -1248,10 +1264,28 @@ EOF
         emit skipped_absent; exit 1
     fi
 
+    # Who is under the name, read ONCE right after the import: the marker, the published pin and
+    # every export below are tied to this GUID. Bound to the import (round 3 B1): allowed,
+    # readable, and the id the disk was imported by when there was one. Otherwise the pool under
+    # the name is not proved to be ours, so it is NOT exported (round 5 B1: the export by name
+    # would put away somebody else's disk). The id that was imported is recorded as the export
+    # owed (marker + record); a human decides.
+    _ag="$(pool_guid)"
+    case "$_ag" in ''|*[!0-9]*) _ag_bad=1 ;; *) _ag_bad="" ;; esac
+    if [ -n "$_ag_bad" ] || ! guid_ok "$_ag" || { [ -n "$IMPORT_ID" ] && [ "$_ag" != "$IMPORT_ID" ]; }; then
+        say "REFUSING: the pool imported as '$POOL' has guid ${_ag:-unreadable}, not the disk selected for '$LABEL' (${IMPORT_ID:-${ALLOWED_GUIDS:-any}}). It is NOT exported: it may be another disk. DO NOT UNPLUG until a human has looked at it (zpool list -o name,guid)."
+        if [ -n "$IMPORT_ID" ]; then
+            { mkdir -p "$STATE_DIR" && printf 'pool=%s\nguid=%s\n' "$POOL" "$IMPORT_ID" > "$OURS"; } 2>/dev/null \
+                || say "and the marker of the import (guid $IMPORT_ID) could not be written to $STATE_DIR."
+        fi
+        export_record refused
+        emit attach_identity_changed; exit 2
+    fi
     if ! check_dataset; then
         # We imported it and cannot use it. Put it back the way we found it
         # rather than leaving a pool imported that nobody asked for.
-        bounded_export || say "and '$POOL' could NOT be exported again -- it is imported and unusable; look at it before pulling the disk."
+        attach_put_back "$_ag"
+        [ $? -ne 1 ] || say "and '$POOL' could NOT be exported again -- it is imported and unusable; DO NOT UNPLUG; look at it before pulling the disk."
         exit 2
     fi
     # RECORDING THAT WE IMPORTED IT IS NOT BEST-EFFORT.
@@ -1266,19 +1300,12 @@ EOF
     #
     # So a failure here is a hard error, and the error path first puts the
     # machine back the way it found it.
-    _ag="$(pool_guid)"   # one read: the marker and the published pin carry the same GUID
-    # Bound to the import (round 3 B1): when the disk was imported by its id, that id; and an
-    # allowed, readable GUID. Otherwise this run put back what it imported and refuses.
-    if [ -z "$_ag" ] || ! guid_ok "$_ag" || { [ -n "$IMPORT_ID" ] && [ "$_ag" != "$IMPORT_ID" ]; }; then
-        say "REFUSING: the pool imported as '$POOL' has guid ${_ag:-unreadable}, not the disk selected for '$LABEL' (${IMPORT_ID:-${ALLOWED_GUIDS:-any}})."
-        bounded_export >/dev/null 2>&1 || say "and '$POOL' could NOT be exported again -- DO NOT UNPLUG; look at it first."
-        emit attach_identity_changed; exit 2
-    fi
     if ! mkdir -p "$STATE_DIR" 2>/dev/null || ! printf 'pool=%s
 guid=%s
 ' "$POOL" "$_ag" > "$OURS" 2>/dev/null; then
         say "could not record that this run imported '$POOL' (state dir: $STATE_DIR). Without that marker nothing would ever export it again, so this run will not proceed as if it had one."
-        if bounded_export; then
+        attach_put_back "$_ag"; _pb=$?
+        if [ "$_pb" -eq 0 ]; then
             say "'$POOL' was exported again -- the machine is as it was before this run, and nothing was transferred."
             emit import_unrecorded
         else

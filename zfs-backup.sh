@@ -9538,7 +9538,7 @@ scrub_media_new_log() {
     id="$(date '+%Y%m%d-%H%M%S').$$"
     log="$logdir/$name.scrub-media.$id.log"
     if ! mkdir -p "$logdir" 2>/dev/null \
-       || ! ( set -o noclobber; printf 'PENDING run %s: scrub-media %s was started; DO NOT UNPLUG THE DISK until the last line of this file ends with SAFE TO UNPLUG.\n' "$id" "$name" > "$log" ) 2>/dev/null; then
+       || ! ( set -o noclobber; printf 'PENDING run %s: scrub-media %s was started, no outcome yet. DO NOT UNPLUG THE DISK.\n' "$id" "$name" > "$log" ) 2>/dev/null; then
         echo "scrub-media: REFUSING: cannot create the run log $log -- without it nobody can read the outcome, so nothing was started." >&2
         return 1
     fi
@@ -9547,8 +9547,9 @@ scrub_media_new_log() {
 # scrub_media_run POOL NAME DST GUIDS: attach, scrub, detach; the last line is the outcome.
 # Round 3: the pin is the GUID the gate's attach verified (MEDIA_ATTACH_GUID_FILE), and "SAFE TO
 # UNPLUG" needs detach rc 0 AND the word `exported` that this run's detach wrote (MEDIA_OUTCOME).
-# Both files live in a private directory of this run only. Round 4: "SAFE TO UNPLUG" ends only
-# that line; every other END line ends "DO NOT UNPLUG THE DISK.", so no refusal matches it.
+# Both files live in a private directory of this run only. Round 4: "SAFE TO UNPLUG." ends only
+# that line; every other line the log can end with (the PENDING one too, round 5) ends
+# "DO NOT UNPLUG THE DISK." or does not say it, so nothing else matches the GUI's rule.
 scrub_media_run() {
     local pool="$1" name="$2" dst="$3" guids="$4"
     local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0 d_rc=0 g run out

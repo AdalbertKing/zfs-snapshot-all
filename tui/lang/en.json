@@ -1496,7 +1496,7 @@
 "Replika $NAME: przerwij bieg: GOTOWE": "Replica $NAME: stop the run: DONE",
 "GOTOWE: kopia przerwana; następny bieg wznowi ją od miejsca przerwania.": "DONE: the copy is stopped; the next run resumes it where it stopped.",
 "Replika $NAME -- sprawdź dysk": "Replica $NAME -- check the disk",
-"Scrub ruszył w tle. Dysk odłączaj dopiero, gdy ostatnia linia $LOG kończy się słowami „SAFE TO UNPLUG”. Nieudany eksport zgłosi też monitor nośnika jako [WARNING] (DO NOT UNPLUG).": "The scrub runs in the background. Unplug the disk only when the last line of $LOG ends with \"SAFE TO UNPLUG\". A failed export is also reported by the medium monitor as [WARNING] (DO NOT UNPLUG).",
+"Scrub ruszył w tle. Dysk odłączaj dopiero, gdy ostatnia linia $LOG to linia END, która kończy się słowami „SAFE TO UNPLUG.”. Nieudany eksport zgłosi też monitor nośnika jako [WARNING] (DO NOT UNPLUG).": "The scrub runs in the background. Unplug the disk only when the last line of $LOG is an END line that ends with \"SAFE TO UNPLUG.\". A failed export is also reported by the medium monitor as [WARNING] (DO NOT UNPLUG).",
 "Zadania": "Jobs",
 "Zadania na %s": "Jobs on %s",
 "Zadania na %s (%s, %s) -- %s": "Jobs on %s (%s, %s) -- %s",
