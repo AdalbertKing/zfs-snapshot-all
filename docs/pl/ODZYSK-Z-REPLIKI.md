@@ -92,6 +92,10 @@ zabrana spod operatora.
 
 ## Co warto wiedzieć
 
+**Ile trwa odczyt.** Pomiar 2026-11-30: dysk USB 2,5" 1,8 TB, jeden zaszyfrowany zvol czytany surowo
+do `/dev/null` przez 10 minut: średnio 92 MB/s, czyli ok. 2,4 h na 800 GB. To sam odczyt; zapisu na
+cel nie mierzono, może być wolniejszy.
+
 **Config trzeba nazwać**, gdy host ma więcej niż jeden. Każdy należy do innego
 konta i niesie inne relacje; wybór za operatora mógłby wycelować odzysk według
 cudzych rekordów.

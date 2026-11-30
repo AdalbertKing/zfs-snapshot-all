@@ -4,12 +4,13 @@ Every release of this repository is one commit; its message and the `RELEASE-OF`
 development revision it was built from. Releases between tagged versions are listed here only
 when they change how the tool is used.
 
-## [Unreleased]
+## [1.0.36] — 2026-11-30
 
 - **Restore from a disk** (owner note #32). A container without its own snapshot names the datasets
   below it instead of "no snapshots". A key file that does not exist here is said at once, not tried
   as a key (except on a passphrase medium). The time sent for an older restore point lies at most 15 minutes after the chosen
-  snapshot, so the plan no longer names a time close to the next one.
+  snapshot, so the plan no longer names a time close to the next one. On a medium with a hex key an
+  answer that is neither a file nor 64 hex digits is not tried, and the answer is not logged.
 - **Replica history** (owner note #41). The documentation says that a replica's first copy starts at
   the newest snapshot and `--history` decides what later runs bring; the replica's card names the
   snapshots in between.
