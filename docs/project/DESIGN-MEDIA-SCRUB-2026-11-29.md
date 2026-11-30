@@ -136,7 +136,7 @@ before `bounded_export`:
   unreadable, not allowed or not the imported id is never exported. The gate then says DO NOT
   UNPLUG, writes the export record (`age` keeps warning while the pool is imported) and, when
   the disk was imported by id, keeps that id in the ownership marker, so `detach` can export it
-  only when that disk is back under the name. The same holds for the dataset refusal, the
+  only when that disk is back under the name. The same holds for a new import's dataset refusal, the
   preflight refusal of a new or our interrupted import, and an unwritable marker.
 - **Round 5: the initial state too.** The PENDING line ends `DO NOT UNPLUG THE DISK.`; the GUI
   waits for an END line that ends `SAFE TO UNPLUG.`
