@@ -323,7 +323,11 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 Opcje `add-replica` warte znania: `--passive` (bez własnych snapshotów, niesie istniejące;
 `--exclude-family=A,B` pomija rodziny takie jak `__replicate_`), `--keep=N` (nośnik trzyma własnych N
 najnowszych snapshotów), `--vacuum='rodzina:N ...'` z `--passive` (odkurzacz: bez lustra, to, co źródło skasuje, zostaje na nośniku, który trzyma N najnowszych z każdej podanej rodziny; rodzin spoza listy nie kasuje; bieg musi iść częściej niż najkrótsze okno retencji źródła), `--media-guid=GUID` (dyski repliki według GUID puli, powtarzaj dla rotacji),
-`--on-insert=yes` (uruchom też po włożeniu dysku), `--schedule=auto|'30 2 * * *'|on-insert`.
+`--on-insert=yes` (uruchom też po włożeniu dysku), `--schedule=auto|'30 2 * * *'|on-insert`,
+`--history=all|newest|auto:N` (co niosą **kolejne** biegi: wszystkie migawki pomiędzy -- domyślnie --,
+tylko różnicę do najnowszej, albo wybór silnika; bez znaczenia, gdy ostatnia wspólna migawka już
+zniknęła i zostaje zakładka). Pierwsza kopia repliki zaczyna od najnowszej migawki, więc starszych
+na nośniku nie ma; migawki późniejsze przychodzą z kolejnymi biegami.
 Przebiegi jednej repliki nigdy się nie nakładają: drugi kończy się z rc 75. Pierwsza kopia, która się
 nie zmieści na dysku, jest odrzucana, zanim cokolwiek zostanie zapisane. Zaszyfrowany dataset bez
 załadowanego klucza idzie tylko jako `--raw` (kopia zaszyfrowana); bez `--raw` polecenie odmawia

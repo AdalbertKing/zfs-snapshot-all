@@ -88,12 +88,20 @@ run_cmd() {
 # home …:03, adam …:05, ewa …:07); --at = sekunda migawki korzenia odcinało dzieci tego
 # samego biegu i cofało je o godzinę dalej (P7, wyłapane w podglądzie testu właściciela).
 build_points() {
-    local cr nm tm tier lbl prev=""
+    local cr nm tm tier lbl prev="" _b
     PT_TIME=(); PT_AT=(); PT_NAME=(); menu=()
     while IFS=$'\t' read -r cr nm; do
         [ -n "$cr" ] || continue
         tm=$(date -d "@$cr" '+%Y.%m.%d %H:%M:%S')   # zapis daty GUI (RRRR.MM.DD), tylko do oczu
-        if [ -n "$prev" ]; then PT_AT+=("$(date -d "@$((prev - 1))" '+%Y-%m-%d %H:%M:%S')"); else PT_AT+=(""); fi
+        # #32 (lab pve10 2026-11-30): with a day or a week between points, "just before the next
+        # one" reached days past the chosen point -- the summary said "up to 2026.11.06" for a
+        # 10-29 snapshot, and a child with snapshots in between would come back days newer than
+        # its parent. The bound is now also at most 15 min after this point: one run's
+        # snapshots are seconds apart (P7 above).
+        if [ -n "$prev" ]; then
+            _b=$((prev - 1)); [ "$_b" -gt $((cr + 900)) ] && _b=$((cr + 900))
+            PT_AT+=("$(date -d "@$_b" '+%Y-%m-%d %H:%M:%S')")
+        else PT_AT+=(""); fi
         prev="$cr"
         # U109: pełna nazwa migawki (jak NAME w zfs list -t snapshot), nie sam szczebel --
         # "daily" nie mówiło, KTÓRA to migawka.
@@ -283,8 +291,18 @@ $(Tv 'Pule tutaj: $POOLS' '$POOLS' "$(zpool list -H -o name 2>/dev/null | tr '\n
             geom
             build_points
             if [ "${#PT_TIME[@]}" -eq 0 ]; then
-                wt --title "$(T 'Przywróć z dysku')" --msgbox "$(Tv '${FROM[0]} nie ma żadnej migawki -- nie ma z czego przywrócić.' '${FROM[0]}' "${FROM[0]}")" 8 "$W"
-                exit 1
+                # #32 (lab pve10 2026-11-30): korzeń repliki (pula/replica, pula/replica/hdd) to
+                # kontener bez własnych migawek -- są w datasetach pod nim. Okno mówi, gdzie, i wraca
+                # do drzewa (krok 1); wcześniej okno się kończyło i trzeba było zaczynać od F9.
+                _sub="$(zfs list -H -t snapshot -o name -r -- "${FROM[0]}" 2>/dev/null | tr -d '\r' | sed 's/@.*//' | awk '!s[$0]++' | head -n 5)"
+                if [ -n "$_sub" ]; then
+                    wt --title "$(T 'Przywróć z dysku')" --msgbox "$(Tv '${FROM[0]} nie ma własnej migawki (to kontener). Migawki są w datasetach pod nim, np.:' '${FROM[0]}' "${FROM[0]}")
+$(printf '  %s\n' $_sub)
+$(T 'Otwórz go strzałką → i zaznacz te datasety.')" "$(fit 12)" "$W"
+                else
+                    wt --title "$(T 'Przywróć z dysku')" --msgbox "$(Tv '${FROM[0]} nie ma żadnej migawki -- nie ma z czego przywrócić.' '${FROM[0]}' "${FROM[0]}")" 8 "$W"
+                fi
+                step=1; continue
             fi
             # Raz: menu pomijane tylko przy pierwszym wejsciu; po Wstecz pokazuje sie normalnie.
             SKIPMENU=0

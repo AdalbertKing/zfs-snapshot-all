@@ -4924,7 +4924,7 @@ def replica_disk_words(r):
     if r.get("prefix") == "-":
         if r.get("history") and r["history"] not in ("all",):
             return _(u"tylko najnowsza migawka kolektora (historia: tylko różnica -- pośrednie nie trafiają)")
-        return _(u"to samo co kolektor: wszystkie jego migawki, także pośrednie")
+        return _(u"migawki kolektora od pierwszej kopii, także pośrednie, póki kolektor je trzyma")
     n = replica_keep_n(r)
     f = (r.get("schedule") or "").split()
     span = u""

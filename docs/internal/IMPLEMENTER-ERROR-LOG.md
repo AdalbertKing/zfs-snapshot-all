@@ -2233,6 +2233,17 @@ before the round.
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
 
+### E154 — the merge watcher hung for hours and the owner had to ask (2026-11-30, R16)
+
+**Genesis.** `wait-merge.sh` for #1410 stood on a `gh-api.sh` call with no timeout from 09:02.
+The PR was green; nothing woke me until the owner did: "Czekałbyś do jutra ?".
+
+**Cause.** One wake source, and a network call inside the loop without a limit. The matrix had
+also been dispatched on a SHA that was no longer the head.
+
+**Rule.** Every network call in a wait loop has a timeout, the wait has a second wake source, and
+the matrix is dispatched on the exact SHA that will be merged.
+
 ### E153 — `impact.sh --verify` run on the Windows box (2026-11-29, R9, repeat of E130)
 
 **Genesis.** In the scrub package (PR #1398) I chained `./test/impact.sh --verify` into the

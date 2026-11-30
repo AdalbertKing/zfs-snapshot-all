@@ -37,7 +37,7 @@ zfs list -H -o name -r repl/replica | head -30
 ## 3a. The key of an encrypted medium
 
 `zfs-media-gate.sh attach` imports the pool but **does not load the key**. `restore --from-copy`
-does it itself before anything else: first from the medium's key file on this host (the one
+does it itself, after the confirmation (without `--yes`) and before anything else: first from the medium's key file on this host (the one
 `prepare-media` saved), then from `--key-file=PATH`, and when there is none -- it asks for the key
 (typed without echo) or for a file path. A key loaded by the restore is unloaded at the end.
 
@@ -105,6 +105,16 @@ aim the restore by someone else's records.
 — the collector's copy is written by pull. The run recognises the relation that owns
 the target and puts its schedule on hold for the duration of the restore
 (`paused 'src9'` … `resumed 'src9'`). Nothing has to be stopped manually.
+
+**Time.** Every dataset adds its own fixed overhead, so many small ones take long: on the lab 10
+datasets and 20 MB took 67 s, and one encrypted 70 MB about 4 s. The speed of a large dataset is
+that of the disk; on USB it has not been measured.
+
+**A container without a snapshot of its own** (e.g. `…/replica`) has nothing to restore: the restore
+screen names the datasets below it that have snapshots. Open it with the → arrow and tick them.
+
+**A key path that does not exist on this host** is reported at once and nothing is tried (except on
+a passphrase medium, where text with a slash may be the passphrase).
 
 **Restored datasets are not mounted** — `recv -u`, deliberately. To look inside:
 `zfs set mountpoint=… && zfs mount`.

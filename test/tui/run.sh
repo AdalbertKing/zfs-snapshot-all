@@ -7196,6 +7196,11 @@ case "$*" in
         exit 0 ;;
     "list -H -o name -- "*)              # istnieje: hdd/data i wszystko z usb9
         case "$6" in hdd/data|usb9*) echo "$6"; exit 0 ;; *) exit 1 ;; esac ;;
+    "list -H -p -t snapshot -o name,creation -s creation -d 1 -- usb9/replica")   # kontener: bez wlasnych
+        exit 0 ;;
+    "list -H -t snapshot -o name -r -- usb9/replica")
+        printf 'usb9/replica/hdd/data/docs@a\nusb9/replica/hdd/data/docs@b\nusb9/replica/tank/x@a\n'
+        exit 0 ;;
     "list -H -p -t snapshot -o name,creation -s creation -d 1 -- "*)   # od najstarszej; $13 = dataset
         printf '%s@automated_daily_2026-10-14_01-35-01\t1792020000\n%s@automated_hourly_2026-10-15_17-25-01\t1792081503\n' "${13}" "${13}"
         exit 0 ;;
@@ -7206,7 +7211,9 @@ cat > "$RW/bin/tree" <<'EOF'
 #!/bin/bash
 out=""; spec=""; while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; [ "$1" = --spec ] && spec="$2"; shift; done
 [ -n "$spec" ] && cp "$spec" "$NR_DIR/last-spec.json"
-cp "$TREE_OUT" "$out"
+echo x >> "$NR_DIR/tree.calls"
+# TREE_OUT2: odpowiedz na drugie i kolejne otwarcie drzewa (powrot do kroku 1)
+if [ -n "${TREE_OUT2:-}" ] && [ "$(grep -c . "$NR_DIR/tree.calls")" -gt 1 ]; then cp "$TREE_OUT2" "$out"; else cp "$TREE_OUT" "$out"; fi
 EOF
 # zpool: P5 -- okno z dysku sprawdza, czy cel zaczyna sie od puli TEGO hosta (tu: hdd, usb9).
 cat > "$RW/bin/zpool" <<'EOF'
@@ -7333,7 +7340,9 @@ printf '0\tp1\n0\tmiejsce\n0\t\n' > "$RW/answers"
 rw_run "$RW/t-whole.json"
 # --at dla punktu p1 = sekunda PRZED nowszym punktem p0 (P7, 2026-10-15): jeden bieg robi migawki
 # datasetow sekundy po sobie, wiec sekunda migawki korzenia odcinala dzieci tego samego biegu.
-RWAT="$(date -d @$((1792081503 - 1)) '+%Y-%m-%d %H:%M:%S')"
+# #32 (lab pve10 2026-11-30): ale najwyzej 15 min po p1 -- p0 jest 17 h pozniej, a granica "tuz
+# przed p0" dawala dzieciom migawki z tych 17 h (podsumowanie mowilo o dniu pozniej).
+RWAT="$(date -d @$((1792020000 + 900)) '+%Y-%m-%d %H:%M:%S')"
 W2="restore ~ k2 ~ --at=$RWAT ~ --config=$RWCFG ~ --yes"
 if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$W2" ]; then
     ok "restore: na miejsce, cala relacja, punkt p1 -> restore k2 --at=<czas p1> --config=... (bez --source, bez --onto)"
@@ -7431,6 +7440,23 @@ if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$C2" ] && ! has "$(rw_ran)" '--overwri
 else
     bad "restore --from-copy: nowy cel + historia" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $C2" "err: $(cut -c1-200 "$RW/err")"
 fi
+
+# c2b. #32 (lab pve10 2026-11-30): zaznaczony korzen repliki (usb9/replica) to kontener bez wlasnych
+# migawek. Okno mowi, w ktorych datasetach pod nim sa, i wraca do drzewa (drugie otwarcie: Wstecz);
+# wczesniej "nie ma zadnej migawki" i koniec okna -- wybor przepadal. Nic nie uruchomione.
+printf '{"action":"next","roots":["usb9/replica"],"excl":{},"recursion":"flat"}\n' > "$RW/t-cont.json"
+printf '{"action":"back"}\n' > "$RW/t-back.json"
+rm -f "$RW/tree.calls"
+printf '0\t\n' > "$RW/answers"
+export TREE_OUT2="$RW/t-back.json"; rw_copy "$RW/t-cont.json" --from-copy; unset TREE_OUT2
+RWCM="$(grep -F -A 6 'nie ma własnej migawki' "$RW/wt.log" | head -8)"
+if [ ! -e "$RW/ran" ] && [ "$(grep -c . "$RW/tree.calls" 2>/dev/null)" = 2 ] \
+   && has "$RWCM" 'usb9/replica/hdd/data/docs' && has "$RWCM" 'usb9/replica/tank/x' && ! grep -qF 'nie ma żadnej migawki' "$RW/wt.log"; then
+    ok "restore --from-copy: kontener bez wlasnych migawek -> okno podaje datasety z migawkami pod nim i wraca do drzewa; nic nie uruchomione"
+else
+    bad "restore --from-copy: kontener bez migawek" "rc=$RW_RC" "ran: $(rw_ran)" "tree: $(grep -c . "$RW/tree.calls" 2>/dev/null)" "wt: $(printf '%s' "$RWCM" | cut -c1-300)"
+fi
+rm -f "$RW/tree.calls"
 
 # c3. korzen bez wzorca backups -> podpowiedz <pula>/restore/<ostatni czlon>
 printf '0\tp0\n1\t\n0\thdd/restore/bar\n0\t\n' > "$RW/answers"

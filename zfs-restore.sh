@@ -807,6 +807,15 @@ restore_copy_key_ready() {
     read -rsp "The medium's key ($root) is not loaded. Type the key or give the path of a key file: " ans || ans=""
     echo >&2
     [ -n "$ans" ] || return 1
+    # #32 (lab pve10 2026-11-30): a key file path with a typo went to ZFS as the key itself and
+    # came back "Hex key too short (expected 64)". A hex or raw key has no '/', so such an
+    # answer is a path that does not exist: say that, and try nothing.
+    case "$ans" in
+        */*) if [ ! -f "$ans" ] && [ "$(zfs get -H -o value keyformat "$root" 2>/dev/null)" != passphrase ]; then
+                 log 0 "restore: no key file '$ans' on this host -- nothing was tried"
+                 return 1
+             fi ;;
+    esac
     if [ -f "$ans" ]; then
         case "$ans" in /*) ;; *) ans="$PWD/$ans" ;; esac   # file:// wants an absolute path
         zfs load-key -L "file://$ans" "$root" || { log 0 "restore: the key file given did not open $root"; return 1; }
