@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **Restore from a disk** (owner note #32). A container without its own snapshot names the datasets
+  below it instead of "no snapshots". A key file that does not exist here is said at once, not tried
+  as a key (except on a passphrase medium). The time sent for an older restore point lies at most 15 minutes after the chosen
+  snapshot, so the plan no longer names a time close to the next one.
+- **Replica history** (owner note #41). The documentation says that a replica's first copy starts at
+  the newest snapshot and `--history` decides what later runs bring; the replica's card names the
+  snapshots in between.
+- **Lab scenario for a slow medium** (owner note #48): `test/slowmedium/run.sh`.
+
 - **The automatic stop is pinned to the stalled run.** The medium monitor stops only the run it
   measured (its PID and start time); if another run holds the medium by then, nothing is
   stopped (rc 5). Every process is checked by its start time just before a signal, so a

@@ -13,13 +13,18 @@
 #                even with a stall threshold shorter than the run;
 #            and both copies end rc 0, with the replica's newest snapshot the same GUID
 #            as its source.
-#   stall -- the same copy frozen with kill -STOP (every process under R1's run): the
+#   stall -- the same copy frozen with kill -STOP on its mbuffer (the pipe's middle): the
 #            age monitor says WARNING ... STALLED once the threshold passes; kill -CONT
 #            and the copy still finishes.
 #
 # Usage (root, lab host only -- it creates and destroys pools):
 #   ./test/slowmedium/run.sh [--parent <pool/dataset>] [--medium-dir <dir>]
-#   SM_ONLY=flow|stall   run one section (setup and the end checks always run)
+#   drop  -- (only with SM_ONLY=drop) the known limit, #61/#62: the source's retention drops
+#            the very snapshot R1 is sending. Measured 2026-11-30: recv -F then renames it
+#            (@recv-...) and returns 1. The copy must then either leave a common point on the
+#            source (snapshot or bookmark, by GUID) or fail with "Unanchored" -- never rc 0
+#            with neither.
+#   SM_ONLY=flow|stall|drop   one section (default: flow and stall; setup and end always run)
 #   SM_SIZE_MB=160       data per source dataset (the run takes ~SIZE/RATE seconds)
 #   SM_RATE=1M           the copies' -b throttle
 #   SM_STALL_WARN=45     the age monitor's WARN threshold for this run, in seconds
@@ -43,7 +48,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 ONLY="${SM_ONLY:-}"; SIZE="${SM_SIZE_MB:-160}"; RATE="${SM_RATE:-1M}"; WARN="${SM_STALL_WARN:-45}"
-case "$ONLY" in ''|flow|stall) ;; *) echo "SM_ONLY must be flow or stall" >&2; exit 2 ;; esac
+case "$ONLY" in ''|flow|stall|drop) ;; *) echo "SM_ONLY must be flow, stall or drop" >&2; exit 2 ;; esac
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS: $1"; }
@@ -104,7 +109,7 @@ pvesr_tick() {   # as pvesr does: new __replicate_, send -R -I prev..new | recv 
 echo "setup: $SIZE MB per source, rate $RATE, medium $IMG, stall warn ${WARN}s"
 zfs create "$B" || exit 1
 for d in "$A" "$C"; do
-    zfs create -V "$((SIZE + 64))M" -o volblocksize=8K -o compression=off "$d" || exit 1
+    zfs create -s -V "$((SIZE + 64))M" -o volblocksize=16K -o compression=off "$d" || exit 1
 done
 udevadm settle 2>/dev/null
 for d in "$A" "$C"; do
@@ -114,7 +119,7 @@ zfs snapshot "$A@__replicate_sm_0" || exit 1
 zfs send -R "$A@__replicate_sm_0" | zfs recv "$P" || exit 1
 for i in 1 2 3; do zfs snapshot "$A@automated_hourly_sm_$i"; zfs snapshot "$C@automated_hourly_sm_$i"; done
 pvesr_tick || { echo "setup: first pvesr tick failed: $(tail -n 2 "$W/pvesr.err")"; exit 1; }
-truncate -s "$((SIZE * 2 + 256))M" "$IMG" || exit 1
+truncate -s "$((SIZE * 5 + 512))M" "$IMG" || exit 1
 LOOP=$(losetup -f --show "$IMG") || exit 1
 zpool create -o ashift=12 "$MED" "$LOOP" || exit 1
 zfs create "$MED/replica" || exit 1
@@ -153,7 +158,7 @@ if [ -z "$ONLY" ] || [ "$ONLY" = flow ]; then
         || fail "delsnaps on R2's source exited $rc" "$out"
     case "$out" in *in-flight*) pass "...and skips the snapshot in flight" ;;
         *) fail "delsnaps did not report the in-flight snapshot" "$out" ;; esac
-    out=$("$DELSNAPS" "$A" automated_hourly_ -H1 2>&1); rc=$?
+    out=$("$DELSNAPS" "$A" automated_hourly_ -H2 2>&1); rc=$?
     [ "$rc" -eq 0 ] && pass "delsnaps on the pvesr source exits 0 during the copy" \
         || fail "delsnaps on the pvesr source exited $rc" "$out"
     if pvesr_tick; then pass "a pvesr tick (recv -F into R1's source) exits 0 during the copy"
@@ -171,11 +176,26 @@ if [ -z "$ONLY" ] || [ "$ONLY" = flow ]; then
     else pass "no STALLED over $(( $(date +%s) - t0 ))s of a moving copy ($n age runs, warn ${WARN}s)"; fi
 fi
 
+# ---- drop: the sent snapshot is pruned under the copy (known limit) ---------------------
+if [ "$ONLY" = drop ]; then
+    zfs snapshot "$A@automated_hourly_sm_4"
+    "$DELSNAPS" "$A" automated_hourly_ -H1 >/dev/null 2>&1
+    pvesr_tick; tick=$?
+    [ "$tick" -ne 0 ] && pass "the tick that drops the sent snapshot fails (rc $tick), as pvesr would" \
+        || fail "the tick dropped the sent snapshot and said nothing"
+fi
+
 # ---- stall -------------------------------------------------------------------------------
 if [ -z "$ONLY" ] || [ "$ONLY" = stall ]; then
     if [ -s "$W/R1.rc" ]; then fail "R1 ended before the stall section -- raise SM_SIZE_MB"
     else
-        frozen=$(tree_of "$R1PID" | tr '\n' ' ')
+        # mbuffer only: a real medium stalls the middle of the pipe. STOP+CONT on `zfs send`/
+        # `zfs recv` themselves ended the copy (EINTR, "signal received", pve10 2026-11-30).
+        frozen=""
+        for p in $(tree_of "$R1PID"); do
+            [ "$(cat "/proc/$p/comm" 2>/dev/null)" = mbuffer ] && frozen="$frozen $p"
+        done
+        [ -n "$frozen" ] || fail "no mbuffer under R1 to freeze"
         kill -STOP $frozen 2>/dev/null
         st=""; t0=$(date +%s)
         while [ $(( $(date +%s) - t0 )) -lt $(( WARN * 3 + 60 )) ]; do
@@ -197,14 +217,25 @@ lim=$(( SIZE * 3 + 300 )); t0=$(date +%s)
 while { [ ! -s "$W/R1.rc" ] || [ ! -s "$W/R2.rc" ]; } && [ $(( $(date +%s) - t0 )) -lt "$lim" ]; do sleep 5; done
 if [ -s "$W/R1.rc" ]; then
     read -r ra rm rd < "$W/R1.rc"
-    [ "$ra $rm $rd" = "0 0 0" ] && pass "R1: attach, snapget and detach all rc 0" \
-        || fail "R1 rc attach=$ra snapget=$rm detach=$rd" "$(tail -n 8 "$W/R1.log")"
+    if [ "$ONLY" = drop ]; then
+        # Which way it goes depends on the moment (pve10, 2026-11-30: both seen), so the check
+        # is the invariant: rc 0 only with a common point left on the source, else a loud error.
+        mg=$(zfs list -H -t snapshot -o guid -s createtxg -r "$MED/replica" 2>/dev/null | tail -n 1)
+        if [ "$rm" -ne 0 ]; then
+            if grep -q Unanchored "$W/R1.log"; then pass "R1 fails loudly (snapget rc $rm, Unanchored in its log)"
+            else fail "R1 rc $rm without saying Unanchored" "$(tail -n 8 "$W/R1.log")"; fi
+        elif [ -n "$mg" ] && zfs list -H -t snapshot,bookmark -o guid -r "$P" 2>/dev/null | grep -qx "$mg"; then
+            pass "R1 rc 0 and the source still has the medium's point (GUID $mg)"
+        else fail "R1 says rc 0, but the source has no snapshot or bookmark with GUID '$mg'" "$(tail -n 8 "$W/R1.log")"; fi
+    elif [ "$ra $rm $rd" = "0 0 0" ]; then pass "R1: attach, snapget and detach all rc 0"
+    else fail "R1 rc attach=$ra snapget=$rm detach=$rd" "$(tail -n 8 "$W/R1.log")"; fi
 else fail "R1 did not finish within ${lim}s" "$(tail -n 4 "$W/R1.log")"; fi
 if [ -s "$W/R2.rc" ]; then
     [ "$(cat "$W/R2.rc")" = 0 ] && pass "R2: snapget rc 0" || fail "R2 rc $(cat "$W/R2.rc")" "$(tail -n 8 "$W/R2.log")"
 else fail "R2 did not finish within ${lim}s" "$(tail -n 4 "$W/R2.log")"; fi
 zpool import -d "$MDIR" "$MED" >/dev/null 2>&1 || zpool import -d /dev "$MED" >/dev/null 2>&1
-dst=$(zfs list -H -t snapshot -o name -s createtxg -r "$MED/replica" 2>/dev/null | grep -v '__replicate_' | tail -n 1)
+[ "$ONLY" = drop ] && { echo "RESULT: PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit; }
+dst=$(zfs list -H -t snapshot -o name -s createtxg -r "$MED/replica" 2>/dev/null | grep -v -e '__replicate_' -e '@recv-' | tail -n 1)
 if [ -n "$dst" ]; then
     sg=$(grep -F -- "$P@${dst#*@}	" "$W/guids" | cut -f2); dg=$(zfs get -H -o value guid "$dst")
     [ -n "$sg" ] && [ "$sg" = "$dg" ] && pass "replica's newest ($dst) has its source's GUID" \

@@ -36,7 +36,7 @@ zfs list -H -o name -r repl/replica | head -30
 ## 3a. Klucz nośnika zaszyfrowanego
 
 `zfs-media-gate.sh attach` importuje pulę, ale **nie ładuje klucza**. `restore --from-copy`
-robi to sam przed czymkolwiek: najpierw z pliku klucza nośnika na tym hoście (ten, który
+robi to sam, po pytaniu o zgodę (gdy nie ma `--yes`), a przed czymkolwiek innym: najpierw z pliku klucza nośnika na tym hoście (ten, który
 zapisał `prepare-media`), potem z `--key-file=ŚCIEŻKA`, a gdy nie ma żadnego -- pyta o klucz
 (wpisywany bez wyświetlania) albo o ścieżkę pliku. Klucz załadowany przez odzysk jest na końcu
 zdejmowany.
@@ -103,6 +103,16 @@ cudzych rekordów.
 kolektora jest zapisywana przez pull. Bieg rozpoznaje relację właściciela celu i
 stawia jej harmonogram na czas odzysku (`paused 'src9'` … `resumed 'src9'`).
 Niczego nie trzeba zatrzymywać ręcznie.
+
+**Czas.** Każdy dataset dokłada swój stały narzut, więc dużo małych trwa długo: na labie 10 datasetów
+i 20 MB zajęło 67 s, a jeden zaszyfrowany 70 MB około 4 s. Szybkość dużego datasetu zależy od dysku;
+na USB nie jest zmierzona.
+
+**Kontener bez własnej migawki** (np. `…/replica`) nie ma czego odtworzyć: ekran odzysku podaje
+datasety pod nim, które mają migawki. Otwórz go strzałką → i zaznacz je.
+
+**Ścieżka klucza, której nie ma na tym hoście**, jest zgłaszana od razu i niczego się nie próbuje
+(poza nośnikiem z hasłem, gdzie tekst z ukośnikiem może być hasłem).
 
 **Odtworzone datasety nie są montowane** — `recv -u`, celowo. Żeby zajrzeć:
 `zfs set mountpoint=… && zfs mount`.
