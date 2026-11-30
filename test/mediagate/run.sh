@@ -104,6 +104,12 @@ ZP
 cat > "$BIN/zfs" <<'ZF'
 #!/bin/sh
 for a in "$@"; do last="$a"; done
+# REV-20261129-B02 round 3 B1: SWAP_AT_CHECK=<guid> -- the attach's dataset check (`zfs list
+# -H -o name <dataset>`) is where another disk of the same name takes the slot: from then on
+# GUID_FILE says that guid. Between the allowlist acceptance and the published pin.
+if [ -n "${SWAP_AT_CHECK:-}" ] && [ -n "${GUID_FILE:-}" ] && [ "$*" = "list -H -o name $last" ]; then
+    printf '%s\n' "$SWAP_AT_CHECK" > "$GUID_FILE"
+fi
 case "$*" in
   # The pre-check walks the subtree, finds each dataset's newest snapshot of the
   # replica family, and asks how much has been written since it. SRC_TREE lists
@@ -1806,7 +1812,10 @@ SMR="$TMPD/smr"; mkdir -p "$SMR"
 cat > "$SMR/zfs-media-gate.sh" <<EOF
 #!/bin/bash
 echo "gate \$1 \${MEDIA_SCRUB_GUID:-none}" >> "$SMR/calls"
-if [ "\$1" = attach ] && [ -n "\${MEDIA_ATTACH_GUID_FILE:-}" ]; then printf '%s\n' "\${ATTACH_GUID-11111111}" > "\$MEDIA_ATTACH_GUID_FILE"; fi
+if [ "\$1" = attach ]; then
+    [ "\${GATE_ATTACH_RC:-0}" = 0 ] && [ -n "\${MEDIA_ATTACH_GUID_FILE:-}" ] && printf '%s\n' "\${ATTACH_GUID-11111111}" > "\$MEDIA_ATTACH_GUID_FILE"
+    exit "\${GATE_ATTACH_RC:-0}"
+fi
 if [ "\$1" = detach ]; then
     [ -n "\${MEDIA_OUTCOME:-}" ] && [ -n "\${DETACH_OUT-exported}" ] && printf '%s\n' "\${DETACH_OUT-exported}" > "\$MEDIA_OUTCOME"
     exit "\${GATE_DETACH_RC:-0}"
@@ -1823,7 +1832,7 @@ POOLS="hdd"
 out="$(smr)"; rc=$?
 check "S29y scrub-media run, exported: last line says the disk can be unplugged; GUID pinned" \
       "0|1|gate attach none gate scrub 11111111 gate detach 11111111" \
-      "$rc|$(last_has 'exported -- the disk can be unplugged' "$out")|$(calls)"
+      "$rc|$(last_has 'exported by this run\. SAFE TO UNPLUG\.$' "$out")|$(calls)"
 POOLS="hdd rotpool"
 out="$(GATE_DETACH_RC=2 DETACH_OUT=export_failed smr)"; rc=$?
 check "S29y2 scrub-media run, export refused: rc 2, last line DO NOT UNPLUG" "2|1" \
@@ -1843,13 +1852,26 @@ done
 # round 2 called that "exported -- the disk can be unplugged".
 POOLS="hdd"
 out="$(DETACH_OUT="" smr)"; rc=$?
-check "S29y5 detach rc 0 with no outcome word: rc 2, never 'can be unplugged'" "2|0|1" \
-      "$rc|$(printf '%s\n' "$out" | grep -c 'can be unplugged')|$(last_has 'no export outcome.*DO NOT UNPLUG' "$out")"
+check "S29y5 detach rc 0 with no outcome word: rc 2, never 'SAFE TO UNPLUG'" "2|0|1" \
+      "$rc|$(printf '%s\n' "$out" | grep -c 'SAFE TO UNPLUG')|$(last_has 'no export outcome.*DO NOT UNPLUG' "$out")"
 # A verified left_alone means DO NOT UNPLUG (the pool was somebody else's import).
 POOLS="hdd rotpool"
 out="$(DETACH_OUT=left_alone smr)"; rc=$?
-check "S29y6 left_alone: rc 0, last line stays imported + DO NOT UNPLUG, never 'can be unplugged'" "0|1|0" \
-      "$rc|$(last_has 'stays imported.*DO NOT UNPLUG' "$out")|$(printf '%s\n' "$out" | grep -c 'can be unplugged')"
+check "S29y6 left_alone: rc 0, last line stays imported + DO NOT UNPLUG, never 'SAFE TO UNPLUG'" "0|1|0" \
+      "$rc|$(last_has 'stays imported.*DO NOT UNPLUG THE DISK\.$' "$out")|$(printf '%s\n' "$out" | grep -c 'SAFE TO UNPLUG')"
+# B3 round 3 (verdict on 12cf227b): the attach refusal (busy 75, failed 2) ended with "this log
+# does not say the disk can be unplugged" -- a match for the GUI's "ends with ... can be
+# unplugged". Now it ends DO NOT UNPLUG, and the GUI's suffix is a status only success prints.
+for arc in 75 2; do
+    out="$(GATE_ATTACH_RC=$arc smr)"; rc=$?
+    _l=$(printf '%s\n' "$out" | tail -n 1)
+    check "S29y7 attach rc $arc: rc 1, no scrub/detach, last line ends DO NOT UNPLUG, never the GUI's success suffix" \
+          "1|gate attach none|1|no" \
+          "$rc|$(calls)|$(last_has 'DO NOT UNPLUG THE DISK\.$' "$out")|$(case "$_l" in *"SAFE TO UNPLUG.") echo yes ;; *) echo no ;; esac)"
+done
+_n=$(grep -c "END rc" "$SMR/fn.sh"); _d=$(grep "END rc" "$SMR/fn.sh" | grep -c 'DO NOT UNPLUG THE DISK\."'); _s=$(grep "END rc" "$SMR/fn.sh" | grep -c 'SAFE TO UNPLUG\."')
+check "S29y8 every END line of scrub_media_run but one ends DO NOT UNPLUG; exactly one says SAFE TO UNPLUG" \
+      "1|1" "$([ "$_n" -ge 6 ] && [ "$_d" -eq $(( _n - 1 )) ] && echo 1)|$_s"
 # One run, one log: a PENDING log is created per run; a log with an outcome in it, another
 # replica's log, or a missing one is refused; an unwritable log directory starts nothing.
 LGD="$TMPD/smrlog"
@@ -1858,7 +1880,7 @@ check "S29z new log: rc 0, one PENDING line, path of this replica" "0|1|1|1" \
       "$rc|$(grep -c '' "$lg" 2>/dev/null)|$(grep -c '^PENDING run .*DO NOT UNPLUG' "$lg" 2>/dev/null)|$(case "$lg" in "$LGD"/sc.scrub-media.*.log) echo 1 ;; *) echo 0 ;; esac)"
 ( . "$SMR/fn.sh"; scrub_media_log_ok "$LGD" sc "$lg" ) 2>/dev/null; rc=$?
 check "S29z2 a fresh PENDING log is accepted" "0" "$rc"
-echo "2026-11-29 22:00:00 scrub-media 'sc' END rc=0: scrub rc=0; 'rotpool' exported -- the disk can be unplugged." >> "$lg"
+echo "2026-11-29 22:00:00 scrub-media 'sc' END rc=0: scrub rc=0; 'rotpool' exported by this run. SAFE TO UNPLUG." >> "$lg"
 ( . "$SMR/fn.sh"; scrub_media_log_ok "$LGD" sc "$lg" ) 2>/dev/null; rc=$?
 check "S29z3 a log that already holds an outcome (stale success, second launch) is refused" "1" "$rc"
 ( . "$SMR/fn.sh"; scrub_media_log_ok "$LGD" other "$lg" ) 2>/dev/null; rc=$?
@@ -1888,6 +1910,25 @@ check "S29g4 detach of our import writes 'exported' to this run's outcome file" 
 rm -f "$TMPD/oc"; POOLS="hdd rotpool"
 MEDIA_OUTCOME="$TMPD/oc" g detach rotpool sc --engine-rc 1 >/dev/null 2>&1; rc=$?
 check "S29g5 detach of somebody else's import writes 'left_alone'" "0|left_alone" "$rc|$(cat "$TMPD/oc" 2>/dev/null)"
+# B1 round 3 (verdict on 12cf227b): another disk of the same name takes the slot between the
+# allowlist acceptance and the published pin (SWAP_AT_CHECK: at the attach's dataset check).
+# Round 3 re-read the name at publication and published the new disk's GUID.
+: > "$GUID_FILE"; rm -f "$STATE/sc."* "$TMPD/agf"; : > "$EXPORTED_LOG"
+POOLS="hdd rotpool"; IMPORTABLE=""
+out="$(SWAP_AT_CHECK=99999999 MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc --dataset rotpool/replica --guids 11111111 2>&1)"; rc=$?
+check "S29g6 somebody else's import, swapped after the allowlist check: rc 2, no pin published, not exported" \
+      "2|none|1|" "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has 'not the disk this attach accepted' "$out" && echo 1)|$(cat "$EXPORTED_LOG")"
+: > "$GUID_FILE"; rm -f "$TMPD/agf"
+printf 'pool=rotpool\nguid=11111111\n' > "$STATE/sc.imported-by-us"
+out="$(SWAP_AT_CHECK=99999999 MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc --dataset rotpool/replica --guids 11111111 2>&1)"; rc=$?
+check "S29g7 our interrupted import, swapped after the check: rc 2, no pin, marker kept, not exported" \
+      "2|none|1|kept|" "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has 'not the disk this attach accepted' "$out" && echo 1)|$([ -f "$STATE/sc.imported-by-us" ] && echo kept)|$(cat "$EXPORTED_LOG")"
+: > "$GUID_FILE"; rm -f "$STATE/sc."* "$TMPD/agf"
+POOLS="hdd"; IMPORTABLE="rotpool"
+out="$(SWAP_AT_CHECK=99999999 MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc --dataset rotpool/replica --guids 11111111 2>&1)"; rc=$?
+check "S29g8 our new import (by id 11111111), another disk under the name after it: rc 2, no pin, put back" \
+      "2|none|1|rotpool" "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has 'not the disk selected' "$out" && echo 1)|$(tr '\n' ' ' < "$EXPORTED_LOG" | sed 's/ $//')"
+: > "$GUID_FILE"; rm -f "$TMPD/agf"; : > "$EXPORTED_LOG"
 POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
 

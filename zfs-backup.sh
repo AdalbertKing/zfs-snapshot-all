@@ -9538,28 +9538,29 @@ scrub_media_new_log() {
     id="$(date '+%Y%m%d-%H%M%S').$$"
     log="$logdir/$name.scrub-media.$id.log"
     if ! mkdir -p "$logdir" 2>/dev/null \
-       || ! ( set -o noclobber; printf 'PENDING run %s: scrub-media %s was started; DO NOT UNPLUG THE DISK until the last line of this file says it was exported.\n' "$id" "$name" > "$log" ) 2>/dev/null; then
+       || ! ( set -o noclobber; printf 'PENDING run %s: scrub-media %s was started; DO NOT UNPLUG THE DISK until the last line of this file ends with SAFE TO UNPLUG.\n' "$id" "$name" > "$log" ) 2>/dev/null; then
         echo "scrub-media: REFUSING: cannot create the run log $log -- without it nobody can read the outcome, so nothing was started." >&2
         return 1
     fi
     echo "log: $log"
 }
 # scrub_media_run POOL NAME DST GUIDS: attach, scrub, detach; the last line is the outcome.
-# Round 3: the pin is the GUID the gate's attach verified (MEDIA_ATTACH_GUID_FILE), and "the
-# disk can be unplugged" needs detach rc 0 AND the word `exported` that this run's detach wrote
-# (MEDIA_OUTCOME). Both files live in a private directory of this run only.
+# Round 3: the pin is the GUID the gate's attach verified (MEDIA_ATTACH_GUID_FILE), and "SAFE TO
+# UNPLUG" needs detach rc 0 AND the word `exported` that this run's detach wrote (MEDIA_OUTCOME).
+# Both files live in a private directory of this run only. Round 4: "SAFE TO UNPLUG" ends only
+# that line; every other END line ends "DO NOT UNPLUG THE DISK.", so no refusal matches it.
 scrub_media_run() {
     local pool="$1" name="$2" dst="$3" guids="$4"
     local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0 d_rc=0 g run out
     echo "$(date '+%F %T') scrub-media '$name' start"
     if ! run=$(mktemp -d "${TMPDIR:-/tmp}/scrub-media.XXXXXX" 2>/dev/null); then
-        echo "$(date '+%F %T') scrub-media '$name' END rc=2: no private run directory could be made -- nothing was done."
+        echo "$(date '+%F %T') scrub-media '$name' END rc=2: no private run directory could be made -- nothing was done. DO NOT UNPLUG THE DISK."
         return 2
     fi
     MEDIA_ATTACH_GUID_FILE="$run/guid" bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
     if [ "$a_rc" -ne 0 ]; then
         rm -rf "$run"
-        echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done by this run; this log does not say the disk can be unplugged."
+        echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done by this run (another run may hold the disk). DO NOT UNPLUG THE DISK."
         return 1
     fi
     g=$(head -n 1 "$run/guid" 2>/dev/null)
@@ -9580,9 +9581,9 @@ scrub_media_run() {
     fi
     case "$out" in
         exported)
-            echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' exported -- the disk can be unplugged." ;;
+            echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' exported by this run. SAFE TO UNPLUG." ;;
         left_alone)
-            echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' stays imported (this run did not import it). DO NOT UNPLUG THE DISK: export it by hand first (zpool export $pool)." ;;
+            echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' stays imported (this run did not import it); export it by hand first (zpool export $pool). DO NOT UNPLUG THE DISK." ;;
         *)
             echo "$(date '+%F %T') scrub-media '$name' END rc=2: scrub rc=$s_rc; detach gave no export outcome (${out:-none}). DO NOT UNPLUG THE DISK."
             return 2 ;;
