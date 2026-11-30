@@ -454,7 +454,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             # wynik w raporcie dziennym (monitor wieku nośnika), błędy jako [WARNING].
             "$ZB" scrub-media "$NAME" >"$TMPD/sc.txt" 2>&1 || { wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(verb_refusal "$TMPD/sc.txt")" 10 "$W"; continue; }
             { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo; grep -v '^plan only' "$TMPD/sc.txt"; echo
-              echo "$(T 'Komenda:')  $(shq "$ZB") scrub-media $NAME --yes"; } >"$TMPD/sc2.txt"
+              echo "$(T 'Komenda:')  $(shq "$ZB") scrub-media $NAME --yes --log=$(T '<nowy dziennik tego biegu>')"; } >"$TMPD/sc2.txt"
             yesno_text "$TMPD/sc2.txt" "$(Tv 'Replika $NAME -- sprawdź dysk' '$NAME' "$NAME")" "$(T Uruchom)" "$(T Wstecz)" --defaultno || continue
             # B3 (REV-20261129-B02, round 3): this run's own log is created BEFORE the run goes to
             # the background (PENDING line); no log, no run. Its last line says whether the disk

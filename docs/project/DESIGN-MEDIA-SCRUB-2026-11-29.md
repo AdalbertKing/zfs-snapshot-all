@@ -110,7 +110,7 @@ before `bounded_export`:
 - **Outcome:** `emit` also writes its status word to `MEDIA_OUTCOME`, a file in a private
   directory of this run (`mktemp -d`). "The disk can be unplugged" needs detach rc 0 AND
   `exported`. `left_alone` says "stays imported ... DO NOT UNPLUG", and anything else is rc 2.
-  The `zpool list` probe is gone.
+  The `zpool list` probe in `scrub_media_run` is gone.
 - **Log:** each run gets its own `<NAME>.scrub-media.<run>.log`, created with a PENDING first
   line (noclobber) before anything touches the disk. The GUI calls `scrub-media NAME
   --new-log` first and starts the background run with `--yes --log=PATH`. The run holds the

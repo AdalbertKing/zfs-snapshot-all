@@ -25,7 +25,7 @@ when they change how the tool is used.
   - **Errors:** errors found, a pool not ONLINE after the scrub, or a scrub that could not
     run make the medium monitor say WARNING, which reaches the mail as [WARNING].
   - **On demand:** `zfs-backup.sh scrub-media NAME --yes`, or "Check the disk now" in the
-    replica's edit window. It scrubs to the end and runs in the background. Its log
+    replica's edit window. It scrubs to the end; the GUI starts it in the background, a CLI run stays in the foreground. Its log
     (a new `<NAME>.scrub-media.<run>.log` per run in the medium state directory, made before the run starts) ends with whether the disk was
     exported.
   - **Export failed:** while a disk the gate could not export is still imported, the medium

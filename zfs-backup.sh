@@ -9532,7 +9532,7 @@ scrub_media_log_ok() {
     fi
 }
 # scrub_media_new_log LOGDIR NAME: create this run's log with its PENDING line (noclobber: a
-# name already there is never reused) and print "log: PATH". rc 1 = no log, so no run.
+# name already there is never reused) and print "log: PATH". rc 1 = no log; its callers return 2, so no run.
 scrub_media_new_log() {
     local logdir="$1" name="$2" id log
     id="$(date '+%Y%m%d-%H%M%S').$$"

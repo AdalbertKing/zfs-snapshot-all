@@ -1843,7 +1843,7 @@ done
 # round 2 called that "exported -- the disk can be unplugged".
 POOLS="hdd"
 out="$(DETACH_OUT="" smr)"; rc=$?
-check "S29y5 detach rc 0, no outcome, zpool list empty: rc 2, never 'can be unplugged'" "2|0|1" \
+check "S29y5 detach rc 0 with no outcome word: rc 2, never 'can be unplugged'" "2|0|1" \
       "$rc|$(printf '%s\n' "$out" | grep -c 'can be unplugged')|$(last_has 'no export outcome.*DO NOT UNPLUG' "$out")"
 # A verified left_alone means DO NOT UNPLUG (the pool was somebody else's import).
 POOLS="hdd rotpool"
@@ -1854,8 +1854,8 @@ check "S29y6 left_alone: rc 0, last line stays imported + DO NOT UNPLUG, never '
 # replica's log, or a missing one is refused; an unwritable log directory starts nothing.
 LGD="$TMPD/smrlog"
 lg="$( ( . "$SMR/fn.sh"; scrub_media_new_log "$LGD" sc ) 2>&1 )"; rc=$?; lg="${lg#log: }"
-check "S29z new log: rc 0, one PENDING line, path of this replica" "0|1|1" \
-      "$rc|$(grep -c '' "$lg" 2>/dev/null)|$(grep -c '^PENDING run .*DO NOT UNPLUG' "$lg" 2>/dev/null)"
+check "S29z new log: rc 0, one PENDING line, path of this replica" "0|1|1|1" \
+      "$rc|$(grep -c '' "$lg" 2>/dev/null)|$(grep -c '^PENDING run .*DO NOT UNPLUG' "$lg" 2>/dev/null)|$(case "$lg" in "$LGD"/sc.scrub-media.*.log) echo 1 ;; *) echo 0 ;; esac)"
 ( . "$SMR/fn.sh"; scrub_media_log_ok "$LGD" sc "$lg" ) 2>/dev/null; rc=$?
 check "S29z2 a fresh PENDING log is accepted" "0" "$rc"
 echo "2026-11-29 22:00:00 scrub-media 'sc' END rc=0: scrub rc=0; 'rotpool' exported -- the disk can be unplugged." >> "$lg"
