@@ -104,5 +104,6 @@ Measured on the lab the same day (pve9, pools on tmpfs, snapget.sh of main 1426b
 - the first copy carries one snapshot, the newest that is not excluded; `-H` with `-E` refuses when an
   excluded snapshot comes first;
 - under `-R` a dataset holding only excluded snapshots is skipped and the run ends 0 while another one
-  is copied; with none left the run ends 1. The plan therefore lists such datasets; a dataset that
-  becomes like that later raises no alarm of its own.
+  is copied; with none left the run ends 1. The plan therefore lists such datasets; one that
+  becomes like that later is named by the run (`NOT COPIED: ...`) and is a WARNING in the daily report
+  (#50, 2026-11-30).

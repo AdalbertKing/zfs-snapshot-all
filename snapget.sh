@@ -450,7 +450,7 @@ set -o pipefail
 ###############################################################################
 #BEGIN 1 [GLOBAL CONFIGURATION]
 ###############################################################################
-VERSION='v2.77'
+VERSION='v2.78'
 MESSAGE=""
 IDENTIFIER=""
 VERBOSE=0
@@ -1946,6 +1946,12 @@ process_dataset() {
             if [ ${#src_snaps[@]} -eq 0 ]; then
                 if [ $FLAT_RECURSE -eq 1 ]; then
                     log 1 "Only excluded families on '$src_dataset' -- scaffolding under -R -e, skipped"
+                    # #50 (2026-11-30): its data is in no copy of this run, and the run is
+                    # still a success. Named at the end of the run -- unless every snapshot
+                    # is Proxmox's own: a pvesr target's guest is copied where it runs.
+                    for _sn in "${src_all[@]}"; do
+                        case "$_sn" in __replicate_*|vzdump*|__migration__*) ;; *) NOT_COPIED+=("$src_dataset"); break ;; esac
+                    done
                     ADOPT_SKIPPED=$((ADOPT_SKIPPED+1))
                     return 0
                 fi
@@ -3645,6 +3651,7 @@ BACKUP_LANDING=0
 declare -a FAILED_DATASETS=()
 ADOPT_SKIPPED=0
 ADOPT_EMPTY=0
+declare -a NOT_COPIED=()
 for src_path in "${DATASETS[@]}"; do
     if [ "$TARGET_EXACT" -eq 1 ]; then
         # -t: the base IS the target. Same flag, same meaning, same commit as
@@ -3739,6 +3746,11 @@ else
         if [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_EMPTY" -ge ${#DATASETS[@]} ]; then
             echo "No snapshots anywhere under the requested root(s) -- nothing to copy (-e -R); not a failure" >&2
         fi
+        # zfs-job.sh reads this line and queues a WARNING (not a failure: rc stays).
+        # On a failed run it would push the cause out of the alert's last lines.
+        for _sn in ${NOT_COPIED[@]+"${NOT_COPIED[@]}"}; do
+            echo "NOT COPIED: $_sn -- it holds only snapshots of skipped families (-E)" >&2
+        done
         echo "All datasets processed successfully" >&2
         # Reviewer contract condition 6, identical to snapsend.sh: a real
         # transfer error OUTRANKS the degradation, so this is decided last and

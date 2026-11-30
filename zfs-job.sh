@@ -59,7 +59,7 @@
 for _u18 in /usr/local/sbin /usr/sbin /sbin; do case ":${PATH:-}:" in *":$_u18:"*) ;; *) PATH="${PATH:-/usr/bin:/bin}:$_u18" ;; esac; done; unset _u18; export PATH
 set -u
 
-VERSION='v1.2'
+VERSION='v1.3'
 
 usage() {
     cat >&2 <<'EOF'
@@ -76,7 +76,9 @@ Usage: zfs-job.sh <label> [--log=FILE] [--notify=SCRIPT] [--detail=N] -- <comman
   --warn    called the same way when the command exits 8 (done without
             quiescing the guest), INSTEAD of --notify; exit 75 (skipped: the
             previous run still holds the lock) calls neither -- it is in the
-            daily report (default: notify-warn.sh beside the --notify script)
+            daily report (default: notify-warn.sh beside the --notify script).
+            Also called when a successful run names a dataset it did not copy
+            (the engine's "NOT COPIED: ..." lines)
   --detail  how many trailing stderr lines the notification carries (default 8)
   --pve-guests=HOST:ID[,ID...]
             the command snapshots or prunes the live disks of these Proxmox
@@ -324,6 +326,20 @@ elif [ -n "$guest_unsure" ]; then
     _u="zfs-job: guest guard: cannot tell which PVE node '${GUESTS%%:*}' is, so where $guest_unsure runs was not checked -- set pve_node = <node> in the section (or pve_guest_guard = no)"
     printf '%s\n' "$_u" >>"$LOG" 2>/dev/null
     [ -x "$WARN" ] && "$WARN" "$LABEL -- guest guard not checked" "$_u" 2>>"$LOG"
+fi
+
+# #50 (2026-11-30): the run copied the rest and is a success (or a degraded one, 8), but these
+# datasets are in no copy. Beside the chain above, so another WARNING does not hide it; a
+# failed run is an alert already, and its next good run says this again.
+if [ "$rc" -eq 0 ] || [ "$rc" -eq 8 ]; then
+    _u="$(grep '^NOT COPIED: ' "$e" 2>/dev/null | sort -u)"
+    _n="$(printf '%s' "$_u" | grep -c .)"
+    if [ "$_n" -gt 0 ] && [ -x "$WARN" ]; then
+        _u="$(printf '%s\n' "$_u" | head -n 20)"
+        [ "$_n" -le 20 ] || _u="$_u
+... and $(( _n - 20 )) more, in the job's log"
+        "$WARN" "$LABEL -- datasets not copied" "$_u" 2>>"$LOG"
+    fi
 fi
 
 rm -f "$e"

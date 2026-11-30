@@ -1385,6 +1385,8 @@ PL_LINES = [
      u"migawki zrobione BEZ zamrożenia gościa -- spójne jak po awarii (nazwa %s)"),
     (re.compile(r"^Quiesce: the transfer completed, but this run was DEGRADED -- .*?named '([^']*)'"),
      u"kopia przeszła, ale BEZ zamrożenia gościa -- migawki spójne jak po awarii (nazwa %s)"),
+    (re.compile(r"^NOT COPIED: (.+?) -- it holds only snapshots of skipped families"),
+     u"bez kopii: %s -- ma tylko migawki pomijanych rodzin"),
     (re.compile(r"^Quiesce: (\S+) could not quiesce \(reason above\) -- DEGRADING"),
      u"zamrożenie gościa na %s nie powiodło się -- migawki będą spójne jak po awarii, z '_crash_' w nazwie"),
     (re.compile(r"^Quiesce: (.*?) -- DEGRADING \("),
@@ -1632,6 +1634,46 @@ for task, (ep, det) in alarms.items():
     except ValueError:
         t = ep
     todo.append((11, u"ALARM " + t, task, wrap("", pl_line(det[-1]), 75) if det else [], u""))
+# #50 (2026-11-30): a good run that named datasets it did not copy (zfs-job.sh, "datasets not
+# copied"). No job failed and no monitor sees it, so without this it was one row of the
+# attachment. The latest event of each job counts, and not at all once that job had a later
+# good run without one (repaired). One item per relation: its tiers walk the same tree.
+NC = " -- datasets not copied"
+nc_last, nocopy = {}, {}
+for ep, sev, job, det in events:
+    if job.endswith(NC) and ep.isdigit():
+        nc_last[job] = (int(ep), det)
+for job, (ep, det) in sorted(nc_last.items()):
+    relname, task, _b, _s = parse_label(job)
+    k = job[:-len(NC)].partition(" ")[2]        # the job key: the label without its host
+    j = jobs.get(k)
+    if j and j["rc"] in ("0", "8"):
+        try:
+            if time.mktime(time.strptime(j["lw"][:16].replace("T", " "), "%Y-%m-%d %H:%M")) > ep + 60:
+                continue
+        except ValueError:
+            pass
+    x = next((r for r in rels.values() if any(v is j for v in r["jobs"])), None) if j else rels.get(relname)
+    g = nocopy.setdefault(x["name"] if x else relname or task, {"x": x, "ep": 0, "tasks": [], "ds": [], "more": False})
+    g["ep"] = max(g["ep"], ep)
+    if task not in g["tasks"]:
+        g["tasks"].append(task)
+    for d in det:
+        m = re.match(r"NOT COPIED: (.+?) -- it holds", d)
+        if m and m.group(1) not in g["ds"]:
+            g["ds"].append(m.group(1))
+        elif not m:
+            g["more"] = True
+for who, g in sorted(nocopy.items()):
+    x = g["x"]
+    if x is not None and x["rank"] < 5:
+        x["rank"], x["state"] = 5, u"dataset bez kopii"
+    more = u" (i dalsze -- log biegu)" if g["more"] or len(g["ds"]) > 5 else ""
+    todo.append((6, who, u"dataset bez kopii, %s (%s)" % (
+                     ", ".join(g["tasks"]), time.strftime("%d.%m %H:%M", time.localtime(g["ep"]))),
+                 wrap("", ", ".join(g["ds"][:5]) + more, 75)
+                 + [u"ma tylko migawki pomijanych rodzin, reszta się skopiowała"],
+                 u"przywróć migawki kopiowanej rodziny albo wyklucz dataset z kopii"))
 todo.sort(key=lambda t: (-t[0], t[1]))
 
 order = sorted(rels.values(), key=lambda x: (-x["rank"], x["name"]))
