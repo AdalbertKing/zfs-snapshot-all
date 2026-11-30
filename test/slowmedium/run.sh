@@ -53,7 +53,7 @@ case "$ONLY" in ''|flow|stall|drop) ;; *) echo "SM_ONLY must be flow, stall or d
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; [ -n "${2:-}" ] && printf '      %s\n' "$2" | head -n 8; }
-skip_all() { echo "SKIP: $1"; echo "RESULT: PASS=0 FAIL=0 (skipped)"; exit 0; }
+skip_all() { echo "SKIP: $1 -- nothing was tested"; exit 3; }   # rc 3: a skip must not read as a pass
 
 [ "$(id -u)" = 0 ] || skip_all "needs root"
 command -v zfs >/dev/null && command -v zpool >/dev/null || skip_all "needs zfs"
@@ -234,7 +234,7 @@ if [ -s "$W/R2.rc" ]; then
     [ "$(cat "$W/R2.rc")" = 0 ] && pass "R2: snapget rc 0" || fail "R2 rc $(cat "$W/R2.rc")" "$(tail -n 8 "$W/R2.log")"
 else fail "R2 did not finish within ${lim}s" "$(tail -n 4 "$W/R2.log")"; fi
 zpool import -d "$MDIR" "$MED" >/dev/null 2>&1 || zpool import -d /dev "$MED" >/dev/null 2>&1
-[ "$ONLY" = drop ] && { echo "RESULT: PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit; }
+[ "$ONLY" = drop ] && { echo "PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit; }
 dst=$(zfs list -H -t snapshot -o name -s createtxg -r "$MED/replica" 2>/dev/null | grep -v -e '__replicate_' -e '@recv-' | tail -n 1)
 if [ -n "$dst" ]; then
     sg=$(grep -F -- "$P@${dst#*@}	" "$W/guids" | cut -f2); dg=$(zfs get -H -o value guid "$dst")
@@ -242,5 +242,5 @@ if [ -n "$dst" ]; then
         || fail "replica GUID $dg != source GUID '${sg:-<source snapshot gone>}' for $dst"
 else fail "no snapshot on the medium after R1"; fi
 
-echo "RESULT: PASS=$PASS FAIL=$FAIL"
+echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
