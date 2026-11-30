@@ -80,6 +80,11 @@ So:
      re-read just before TERM, before KILL, and in the wait loops. A PID that now belongs to
      another process is not signalled. Bash has no pidfd, so a reuse in the short window
      between that read and `kill` stays possible.
+   - The stall clock is keyed the same way (Reviewer on #1408): `<label>.flow` holds
+     `pid:start`, the time of the last change, and the progress signature. A run that reuses
+     a PID and shows the same signature starts a new clock, so it never inherits an old 6 h
+     stall and its automatic stop. A record in the old format (pid alone) never matches, so
+     the clock restarts once after the update.
 4. **rc:** 0 stopped; 1 nothing running; 3 the run is not copying now (attach, detach or
    scrub): nothing done; 4 the engine outlived the stop (a child in D: the medium hangs);
    5 pinned stop, and the holder is not the run that was assessed.
