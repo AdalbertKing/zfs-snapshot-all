@@ -3007,6 +3007,40 @@ else
     bad "remote target guards" "running=[$r1]" "stopped=[$r2]" "unknown=[$r3]" "mounted rewind=[$r4]" "mounted create=[$r5]"
 fi
 
+# #32 (lab pve10 2026-11-30): at the medium-key question a key FILE path with a typo went to ZFS
+# as the hex key itself ("Hex key too short (expected 64)"). A hex/raw key has no '/', so such an
+# answer is a missing file: said, nothing tried. Control: an answer without '/' is still typed in.
+MK="$WORK/mk"; mkdir -p "$MK/bin"
+cat > "$MK/bin/zfs" <<'EOF'
+#!/bin/bash
+case "$*" in
+    "get -H -o value keystatus "*)      echo unavailable ;;
+    "get -H -o value encryptionroot "*) echo usb9/replica ;;
+    "get -H -o value keylocation "*)    echo none ;;
+    "get -H -o value keyformat "*)      echo "${MK_FMT:-hex}" ;;
+    load-key*) echo "$*" >> "$MK_DIR/loadkey"; cat > /dev/null; exit 1 ;;
+esac
+exit 0
+EOF
+chmod +x "$MK/bin/zfs"
+awk '/^restore_copy_key_ready\(\) \{/,/^\}/' "$REPO/zfs-restore.sh" > "$MK/fn.sh"
+mk_run() {   # <answer> -> "rc|load-key calls|log"
+    rm -f "$MK/loadkey"
+    local o
+    o=$( ( export PATH="$MK/bin:$PATH" MK_DIR="$MK"; log() { shift; echo "LOG $*"; }; RESTORE_KEYS_LOADED=(); unset RESTORE_KEY_FILE
+           . "$MK/fn.sh"; restore_copy_key_ready usb9/replica/hdd/data ) <<<"$1" 2>/dev/null ); local rc=$?
+    echo "$rc|$(grep -c . "$MK/loadkey" 2>/dev/null || echo 0)|$o"
+}
+r1=$(mk_run /root/nie-ma-takiego.key)
+r2=$(mk_run abc)
+r3=$(MK_FMT=passphrase mk_run 'pass/with/slash')
+if [ "${r1%%|*}" = 1 ] && [ "$(printf '%s' "$r1" | cut -d'|' -f2)" = 0 ] && printf '%s' "$r1" | grep -q "no key file '/root/nie-ma-takiego.key'" \
+   && [ "$(printf '%s' "$r2" | cut -d'|' -f2)" = 1 ] && [ "$(printf '%s' "$r3" | cut -d'|' -f2)" = 1 ]; then
+    ok "medium key: a missing key-file path is said and not sent as the key; a key without '/' and a passphrase with '/' are still tried"
+else
+    bad "medium key: missing key-file path" "typo=[$r1]" "abc=[$r2]" "passphrase=[$r3]"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
