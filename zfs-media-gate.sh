@@ -1061,10 +1061,28 @@ EOF
         fi
     fi
 
-    if imported && [ -n "$ALLOWED_GUIDS" ] && ! guid_ok "$(pool_guid)"; then
-        say "REFUSING: '$POOL' is imported, but its guid ($(pool_guid)) is not one of the disks of '$LABEL' (guids $ALLOWED_GUIDS). Not using it and not exporting it -- it is not this replica's disk."
-        emit foreign_medium; exit 2
+    # REV-20261129-B02 round 3 B1: the GUID checked here is the one carried to the pin. It is
+    # read ONCE; check_dataset and media_preflight run in between, and attach_pin_ok below
+    # refuses if the pool under the name is not that disk any more.
+    _ag0=""
+    if imported; then
+        _ag0="$(pool_guid)"
+        if [ -n "$ALLOWED_GUIDS" ] && { [ -z "$_ag0" ] || ! guid_ok "$_ag0"; }; then
+            say "REFUSING: '$POOL' is imported, but its guid (${_ag0:-unreadable}) is not one of the disks of '$LABEL' (guids $ALLOWED_GUIDS). Not using it and not exporting it -- it is not this replica's disk."
+            emit foreign_medium; exit 2
+        fi
     fi
+    # attach_pin_ok <guid accepted earlier>: the pool under the name is still that disk (a
+    # number, the same, allowed). rc 1 = it changed or cannot be read: the caller refuses.
+    attach_pin_ok() {
+        local _now; _now="$(pool_guid)"
+        case "$1" in ''|*[!0-9]*) return 1 ;; esac
+        [ "$_now" = "$1" ] && guid_ok "$1"
+    }
+    attach_pin_refuse() {   # <accepted guid> <ours|theirs|new>
+        say "REFUSING: '$POOL' is not the disk this attach accepted any more (accepted guid ${1:-none}, now $(pool_guid | sed 's/^$/unreadable/')). Nothing is copied or scrubbed, nothing is exported; $( [ "$2" = theirs ] && echo "it is left as it is" || echo "the ownership marker is kept" ). DO NOT UNPLUG until a human has looked at it."
+        emit attach_identity_changed; exit 2
+    }
     # REV-20261112-194 F3: THE SAME PREFLIGHT IN EVERY STATE. A pool imported before
     # this run -- our own interrupted run, or an operator's import -- used to return
     # 0 before the lineage and capacity checks below, so a first copy too big for the
@@ -1198,7 +1216,9 @@ EOF
                 mkdir -p "$STATE_DIR" 2>/dev/null && date '+%Y-%m-%d %H:%M:%S' > "$SEEN" 2>/dev/null || :
                 media_preflight ours
                 say "medium '$POOL' for '$LABEL' is already imported AND carries this package's ownership marker -- a previous run was interrupted before it could export. Keeping ownership; this run will export it when it is done."
-                publish_guid "$(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -n 1)"   # the marker's GUID, which marker_is_ours matched
+                _mg="$(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -n 1)"   # the marker's GUID, which marker_is_ours matched
+                [ "$_mg" = "$_ag0" ] && attach_pin_ok "$_mg" || attach_pin_refuse "$_mg" ours
+                publish_guid "$_mg"
                 emit present_ours_resumed; exit 0 ;;
             2)  # A marker exists and we cannot match it to the pool in the slot.
                 say "REFUSING: '$LABEL' still holds an ownership marker for '$POOL', but this run cannot match it to the pool that is imported now (marker guid: $(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -1 | sed 's/^$/none/'); pool guid: $(pool_guid | sed 's/^$/unreadable/')). Exporting could hit the wrong disk and clearing the marker would discard the only record that an export is still owed. A human is needed."
@@ -1209,7 +1229,8 @@ EOF
         mkdir -p "$STATE_DIR" 2>/dev/null && date '+%Y-%m-%d %H:%M:%S' > "$SEEN" 2>/dev/null || :
         media_preflight theirs
         say "medium '$POOL' for '$LABEL' was ALREADY imported -- using it, and detach will leave it as it found it."
-        publish_guid "$(pool_guid)"
+        attach_pin_ok "$_ag0" || attach_pin_refuse "$_ag0" theirs
+        publish_guid "$_ag0"
         emit present_not_ours; exit 0
     fi
 
@@ -1246,6 +1267,13 @@ EOF
     # So a failure here is a hard error, and the error path first puts the
     # machine back the way it found it.
     _ag="$(pool_guid)"   # one read: the marker and the published pin carry the same GUID
+    # Bound to the import (round 3 B1): when the disk was imported by its id, that id; and an
+    # allowed, readable GUID. Otherwise this run put back what it imported and refuses.
+    if [ -z "$_ag" ] || ! guid_ok "$_ag" || { [ -n "$IMPORT_ID" ] && [ "$_ag" != "$IMPORT_ID" ]; }; then
+        say "REFUSING: the pool imported as '$POOL' has guid ${_ag:-unreadable}, not the disk selected for '$LABEL' (${IMPORT_ID:-${ALLOWED_GUIDS:-any}})."
+        bounded_export >/dev/null 2>&1 || say "and '$POOL' could NOT be exported again -- DO NOT UNPLUG; look at it first."
+        emit attach_identity_changed; exit 2
+    fi
     if ! mkdir -p "$STATE_DIR" 2>/dev/null || ! printf 'pool=%s
 guid=%s
 ' "$POOL" "$_ag" > "$OURS" 2>/dev/null; then
@@ -1290,6 +1318,7 @@ guid=%s
 
     media_preflight new
 
+    attach_pin_ok "$_ag" || attach_pin_refuse "$_ag" new
     say "imported '$POOL' for '$LABEL' -- this run will export it again when it is done."
     publish_guid "$_ag"
     emit imported; exit 0
