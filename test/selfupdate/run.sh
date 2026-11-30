@@ -954,29 +954,51 @@ fi
 # correct grant-datasets on disk). The choice is made ABOVE the root gate and
 # logged, which is what makes it measurable here as a non-root run that then
 # stops at "run as root": the log line is the evidence, its absence the control.
-G="$WORK/grant-direct"; mkdir -p "$G/state"; chmod 700 "$G/state"
+#
+# NON-ROOT BY A STAND-IN, on a root host too. Run as root (pve9) these were four REAL installs:
+# 22 lines in root's crontab pointing under /tmp, and the accounts' checkouts moved to the dev
+# commit under test (found 2026-11-30). `id -u` says 1000 here, so the product's own root gate
+# stops the run; when the stand-in does not take, nothing is run at all.
+G="$WORK/grant-direct"; mkdir -p "$G/state" "$G/bin"; chmod 700 "$G/state"
+printf '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -u ] && { echo 1000; exit 0; }\nexec /usr/bin/id "$@"\n' > "$G/bin/id"
+chmod +x "$G/bin/id"
+bare_deploy() {
+    [ "$(PATH="$G/bin:$PATH" bash -c 'id -u')" = 1000 ] || { echo "the id stand-in does not take"; return 99; }
+    PATH="$G/bin:$PATH" UPDATE_STATE_DIR="$G/state" bash "$DEPLOY" "$@" 2>&1
+}
+if grep -qE '^[[:space:]]*(export[[:space:]]+)?PATH=' "$DEPLOY"; then
+    bad "29 deploy.sh sets no PATH of its own (the stand-in would be bypassed)"
+    bare_deploy() { echo "not run"; return 99; }
+else
+    ok "29 deploy.sh sets no PATH of its own (the stand-in would be bypassed)"
+fi
 printf 'hdd/lab hdd/other\n' > "$G/state/grant-datasets"
-out="$(UPDATE_STATE_DIR="$G/state" bash "$DEPLOY" 2>&1)"; rc=$?
+out="$(bare_deploy)"; rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF "run as root"; then
+    ok "29 the bare run stops at the root gate, whoever runs this suite"
+else
+    bad "29 the bare run stops at the root gate, whoever runs this suite" "rc=$rc" "$(printf '%s' "$out" | tail -3)"
+fi
 if printf '%s' "$out" | grep -qF "grant-datasets: using the list recorded at $G/state/grant-datasets (hdd/lab hdd/other)"; then
     ok "29a a bare run with a recorded list says it is using it, before the root gate"
 else
     bad "29a a bare run with a recorded list says it is using it, before the root gate" "rc=$rc" "$(printf '%s' "$out" | tail -3)"
 fi
-out="$(UPDATE_STATE_DIR="$G/state" bash "$DEPLOY" --grant-datasets=tank/x 2>&1)"
+out="$(bare_deploy --grant-datasets=tank/x)"
 if ! printf '%s' "$out" | grep -qF "grant-datasets: using the list recorded"; then
     ok "29b an explicit --grant-datasets wins over the recorded list"
 else
     bad "29b an explicit --grant-datasets wins over the recorded list" "$(printf '%s' "$out" | grep -F 'grant-datasets:')"
 fi
 rm -f "$G/state/grant-datasets"
-out="$(UPDATE_STATE_DIR="$G/state" bash "$DEPLOY" 2>&1)"
+out="$(bare_deploy)"
 if ! printf '%s' "$out" | grep -qF "grant-datasets: using the list recorded"; then
     ok "29c no recorded file: the built-in default stands, silently, as before"
 else
     bad "29c no recorded file: the built-in default stands, silently, as before" "$(printf '%s' "$out" | grep -F 'grant-datasets:')"
 fi
 : > "$G/state/grant-datasets"
-out="$(UPDATE_STATE_DIR="$G/state" bash "$DEPLOY" 2>&1)"
+out="$(bare_deploy)"
 if ! printf '%s' "$out" | grep -qF "grant-datasets: using the list recorded"; then
     ok "29d an EMPTY recorded file is not a list: the default stands"
 else
