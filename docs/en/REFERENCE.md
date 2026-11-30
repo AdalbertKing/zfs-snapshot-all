@@ -909,7 +909,8 @@ walked in a fixed order, each tier's coverage starting where the previous one's 
 
 The buckets are calendar ones (local time of the host that prunes, hours in UTC), so a bucket does
 not move from run to run and keeps its survivor until the rung drops it. The bucket holding "now" is
-the first one of the first rung: `-D7` is today and the six days before. The first bucket of a later
+the first one of the first rung: `-D7` is today and the six days before; while it holds no
+snapshot yet, the one before it is. The first bucket of a later
 rung is the part of that week, month or year the finer rungs left. A snapshot newer than the run
 itself (another job took it meanwhile) is kept.
 

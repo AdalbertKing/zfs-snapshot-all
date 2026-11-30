@@ -38,7 +38,7 @@ Boundaries in this project: local vs remote host, branch vs `main`, index vs
 working tree, my lab residue vs the estate's real state, this process vs another.
 State the side you measured on. Never carry a conclusion across.
 
-*Evidence: E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
+*Evidence: E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
 
 ### R3 — A rule written in a comment is not applied by being written
 
@@ -2232,6 +2232,17 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E157 — "the built-in templates are unaffected", said without running them (2026-11-30, R2)
+
+**Genesis.** Reporting the GFS ladder defect (#49) I told the Owner, and wrote into the notes, that
+templates with one rung per family were not touched. A negative control written for the fix showed
+`-M12` alone destroying February's monthly snapshot next to March's: two dates 28 days apart in one
+30-day bucket.
+
+**Cause.** The multi-rung case was measured; the single-rung one was reasoned from it.
+
+**Rule.** The scope of a defect is a claim like any other: each "not affected" gets its own run.
 
 ### E156 — a "non-root" test section ran four real installs on the lab host (2026-11-30)
 

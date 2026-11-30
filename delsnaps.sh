@@ -142,7 +142,9 @@ set -o pipefail
 # no rung. Each rung starts exactly where the previous one ends, so ranges
 # never overlap -- a daily bucket can never re-pick a snapshot an hourly
 # bucket already claimed. The current hour/day/... is the first bucket of the
-# first rung (-D7 = today and the six days before); the first bucket of a later
+# first rung (-D7 = today and the six days before) -- unless it holds no snapshot
+# yet, then the one before it is (a prune just after midnight, ahead of the day's
+# first snapshot, keeps what it kept before midnight); the first bucket of a later
 # rung is whatever part of that week/month/year the finer rungs left. Within one
 # bucket, the survivor is the NEWEST snapshot whose creation time falls inside
 # it; an empty bucket (a gap in the source cadence) simply has no survivor --
@@ -202,9 +204,10 @@ GFS_NOW="${GFS_NOW:-}"
 # "Local seconds" = epoch + this host's UTC offset AT THAT MOMENT (so a day is a
 # local day on both sides of a DST change); hours are UTC hours, or the hour the
 # clock goes back would fold two hourly snapshots into one bucket.
-gfs_local() {          # <epoch> -> GFS_L, local seconds
-    local z
+gfs_local() {          # <epoch> -> GFS_L, local seconds; 1 = the UTC offset is unreadable
+    local z=""
     printf -v z '%(%z)T' "$1"
+    case "$z" in [+-][0-9][0-9][0-9][0-9]) ;; *) return 1 ;; esac
     GFS_L=$(( $1 + ${z:0:1}( 10#${z:1:2} * 3600 + 10#${z:3:2} * 60 ) ))
 }
 gfs_month_of() {       # <local day number> -> GFS_MONTH = year*12 + month-1 (proleptic Gregorian)
@@ -790,7 +793,7 @@ delete_snapshots() {
             gfs_c=$(run_zfs "$ruser" "$rhost" get -H -p -o value creation "${snapshot}") || gfs_c=""
             gfs_c="${gfs_c%$'\r'}"
             case "$gfs_c" in
-                ''|*[!0-9]*) gfs_bad="${gfs_bad:+$gfs_bad, }${snapshot} (creation '${gfs_c}')" ;;
+                ''|*[!0-9]*|????????????????*) gfs_bad="${gfs_bad:+$gfs_bad, }${snapshot} (creation '${gfs_c}')" ;;
             esac
             gfs_times+=("$gfs_c")
         done
@@ -806,16 +809,32 @@ delete_snapshots() {
         # holding the last moment before the previous (finer) tier's oldest.
         local -a gfs_tiers=()
         local -A gfs_first=() gfs_last=() gfs_best=() gfs_best_t=() gfs_survivor_label=()
-        local gfs_tier gfs_n gfs_idx gfs_t gfs_label gfs_key
-        gfs_local "$GFS_NOW"
-        local gfs_at="$GFS_NOW" gfs_at_l="$GFS_L"
+        local gfs_tier gfs_n gfs_idx gfs_t gfs_label gfs_key gfs_at gfs_at_l gfs_newest=-1
+        local -a gfs_locals=()
+        # Every UTC offset is read before the first destroy: one unreadable refuses the dataset.
+        for gfs_t in "$GFS_NOW" "${gfs_times[@]}"; do
+            if ! gfs_local "$gfs_t"; then
+                echo "Error: GFS on $ds_label: this host's UTC offset at $gfs_t is unreadable -- the ladder cannot be computed; nothing was deleted on this dataset" >&2
+                emit_stats "$ds_label" "$pat" "failed" "$(( $(date +%s) - ds_start ))" 0 0
+                EXIT_CODE=1
+                return 1
+            fi
+            gfs_locals+=("$GFS_L")
+            [ "$gfs_t" -le "$GFS_NOW" ] && [ "${#gfs_locals[@]}" -gt 1 ] && [ "$gfs_t" -gt "$gfs_newest" ] && gfs_newest="$gfs_t"
+        done
+        gfs_at="$GFS_NOW"; gfs_at_l="${gfs_locals[0]}"
         for gfs_tier in H D W M Y; do
-            gfs_n="${GFS_KEEP[$gfs_tier]:-0}"
+            gfs_n=$(( 10#${GFS_KEEP[$gfs_tier]:-0} ))
             [ "$gfs_n" -gt 0 ] || continue
             gfs_tiers+=("$gfs_tier")
             gfs_bucket "$gfs_tier" "$gfs_at" "$gfs_at_l"
             gfs_first[$gfs_tier]=$GFS_IDX
-            gfs_last[$gfs_tier]=$(( GFS_IDX - gfs_n + 1 ))
+            if [ "${#gfs_tiers[@]}" -eq 1 ] && [ "$gfs_newest" -ge 0 ]; then
+                # no snapshot in the current hour/day/... yet: start one bucket back
+                gfs_local "$gfs_newest"; gfs_bucket "$gfs_tier" "$gfs_newest" "$GFS_L"
+                [ "$GFS_IDX" -ge "${gfs_first[$gfs_tier]}" ] || gfs_first[$gfs_tier]=$(( ${gfs_first[$gfs_tier]} - 1 ))
+            fi
+            gfs_last[$gfs_tier]=$(( ${gfs_first[$gfs_tier]} - gfs_n + 1 ))
             gfs_bucket_start "$gfs_tier" "${gfs_last[$gfs_tier]}"
             gfs_at_l=$(( GFS_L - 1 ))     # only H reads gfs_at, and H is always the first tier
         done
@@ -828,9 +847,8 @@ delete_snapshots() {
                 gfs_survivor_label["$snapshot"]="newer than this run"
                 continue
             fi
-            gfs_local "$gfs_t"
             for gfs_tier in "${gfs_tiers[@]}"; do
-                gfs_bucket "$gfs_tier" "$gfs_t" "$GFS_L"
+                gfs_bucket "$gfs_tier" "$gfs_t" "${gfs_locals[$((gfs_idx + 1))]}"
                 [ "$GFS_IDX" -ge "${gfs_last[$gfs_tier]}" ] || continue
                 gfs_key="$gfs_tier$GFS_IDX"
                 if [ -z "${gfs_best[$gfs_key]:-}" ] || [ "$gfs_t" -gt "${gfs_best_t[$gfs_key]}" ]; then
@@ -1362,6 +1380,9 @@ if [ "$GFS_MODE" = true ]; then
     # ZFS_SNAP_RETUNE elsewhere in this project: a real value always wins,
     # this only ever fires when a test explicitly sets it.
     GFS_NOW="${GFS_NOW:-$(date +%s)}"
+    case "$GFS_NOW" in
+        ''|*[!0-9]*|????????????????*) echo "Error: GFS_NOW='$GFS_NOW' is not an epoch -- nothing was deleted." >&2; exit 1 ;;
+    esac
     dbg "mode=gfs now=$GFS_NOW keep=H:${keep_hours} D:${keep_days} W:${keep_weeks} M:${keep_months} Y:${keep_years}"
 elif [ "$count_flag_seen" = true ]; then
     retain_mode="count"

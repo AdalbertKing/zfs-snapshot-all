@@ -923,7 +923,8 @@ kolejności, a zasięg każdego szczebla zaczyna się tam, gdzie kończy się po
 
 Kubełki są kalendarzowe (czas lokalny hosta, który sprząta; godziny w UTC), więc kubełek nie przesuwa
 się z biegu na bieg i trzyma swojego ocalałego, dopóki szczebel go nie odrzuci. Kubełek z „teraz” jest
-pierwszym kubełkiem pierwszego szczebla: `-D7` to dziś i sześć poprzednich dni. Pierwszy kubełek
+pierwszym kubełkiem pierwszego szczebla: `-D7` to dziś i sześć poprzednich dni; dopóki nie ma w nim
+żadnej migawki, pierwszym jest poprzedni. Pierwszy kubełek
 następnego szczebla to ta część tygodnia, miesiąca albo roku, której nie objęły drobniejsze. Migawka
 nowsza niż sam bieg (zrobiło ją w tym czasie inne zadanie) zostaje.
 
