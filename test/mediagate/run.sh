@@ -1913,7 +1913,7 @@ check "S29g5 detach of somebody else's import writes 'left_alone'" "0|left_alone
 # B1 round 3 (verdict on 12cf227b): another disk of the same name takes the slot between the
 # allowlist acceptance and the published pin (SWAP_AT_CHECK: at the attach's dataset check).
 # Round 3 re-read the name at publication and published the new disk's GUID.
-: > "$GUID_FILE"; rm -f "$STATE/sc."* "$TMPD/agf"; : > "$EXPORTED_LOG"
+GUID_FILE="$TMPD/guidr4"; export GUID_FILE; : > "$GUID_FILE"; rm -f "$STATE/sc."* "$TMPD/agf"; : > "$EXPORTED_LOG"
 POOLS="hdd rotpool"; IMPORTABLE=""
 out="$(SWAP_AT_CHECK=99999999 MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc --dataset rotpool/replica --guids 11111111 2>&1)"; rc=$?
 check "S29g6 somebody else's import, swapped after the allowlist check: rc 2, no pin published, not exported" \
@@ -1928,7 +1928,7 @@ POOLS="hdd"; IMPORTABLE="rotpool"
 out="$(SWAP_AT_CHECK=99999999 MEDIA_ATTACH_GUID_FILE="$TMPD/agf" g attach rotpool sc --dataset rotpool/replica --guids 11111111 2>&1)"; rc=$?
 check "S29g8 our new import (by id 11111111), another disk under the name after it: rc 2, no pin, put back" \
       "2|none|1|rotpool" "$rc|$(cat "$TMPD/agf" 2>/dev/null || echo none)|$(has 'not the disk selected' "$out" && echo 1)|$(tr '\n' ' ' < "$EXPORTED_LOG" | sed 's/ $//')"
-: > "$GUID_FILE"; rm -f "$TMPD/agf"; : > "$EXPORTED_LOG"
+unset GUID_FILE; rm -f "$TMPD/agf"; : > "$EXPORTED_LOG"
 POOLS="hdd"; IMPORTABLE="rotpool"
 rm -f "$STATE/sc."*; unset SCRUB_LOG SCAN_STATE
 
