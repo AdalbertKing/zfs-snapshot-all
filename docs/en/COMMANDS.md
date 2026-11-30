@@ -321,7 +321,7 @@ Full flags: `zfs-backup.sh --help`. Verbs without `--yes` only plan.
 
 `add-replica` options worth knowing: `--passive` (no snapshots of its own, it carries the existing ones;
 `--exclude-family=A,B` skips families such as `__replicate_`), `--keep=N` (the medium keeps its own N
-newest snapshots), `--vacuum='family:N ...'` with `--passive` (the vacuum: no mirror, what the source destroys stays on the medium, which keeps the N newest of each named family; families not listed are never pruned; it must run more often than the source's shortest retention window), `--media-guid=GUID` (the disks of the replica by pool GUID, repeat for a rotation),
+newest snapshots), `--vacuum='family:N ...'` with `--passive` (the vacuum: no mirror, what the source destroys stays on the medium, which keeps the N newest of each named family; families not listed are never pruned, unless their name starts with a listed one -- then they count with it; in the GUI it is the retention window, as for a relation; it must run more often than the source's shortest retention window), `--media-guid=GUID` (the disks of the replica by pool GUID, repeat for a rotation),
 `--on-insert=yes` (also run when the disk is plugged in), `--schedule=auto|'30 2 * * *'|on-insert`,
 `--history=all|newest|auto:N` (what the **later** runs carry: every snapshot in between -- the default --,
 only the diff to the newest, or the engine's choice; it says nothing once the last common snapshot is
