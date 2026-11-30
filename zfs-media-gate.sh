@@ -498,7 +498,8 @@ clear_running() {   # only this run's record
 #     policy for a failed transfer: the next run resumes from them. The hold is named here,
 #     with how to release it by hand; this verb does not trade the resume away.
 # rc 0 stopped; 1 nothing running; 3 not copying now (attach/detach/scrub); 4 the engine
-# outlived the stop (a process in D: the medium hangs in the kernel); 5 the run is not the
+# outlived the stop (a process in D: the medium hangs in the kernel), or the run neither ended
+# nor reached its detach in MEDIA_STOP_IDLE seconds after it; 5 the run is not the
 # one that was assessed (pinned stop only).
 # Identity, not numbers (REV FYI on #1405): every pid is carried with its start time from
 # /proc and re-read just before a signal; a pid that now belongs to another process is not
@@ -506,7 +507,21 @@ clear_running() {   # only this run's record
 # start"); a different holder -- the stalled run ended and a new one took the medium in
 # between -- is refused (rc 5), never stopped. The manual `stop` verb passes no pin: it
 # stops whatever copy holds the medium when it is called, and says which.
-stop_desc() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p:$(proc_start "$p")"; stop_desc "$p"; done; }
+# The tree is walked only under a root proved to be the original one (REV-20261130-B01 B1). A
+# child's parent and start time come from ONE read of its stat, and the root's identity is
+# checked after it: a root that still has its start time then had it at that read too.
+proc_pst() { awk '{print $4, $22}' "/proc/$1/stat" 2>/dev/null; }   # "ppid start", one read
+stop_desc() {   # <pid> <start> -> "pid:start" of every descendant of exactly that process
+    local p pp ps
+    same_proc "$1" "$2" || return 0
+    for p in $(pgrep -P "$1" 2>/dev/null); do
+        pp=""; ps=""
+        read -r pp ps <<< "$(proc_pst "$p")"
+        [ "$pp" = "$1" ] && [ -n "$ps" ] && same_proc "$1" "$2" || continue
+        echo "$p:$ps"
+        stop_desc "$p" "$ps"
+    done
+}
 same_proc() { [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]; }   # pid start
 # THE RUN, not one transfer (counterexamples on the package, 2026-11-30). A replica of several
 # sources is one `for s in ...` line that starts the next engine after a failed one, and one
@@ -515,43 +530,58 @@ same_proc() { [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]; }   # pid start
 # descendants, and every further engine the same holder starts, until the holder is gone or at
 # its detach.
 argv_c() { local a b; { IFS= read -r -d '' a; IFS= read -r -d '' b; } 2>/dev/null < "/proc/$1/cmdline"; [ "${b:-}" = -c ]; }
-stop_child() {   # <holder pid> <start> <engine|gate> -> "pid start" of the holder's own child
-    local c t
+stop_child() {   # <holder pid> <start> <engine|detach> -> "pid start" of the holder's own child
+    local c t id
     for c in $(pgrep -P "$1" 2>/dev/null); do
+        id=$(proc_pst "$c")
+        [ "${id%% *}" = "$1" ] || continue
         argv_c "$c" && continue   # `sh -c <cron text>`: forked by the holder, not exec'ed yet
         t=" $(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null)"
         case "$3:$t" in
             engine:*"/snapget.sh "*|engine:*" snapget.sh "*|engine:*"/snapsend.sh "*|engine:*" snapsend.sh "*) ;;
-            gate:*"/zfs-media-gate.sh "*|gate:*" zfs-media-gate.sh "*) ;;
+            detach:*"/zfs-media-gate.sh detach "*|detach:*" zfs-media-gate.sh detach "*) ;;
             *) continue ;;
         esac
-        t=$(proc_start "$c")
-        # The holder must still be the claimed one after the scan (its children are its own).
-        [ -n "$t" ] && same_proc "$1" "$2" && printf '%s %s\n' "$c" "$t"
+        # The same process before and after its command line was read, and the holder still the
+        # claimed one (its children are its own).
+        t=${id#* }
+        same_proc "$c" "$t" && same_proc "$1" "$2" || continue
+        printf '%s %s\n' "$c" "$t"
         return 0
     done
 }
+# kids: every descendant ever proved to be this engine's, kept after it is reparented. A process
+# is added only under a proved root (the engine, or a kept one), never under a reused pid.
+stop_scan() {   # uses the caller's eng, es, kids; -> kids, alive
+    local c
+    for c in $(stop_desc "$eng" "$es"; for c in $kids; do stop_desc "${c%%:*}" "${c#*:}"; done); do
+        case " $kids " in *" $c "*) ;; *) kids="$kids $c" ;; esac
+    done
+    alive=""
+    for c in $kids; do same_proc "${c%%:*}" "${c#*:}" && alive="$alive $c"; done
+    same_proc "$eng" "$es" && alive="$alive $eng:$es"
+    return 0
+}
 stop_engine() {   # <engine pid> <start>; rc 0 gone, 1 still there (STOP_LEFT = its processes in D)
-    local eng="$1" es="$2" c p i kids alive w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
+    local eng="$1" es="$2" c p i kids="" alive="" w="${MEDIA_STOP_WAIT:-10}" ew="${MEDIA_STOP_ENGINE_WAIT:-30}"
     STOP_LEFT=""
-    kids=$(stop_desc "$eng")
+    stop_scan
     same_proc "$eng" "$es" && kill -TERM "$eng" 2>/dev/null
+    stop_scan   # what it started between the first scan and its TERM
     for c in $kids; do same_proc "${c%%:*}" "${c#*:}" && kill -TERM "${c%%:*}" 2>/dev/null; done
-    stop_alive() {   # what is left: the enumerated processes, the engine's present ones, the engine
-        for c in $kids $(stop_desc "$eng"); do same_proc "${c%%:*}" "${c#*:}" && printf '%s ' "$c"; done
-        same_proc "$eng" "$es" && printf '%s:%s ' "$eng" "$es"
-    }
-    for ((i = 0; i < w; i++)); do [ -n "$(stop_alive)" ] || return 0; sleep 1; done
-    for c in $(stop_alive); do
-        p=${c%%:*}; [ "$p" != "$eng" ] || continue
+    for ((i = 0; i < w; i++)); do stop_scan; [ -n "$alive" ] || return 0; sleep 1; done
+    stop_scan
+    for c in $alive; do
+        p=${c%%:*}; [ "$c" != "$eng:$es" ] || continue
         if [ "$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)" = D ]; then STOP_LEFT="$STOP_LEFT $p"
         else same_proc "$p" "${c#*:}" && kill -KILL "$p" 2>/dev/null; fi
     done
-    for ((i = 0; i < ew; i++)); do alive=$(stop_alive); [ -n "$alive" ] || return 0; sleep 1; done
+    for ((i = 0; i < ew; i++)); do stop_scan; [ -n "$alive" ] || return 0; sleep 1; done
     return 1
 }
 stop_run() {
-    local pin="${1:-}" h hp hs e n=0 idle=0
+    local pin="${1:-}" h hp hs e n=0 idle=0 iw="${MEDIA_STOP_IDLE:-30}"
+    case "$iw" in *[!0-9]*) iw=30 ;; esac   # not a number: the wait must stay bounded
     h=$(running_claim)
     if [ -z "$h" ]; then
         say "no copy of '$LABEL' is running -- nothing to stop."; emit stop_none; return 1
@@ -580,8 +610,15 @@ stop_run() {
                 emit stop_stuck; return 4
             fi
         else
-            [ -z "$(stop_child "$hp" "$hs" gate)" ] || break   # at its detach
-            idle=$((idle + 1)); [ "$idle" -lt 4 ] || break
+            [ -z "$(stop_child "$hp" "$hs" detach)" ] || break   # verified at its detach
+            # No engine, no detach, the holder lives: the next source may still start. That is
+            # no proof of an end (REV-20261130-B01 B2), so a wait that runs out is not rc 0.
+            idle=$((idle + 1))
+            if [ "$idle" -gt "$iw" ]; then
+                same_proc "$hp" "$hs" || break
+                say "the copy that was running is ended ($n), but the run of '$LABEL' (pid $hp) lives on with no copy and no detach after $iw s -- NOT proved stopped: it may start the next copy; look at it, then try again."
+                emit stop_stuck; return 4
+            fi
             sleep 1
         fi
         e=$(stop_child "$hp" "$hs" engine)

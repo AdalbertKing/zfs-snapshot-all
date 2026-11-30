@@ -2086,6 +2086,51 @@ else
     _r4=$( . "$STD/id.sh"; same_proc "$_sp" "$_ss"; echo $?)
     check "ST8 identity: the enumerated start matches; another start, an empty one, a gone pid do not" "0|1|1|1" \
           "$_r1|$_r2|$_r3|$_r4"
+    # ST12 (REV-20261130-B01 B1): a tree is walked only under the original engine. The engine's
+    # pid (200) is replaced by another process (start 999) with a child of its own (201): before
+    # the stop, or during its wait. Nothing of the replacement is signalled; a child proved
+    # earlier (202) still is. Discovery, start times, kill and sleep are stand-ins.
+    { grep -E '^(proc_start|same_proc)\(\)' "$REPO/zfs-media-gate.sh"
+      sed -n '/^stop_desc()/,/^stop_run()/p' "$REPO/zfs-media-gate.sh" | sed '$d'; } > "$STD/eng.sh"
+    cat > "$STD/eng-t.sh" <<'EOT'
+. "$1"; F=$3
+[ "$2" = before ] && echo r > "$F.reused"
+r() { [ -e "$F.reused" ]; }
+proc_start() { case "$1" in 200) r && echo 999 || echo 777 ;; 201) echo 888 ;; 202) [ -e "$F.k202" ] || echo 555 ;; esac; }
+pgrep() { case "$2" in 200) r && echo 201 || echo 202 ;; esac; }
+proc_pst() { case "$1" in 201) echo "200 888" ;; 202) echo "200 555" ;; esac; }
+awk() { echo S; }
+sleep() { echo r > "$F.reused"; }
+kill() { echo "$1 $2" >> "$F.sig"; [ "$1 $2" = "-KILL 202" ] && : > "$F.k202"; return 0; }
+MEDIA_STOP_WAIT=1 MEDIA_STOP_ENGINE_WAIT=1
+stop_engine 200 777; echo "rc $?" >> "$F.sig"
+EOT
+    for _when in before during; do
+        rm -f "$STD/e12".*; bash "$STD/eng-t.sh" "$STD/eng.sh" "$_when" "$STD/e12" 2>/dev/null
+        out="$(tr '\n' ',' < "$STD/e12.sig" 2>/dev/null)"
+        if [ "$_when" = before ]; then want="rc 0,"; else want="-TERM 200,-TERM 202,-KILL 202,rc 0,"; fi
+        check "ST12 engine pid reused $_when the stop: only proved processes are signalled" "$want" "$out"
+    done
+    # ST13 (REV-20261130-B01 B2): the next source starts 5 s after the first engine ended. A wait
+    # longer than the gap stops it too; a wait that runs out with the holder alive and no detach
+    # is rc 4, never "stopped".
+    for _idle in 10 1; do
+        : > "$ST_LOG"
+        ST_MODE=many bash -c "bash '$STD/snapget.sh' -e -M -R x dst; sleep 5; bash '$STD/snapget.sh' -e -M -R y dst; exit 0" &
+        ST_H=$!; sleep 0.5
+        printf '%s %s %s\n' "$ST_H" "$(awk '{print $22}' "/proc/$ST_H/stat")" "$(date +%s)" > "$STATE/stp.running"
+        out="$(MEDIA_STOP_IDLE=$_idle g stop stppool stp)"; rc=$?
+        if [ "$_idle" = 10 ]; then
+            check "ST13 a next source 5 s later, wait 10 s: rc 0, both engines stopped, the job is over" "0|2|gone" \
+                  "$rc|$(grep -c interrupted "$ST_LOG")|$(sleep 0.5; kill -0 "$ST_H" 2>/dev/null && echo alive || echo gone)"
+        else
+            check "ST13 the wait runs out first (1 s): rc 4, not proved stopped, the holder lives" "4|alive" \
+                  "$rc|$(kill -0 "$ST_H" 2>/dev/null && echo alive || echo gone)"
+            has "NOT proved stopped" "$out" && ok "ST13 ...and it says so" || bad "ST13 ...says so" "$out"
+            kill "$ST_H" 2>/dev/null; pkill -P "$ST_H" 2>/dev/null
+        fi
+        wait "$ST_H" 2>/dev/null; rm -f "$STATE/stp.running"
+    done
     # ST6: the monitor at CRITICAL stops it by itself (RU5's stall machinery, label rep).
     if type _rurec >/dev/null 2>&1; then
         POOLS="hdd rotpool"; IMPORTABLE=""

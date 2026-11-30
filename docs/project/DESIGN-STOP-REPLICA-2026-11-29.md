@@ -42,7 +42,12 @@ So:
      them all to end, else rc 4.
    - The whole run: after an engine ends, every further engine the same holder starts (the next
      source of the cron line) is stopped the same way, until the holder is gone or at its detach.
-     TERM to the engine alone also keeps a `-R` engine from its next dataset.
+     TERM to the engine alone also keeps a `-R` engine from its next dataset. No engine for
+     `MEDIA_STOP_IDLE` (30 s), the holder alive and no detach: rc 4, not proved stopped
+     (REV-20261130-B01 B2). A restart whose `zfs destroy` after the stopped engine takes longer
+     gives that rc 4 as well.
+   - Descendants are read only under a process proved by PID and start time; a process once
+     proved is followed after it is reparented, one of a reused PID is never adopted (B1).
    - The hold is NOT released (measurement, point 3). The engine keeps its in-flight record
      and its hold after a failed transfer on purpose: they and the medium's receive token
      are how the next run resumes (measured, point 5). The verb names the hold and gives the
