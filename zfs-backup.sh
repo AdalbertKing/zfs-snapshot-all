@@ -482,11 +482,13 @@ front end never edits the config file:
                                     reads was deleted and created again) starts again
                                     on the same disk: a full copy NEXT to the old one,
                                     which is destroyed only after the new one succeeded.
-  zfs-backup.sh scrub-media NAME [--yes]
+  zfs-backup.sh scrub-media NAME [--yes] [--log=PATH] | NAME --new-log
                                     Scrubs the replica's removable medium now, to the
                                     end, then exports it. On its own the gate scrubs a
                                     medium every 30 days after a good copy, waiting at
-                                    most 60 minutes before it pauses and exports.
+                                    most 60 minutes before it pauses and exports. Each
+                                    run writes its own log (--new-log makes one first);
+                                    its last line says whether the disk was exported.
   zfs-backup.sh stop-replica NAME [--yes]
                                     Stops the replica's running copy: every process
                                     under its engine gets TERM, then KILL after 10 s. The
@@ -9449,22 +9451,31 @@ cmd_stop_replica() {
     bash "$gate" stop "$pool" "$name" 2>&1
 }
 
-# scrub-media NAME [--yes] -- the GUI button of owner note #29 (2026-11-29): scrub the
-# replica's removable medium now, to the end. Attached and detached through the gate as a
-# cron run is; between them the gate's `scrub` verb scrubs with no time limit
-# (MEDIA_SCRUB_WAIT=0) whatever the date, and records it for the age monitor. Detach gets
+# scrub-media NAME [--yes] [--log=PATH] | NAME --new-log -- the GUI button of owner note #29
+# (2026-11-29): scrub the replica's removable medium now, to the end. Attached and detached
+# through the gate as a cron run is; between them the gate's `scrub` verb scrubs with no time
+# limit (MEDIA_SCRUB_WAIT=0) whatever the date, and records it for the age monitor. Detach gets
 # no --source, so the medium is NOT marked current: no copy happened.
+#
+# ONE RUN, ONE LOG (REV-20261129-B02 round 3). Every run writes its own log, created with a
+# PENDING first line before anything touches the disk; its LAST line is that run's outcome.
+# `--new-log` only creates such a log and prints its path: the GUI calls it first, so the run
+# record exists before it hands the run to the background with `--log=PATH`. `--yes --log`
+# takes only a log that still holds nothing but its PENDING line: a second launch, or an old
+# log with an outcome in it, is refused. No log, no run: an outcome nobody can read is not given.
 cmd_scrub_media() {
-    local name="" yes=0 config="" a
+    local name="" yes=0 config="" a newlog=0 log=""
     for a in "$@"; do
         case "$a" in
             --yes|-y)   yes=1 ;;
             --config=*) config="${a#*=}" ;;
-            -*)         die "scrub-media: unknown option '$a' (only --yes, --config=)" ;;
+            --new-log)  newlog=1 ;;
+            --log=*)    log="${a#*=}" ;;
+            -*)         die "scrub-media: unknown option '$a' (only --yes, --config=, --new-log, --log=)" ;;
             *)          [ -z "$name" ] || die "scrub-media: takes exactly one NAME"; name="$a" ;;
         esac
     done
-    [ -n "$name" ] || die "usage: zfs-backup.sh scrub-media NAME [--yes]"
+    [ -n "$name" ] || die "usage: zfs-backup.sh scrub-media NAME [--yes] [--log=PATH] | NAME --new-log"
     local resolver_user; resolver_user="$(cron_target_user)"
     cron_context_resolve adopt "$config" "$resolver_user" "" ""
     config="$CRON_CTX_FILE"
@@ -9476,47 +9487,106 @@ cmd_scrub_media() {
     [ -n "$dst" ] || die "scrub-media: [replica:$name] names no dst"
     local pool="${dst%%/*}"
     [ "$media" = removable ] || die "scrub-media: '$name' is not on a removable medium -- its pool stays imported, scrub it directly: zpool scrub $pool"
-    # THE OUTCOME OUTLIVES THE RUN (REV-20261129-B02 B3): the GUI starts this in the
-    # background, so everything it says also goes to a log whose LAST line says whether
-    # the disk was exported. A failed export is also kept by the gate for the age monitor.
     local logdir="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
-    local log="$logdir/$name.scrub-media.log"
+    if [ "$newlog" -eq 1 ]; then
+        scrub_media_new_log "$logdir" "$name" || return 2
+        return 0
+    fi
     echo "scrub-media '$name': attach '$pool' through the gate, scrub it to the end (no time limit; hours on a large disk), then export it."
-    echo "log: $log (its last line says whether the disk was exported)"
+    echo "log: a new file $logdir/$name.scrub-media.<run>.log for each run (its last line says whether the disk was exported)"
     if [ "$yes" -ne 1 ]; then
         echo "plan only. Re-run with --yes to do it. Nothing was changed."
         return 0
     fi
-    mkdir -p "$logdir" 2>/dev/null && : >> "$log" 2>/dev/null || log=/dev/null
-    local rc=0
-    scrub_media_run "$pool" "$name" "$dst" "$guids" 2>&1 | tee -a "$log"; rc=${PIPESTATUS[0]}
+    if [ -z "$log" ]; then
+        log=$(scrub_media_new_log "$logdir" "$name") || return 2
+        log="${log#log: }"
+        echo "log: $log"
+    fi
+    # The log is this run's for the whole run: two launches with one log path cannot both
+    # pass the PENDING check and then write into one file.
+    if ! { exec 9>>"$log"; } 2>/dev/null || ! flock -n 9; then
+        echo "scrub-media: REFUSING --log=$log: another run holds this log -- nothing was done." >&2
+        return 2
+    fi
+    scrub_media_log_ok "$logdir" "$name" "$log" || return 2
+    local rc=0 trc=0
+    scrub_media_run "$pool" "$name" "$dst" "$guids" 2>&1 | tee -a "$log"; rc=${PIPESTATUS[0]} trc=${PIPESTATUS[1]}
+    if [ "$trc" -ne 0 ]; then
+        echo "scrub-media: the log $log could not be written to the end -- whatever it says is not this run's outcome. DO NOT UNPLUG THE DISK until 'zpool list' shows '$pool' is gone." >&2
+        [ "$rc" -eq 0 ] && rc=2
+    fi
     return "$rc"
 }
-# scrub_media_run POOL NAME DST GUIDS: attach, scrub, detach; the last line is the outcome.
-scrub_media_run() {
-    local pool="$1" name="$2" dst="$3" guids="$4"
-    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0 d_rc=0 g
-    echo "$(date '+%F %T') scrub-media '$name' start"
-    bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
-    if [ "$a_rc" -ne 0 ]; then
-        echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done"
+# scrub_media_log_ok LOGDIR NAME LOG: rc 0 only for a run log of NAME in LOGDIR that holds
+# nothing but its PENDING line -- a second launch, or a log with an outcome, is refused.
+scrub_media_log_ok() {
+    local logdir="$1" name="$2" log="$3"
+    case "$log" in
+        "$logdir/$name.scrub-media."*.log) ;;
+        *) echo "scrub-media: REFUSING --log=$log: not a run log of '$name' in $logdir -- nothing was done." >&2; return 1 ;;
+    esac
+    if [ ! -f "$log" ] || [ "$(grep -c '' "$log" 2>/dev/null)" != 1 ] || ! grep -q '^PENDING run ' "$log" 2>/dev/null; then
+        echo "scrub-media: REFUSING --log=$log: it is not a fresh PENDING log (missing, or a run already wrote to it) -- nothing was done." >&2
         return 1
     fi
-    # The identity is pinned here (B1): the scrub and the detach act only on this GUID.
-    g="$(zpool get -H -o value guid "$pool" 2>/dev/null)"
+}
+# scrub_media_new_log LOGDIR NAME: create this run's log with its PENDING line (noclobber: a
+# name already there is never reused) and print "log: PATH". rc 1 = no log; its callers return 2, so no run.
+scrub_media_new_log() {
+    local logdir="$1" name="$2" id log
+    id="$(date '+%Y%m%d-%H%M%S').$$"
+    log="$logdir/$name.scrub-media.$id.log"
+    if ! mkdir -p "$logdir" 2>/dev/null \
+       || ! ( set -o noclobber; printf 'PENDING run %s: scrub-media %s was started; DO NOT UNPLUG THE DISK until the last line of this file says it was exported.\n' "$id" "$name" > "$log" ) 2>/dev/null; then
+        echo "scrub-media: REFUSING: cannot create the run log $log -- without it nobody can read the outcome, so nothing was started." >&2
+        return 1
+    fi
+    echo "log: $log"
+}
+# scrub_media_run POOL NAME DST GUIDS: attach, scrub, detach; the last line is the outcome.
+# Round 3: the pin is the GUID the gate's attach verified (MEDIA_ATTACH_GUID_FILE), and "the
+# disk can be unplugged" needs detach rc 0 AND the word `exported` that this run's detach wrote
+# (MEDIA_OUTCOME). Both files live in a private directory of this run only.
+scrub_media_run() {
+    local pool="$1" name="$2" dst="$3" guids="$4"
+    local gate="$SCRIPT_DIR/zfs-media-gate.sh" a_rc=0 s_rc=0 d_rc=0 g run out
+    echo "$(date '+%F %T') scrub-media '$name' start"
+    if ! run=$(mktemp -d "${TMPDIR:-/tmp}/scrub-media.XXXXXX" 2>/dev/null); then
+        echo "$(date '+%F %T') scrub-media '$name' END rc=2: no private run directory could be made -- nothing was done."
+        return 2
+    fi
+    MEDIA_ATTACH_GUID_FILE="$run/guid" bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
+    if [ "$a_rc" -ne 0 ]; then
+        rm -rf "$run"
+        echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done by this run; this log does not say the disk can be unplugged."
+        return 1
+    fi
+    g=$(head -n 1 "$run/guid" 2>/dev/null)
+    case "$g" in
+        ''|*[!0-9]*)
+            rm -rf "$run"
+            echo "$(date '+%F %T') scrub-media '$name' END rc=2: attach did not hand over the identity it verified -- no scrub and no export; '$pool' stays as attach left it. DO NOT UNPLUG THE DISK."
+            return 2 ;;
+    esac
     # The gate's own verb: it scrubs whoever imported the pool. The detach then exports only
     # what attach imported (the scrub is finished, so it does not scrub again: not due).
     MEDIA_SCRUB_GUID="$g" MEDIA_SCRUB_WAIT=0 bash "$gate" scrub "$pool" "$name"; s_rc=$?
-    MEDIA_SCRUB_GUID="$g" bash "$gate" detach "$pool" "$name" --engine-rc "$s_rc"; d_rc=$?
+    MEDIA_SCRUB_GUID="$g" MEDIA_OUTCOME="$run/outcome" bash "$gate" detach "$pool" "$name" --engine-rc "$s_rc"; d_rc=$?
+    out=$(head -n 1 "$run/outcome" 2>/dev/null); rm -rf "$run"
     if [ "$d_rc" -ne 0 ]; then
-        echo "$(date '+%F %T') scrub-media '$name' END rc=2: scrub rc=$s_rc; '$pool' was NOT exported (gate rc=$d_rc). DO NOT UNPLUG THE DISK."
+        echo "$(date '+%F %T') scrub-media '$name' END rc=2: scrub rc=$s_rc; '$pool' was NOT exported (gate rc=$d_rc, ${out:-no outcome}). DO NOT UNPLUG THE DISK."
         return 2
     fi
-    if zpool list -H -o name "$pool" >/dev/null 2>&1; then
-        echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' stays imported (this run did not import it)."
-    else
-        echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' exported -- the disk can be unplugged."
-    fi
+    case "$out" in
+        exported)
+            echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' exported -- the disk can be unplugged." ;;
+        left_alone)
+            echo "$(date '+%F %T') scrub-media '$name' END rc=$s_rc: scrub rc=$s_rc; '$pool' stays imported (this run did not import it). DO NOT UNPLUG THE DISK: export it by hand first (zpool export $pool)." ;;
+        *)
+            echo "$(date '+%F %T') scrub-media '$name' END rc=2: scrub rc=$s_rc; detach gave no export outcome (${out:-none}). DO NOT UNPLUG THE DISK."
+            return 2 ;;
+    esac
     return "$s_rc"
 }
 

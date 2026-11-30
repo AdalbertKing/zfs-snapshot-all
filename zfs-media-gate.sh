@@ -202,6 +202,12 @@ EXPORTREC="$STATE_DIR/$LABEL.export"
 
 say() { [ "$QUIET" -eq 1 ] || printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
 emit() {
+    # The per-run outcome (REV-20261129-B02 round 3): scrub-media hands detach a file of its
+    # own run and calls the disk safe to unplug only on the word `exported` found there.
+    if [ -n "${MEDIA_OUTCOME:-}" ]; then
+        { printf '%s\n' "$1" > "$MEDIA_OUTCOME.tmp.$$" && mv -f "$MEDIA_OUTCOME.tmp.$$" "$MEDIA_OUTCOME"; } 2>/dev/null \
+            || rm -f "$MEDIA_OUTCOME.tmp.$$" 2>/dev/null
+    fi
     [ -n "$STATS" ] || return 0
     printf '{"time":"%s","script":"%s","pool":"%s","label":"%s","verb":"%s","status":"%s"}\n' \
         "$(date -u +%FT%TZ)" "$(basename "$0")" "$POOL" "$LABEL" "$VERB" "$1" \
@@ -284,6 +290,28 @@ scrub_record() {   # <state> [errors] [health]
 # checks that the pool under that name is still it. Empty or unreadable = not the same.
 SCRUB_GUID=""
 same_medium() { local g; g="$(pool_guid)"; [ -n "$SCRUB_GUID" ] && [ -n "$g" ] && [ "$g" = "$SCRUB_GUID" ]; }
+# A pin passed by scrub-media (REV-20261129-B02 round 3): SET means required. Set but empty or
+# not a number is a failed pin and is refused; unset is a direct call that pins what is there.
+scrub_pin() {   # -> SCRUB_GUID; rc 1 = the required pin is missing or malformed
+    if [ "${MEDIA_SCRUB_GUID+set}" = set ]; then
+        case "$MEDIA_SCRUB_GUID" in
+            ''|*[!0-9]*) say "REFUSING: the medium identity scrub-media verified at its attach is missing or malformed ('$MEDIA_SCRUB_GUID') -- '$POOL' is neither scrubbed nor exported by this run."
+                         return 1 ;;
+        esac
+        SCRUB_GUID="$MEDIA_SCRUB_GUID"
+    else
+        SCRUB_GUID="$(pool_guid)"
+    fi
+}
+# The GUID attach accepted, for scrub-media (round 3): the pin is what attach verified, never a
+# medium adopted after attach returned. Not written = the caller fails closed.
+publish_guid() {   # <guid>
+    [ -n "${MEDIA_ATTACH_GUID_FILE:-}" ] || return 0
+    case "$1" in ''|*[!0-9]*) return 0 ;; esac
+    { printf '%s\n' "$1" > "$MEDIA_ATTACH_GUID_FILE.tmp.$$" && mv -f "$MEDIA_ATTACH_GUID_FILE.tmp.$$" "$MEDIA_ATTACH_GUID_FILE"; } 2>/dev/null \
+        || rm -f "$MEDIA_ATTACH_GUID_FILE.tmp.$$" 2>/dev/null
+    return 0
+}
 # scrub_window: rc 0 = done, paused, not due or not started (the export may follow);
 # rc 3 = the pool under this name is no longer the medium of SCRUB_GUID -- nothing more is
 # done to it by name, and the caller must not export it.
@@ -503,9 +531,9 @@ mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>
 if [ "$VERB" = scrub ]; then
     imported || { say "'$POOL' is not imported -- nothing to scrub."; exit 1; }
     MEDIA_SCRUB_FORCE=1
-    # The identity is pinned (REV-20261129-B02 B1): `scrub-media` passes the GUID it read
-    # right after its attach (MEDIA_SCRUB_GUID); a direct call pins what is there now.
-    SCRUB_GUID="${MEDIA_SCRUB_GUID:-$(pool_guid)}"
+    # The identity is pinned (REV-20261129-B02 B1, round 3): `scrub-media` passes the GUID its
+    # attach verified (MEDIA_SCRUB_GUID, required once set); a direct call pins what is there.
+    scrub_pin || { emit scrub_pin_missing; exit 2; }
     rm -f "$SCRUBREC.tmp."* 2>/dev/null || :
     _sb=$(date +%s)
     scrub_window || exit 2
@@ -1133,6 +1161,7 @@ EOF
                 mkdir -p "$STATE_DIR" 2>/dev/null && date '+%Y-%m-%d %H:%M:%S' > "$SEEN" 2>/dev/null || :
                 media_preflight ours
                 say "medium '$POOL' for '$LABEL' is already imported AND carries this package's ownership marker -- a previous run was interrupted before it could export. Keeping ownership; this run will export it when it is done."
+                publish_guid "$(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -n 1)"   # the marker's GUID, which marker_is_ours matched
                 emit present_ours_resumed; exit 0 ;;
             2)  # A marker exists and we cannot match it to the pool in the slot.
                 say "REFUSING: '$LABEL' still holds an ownership marker for '$POOL', but this run cannot match it to the pool that is imported now (marker guid: $(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -1 | sed 's/^$/none/'); pool guid: $(pool_guid | sed 's/^$/unreadable/')). Exporting could hit the wrong disk and clearing the marker would discard the only record that an export is still owed. A human is needed."
@@ -1143,6 +1172,7 @@ EOF
         mkdir -p "$STATE_DIR" 2>/dev/null && date '+%Y-%m-%d %H:%M:%S' > "$SEEN" 2>/dev/null || :
         media_preflight theirs
         say "medium '$POOL' for '$LABEL' was ALREADY imported -- using it, and detach will leave it as it found it."
+        publish_guid "$(pool_guid)"
         emit present_not_ours; exit 0
     fi
 
@@ -1178,9 +1208,10 @@ EOF
     #
     # So a failure here is a hard error, and the error path first puts the
     # machine back the way it found it.
+    _ag="$(pool_guid)"   # one read: the marker and the published pin carry the same GUID
     if ! mkdir -p "$STATE_DIR" 2>/dev/null || ! printf 'pool=%s
 guid=%s
-' "$POOL" "$(pool_guid)" > "$OURS" 2>/dev/null; then
+' "$POOL" "$_ag" > "$OURS" 2>/dev/null; then
         say "could not record that this run imported '$POOL' (state dir: $STATE_DIR). Without that marker nothing would ever export it again, so this run will not proceed as if it had one."
         if bounded_export; then
             say "'$POOL' was exported again -- the machine is as it was before this run, and nothing was transferred."
@@ -1223,6 +1254,7 @@ guid=%s
     media_preflight new
 
     say "imported '$POOL' for '$LABEL' -- this run will export it again when it is done."
+    publish_guid "$_ag"
     emit imported; exit 0
     ;;
 
@@ -1354,7 +1386,7 @@ detach)
     # after it (REV-20261129-B02 B1): another medium under the same name in the meantime is
     # neither paused nor exported, and our marker stays as the record of the export owed.
     if [ "$ENGINE_RC" = 0 ]; then
-        SCRUB_GUID="$(pool_guid)"
+        scrub_pin || { export_record refused; emit export_refused_identity; exit 2; }
         scrub_window; _swrc=$?
         marker_is_ours; _own=$?
         if [ "$_swrc" -ne 0 ] || [ "$_own" -ne 0 ]; then
@@ -1363,9 +1395,13 @@ detach)
         fi
     fi
     # The scrub-media button (B1): the GUID it read after its own attach must still be there.
-    if [ -n "${MEDIA_SCRUB_GUID:-}" ] && [ "$(pool_guid)" != "$MEDIA_SCRUB_GUID" ]; then
-        say "REFUSING to export '$POOL': it is not the medium scrub-media attached (guid $MEDIA_SCRUB_GUID, now $(pool_guid | sed 's/^$/unreadable/')). The ownership marker is kept."
-        export_record refused; emit export_refused_identity; exit 2
+    # Round 3: a pin that is set is required -- empty or malformed is refused like a mismatch.
+    if [ "${MEDIA_SCRUB_GUID+set}" = set ]; then
+        scrub_pin || { export_record refused; emit export_refused_identity; exit 2; }
+        if ! same_medium; then
+            say "REFUSING to export '$POOL': it is not the medium scrub-media attached (guid $MEDIA_SCRUB_GUID, now $(pool_guid | sed 's/^$/unreadable/')). The ownership marker is kept."
+            export_record refused; emit export_refused_identity; exit 2
+        fi
     fi
     bounded_export; _erc=$?
     if [ "$_erc" -eq 0 ]; then
