@@ -125,10 +125,21 @@ before `bounded_export`:
   run in between. Our interrupted import needs the marker's GUID to equal it as well. A
   change means rc 2, no pin, nothing exported, and the marker kept. A new import must have a
   readable, allowed GUID, the same as the id it was imported by when there was one. Otherwise
-  it is exported again and refused.
+  it is refused (round 5: and not exported).
 - **One success status.** Only the success line of `scrub_media_run` ends `SAFE TO UNPLUG.`
   Every other END line, attach busy or failed included, ends `DO NOT UNPLUG THE DISK.` The
   GUI tells the operator to wait for `SAFE TO UNPLUG`.
+
+- **Round 5: no export of an identity that is not proved.** The GUID is read once right after
+  the import, before the dataset check. Every export attach makes goes through
+  `attach_put_back`: the pool under the name must still be that GUID. A GUID that is
+  unreadable, not allowed or not the imported id is never exported. The gate then says DO NOT
+  UNPLUG, writes the export record (`age` keeps warning while the pool is imported) and, when
+  the disk was imported by id, keeps that id in the ownership marker, so `detach` can export it
+  only when that disk is back under the name. The same holds for the dataset refusal, the
+  preflight refusal of a new or our interrupted import, and an unwritable marker.
+- **Round 5: the initial state too.** The PENDING line ends `DO NOT UNPLUG THE DISK.`; the GUI
+  waits for an END line that ends `SAFE TO UNPLUG.`
 
 ## Limits
 
