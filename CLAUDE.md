@@ -33,14 +33,14 @@ The default role for Claude in this repository is **implementer**. A cycle is WO
    from the Reviewer's current text. An older response of yours may still say `IMPLEMENTED`;
    the ledger plus the current reviewer file wins.
 4. `IMPLEMENTED | Reviewer` is waiting for a verdict. Do not change that submitted code behind
-   its SHA, and **do not wait**: go on with the current package, then the next dependency-ready
-   item of `docs/project/FINISZ-BACKLOG.md` under the Owner's current direction.
+   its SHA. Finish what the Owner ordered, then stop: the code is frozen (WORKFLOW S4.3). Never
+   start a backlog item, a finding or a note on your own, and never propose one in a report.
 5. `APPROVED` and `RISK-ACCEPTED` are finished. With the Owner's word for that version or stage
-   and `main` green, publish (WORKFLOW S7). Without the word, ask once and go on. Never publish,
+   and `main` green, publish (WORKFLOW S7). Without the word, ask once and stop. Never publish,
    push to `zfsbackup` or update hosts without it; pass `--accept-open-review=REV-...` only when
    the Owner names those REVs.
 6. Never say "nothing from the Reviewer" or "nothing to do" without having read #1383 in this
-   cycle and the backlog.
+   cycle.
 
 ## Delivery
 
