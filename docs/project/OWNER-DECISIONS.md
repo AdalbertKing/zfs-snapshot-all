@@ -836,3 +836,9 @@ skończył się na zielono. Implementer czytał tylko #1383, a nie listę PR-ów
 | odłożone | S6 (bez macierzy dla zmiany samych plików recenzji): najpierw pomiar na próbnym PR |
 
 Bez nowego REV i bez dodatkowej zgody. Nie upoważnia do wydania ani do działań na produkcji.
+
+## 2026-11-30 — słowo na wydanie 1.0.36
+
+Na pytanie „Wydać 1.0.36: Tak, wydaj czy Jeszcze nie?” właściciel odpowiedział: „Tak, wydaj”.
+Zakres: main `e7056f26` (REV-20261129-B01, REV-20261129-B02, REV-20261130-B01, REV-20261130-B02,
+wszystkie APPROVED) i ten PR z samymi dokumentami.

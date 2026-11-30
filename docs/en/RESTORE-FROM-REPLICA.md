@@ -94,6 +94,10 @@ taken from under the operator.
 
 ## Good to know
 
+**How long reading takes.** Measured 2026-11-30: a 1.8 TB 2.5" USB disk, one encrypted zvol read raw
+to `/dev/null`, 10 minutes: 92 MB/s on average, about 2.4 h for 800 GB. That is the reading alone;
+writing to the target was not measured and can be slower.
+
 **The config must be named** when a host has more than one. Each belongs to a
 different account and carries different relations; choosing for the operator could
 aim the restore by someone else's records.
