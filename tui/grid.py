@@ -282,13 +282,13 @@ class Grid(object):
                 f["value"] = v
         countable = [r for r in self.rows if r.get("can_off", True)]
         if countable and not any(r.get("on") for r in countable):
-            self.msg = _(self.spec.get("msg_none") or u"Zostaw włączony choć jeden szczebel.")
+            self.msg = _(u"Zostaw włączony choć jeden szczebel.")
             return False
         for r in self.rows:
             if r.get("on") and r.get("value") not in ("-",) and r.get("editable", True):
                 v = r["value"]
                 if not v.isdigit() or int(v) < (0 if r.get("zero_ok") else 1):
-                    self.msg = _(self.spec.get("msg_zero") or u"%s: podaj liczbę większą od zera (albo wyłącz szczebel).") % r["label"]
+                    self.msg = _(u"%s: podaj liczbę większą od zera (albo wyłącz szczebel).") % r["label"]
                     return False
         return True
 
@@ -339,34 +339,22 @@ class Grid(object):
                 add(u"   " + _(ch["locked"]))
             add(u"")
         head = [_(x) for x in (self.spec.get("head") or [u"SZCZEBEL", u"TRZYMA", u""])]
-        # Szerokosc kolumn: co najmniej jak dotad (16 i 14), szersza, gdy etykieta albo druga
-        # kolumna tego wymaga (rodziny migawek w odkurzaczu); reszta miejsca na trzecia.
-        hd = (head + [u"", u"", u""])[:3]
-        refs = [r["ref"] for r in self.rows if r.get("ref") is not None]
-        cm = max([14] + ([len(hd[1])] + [len(x) for x in refs] if refs else []))
-        cl = max([16] + [len(_(r["label"])) for r in self.rows])
-        cl = max(16, min(cl, w - 2 - 6 - 1 - cm - 1 - max(10, len(hd[2]))))
-
-        def lab_(r):
-            t = _(r["label"])
-            return (t if len(t) <= cl else t[:cl - 1] + u"…").ljust(cl)
-
-        add(u"      %s %s %s" % (hd[0].ljust(cl), hd[1].ljust(cm), hd[2]))
+        add(u"      %-16s %-14s %s" % tuple((head + [u"", u"", u""])[:3]))
         for i, r in enumerate(self.rows):
             on = u"[X]" if r.get("on") else u"[ ]"
             if not r.get("can_off", True):
                 on = u"   "
             val = r.get("value")
             if r.get("ref") is not None:
-                mid = r["ref"].ljust(cm)
+                mid = u"%-14s" % r["ref"]
                 vtxt = (u"%s %s" % (val, r.get("unit") or "")).strip() if r.get("on") else u"—"
-                text = u"  %s %s %s %s" % (on, lab_(r), mid, vtxt)
-                vpos = 2 + 3 + 1 + cl + 1 + cm + 1
+                text = u"  %s %-16s %s %s" % (on, _(r["label"]), mid, vtxt)
+                vpos = 2 + 3 + 1 + 16 + 1 + 14 + 1
                 qtxt = None
             else:
                 vtxt = (u"%s %s" % (val, r.get("unit") or "")).strip() if (val not in ("", "-") and r.get("on")) else u"—"
-                text = u"  %s %s %-13s" % (on, lab_(r), vtxt)
-                vpos = 2 + 3 + 1 + cl + 1
+                text = u"  %s %-16s %-13s" % (on, _(r["label"]), vtxt)
+                vpos = 2 + 3 + 1 + 16 + 1
                 qtxt = (u"[X]" if r.get("q") else u"[ ]") if r.get("q") is not None else (u" — " if r.get("ref") is None else None)
                 if qtxt is not None:
                     text += u" " + qtxt

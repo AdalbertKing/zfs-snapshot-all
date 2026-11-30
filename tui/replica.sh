@@ -238,136 +238,16 @@ add_guid() {   # <id> -> GUIDS bez powtórzeń
 # kopia jest lokalna, więc bez kompresji, szyfru i limitu łącza. Zmiana idzie tym samym
 # add-replica co cały kreator (plan, potem Uruchom), z pozostałymi ustawieniami bez zmian.
 eng_hist_words() { case "$1" in all) echo "$(T 'wszystkie migawki pomiędzy')" ;; newest) echo "$(T 'tylko różnica do najnowszej')" ;; auto:*) echo "$(T 'auto (po %s odstępach tylko różnica)' "${1#auto:}")" ;; *) echo "$1" ;; esac; }
-# ODKURZACZ: ILE NA DYSKU -- okno-tabela (właściciel 2026-11-30, "zrób tabelkę"): rodziny migawek
-# źródła w wierszach, to samo okno co retencja relacji (tui/grid.py). Wynik jak dotąd:
-# "rodzina:liczba ..." dla --vacuum. delsnaps dopasowuje POCZĄTEK nazwy, więc rodzina, której
-# nazwa zaczyna się od innej rodziny, nie ma własnego wiersza -- liczy się z tą krótszą (uwaga pod tabelą).
-vac_editor() {   # <tytuł> <bieżąca siatka> -> VAC_OUT; 1 = Wstecz
-    local s rf="-r" max a b clash
-    [ "$REC" = yes ] || rf="-d 1"
-    info "$1" "$(T 'Czytam migawki źródła...')"
-    : >"$TMPD/vacsnaps"; : >"$TMPD/vacx"
-    for s in ${SRCS//,/ }; do
-        # shellcheck disable=SC2086
-        zfs list -Hp -t snapshot -o name,creation $rf "$s" 2>/dev/null >>"$TMPD/vacsnaps" || {
-            wt --title "$1" --msgbox "$(Tv 'Nie udało się odczytać migawek źródła $s. Nic nie zmieniono.' '$s' "$s")" 8 "$W"
-            return 1
-        }
+vac_ok() {   # odkurzacz: spacjami rodzina:liczba (rodzina [A-Za-z0-9._-], liczba całkowita > 0 bez zera z przodu); co najmniej jeden wpis
+    local t n=0 toks
+    read -ra toks <<<"$1"
+    for t in "${toks[@]}"; do
+        n=$((n + 1))
+        case "${t%%:*}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+        case "$t" in *:*) ;; *) return 1 ;; esac
+        case "${t#*:}" in ''|*[!0-9]*|0*) return 1 ;; esac
     done
-    for s in ${XARGS[@]+"${XARGS[@]}"}; do printf '%s\n' "${s#--exclude-child=}" >>"$TMPD/vacx"; done
-    geom; max=$((H - 13)); [ "$max" -lt 5 ] && max=5
-    if ! "$PY" - "$TMPD/vacsnaps" "$TMPD/vacx" "$EXFAM" "$2" "$max" "$TMPD/vacspec.json" "$1" <<'PYEOF'
-import io, json, re, sys
-import os as _os
-_C = json.load(io.open(_os.environ["ZFS_TUI_CAT"], encoding="utf-8")) if _os.environ.get("ZFS_TUI_CAT") else {}
-def _(s): return _C.get(s, s)
-snaps, xf, exfam, cur, cap, out, title = sys.argv[1:8]
-cap = int(cap)
-DEF = [("automated_hourly", "48"), ("automated_daily", "30"), ("automated_weekly", "8"),
-       ("automated_monthly", "12"), ("automated_yearly", "3")]
-dflt = dict(DEF)
-pos = dict((d, i) for i, (d, _n) in enumerate(DEF))
-DATE = r"[_-]?(\d{4}-\d\d-\d\d|\d{8})"
-have = {}
-for t in cur.split():
-    if ":" in t:
-        f, n = t.rsplit(":", 1)
-        have[f] = n
-xre = [re.compile(x.strip()) for x in io.open(xf, encoding="utf-8") if x.strip()]
-skip = tuple(x for x in exfam.split(",") if x and x != "-") + ("replica_",)
-per, fams, undated = {}, {}, set()
-for line in io.open(snaps, encoding="utf-8", errors="replace"):
-    p = line.rstrip("\r\n").split("\t")
-    if len(p) != 2 or "@" not in p[0] or not p[1].isdigit():
-        continue
-    ds, name = p[0].split("@", 1)
-    if any(x.search(ds) for x in xre) or name.startswith(skip):
-        continue
-    per.setdefault(ds, []).append((name, int(p[1])))
-    f = re.sub(DATE + r".*$", "", name)
-    if f == name or not re.match(r"^[A-Za-z0-9._-]+$", f):
-        undated.add(name)
-    else:
-        fams[f] = fams.get(f, 0) + 1
-
-
-def now(f):     # (sztuki, sekundy) datasetu, ktory ma tej rodziny najwiecej -- po poczatku nazwy, jak delsnaps
-    best = (0, 0)
-    for lst in per.values():
-        t = [c for n, c in lst if n.startswith(f)]
-        if t:
-            best = max(best, (len(t), max(t) - min(t)))
-    return best
-
-
-def span(s):
-    if s < 60:
-        return u""
-    if s < 2 * 3600:
-        return u"%d min" % round(s / 60.0)
-    if s < 48 * 3600:
-        return u"%d h" % round(s / 3600.0)
-    return _(u"%d dni") % round(s / 86400.0)
-
-
-# Wpisane wczesniej zawsze maja wiersz; z reszty tylko rodziny, ktorych nazwa nie zaczyna sie od innej.
-base = set(fams) | set(have)
-names = list(have)
-for f in sorted(fams, key=lambda x: (pos.get(x, 99), -fams[x], x)):
-    if f not in have and not any(o != f and f.startswith(o) for o in base):
-        names.append(f)
-if not names:
-    names = [d for d, _n in DEF]
-shown = names[:max(cap, len(have))]
-extra = len(names) - len(shown)
-shown.sort(key=lambda f: pos.get(f, 99))
-rows, short = [], None
-for f in shown:
-    n, sec = now(f)
-    sp = span(sec)
-    ref = _(u"brak na źródle") if n == 0 else (_(u"%d szt.") % n) + ((u", " + sp) if sp else u"")
-    rows.append({"key": f, "label": f, "on": (f in have if have else f in dflt), "can_off": True,
-                 "value": have.get(f) or dflt.get(f, "7"), "unit": _(u"szt."), "ref": ref, "q": None, "family": None})
-    if sp and (short is None or sec < short[0]):
-        short = (sec, f, sp)
-note = [_(u"Kopiowane są wszystkie migawki; tu ustawiasz, ile zostaje na dysku."),
-        _(u"Liczba = sztuki rodziny na dataset. Bez kratki: z tej rodziny nic nie jest kasowane.")]
-for f in shown:
-    longer = sorted(x for x in base | undated if x != f and x.startswith(f) and not re.match(DATE, x[len(f):]))
-    if longer:
-        note.append(_(u"%s liczy też: %s (nazwa zaczyna się tak samo).")
-                    % (f, u", ".join(longer[:2]) + (u" …" if len(longer) > 2 else u"")))
-if extra:
-    note.append(_(u"Rodzin poza tabelą: %d; nic z nich nie jest kasowane.") % extra)
-if not per:
-    note.append(_(u"Na źródle nie ma jeszcze migawek."))
-if short:
-    note.append(_(u"Najkrócej źródło trzyma %s: %s -- odkurzacz musi biec częściej.") % (short[1], short[2]))
-json.dump({"title": title, "head": [_(u"Rodzina"), _(u"Na źródle teraz"), _(u"Na dysku zostaje")],
-           "rows": rows, "note": note,
-           "msg_none": _(u"Zaznacz choć jedną rodzinę."),
-           "msg_zero": _(u"%s: podaj liczbę większą od zera (albo zdejmij kratkę).")},
-          io.open(out, "w", encoding="utf-8"), ensure_ascii=False)
-PYEOF
-    then
-        wt --title "$1" --msgbox "$(T 'Nie udało się przygotować tabeli rodzin. Nic nie zmieniono.')" 8 "$W"
-        return 1
-    fi
-    while :; do
-        clear 2>/dev/null
-        # shellcheck disable=SC2086
-        ${ZFS_GRID:-$PY $HERE/tui/grid.py} --spec "$TMPD/vacspec.json" --out "$TMPD/vacout.json" || return 1
-        VAC_OUT="$("$PY" -c '
-import io, json, sys
-print(" ".join("%s:%d" % (r["key"], int(r["value"])) for r in json.load(io.open(sys.argv[1], encoding="utf-8"))["rows"] if r["on"]))' "$TMPD/vacout.json" | tr -d '\r')"
-        # gen-cron odmawia dwóch rodzin, z których jedna jest początkiem drugiej -- mówimy to od razu.
-        clash=""
-        for a in $VAC_OUT; do for b in $VAC_OUT; do
-            [ "$a" = "$b" ] || case "${b%%:*}" in "${a%%:*}"*) clash="${a%%:*} / ${b%%:*}" ;; esac
-        done; done
-        [ -z "$clash" ] && { [ -n "$VAC_OUT" ]; return; }
-        wt --title "$1" --msgbox "$(Tv 'Nie można zaznaczyć obu: $clash -- nazwa jednej jest początkiem drugiej, więc pierwsza liczyłaby obie.' '$clash' "$clash")" 9 "$W"
-    done
+    [ "$n" -gt 0 ]
 }
 replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez zmian
     local p_pas="$PASSIVE" p_keep="$KEEP" p_h="$HIST" p_vac="$VAC" items v N
@@ -414,8 +294,10 @@ replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez 
                    keep "$(T 'Trzymaj N ostatnich kopii -- własna historia dysku, niezależna od kolektora')" \
                    vacuum "$(T 'Odkurzacz -- N migawek z każdej rodziny źródła')" || continue
                 if [ "$WT_OUT" = vacuum ]; then
-                    vac_editor "$(T 'odkurzacz -- ile na dysku')" "$p_vac" || continue
-                    p_pas=yes; p_keep=""; p_h=all; p_vac="$VAC_OUT"
+                    wt --title "$(T 'odkurzacz -- ile na dysku')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+                       --inputbox "$(T 'Ile migawek każdej rodziny ma zostawać na dysku?\nRodzina:liczba, spacjami. Rodziny spoza listy nie są kasowane.')" 11 "$W" "${p_vac:-automated_hourly:48 automated_daily:30 automated_weekly:8 automated_monthly:12 automated_yearly:3}" || continue
+                    vac_ok "$WT_OUT" || { wt --title "$(T 'Nieprawidłowy wpis')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- rodzina:liczba (liczba większa od 0), np. automated_hourly:48.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue; }
+                    p_pas=yes; p_keep=""; p_h=all; p_vac="$WT_OUT"
                 elif [ "$WT_OUT" = keep ]; then
                     wt --title "$(T 'Ile kopii na dysku')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
                        --inputbox "$(T 'Ile ostatnich kopii (migawek replica_) ma zostawać na dysku?')" 9 "$W" "${p_keep:-12}" || continue
@@ -707,9 +589,15 @@ PYEOF
         [ -n "$WT_OUT" ] || { step=25; continue; }
         KEEP="$WT_OUT"
         step=3 ;;
-    27) # Odkurzacz (#42): tabela rodzin; --vacuum zbiera migawki źródła, skasowane na źródle zostają.
-        vac_editor "$(rtitle 3 "$(T 'odkurzacz -- ile na dysku')")" "$VAC" || { step=25; continue; }
-        VAC="$VAC_OUT"
+    27) # Odkurzacz (#42): siatka rodzina:liczba; --vacuum zbiera migawki źródła, skasowane na źródle zostają.
+        while :; do
+            wt --title "$(rtitle 3 "$(T 'odkurzacz -- ile na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+               --inputbox "$(T 'Ile migawek każdej rodziny ma zostawać na dysku?\nRodzina:liczba, spacjami. Rodziny spoza listy nie są kasowane.')" 11 "$W" "${VAC:-automated_hourly:48 automated_daily:30 automated_weekly:8 automated_monthly:12 automated_yearly:3}" || { WT_OUT=""; break; }
+            vac_ok "$WT_OUT" || { wt --title "$(T 'Nieprawidłowy wpis')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- rodzina:liczba (liczba większa od 0), np. automated_hourly:48.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue; }
+            break
+        done
+        [ -n "$WT_OUT" ] || { step=25; continue; }
+        VAC="$WT_OUT"
         step=3 ;;
     3)  # rodzaj nośnika -- PRZED wyborem nośnika (P5, uwaga 7): od niego zależy lista
         wt --title "$(rtitle 4 "$(T 'rodzaj nośnika')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$MEDIA" \

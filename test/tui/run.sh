@@ -5433,17 +5433,10 @@ case "$1" in
 esac
 EOF
 printf '#!/bin/sh\ncase "$1" in list) echo hdd ;; import) printf "   pool: repl\\n     id: 4242\\n" ;; esac\nexit 0\n' > "$RP/bin/zpool"
-printf '#!/bin/sh\necho "zfs $*" >> "$NR_DIR/zb.log"\ncase "$*" in *"-t filesystem,volume"*) printf "hdd\\nhdd/backups\\nhdd/backups/192.168.28.96\\nhdd/backups/192.168.28.96/hdd/vm\\nhdd/data\\n" ;; *"-t snapshot -o name,creation"*) [ -n "$RP_VSNAPS" ] && cat "$RP_VSNAPS"; exit "${RP_VRC:-0}" ;; esac\nexit 0\n' > "$RP/bin/zfs"
-cat > "$RP/bin/grid" <<'EOF'
-#!/bin/bash
-# kolejne wywolanie okna bierze kolejna grupe klawiszy z RP_GRID_KEYS (rozdzielone '|')
-n=$(cat "$NR_DIR/grid.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$NR_DIR/grid.n"
-k=$(printf '%s' "$RP_GRID_KEYS" | cut -d'|' -f"$n"); [ -n "$k" ] || k=esc
-$GRID_CMD --keys "$k" "$@" >> "$NR_DIR/grid.out"
-EOF
+printf '#!/bin/sh\necho "zfs $*" >> "$NR_DIR/zb.log"\ncase "$*" in *"-t filesystem,volume"*) printf "hdd\\nhdd/backups\\nhdd/backups/192.168.28.96\\nhdd/backups/192.168.28.96/hdd/vm\\nhdd/data\\n" ;; esac\nexit 0\n' > "$RP/bin/zfs"
 chmod +x "$RP/bin/"*
 rp_run() {   # <odpowiedzi> [ENV=...] -> stdout kreatora; dzienniki w $RP
-    rm -f "$RP/wt.log" "$RP/wt.n" "$RP/zb.log" "$RP/grid.out" "$RP/grid.n" "$RP/tree.n" "$RP/tree.log" "$RP/treekeys"
+    rm -f "$RP/wt.log" "$RP/wt.n" "$RP/zb.log" "$RP/tree.n" "$RP/tree.log" "$RP/treekeys"
     printf '%s' "$1" > "$RP/answers"; shift
     ( export NR_DIR="$RP" WHIPTAIL="$RP/bin/whiptail" ZFS_BACKUP="$RP/bin/zb" PYTHON="$PY" PATH="$RP/bin:$PATH" \
              ZFS_REPLICA_RULES="$RP/rules" "$@"
@@ -5451,8 +5444,6 @@ rp_run() {   # <odpowiedzi> [ENV=...] -> stdout kreatora; dzienniki w $RP
       # na wywolanie okna, linie rozdzielone '|' (jak odpowiedzi); brak linii = Esc.
       printf '%s\n' "${RP_TREE:-}" | tr '|' '\n' > "$RP/treekeys"
       export TREE_PY="$PY" TREE_REPO="$REPO" ZFS_TREE="$RP/bin/tree"
-      # Tabela odkurzacza (tui/grid.py): prawdziwy kod, klawisze z RP_GRID_KEYS; obraz w grid.out.
-      export ZFS_GRID="$RP/bin/grid" GRID_CMD="$PY $REPO/tui/grid.py" RP_GRID_KEYS="${RP_GRID_KEYS:-enter}"
       bash "$REPO/tui/replica.sh" ${RP_NAME:+"$RP_NAME"} ) 2>"$RP/err" </dev/null
 }
 # Kampania 3 (2026-10-23): Esc w kroku 1 nowej repliki wychodzil bez pytania. Teraz pyta jak
@@ -5668,93 +5659,26 @@ if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--instal
 else
     bad "replica F1: flagi i obietnice planu" "$F1C_ZB" "$F1N_ZB" "$(printf '%s\n' "$F1C_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$F1N_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)"
 fi
-# (1f2) #42: czwarty wybor "odkurzacz" -> tabela rodzin zrodla (tui/grid.py) -> --passive
-#       --vacuum=<siatka>, bez --keep i --history. Zrodlo: godzinowe 3 szt. przez 2 h, dzienne,
-#       wlasna rodzina "mysnap" (bez kratki), replica_/__replicate_ i rodzina zaczynajaca sie od
-#       innej (automated_daily_x) bez wiersza.
+# (1f2) #42: czwarty wybor "odkurzacz" -> --passive --vacuum=<siatka>, bez --keep i --history;
+#       plan podaje siatke i mowi, ze skasowane na zrodle zostaje na dysku.
 rm -f "$RP/rules"
-cat > "$RP/vsnaps" <<EOF
-hdd/backups@automated_hourly_2026-11-30_08-00-00${T}1000000
-hdd/backups@automated_hourly_2026-11-30_10-00-00${T}1007200
-hdd/backups@automated_hourly_2026-11-30_12-00-00${T}1014400
-hdd/backups/a@automated_hourly_2026-11-30_12-00-00${T}1014400
-hdd/backups@automated_daily_2026-11-28_00-00-00${T}800000
-hdd/backups@automated_daily_2026-11-30_00-00-00${T}1059200
-hdd/backups@automated_daily_x_2026-11-30_00-00-00${T}1059200
-hdd/backups@mysnap-2026-11-30${T}1014400
-hdd/backups@replica_2026-11-30_01-00-00${T}1014400
-hdd/backups@__replicate_100-0_1700000000__${T}1014400
-EOF
-rp_vac() {   # <klawisze tabeli> [ENV=...] -> kreator "odkurzacz" do konca
-    local keys="$1"; shift
-    RPOUT=$(RP_GRID_KEYS="$keys" RP_TREE='goto:hdd/backups,space,enter' rp_run "0${T}usb2v
+RPOUT=$(rp_run "0${T}usb2v
 0${T}vacuum
+0${T}automated_hourly:24 automated_daily:7
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
 0${T}
 0${T}
-" "$@")
-    V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"; V42_G="$(cat "$RP/grid.out" 2>/dev/null)"
-}
-rp_vac enter RP_VSNAPS="$RP/vsnaps"
-v42w=$(printf '%s\n' "$V42_G" | "$PY" -c 'import io, sys
-print(len(set(len(x.rstrip()) for x in io.open(sys.stdin.fileno(), encoding="utf-8") if x[:1] in u"┌│└")))' | tr -d '\r')
-if printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .* --passive .*--vacuum=automated_hourly:48 automated_daily:30 .*--install --yes$' \
+" RP_TREE='goto:hdd/backups,space,enter')
+V42_ZB="$(cat "$RP/zb.log")"; V42_WT="$(cat "$RP/wt.log")"
+if printf '%s\n' "$V42_ZB" | grep -q '^add-replica usb2v .* --passive .*--vacuum=automated_hourly:24 automated_daily:7 .*--install --yes$' \
    && ! printf '%s' "$V42_ZB" | grep -q -e '--keep=' -e '--history=' \
-   && has "$V42_WT" 'odkurzacz -- z każdej rodziny: automated_hourly:48 automated_daily:30' \
+   && has "$V42_WT" 'odkurzacz -- z każdej rodziny: automated_hourly:24 automated_daily:7' \
    && has "$V42_WT" 'Historia:   wszystkie migawki źródła od pierwszej kopii'; then
-    ok "replica #42: odkurzacz -> tabela -> --passive --vacuum=..., plan names the grid and keeps what the source destroys"
+    ok "replica #42: odkurzacz -> --passive --vacuum=..., plan names the grid and keeps what the source destroys"
 else
-    bad "replica #42: odkurzacz" "$V42_ZB" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$V42_G" "$(cat "$RP/err")"
-fi
-if printf '%s\n' "$V42_G" | grep -q '\[X\] automated_hourly  *3 szt., 4 h  *48 szt\.' \
-   && printf '%s\n' "$V42_G" | grep -q '\[X\] automated_daily  *3 szt., 3 dni  *30 szt\.' \
-   && printf '%s\n' "$V42_G" | grep -q '\[ \] mysnap  *1 szt\.  *—' \
-   && ! printf '%s\n' "$V42_G" | grep -qE '\] (automated_daily_x|replica_|__replicate_)' \
-   && has "$V42_G" 'automated_daily liczy też: automated_daily_x' \
-   && has "$V42_G" 'Najkrócej źródło trzyma automated_hourly: 4 h' && [ "$v42w" = 1 ]; then
-    ok "odkurzacz: tabela pokazuje rodziny zrodla (sztuki, okno), wlasna bez kratki, replica_/pvesr bez wiersza, rodzina wchodzaca w inna -- w uwadze"
-else
-    bad "odkurzacz: tabela" "szerokosci linii: $v42w" "$V42_G"
-fi
-# liczba zmieniona, jedna rodzina odznaczona, wlasna zaznaczona
-rp_vac 'right,bs,bs,2,4,down,left,space,down,space,enter' RP_VSNAPS="$RP/vsnaps"
-if printf '%s\n' "$V42_ZB" | grep -q -- '--vacuum=automated_hourly:24 mysnap:7 '; then
-    ok "odkurzacz: zmiana liczby, kratka zdjeta i postawiona -> --vacuum=automated_hourly:24 mysnap:7"
-else
-    bad "odkurzacz: edycja tabeli" "$V42_ZB" "$V42_G"
-fi
-# wszystkie kratki zdjete -> tabela nie puszcza dalej i mowi dlaczego
-rp_vac 'space,down,space,enter,esc' RP_VSNAPS="$RP/vsnaps"
-if has "$V42_G" 'Zaznacz choć jedną rodzinę.' && ! printf '%s' "$V42_ZB" | grep -q -- '--vacuum='; then
-    ok "odkurzacz: bez zadnej kratki nie ma Dalej (Zaznacz choc jedna rodzine)"
-else
-    bad "odkurzacz: zero kratek" "$V42_ZB" "$V42_G"
-fi
-# puste zrodlo -> piec domyslnych rodzin; nieczytelne zrodlo -> komunikat, nie domyslne
-rp_vac enter
-V42_E="$V42_G"; V42_EZ="$V42_ZB"
-rp_vac enter RP_VRC=1
-if printf '%s' "$V42_EZ" | grep -q -- '--vacuum=automated_hourly:48 automated_daily:30 automated_weekly:8 automated_monthly:12 automated_yearly:3 ' \
-   && has "$V42_E" 'Na źródle nie ma jeszcze migawek.' && has "$V42_E" 'brak na źródle' \
-   && has "$V42_WT" 'Nie udało się odczytać migawek źródła' && [ -z "$V42_G" ] && ! printf '%s' "$V42_ZB" | grep -q -- '--vacuum='; then
-    ok "odkurzacz: puste zrodlo -> domyslne rodziny; blad odczytu -> komunikat i nic dalej"
-else
-    bad "odkurzacz: puste/nieczytelne zrodlo" "$V42_EZ" "$V42_E" "$V42_ZB" "$V42_G"
-fi
-# zmiana istniejacej: wpisane zostaja (takze nieobecna na zrodle), reszta bez kratki
-RPOUT=$(RP_GRID_KEYS=enter rp_run "0${T}dysk
-0${T}vacuum
-0${T}zapisz
-0${T}
-" RP_VSNAPS="$RP/vsnaps" 'RP_REPS={"replicas":[{"name":"usb2v","sources":["hdd/backups"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","history":"all","vacuum":"automated_hourly:99 oldfam:5"}]}' RP_NAME=usb2v)
-V42_G="$(cat "$RP/grid.out" 2>/dev/null)"
-if printf '%s\n' "$V42_G" | grep -q '\[X\] oldfam  *brak na źródle  *5 szt\.' && printf '%s\n' "$V42_G" | grep -q '\[X\] automated_hourly  *3 szt., 4 h  *99 szt\.' \
-   && printf '%s\n' "$V42_G" | grep -q '\[ \] automated_daily '; then
-    ok "odkurzacz: zmiana repliki -- wpisane rodziny zostaja (brak na zrodle oznaczony), nowe bez kratki"
-else
-    bad "odkurzacz: zmiana repliki" "$V42_G" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+    bad "replica #42: odkurzacz" "$V42_ZB" "$(printf '%s\n' "$V42_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(cat "$RP/err")"
 fi
 # (1g) #62 (wlasciciel 2026-11-28, "Ostrzezenie dokladne"): cel pvesr w zrodle -> plan mowi,
 #      ze pvesr pada na czas kopii (pierwsza pelna, potem przyrosty). Atrapa zfs zwraca
