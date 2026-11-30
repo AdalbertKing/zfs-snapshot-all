@@ -134,16 +134,29 @@ set -o pipefail
 # the same -H/-D/-W/-M/-Y letters, but instead of summing them into one flat
 # keep-count, each one becomes its own rung of a cascading tower:
 #   -H<N>  the N most recent HOURS, one snapshot kept per hour
-#   -D<N>  the N DAYS right after that, one kept per day
-#   -W<N>  the N WEEKS right after that, one kept per week
-#   -M<N>  the N MONTHS right after that, one kept per month (30-day buckets)
-#   -Y<N>  the N YEARS right after that, one kept per year (365-day buckets)
+#   -D<N>  the N DAYS right before those, one kept per day
+#   -W<N>  the N WEEKS (Monday-Sunday) right before those, one kept per week
+#   -M<N>  the N calendar MONTHS right before those, one kept per month
+#   -Y<N>  the N calendar YEARS right before those, one kept per year
 # Always in that order (H -> D -> W -> M -> Y); a letter not given simply has
 # no rung. Each rung starts exactly where the previous one ends, so ranges
 # never overlap -- a daily bucket can never re-pick a snapshot an hourly
-# bucket already claimed. Within one bucket, the survivor is the NEWEST
-# snapshot whose creation time falls inside it; an empty bucket (a gap in the
-# source cadence) simply has no survivor -- nothing is invented to fill it.
+# bucket already claimed. The current hour/day/... is the first bucket of the
+# first rung (-D7 = today and the six days before); the first bucket of a later
+# rung is whatever part of that week/month/year the finer rungs left. Within one
+# bucket, the survivor is the NEWEST snapshot whose creation time falls inside
+# it; an empty bucket (a gap in the source cadence) simply has no survivor --
+# nothing is invented to fill it.
+#
+# THE BUCKETS ARE CALENDAR ONES (#49, 2026-11-30), in this host's local time
+# (hours: UTC). They used to be fixed widths counted back from "now": the edges
+# moved with every run, the snapshot that had just left the daily rung became the
+# newest of the first weekly bucket and displaced the one kept there, so nothing
+# ever grew older than one step (80 daily snapshots under -D5 -W4 -M2 left 6); and
+# two monthly snapshots 28 days apart could share one 30-day bucket. A calendar
+# week does not move, so its last snapshot stays its survivor.
+# A snapshot NEWER than the run's own "now" (taken by another job meanwhile, or a
+# clock stepped back) belongs to no bucket and is kept.
 # Anything older than the outermost requested rung, and anything inside a
 # rung that isn't a bucket's survivor, is deleted (subject to the same
 # reserved-prefix and in-flight-hold protections as every other mode).
@@ -161,7 +174,7 @@ set -o pipefail
 #   ./delsnaps.sh -n -G -R "hdd/backups" "" -H24 -D7 -W4 -M12 -Y3
 # (drop -n to actually delete once the dry-run output looks right)
 
-VERSION='v1.31'
+VERSION='v1.32'
 EXIT_CODE=0
 DRY_RUN=false
 CLEARCUT=false
@@ -176,11 +189,7 @@ declare -a PROTECT_SPECS=()
 # per-tier N (populated from keep_hours/keep_days/... after parse_time_arguments
 # runs); GFS_NOW is the single anchor epoch for the whole invocation, set once
 # before any dataset is processed so a multi-dataset/-R run shares one
-# consistent "now" rather than drifting between datasets. GFS_UNIT_SECONDS are
-# fixed-width bucket sizes, not calendar-aware -- every bucket within a tier is
-# exactly the same width (a "month" is 30 days, a "year" 365), which is simpler
-# and more uniform than real calendar months (28-31 days) at the cost of
-# calendar precision this tool never needed anyway.
+# consistent "now" rather than drifting between datasets.
 GFS_MODE=false
 declare -A GFS_KEEP=()
 # Preserves an environment-provided override (see the GFS_NOW assignment
@@ -188,7 +197,49 @@ declare -A GFS_KEEP=()
 # it with an unconditional "", or the override would already be lost before
 # the real logic ever reads it. Confirmed live: this exact bug shipped once.
 GFS_NOW="${GFS_NOW:-}"
-declare -Ar GFS_UNIT_SECONDS=( [H]=3600 [D]=86400 [W]=604800 [M]=2592000 [Y]=31536000 )
+
+# Calendar arithmetic for the ladder -- integers only, no fork per snapshot.
+# "Local seconds" = epoch + this host's UTC offset AT THAT MOMENT (so a day is a
+# local day on both sides of a DST change); hours are UTC hours, or the hour the
+# clock goes back would fold two hourly snapshots into one bucket.
+gfs_local() {          # <epoch> -> GFS_L, local seconds
+    local z
+    printf -v z '%(%z)T' "$1"
+    GFS_L=$(( $1 + ${z:0:1}( 10#${z:1:2} * 3600 + 10#${z:3:2} * 60 ) ))
+}
+gfs_month_of() {       # <local day number> -> GFS_MONTH = year*12 + month-1 (proleptic Gregorian)
+    local z=$(( $1 + 719468 )) era doe yoe doy mp m y
+    era=$(( z / 146097 )); doe=$(( z - era * 146097 ))
+    yoe=$(( (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365 ))
+    doy=$(( doe - (365 * yoe + yoe / 4 - yoe / 100) )); mp=$(( (5 * doy + 2) / 153 ))
+    m=$(( mp < 10 ? mp + 3 : mp - 9 )); y=$(( yoe + era * 400 + (m <= 2 ? 1 : 0) ))
+    GFS_MONTH=$(( y * 12 + m - 1 ))
+}
+gfs_month_day() {      # <year*12 + month-1> -> GFS_DAY, local day number of its 1st
+    local y=$(( $1 / 12 )) m=$(( $1 % 12 + 1 )) era yoe doy doe
+    y=$(( y - (m <= 2 ? 1 : 0) )); era=$(( y / 400 )); yoe=$(( y - era * 400 ))
+    doy=$(( (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 ))
+    doe=$(( yoe * 365 + yoe / 4 - yoe / 100 + doy ))
+    GFS_DAY=$(( era * 146097 + doe - 719468 ))
+}
+gfs_bucket() {         # <tier> <epoch> <local seconds> -> GFS_IDX, the bucket's number
+    case "$1" in
+        H) GFS_IDX=$(( $2 / 3600 )) ;;
+        D) GFS_IDX=$(( $3 / 86400 )) ;;
+        W) GFS_IDX=$(( ($3 / 86400 + 3) / 7 )) ;;      # day 0 was a Thursday; weeks start on Monday
+        M) gfs_month_of $(( $3 / 86400 )); GFS_IDX=$GFS_MONTH ;;
+        Y) gfs_month_of $(( $3 / 86400 )); GFS_IDX=$(( GFS_MONTH / 12 )) ;;
+    esac
+}
+gfs_bucket_start() {   # <tier> <bucket number> -> GFS_L, local seconds of its first moment
+    case "$1" in
+        H) gfs_local $(( $2 * 3600 )) ;;
+        D) GFS_L=$(( $2 * 86400 )) ;;
+        W) GFS_L=$(( ($2 * 7 - 3) * 86400 )) ;;
+        M) gfs_month_day "$2"; GFS_L=$(( GFS_DAY * 86400 )) ;;
+        Y) gfs_month_day $(( $2 * 12 )); GFS_L=$(( GFS_DAY * 86400 )) ;;
+    esac
+}
 # Default paths follow the ACCOUNT, not root. A delegated non-root run cannot
 # read anything under /root (0700), so defaulting there gave it a stats log it
 # could not write ("Permission denied" once per dataset), a notify script it
@@ -750,41 +801,50 @@ delete_snapshots() {
             return 1
         fi
 
-        # Which snapshot (if any) survives each bucket, and its label (e.g.
-        # "H#3") for the log line -- built tier by tier, cascading: each
-        # tier's range starts exactly where the previous (finer) tier's range
-        # ended, so ranges never overlap and a coarser tier can never re-pick
-        # a snapshot a finer one already claimed.
-        local -A gfs_survivor_label=()
-        local gfs_cascade_end="$GFS_NOW" gfs_tier gfs_unit gfs_n gfs_tier_start
-        local gfs_i gfs_bucket_hi gfs_bucket_lo gfs_idx gfs_best_name gfs_best_time gfs_t gfs_label
+        # The rungs: for each tier its newest bucket (gfs_first) and its oldest
+        # (gfs_last). Tier by tier, cascading: a tier's newest bucket is the one
+        # holding the last moment before the previous (finer) tier's oldest.
+        local -a gfs_tiers=()
+        local -A gfs_first=() gfs_last=() gfs_best=() gfs_best_t=() gfs_survivor_label=()
+        local gfs_tier gfs_n gfs_idx gfs_t gfs_label gfs_key
+        gfs_local "$GFS_NOW"
+        local gfs_at="$GFS_NOW" gfs_at_l="$GFS_L"
         for gfs_tier in H D W M Y; do
             gfs_n="${GFS_KEEP[$gfs_tier]:-0}"
             [ "$gfs_n" -gt 0 ] || continue
-            gfs_unit="${GFS_UNIT_SECONDS[$gfs_tier]}"
-            gfs_tier_start="$gfs_cascade_end"
-            for ((gfs_i = 1; gfs_i <= gfs_n; gfs_i++)); do
-                gfs_bucket_hi=$(( gfs_tier_start - (gfs_i - 1) * gfs_unit ))
-                gfs_bucket_lo=$(( gfs_tier_start - gfs_i * gfs_unit ))
-                gfs_best_name=""
-                gfs_best_time=-1
-                for ((gfs_idx = 0; gfs_idx < ${#filtered[@]}; gfs_idx++)); do
-                    gfs_t="${gfs_times[$gfs_idx]}"
-                    if [ "$gfs_t" -gt "$gfs_bucket_lo" ] && [ "$gfs_t" -le "$gfs_bucket_hi" ] \
-                       && [ "$gfs_t" -gt "$gfs_best_time" ]; then
-                        gfs_best_time="$gfs_t"
-                        gfs_best_name="${filtered[$gfs_idx]}"
-                    fi
-                done
-                gfs_label="${gfs_tier}#${gfs_i}"
-                if [ -n "$gfs_best_name" ]; then
-                    gfs_survivor_label["$gfs_best_name"]="$gfs_label"
-                    dbg "GFS bucket $gfs_label ($(date -d "@$gfs_bucket_lo" '+%F %T') , $(date -d "@$gfs_bucket_hi" '+%F %T')]: keep $gfs_best_name"
-                else
-                    dbg "GFS bucket $gfs_label ($(date -d "@$gfs_bucket_lo" '+%F %T') , $(date -d "@$gfs_bucket_hi" '+%F %T')]: empty, no survivor"
+            gfs_tiers+=("$gfs_tier")
+            gfs_bucket "$gfs_tier" "$gfs_at" "$gfs_at_l"
+            gfs_first[$gfs_tier]=$GFS_IDX
+            gfs_last[$gfs_tier]=$(( GFS_IDX - gfs_n + 1 ))
+            gfs_bucket_start "$gfs_tier" "${gfs_last[$gfs_tier]}"
+            gfs_at_l=$(( GFS_L - 1 ))     # only H reads gfs_at, and H is always the first tier
+        done
+        # One pass: each snapshot goes to the first rung that reaches back to it;
+        # the newest of a bucket survives.
+        for ((gfs_idx = 0; gfs_idx < ${#filtered[@]}; gfs_idx++)); do
+            gfs_t="${gfs_times[$gfs_idx]}"
+            snapshot="${filtered[$gfs_idx]}"
+            if [ "$gfs_t" -gt "$GFS_NOW" ]; then
+                gfs_survivor_label["$snapshot"]="newer than this run"
+                continue
+            fi
+            gfs_local "$gfs_t"
+            for gfs_tier in "${gfs_tiers[@]}"; do
+                gfs_bucket "$gfs_tier" "$gfs_t" "$GFS_L"
+                [ "$GFS_IDX" -ge "${gfs_last[$gfs_tier]}" ] || continue
+                gfs_key="$gfs_tier$GFS_IDX"
+                if [ -z "${gfs_best[$gfs_key]:-}" ] || [ "$gfs_t" -gt "${gfs_best_t[$gfs_key]}" ]; then
+                    gfs_best[$gfs_key]="$snapshot"
+                    gfs_best_t[$gfs_key]="$gfs_t"
                 fi
+                break
             done
-            gfs_cascade_end=$(( gfs_tier_start - gfs_n * gfs_unit ))
+        done
+        for gfs_key in "${!gfs_best[@]}"; do
+            gfs_tier="${gfs_key:0:1}"
+            gfs_label="$gfs_tier#$(( ${gfs_first[$gfs_tier]} - ${gfs_key:1} + 1 ))"
+            gfs_survivor_label["${gfs_best[$gfs_key]}"]="$gfs_label"
+            dbg "GFS bucket $gfs_label: keep ${gfs_best[$gfs_key]}"
         done
 
         for snapshot in "${filtered[@]}"; do
