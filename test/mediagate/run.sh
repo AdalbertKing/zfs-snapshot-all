@@ -1868,6 +1868,32 @@ else
     has "still there after the stop" "$out" && ok "ST5 ...and it says the medium hangs" || bad "ST5 ...says" "$out"
     kill -KILL "$e" 2>/dev/null; wait "$ST_H" 2>/dev/null
     rm -f "$STATE/stp.running"
+    # ST7 (REV FYI on #1405): the stop is pinned to the run that was assessed. A holder with
+    # the same pid but another start time (pid reuse) or another pid is not that run: rc 5,
+    # nothing signalled. The right pin stops it.
+    st_start plain stp; e=$(st_eng); _hs=$(awk '{print $22}' "/proc/$ST_H/stat")
+    out="$(g stop stppool stp --expect "$ST_H:1")"; rc=$?
+    check "ST7 pinned stop, same pid but another start time: rc 5, engine untouched" "5|alive" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+    has "not the one assessed" "$out" && ok "ST7 ...and it says so" || bad "ST7 ...says so" "$out"
+    out="$(g stop stppool stp --expect "1:$_hs")"; rc=$?
+    check "ST7b pinned stop, another pid: rc 5, engine untouched" "5|alive" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+    out="$(g stop stppool stp --expect "$ST_H:$_hs")"; rc=$?
+    sleep 0.5
+    check "ST7c pinned stop, the assessed run: rc 0, engine gone" "0|gone" \
+          "$rc|$(kill -0 "$e" 2>/dev/null && echo alive || echo gone)"
+    wait "$ST_H" 2>/dev/null; rm -f "$STATE/stp.running"
+    # ST8: a pid is signalled only while it is the process enumerated (pid + start time).
+    grep -E '^(proc_start|same_proc)\(\)' "$REPO/zfs-media-gate.sh" > "$STD/id.sh"
+    sleep 300 & _sp=$!; _ss=$(awk '{print $22}' "/proc/$_sp/stat")
+    _r1=$( . "$STD/id.sh"; same_proc "$_sp" "$_ss"; echo $?)
+    _r2=$( . "$STD/id.sh"; same_proc "$_sp" "$(( _ss + 1 ))"; echo $?)
+    _r3=$( . "$STD/id.sh"; same_proc "$_sp" ""; echo $?)
+    kill "$_sp" 2>/dev/null; wait "$_sp" 2>/dev/null
+    _r4=$( . "$STD/id.sh"; same_proc "$_sp" "$_ss"; echo $?)
+    check "ST8 identity: the enumerated start matches; another start, an empty one, a gone pid do not" "0|1|1|1" \
+          "$_r1|$_r2|$_r3|$_r4"
     # ST6: the monitor at CRITICAL stops it by itself (RU5's stall machinery, label rep).
     if type _rurec >/dev/null 2>&1; then
         POOLS="hdd rotpool"; IMPORTABLE=""
