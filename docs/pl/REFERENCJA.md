@@ -1227,7 +1227,9 @@ notify       = pulled
   dostają odstęp repliki (ostrzeżenie = próg + odstęp, co najmniej 2x odstęp; alarm co najmniej
   3x), a godzina kopii każdego poziomu przesuwa się na 10 minut po biegu repliki, który przynosi
   migawkę tego poziomu (np. kopia dzienna 01:11 za repliką `*/2:00` → 02:10). Kopia, która po
-  przesunięciu przechodzi przez północ, przesuwa też dzień tygodnia albo miesiąca.
+  przesunięciu przechodzi przez północ, przesuwa też dzień tygodnia albo miesiąca. Późniejsza
+  zmiana godziny kopii pasywnej (`set-tiers NAZWA --tier=T --send-schedule=...`) ostrzega w planie, gdy odstęp
+  od migawki do kopii przekracza próg ostrzeżenia monitora (poziomy godzinowy, dzienny i tygodniowy).
 - **Replika aktywna z `keep` i migawki Proxmoxa.** Replika aktywna z `keep = N` trzyma na źródle
   tylko najnowszą własną migawkę (`--source-keep=1`), po jednej na nośnik, gdy replika ma ich
   kilka: starsze znikają po udanej kopii, każdy nośnik usuwa tylko migawki zrobione przez jego własne przebiegi (oznaczone na źródle,

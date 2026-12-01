@@ -1055,7 +1055,7 @@ fi
 # U181 (2026-12-01): the copy hour of a local relationship is on its SOURCE side, where the
 # line is rendered from -- --tier (target) wrote a field nothing reads, rc 0, cron unchanged.
 st_conf; o12=$(st_run --tier=daily --send-schedule='7 3 * * *' --yes)
-r12c=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1 | grep -E 'lsrc_daily snapshot' | cut -d' ' -f1-5)
+r12c=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1 | grep -E 'lsrc_daily .*snap(get|send).sh ' | cut -d' ' -f1-5)
 if [ "$r12c" = "7 3 * * *" ]; then
     ok "set-tiers: --tier=T --send-schedule on a local relationship moves the copy line in the cron"
 else

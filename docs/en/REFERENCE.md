@@ -1208,7 +1208,9 @@ notify       = pulled
   thresholds get the replica interval added (warning = threshold + interval, at least 2x the
   interval; alarm at least 3x), and each tier's copy time moves to 10 minutes after the replica
   run that brings that tier's snapshot (e.g. a daily copy at 01:11 behind a `*/2:00` replica -> 02:10). A
-  copy that the shift moves past midnight also moves its day of week or month.
+  copy that the shift moves past midnight also moves its day of week or month. A later change of
+  a passive copy's hour (`set-tiers NAME --tier=T --send-schedule=...`) warns in the plan when the gap from the
+  snapshot to the copy exceeds the monitor's warning threshold (hourly, daily and weekly tiers).
 - **Active replica with `keep`, and Proxmox's own snapshots.** An active replica with `keep = N`
   keeps only its newest own snapshot on the source (`--source-keep=1`), one per medium when the
   replica has several: older ones go after a successful copy, each medium removes only the

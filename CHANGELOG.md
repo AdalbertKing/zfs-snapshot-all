@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **Passive local copy fed by pvesr (`local-backup --passive`): the copy hour the plan announces is now the
+  one in the cron.** Since 1.0.18 the hour moved behind the replica's run was written to a field no cron line
+  reads: the plan said 02:10, the cron kept 01:49. An installed relation changes on its next edit, or with
+  `set-tiers NAME --src-tier=weekly --send-schedule="10 4 * * 0"`.
+- **`set-tiers --tier=T --send-schedule` on a local relation** moves the copy; it said rc 0 and changed nothing
+  (only `--src-tier` worked).
+- **`set-tiers` and `edit-relation` with a new copy hour (passive copy, hourly to weekly)**: the plan warns when
+  the copy will get older than the monitor's warning before the next run, counting the snapshots' real hour
+  and pvesr's runs.
+- **GUI F2/F6 history: "When" is the start of a run**, as for a running and an upcoming one. It was the end.
+
 ## [1.0.38] — 2026-12-01
 
 - **Daily report: a copy nobody measured reads `?`, not `0B`.** Until the engine's records cover the
