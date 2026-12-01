@@ -183,13 +183,15 @@ pool aligned regardless.
 The plan also warns when the disk is SMR: `smartctl -i` then reports "Zoned Device: Device managed zones"
 (checked with `-d sat`, also through a USB bridge). On such a 2.5" disk over USB 2.5-4 MB/s was measured on a
 long copy, so a first copy of 800 GB takes about 3 days; a CMR disk avoids it. The USB bridge of that disk
-(0480:b301) offers only Bulk-Only transport (no UAS), so `usb-storage` is not the host's choice.
+(0480:b301) offers only Bulk-Only transport (no UAS), so `usb-storage` is not the host's choice
+and no setting switches it to UAS, even in a USB 3.0 (5000M) port. For a medium that takes full copies choose a
+3.5" CMR disk in an enclosure with its own power supply.
 
 **USB disk: the queue.** A disk behind the `usb-storage` driver comes up with
 `nr_requests=2`; ZFS writes are then not merged and a replica writes about 10 MB/s
 (measured 2026-11-09, WD My Passport 2 TB). So the gate, before every pool import, and
 `prepare-media`, before it creates the pool, raise `nr_requests` of USB disks to 128 (the
-same disk: 57-65 MB/s). The setting is lost when the disk is unplugged, so it is applied
+same disk: 57-65 MB/s over four 12 GB writes; a full copy there ran at about 12 MB/s). The setting is lost when the disk is unplugged, so it is applied
 at every connection. It is never lowered, and disks other than USB are not touched.
 
 Two rotating disks get **the same pool name** and different GUIDs. The gate

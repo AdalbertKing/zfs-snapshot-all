@@ -212,7 +212,8 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   "Zoned Device: Device managed zones" (checked with `-d sat`, also through a USB bridge). On such a 2.5"
   disk over USB 2.5-4 MB/s was measured on a long copy, so a first copy of 800 GB takes about 3 days; a
   CMR disk avoids it. The USB bridge of that disk (0480:b301) offers only Bulk-Only transport (no UAS), so
-  `usb-storage` is not the host's choice. A freshly formatted disk is checked before it is called ready: it
+  `usb-storage` is not the host's choice and no setting switches it to UAS. For full copies choose a 3.5" CMR
+  disk in an enclosure with its own power supply. A freshly formatted disk is checked before it is called ready: it
   waits until a plain `zpool import` lists the new pool and refuses otherwise.
 - **A stopped copy still puts the disk away.** The cron line runs the gate's `detach` also when the
   whole job's process group is killed (TERM/INT/HUP).
