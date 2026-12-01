@@ -6,6 +6,13 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **Daily report: a copy nobody measured reads `?`, not `0B`.** Until the engine's records cover the
+  window (the week after an update, a new job) the figure comes from the target's snapshots. With the
+  medium's pool away, with only older snapshots on a passive copy, or with a remote end there is nothing
+  to read: the row says `?`, the rate `-`, and the mail's total says `co najmniej` (at least).
+- **Daily report: a run over the log rotation keeps its duration.** The rotated log is read before the
+  live one, so a run begun before the rotation at midnight no longer reads `-`.
+
 ## [1.0.37] — 2026-11-30
 
 - **Vacuum replica: its own retention, three variants.** The wizard and the replica's edit offer

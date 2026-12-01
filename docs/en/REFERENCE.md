@@ -597,7 +597,8 @@ exported by `zfs-job.sh`). The daily report's "dopisane" (added), `job-stats --r
 the F2 Runs history credit each job and run from these; without them they fall back to the
 `written` of target snapshots created in the window. The report uses the records for a job only
 once they cover the whole window (a record older than its start), so the week after an update
-is not reported from one day of records. `delsnaps.sh` records carry
+is not reported from one day of records. A copy neither of them can measure (the medium's pool is
+away, a passive copy with only older snapshots, a remote end) reads `?`, never `0B`. `delsnaps.sh` records carry
 `pattern`/`deleted`/`kept` instead, since it prunes rather than transfers. `status` is `success`,
 a failure, or a distinct non-success such as `skipped_paused` (the relation is paused),
 `skipped_lock` or `snapshot_only`, so a skipped run can never be read back as a fresh backup.

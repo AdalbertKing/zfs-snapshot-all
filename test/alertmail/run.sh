@@ -1029,6 +1029,7 @@ else
         # fallthrough announces itself there, and that works every day.
         # 'monthly' is the 1st, spelled out because a bare "1" reads as a weekday
         # to half the people who will edit that file.
+        _dom=$(date +%-d)       # the stub is gone: the real day (failed on every 1st, 2026-12-01)
         _q_run monthly
         if [ "$_dom" = "1" ]; then _want=present; else _want=absent; fi
         _got=$([ -f "$hb_dir/sent" ] && echo present || echo absent)
@@ -1523,6 +1524,58 @@ CT4S
                 ok "digest #4: 'dopisane' of a job comes from the engine's stats records (1610612736 B -> 1.50G on its row, host dropped from the key) once the job was recorded since before the window; only records inside the window, or none -> the old measurement"
             else
                 bad "digest #4: dopisane z rekordow silnika" "recent only: $(grep -E 'replica copy' "$hb_dir/s4.recent.out" | head -3)" "with records: $(grep -E 'replica copy' "$hb_dir/s4.stats.out" | head -3)" "empty: $(grep -E 'replica copy' "$hb_dir/s4.empty.out" | head -3)" "stderr: $(head -5 "$hb_dir/r4s.err")"
+            fi
+
+            # 2026-12-01 (a firm's report): a passive replica to a medium, pool exported at report
+            # time, read "dopisane 0B" after 52 GiB, and its run over the midnight rotation read
+            # "czas ost. -". zfs lists, per case: nothing of the medium's pool; an OLD snapshot on
+            # it (copied now, created before the window); a NEW one of 1.5 GiB (a measured figure);
+            # plus an active copy whose pool answers and whose sum is a true 0B. The logs go
+            # through the digest's own discovery (no ZFS_CRON_LOGS), which orders them.
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"; cp "$hb_dir/bin/zb" "$hb_dir/zb.keep"
+            cp "$hb_dir/bin/zfs" "$hb_dir/zfs.keep" 2>/dev/null
+            mkdir -p "$hb_dir/rot"
+            sed "s#/root/scripts/cron.log /home/\*/cron.log#$hb_dir/rot/cron.log#" "$hb_dir/digest.sh" > "$hb_dir/digest.rot.sh"
+            cat > "$hb_dir/bin/crontab" <<'CT0B'
+#!/bin/sh
+echo '0 23 * * * /x/zfs-job.sh "h replica copy (med0)" -- /x/snapget.sh -e -R "hdd/data" "med0/copy"'
+echo '0 22 * * * /x/zfs-job.sh "h active copy (act0)" -- /x/snapsend.sh -m "automated_daily_" "hdd/src" "hdd/act"'
+CT0B
+            printf '#!/bin/sh\necho %s\n' "'{\"relations\":[],\"monitors\":[]}'" > "$hb_dir/bin/zb"
+            _d2=$(date -d '-2 days' '+%Y-%m-%d')
+            {   printf '%sT23:00:00+00:00 ZFS-JOB BEGIN h replica copy (med0)\n' "$_d2"
+                printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h active copy (act0)\n%sT22:00:05+00:00 ZFS-JOB END h active copy (act0) rc=0\n' "$_d2" "$_d2"
+            } > "$hb_dir/rot/cron.log.1"
+            printf '%sT00:30:00+00:00 ZFS-JOB END h replica copy (med0) rc=0\n' "$_yd" > "$hb_dir/rot/cron.log"
+            : > "$hb_dir/s0.empty"
+            for _v0 in away old new; do
+                {   printf '#!/bin/sh\ncase "$*" in *"-t snapshot"*) ;; *) exit 0 ;; esac\n'
+                    printf 'printf "hdd/act/hdd/src@x\\t5\\t1000\\n"\n'
+                    [ "$_v0" = old ] && printf 'printf "med0/copy/hdd/data@s\\t1610612736\\t1000\\n"\n'
+                    [ "$_v0" = new ] && printf 'printf "med0/copy/hdd/data@s\\t1610612736\\t%s\\n"\n' "$(date +%s)"
+                } > "$hb_dir/bin/zfs"; chmod +x "$hb_dir/bin/zfs"
+                for _y0 in jobs relacje; do
+                    rm -f "$hb_dir/q.processing" "$hb_dir/bin/mail.out" "$hb_dir/bin/sm.eml"; _relq
+                    PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_STATS_LOGS="$hb_dir/s0.empty" ZFS_DIGEST_LAYOUT=$_y0 \
+                    ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.rot.sh" >/dev/null 2>"$hb_dir/r0.err"
+                    if [ "$_y0" = jobs ]; then cp "$hb_dir/bin/mail.out" "$hb_dir/r0.$_v0" 2>/dev/null || : > "$hb_dir/r0.$_v0"
+                    else python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("".join(p.get_content() for p in m.walk() if p.get_content_type()=="text/plain"))' "$hb_dir/bin/sm.eml" > "$hb_dir/r0.$_v0.rel" 2>&1; fi
+                done
+            done
+            rm -f "$hb_dir/bin/zfs"; [ ! -e "$hb_dir/zfs.keep" ] || mv "$hb_dir/zfs.keep" "$hb_dir/bin/zfs"
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
+            # columns from the end: added, rate, last, avg, max
+            _c0() { grep -E "$1" "$hb_dir/r0.$2" | head -1 | awk '{ print $(NF-4) "|" $(NF-3) "|" $(NF-2) }'; }
+            _g0="$(_c0 'replica copy' away) $(_c0 'replica copy' old) $(_c0 'replica copy' new) $(_c0 'active copy' away)"
+            if [ "$_g0" = '?|-|1h30m ?|-|1h30m 1.50G|291K/s|1h30m 0B|-|5s' ]; then
+                ok "digest: a copy nobody measured reads '?', not 0B (pool away, or only older snapshots on it); a measured one and a true zero keep their figure; a run over the log rotation has its duration"
+            else
+                bad "digest: '?' instead of a false 0B, duration over a rotation" "got: $_g0" "$(grep -hE 'copy' "$hb_dir"/r0.away | head -4)" "stderr: $(head -5 "$hb_dir/r0.err")"
+            fi
+            if grep -q 'dopisane co najmniej 0B\.' "$hb_dir/r0.away.rel" && grep -q 'dopisane 1.50G\.\|dopisane 1G\.\|dopisane 1.5G\.' "$hb_dir/r0.new.rel"; then
+                ok "digest: the mail's total says 'co najmniej' when a copy was not measured, and a plain sum when all were"
+            else
+                bad "digest: the mail's total with an unmeasured copy" "away: $(grep dopisane "$hb_dir/r0.away.rel")" "new: $(grep dopisane "$hb_dir/r0.new.rel")" "$(tail -3 "$hb_dir/r0.away.rel")"
             fi
 
             # #2, live report on pve10 (2026-11-25): an event's last line was the media gate's
