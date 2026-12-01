@@ -14627,7 +14627,7 @@ dr_left() {   # <args...>
       gencron_as_target() { cat "$DR/left.cron"; }
       rux_root_ssh() { echo "$3" >> "$DR/left.ssh"; case "$3" in *"-t snapshot"*) printf 'hdd/ct@automated_hourly_1\nhdd/ct@automated_hourly_2\nhdd/ct/k@automated_hourly_1\n' ;; *) return 0 ;; esac; }
       zfs() { case "$*" in *"-t snapshot"*tank/b/hdd/ct*) printf 'tank/b/hdd/ct@automated_hourly_1\ntank/b/hdd/ct@automated_weekly_1\ntank/b/hdd/ct@pve0_automated_hourly_1\n' ;; esac; return 0; }
-      cmd_delete_relation q "$@" ) 2>&1 | sed -n '/^  5\. /,/^ *(-n lists/p'
+      cmd_delete_relation q "$@" ) 2>&1 | sed -n '/^  5\. /,/^  [^ 5]\|^$/p'
 }
 cp "$DR/norep.conf" "$DR/left.conf"; : > "$DR/left.ssh"
 cat > "$DR/left.cron" <<'EOF'
@@ -14639,8 +14639,8 @@ EOF
 DL1=$(dr_left); DL1S=$(grep -c 'snapshot' "$DR/left.ssh"); DL2=$(dr_left --check-source); DL3=$(dr_left --destroy-copies)
 sed -i 's/-L q /-L q2 /' "$DR/left.cron"; DL4=$(dr_left)
 if grep -q "5\. snapshots : STAY, and no line of $DR/left.conf prunes them" <<<"$DL1" && grep -qx ' *tank/b/hdd/ct: 1 x automated_hourly' <<<"$DL1" \
-   && grep -qx ' *acc@10.0.0.8:hdd/ct: automated_hourly (not counted)' <<<"$DL1" && [ "$DL1S" = 0 ] \
-   && grep -qx ' *acc@10.0.0.8:hdd/ct: 3 x automated_hourly' <<<"$DL2" && ! grep -q ' tank/b/hdd/ct:' <<<"$DL3" \
+   && grep -qx ' *acc@10.0.0.8:hdd/ct: automated_hourly (not counted, nor on the datasets under it)' <<<"$DL1" && [ "$DL1S" = 0 ] \
+   && grep -qx ' *acc@10.0.0.8:hdd/ct: 2 x automated_hourly' <<<"$DL2" && grep -q 'on acc@10.0.0.8: delsnaps.sh -n "hdd/ct,hdd/ct/k" "automated_hourly" -H0' <<<"$DL2" && ! grep -q ' tank/b/hdd/ct:' <<<"$DL3" \
    && grep -q 'acc@10.0.0.8:hdd/ct:' <<<"$DL3" && [ -z "$DL4" ]; then
     ok "delrel #40: the plan names the families nothing prunes after it, counted (the source only with --check-source); one another relationship prunes and a copy to be destroyed are not listed"
 else
