@@ -14615,6 +14615,38 @@ else
     bad "delrel G-1: mirror without seed" "$DM1" "$DM2" "$DM3"
 fi
 rm -f "$DR/clients/m.conf"
+# #40 (Site-B pve0, 2026-11-25): a removed relationship's families, pruned by nothing since --
+# 240 snapshots found three weeks later. The plan names them, per dataset, read off the cron
+# lines that go; another relationship's line on the same dataset still prunes its family; a
+# source is asked only with --check-source; a copy to be destroyed is not listed.
+dr_left() {   # <args...>
+    printf 'CLIENT_NAME=q\nSTATE=active\nPEER_HOST=10.0.0.8\nACTIVE_ENDPOINT=10.0.0.8:22\nMANAGED_DATASETS=tank/b/hdd/ct\nCRON_CONFIG=%s\n' "$DR/left.conf" > "$DR/clients/q.conf"
+    ( CLIENTS_DIR="$DR/clients"
+      . "$ZFSBACKUP"
+      cron_context_resolve() { CRON_CTX_FILE="$4"; }
+      gencron_as_target() { cat "$DR/left.cron"; }
+      rux_root_ssh() { echo "$3" >> "$DR/left.ssh"; case "$3" in *"-t snapshot"*) printf 'hdd/ct@automated_hourly_1\nhdd/ct@automated_hourly_2\nhdd/ct/k@automated_hourly_1\n' ;; *) return 0 ;; esac; }
+      zfs() { case "$*" in *"-t snapshot"*tank/b/hdd/ct*) printf 'tank/b/hdd/ct@automated_hourly_1\ntank/b/hdd/ct@automated_weekly_1\ntank/b/hdd/ct@pve0_automated_hourly_1\n' ;; esac; return 0; }
+      cmd_delete_relation q "$@" ) 2>&1 | sed -n '/^  5\. /,/^ *(-n lists/p'
+}
+cp "$DR/norep.conf" "$DR/left.conf"; : > "$DR/left.ssh"
+cat > "$DR/left.cron" <<'EOF'
+1 * * * * /x/cron-exec.sh a /x/delsnaps.sh -R -L q "tank/b/hdd/ct" "automated_hourly" -H24
+2 * * * * /x/cron-exec.sh b /x/delsnaps.sh -R -L q "tank/b/hdd/ct" "automated_weekly" -W2
+3 * * * * /x/cron-exec.sh c /x/delsnaps.sh -R -L q "acc@10.0.0.8:hdd/ct" "automated_hourly" -H24
+4 * * * * /x/cron-exec.sh d /x/delsnaps.sh -R -L other "tank/b" "automated_weekly" -W9
+EOF
+DL1=$(dr_left); DL1S=$(grep -c 'snapshot' "$DR/left.ssh"); DL2=$(dr_left --check-source); DL3=$(dr_left --destroy-copies)
+sed -i 's/-L q /-L q2 /' "$DR/left.cron"; DL4=$(dr_left)
+if grep -q "5\. snapshots : STAY, and no line of $DR/left.conf prunes them" <<<"$DL1" && grep -qx ' *tank/b/hdd/ct: 1 x automated_hourly' <<<"$DL1" \
+   && grep -qx ' *acc@10.0.0.8:hdd/ct: automated_hourly (not counted)' <<<"$DL1" && [ "$DL1S" = 0 ] \
+   && grep -qx ' *acc@10.0.0.8:hdd/ct: 3 x automated_hourly' <<<"$DL2" && ! grep -q ' tank/b/hdd/ct:' <<<"$DL3" \
+   && grep -q 'acc@10.0.0.8:hdd/ct:' <<<"$DL3" && [ -z "$DL4" ]; then
+    ok "delrel #40: the plan names the families nothing prunes after it, counted (the source only with --check-source); one another relationship prunes and a copy to be destroyed are not listed"
+else
+    bad "delrel #40: snapshots left" "1 (ssh $DL1S): $DL1" "2: $DL2" "3: $DL3" "4: $DL4"
+fi
+rm -f "$DR/clients/q.conf"
 if ! dr_run zz >/dev/null && grep -q "no relationship 'zz' on this host" "$DR/err" && ! dr_run a --bogus >/dev/null && grep -q "unknown option '--bogus'" "$DR/err"; then
     ok "delrel: an unknown name and an unknown option are refusals, before anything is read or run"
 else

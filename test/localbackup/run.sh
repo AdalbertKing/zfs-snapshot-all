@@ -1016,6 +1016,56 @@ if [ "$w_tiers" = "hourly, daily, weekly" ] && [ "$w_ret" = -W4 ] && [ "$w_pre" 
 else
     bad "set-tiers: add / drop" "add: tiers=[$w_tiers] ret=$w_ret pre=$w_pre mon=[$w_mon] since=[$w_since]" "drop: tiers=[$d_tiers] left=$d_left rc4=$r4" "$o2" "$o3" "$o4"
 fi
+# #40 (Site-B pve0, 2026-11-25): what a change stops pruning is named, with the count, read off
+# the GENERATED lines. Dropped tier: both sides; the copy carries a foreign family and another
+# dataset's snapshots (not counted). Controls: a count changed, a tier added -> nothing; a family
+# another relation's line still prunes -> nothing.
+st_left() {   # <ops...> -- the config of st_conf, plan only
+    ( CLIENTS_DIR="$ST/clients"
+      cron_context_resolve() { CRON_CTX_FILE="$ST/c.conf"; }
+      assert_cron_config_matches_installed() { :; }
+      gencron_as_target() { bash "$REPO/gen-cron.sh" "$@" 2>/dev/null; }
+      show_activation_proposal() { :; }
+      zfs() { case "$*" in
+                  *" rpool/a") printf 'rpool/a@%s\n' automated_daily_1 automated_daily_2 automated_hourly_1 other_automated_daily_1 ;;
+                  *" hdd/backups/rpool/a") printf 'hdd/backups/rpool/a@%s\n' automated_daily_1 automated_daily_2 automated_daily_3 ;;
+              esac; }
+      cmd_set_tiers sl "$@" --plan ) 2>&1 | sed -n '/Snapshots that STAY/,/^ *(-n lists/p'
+}
+st_conf; l1=$(st_left --drop-tier=daily); l2=$(st_left --src-tier=hourly --keep=12); l3=$(st_left --add-tier=weekly); l4=$(st_left --drop-tier=hourly)
+printf '[template:other-t]\n\tprune_schedule = 5 5 * * *\n\tpattern = automated_daily\n\tretain = -D9\n[prune:rpool]\n\tuse_template = other-t\n\trecursive = yes\n\tpair_label = other\n' >> "$ST/c.conf"
+l5=$(st_left --drop-tier=daily); l5c=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1 | grep -c -- '-L other')
+if grep -qx ' *rpool/a: 2 x automated_daily' <<<"$l1" && grep -qx ' *hdd/backups/rpool/a: 3 x automated_daily' <<<"$l1" \
+   && grep -q 'delsnaps.sh -n -R DATASET FAMILY -H0' <<<"$l1" && [ -z "$l2$l3" ] && grep -qx ' *rpool/a: 1 x automated_hourly' <<<"$l4" && ! grep -q 'hdd/backups' <<<"$l4" \
+   && [ "$l5c" -ge 1 ] && ! grep -q ' rpool/a:' <<<"$l5" && grep -q 'hdd/backups/rpool/a: 3 x' <<<"$l5"; then
+    ok "set-tiers #40: a dropped tier names the snapshots nothing prunes any more, per dataset; a changed count, an added tier or a family another line prunes names nothing"
+else
+    bad "set-tiers #40: snapshots left" "1: $l1" "2: $l2" "3: $l3" "4: $l4" "5 ($l5c): $l5"
+fi
+# The vacuum (empty pattern): -P prefix:all families are not its own; none of the fields may fold.
+l6=$(prune_scopes <<'EOF'
+24 * * * * /x/cron-exec.sh k /x/delsnaps.sh -R -L r1 -P "automated_daily:all" -P "replica_:2" "t/b,t/c" "" -H24
+25 * * * * /x/delsnaps.sh "t/d" "fam" -d7
+26 * * * * /x/delsnaps.sh -B -L r1 "t/b" "x" -H1
+# 27 * * * * /x/delsnaps.sh -L r1 "t/e" "x" -H1
+EOF
+)
+l6w=$(printf 't/b\t1\t*\tr1\tautomated_daily:all replica_:2\nt/c\t1\t*\tr1\tautomated_daily:all replica_:2\nt/d\t0\tfam\t-\t-')
+printf 'x\n' > "$ST/old.conf"; printf 'y\n' > "$ST/new.conf"
+l7_vac='1 * * * * /x/delsnaps.sh -R -L r1 -P "automated_daily:all" "t/b" "" -H24
+2 * * * * /x/delsnaps.sh -R -L r1 "t/b" "automated_daily" -D7'
+left7() {   # <new cron lines> [new config] -> snapshots_left over the vacuum pair
+    ( gencron_as_target() { case "$*" in *old.conf) printf '%s\n' "$l7_vac" ;; *) printf '%s\n' "$L7NEW" ;; esac; }
+      zfs() { printf 't/b@%s\n' automated_hourly_2026-12-01_10-00-00 automated_hourly_2026-12-01_11-00-00 automated_daily_2026-12-01_00-10-00 __replicate_100-0_17__ vzdump; }
+      L7NEW="$1"; snapshots_left "$ST/old.conf" "${2-$ST/new.conf}" r1 )
+}
+l7=$(left7 "" ""); l8=$(left7 '3 * * * * /x/delsnaps.sh -R -L r1 "t/b" "" -H24'); l9=$(left7 '2 * * * * /x/delsnaps.sh -R -L r1 -P "automated_daily:all" "t/b" "" -H24')
+if [ "$l6" = "$l6w" ] && grep -qx ' *t/b: 2 x automated_hourly, 1 x automated_daily' <<<"$l7" && [ -z "$l8" ] \
+   && grep -qx ' *t/b: 1 x automated_daily' <<<"$l9"; then
+    ok "#40: the vacuum's families are read off the snapshots (Proxmox's and -P ones are not its own); a vacuum left installed covers what its -P list does not keep"
+else
+    bad "#40: the vacuum" "scopes: $l6" "gone: $l7" "vacuum stays: $l8" "vacuum keeps daily: $l9"
+fi
 st_conf; o5=$(st_run --drop-src-tier=daily --method=age --yes)
 r5off=$(st_f relation:sl daily.source); r5h=$(st_f relation:sl hourly.retain); r5d=$(st_f relation:sl daily.retain)
 r5cron=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1)
