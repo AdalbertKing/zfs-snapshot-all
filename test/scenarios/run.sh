@@ -729,6 +729,27 @@ check "another member fails: rc 1, and the alert's lines are the failure's, not 
 zfs destroy -r "$S17/z"; zfs destroy -r "$ROOT/s17get/$S17/z"
 zfs snapshot "$S17/b@daily_3"
 check "b has a kept snapshot again: silent" "0||0|" "$(s17)"
+# -m (owner 2026-12-01): the same silence, for a member with none of the tier's family.
+s17m() {   # <family> -> "pull rc|dataset:reason|push rc|dataset:reason"
+    local r o=""
+    "$SNAPGET" -e -R -m "$1" -X '/out$' "$S17" "$ROOT/s17mget" >"$TMPD/s17.g" 2>&1; r=$?
+    o="$r|$(sed -n "s#^NOT COPIED: $S17/\([a-z]*\) -- it holds #\1:#p" "$TMPD/s17.g" | paste -sd' ' -)"
+    "$SNAPSEND" -e -R -m "$1" -X '/out$' "$S17" "$ROOT/s17mput" >"$TMPD/s17.p" 2>&1; r=$?
+    echo "$o|$r|$(sed -n "s#^NOT COPIED: $S17/\([a-z]*\) -- it holds #\1:#p" "$TMPD/s17.p" | paste -sd' ' -)"
+}
+check "-m: every member has the family, or none at all, or only Proxmox's own, or is excluded: nothing named" "0||0|" "$(s17m daily_)"
+zfs snapshot "$S17/a@weekly_1"
+check "-m: b has none of the family: named once by pull and push with the family, rc 0" \
+      "0|b:no snapshot of the family 'weekly_'|0|b:no snapshot of the family 'weekly_'" "$(s17m weekly_)"
+check "...and a was copied" "1|1" \
+      "$(snaps_of "$ROOT/s17mget/$S17/a" | grep -c weekly_1)|$(snaps_of "$ROOT/s17mput/$S17/a" | grep -c weekly_1)"
+check "-m: nobody has the family: refused as before, nothing named" "1|0" \
+      "$("$SNAPGET" -e -R -m yearly_ "$S17" "$ROOT/s17mget" >"$TMPD/s17.f" 2>&1; echo $?)|$(grep -c '^NOT COPIED' "$TMPD/s17.f")"
+# The children note: a WARNING by hand, a note under zfs-job.sh (which exports its label).
+check "parent without -r/-R: by hand a WARNING, in a job a note" "1 0|0 1" \
+      "$(s17w() { grep -c "WARNING: $S17 has .*neither -r nor -R" "$1"; }; s17n() { grep -c "Note: $S17 has .*neither -r nor -R" "$1"; }
+         "$SNAPSEND" -n -m x_ "$S17" "$ROOT/s17w" >"$TMPD/s17.f" 2>&1; ZFS_JOB_LABEL=lbl "$SNAPSEND" -n -m x_ "$S17" "$ROOT/s17w" >"$TMPD/s17.p" 2>&1
+         echo "$(s17w "$TMPD/s17.f") $(s17n "$TMPD/s17.f")|$(s17w "$TMPD/s17.p") $(s17n "$TMPD/s17.p")")"
 
 # ============================================================================
 # S7. Hygiene after everything: no held snapshots, no leftover state.

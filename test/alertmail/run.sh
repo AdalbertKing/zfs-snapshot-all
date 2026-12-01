@@ -1319,6 +1319,13 @@ for p in m.walk():
                    } | _nc50)
             # repaired: the job's last good run (yesterday 10:00) is later than the event.
             _n50r=$(printf '%s\tWARN\t%s\tNOT COPIED: tank/vm-8 -- it holds only snapshots of skipped families (-E)\n' "$(date -d "$_yd 08:00" +%s)" "$_ncj" | _nc50)
+            _n50m=$(printf '%s\tWARN\t%s\tNOT COPIED: tank/vm-8 -- it holds no snapshot of the family '"'"'weekly_'"'"'\n' "$(date +%s)" "$_ncj" | _nc50)
+            if printf '%s' "$_n50m" | grep -q "^   nie ma żadnej migawki rodziny 'weekly_'; reszta się skopiowała\$" \
+               && printf '%s' "$_n50m" | grep -q '^   tank/vm-8 (weekly_)$' && printf '%s' "$_n50" | grep -q '^   ma tylko migawki pomijanych rodzin; reszta się skopiowała$'; then
+                ok "digest: a dataset without the job's family is named with the family, one with skipped families only as before"
+            else
+                bad "digest: NOT COPIED under -m" "$_n50m"
+            fi
             _n50c=$(_nc50 </dev/null)
             if printf '%s' "$_n50" | grep -q 'SUBJECT: *\[ZFS\]\[REPORT\].*: 3 z 3 relacji wymaga uwagi' \
                && printf '%s' "$_n50" | grep -qE '^alfa +.*dataset bez kopii$' \

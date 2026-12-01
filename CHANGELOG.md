@@ -17,6 +17,11 @@ when they change how the tool is used.
 - **Daily report: "ostatni błąd" names the failure a job has recovered from** (#68), with its date.
 - **Alert "brak świeżej migawki"** (#66): when the guest's pvesr replica lands on this node, the mail names
   the pvesr job and says when it is disabled.
+- **`-e -R -m <family>`: a dataset without that family is reported** (both engines). It was skipped with
+  rc 0 and no word; now the end of the run names it (`NOT COPIED: ...`), as it already did under `-E`.
+  Silent as before: no snapshots at all, only Proxmox's own, excluded by `-X`, a failed run. rc unchanged.
+- **A job that covers a dataset without its children no longer logs WARNING each run**: under `zfs-job.sh`
+  the line is a note. A run by hand still warns.
 
 ## [1.0.37] — 2026-11-30
 

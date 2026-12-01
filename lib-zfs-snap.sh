@@ -1593,7 +1593,7 @@ target_parent_encrypted() {   # <target> [remote_user] [remote_host] -> 0 = encr
 # and children across schedules). Logged at level 0 because a default-verbosity
 # cron run is the one place this mistake survives unnoticed, and every
 # production job today names a leaf, so this stays silent unless something is
-# actually off.
+# actually off. (2026-12-01: not a WARNING under zfs-job.sh, see below.)
 warn_if_unrecursed_children() {
     local dataset="$1"
     local remote_user="${2:-}"
@@ -1618,7 +1618,13 @@ warn_if_unrecursed_children() {
 
     local count
     count=$(printf '%s\n' "$children" | wc -l)
+    # Under zfs-job.sh the scope is a stored decision ("[-]" in the GUI's tree: this dataset
+    # without its children), repeated every run. Still said, still at level 0, not as a WARNING.
+    if [ -n "${ZFS_JOB_LABEL:-}" ]; then
+        log 0 "Note: $dataset has $count child dataset(s) but neither -r nor -R was given -- this job covers $dataset itself only."
+    else
     log 0 "WARNING: $dataset has $count child dataset(s) but neither -r nor -R was given -- only $dataset itself is being sent, its children are NOT. Add -R (independent per-dataset jobs) or -r (one atomic recursive stream) if you meant to include them."
+    fi
     log 2 "Children not included: $(printf '%s' "$children" | tr '\n' ' ')"
     return 0
 }

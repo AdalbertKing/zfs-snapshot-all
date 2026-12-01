@@ -1441,6 +1441,8 @@ PL_LINES = [
      u"kopia przeszła, ale BEZ zamrożenia gościa -- migawki spójne jak po awarii (nazwa %s)"),
     (re.compile(r"^NOT COPIED: (.+?) -- it holds only snapshots of skipped families"),
      u"bez kopii: %s -- ma tylko migawki pomijanych rodzin"),
+    (re.compile(r"^NOT COPIED: (.+?) -- it holds no snapshot of the family '([^']*)'"),
+     u"bez kopii: %s -- nie ma żadnej migawki rodziny '%s'"),
     (re.compile(r"^Quiesce: (\S+) could not quiesce \(reason above\) -- DEGRADING"),
      u"zamrożenie gościa na %s nie powiodło się -- migawki będą spójne jak po awarii, z '_crash_' w nazwie"),
     (re.compile(r"^Quiesce: (.*?) -- DEGRADING \("),
@@ -1722,14 +1724,18 @@ for job, (ep, det) in sorted(nc_last.items()):
         except ValueError:
             pass
     x = next((r for r in rels.values() if any(v is j for v in r["jobs"])), None) if j else rels.get(relname)
-    g = nocopy.setdefault(x["name"] if x else relname or task, {"x": x, "ep": 0, "tasks": [], "ds": [], "more": False})
+    g = nocopy.setdefault(x["name"] if x else relname or task, {"x": x, "ep": 0, "tasks": [], "ds": [], "more": False, "why": set()})
     g["ep"] = max(g["ep"], ep)
     if task not in g["tasks"]:
         g["tasks"].append(task)
     for d in det:
-        m = re.match(r"NOT COPIED: (.+?) -- it holds", d)
-        if m and m.group(1) not in g["ds"]:
-            g["ds"].append(m.group(1))
+        m = re.match(r"NOT COPIED: (.+?) -- it holds (?:no snapshot of the family '([^']*)')?", d)
+        if m:
+            g["why"].add(m.group(2) or "")
+            # several families in one row: each dataset says which one it lacks
+            nc = m.group(1) + (" (%s)" % m.group(2) if m.group(2) else "")
+        if m and nc not in g["ds"]:
+            g["ds"].append(nc)
         elif not m:
             g["more"] = True
 for who, g in sorted(nocopy.items()):
@@ -1740,7 +1746,8 @@ for who, g in sorted(nocopy.items()):
     todo.append((6, who, u"dataset bez kopii, %s (%s)" % (
                      ", ".join(g["tasks"]), time.strftime("%d.%m %H:%M", time.localtime(g["ep"]))),
                  wrap("", ", ".join(g["ds"][:5]) + more, 75)
-                 + [u"ma tylko migawki pomijanych rodzin, reszta się skopiowała"],
+                 + wrap("", u"; ".join(u"nie ma żadnej migawki rodziny '%s'" % f if f else u"ma tylko migawki pomijanych rodzin"
+                                       for f in sorted(g["why"])) + u"; reszta się skopiowała", 75),
                  u"przywróć migawki kopiowanej rodziny albo wyklucz dataset z kopii"))
 todo.sort(key=lambda t: (-t[0], t[1]))
 

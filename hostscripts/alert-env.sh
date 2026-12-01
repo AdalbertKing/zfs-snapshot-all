@@ -192,7 +192,7 @@ Powod jest w logu biegu (ponizej): np. agent goscia niedostepny albo konto bez d
             AW_SAY="Czesc gosci ma tu tylko replike pvesr -- ich dyski pominieto, reszta drzewa poszla. Kopie takich gosci rob tam, gdzie dzialaja." ;;
         "datasets not copied"*)
             AW_WHAT="dataset bez kopii"
-            AW_SAY="Bieg sie udal, ale ponizsze datasety maja tylko migawki pomijanych rodzin -- tej kopii nie dostaja.
+            AW_SAY="Bieg sie udal, ale ponizsze datasety nie maja migawek kopiowanej rodziny -- tej kopii nie dostaja.
 Przywroc im migawki kopiowanej rodziny albo wyklucz je z kopii." ;;
         *)
             case "$word" in
