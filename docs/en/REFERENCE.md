@@ -136,7 +136,7 @@ run: `ZFS_TUI_LANG=pl zfs-backup gui` or `--lang=pl`.
 |---|---|
 | F1 | Help (Pomoc) |
 | F2 | Runs (Przebiegi), two views read downward from the "now" line: QUEUE (F2 opens on it): running runs above the line, upcoming runs of the next 6 h below it, nearest first; HISTORY: running runs above the line, finished runs of the last 72 h below it, newest first; a running copy or replica shows in Time how long it runs and in Data what has arrived and at what rate; an upcoming replica run while its copy is still running reads "will skip"; one relation's cron lines of one task and tier starting at most 5 min apart (the wizard spreads them over free minutes) are one row "N datasets" (Enter expands it) |
-| F3 | Relations (Relacje): Ins = new, Del = delete, Enter = open, `e` = edit inside a relation window |
+| F3 | Relations (Relacje): Ins = new, Del = delete, Enter = open, `e` = edit inside a relation window; Tab to the datasets, Enter = snapshots of both sides |
 | F4 | Copies (Kopie): Enter/Tab to the snapshots, Enter on a snapshot or F7 browses files, F9 restores |
 | F5 | Templates (Szablony) |
 | F6 | Replica (Replika) |

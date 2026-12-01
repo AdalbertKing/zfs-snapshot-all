@@ -21,6 +21,16 @@ when they change how the tool is used.
   no line of that config prunes any more, with their counts, and the command that removes them. Nothing is
   destroyed. A source on another host is counted only by `delete-relation --check-source`.
 - **GUI F2/F6 history: "When" is the start of a run**, as for a running and an upcoming one. It was the end.
+- **GUI: one look for choosing a snapshot (U121).** Restore (from a relation, from disk) and browse show "from
+  when?" as the F2-style list of all snapshots (NAME, USED, REFER, CREATION) with facts and, for restore, a
+  bottom tab with the snapshot each dataset gets. It was a menu, in restore of at most 50 points.
+- **GUI: the dataset trees** (browse, restore, what to copy on this host) have the snapshots of the dataset
+  under the cursor at the bottom, from 110 columns.
+- **GUI F3: Enter on a dataset opens the snapshots of both sides**, in the F2 layout. The `m` key in the frame
+  did nothing: the letter went to the command line.
+- **GUI F2: the bottom of a local copy names the dataset the copy is in and shows the same data as the list**
+  (it counted the shared target, 0B beside 6.1K); the panel "This run" has the run's data (U95).
+- **GUI F4 at 80 columns keeps the copy's path**, cut from the left.
 
 ## [1.0.38] — 2026-12-01
 

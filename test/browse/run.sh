@@ -76,9 +76,11 @@ case "$*" in
         awk -v x="$last" -v nf="$D/nosnap" 'BEGIN { while ((getline l < nf) > 0) no[l] = 1 }
             ($1 == x || index($1, x "/") == 1) && !($1 in no) { print $1 "@s1" }' "$D/datasets" ;;
     "list -H -t snapshot -o name -d 1 -- "*) echo "$last@s1" ;;
-    "list -H -p -t snapshot -o name,creation,used,written -s creation -d 1 -- "*)
+    "list -H -p -t snapshot -o name,used,refer,written -d 1 -- "*)
+        [ ! -e "$D/snaps" ] || awk -F'\t' -v d="$last" '{ printf "%s@%s\t%s\t4096\t%s\n", d, $1, $3, $4 }' "$D/snaps" ;;
+    "list -H -p -t snapshot -o name,creation -s creation -d 1 -- "*)
         # $D/snaps (nazwa<TAB>creation<TAB>used<TAB>written, rosnaco po creation) = wlasne migawki testu
-        if [ -e "$D/snaps" ]; then awk -F'\t' -v d="$last" '{ printf "%s@%s\t%s\t%s\t%s\n", d, $1, $2, $3, $4 }' "$D/snaps"
+        if [ -e "$D/snaps" ]; then awk -F'\t' -v d="$last" '{ printf "%s@%s\t%s\n", d, $1, $2 }' "$D/snaps"
         else printf '%s@s1\t100\n' "$last"; fi ;;
     # --snapshot=DS@SNAP (F4 Kopie, prawy panel): typ datasetu z $D/datasets (brak wpisu = pusto + rc 1) i
     # istnienie migawki (s1 albo wpis w $D/snaps; inna = rc 1, czyli "juz jej nie ma").
@@ -241,7 +243,7 @@ run_script(){   # -> rc w $rc, stdout+stderr w $D/out
     command -v setsid >/dev/null 2>&1 && runner=(setsid -w)
     # BROWSE_RO_NS=0: przestrzen tylko-do-odczytu wymaga roota i unshare; testy ida zwyklym torem mc.
     # BROWSE_RECOVER_DIR: prawy panel mc (2. argument) = $D/odz/<dataset@migawka>, nie ~/odzysk.
-    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" \
+    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" ZFS_SNAPLIST="python3 $REPO/test/snaplist-stub.py" \
         BROWSE_MAPPER_DIR="$D/mapper" BROWSE_ZVOL_DIR="$D/zvol" ZFS_CONF_DIR="$D/conf" BROWSE_RO_NS=0 BROWSE_RECOVER_DIR="$D/odz" \
         "${runner[@]}" bash "$REPO/tui/browse.sh" --any </dev/null >"$D/out" 2>&1
     rc=$?
@@ -249,7 +251,7 @@ run_script(){   # -> rc w $rc, stdout+stderr w $D/out
 run_any(){   # [opcje browse.sh...] -> rc w $rc, stdout+stderr w $D/out; jak run_script, ale z opcjami (np. --snapshot=DS@SNAP)
     local runner=()
     command -v setsid >/dev/null 2>&1 && runner=(setsid -w)
-    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" \
+    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" ZFS_SNAPLIST="python3 $REPO/test/snaplist-stub.py" \
         BROWSE_MAPPER_DIR="$D/mapper" BROWSE_ZVOL_DIR="$D/zvol" ZFS_CONF_DIR="$D/conf" BROWSE_RO_NS=0 BROWSE_RECOVER_DIR="$D/odz" \
         "${runner[@]}" bash "$REPO/tui/browse.sh" --any "$@" </dev/null >"$D/out" 2>&1
     rc=$?
@@ -257,7 +259,7 @@ run_any(){   # [opcje browse.sh...] -> rc w $rc, stdout+stderr w $D/out; jak run
 run_rel(){   # [opcje browse.sh...] -> rc w $rc, stdout+stderr w $D/out; tryb RELACJI (rel1), nie --any
     local runner=()
     command -v setsid >/dev/null 2>&1 && runner=(setsid -w)
-    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" ZFS_BACKUP="$D/bin/zb" \
+    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" ZFS_SNAPLIST="python3 $REPO/test/snaplist-stub.py" ZFS_BACKUP="$D/bin/zb" \
         BROWSE_MAPPER_DIR="$D/mapper" BROWSE_ZVOL_DIR="$D/zvol" ZFS_CONF_DIR="$D/conf" BROWSE_RO_NS=0 BROWSE_RECOVER_DIR="$D/odz" \
         "${runner[@]}" bash "$REPO/tui/browse.sh" rel1 "$@" </dev/null >"$D/out" 2>&1
     rc=$?
@@ -273,7 +275,7 @@ key(){ printf '%s' "$1" | sha256sum | cut -c1-32; }
 run_bg(){   # <id> [pauza]: sesja w tle, wstrzymana po montazu (i w punkcie <pauza>); rc w $D/rc.<id>
     local runner=()
     command -v setsid >/dev/null 2>&1 && runner=(setsid -w)
-    ( BROWSE_TEST_PAUSE_AT="${2:-}" BROWSE_TEST_PAUSE="${2:+$D/p.$1}" PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" \
+    ( BROWSE_TEST_PAUSE_AT="${2:-}" BROWSE_TEST_PAUSE="${2:+$D/p.$1}" PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" ZFS_SNAPLIST="python3 $REPO/test/snaplist-stub.py" \
         BROWSE_MAPPER_DIR="$D/mapper" BROWSE_ZVOL_DIR="$D/zvol" ZFS_CONF_DIR="$D/conf" BROWSE_RO_NS=0 BROWSE_RECOVER_DIR="$D/odz" TESTID="$1" \
         "${runner[@]}" bash "$REPO/tui/browse.sh" --any </dev/null >"$D/out.$1" 2>&1
       echo $? >"$D/rc.$1" ) &
@@ -533,7 +535,7 @@ rel_case tank/c1 tank/c2; snaps3; printf 'OK p0\n' >"$D/answers"
 run_rel --dataset=tank/c2
 rc0
 [ ! -e "$D/tree-spec.last" ] || errs+=("drzewo uruchomione mimo --dataset= z listy kandydatow")
-lg '^zfs list -H -p -t snapshot -o name,creation,used,written -s creation -d 1 -- tank/c2$'
+lg '^zfs list -H -p -t snapshot -o name,creation -s creation -d 1 -- tank/c2$'
 lg '^mount -t zfs -o ro tank/c2@xsnap-3 '; nolg '^mount .* tank/c1@'
 has out "=== Odmontowane"; fin
 
@@ -562,14 +564,13 @@ at_case "31 --at=2000 (rowno z migawka) -> p1: nie pozniejsza = wlacznie" 2000 p
 at_case "32 --at=9999 (po wszystkich) -> p0, najnowsza" 9999 p0
 at_case "33 --at=500 (przed wszystkimi) -> brak --default-item" 500 -
 
-new_case "34 rozmiary migawek do prawej, szerokosc 6 -> nazwy migawek zaczynaja sie w tej samej kolumnie"
+new_case "34 lista migawek: USED i REFER kazdej (WRITTEN w panelu okna), najnowsza pierwsza"
 rel_case tank/c1; snaps3; printf 'OK p0\n' >"$D/answers"
 run_rel --dataset=tank/c1
 rc0
 [ "$(grep -c . "$D/menus")" -eq 3 ] || errs+=("pozycji menu: $(grep -c . "$D/menus") (oczekiwano 3)")
-has menus 'zajmuje     0B, zmian     0B'; has menus 'zajmuje   2.0K, zmian   1.0K'; has menus 'zajmuje  10.0M, zmian   5.0G'
-cols="$(awk -F'\t' '{ print index($2, "xsnap-") }' "$D/menus" | sort -u)"
-{ [ "$(printf '%s\n' "$cols" | grep -c .)" -eq 1 ] && [ "${cols:-0}" -gt 1 ]; } || errs+=("kolumna nazwy migawki rozna albo brak: $(printf '%s' "$cols" | tr '\n' ' ')")
+has menus '@xsnap-1  0B 4.0K'; has menus '@xsnap-2  2.0K 4.0K'; has menus '@xsnap-3  10.0M 4.0K'
+head -n 1 "$D/menus" | grep -q 'xsnap-3' || errs+=("pierwsza nie najnowsza: $(head -n 1 "$D/menus")")
 fin
 
 new_case "35 drzewo: spec niesie expand_to = kandydaci (galezie nad nimi otwarte od razu)"
@@ -633,7 +634,7 @@ fin
 # brak ctty, wiec `read </dev/tty` konczy sie bledem i NIE odroznia starego kodu od nowego. Tu skrypt
 # dostaje PRAWDZIWY terminal sterujacy (pty), na ktorym nikt nie pisze: stary kod wisi na `read` do limitu.
 run_pty(){   # [opcje browse.sh...] -> rc w $rc (124 = wisi na tty, 2 = brak pty), wyjscie terminala w $D/out; bez opcji: --any
-    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" \
+    PATH="$D/bin:$PATH" WHIPTAIL="$D/bin/whiptail" BROWSE_MC="$D/bin/mc" BROWSE_ROOT="$D/run" ZFS_TREE="$D/bin/tree" ZFS_SNAPLIST="python3 $REPO/test/snaplist-stub.py" \
         BROWSE_MAPPER_DIR="$D/mapper" BROWSE_ZVOL_DIR="$D/zvol" ZFS_CONF_DIR="$D/conf" BROWSE_RO_NS=0 BROWSE_RECOVER_DIR="$D/odz" \
         python3 - "$REPO/tui/browse.sh" "$D/out" "$@" <<'P'
 import os, select, sys, time
