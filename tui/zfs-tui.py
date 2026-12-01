@@ -2587,13 +2587,15 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
             prev, mine = None, []
             for x in runs_by.get(lbl, []):
                 st, en = iso_epoch(x.get("start") or ""), iso_epoch(x.get("end") or "")
-                at = en or st
+                at = en or st   # okno historii: po koncu
                 p_end, prev = prev, (en or st)
                 running = en is None and x.get("rc") in (-1, None) and st is not None
                 if not running and (not show_done or at is None or at < now - past_h * 3600):
                     continue
                 r = dict(base)
-                r.update({"past": True, "at": at, "start": st, "end": en, "rc": x.get("rc"), "err": x.get("error") or "",
+                # #37 (wlasciciel 2026-11-25): "Kiedy" = START, jak w cronie -- trwajacy i
+                # nadchodzacy juz tak mialy, zakonczony pokazywal koniec.
+                r.update({"past": True, "at": st or en, "start": st, "end": en, "rc": x.get("rc"), "err": x.get("error") or "",
                           "prev_end": p_end})
                 mine.append(r)
             # U112 (wlasciciel 2026-10-28, symulacja A): godzinowe prune to byly dwie trzecie
@@ -2709,9 +2711,9 @@ def runs_merge(rows):
         for r in ms:
             items += [x for x in r["items"] if all(x is not y for y in items)]
             jobs += [j for j in run_jobs(r) if all(j is not y for y in jobs)]
-        # Nadchodzacy: termin najwczesniejszej linii paczki (U189); wykonany: koniec ostatniej.
+        # Termin (U189) albo start (#37) najwczesniejszej linii paczki.
         agg.update({"agg": ms, "items": items, "jobs": jobs,
-                    "at": max(r["at"] for r in ms) if agg["past"] else min(r["at"] for r in ms),
+                    "at": min(r["at"] for r in ms),
                     "label": u"\0".join(sorted(r.get("label") or u"" for r in ms)),
                     "agg_bad": len([r for r in ms if run_failed(r)]), "fold_n": None})
         t0 = min(r.get("start") if r.get("past") and r.get("start") else r["at"] for r in ms)

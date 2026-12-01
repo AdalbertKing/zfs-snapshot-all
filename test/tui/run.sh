@@ -883,8 +883,8 @@ snaps = [{"name": ds + "@automated_hourly_old", "creation": now - 9000, "written
          {"name": ds + "@automated_hourly_s2", "creation": now - 3600, "written": 2048}]
 json.dump({"window_days": 7, "runs": runs, "snaps": snaps, "jobs": [], "events": [], "datasets": [], "volume": []},
           open(d + "/stats.json", "w", encoding="utf-8"))
-print(time.strftime("%Y.%m.%d %H:%M", time.localtime(now - 3600)))
-print(time.strftime("%Y.%m.%d %H:%M", time.localtime(now - 7200)))
+print(time.strftime("%Y.%m.%d %H:%M", time.localtime(now - 3630)))
+print(time.strftime("%Y.%m.%d %H:%M", time.localtime(now - 7230)))
 PYEOF
 )"
 UWT="$(printf '%s\n' "$UWT" | tr -d '\r')"
@@ -988,6 +988,31 @@ if [ "$(uxb sum)" = "3000" ] && [ "$(uxb ws)" = "3000" ] && [ "$(uxb none)" = "N
     ok "przebiegi #16: run_xfer_bytes -- suma wpisow etykiety w [start, koniec+2 s] (1000+2000), inna etykieta / +1 h / start-3 s odpadaja, biale znaki bez znaczenia, brak wpisow -> None; run_bytes bierze te liczbe"
 else
     bad "przebiegi #16: run_xfer_bytes" "$UXB"
+fi
+# #37 (2026-12-01): "Kiedy" zakonczonego biegu = START (byl koniec: 22:04:01-22:06:29 stalo jako
+# 22:06, a trwajacy i nadchodzacy mialy start). O oknie historii dalej decyduje KONIEC: bieg
+# zaczety przed oknem 1 h i skonczony w nim zostaje, skonczony przed oknem odpada. Wiersz
+# zbiorczy: start najwczesniejszej linii.
+K37="$("$PY" - "$TUI" <<'PYEOF'
+import importlib.util, sys, time
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+class D: pass
+N = 1764000000
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t))
+def run(l, a, b): return {"label": l, "start": iso(N + a), "end": iso(N + b), "rc": 0, "error": ""}
+def it(l, sc): return {"kind": "job", "name": "r", "task": "copy", "tier": "t", "clabel": l, "schedule": "", "job": {"scope": sc}, "next_epoch": None}
+d = D(); d.stats = {"runs": [run("A", -5000, -600), run("A", -9000, -4000), run("B", -5060, -900)]}
+for items in ([it("A", "a")], [it("A", "a"), it("B", "b")]):
+    rows = [r for r in m.build_runs(d, items, N, past_h=1) if r.get("past")]
+    print([(r["at"] - N, r["end"] - r["start"], len(r.get("agg") or [])) for r in rows])
+PYEOF
+)"
+K37="$(printf '%s' "$K37" | tr -d '' | paste -sd' ' -)"
+if [ "$K37" = "[(-5000, 4400, 0)] [(-5060, 4400, 2)]" ]; then
+    ok "przebiegi #37: Kiedy = start biegu (wiersz zbiorczy: najwczesniejszy), okno historii po koncu"
+else
+    bad "przebiegi #37: Kiedy = start" "$K37"
 fi
 # Lab F2 25.11: (N2) dol przebiegu repliki -- zrodlo -> cel z rekordu repliki (byl "brak
 # datasetow"); jedno zrodlo dostaje bajty biegu, dwa -- "-". (N1) human_bytes: przecinek

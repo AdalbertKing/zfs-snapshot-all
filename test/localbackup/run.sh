@@ -1052,6 +1052,52 @@ if [ "$ov" = "27 * * * *" ] && [ "$bp" = "21 * * * *" ] && [ "$r7" -ne 0 ] && [ 
 else
     bad "set-tiers: override / rejected / old shape" "override=[$ov] block=[$bp] rc7=$r7 rc8=$r8" "$o6" "$o7" "$o8"
 fi
+# U181 (2026-12-01): the copy hour of a local relationship is on its SOURCE side, where the
+# line is rendered from -- --tier (target) wrote a field nothing reads, rc 0, cron unchanged.
+st_conf; o12=$(st_run --tier=daily --send-schedule='7 3 * * *' --yes)
+r12c=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1 | grep -E 'lsrc_daily .*snap(get|send).sh ' | cut -d' ' -f1-5)
+if [ "$r12c" = "7 3 * * *" ]; then
+    ok "set-tiers: --tier=T --send-schedule on a local relationship moves the copy line in the cron"
+else
+    bad "set-tiers: --send-schedule on a local relationship" "cron: $r12c" "$o12"
+fi
+# Site-A's numbers: hourly snapshots at :24, the monitor warns at 90m. A copy at :40 has 76 min
+# at worst, at :02 98. Control: not passive (it snapshots as it copies), and a monthly tier.
+st_gap() {   # <passive yes|no> <zfs lines file> <pvesr cfg> <ops...>
+    local p="$1" z="$2" r="$3"; shift 3
+    st_conf
+    awk -v p="$p" '/^\[dataset:rpool\/a\]/{print; print "\tpassive = " p; next} /daily.quiesce/{print "\tdaily.monitor = 30h 48h"; next} {print}' "$ST/c.conf" > "$ST/c2" && mv "$ST/c2" "$ST/c.conf"
+    ( CLIENTS_DIR="$ST/clients"; PVE_REPLICATION_CFG="$r"
+      cron_context_resolve() { CRON_CTX_FILE="$ST/c.conf"; }
+      assert_cron_config_matches_installed() { :; }
+      gencron_as_target() { bash "$REPO/gen-cron.sh" "$@" 2>/dev/null; }
+      show_activation_proposal() { :; }
+      zfs() { case "$*" in *creation*) echo "zfs $*" >"$ST/gap.call"; cat "$z" ;; *volume*) printf 'rpool/a\nrpool/a/vm-100-disk-0\n' ;; esac; }
+      cmd_set_tiers sl "$@" --plan ) 2>&1 | grep -E 'WARNING: (hourly|daily)|not compared'
+}
+g_now=$(date +%s); g_h=$(( g_now - g_now % 3600 ))
+# the newest snapshot at :24 (two hours back, so never in the future), 01:34 local for daily
+g_s=$(( g_h - 2 * 3600 + 24 * 60 )); g_d=$(date -d 'yesterday 01:34' +%s)
+printf 'hdd/backups/rpool/a@automated_hourly_x\t%s\nhdd/backups/rpool/a@automated_daily_x\t%s\nhdd/backups/rpool/a/gone@automated_hourly_x\t%s\n' "$g_s" "$g_d" "$(( g_s - 864000 + 1500 ))" > "$ST/gap.z"
+printf 'local: 100-0\n\ttarget pve1\n\tschedule */2:00\n' > "$ST/gap.repl"
+g1=$(st_gap yes "$ST/gap.z" /nonexistent --src-tier=hourly --send-schedule='2 * * * *'); g1c=$(cat "$ST/gap.call" 2>/dev/null)
+g2=$(st_gap yes "$ST/gap.z" /nonexistent --src-tier=hourly --send-schedule='40 * * * *')
+g3=$(st_gap no  "$ST/gap.z" /nonexistent --src-tier=hourly --send-schedule='2 * * * *')
+g4=$(st_gap yes /dev/null /nonexistent --src-tier=hourly --send-schedule='2 * * * *')
+# daily 01:34, pvesr every 2 h: a copy at 01:50 finds what came at 00:00 -- yesterday's (48h16m
+# at worst); at 02:10 it is there. Without pvesr 01:50 is fine.
+g5=$(st_gap yes "$ST/gap.z" "$ST/gap.repl" --src-tier=daily --send-schedule='50 1 * * *')
+g6=$(st_gap yes "$ST/gap.z" "$ST/gap.repl" --src-tier=daily --send-schedule='10 2 * * *')
+g7=$(st_gap yes "$ST/gap.z" /nonexistent --src-tier=daily --send-schedule='50 1 * * *')
+g8=$(st_gap yes "$ST/gap.z" /nonexistent --src-tier=hourly --prune-schedule='2 * * * *')
+if [[ "$g1" == *"WARNING: hourly: copied at '2 * * * *', the copy gets up to 98m old"*"taken at :24)"*"monitor warns at 90m"* ]] \
+   && [ "$(printf '%s\n' "$g1" | grep -c .)" = 1 ] && [[ "$g1c" == *"-r hdd/backups/rpool/a"* ]] && [[ "$g1c" != *" rpool/a"* ]] \
+   && [ -z "$g2$g3$g6$g7$g8" ] && [[ "$g4" == *"hourly: no recent snapshot of 'automated_hourly' on the copy"* ]] \
+   && [[ "$g5" == *"WARNING: daily:"*"up to 2896m old"*"taken at 01:34, brought by pvesr every 2h)"*"warns at 30h"* ]]; then
+    ok "set-tiers U181: a copy hour whose gap to the snapshot exceeds the monitor's warning is said in the plan (98m > 90m; pvesr's runs counted), otherwise nothing; no snapshot -> 'not compared'"
+else
+    bad "set-tiers U181: gap against the monitor" "1: $g1" "call: $g1c" "2: $g2" "3: $g3" "4: $g4" "5: $g5" "6: $g6" "7: $g7" "8: $g8"
+fi
 # L2 (2026-10-09): a local relationship is CHANGED by describing it again --
 # local_relation_argv reads it back (sources/target from the record, exclusions
 # from its [dataset:] section), the verb changes one thing, and local-backup runs
@@ -2398,15 +2444,16 @@ u_p="$(u161 "$WORK/repl.cfg" "rpool/data rpool/data/vm-100-disk-0 rpool/data/sub
 u_o="$(u161 "$WORK/repl.cfg" "rpool/data rpool/data/subvol-200-disk-0" --passive u161o)"
 u_k="$(u161 "$WORK/repl.cfg" "rpool/data rpool/data/vm-100-disk-0" "" u161k)"
 u_x="$(u161 "$WORK/repl-odd.cfg" "rpool/data rpool/data/vm-100-disk-0" --passive u161x)"
+# Read off the GENERATED cron (2026-12-01): the field the plan talked about was one no line reads.
 # U181 (Site-B 2026-11-08/10): thresholds are the template's PLUS the replica interval (daily
 # 30h/48h -> 32h/50h: a snapshot arrives one interval late), never below 2x/3x; a copy at a fixed
 # hour moves right after the replica run that brings the snapshot (+10 min): daily 01:11 ->
 # 02:10, weekly 02:21 Sun -> 04:10 Sun; the hourly copy stays. Wrap past midnight shifts the day.
-u181_snd() { pv_cfg "$1" | awk -v t="$2" '/^\[relation:/{f=1;next} /^\[/{f=0} f && $1 == t".target_send_schedule" {$1=$2=""; sub(/^ +/, ""); print}'; }
+u181_snd() { printf '%s\n' "$1" | sed -nE "s#^([0-9*]+ [0-9*]+ [0-9*]+ [0-9*]+ [0-9*]+) .*lsrc_$2 snapshot.*snap(get|send)\\.sh .*#\\1#p"; }
 u181_w=$( ( pvesr_copy_minute $(( 23 * 60 + 55 )) '*/2:00'; pvesr_copy_minute $(( 2 * 60 + 2 )) '*/2:00' '*/15'; pvesr_copy_minute 600 '' ) 2>&1 | tr '\n' ' ')
 if [ "$(u181_snd "$u_p" daily)" = "10 2 * * *" ] && [ "$(u181_snd "$u_p" weekly)" = "10 4 * * 0" ] \
    && grep -qF 'hourly.send_schedule = 1 * * * *' <<<"$u_p" \
-   && [ "$u181_w" = "1450 130 610 " ] && [ -z "$(u181_snd "$u_k" daily)" ]; then
+   && [ "$u181_w" = "1450 130 610 " ] && [ "$(u181_snd "$u_k" daily)" != "10 2 * * *" ] && [ -n "$(u181_snd "$u_k" daily)" ]; then
     ok "local-backup --passive U181: copies after the pvesr run that brings the snapshot (daily 02:10, weekly 04:10 Sun), hourly kept; midnight wrap; not passive -> template"
 else
     bad "local-backup --passive U181: copy times after pvesr" "daily: $(u181_snd "$u_p" daily)" "weekly: $(u181_snd "$u_p" weekly)" "fn: $u181_w" \
