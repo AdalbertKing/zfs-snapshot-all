@@ -8024,7 +8024,7 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
     local hasS=0; [ -n "$(relblock_sections "$wf" "$name" source)" ] && hasS=1
     [ -n "$(relblock_sections "$wf" "$name" target)$(relblock_sections "$wf" "$name" source)" ] \
         || fail "no section of '$name' says relation = $name"
-    TIERS_CHANGES=()
+    TIERS_CHANGES=(); TIERS_SEND=()
     local op v side="" key="" t f r h fld
     for op in "${ops[@]}"; do
         v="${op#*=}"
@@ -8056,14 +8056,24 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
                     --send-schedule=*|--prune-schedule=*)
                         [ "$(printf '%s' "$v" | wc -w)" -eq 5 ] || fail "'$op' -- five cron fields"
                         fld="${op%%=*}"; fld="${fld#--}"; fld="${fld//-/_}"
+                        # The copy line is rendered from the [dataset:] sections -- the SOURCE side
+                        # of a local relationship, the target side of a pull. Written to the other
+                        # side, the hour changed nothing and rc was 0 (pve9 2026-12-01).
+                        local sside="$side"
+                        if [ "$fld" = send_schedule ]; then
+                            for sside in source target "$side"; do
+                                relblock_sections "$wf" "$name" "$sside" | grep -q '^\[dataset:' && break
+                            done
+                            TIERS_SEND+=("$key"$'\t'"$v")
+                        fi
                         local overridden=0
                         while IFS= read -r h; do
                             [ -n "$h" ] || continue
                             if [ -n "$(tiers_sec_field "$wf" "$h" "${fld}_$key")" ]; then
                                 set_or_remove_section_field "$wf" "$h" "${fld}_$key" "$v" || fail "could not set $fld in $h"; overridden=1
                             fi
-                        done < <(relblock_sections "$wf" "$name" "$side")
-                        [ "$overridden" -eq 1 ] || rb_set "$key" "$side" "$fld" "$v" ;;
+                        done < <(relblock_sections "$wf" "$name" "$sside")
+                        [ "$overridden" -eq 1 ] || rb_set "$key" "$sside" "$fld" "$v" ;;
                 esac
                 TIERS_CHANGES+=("$key: ${op#--}$([ "$side" = source ] && echo ' (source)')") ;;
             --drop-tier=*)
@@ -8148,6 +8158,121 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
     relblock_write "$wf" "$name" || fail "could not write the [relation:$name] block"
 }
 
+# U181 (b) (Site-A 2026-11-05): an hourly copy of existing snapshots was moved from :40 to :02;
+# the snapshots are taken at :24, so before each copy the archive was 98 minutes old against a
+# warning at 90 -- a warning every hour on a healthy job. Said in the plan when a copy hour
+# changes; not refused. Only a passive copy has the gap: the others snapshot as they copy.
+# The snapshot's hour is read off the snapshots themselves (a received one keeps its creation
+# time), the threshold off the generated monitor line. Monthly and yearly: not compared (their
+# thresholds carry days of slack).
+tiers_gap_warnings() {   # <config> <name>; TIERS_SEND from tiers_apply_ops
+    local cfg="$1" name="$2" h one t sched period pat line scopes warn w ds res x
+    [ "${#TIERS_SEND[@]}" -gt 0 ] || return 0
+    local passive=0 rendered=""
+    local -a roots=()
+    while IFS= read -r h; do
+        case "$h" in '[dataset:'*) ;; *) continue ;; esac
+        [ "$(tiers_sec_field "$cfg" "$h" passive)" = yes ] && passive=1
+        ds="${h#\[dataset:}"; ds="${ds%\]}"
+        case "$ds" in *:*) ;; *) roots+=("$ds") ;; esac
+    done < <(relblock_sections "$cfg" "$name" source; relblock_sections "$cfg" "$name" target)
+    [ "$passive" -eq 1 ] || return 0
+    rendered=$(gencron_as_target -c "$cfg" 2>/dev/null) || return 0
+    # What feeds a local copy: pvesr, whose runs decide which snapshot is there to copy.
+    local pv="" m
+    PVESR_I=""; PVESR_SCS=()
+    [ "${#roots[@]}" -eq 0 ] || pvesr_interval_for_roots "${roots[@]}"
+    if [ -n "$PVESR_I" ]; then
+        for x in "${PVESR_SCS[@]}"; do
+            for ((m = 0; m < 1440; m++)); do pvesr_runs_at "$x" "$m" && pv+="$m,"; done
+            pv+=";"
+        done
+    fi
+    local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
+    relblock_load "$cfg" "$name"
+    for one in "${TIERS_SEND[@]}"; do
+        t="${one%%$'\t'*}"; sched="${one#*$'\t'}"
+        case "$(tiers_cadence_rank "$t")" in 1) period=60 ;; 2) period=1440 ;; 3) period=10080 ;; *) continue ;; esac
+        pat=$(rb_get "$t" target pattern 2>/dev/null) || pat=$(rb_get "$t" source pattern 2>/dev/null) || continue
+        # -> the copies (a local scope that is not the source itself) and their tightest threshold
+        scopes=""; warn=""; w=""
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            local got="" s
+            local -a ss=(); IFS=',' read -r -a ss <<<"${line%%|*}"
+            for s in "${ss[@]}"; do
+                case "$s" in *:*) continue ;; esac
+                case " ${roots[*]-} " in *" $s "*) continue ;; esac
+                got+="$s "
+            done
+            [ -n "$got" ] || continue
+            scopes+="$got"; x=$(dur_seconds "${line#*|}")
+            [ -n "$x" ] && { [ -z "$w" ] || [ "$x" -lt "$w" ]; } && { w="$x"; warn="${line#*|}"; }
+        done < <(grep -F "check-snap-age.sh" <<<"$rendered" | grep -F -- " -L $name " \
+                 | sed -nE 's/.* "([^"]+)" "'"$pat"'" ([0-9]+[mhd]) [0-9]+[mhd] .*/\1|\2/p')
+        [ -n "$w" ] || continue
+        # shellcheck disable=SC2086
+        res=$(zfs list -H -p -t snapshot -o name,creation -r $scopes 2>/dev/null | LC_ALL=C awk -F'\t' \
+            -v pat="$pat" -v P="$period" -v now="$(date +%s)" -v off="$(date +%z)" -v sched="$sched" -v pv="$pv" '
+            function expand(f, lo, hi, A,   n, i, it, k, st, a, z, q) {
+                n = split(f, it, ",")
+                for (i = 1; i <= n; i++) {
+                    st = 1; q = it[i]
+                    if (split(q, k, "/") == 2) { q = k[1]; st = k[2] + 0 }
+                    if (st < 1) return 0
+                    if (q == "*") { a = lo; z = hi }
+                    else if (q ~ /^[0-9]+-[0-9]+$/) { split(q, k, "-"); a = k[1] + 0; z = k[2] + 0 }
+                    else if (q ~ /^[0-9]+$/) { a = q + 0; z = (st > 1) ? hi : a }
+                    else return 0
+                    for (; a <= z; a += st) A[a] = 1
+                }
+                return 1
+            }
+            function last_run(x,   i, r, best) {   # the last minute every replica schedule had run by
+                best = x
+                for (i = 1; i <= np; i++) {
+                    for (r = x; r > x - 2880; r--) if (((i SUBSEP (r % 1440)) in PV)) break
+                    if (r < best) best = r
+                }
+                return best
+            }
+            { p = index($1, "@"); sn = substr($1, p + 1); d = substr($1, 1, p - 1)
+              if (index(sn, pat) == 1 && $2 + 0 > S[d] + 0) S[d] = $2 + 0 }
+            END {
+                o = (substr(off, 2, 2) * 60 + substr(off, 4, 2)) * (substr(off, 1, 1) == "-" ? -1 : 1)
+                split(sched, c, " ")
+                if (c[3] != "*" || c[4] != "*") { print "unread"; exit }
+                if (!expand(c[1], 0, 59, M) || !expand(c[2], 0, 23, H) || !expand(c[5], 0, 7, W)) { print "unread"; exit }
+                if (7 in W) W[0] = 1
+                np = split(pv, sc, ";") - 1
+                for (i = 1; i <= np; i++) { n = split(sc[i], k, ","); for (j = 1; j < n; j++) PV[i, k[j] + 0] = 1 }
+                T = int(now / 60) + o; span = (3 * P > 4320) ? 3 * P : 4320; nf = 0
+                for (x = T; x < T + span; x++)
+                    if (((x % 60) in M) && ((int(x / 60) % 24) in H) && (((int(x / 1440) + 4) % 7) in W)) F[++nf] = x
+                if (nf < 2) { print "unread"; exit }
+                best = -1
+                for (d in S) {
+                    s = int(S[d] / 60) + o
+                    if (T - s > 2 * P + 1440) continue   # an abandoned dataset: its hour says nothing
+                    for (i = 1; i < nf; i++) {
+                        e = last_run(F[i]); age = F[i + 1] - (e - (((e - s) % P) + P) % P)
+                        if (age > best) { best = age; at = s }
+                    }
+                }
+                if (best < 0) { print "none"; exit }
+                printf "%d %02d %02d %d\n", best, int(at / 60) % 24, at % 60, (int(at / 1440) + 4) % 7
+            }')
+        case "$res" in
+            none|'') echo "  $t: no recent snapshot of '$pat' on the copy -- the new hour was not compared with the monitor's threshold ($warn)" ;;
+            unread)  echo "  $t: the new hour ($sched) was not compared with the monitor's threshold ($warn) -- check it by hand" ;;
+            *)  local age sh sm sd; read -r age sh sm sd <<<"$res"
+                [ $(( age * 60 )) -gt "$w" ] || continue
+                case "$period" in 60) x=":$sm" ;; 1440) x="$sh:$sm" ;; *) local -a dn=(Sun Mon Tue Wed Thu Fri Sat); x="${dn[$sd]} $sh:$sm" ;; esac
+                echo "  WARNING: $t: copied at '$sched', the copy gets up to $(seconds_dur $(( age * 60 ))) old before the next one (snapshots are taken at $x$([ -n "$PVESR_I" ] && echo ", brought by pvesr every $(seconds_dur "$PVESR_I")")) -- the monitor warns at $warn, so it will warn on a healthy job. Copy sooner after the snapshot, or raise $t.monitor (edit-config)" ;;
+        esac
+    done
+}
+
 cmd_set_tiers() {
     local name="" yes=0 plan=0 a
     local -a ops=()
@@ -8206,6 +8331,7 @@ cmd_set_tiers() {
     show_activation_proposal "$cronfile" "$workfile" || { rm -f "$workfile"; die "could not render the preview -- nothing was touched"; }
     echo "Relation '$name' -- tiers:"
     printf '  %s\n' "${TIERS_CHANGES[@]}"
+    snaponly_is || tiers_gap_warnings "$workfile" "$name"
     if [ "$plan" -eq 1 ] || [ "$yes" -ne 1 ]; then
         rm -f "$workfile"
         echo "plan only -- nothing installed (add --yes to install)"
@@ -10644,6 +10770,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
         local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
         tiers_apply_ops "$cand" "$lb_name" "${EDIT_TIER_OPS[@]}"
         echo "Tiers after the change (same config swap):"; printf '  %s\n' "${TIERS_CHANGES[@]}"
+        tiers_gap_warnings "$cand" "$lb_name"
     fi
     # U161: a passive copy's archive monitor follows the pvesr replica that feeds it --
     # warn at least 2 intervals, crit at least 3; a tier already looser keeps its own.
@@ -10678,9 +10805,14 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             # late. A copy at a fixed hour goes right after the replica run that brings what
             # was due by then (pvesr_copy_minute); hourly copies (hour '*') are left alone,
             # the threshold above covers them. Day of week / month moves with a midnight wrap.
-            local _ss _cm _nm _f1 _f2 _f3 _f4 _f5 _d _schg=()
-            for _t in "${RB_TIERS[@]}"; do
-                _ss=$(rb_get "$_t" target send_schedule) || continue
+            # Into the [dataset:] section, where the copy line is rendered from: the hour went to
+            # <tier>.target_send_schedule, which no line reads, and the plan said "-> 02:10" over a
+            # cron at 01:49 (1.0.18 to 1.0.38; pve9 2026-12-01).
+            local _ss _cm _nm _f1 _f2 _f3 _f4 _f5 _d _sec _schg=()
+            for _t in "${RB_TIERS[@]}"; do while IFS= read -r _sec; do
+                case "$_sec" in '[dataset:'*) ;; *) continue ;; esac
+                _ss=$(tiers_sec_field "$cand" "$_sec" "send_schedule_$_t")
+                [ -n "$_ss" ] || _ss=$(rb_get "$_t" source send_schedule) || continue
                 read -r _f1 _f2 _f3 _f4 _f5 <<<"$_ss"
                 case "$_f1/$_f2" in *[!0-9/]*|/*|*/) continue ;; esac
                 _cm=$(( 10#$_f2 * 60 + 10#$_f1 ))
@@ -10691,9 +10823,10 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
                     case "$_f5" in '*') ;; [0-6]) _f5=$(( (_f5 + 1) % 7 )) ;; *) continue ;; esac
                     case "$_f3" in '*') ;; [1-9]|1[0-9]|2[0-7]) _f3=$(( _f3 + 1 )) ;; *) continue ;; esac
                 fi
-                rb_set "$_t" target send_schedule "$(( _nm % 60 )) $(( _nm / 60 )) $_f3 $_f4 $_f5"
-                _schg+=("$_t: $_ss -> $(( _nm % 60 )) $(( _nm / 60 )) $_f3 $_f4 $_f5")
-            done
+                set_or_remove_section_field "$cand" "$_sec" "send_schedule_$_t" "$(( _nm % 60 )) $(( _nm / 60 )) $_f3 $_f4 $_f5" \
+                    || die "local-backup: could not set send_schedule_$_t in $_sec of the candidate"
+                _schg+=("$_t${roots[1]:+ ($_sec)}: $_ss -> $(( _nm % 60 )) $(( _nm / 60 )) $_f3 $_f4 $_f5")
+            done < <(relblock_sections "$cand" "$lb_name" source); done
             if [ "${#_pvch[@]}" -gt 0 ] || [ "${#_schg[@]}" -gt 0 ]; then
                 relblock_write "$cand" "$lb_name" || die "local-backup: could not write the [relation:$lb_name] block of the candidate"
             fi
@@ -14460,7 +14593,8 @@ cmd_activate_client() {
     if [ "$regen" -eq 1 ] && [ "${#EDIT_TIER_OPS[@]}" -gt 0 ]; then
         local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
         tiers_apply_ops "$workfile" "$name" "${EDIT_TIER_OPS[@]}"
-        echo "Tiers after the change (same config swap):"; printf '  %s\n' "${TIERS_CHANGES[@]}"; echo
+        echo "Tiers after the change (same config swap):"; printf '  %s\n' "${TIERS_CHANGES[@]}"
+        tiers_gap_warnings "$workfile" "$name"; echo
     fi
     if [ "$regen" -eq 1 ]; then
         # THE FAMILY STAYS. A profile stamping another prefix is a different
