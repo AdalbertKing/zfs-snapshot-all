@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.39] — 2026-12-01
+
 - **Passive local copy fed by pvesr (`local-backup --passive`): the copy hour the plan announces is now the
   one in the cron.** Since 1.0.18 the hour moved behind the replica's run was written to a field no cron line
   reads: the plan said 02:10, the cron kept 01:49. An installed relation changes on its next edit, or with

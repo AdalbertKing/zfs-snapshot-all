@@ -859,3 +859,8 @@ politykę tworzenia projektu. To nie do przyjęcia. Tak”.
 
 Po streszczeniu „Ty: wydanie. W `main`, a niewydane są B01–B04” właściciel napisał: „Check i wydawaj”.
 Zakres: REV-20261201-B01, B02, B03, B04 (wszystkie APPROVED) i PR-y z samymi dokumentami.
+
+## 2026-12-01 — słowo na wydanie 1.0.39
+
+Po raporcie „Dalej: końcowy werdykt B07, potem 1.0.39 (B05–B08) na Twoje słowo” właściciel napisał: „Check i publikuj”.
+Zakres: REV-20261201-B05, B06, B07, B08 (wszystkie APPROVED) i PR-y z samymi dokumentami.
