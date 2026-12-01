@@ -17525,9 +17525,11 @@ cmd_set_datasets() {
         rux_root_ssh "$host" "$port" "cd '$SOURCE_REPO_DIR' && ./deploy.sh --commit-scope='$label'" \
             || die "set-datasets: the source did NOT commit the new scope; its scope FILE is already written, so re-running this same command retries. This host's config is unchanged."
     elif [ -n "${LOCAL_USER:-}" ] && [ "${#added[@]}" -gt 0 ]; then
+        local granted=""
         for ds in "${added[@]}"; do
             zfs allow -u "$LOCAL_USER" "$ZFS_PERMS_LOCAL_RECEIVE" -- "$ds" \
-                || die "set-datasets: zfs allow on '$ds' for '$LOCAL_USER' failed -- NOTHING was changed"
+                || die "set-datasets: zfs allow on '$ds' for '$LOCAL_USER' failed -- $([ -n "$granted" ] && echo "the config and the cron are unchanged, but '$LOCAL_USER' already got its permissions on:$granted" || echo "NOTHING was changed")"
+            granted="$granted $ds"
         done
     fi
 
@@ -18466,6 +18468,31 @@ job_live_args() {
     done
     return 0
 }
+# cron_logs_since <YYYY-MM-DD> <live log>... -> the readable logs that can hold a run since that
+# day, per account oldest first. Rotated ones too, as alert-digest.sh does (logrotate is monthly:
+# on the 1st the live log holds almost nothing). Chosen by mtime: written last before the day =
+# no run inside; the first such one ends the walk.
+cron_logs_since() {
+    local day="$1" cl acc i hit rot out=""
+    shift
+    for cl in "$@"; do
+        [ -r "$cl" ] || continue
+        acc="$cl"; i=1
+        while [ "$i" -le 26 ]; do
+            hit=0
+            for rot in "$cl.$i" "$cl.$i.gz"; do
+                [ -r "$rot" ] || continue
+                hit=1
+                if [ -n "$(find "$rot" -newermt "$day" 2>/dev/null)" ]; then acc="$rot $acc"; else hit=2; fi
+            done
+            [ "$hit" = 1 ] || break
+            i=$((i + 1))
+        done
+        out="$out $acc"
+    done
+    printf '%s' "${out# }"
+}
+
 cmd_job_stats() {
     local as_json=0 days="${ZFS_DIGEST_DAYS:-7}" a vol_cache=0 runs_h=0
     for a in "$@"; do
@@ -18486,12 +18513,7 @@ cmd_job_stats() {
     [ -n "$dstart" ] || dstart=$(date '+%Y-%m-%d')
     since_ep=$(date -d "$dstart 00:00:00" +%s 2>/dev/null || echo 0)
     local logs="${ZFS_CRON_LOGS:-}" _cl
-    if [ -z "$logs" ]; then
-        for _cl in /root/scripts/cron.log /home/*/cron.log; do
-            [ -r "$_cl" ] || continue
-            logs="$logs $_cl"
-        done
-    fi
+    [ -n "$logs" ] || logs="$(cron_logs_since "$dstart" /root/scripts/cron.log /home/*/cron.log)"
     local run_rows="" ds_rows="" ev_rows="" rl_rows="" rs_snaps="" snap_raw="" snap_got=0
     # ONE `zfs list` of every snapshot (name, written, creation) feeds both the runs'
     # bytes (--runs) and the volume sums below. It was two full listings, ~5 s each on

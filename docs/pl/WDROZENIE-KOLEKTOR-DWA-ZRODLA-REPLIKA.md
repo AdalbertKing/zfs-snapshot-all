@@ -178,12 +178,14 @@ wyrównaniu.
 Plan ostrzega też, gdy dysk jest SMR: `smartctl -i` pisze wtedy „Zoned Device: Device managed zones”
 (sprawdzane z `-d sat` także przez mostek USB). Na takim dysku 2,5" przez USB zmierzono 2,5-4 MB/s przy
 długiej kopii, więc pierwsza kopia 800 GB trwa około 3 dni; dysk CMR tego unika. Mostek USB tego dysku
-(0480:b301) oferuje tylko transport Bulk-Only (bez UAS), więc `usb-storage` nie jest wyborem hosta.
+(0480:b301) oferuje tylko transport Bulk-Only (bez UAS), więc `usb-storage` nie jest wyborem hosta
+i żadne ustawienie nie przełączy go na UAS, także w porcie USB 3.0 (5000M). Na nośnik pełnych kopii wybierz
+dysk 3,5" CMR w obudowie z własnym zasilaczem.
 
 **Dysk USB: kolejka.** Dysk za sterownikiem `usb-storage` startuje z `nr_requests=2`;
 zapisy ZFS nie są wtedy scalane i replika pisze ok. 10 MB/s (zmierzone 2026-11-09,
 WD My Passport 2 TB). Dlatego bramka przed każdym importem puli, a `prepare-media` przed
-założeniem puli, podnoszą `nr_requests` dysków USB do 128 (ten sam dysk: 57–65 MB/s).
+założeniem puli, podnoszą `nr_requests` dysków USB do 128 (ten sam dysk: 57–65 MB/s w czterech zapisach po 12 GB; pełna kopia szła tam ok. 12 MB/s).
 Ustawienie ginie po odłączeniu dysku, więc jest powtarzane przy każdym podłączeniu.
 Nigdy nie jest obniżane, a dysków innych niż USB nie dotyka.
 

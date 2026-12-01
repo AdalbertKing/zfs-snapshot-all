@@ -214,7 +214,8 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   Device: Device managed zones” (sprawdzane z `-d sat` także przez mostek USB). Na takim dysku 2,5" przez
   USB zmierzono 2,5-4 MB/s przy długiej kopii, więc pierwsza kopia 800 GB trwa około 3 dni; dysk CMR tego
   unika. Mostek USB tego dysku (0480:b301) oferuje tylko transport Bulk-Only (bez UAS), więc `usb-storage`
-  nie jest wyborem hosta. Świeżo sformatowany dysk jest sprawdzany, zanim zostanie uznany za
+  nie jest wyborem hosta i żadne ustawienie nie przełączy go na UAS. Na pełne kopie wybierz dysk 3,5" CMR
+  w obudowie z własnym zasilaczem. Świeżo sformatowany dysk jest sprawdzany, zanim zostanie uznany za
   gotowy: czeka, aż zwykłe `zpool import` wylistuje nową pulę, a w przeciwnym razie odmawia.
 - **Zatrzymana kopia nadal odkłada dysk.** Linia crona uruchamia `detach` bramy także wtedy, gdy
   zabito całą grupę procesów zadania (TERM/INT/HUP).

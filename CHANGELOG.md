@@ -22,6 +22,10 @@ when they change how the tool is used.
   Silent as before: no snapshots at all, only Proxmox's own, excluded by `-X`, a failed run. rc unchanged.
 - **A job that covers a dataset without its children no longer logs WARNING each run**: under `zfs-job.sh`
   the line is a note. A run by hand still warns.
+- **GUI (F2 and the statistics, `job-stats`): rotated logs are read too**, as the daily report does. After
+  the monthly rotation the window held only the hours since.
+- **`set-datasets` on a local relation**: when `zfs allow` fails on a later dataset, the message names the
+  datasets already granted instead of "NOTHING was changed".
 
 ## [1.0.37] — 2026-11-30
 
