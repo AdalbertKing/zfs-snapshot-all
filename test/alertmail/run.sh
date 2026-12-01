@@ -1029,6 +1029,7 @@ else
         # fallthrough announces itself there, and that works every day.
         # 'monthly' is the 1st, spelled out because a bare "1" reads as a weekday
         # to half the people who will edit that file.
+        _dom=$(date +%-d)       # the stub is gone: the real day (failed on every 1st, 2026-12-01)
         _q_run monthly
         if [ "$_dom" = "1" ]; then _want=present; else _want=absent; fi
         _got=$([ -f "$hb_dir/sent" ] && echo present || echo absent)

@@ -737,7 +737,8 @@ job_volume() {   # <datasets> <label> <copy-target|""> <family|""> -> written ov
     _eb=$(printf '%s\n' "$JOB_BYTES" | awk -F'\t' -v k="$2" '$1 == k { print $2; exit }')
     [ -n "$_eb" ] && { printf '%s' "$_eb"; return 0; }
     _jt="$1"
-    case "$_jt" in *:*) printf -- "?"; return 0 ;; esac
+    # a remote target cannot be read from here; a snapshot-only job of a remote host adds nothing here
+    case "$_jt" in *:*) if [ -n "$3" ]; then printf "?"; else printf -- "-"; fi; return 0 ;; esac
     [ -n "$_jt" ] || { printf -- "-"; return 0; }
     # AND A TIER IS NOT ITS WHOLE SCOPE. Five snapshot jobs over one dataset
     # each claimed 494G on pve1, because the sum ignored which job made the
@@ -952,8 +953,9 @@ $_k"
                 _dv="-"; _dr="-"; _dd="-"; _da="-"; _dm="-"; _dn=""
                 case "$nl$SEND_LABELS$nl" in
                     *"$nl$_k$nl"*)
-                        case "$_tg" in
-                            *:*) _dv="?" ;;
+                        case "$_tg|$_s" in
+                            "|"*:*) ;;          # a snapshot on a remote host: nothing lands here
+                            *:*) _dv="?" ;;     # a remote end: its own snapshot names are not known here
                             *)   _dv=$(human_bytes_in "$(ds_volume "$_child" "$_pf" "$_tg")" "$_u") ;;
                         esac ;;
                 esac
