@@ -12,6 +12,11 @@ when they change how the tool is used.
   to read: the row says `?`, the rate `-`, and the mail's total says `co najmniej` (at least).
 - **Daily report: a run over the log rotation keeps its duration.** The rotated log is read before the
   live one, so a run begun before the rotation at midnight no longer reads `-`.
+- **Daily report and F2: a run longer than a day keeps its days** (#65): `4d11h53m`, not `11h53m`.
+- **Daily report: a first copy still running is said so** (#6): "trwa od ..." instead of "0 biegów, aktualne".
+- **Daily report: "ostatni błąd" names the failure a job has recovered from** (#68), with its date.
+- **Alert "brak świeżej migawki"** (#66): when the guest's pvesr replica lands on this node, the mail names
+  the pvesr job and says when it is disabled.
 
 ## [1.0.37] — 2026-11-30
 

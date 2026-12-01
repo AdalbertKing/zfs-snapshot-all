@@ -138,6 +138,23 @@ zfs_mail_sender() {
 # could not be told from a real failure. Plain ASCII: these go out through mail -s
 # where there is no sendmail, as they always have.
 #
+# pvesr_note <detail> -> "100 100-0" (guest, job) when Proxmox storage replication has THIS node
+# as the target of the guest the stale dataset belongs to, plus " disabled" when that job is
+# disabled; nothing otherwise (no such job, no PVE, config not readable). Owner note #66.
+pvesr_note() {
+    local ds id cfg="${ZFS_PVE_REPLICATION:-/etc/pve/replication.cfg}"
+    ds=$(printf '%s\n' "$1" | sed -n 's/.*dataset=\([^ ]*\).*/\1/p' | head -1)
+    case "$ds" in *:*) return 0 ;; esac
+    id=$(printf '%s\n' "$ds" | sed -n 's/.*\/\(vm\|subvol\|base\)-\([0-9][0-9]*\)-disk-.*/\2/p')
+    [ -n "$id" ] && [ -r "$cfg" ] || return 0
+    awk -v id="$id" -v me="$(hostname -s 2>/dev/null)" '
+        function out() { if (job != "" && tg == me) { print id " " job (off ? " disabled" : ""); exit } }
+        /^[a-z]+:/ { out(); job = ""; tg = ""; off = 0; split($2, a, "-"); if (a[1] == id) job = $2; next }
+        $1 == "target" { tg = $2 }
+        $1 == "disable" && $2 != "0" { off = 1 }
+        END { out() }' "$cfg" 2>/dev/null | head -1
+}
+
 # alert_words <label> <detail> -> AW_REL (relation, or the label's own words), AW_WHAT
 # (what happened, for the subject), AW_SAY (what it means / what to do, one or two lines).
 alert_words() {
@@ -195,6 +212,10 @@ Sprawdz: zfs-backup gui -> F2 (przebiegi)." ;;
                 stale|"getting stale")
                     AW_SAY="Najnowsza migawka tego szczebla jest starsza niz prog -- nowe nie powstaja albo nie docieraja.
 Sprawdz: zfs-backup gui -> F3 (relacja) i F2 (przebiegi)."
+                    set -- $(pvesr_note "$det")
+                    [ $# -ge 2 ] && AW_SAY="$AW_SAY
+Gosc $1 ma replike pvesr na ten wezel (zadanie $2${3:+, WYLACZONE}). Jesli ta kopia bierze z niej
+migawki, nowe powstaja tylko wtedy, gdy pvesr dziala: pvesr status."
                     case "$det" in *"age measured from dataset creation"*)
                         AW_SAY="$AW_SAY
 Tego szczebla nie ma jeszcze ani jednej migawki, a monitor liczy wiek od utworzenia datasetu

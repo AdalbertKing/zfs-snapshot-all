@@ -18532,7 +18532,14 @@ cmd_job_stats() {
     if [ -n "$logs" ]; then
         # --- twin: run-rows (the SAME text lives in hostscripts/alert-digest.sh; a test pins equality) ---
         run_rows=$(zcat -f $logs 2>/dev/null | awk -v dstart="$dstart" '
-    function secs(t) { return substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) }
+    # Seconds since a fixed day, offset taken off (mawk has no mktime). Seconds of the day,
+    # with a wrap at midnight, read a 4d11h53m replica as 11h53m (owner note #65).
+    function secs(t,   y, m, z) {
+        y = substr(t,1,4) + 0; m = substr(t,6,2) + 0; if (m < 3) { y--; m += 12 }
+        z = 0; if (substr(t,20,1) ~ /[-+]/) { z = substr(t,21,2)*3600 + substr(t,24,2)*60; if (substr(t,20,1) == "-") z = -z }
+        return (365*y + int(y/4) - int(y/100) + int(y/400) + int((153*(m-3)+2)/5) + substr(t,9,2)) * 86400 \
+             + substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) - z
+    }
     /ZFS-JOB BEGIN/ || /ZFS-JOB END/ {
         day = substr($1,1,10)
         if (day < dstart) next
@@ -18554,7 +18561,7 @@ cmd_job_stats() {
         # duration of whatever ran before it -- a wrong number that looks right.
         d = ""
         if (sp[lbl] > 0) {
-            d = secs($1) - bt[lbl, sp[lbl]]; if (d < 0) d += 86400
+            d = secs($1) - bt[lbl, sp[lbl]]; if (d < 0) d = 0
             # a skip (rc 75) took no time and copied nothing: not in the average, not the max
             if (rc != 75) { tot[lbl] += d; c[lbl]++; if (d > mx[lbl]) mx[lbl] = d }
             delete bt[lbl, sp[lbl]]; sp[lbl]--
@@ -18577,13 +18584,20 @@ cmd_job_stats() {
         # --- twin end: run-rows ---
         # --- twin: ds-rows (the SAME text lives in hostscripts/alert-digest.sh; a test pins equality) ---
         ds_rows=$(zcat -f $logs 2>/dev/null | awk -v dstart="$dstart" '
-    function secs(t) { return substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) }
+    # Seconds since a fixed day, offset taken off (mawk has no mktime). Seconds of the day,
+    # with a wrap at midnight, read a 4d11h53m replica as 11h53m (owner note #65).
+    function secs(t,   y, m, z) {
+        y = substr(t,1,4) + 0; m = substr(t,6,2) + 0; if (m < 3) { y--; m += 12 }
+        z = 0; if (substr(t,20,1) ~ /[-+]/) { z = substr(t,21,2)*3600 + substr(t,24,2)*60; if (substr(t,20,1) == "-") z = -z }
+        return (365*y + int(y/4) - int(y/100) + int(y/400) + int((153*(m-3)+2)/5) + substr(t,9,2)) * 86400 \
+             + substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) - z
+    }
     substr($0,1,10) < dstart { next }
     /EXECUTING TRANSFER:/ { t0 = secs($0); ds = ""; next }
     /RECV CMD:/ { ds = $NF; next }
     /Transfer completed successfully/ {
         if (t0 > 0 && ds != "") {
-            d = secs($0) - t0; if (d < 0) d += 86400
+            d = secs($0) - t0; if (d < 0) d = 0
             n[ds]++; tot[ds] += d; if (d > mx[ds]) mx[ds] = d
             # The newest transfer of THIS dataset, by wall clock, so the row can
             # show what the last run cost rather than a sum nobody reads.
