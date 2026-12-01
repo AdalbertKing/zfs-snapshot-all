@@ -854,3 +854,8 @@ politykę tworzenia projektu. To nie do przyjęcia. Tak”.
 - Inne znaleziska: jedna linia na liście właściciela, bez naprawy, pytania i paczki.
 - Wydanie 1.0.37 po werdykcie APPROVED dla REV-20261130-B06, zakres bez zmian: REV-20261130-B04
   (odkurzacz), B05 (#49), B06 (#50) i PR-y z samymi dokumentami. Nic więcej do niego nie wchodzi.
+
+## 2026-12-01 — słowo na wydanie 1.0.38
+
+Po streszczeniu „Ty: wydanie. W `main`, a niewydane są B01–B04” właściciel napisał: „Check i wydawaj”.
+Zakres: REV-20261201-B01, B02, B03, B04 (wszystkie APPROVED) i PR-y z samymi dokumentami.
