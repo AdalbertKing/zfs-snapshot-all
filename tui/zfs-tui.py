@@ -2162,7 +2162,7 @@ def sort_zad_rows(rows, mode, data):
 # juz bieglo, i to, ktore pobiegnie. Jedna os czasu z kreska "teraz": nad nia
 # biegi z ostatnich PRZ_PAST_H godzin (job-stats --runs, z dziennika crona), pod
 # nia nadchodzace z najblizszych PRZ_AHEAD_H (z linii crona, co najmniej jeden
-# na zadanie). F8 chowa wykonane, F9 grupuje po relacji (w grupie chronologicznie).
+# na zadanie). Ctrl-W kolejka/historia, Ctrl-G grupuje po relacji (w grupie chronologicznie).
 # Lista = kiedy i z jakim skutkiem; panel = jak ustawione + ten bieg; dol =
 # zrodlo -> cel tego biegu. Kazdy fakt w jednym miejscu.
 # A15 (wlasciciel 2026-11-06, field: "moglem sprawdzac wstecz, a to bardzo wazne"): 12 h
@@ -2580,7 +2580,7 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
         # Bieg z dziennika jest JEDEN na etykiete: dwa szczeble jednej linii crona (pve10:
         # pobranie hourly i daily w jednym snapget) nie dostaja go po razie (zmierzone 10-27).
         # A15: bieg TRWAJACY (koniec "-", rc -1) jest widoczny zawsze -- takze przy schowanych
-        # wykonanych (F8) i gdy ruszyl dawniej niz okno (pierwsza kopia na USB: dwie doby).
+        # wykonanych i gdy ruszyl dawniej niz okno (pierwsza kopia na USB: dwie doby).
         # W terenie trwajaca replika byla widac tylko jako "nadchodzacy".
         if lbl and lbl not in shown:
             shown.add(lbl)
@@ -3710,8 +3710,7 @@ def screen_actions(active, hide_gone=False, paused=False, show_done=True, groupe
                 ("F9", u"Eksport/Import", u"Plik")]
     if active == "odzysk":
         # KOPIE (U82): Enter przeglada (migawka RO + mc), F9 przywraca -- ten sam wybor zrodla.
-        # F8 grupuje po relacji jak F9 na F2 (wlasciciel 2026-10-29: „tak jak F2 -- wszystkie
-        # mozliwosci”); F9 zostaje Przywroc, wiec grupowanie jest tu pod F8.
+        # Grupowanie po relacji: Ctrl-G na ramce, jak na F2 (wlasciciel 2026-11-18).
         return [("F7", u"Przeglądaj", u"Przeglądaj"), ("F9", u"Przywróć", u"Przywróć")]
     if active == "nosniki":
         # Krótkie (3. pole) tylko, gdy pasek się nie mieści: przy 80 kolumnach F9 wypychał F10.
@@ -5323,7 +5322,7 @@ def render_kopie_tab(data, items, selix, cursor, focus, scur, snaps, snaps_err, 
             rows.append(it)
             pinned.append(_(u".. [przegląd]") + u"  " + _(u"pula spoza relacji i replik"))
             continue
-        # GRUPY jak F2 po F9: naglowek relacji z rodzajem i kierunkiem (tylko do czytania),
+        # GRUPY jak F2 (Ctrl-G): naglowek relacji z rodzajem i kierunkiem (tylko do czytania),
         # pod nim jej kopie z wcieciem. Kursor chodzi po kopiach; ccur = jego wiersz w tabeli
         # (po przypietych liniach).
         if grouped and g is not None and g is not last_g:
@@ -5630,7 +5629,7 @@ class UI(object):
         # F2 Przebiegi: Ctrl-W kolejka/historia (U193: F2 zawsze startuje na KOLEJCE), Ctrl-G grupy
         self.prz_done, self.prz_group = False, False
         self.prz_open = set()                         # F2: rozwiniete wiersze zbiorcze (U171, Enter)
-        self.kopie_group = False                      # F4 Kopie: F8 grupy (jak F9 na F2)
+        self.kopie_group = False                      # F4 Kopie: grupy (Ctrl-G, jak F2)
         # LINIA POLECEN (wlasciciel 2026-09-11: "chcemy moc w kazdej chwili
         # pisac komendy z palca"). Styl mc: kazdy drukowalny znak leci tu,
         # Enter wykonuje NA PIERWSZYM PLANIE (curses zawieszone), historia w

@@ -273,7 +273,7 @@ else
 fi
 
 R=$(run_probe 0 "0" "0")
-if [ "$R" = "rc=0 problems=0" ] && grep -q "LEFT THIS MTA" "$TMPD/out" \
+if [ "$R" = "rc=0 problems=0" ] && grep -q "local queue empty after the submission; " "$TMPD/out" && ! grep -q "LEFT THIS MTA" "$TMPD/out" \
         && grep -qi "not independently verified" "$TMPD/out"; then
     ok "F3: a drained queue is claimed as local dispatch, bounded explicitly"
 else
