@@ -1621,7 +1621,7 @@ warn_if_unrecursed_children() {
     # Under zfs-job.sh the scope is a stored decision ("[-]" in the GUI's tree: this dataset
     # without its children), repeated every run. Still said, still at level 0, not as a WARNING.
     if [ -n "${ZFS_JOB_LABEL:-}" ]; then
-        log 0 "Note: $dataset has $count child dataset(s) and neither -r nor -R was given -- this job covers $dataset itself only."
+        log 0 "Note: $dataset has $count child dataset(s) but neither -r nor -R was given -- this job covers $dataset itself only."
     else
     log 0 "WARNING: $dataset has $count child dataset(s) but neither -r nor -R was given -- only $dataset itself is being sent, its children are NOT. Add -R (independent per-dataset jobs) or -r (one atomic recursive stream) if you meant to include them."
     fi

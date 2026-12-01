@@ -1732,8 +1732,10 @@ for job, (ep, det) in sorted(nc_last.items()):
         m = re.match(r"NOT COPIED: (.+?) -- it holds (?:no snapshot of the family '([^']*)')?", d)
         if m:
             g["why"].add(m.group(2) or "")
-        if m and m.group(1) not in g["ds"]:
-            g["ds"].append(m.group(1))
+            # several families in one row: each dataset says which one it lacks
+            nc = m.group(1) + (" (%s)" % m.group(2) if m.group(2) else "")
+        if m and nc not in g["ds"]:
+            g["ds"].append(nc)
         elif not m:
             g["more"] = True
 for who, g in sorted(nocopy.items()):
