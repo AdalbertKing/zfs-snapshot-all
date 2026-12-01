@@ -269,7 +269,10 @@ CRON_LOGS="${ZFS_CRON_LOGS:-}"
 if [ -z "$CRON_LOGS" ]; then
     for _cl in /root/scripts/cron.log /home/*/cron.log; do
         [ -r "$_cl" ] || continue
-        CRON_LOGS="$CRON_LOGS $_cl"
+        # Read OLDEST FIRST (2026-12-01): a run over the rotation at midnight has its BEGIN in
+        # cron.log.1 and its END in cron.log. Live-first, the END came before its BEGIN and
+        # the run had no duration.
+        _acc="$_cl"
         # ROTATED FILES TOO, or a window longer than the live log silently
         # under-reports. logrotate here is monthly with rotate 24, so on the
         # 1st of a month the live log holds almost nothing and every number
@@ -289,7 +292,7 @@ if [ -z "$CRON_LOGS" ]; then
                 [ -r "$_rot" ] || continue
                 _hit=1
                 if [ -n "$(find "$_rot" -newermt "$_DSTART" 2>/dev/null)" ]; then
-                    CRON_LOGS="$CRON_LOGS $_rot"
+                    _acc="$_rot $_acc"
                 else
                     _hit=2
                 fi
@@ -297,6 +300,7 @@ if [ -z "$CRON_LOGS" ]; then
             [ "$_hit" = "1" ] || break
             _i=$((_i + 1))
         done
+        CRON_LOGS="$CRON_LOGS $_acc"
     done
 fi
 
@@ -665,7 +669,8 @@ unit_of() {   # <bytes> -> T|G|M|K|B
     fi
 }
 
-human_bytes_in() {   # <bytes> <unit> -> e.g. 41.9G
+human_bytes_in() {   # <bytes> <unit> -> e.g. 41.9G; "?" (not measured) stays "?"
+    [ "${1:-}" = "?" ] && { printf "?"; return 0; }
     case "${1:-}" in ""|*[!0-9]*) printf -- "-"; return 0 ;; esac
     # awk, not shell arithmetic: the division needs a fraction, and the sums
     # here run past what a shell integer would hold anyway.
@@ -715,7 +720,13 @@ human_rate() {   # <bytes> <seconds> -> e.g. 27M/s
 # dataset itself is where its data stays. A REMOTE target (user@host:pool/ds)
 # cannot be measured from here, and is reported as unknown rather than
 # silently measured on the wrong side.
-job_volume() {   # <datasets> <label> <target|""> <family|""> -> written over the window
+# WHAT THE SNAPSHOTS CANNOT TELL IS "?", NEVER 0 (2026-12-01: "dopisane 0B" for a replica that
+# had carried 52 GiB). For a copy job <copy-target> is not empty, and then:
+#   - no snapshot listed in the target's pool: the pool is away (a medium between runs) or ZFS
+#     did not answer -- nothing was measured;
+#   - no family and a zero sum: a passive copy keeps the creation time of the source's
+#     snapshots, older than the window while it catches up.
+job_volume() {   # <datasets> <label> <copy-target|""> <family|""> -> written over the window, or "?"
     # A PRUNE JOB ADDS NOTHING. Summing what grew under its scope credits it
     # with data another job wrote -- on pve0 'bookmarks prune' was reported as
     # 525 GB, which is the whole pool for a week. Only a job that creates or
@@ -725,17 +736,17 @@ job_volume() {   # <datasets> <label> <target|""> <family|""> -> written over th
     # target too.
     _eb=$(printf '%s\n' "$JOB_BYTES" | awk -F'\t' -v k="$2" '$1 == k { print $2; exit }')
     [ -n "$_eb" ] && { printf '%s' "$_eb"; return 0; }
-    _jt="$3"
-    [ -n "$_jt" ] || _jt="$1"
+    _jt="$1"
     case "$_jt" in *:*) printf -- "?"; return 0 ;; esac
     [ -n "$_jt" ] || { printf -- "-"; return 0; }
     # AND A TIER IS NOT ITS WHOLE SCOPE. Five snapshot jobs over one dataset
     # each claimed 494G on pve1, because the sum ignored which job made the
     # snapshot. Restricted to this job's own family the tiers stop overlapping
     # and the numbers become attributable.
-    printf '%s\n' "$SNAP_VOL" | awk -F'\t' -v tl="$_jt" -v since="$_SINCE_EP" -v fam="$4" '
+    printf '%s\n' "$SNAP_VOL" | awk -F'\t' -v tl="$_jt" -v since="$_SINCE_EP" -v fam="$4" -v tg="$3" '
+        function pool(d) { sub("/.*", "", d); return d }
         BEGIN { n = split(tl, t, ",") }
-        { p = index($1, "@"); if (p == 0) next; ds = substr($1, 1, p - 1); sn = substr($1, p + 1) }
+        { p = index($1, "@"); if (p == 0) next; ds = substr($1, 1, p - 1); sn = substr($1, p + 1); seen[pool(ds)] = 1 }
         fam != "" && index(sn, fam) != 1 { next }
         $3 + 0 >= since + 0 {
             for (i = 1; i <= n; i++)
@@ -746,21 +757,31 @@ job_volume() {   # <datasets> <label> <target|""> <family|""> -> written over th
         # pve0 -- three unrelated jobs all reported "1G" because all three had
         # been clamped to the same number. Sums are doubles internally; only
         # the conversion was lossy.
-        END { printf "%.0f", s + 0 }
+        END {
+            if (tg != "") {
+                for (i = 1; i <= n; i++) if (!(pool(t[i]) in seen)) { printf "?"; exit }
+                if (fam == "" && s + 0 == 0) { printf "?"; exit }
+            }
+            printf "%.0f", s + 0
+        }
     '
 }
 
 # What ONE dataset received over the window. Same measurement as job_volume,
 # narrowed to a single name -- the job total is the sum of these, which is what
 # lets the indented rows be checked against the row above them.
-ds_volume() {   # <dataset> <family|""> -> bytes written over the window
-    printf '%s\n' "$SNAP_VOL" | awk -F'\t' -v t="$1" -v since="$_SINCE_EP" -v fam="$2" '
-        { p = index($1, "@"); if (p == 0) next; ds = substr($1, 1, p - 1); sn = substr($1, p + 1) }
+ds_volume() {   # <dataset> <family|""> <copy-target|""> -> bytes written over the window, or "?"
+    printf '%s\n' "$SNAP_VOL" | awk -F'\t' -v t="$1" -v since="$_SINCE_EP" -v fam="$2" -v tg="$3" '
+        function pool(d) { sub("/.*", "", d); return d }
+        { p = index($1, "@"); if (p == 0) next; ds = substr($1, 1, p - 1); sn = substr($1, p + 1); seen[pool(ds)] = 1 }
         fam != "" && index(sn, fam) != 1 { next }
         $3 + 0 >= since + 0 {
             if (ds == t || index(ds, t "/") == 1) s += $2
         }
-        END { printf "%.0f", s + 0 }
+        END {
+            if (tg != "" && (!(pool(t) in seen) || (fam == "" && s + 0 == 0))) { printf "?"; exit }
+            printf "%.0f", s + 0
+        }
     '
 }
 
@@ -888,7 +909,7 @@ $_k"
         # now describe the same thing by construction.
         _kids=$(printf '%s\n' "$JOB_DATASETS" | awk -F'\t' -v k="$_k" '$1==k {print $6; exit}')
         [ -n "$_kids" ] || _kids="$_dsl"
-        _vb=$(job_volume "$_kids" "$_k" "" "$_pf")
+        _vb=$(job_volume "$_kids" "$_k" "$_tg" "$_pf")
         _u=$(unit_of "$_vb")
         # A RATE NEEDS SOMETHING TO HAVE MOVED.
         #
@@ -933,7 +954,7 @@ $_k"
                     *"$nl$_k$nl"*)
                         case "$_tg" in
                             *:*) _dv="?" ;;
-                            *)   _dv=$(human_bytes_in "$(ds_volume "$_child" "$_pf")" "$_u") ;;
+                            *)   _dv=$(human_bytes_in "$(ds_volume "$_child" "$_pf" "$_tg")" "$_u") ;;
                         esac ;;
                 esac
                 # Times exist only where the engine logged a transfer for this
@@ -946,7 +967,7 @@ $_k"
                     _dtot=$(printf '%s' "$_dt" | cut -f2)
                     _dmx=$(printf '%s' "$_dt" | cut -f3)
                     _dlst=$(printf '%s' "$_dt" | cut -f4)
-                    case "$_tg" in *:*) ;; *) _dr=$(human_rate "$(ds_volume "$_child" "$_pf")" "$_dtot") ;; esac
+                    case "$_tg" in *:*) ;; *) _dr=$(human_rate "$(ds_volume "$_child" "$_pf" "$_tg")" "$_dtot") ;; esac
                     if [ "${_dlst:-0}" -gt 0 ]; then _dd=$(human_secs "$_dlst"); else _dd="-"; fi
                     _da="$(( _dn > 0 ? _dtot / _dn : 0 ))s"
                     _dm="${_dmx}s"
@@ -1331,7 +1352,7 @@ for ln in rd("jobs.tsv").splitlines():
             continue    # not in cron any more: a deleted relation is not shown (U160 point 3)
         relname, task, base, scope = parse_label(f[1])
         j = {"k": f[1], "n": int(f[3] or 0), "f": int(f[4] or 0), "lw": f[5], "rc": f[6],
-             "vb": int(f[7]) if f[7].isdigit() else 0, "vol": f[8], "rate": f[9], "dlast": f[10],
+             "vb": int(f[7]) if f[7].isdigit() else None, "vol": f[8], "rate": f[9], "dlast": f[10],
              "avg": f[11], "max": f[12], "tg": f[13], "send": f[14] == "1", "task": task,
              "tier": base, "scope": scope, "ds": [], "err": "",
              "srcs": [x for x in (f[15] if len(f) > 15 else "").split(",") if x],
@@ -1735,14 +1756,19 @@ runs = sum(x["runs"] for x in order)
 fails = sum(x["fails"] for x in order)
 frel = sum(1 for x in order if x["fails"])
 copies = [j for x in order for j in x["jobs"] if j["send"] and j["tg"]]
-vol = sum(j["vb"] for j in copies)
+def added(js):
+    # "?" is a copy nobody measured (job_volume): it is not a zero of the sum.
+    known = [j["vb"] for j in js if j["vb"] is not None]
+    if not known:
+        return "?"
+    return (u"co najmniej " if len(known) < len(js) else "") + human(sum(known))
 span = u"Tydzień" if DAYS == 7 else u"Ostatnie %d dni" % DAYS
 out.append("")
 # "dopisane" only where something is copied: on a host of snapshots only it is always 0B.
 out.append(u"%s: %d %s, %d %s%s%s." % (
     span, runs, plural(runs, "bieg", "biegi", u"biegów"), fails, plural(fails, u"błąd", u"błędy", u"błędów"),
     (" (%d %s)" % (frel, plural(frel, "relacja", "relacje", "relacji"))) if frel else "",
-    (", dopisane %s" % human(vol)) if copies else ""))
+    (", dopisane %s" % added(copies)) if copies else ""))
 # the full host name, as in the subject: two sites can each have a "pve1", and the
 # reader saving both attachments must not overwrite one with the other
 fname = "statystyka-%s-%s.html" % (HOST, time.strftime("%Y-%m-%d", NOW))
@@ -1790,7 +1816,7 @@ for x in order:
         # 22.25G in 0 s, "22G/s" (pve2-bim, 2026-11-16). Only the relation's sum is real.
         rows.append(u"<p class='dim'>kopia pasywna: każdy bieg bierze najnowszą migawkę bez względu na szczebel, "
                     u"więc dopisanych danych nie da się przypisać szczeblom; razem dopisane %s.</p>"
-                    % h(human(sum(j["vb"] for j in pas))))
+                    % h(added(pas)))
     if x["idle"]:
         rows.append(u"<p class='warn'>bez biegu w oknie: %s</p>" % h(", ".join(x["idle"])))
 if not order:
