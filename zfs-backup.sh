@@ -8158,6 +8158,14 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
     relblock_write "$wf" "$name" || fail "could not write the [relation:$name] block"
 }
 
+# #40: a changed relationship's version of delete-relation's step 5.
+snapshots_left_say() {   # <old config> <new config> <name>
+    local left; left=$(snapshots_left "$@")
+    [ -n "$left" ] || return 0
+    echo "  Snapshots that STAY and that no line of the config prunes after this change:"
+    printf '%s\n' "$left"
+}
+
 # U181 (b) (Site-A 2026-11-05): an hourly copy of existing snapshots was moved from :40 to :02;
 # the snapshots are taken at :24, so before each copy the archive was 98 minutes old against a
 # warning at 90 -- a warning every hour on a healthy job. Said in the plan when a copy hour
@@ -8332,6 +8340,7 @@ cmd_set_tiers() {
     echo "Relation '$name' -- tiers:"
     printf '  %s\n' "${TIERS_CHANGES[@]}"
     snaponly_is || tiers_gap_warnings "$workfile" "$name"
+    snapshots_left_say "$cronfile" "$workfile" "$name"
     if [ "$plan" -eq 1 ] || [ "$yes" -ne 1 ]; then
         rm -f "$workfile"
         echo "plan only -- nothing installed (add --yes to install)"
@@ -10772,6 +10781,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
         echo "Tiers after the change (same config swap):"; printf '  %s\n' "${TIERS_CHANGES[@]}"
         tiers_gap_warnings "$cand" "$lb_name"
     fi
+    [ "$lb_replace" -eq 1 ] && [ -n "$lb_name" ] && snapshots_left_say "$config" "$cand" "$lb_name"
     # U161: a passive copy's archive monitor follows the pvesr replica that feeds it --
     # warn at least 2 intervals, crit at least 3; a tier already looser keeps its own.
     if [ "$lb_passive" -eq 1 ] && [ -n "$lb_name" ]; then
@@ -14818,6 +14828,7 @@ cmd_activate_client() {
             echo "                     their existing snapshots STAY on the target and source -- remove them"
             echo "                     manually if not needed."
         fi
+        snapshots_left_say "$cronfile" "$workfile" "$name"
         echo
     fi
     # --plan: everything above ran (generation, gen-cron, dry-run, grant checks,
@@ -16816,6 +16827,109 @@ progress_forget_label() {
     printf '%s' "$n"
 }
 
+# #40 (Site-B pve0, 2026-11-25): a rebuilt relationship left `pve0_automated_*` behind -- 240
+# snapshots, over 138 GB, that no cron line pruned, found three weeks later by hand. A change that
+# takes prune lines away names what they pruned and nothing prunes after it. Read off the
+# GENERATED lines, so every mode is covered (local, pull, mirror, snaponly). Says, never destroys.
+# prune_scopes: <rendered cron on stdin> -> dataset TAB 1|0 (-R) TAB pattern ("*": the vacuum, every
+# family its -P list does not name) TAB -L label ("-": none) TAB "-P prefix:keep" words ("-": none),
+# one per dataset of each delsnaps line. No field is ever empty: `read` folds empty ones.
+prune_scopes() {
+    awk '{ p = index($0, "delsnaps.sh "); if (!p || $0 ~ /^[ \t]*#/) next
+           s = substr($0, p + 11); r = (s ~ /^ (.* )?-R /) ? 1 : 0; l = "-"; P = ""
+           if (match(s, / -L [^ ]+/)) l = substr(s, RSTART + 4, RLENGTH - 4)
+           if (s ~ / -B /) next
+           n = split(s, q, "\"")
+           for (i = 2; i + 3 <= n; i += 2) {
+               if (q[i-1] ~ / -P $/) { P = P (P == "" ? "" : " ") q[i]; continue }
+               if (q[i+1] == " " && q[i+3] ~ /^ -[A-Za-z]/) {
+                   m = split(q[i], d, ",")
+                   for (j = 1; j <= m; j++) if (d[j] != "")
+                       print d[j] "\t" r "\t" (q[i+2] == "" ? "*" : q[i+2]) "\t" l "\t" (P == "" ? "-" : P)
+                   break } } }'
+}
+# -> nothing, or: one line per dataset ("    tank/a: 24 x automated_hourly, ..."), a remote one
+# counted through <host port> when given, "not counted" otherwise; then how to remove them.
+# New config empty: the relationship goes away (its lines, by -L, are what is taken).
+snapshots_left() {   # <old config> <new config or ""> <name> [<host> <port>] [<local datasets not to list>]
+    local old="$1" new="$2" name="$3" host="${4:-}" port="${5:-22}" gone="${6:-}"
+    local was="" now="" d r p l x d2 r2 p2 x2 key n list own covered g w fams
+    [ -f "$old" ] || return 0
+    was=$( die_confine_to_subshell; gencron_as_target -c "$old" 2>/dev/null ) || return 0
+    was=$(prune_scopes <<<"$was")
+    if [ -n "$new" ]; then
+        now=$( die_confine_to_subshell; gencron_as_target -c "$new" 2>/dev/null ) || return 0
+        now=$(prune_scopes <<<"$now")
+    else
+        now=$(awk -F'\t' -v n="$name" '$4 != n' <<<"$was")
+    fi
+    local -A fam=() cnt=() seen=(); local -a order=()
+    # Does a line of <now> prune family <p> on <d>? The vacuum does, except the families it keeps all of.
+    sl_covered() {
+        local fam="$1"
+        while IFS=$'\t' read -r d2 r2 p2 _ x2; do
+            [ -n "$d2" ] || continue
+            [ "$d2" = "$d" ] || { [ "$r2" = 1 ] && case "$d" in "$d2"/*) true ;; *) false ;; esac; } || continue
+            if [ "$p2" = "*" ]; then
+                local kept=0; for w in $x2; do case "$w" in *:all) case "$fam" in "${w%:all}"*) kept=1 ;; esac ;; esac; done
+                [ "$kept" -eq 0 ] && return 0
+            else
+                case "$fam" in "$p2"*) return 0 ;; esac
+            fi
+        done <<<"$now"
+        return 1
+    }
+    while IFS=$'\t' read -r d r p l x; do
+        [ -n "$d" ] && [ "$l" = "$name" ] || continue
+        [ -z "${seen[$d$'\t'$p]+x}" ] || continue
+        seen[$d$'\t'$p]=1
+        [ "$p" = "*" ] || ! sl_covered "$p" || continue
+        case "$d" in
+            *:*) list=""; own="${d#*:}"
+                 if [ -n "$host" ]; then
+                    if [ -z "${cnt[$d]+x}" ]; then
+                        cnt[$d]=$(rux_root_ssh "$host" "$port" "zfs list -H -o name -t snapshot $([ "$r" = 1 ] && echo -r || echo -d 1) -- $(printf '%q' "$own")" 2>/dev/null) || cnt[$d]="?"
+                    fi
+                    list="${cnt[$d]}"
+                 else list="?"; fi ;;
+            *)   for g in $gone; do case "$d/" in "$g"/*) continue 2 ;; esac; done
+                 if [ -z "${cnt[$d]+x}" ]; then
+                    if [ "$r" = 1 ]; then cnt[$d]=$(zfs list -H -o name -t snapshot -r -- "$d" 2>/dev/null) || cnt[$d]="?"
+                    else cnt[$d]=$(zfs list -H -o name -t snapshot -d 1 -- "$d" 2>/dev/null) || cnt[$d]="?"; fi
+                 fi
+                 list="${cnt[$d]}" ;;
+        esac
+        if [ "$p" = "*" ]; then
+            # the vacuum: its families are read off the snapshots (name up to the date);
+            # Proxmox's own and what its -P words name are not its families
+            if [ "$list" = "?" ]; then
+                n=""; sl_covered "?" || n="every other family (not counted)"
+            else
+                n=""; fams=$(awk -v P="__replicate_: __migration__: vzdump: $x" '{ i = index($0, "@"); if (!i) next; s = substr($0, i + 1)
+                        k = split(P, a, " "); for (j = 1; j <= k; j++) { w = a[j]; sub(/:[^:]*$/, "", w); if (w != "" && index(s, w) == 1) next }
+                        sub(/_?[0-9][0-9][0-9][0-9]-[0-9][0-9]-.*$/, "", s); if (s != "") c[s]++ }
+                        END { for (f in c) print f "\t" c[f] }' <<<"$list" | LC_ALL=C sort)
+                while IFS=$'\t' read -r w g; do
+                    [ -n "$w" ] && ! sl_covered "$w" || continue
+                    n="${n:+$n, }$g x $w"
+                done <<<"$fams"
+            fi
+            [ -n "$n" ] || continue
+        elif [ "$list" = "?" ]; then n="$p (not counted)"
+        else
+            n=$(awk -v p="$p" '{ i = index($0, "@"); if (i && index(substr($0, i + 1), p) == 1) c++ } END { print c + 0 }' <<<"$list")
+            [ "$n" -gt 0 ] || continue
+            n="$n x $p"
+        fi
+        [ -n "${fam[$d]+x}" ] || order+=("$d")
+        fam[$d]="${fam[$d]:+${fam[$d]}, }$n"
+    done <<<"$was"
+    [ "${#order[@]}" -gt 0 ] || return 0
+    for key in "${order[@]}"; do echo "       $key: ${fam[$key]}"; done
+    echo "       to remove them, per dataset and family: $SCRIPT_DIR/delsnaps.sh -n -R DATASET FAMILY -H0"
+    echo "       (-n lists, without it they are destroyed; a remote dataset: on that host. Another copy may need them as its base)"
+}
+
 cmd_delete_relation() {
     local name="" yes=0 keep_source=0 keep_record=0 destroy=0 ask=0 check_source=0 a
     for a in "$@"; do
@@ -16940,6 +17054,19 @@ cmd_delete_relation() {
         echo "  4. copies    : NOT offered -- a mirror whose seed never finished: $mirror_unproven may be this host's own datasets (same names as on the source); check and remove manually if they are copies"
     else
         echo "  4. copies    : KEPT on this host${copies:+ ($copies)} -- pass --destroy-copies to destroy them too"
+    fi
+    # #40: what this relationship pruned and nothing prunes after it. The source is asked only
+    # where the plan may ask it (--check-source); no CRON_CONFIG in the record = never activated.
+    if [ "$do_collector" -eq 1 ] && [ -n "${CRON_CONFIG:-}" ]; then
+        local left="" _lh="" _lg=""
+        [ "$check_source" -eq 1 ] && [ "$no_root" -eq 0 ] && _lh="$host"
+        [ "$destroy" -eq 1 ] && _lg="$copies"
+        left=$( die_confine_to_subshell; cron_context_resolve record "" "" "$CRON_CONFIG" "${LOCAL_USER:-}" >/dev/null 2>&1
+                snapshots_left "$CRON_CTX_FILE" "" "$name" "$_lh" "${port:-22}" "$_lg" )
+        if [ -n "$left" ]; then
+            echo "  5. snapshots : STAY, and no line of $CRON_CONFIG prunes them after this:"
+            printf '%s\n' "$left"
+        fi
     fi
     replica_restart_warning "$copies"
     # U154 (customer site 2026-11-04): deleting a relationship took its cron lines away while its
@@ -17199,6 +17326,7 @@ local_source_change() {   # <add|remove> <name> <dataset> <yes 0|1>
     fi
     show_activation_proposal "$cronfile" "$workfile" || { rm -f "$workfile"; die "could not render the preview -- nothing was touched"; }
     echo "Relation '$name': $([ "$how" = add ] && echo "source $ds is added" || echo "source $ds is dropped") (other sections unchanged)"
+    [ "$how" = add ] || snapshots_left_say "$cronfile" "$workfile" "$name"
     if [ "$yes" -ne 1 ]; then
         rm -f "$workfile"
         echo "plan only -- nothing installed (add --yes to install)"
@@ -17416,6 +17544,7 @@ cmd_remove_source() {
         # live run on pve10 ended with /etc/zfs-snapshot-all/jobs.pve10.conf
         # GONE while the installed cron kept running from it. A stub could not
         # have shown that; the host did, in one command.
+        snapshots_left_say "$CRON_CONFIG" "$workfile" "$name"
         atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
             || die "remove-source: could not install the config without '$landing' -- the source side is already narrowed; re-run this command."
         log "remove-source: '$landing' is out of $CRON_CONFIG and out of the installed cron"
@@ -17677,6 +17806,7 @@ cmd_set_datasets() {
     chmod 0644 "$workfile" 2>/dev/null || :
     gencron_as_target -c "$workfile" >/dev/null 2>&1 \
         || die "set-datasets: the rewritten config did not validate, so NOTHING here was replaced$([ "$remote" -eq 1 ] && echo " (the source's scope is already set; re-running retries)")"
+    snapshots_left_say "$CRON_CONFIG" "$workfile" "$name"
     atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
         || die "set-datasets: could not install the rewritten config"
 
