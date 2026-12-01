@@ -136,7 +136,7 @@ jednorazowo: `ZFS_TUI_LANG=pl zfs-backup gui` albo `--lang=pl`.
 |---|---|
 | F1 | Pomoc |
 | F2 | Przebiegi, dwa widoki czytane w dół od kreski „teraz”: KOLEJKA (otwiera się na niej): trwające nad kreską, nadchodzące z 6 h pod nią, najbliższy pierwszy; HISTORIA: trwające nad kreską, wykonane z 72 h pod nią, najnowszy pierwszy; trwająca kopia lub replika ma w kolumnie Czas, jak długo trwa, a w kolumnie Dane, co już dotarło i z jaką prędkością; nadchodzący termin repliki, gdy jej kopia trwa, brzmi „pominie”; linie crona jednej relacji, czynności i szczebla startujące najwyżej 5 min po sobie (kreator rozrzuca je po wolnych minutach) to jeden wiersz „N datasety” (Enter rozwija) |
-| F3 | Relacje (Ins = nowa, Del = usuń, Enter = otwórz, `e` = edytuj w oknie relacji) |
+| F3 | Relacje (Ins = nowa, Del = usuń, Enter = otwórz, `e` = edytuj w oknie relacji; Tab do datasetów, Enter = migawki obu stron) |
 | F4 | Kopie (Enter/Tab do migawek, Enter na migawce albo F7 przegląda pliki, F9 przywraca) |
 | F5 | Szablony |
 | F6 | Replika |

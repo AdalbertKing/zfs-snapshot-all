@@ -12,6 +12,7 @@
 # title <nr> <tekst> (nagłówek okna; koszyk pyta o krok 4), HOST (nazwa w tekstach),
 # RECURSION (flat|atomic). BASKET_NO_MODE=1 chowa "Sposób" (zawsze -R).
 # BASKET_NO_EXC=1 nie pozwala pomijać (Zmień relację: add-source bierze cały dataset).
+# BASKET_LOCAL=1: datasety tego hosta (dolna zakładka z ich migawkami).
 # BASKET_HIDE: cel kopii, ukryty w drzewie razem z tym, co pod nim.
 # Stan: T_NAME/T_KIDS/T_LABEL (drzewo), B_ROOT/B_EXCL (koszyk; pominięte po jednym w linii).
 T_NAME=(); T_KIDS=(); T_LABEL=()
@@ -114,6 +115,8 @@ spec = {"title": sys.argv[3], "host": sys.argv[4], "show_mode": sys.argv[5] == "
         "roots": roots, "excl": {r: [x for x in e.split("\n") if x] for r, e in zip(roots, ex)},
         "closed": [x for x in os.environ.get("BASKET_CLOSED", "").split("\n") if x],
         "no_close": os.environ.get("BASKET_NO_CLOSE") == "1"}
+# U121: migawki datasetu pod kursorem -- tylko gdy to datasety TEGO hosta (zfs list lokalnie)
+spec["snap_tab"] = os.environ.get("BASKET_LOCAL") == "1"
 if os.environ.get("BASKET_LEGEND"):
     spec["legend"] = os.environ["BASKET_LEGEND"]
 with open(sys.argv[2], "w", encoding="utf-8") as f:

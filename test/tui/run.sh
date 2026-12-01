@@ -584,33 +584,52 @@ if [ "$(printf '%s\n' "$S40" | grep -c '^║ .*║$')" -ge 10 ] && [ "$(printf '
 else
     bad "relacje: podzial wysokosci" "$S40"
 fi
-# TAB: kursor na pary; Enter na parze otwiera OKNO tej pary (R4-6), nie skok na F2.
+# TAB: kursor na pary; Enter na parze otwiera migawki obu stron (U121; od R4-6 bylo okno zadania).
 TP="$(screen relacje down,tab)"
-if has "$TP" 'm migawki   Enter okno   ←→ zakładki   Esc wraca   Tab do linii poleceń' && has "$TP" 'lab-ct201 -- dataset'; then
-    ok "relacje: Tab przenosi kursor na datasety, prawy panel pokazuje zaznaczony dataset (U21); na ramce m migawki (U38)"
+if has "$TP" 'Enter migawki   ←→ zakładki   Esc wraca   Tab do linii poleceń' && has "$TP" 'lab-ct201 -- dataset'; then
+    ok "relacje: Tab przenosi kursor na datasety, prawy panel pokazuje zaznaczony dataset (U21); na ramce Enter migawki (U121)"
 else
     bad "relacje: Tab" "$TP"
 fi
-TE="$(screen relacje down,tab,enter --height 60)"
-if ! has "$TE" 'Zadania na pve10' && has "$TE" '╔═ Zadanie: lab-ct201  pobranie  automated_hourly' \
-   && hasE "$TE" 'Źródło +pve9:hdd/lab/ct-201' && has "$TE" '── CONFIG ' && has "$TE" '── CRON ' \
-   && has "$TE" 'snapget.sh -m'; then
-    ok "relacje: Enter na datasecie = okno jego zadania (szczegoly, CONFIG, CRON) na F3, bez skoku na F2 (R4-6)"
+# U121 (2026-12-01): klawisz m stal na ramce, a litera szla do linii polecen -- okna migawek pary
+# nie bylo jak otworzyc. Enter; okno w ukladzie F2. Czasownik pair-snapshots: atrapa w kopii tui/.
+SPD="$(mktemp -d)"; cp -r "$REPO/tui" "$SPD/tui"
+cat > "$SPD/zfs-backup.sh" <<'EOF'
+#!/bin/bash
+[ "$1" = pair-snapshots ] || exit 9
+echo "$*" >> "$(dirname "$0")/calls"
+cat <<'J'
+{"name":"lab-ct201","mode":"pull","source":{"dataset":"hdd/lab/ct-201","host":"10.0.0.9","error":"","bookmarks":[],"snapshots":[
+ {"snap":"automated_daily_1","guid":"g1","creation":1764000000,"used":0,"holds":0},
+ {"snap":"automated_hourly_2","guid":"g2","creation":1764003600,"used":2048,"holds":1},
+ {"snap":"automated_hourly_3","guid":"g3","creation":1764007200,"used":0,"holds":0}]},
+"target":{"dataset":"hdd/backups/h/hdd/lab/ct-201","error":"","snapshots":[
+ {"snap":"automated_weekly_0","guid":"g0","creation":1763990000,"used":512,"holds":0},
+ {"snap":"automated_daily_1","guid":"g1","creation":1764000000,"used":0,"holds":0},
+ {"snap":"automated_hourly_2","guid":"g2","creation":1764003600,"used":0,"holds":0}]}}
+J
+EOF
+chmod +x "$SPD/zfs-backup.sh"
+spair() { "$PY" "$SPD/tui/zfs-tui.py" --render-once --offline --utf8 --now "$NOW" $ALL --screen relacje --keys "$1" --width 150 --height 30 "${@:2}" 2>&1; }
+TE="$(spair down,tab,enter)"; TE2="$(spair down,tab,enter,down)"; TE3="$(spair down,tab,enter,end)"; TEM="$(spair down,tab,m)"
+TE80="$(spair down,tab,enter --width 80)"; TEE="$(spair down,tab,down,enter,esc)"
+te_order="$(printf '%s\n' "$TE" | grep -oE '^║ [=> ] @[a-z_]+[0-9]' | sed 's/^║ //' | tr -d '\r' | paste -sd, -)"
+if has "$TE" 'Migawki: relacja lab-ct201' && [ "$te_order" = "> @automated_hourly_3,= @automated_hourly_2,= @automated_daily_1,  @automated_weekly_0" ] \
+   && hasE "$TE" 'NAME +Źródło +Kopia +CREATION' && has "$TE" 'tylko na źródle, do skopiowania' && has "$TE" '[Źródło → cel]' \
+   && hasE "$TE" 'Baza +@automated_hourly_2' && hasE "$TE" 'Do skopiowania +1' && has "$TE" 'Enter przegląda kopię   Esc wraca' \
+   && has "$TE2" 'baza następnej kopii' && hasE "$TE2" 'hold +źródło' && has "$TE3" 'tylko w kopii' && ! has "$TE" '╔═ Zadanie:' \
+   && has "$TEM" '$ m_' && ! has "$TEM" 'Migawki: relacja' && has "$TE80" '@automated_hourly_3' \
+   && [ "$(printf '%s\n' "$TE" | wc -l)" = "$(printf '%s\n' "$TEM" | wc -l)" ] && grep -q '^pair-snapshots ' "$SPD/calls"; then
+    ok "relacje U121: Enter na datasecie = migawki obu stron w ukladzie F2 (najnowsza na gorze, = > po GUID, baza, hold, ile do skopiowania, zrodlo -> cel); litera m to tekst linii polecen"
 else
-    bad "relacje: Enter na parze" "$TE"
+    bad "relacje U121: migawki pary" "order=$te_order" "$TE" "$TE2" "m: $(printf '%s\n' "$TEM" | tail -3)" "80: $TE80"
 fi
-TEE="$(screen relacje down,tab,down,enter,esc)"
-if has "$TEE" 'Relacje na kolektorze' && has "$TEE" 'Enter okno   ←→ zakładki' && ! has "$TEE" '╔═ Zadanie:'; then
-    ok "relacje: Esc z okna datasetu wraca na dolny panel (kursor zostaje na datasetach)"
+if has "$TEE" 'Relacje na kolektorze' && has "$TEE" 'Enter migawki   ←→ zakładki' && ! has "$TEE" 'Migawki: relacja'; then
+    ok "relacje: Esc z okna migawek wraca na dolny panel (kursor zostaje na datasetach)"
 else
-    bad "relacje: Esc z okna pary" "$TEE"
+    bad "relacje: Esc z okna migawek" "$TEE"
 fi
-TR="$(screen relacje tab,enter)"
-if has "$TR" 'Relacje na kolektorze' && has "$TR" 'ten dataset jest tylko w definicji relacji, nie w cronie'; then
-    ok "relacje: Enter na datasecie z REKORDU mowi, ze nie ma jego linii ani sekcji"
-else
-    bad "relacje: Enter na parze z rekordu" "$TR"
-fi
+rm -rf "$SPD"
 
 # --- PAUZA: prawdziwy stan z pause-client na pve10 -------------------------
 SP="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PAUSED --screen relacje --keys down,down,down --width 200 2>&1)"
@@ -929,7 +948,8 @@ m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 ch = m.Chars(False)
 class D: pass
 d = D(); T = 1000000
-d.stats = {"snaps": [{"name": "hdd/t@automated_hourly_1", "creation": T - 10, "written": 1024}]}
+d.stats = {"snaps": [{"name": "hdd/t@automated_hourly_1", "creation": T - 10, "written": 1024},
+                     {"name": "hdd/u/hdd/s@automated_hourly_1", "creation": T - 10, "written": 1024}]}
 j = {"section_kind": "dataset", "direction": "pull", "scope": "hdd/t", "other_end": "u@h:hdd/s", "prefix": "automated_hourly_"}
 def dane(task, job, past=True, data=d):
     r = {"kind": "run", "past": past, "at": T, "end": T, "start": T - 30, "item": {"task": task}, "items": [], "jobs": [job]}
@@ -937,7 +957,7 @@ def dane(task, job, past=True, data=d):
     return m.hbytes_short(v) if v is not None else "-"
 d2 = D(); d2.stats = {}
 print("pull=" + dane("pobranie", j))
-print("local=" + dane("kopia", dict(j, direction="local", scope="hdd/s", other_end="hdd/t")))
+print("local=" + dane("kopia", dict(j, direction="local", scope="hdd/s", other_end="hdd/u")))
 print("prune=" + dane("lokalny prune", dict(j, section_kind="prune", direction="prune")))
 print("upcoming=" + dane("pobranie", j, past=False))
 print("remote=" + dane("wysyłka", dict(j, direction="push", scope="hdd/t", other_end="u@h:remote/ds")))
@@ -988,6 +1008,39 @@ if [ "$(uxb sum)" = "3000" ] && [ "$(uxb ws)" = "3000" ] && [ "$(uxb none)" = "N
     ok "przebiegi #16: run_xfer_bytes -- suma wpisow etykiety w [start, koniec+2 s] (1000+2000), inna etykieta / +1 h / start-3 s odpadaja, biale znaki bez znaczenia, brak wpisow -> None; run_bytes bierze te liczbe"
 else
     bad "przebiegi #16: run_xfer_bytes" "$UXB"
+fi
+# U95 (2026-12-01, pve10): dol F2 mial "hdd/backups 0B" przy 6.1K na liscie. Cel kopii lokalnej to
+# <cel>/<zrodlo> (sam <cel> jest wspolny z innymi relacjami: liczyl ich migawki), a miara -- ta sama co
+# na liscie (silnik). Dane biegu stoja tez w panelu. Wiersz zbiorczy: kazdy dataset swoje.
+U95="$("$PY" - "$TUI" <<'PYEOF'
+import importlib.util, sys, time
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+class D: pass
+S = 1700000000; E = S + 60
+iso = lambda ep: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ep))
+J = lambda ds: {"section_kind": "dataset", "direction": "local", "scope": ds, "other_end": "hdd/backups", "prefix": "automated_hourly_"}
+X = lambda ep, b, l: {"time": iso(ep), "bytes": b, "job": u"pve10 " + l}
+SN = lambda n, w: {"name": n, "creation": S + 5, "written": w}
+d = D(); d.progress = {}
+d.stats = {"xfers": [X(S + 9, 6144, "la"), X(S + 19, 2048, "lb")], "snaps": [SN("hdd/backups/hdd/lab@automated_hourly_x", 100), SN("hdd/backups/inny@automated_hourly_x", 5000)]}
+run = lambda lbl, ds: {"kind": "run", "past": True, "name": u"r", "label": lbl, "start": S, "end": E, "at": S, "rc": 0, "item": {"kind": "job", "task": u"kopia"}, "items": [], "jobs": [J(x) for x in ds]}
+cells = lambda r: ";".join("|".join(x["cells"]) for x in m.run_children(r, d, E + 10, m.U8 if hasattr(m, "U8") else None)["items"])
+one = run(u"la", ["hdd/lab"])
+print("one=%s" % cells(one))
+ag = run(u"", ["hdd/lab", "hdd/b"]); ag["agg"] = [run(u"la", ["hdd/lab"]), run(u"lb", ["hdd/b"])]
+print("agg=%s" % cells(ag))
+print("panel=%s" % [v for k, v in m.run_pairs(one, E + 10, None, d) if k == m._(u"Dane")])
+d.stats["xfers"] = []
+print("snap=%s" % cells(one))
+PYEOF
+)"
+U95="$(printf '%s' "$U95" | tr -d '\r')"
+if has "$U95" 'one=hdd/lab|hdd/backups/hdd/lab|6.0K' && has "$U95" 'agg=hdd/lab|hdd/backups/hdd/lab|6.0K;hdd/b|hdd/backups/hdd/b|2.0K' \
+   && has "$U95" "panel=['6.0K']" && has "$U95" 'snap=hdd/lab|hdd/backups/hdd/lab|100B'; then
+    ok "przebiegi U95: dol F2 -- cel kopii lokalnej tam, gdzie lezy, dane ta sama miara co lista (wiersz zbiorczy: kazdy dataset swoje), szacunek bez cudzych migawek; Dane w panelu"
+else
+    bad "przebiegi U95" "$U95"
 fi
 # #37 (2026-12-01): "Kiedy" zakonczonego biegu = START (byl koniec: 22:04:01-22:06:29 stalo jako
 # 22:06, a trwajacy i nadchodzacy mialy start). O oknie historii dalej decyduje KONIEC: bieg
@@ -2187,6 +2240,14 @@ else
     bad "kopie: kursor po odczycie w dwoch etapach" "got=$F4R" "log: $(cat "$F4RXL")"
 fi
 rm -f "$F4RXL"
+# 2026-12-01 (pve10, 80 kolumn): lista F4 miala sama Relacje -- piec jednakowych wierszy. Kopia
+# skraca sie od POCZATKU sciezki i zostaje; przy 150 pelna sciezka.
+K80="$(od "" --width 80)"; K150="$(od "")"
+if hasE "$K80" '^║ Relacja +Kopia' && hasE "$K80" 'vm-101 +║' && [ "$(printf '%s\n' "$K80" | grep -cE '^║ .*(vm-101|ct-201) +║')" -ge 2 ] && has "$K150" "$VM101"; then
+    ok "kopie: przy 80 kolumnach wiersz pokazuje koniec sciezki kopii, nie sama relacje"
+else
+    bad "kopie: 80 kolumn" "$K80"
+fi
 # GRUPY jak F2 (Ctrl-G; do 2026-11-18 F8, wlasciciel 2026-10-29 „tak jak F2 -- wszystkie mozliwosci”): naglowek
 # relacji z rodzajem, pod nim jej kopie z wcieciem; ramka mowi „Ctrl-G jedna lista”, a F8 niczego juz nie grupuje.
 # 150 kolumn: od 2026-10-29 Najnowsza ma pelna date (+5 znakow); w grupach nie ma juz kolumny
@@ -6180,6 +6241,39 @@ cat > "$tw_spec" <<'EOF'
  "facts": {"hdd/b": [["h", "Kopie trafia pod"], ["", "hdd/b/x"], ["g", "Tryb      PRZYROSTOWO"]]},
  "tab": {"title": "Zrodlo -> cel", "heads": ["Zrodlo", "Cel"], "rows": {"hdd/b": [["g", ["x", "hdd/b/x"]]]}}}
 EOF
+# U121: lista migawek (flat) i dolna zakladka "Migawki" drzewa (snap_tab; zfs = atrapa w PATH).
+fl_spec="$TRD/flat.json"
+"$PY" - "$fl_spec" <<'PYEOF'
+import json, sys
+n = ["@automated_hourly_2026-12-01_%02d-00-00" % h for h in range(23, 11, -1)]
+json.dump({"title": "Z kiedy", "single": True, "flat": {"heads": ["NAME", "USED", "REFER", "CREATION"]}, "legend": "Zdanie o potomnych",
+           "roots": [n[1]],
+           "datasets": [{"name": x, "cells": ["0B", "24.0K", "2026.12.01 %02d:00:00" % (23 - i)]} for i, x in enumerate(n)],
+           "facts": {n[1]: [["h", "Migawka"], ["", "FAKT-1"]]},
+           "tab": {"title": "Co dostanie", "heads": ["DATASET", "NAME"], "rows": {n[1]: [["", ["ds%02d" % i, "@x"]] for i in range(30)]}}},
+          open(sys.argv[1], "w"))
+PYEOF
+fl() { "$PY" "$REPO/tui/tree.py" --spec "$fl_spec" --out "$TRD/flat.out" --keys "$1" --width "$2" --height 30 | tr -d '\r'; }
+FL1="$(fl "" 130)"; FL2="$(fl tab,end 130)"; FL3="$(fl "" 80)"; fl down,enter 130 >/dev/null; flo="$(tr -d '\r\n' < "$TRD/flat.out")"; fl tab,esc,esc 130 >/dev/null; flb="$(tr -d '\r\n' < "$TRD/flat.out")"
+if hasE "$FL1" '^║ NAME +USED +REFER' && has "$FL1" '@automated_hourly_2026-12-01_23-00-00' && has "$FL1" 'FAKT-1' && has "$FL1" '── Opis' && hasE "$FL1" '^║ 2 / 12 ' && has "$FL1" 'Enter wybiera  Esc wraca  Tab co dostanie' \
+   && has "$FL1" '[Co dostanie]' && has "$FL1" 'ds00' && has "$FL1" '... jeszcze' && ! has "$FL1" 'ds29' && has "$FL2" 'ds29' && has "$FL2" 'Esc wraca ═' && ! has "$FL2" 'Enter wybiera' \
+   && has "$FL3" 'Zdanie o potomnych' && hasE "$FL3" 'NAME +USED +REFER' && has "$FL3" '@automated_hourly_2026-12-01_12-00-00' \
+   && has "$flo" '"action": "next", "roots": ["@automated_hourly_2026-12-01_21-00-00"]' && has "$flb" '"action": "back"'; then
+    ok "drzewo U121: lista migawek -- kolumny zfs list, fakty, dolna zakladka przewijana po Tab; Enter oddaje wskazana, Esc wraca (z zakladki na liste); waskie okno: zdanie i kolumny"
+else
+    bad "drzewo U121: lista migawek" "$FL1" "TAB: $FL2" "80: $FL3" "out=$flo back=$flb"
+fi
+mkdir -p "$TRD/zbin"
+printf '%s\n' '#!/bin/bash' 'echo "$*" >> "'"$TRD"'/zfs.calls"' 'case "$*" in *hdd/b) printf "hdd/b@automated_daily_7\t1K\t24K\tTue Dec  1 18:12 2026\n" ;; *hdd/zly) echo "cannot open" >&2; exit 1 ;; esac' > "$TRD/zbin/zfs"; chmod +x "$TRD/zbin/zfs"
+printf '%s' '{"title":"T","single":true,"snap_tab":true,"datasets":[{"name":"hdd/b"},{"name":"hdd/pusty"},{"name":"hdd/zly"}]}' > "$TRD/st.json"
+st_t() { PATH="$TRD/zbin:$PATH" "$PY" "$REPO/tui/tree.py" --spec "$TRD/st.json" --out "$TRD/st.out" --keys "$1" --width "${2:-130}" --height 30 2>&1 | tr -d '\r'; }
+: > "$TRD/zfs.calls"; ST1="$(st_t "")"; ST2="$(st_t down)"; ST3="$(st_t end)"; stc="$(cat "$TRD/zfs.calls")"; : > "$TRD/zfs.calls"; ST4="$(st_t "" 80)"; st4c="$(cat "$TRD/zfs.calls")"
+if has "$ST1" 'hdd/b: [Migawki]' && hasE "$ST1" 'NAME +USED +REFER +CREATION' && hasE "$ST1" '@automated_daily_7 +1K +24K +Tue Dec' && has "$ST2" 'brak migawek' \
+   && has "$ST3" 'cannot open' && has "$stc" '-t snapshot -o name,used,refer,creation -S creation -d 1 -- hdd/b' && [ "$(printf '%s\n' "$stc" | wc -l)" = 3 ] && [ -z "$st4c" ] && ! has "$ST4" '[Migawki]'; then
+    ok "drzewo U121: dolna zakladka Migawki -- zfs list tylko datasetu pod kursorem, brak migawek i blad nazwane; w waskim oknie bez zakladki i bez zfs"
+else
+    bad "drzewo U121: zakladka Migawki" "$ST1" "$ST2" "$ST3" "calls: $stc / $st4c"
+fi
 TW=$("$PY" "$REPO/tui/tree.py" --spec "$tw_spec" --out "$TRD/w.json" --keys "" --width 130 --height 30)
 "$PY" "$REPO/tui/tree.py" --spec "$tw_spec" --out "$TRD/wi.json" --keys "ins" --width 130 --height 30 >/dev/null; twrc=$?
 TN=$("$PY" "$REPO/tui/tree.py" --spec "$tw_spec" --out "$TRD/n.json" --keys "" --width 80 --height 24)
@@ -6963,30 +7057,27 @@ if grep -qx 'edit-config r1' "$ER/zb.log" && ! grep -qF 'Co zmienić?' "$ER/wt.l
 else
     bad "edit-relation: EDIT_DO=config" "rc=$ERRC" "$(cat "$ER/zb.log")" "$(head -2 "$ER/wt.log" | cut -c1-200)"
 fi
-# U38 (wlasciciel 2026-10-20, "cos w stylu mc, z widokiem migawek"): okno migawek pary.
-# Ksztalt danych jak z prawdziwego pair-snapshots na pve10 (ab, hdd/data): wyrownanie po GUID,
-# baza = NAJNOWSZA wspolna (blad z pierwszej jazdy: brana byla najstarsza), '>' tylko nowsze
-# niz baza (replica_ starsza tylko u zrodla -- bez znaku), dwa panele mieszcza sie w szerokosci,
-# wezej -- jeden panel i Tab.
+# U38: wyrownanie migawek pary. Ksztalt danych jak z prawdziwego pair-snapshots na pve10 (ab, hdd/data):
+# baza = NAJNOWSZA wspolna (blad z pierwszej jazdy: brana byla najstarsza), '>' tylko nowsze niz baza
+# (replica_ starsza tylko u zrodla -- bez znaku). Bez wspolnej: zakladka, bez niej -- od zera. Okno: U121 wyzej.
 U38="$("$PY" - "$TUI" <<'PYEOF'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("zt", sys.argv[1]); zt = importlib.util.module_from_spec(spec); spec.loader.exec_module(zt)
 S = lambda n, g, c: {"snap": n, "guid": g, "creation": c, "used": 0, "holds": 0}
 d = {"source": {"dataset": "hdd/data", "host": "10.98.0.2", "snapshots": [S("automated_daily_1", "g1", 100), S("replica_x", "gr", 150),
-        S("automated_hourly_2", "g2", 200), S("automated_hourly_3", "g3", 300)], "bookmarks": []},
+        S("automated_hourly_2", "g2", 200), S("automated_hourly_3", "g3", 300)], "bookmarks": [{"name": "b7", "guid": "g7"}]},
      "target": {"dataset": "hdd/backups/h/hdd/data", "snapshots": [S("automated_daily_1", "g1", 100), S("automated_hourly_2", "g2", 200)]}}
-rows = zt.snap_pair_rows(d)
-print("MARKS", "".join(m for m, s, t in rows))
-print("SUM", zt.snap_pair_summary(d, rows))
-wide = zt.snap_pair_lines(d, 160, 0, 400)
-print("WIDE", max(len(l) for l in wide) <= 156, any(u"│" in l for l in wide))
-narrow = zt.snap_pair_lines(d, 100, 1, 400)
-print("NARROW", any(u"KOPIA" in l for l in narrow), not any(u"│" in l for l in narrow))
+tot = lambda x: "|".join(v for _k, v in zt.snap_pair_total(x, zt.snap_pair_rows(x)))
+print("MARKS", "".join(m for m, s, t in zt.snap_pair_rows(d)))
+print("SUM", tot(d))
+d["target"]["snapshots"] = [S("old", "g7", 50)]
+print("BM", tot(d))
+d["source"]["bookmarks"] = []
+print("ZERO", tot(d))
 PYEOF
 )"
-if has "$U38" 'MARKS = =>' && has "$U38" 'Baza następnej kopii: hourly_2' && has "$U38" 'do skopiowania: 1' \
-   && has "$U38" 'WIDE True True' && has "$U38" 'NARROW True True'; then
-    ok "migawki pary (U38): wyrownanie po GUID, baza = najnowsza wspolna, '>' tylko nowsze niz baza, dwa panele w szerokosci, wezej jeden"
+if has "$U38" 'MARKS = =>' && has "$U38" 'SUM @automated_hourly_2|4|2|1' && has "$U38" 'BM zakładka b7 (wspólnej migawki brak)|4|1|' && has "$U38" 'ZERO BRAK -- następna kopia od zera|4|1|'; then
+    ok "migawki pary (U38): wyrownanie po GUID, baza = najnowsza wspolna, '>' tylko nowsze niz baza; bez wspolnej zakladka albo od zera"
 else
     bad "migawki pary (U38)" "$U38"
 fi
@@ -7332,7 +7423,7 @@ printf '{"action":"next","roots":["tank/b/hdd/data"],"excl":{"tank/b/hdd/data":[
 RWCFG="$RW/conf/jobs.h.zfsbackup.conf"
 rw_run() {   # <plik drzewa> -- odpowiedzi w $RW/answers; wynik: $RW/ran, $RW/wt.log, RW_RC
     rm -f "$RW/wt.n" "$RW/wt.log" "$RW/ran"
-    ( export NR_DIR="$RW" WHIPTAIL="$RW/bin/whiptail" ZFS_BACKUP="$RW/bin/zb" ZFS_TREE="$RW/bin/tree" \
+    ( export NR_DIR="$RW" WHIPTAIL="$RW/bin/whiptail" ZFS_BACKUP="$RW/bin/zb" ZFS_TREE="$RW/bin/tree" ZFS_SNAPLIST="$PY $REPO/test/snaplist-stub.py" \
              ZFS_CONF_DIR="$RW/conf" PYTHON="$PY" PATH="$RW/bin:$PATH" TREE_OUT="$1"
       timeout 60 bash "$REPO/tui/restore.sh" k2 ) </dev/null >"$RW/out" 2>"$RW/err"
     RW_RC=$?
@@ -7365,7 +7456,7 @@ RWSUM="$(grep -F -A 30 'k2: na pewno?' "$RW/wt.log" | head -40)"   # argv okna t
 # U109 (wlasciciel 2026-10-28, symulacja A): najpierw z kiedy, potem dokad; lista punktow
 # z pelna nazwa migawki; podsumowanie nazywa migawke, nie "Punkt: najnowszy".
 RWKD="$(grep -n 'k2: z kiedy?' "$RW/wt.log" | head -1 | cut -d: -f1)"; RWDK="$(grep -n 'k2: dokąd?' "$RW/wt.log" | head -1 | cut -d: -f1)"
-if [ -n "$RWKD" ] && [ -n "$RWDK" ] && [ "$RWKD" -lt "$RWDK" ] && grep -qE ' ~ p0 ~ 2026.10.1[56] [0-9]{2}:25:03  @automated_hourly_2026-10-15_17-25-01 ~ ' "$RW/wt.log" \
+if [ -n "$RWKD" ] && [ -n "$RWDK" ] && [ "$RWKD" -lt "$RWDK" ] && grep -qE ' ~ p0 ~ 2026.10.1[56] [0-9]{2}:25:03  @automated_hourly_2026-10-15_17-25-01  [^~]* ~ ' "$RW/wt.log" \
    && has "$RWSUM" 'Migawka: tank/b/hdd/data/docs@automated_hourly_2026-10-15_17-25-01' && ! has "$RWSUM" 'Punkt:  najnowszy'; then
     ok "restore U109: okno 'z kiedy' przed 'dokad', punkt = pelna nazwa migawki, podsumowanie 'Migawka: <dataset>@<nazwa>'"
 else
@@ -7499,7 +7590,7 @@ printf '{"action":"next","roots":["%s","hdd/foo/bar"],"excl":{},"recursion":"fla
 rw_copy() {   # <plik drzewa> <argumenty restore.sh...> -- odpowiedzi w $RW/answers; wynik jak rw_run
     local t="$1"; shift
     rm -f "$RW/wt.n" "$RW/wt.log" "$RW/ran" "$RW/last-spec.json"
-    ( export NR_DIR="$RW" WHIPTAIL="$RW/bin/whiptail" ZFS_BACKUP="$RW/bin/zb" ZFS_TREE="$RW/bin/tree" \
+    ( export NR_DIR="$RW" WHIPTAIL="$RW/bin/whiptail" ZFS_BACKUP="$RW/bin/zb" ZFS_TREE="$RW/bin/tree" ZFS_SNAPLIST="$PY $REPO/test/snaplist-stub.py" \
              ZFS_CONF_DIR="$RW/conf" PYTHON="$PY" PATH="$RW/bin:$PATH" TREE_OUT="$t"
       timeout 60 bash "$REPO/tui/restore.sh" "$@" ) </dev/null >"$RW/out" 2>"$RW/err"
     RW_RC=$?

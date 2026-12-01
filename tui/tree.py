@@ -19,7 +19,11 @@ SPEC: {"title", "host",
        "legend": tekst       -- opcjonalnie: pierwsza linia (domyslnie legenda kopiowania)
        "single": bool        -- U68: wybor JEDNEJ pozycji (bez kratek); Enter wybiera, roots=[wybrany]
        "selectable": [nazwy] -- przy single: tylko te da sie wybrac (np. majace migawki); reszta
-                                to galezie do rozwijania (brak klucza = kazda)}
+                                to galezie do rozwijania (brak klucza = kazda)
+       "flat": {"heads": [NAME, ...]} -- U121: lista zamiast drzewa (migawki); pozycja z "datasets"
+                                ma "cells" (komorki kolumn po NAME); zawsze z single
+       "snap_tab": bool      -- U121: szerokie okno ma na dole migawki datasetu pod kursorem
+                                (`zfs list` na TYM hoscie, gdy kursor sie zatrzyma)}
 OUT:  {"action":"next"|"back", "roots":[w kolejnosci drzewa], "excl":{korzen:[posortowane wg drzewa]},
        "recursion":"flat"|"atomic"}      -- przy "back" roots/excl/recursion takie jak na starcie
 
@@ -49,6 +53,7 @@ import argparse
 import json
 import time
 import os
+import subprocess
 import sys
 
 
@@ -125,6 +130,11 @@ class Tree(object):
         # Na wąskim terminalu (< WIDE kolumn) zostaje dotychczasowe okno.
         self.facts = spec.get("facts") or {}
         self.tab = spec.get("tab") or {}
+        self.flat = spec.get("flat") or None
+        self.snap_tab = bool(spec.get("snap_tab")) and not self.tab
+        if self.snap_tab:
+            self.tab = {"title": _(u"Migawki"), "heads": [u"NAME", u"USED", u"REFER", u"CREATION"], "rows": {}}
+        self.tab_focus, self.tab_top = False, 0   # Tab: strzalki przewijaja dolna zakladke
         self.allow_new = bool(spec.get("allow_new")) and self.single
         self.spans = []
         self.wide = False
@@ -185,7 +195,7 @@ class Tree(object):
             self.nodes[n] = {"name": n, "parent": p if p in seen else None, "kids": [], "sub": [],
                              "depth": 0, "used": info[n].get("used"), "type": info[n].get("type"),
                              "avail": info[n].get("avail"), "snaps": info[n].get("snaps"),
-                             "newest": info[n].get("newest"), "note": info[n].get("note") or u""}
+                             "newest": info[n].get("newest"), "cells": info[n].get("cells") or [], "note": info[n].get("note") or u""}
         self.tops = []
         for n in names:
             p = self.nodes[n]["parent"]
@@ -336,6 +346,25 @@ class Tree(object):
                 p = self.nodes[p]["parent"]
             self.cur = n
             return
+        if self.tab_focus:
+            page = max(1, self.tab_room() - 1)
+            if k in ("esc", "tab"):
+                self.tab_focus = False
+            elif k in ("up", "down", "pgup", "pgdn", "home", "end"):
+                last = max(0, len(self.tab_rows()) - self.tab_room())
+                top = {"up": self.tab_top - 1, "down": self.tab_top + 1, "pgup": self.tab_top - page,
+                       "pgdn": self.tab_top + page, "home": 0, "end": last}[k]
+                self.tab_top = max(0, min(top, last))
+            return
+        if k == "tab":
+            self.tab_focus = bool(self.tab) and self.wide
+            return
+        was = self.cur
+        self.key_main(k)
+        if self.cur != was:
+            self.tab_top = 0
+
+    def key_main(self, k):
         rows = self.rows()
         idx = rows.index(self.cur) if self.cur in rows else 0
         nd = self.nodes.get(self.cur)
@@ -416,16 +445,45 @@ class Tree(object):
     def tab_rows(self):
         return (self.tab.get("rows") or {}).get(self.cur) or [] if self.tab else []
 
+    def tab_room(self):
+        """Ile wierszy zakladki widac naraz (bez naglowka, kreski i ramek)."""
+        return max(1, self.H - 1 - self.top_h() - 3)
+
+    # -- migawki datasetu pod kursorem (snap_tab)
+    def pending(self):
+        return self.snap_tab and self.wide and bool(self.cur) and self.cur not in self.tab["rows"]
+
+    def fetch(self):
+        ds = self.cur
+        try:
+            p = subprocess.run(["zfs", "list", "-H", "-t", "snapshot", "-o", "name,used,refer,creation", "-S", "creation",
+                                "-d", "1", "--", ds], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace").strip()
+            rows = []
+            for ln in out.splitlines():
+                c = ln.rstrip("\r").split("\t")
+                if len(c) == 4 and "@" in c[0]:
+                    rows.append([u"", [u"@" + c[0].split("@", 1)[1]] + c[1:]])
+            if p.returncode != 0:
+                rows = [[u"w", [err.splitlines()[-1] if err else _(u"migawki nie do odczytania")]]]
+        except (OSError, subprocess.SubprocessError) as e:
+            rows = [[u"w", [u"%s" % e]]]
+        self.tab["rows"][ds] = rows or [[u"", [_(u"brak migawek")]]]
+
     def top_h(self):
         if not self.tab:
             return self.H - 1
+        if self.snap_tab:              # stala wysokosc: okno nie skacze przy kazdym datasecie
+            return self.H - 1 - max(8, self.H // 3)
         return self.H - 1 - min(max(len(self.tab_rows()), 1) + 4, max(6, self.H // 3))
 
     def panel(self):
         """Fakty o wierszu pod kursorem: od wołającego albo ogólne (nazwa, rozmiar, migawki)."""
         f = self.facts.get(self.cur)
         if f:
-            return [(k or u"", t) for k, t in f]
+            out = [(k or u"", t) for k, t in f]
+            lg = (self.spec.get("legend") or u"").strip() if self.flat else u""
+            return (out + [(u"", u""), (u"h", _(u"Opis"))], lg) if lg else out
         nd = self.nodes.get(self.cur)
         if not nd:
             return []
@@ -457,8 +515,28 @@ class Tree(object):
             out += [(u"", u""), (u"h", _(u"Oznaczenia") if not self.single else _(u"Opis"))]
         return out, legend.strip()
 
+    def flat_cols(self, iw):
+        """Kolumny listy plaskiej: (szerokosc NAME, szerokosci reszty). Ostatnie kolumny odpadaja,
+        gdy pelna nazwa migawki by sie nie zmiescila -- nazwa wazniejsza."""
+        heads = self.flat.get("heads") or [u"NAME"]
+        cw = [max([len(heads[j + 1])] + [len(nd["cells"][j]) for nd in self.nodes.values() if j < len(nd["cells"])])
+              for j in range(len(heads) - 1)]
+        iw -= 1
+        need = max([len(n) for n in self.nodes] + [8]) + 2
+        while cw and iw - sum(cw) - 2 * len(cw) < need:
+            cw.pop()
+        return iw - sum(cw) - 2 * len(cw), cw
+
+    def flat_row(self, name, cells, nw, cw):
+        left = u" " + name
+        if len(left) > nw:
+            left = left[:max(1, nw - 1)] + u"…"
+        return left.ljust(nw) + u"".join(u"  " + (cells[j] if j < len(cells) else u"").rjust(w) for j, w in enumerate(cw))
+
     def wide_row(self, n, chk, nw, cw):
         nd = self.nodes[n]
+        if self.flat:
+            return self.flat_row(n, nd["cells"], nw, cw)
         exp = (u"- " if n in self.expanded else u"+ ") if nd["kids"] else u"  "
         m = self.mark(n, chk)
         name = n if nd["depth"] == 0 else n.rsplit("/", 1)[1]
@@ -498,6 +576,9 @@ class Tree(object):
         hdr_cells = [_(u"Użyte").rjust(cw[0])] + ([_(u"Wolne").rjust(cw[1])] if self.cols else []) + \
                     [_(u"Migawki").rjust(cw[2]), _(u"Uwagi").ljust(cw[3])]
         hdr = (u" " + _(u"Dataset")).ljust(nw) + u"  " + u"  ".join(hdr_cells)
+        if self.flat:
+            nw, cw = self.flat_cols(iw)
+            hdr = self.flat_row(self.flat["heads"][0], self.flat["heads"][1:], nw, cw)
         lh = self.list_height(len(mlines))
         idx = rows.index(self.cur) if self.cur in rows else 0
         self.top = max(0, min(self.top, len(rows) - lh))
@@ -518,7 +599,9 @@ class Tree(object):
         nexc = sum(1 for r in self.roots for e in self.excl.get(r, []) if e not in self.hide)
         auto = any(e in self.hide for r in self.roots for e in self.excl.get(r, []))
         down = _(u"   ↓ więcej") if self.top + lh < len(rows) else u""
-        if self.single and self.cursor_line:
+        if self.flat:
+            left.append(u" %d / %d%s" % (idx + 1, len(rows), down))
+        elif self.single and self.cursor_line:
             left.append(u" " + self.cursor_line.replace(u"{cur}", self.cur or u"-") + down)
         elif self.single:
             left.append(_(u" Kursor: %s") % (self.cur or u"-") + down)
@@ -546,9 +629,14 @@ class Tree(object):
         title = u" %s " % (self.spec.get("title") or _(u"Wybór datasetów"))
         if len(title) > lbw - 6:
             title = title[:lbw - 8] + u"… "
-        hint = (_(u"Enter wybiera  → rozwija  ← zwija  Esc wraca") + (_(u"  Ins nowy dataset") if self.allow_new else u"")
+        hint = (_(u"Enter wybiera  Esc wraca") if self.flat else
+                _(u"Enter wybiera  → rozwija  ← zwija  Esc wraca") + (_(u"  Ins nowy dataset") if self.allow_new else u"")
                 if self.single else
                 _(u"Spacja zaznacza  → rozwija  ← zwija  Enter dalej  Esc wraca") + (_(u"  S tryb") if self.show_mode else u""))
+        if self.tab:
+            hint += _(u"  Tab %s") % (self.tab.get("title") or u"").lower()
+        if self.tab_focus:
+            hint = u""
         ptitle = u" %s " % (self.cur or u"")
         if len(ptitle) > pw - 4:
             ptitle = u" …" + ptitle[-(pw - 6):]
@@ -562,16 +650,24 @@ class Tree(object):
             if k:
                 self.spans.append((i + 1, lbw + 1, r[:pw - 2], k))
         hb = hint[:lbw - 6]
-        out.append(u"╚═ " + hb + u" " + u"═" * max(0, lbw - 5 - len(hb)) + u"╝" + u"└" + u"─" * (pw - 2) + u"┘")
+        out.append((u"╚═ " + hb + u" " + u"═" * max(0, lbw - 5 - len(hb)) if hb else u"╚" + u"═" * (lbw - 2)) + u"╝" + u"└" + u"─" * (pw - 2) + u"┘")
         if self.tab:
             trows = self.tab_rows()
+            if self.pending():
+                trows = [[u"", [_(u"czytam...")]]]
             heads = self.tab.get("heads") or []
             tw = W - 2
             ncol = max(len(heads), max([len(c) for _k, c in trows] or [0]))
             widths = [len(h) for h in heads] + [0] * (ncol - len(heads))
             for _k, c in trows:
-                for j, v in enumerate(c):
+                for j, v in enumerate(c if len(c) > 1 or ncol == 1 else []):   # jedna komorka = zdanie
                     widths[j] = max(widths[j], len(v))
+            room = self.tab_room()
+            self.tab_top = max(0, min(self.tab_top, len(trows) - room))
+            below = len(trows) - self.tab_top - room
+            trows = trows[self.tab_top:self.tab_top + room]
+            if below > 0:
+                trows = trows[:-1] + [[u"", [_(u"... jeszcze %d") % (below + 1)]]]
             def line(cells):
                 return u" " + u"   ".join(cells[j].ljust(widths[j]) for j in range(len(cells)))
             ttl = u" %s: [%s] " % (self.cur or u"", self.tab.get("title") or u"")
@@ -584,9 +680,10 @@ class Tree(object):
                 out.append(u"║" + l[:tw].ljust(tw) + u"║")
                 if k:
                     self.spans.append((len(out) - 1, 1, l[:tw], k))
-            out.append(u"╚" + u"═" * tw + u"╝")
+            fh = (u"═ " + _(u"strzałki/PgUp/PgDn przewijają   Esc wraca") + u" ")[:tw] if self.tab_focus else u""
+            out.append(u"╚" + fh + u"═" * (tw - len(fh)) + u"╝")
         self.msg_rows = [mfirst + i + 1 for i in range(len(mlines))] if self.msg else []
-        focus = (first + (idx - self.top) + 1, 1, lbw - 1) if rows else None
+        focus = (first + (idx - self.top) + 1, 1, lbw - 1) if rows and not self.tab_focus else None
         return out, focus
 
     def row_text(self, n, chk, iw):
@@ -622,6 +719,11 @@ class Tree(object):
             # nagłówek kolumn w miejscu legendy (legenda idzie na dół, z prawdziwą ścieżką)
             hdr = u"%9s %9s" % (u"USED", u"AVAIL")
             llines = [u"".ljust(iw - len(hdr) - 1) + hdr]
+        if self.flat:
+            # waskie okno nie ma panelu ani zakladki: zdanie o potomnych i naglowek kolumn
+            fnw, fcw = self.flat_cols(iw - 1)
+            llines = ([u" " + l for l in wrap(_(self.spec["legend"]).strip(), iw - 2)] if self.spec.get("legend") else []) + \
+                [self.flat_row(self.flat["heads"][0], self.flat["heads"][1:], fnw, fcw)]
         lh = self.list_height(len(mlines) + len(llines) - 1)
         if self.fit:
             lh = min(lh, max(3, len(rows)))
@@ -639,12 +741,14 @@ class Tree(object):
         body.append(_(u" ↑ więcej") if self.top > 0 else u"")
         first = len(body)
         for n in rows[self.top:self.top + lh]:
-            body.append(self.row_text(n, chk, iw))
+            body.append(self.flat_row(n, self.nodes[n]["cells"], fnw, fcw) if self.flat else self.row_text(n, chk, iw))
         body += [u""] * (first + lh - len(body))
         body.append(_(u" ↓ więcej") if self.top + lh < len(rows) else u"")
         nexc = sum(1 for r in self.roots for e in self.excl.get(r, []) if e not in self.hide)
         auto = any(e in self.hide for r in self.roots for e in self.excl.get(r, []))
-        if self.single and self.cursor_line:
+        if self.flat:
+            body.append(u" %d / %d" % ((rows.index(self.cur) if self.cur in rows else 0) + 1, len(rows)))
+        elif self.single and self.cursor_line:
             body.append(u" " + self.cursor_line.replace(u"{cur}", self.cur or u"-"))
         elif self.single:
             body.append(_(u" Kursor: %s") % (self.cur or u"-"))
@@ -656,7 +760,8 @@ class Tree(object):
         title = u" %s " % (self.spec.get("title") or _(u"Wybór datasetów"))
         if len(title) > w - 4:
             title = title[:max(1, w - 6)] + u"… "
-        hint = (_(u"Enter wybiera  →/+ rozwija  ←/- zwija  Esc wraca") if self.single else
+        hint = (_(u"Enter wybiera  Esc wraca") if self.flat else
+                _(u"Enter wybiera  →/+ rozwija  ←/- zwija  Esc wraca") if self.single else
                 _(u"Spacja zaznacza  →/+ rozwija  ←/- zwija  Enter dalej  Esc wraca") + (_(u"  S tryb") if self.show_mode else u""))
         top = u"┌─" + title + u"─" * max(0, w - 3 - len(title)) + u"┐"
         bot = u"└─ " + hint[:w - 6] + u" " + u"─" * max(0, w - 5 - len(hint[:w - 6])) + u"┘"
@@ -780,7 +885,17 @@ def run_curses(t):
                     except curses.error:
                         pass
             scr.refresh()
-            ch = scr.get_wch()
+            if t.pending():            # migawki czytane dopiero, gdy kursor stanal (0,2 s)
+                scr.timeout(200)
+                try:
+                    ch = scr.get_wch()
+                except curses.error:
+                    t.fetch()
+                    continue
+                finally:
+                    scr.timeout(-1)
+            else:
+                ch = scr.get_wch()
             if isinstance(ch, str):
                 k = KEYNAMES.get(ch, ch)
                 if k == "esc":
@@ -809,6 +924,8 @@ def main(argv):
             if t.done:
                 break
             t.key({"comma": ","}.get(k, k))
+        if t.pending():
+            t.fetch()
         lines, focus = t.render()
         msgs = t.shown + ([t.msg] if t.msg else [])
         txt = "\n".join(lines) + "\n" + "".join("MSG: %s\n" % m for m in msgs)

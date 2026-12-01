@@ -89,6 +89,91 @@ INFO_TERM="${WT_INFO_TERM:-linux}"
 info() {   # <tytuł> <tekst> -- okno bez przycisków na czas czekania
     TERM="$INFO_TERM" "$WT" --backtitle "${WT_BACKTITLE:-zfs-snapshot-all -- $(hostname)}" --title "$1" --infobox "$2" 7 "$W"
 }
+# LISTA MIGAWEK (U121, właściciel 2026-12-01): jedno okno w układzie F2 dla "z kiedy?" w odzysku
+# i przeglądzie -- kolumny jak `zfs list -t snapshot`, fakty z prawej, na dole co dostanie każdy
+# wybrany dataset. Bierze $TMPD/points.tsv (epoka <TAB> nazwa, najnowsza pierwsza).
+# snap_pick <tytuł> <dataset> <indeks kursora albo ""> <zdanie> [datasety wybrane...]
+# -> SP_IDX (indeks w points.tsv), rc 0; rc 1 = Esc. Datasety: dolna zakładka, granica jak PT_AT
+# w restore.sh (tuż przed nowszą migawką, najwyżej 15 min; najnowsza = bez granicy).
+snap_pick() {
+    local title="$1" ds="$2" def="$3" lg="$4"; shift 4
+    SP_IDX=""
+    "$PY" - "$TMPD/points.tsv" "$TMPD/snap-spec.json" "$title" "$ds" "$def" "$lg" "$@" <<'PYEOF' || return 1
+import sys, json, os, time, subprocess
+_C = json.load(open(os.environ["ZFS_TUI_CAT"], encoding="utf-8")) if os.environ.get("ZFS_TUI_CAT") else {}
+def _(s): return _C.get(s, s)
+pts, spec_f, title, ds, deflt, lg = sys.argv[1:7]
+sel = sys.argv[7:]
+def zfs(args):
+    try:
+        p = subprocess.run(["zfs", "list", "-H", "-p", "-t", "snapshot"] + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return []
+    return [l.rstrip("\r").split("\t") for l in p.stdout.decode("utf-8", "replace").splitlines()] if p.returncode == 0 else []
+def h(v):
+    try:
+        n = float(v)
+    except ValueError:
+        return u"-"
+    for u in "BKMGTP":
+        if n < 1024 or u == "P":
+            return ("%d%s" % (n, u)) if u == "B" or n >= 100 else ("%.1f%s" % (n, u))
+        n /= 1024.0
+size = {}
+for c in zfs(["-o", "name,used,refer,written", "-d", "1", "--", ds]):
+    if len(c) == 4 and "@" in c[0]:
+        size[c[0].split("@", 1)[1]] = c[1:]
+rows = []
+for l in open(pts, encoding="utf-8"):
+    c = l.rstrip("\r\n").split("\t")
+    if len(c) >= 2 and c[0].isdigit():
+        rows.append((int(c[0]), c[1]))
+kids = {}
+tops = [s for s in sel if not any(s.startswith(o + "/") for o in sel)]
+if len(sel) > 1 and tops:
+    for c in zfs(["-o", "name,refer,creation", "-s", "creation", "-r", "--"] + tops):
+        d, at, n = c[0].partition("@") if len(c) == 3 else ("", "", "")
+        if d in sel and c[2].isdigit():
+            kids.setdefault(d, []).append((int(c[2]), n, c[1]))
+fmt = lambda t: time.strftime("%Y.%m.%d %H:%M:%S", time.localtime(t))
+def age(t):
+    s = max(0, int(time.time()) - t)
+    return "%d d" % (s // 86400) if s >= 86400 else "%d h" % (s // 3600) if s >= 3600 else "%d min" % (s // 60)
+data, facts, tab = [], {}, {}
+for i, (cr, nm) in enumerate(rows):
+    n = u"@" + nm
+    u_, r_, w_ = size.get(nm) or ("", "", "")
+    data.append({"name": n, "cells": [h(u_), h(r_), fmt(cr)]})
+    facts[n] = [["h", _(u"Migawka")], ["", n], ["", _(u"Czas     %s") % fmt(cr)], ["", _(u"Wiek     %s") % age(cr)],
+                ["", u"USED     " + h(u_)], ["", u"REFER    " + h(r_)], ["", u"WRITTEN  " + h(w_)],
+                ["", u""], ["h", _(u"Dataset")], ["", ds]]
+    if len(sel) > 1:
+        facts[n].append(["", _(u"Wybrane  %d datasetów") % len(sel)])
+        bound = None if i == 0 else min(rows[i - 1][0] - 1, cr + 900)
+        t = []
+        for d in sel:
+            ok = [x for x in kids.get(d, []) if bound is None or x[0] <= bound]
+            t.append(["", [d, u"@" + ok[-1][1], h(ok[-1][2]), fmt(ok[-1][0])]] if ok else
+                     ["w", [d, _(u"brak migawki z tej chwili"), u"", u""]])
+        tab[n] = t
+spec = {"title": title, "single": True, "flat": {"heads": [u"NAME", u"USED", u"REFER", u"CREATION"]},
+        "datasets": data, "facts": facts, "legend": lg,
+        "roots": [data[int(deflt)]["name"]] if deflt.isdigit() and int(deflt) < len(data) else []}
+if len(sel) > 1:
+    spec["tab"] = {"title": _(u"Co dostanie każdy dataset"), "heads": [u"DATASET", u"NAME", u"REFER", u"CREATION"], "rows": tab}
+json.dump(spec, open(spec_f, "w", encoding="utf-8"), ensure_ascii=False)
+PYEOF
+    rm -f "$TMPD/snap-out.json"
+    ${ZFS_SNAPLIST:-$PY $HERE/tui/tree.py} --spec "$TMPD/snap-spec.json" --out "$TMPD/snap-out.json" || return 1
+    SP_IDX="$("$PY" - "$TMPD/snap-out.json" "$TMPD/snap-spec.json" <<'PYEOF' | tr -d '\r'
+import sys, json
+r = (json.load(open(sys.argv[1], encoding="utf-8")).get("roots") or [""])[0]
+n = [d["name"] for d in json.load(open(sys.argv[2], encoding="utf-8"))["datasets"]]
+print(n.index(r) if r in n else "")
+PYEOF
+)"
+    [ -n "$SP_IDX" ]
+}
 lhfit() {  # <pozycji> <wierszy tekstu> -> wysokość listy, która zostawia miejsce na tekst
     local n="$1" max=$((H - 7 - $2)); [ "$max" -lt 3 ] && max=3; [ "$n" -gt "$max" ] && n=$max; echo "$n"
 }

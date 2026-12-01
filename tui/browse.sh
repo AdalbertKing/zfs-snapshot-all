@@ -559,7 +559,7 @@ for n in names:                       # gałęzie nad kandydatami: do nawigacji,
 # host -- tam drzewo zostaje zwiniete (rozwiniete bylo sciana).
 spec = {"title": sys.argv[3], "single": True, "selectable": names,
         "expand_to": names[:200] if sys.argv[5] != "--any" else [],
-        "legend": _(u" Kopia zostanie zamontowana TYLKO DO ODCZYTU.  · = gałąź (bez migawek), → rozwija"),
+        "legend": _(u" Kopia zostanie zamontowana TYLKO DO ODCZYTU.  · = gałąź (bez migawek), → rozwija"), "snap_tab": True,
         "roots": [sys.argv[4]] if sys.argv[4] else [],
         "datasets": [{"name": n, "type": types.get(n, "filesystem"), "used": None} for n in sorted(allnames)]}
 json.dump(spec, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
@@ -569,30 +569,15 @@ PYEOF
         TYP="$(awk -F'\t' -v d="$DS" '$1 == d { print $2; exit }' "$TMPD/cand.tsv")"
         [ -n "$DS" ] && [ -n "$TYP" ] || exit 0
         step=2 ;;
-    # Rozmiar migawki (właściciel 2026-10-26): "zajmuje" = used (tyle zwolni jej usunięcie),
-    # "zmian" = written (tyle zmieniło się od poprzedniej migawki).
-    2)  zfs list -H -p -t snapshot -o name,creation,used,written -s creation -d 1 -- "$DS" 2>/dev/null \
-            | tr -d '\r' | awk -F'\t' '
-                function h(b,  u, i) { split("B K M G T P", u, " "); i = 1
-                    while (b >= 1024 && i < 6) { b /= 1024; i++ }
-                    return (i == 1 ? sprintf("%d%s", b, u[i]) : sprintf("%.1f%s", b, u[i])) }
-                { n = $1; sub(/^[^@]*@/, "", n); print $2 "\t" n "\t" h($3) "\t" h($4) }' | tac | head -n 50 >"$TMPD/points.tsv"
-        menu=(); i=0; dflt=""
-        while IFS=$'\t' read -r cr nm su sw; do
-            [ -n "$cr" ] || continue
-            # Rozmiary przed nazwą: przy oknie 100 kolumn ucina się najwyżej koniec nazwy.
-            # U74 (właściciel 2026-10-27, "okno się rozjeżdża"): rozmiary o stałej szerokości,
-            # żeby nazwy migawek stały w jednej kolumnie.
-            su="$(printf '%6s' "$su")"; sw="$(printf '%6s' "$sw")"
-            lbl="$(date -d "@$cr" '+%Y.%m.%d %H:%M')  $(Tv 'zajmuje $su, zmian $sw' '$su' "$su" '$sw' "$sw")  $nm$([ "$i" -eq 0 ] && printf '  %s' "$(T '(najnowsza)')")"
-            menu+=("p$i" "$(clip_label "$lbl" $((W - 12)))")
-            [ -z "$dflt" ] && [ -n "$PRE_AT" ] && [ "$cr" -le "$PRE_AT" ] && dflt="p$i"
-            i=$((i + 1))
-        done <"$TMPD/points.tsv"
+    # Rozmiary migawki (właściciel 2026-10-26): USED tyle zwolni jej usunięcie, WRITTEN tyle
+    # zmieniło się od poprzedniej -- w panelu okna (snap_pick).
+    2)  zfs list -H -p -t snapshot -o name,creation -s creation -d 1 -- "$DS" 2>/dev/null \
+            | tr -d '\r' | awk -F'\t' '{ n = $1; sub(/^[^@]*@/, "", n); print $2 "\t" n }' | tac >"$TMPD/points.tsv"
+        dflt=""
+        [ -n "$PRE_AT" ] && dflt="$(awk -F'\t' -v a="$PRE_AT" '$1 + 0 <= a + 0 { print NR - 1; exit }' "$TMPD/points.tsv")"
         PRE_AT=""
-        geom
-        wt --title "$(Tv '$TITLE: z kiedy?' '$TITLE' "$TITLE")" ${dflt:+--default-item "$dflt"} --menu "$(Tv '$DS -- migawka do przejrzenia (czas hosta, $(date +%Z)).' '$DS' "$DS" '$(date +%Z)' "$(date +%Z)")" "$H" "$W" "$(lhfit $i 1)" "${menu[@]}" || { back_to "$SNAP_BACK"; continue; }
-        k="${WT_OUT#p}"
+        snap_pick "$(Tv '$TITLE: z kiedy?' '$TITLE' "$TITLE")" "$DS" "$dflt" "$(Tv '$DS -- migawka do przejrzenia (czas hosta, $(date +%Z)).' '$DS' "$DS" '$(date +%Z)' "$(date +%Z)")" || { back_to "$SNAP_BACK"; continue; }
+        k="$SP_IDX"
         SNAP="$(sed -n "$((k + 1))p" "$TMPD/points.tsv" | cut -f2)"
         if [ "$TYP" = volume ]; then step=3; else step=4; fi ;;
     3)  # ---- DYSK VM: urządzenie migawki, partycja, klucz ---------------------------------

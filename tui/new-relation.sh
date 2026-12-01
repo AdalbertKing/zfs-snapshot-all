@@ -280,7 +280,7 @@ step_datasets() {
         wt --title "$(T 'Nie udało się pobrać listy')" --msgbox "$(Tv 'list-datasets $HOST:\n\n' '$HOST' "$HOST")$(tail -3 "$TMPD/ds.err" | tr -d '\r')" 12 "$W"
         return 1
     fi
-    basket_step || return $?
+    BASKET_LOCAL="$([ "$MODE" = local ] && echo 1)" basket_step || return $?
     raw_default
 }
 # Kampania wariantów 2026-10-22 (W2): domyślne "wyślij zaszyfrowane" ustawiało się dopiero w

@@ -80,19 +80,19 @@ run_cmd() {
     exit "$RC"
 }
 
-# points.tsv (czas utworzenia <TAB> nazwa migawki, najnowsza pierwsza) -> PT_TIME + menu
-# (menu p0..pN; p0 = najnowszy, kursor na nim). Wspólne dla obu trybów.
+# points.tsv (czas utworzenia <TAB> nazwa migawki, najnowsza pierwsza) -> PT_TIME, PT_AT, PT_NAME
+# (0 = najnowszy). Wspólne dla obu trybów. Daty przez printf, nie `date`: cała lista, bywa kilka tysięcy.
 #
 # PT_AT = granica --at dla punktu: "tuż przed NASTĘPNYM (nowszym) punktem", nie sekunda
 # tego punktu. Jeden bieg robi migawki datasetów po kolei, sekundy po sobie (pve10, 10-15:
 # home …:03, adam …:05, ewa …:07); --at = sekunda migawki korzenia odcinało dzieci tego
 # samego biegu i cofało je o godzinę dalej (P7, wyłapane w podglądzie testu właściciela).
 build_points() {
-    local cr nm tm tier lbl prev="" _b
-    PT_TIME=(); PT_AT=(); PT_NAME=(); menu=()
+    local cr nm tm prev="" _b
+    PT_TIME=(); PT_AT=(); PT_NAME=()
     while IFS=$'\t' read -r cr nm; do
         [ -n "$cr" ] || continue
-        tm=$(date -d "@$cr" '+%Y.%m.%d %H:%M:%S')   # zapis daty GUI (RRRR.MM.DD), tylko do oczu
+        printf -v tm '%(%Y.%m.%d %H:%M:%S)T' "$cr"   # zapis daty GUI (RRRR.MM.DD), tylko do oczu
         # #32 (lab pve10 2026-11-30): with a day or a week between points, "just before the next
         # one" reached days past the chosen point -- the summary said "up to 2026.11.06" for a
         # 10-29 snapshot, and a child with snapshots in between would come back days newer than
@@ -100,15 +100,10 @@ build_points() {
         # snapshots are seconds apart (P7 above).
         if [ -n "$prev" ]; then
             _b=$((prev - 1)); [ "$_b" -gt $((cr + 900)) ] && _b=$((cr + 900))
-            PT_AT+=("$(date -d "@$_b" '+%Y-%m-%d %H:%M:%S')")
+            printf -v _b '%(%Y-%m-%d %H:%M:%S)T' "$_b"
+            PT_AT+=("$_b")
         else PT_AT+=(""); fi
         prev="$cr"
-        # U109: pełna nazwa migawki (jak NAME w zfs list -t snapshot), nie sam szczebel --
-        # "daily" nie mówiło, KTÓRA to migawka.
-        # Bez dopisku "(najnowsza)": przy 80 kolumnach pelna nazwa go ucinala; najnowsza jest na
-        # gorze i kursor na niej stoi (mowi o tym tekst okna).
-        lbl="$tm  @$nm"
-        menu+=("p${#PT_TIME[@]}" "$(clip_label "$lbl" $((W - 14)))")
         PT_TIME+=("$tm"); PT_NAME+=("$nm")
     done <"$TMPD/points.tsv"
 }
@@ -127,15 +122,10 @@ snap_summary() {
 }
 
 # --snapshot=NAME: czy NAME jest w points.tsv? Tak -> AUTO_IDX = indeks punktu (0 = najnowszy,
-# jak numer w menu p0..pN), rc 0; nie -> rc 1. Dziala na calej liscie (bez limitu 50 menu).
+# jak w PT_*), rc 0; nie -> rc 1.
 auto_point() {
     AUTO_IDX="$(awk -F'\t' -v n="$1" '$2 == n { print NR - 1; exit }' "$TMPD/points.tsv" | tr -d '\r')"
     [ -n "$AUTO_IDX" ]
-}
-# lista punktow dluzsza niz menu (po zgubionym --snapshot=): tnie do 50 i buduje menu od nowa
-points_cut() {
-    head -n 50 "$TMPD/points.tsv" >"$TMPD/points.cut" && mv "$TMPD/points.cut" "$TMPD/points.tsv"
-    build_points
 }
 
 # ================= TRYB "PRZYWRÓĆ Z DYSKU" (--from-copy) ====================================
@@ -198,7 +188,7 @@ for ln in open(sys.argv[1], encoding="utf-8"):
     ds.append({"name": p[0], "used": used, "type": p[2]})
 roots = [sys.argv[5]] if sys.argv[5] and sys.argv[5] in seen else []
 spec = {"title": sys.argv[3], "host": sys.argv[4], "show_mode": False, "no_exc": True,
-        "legend": _(u" [x] przywracane razem z potomnymi   dysku nie ma? zpool import"),
+        "legend": _(u" [x] przywracane razem z potomnymi   dysku nie ma? zpool import"), "snap_tab": True,
         "recursion": "flat", "hide": [], "datasets": ds, "roots": roots, "excl": {}}
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     json.dump(spec, f, ensure_ascii=False)
@@ -283,11 +273,9 @@ $(Tv 'Pule tutaj: $POOLS' '$POOLS' "$(zpool list -H -o name 2>/dev/null | tr '\n
             fi
             step=4 ;;
         3)  # ---- Z KIEDY? ------------------------------------------------------------------
-            # punkty: migawki pierwszego źródła; najnowsza pierwsza, max 50
-            # --snapshot= z GUI: szukamy na calej liscie, nie tylko w 50 pozycjach menu
-            LIM=50; [ -n "$AUTO_SNAP" ] && LIM=100000
+            # punkty: wszystkie migawki pierwszego źródła; najnowsza pierwsza
             zfs list -H -p -t snapshot -o name,creation -s creation -d 1 -- "${FROM[0]}" 2>/dev/null \
-                | tr -d '\r' | awk -F'\t' '{ n = $1; sub(/^[^@]*@/, "", n); print $2 "\t" n }' | tac | head -n "$LIM" >"$TMPD/points.tsv"
+                | tr -d '\r' | awk -F'\t' '{ n = $1; sub(/^[^@]*@/, "", n); print $2 "\t" n }' | tac >"$TMPD/points.tsv"
             geom
             build_points
             if [ "${#PT_TIME[@]}" -eq 0 ]; then
@@ -311,18 +299,19 @@ $(T 'Otwórz go strzałką → i zaznacz te datasety.')" "$(fit 12)" "$W"
                     SKIPMENU=1
                 else
                     wt --title "$(T 'Przywróć z dysku')" --msgbox "$(Tv 'Migawki $SNAPN nie ma w $SNAPDS -- wybierz z listy.' '$SNAPN' "$AUTO_SNAP" '$SNAPDS' "${FROM[0]}")" 8 "$W"
-                    points_cut
                 fi
                 AUTO_SNAP=""
             fi
             if [ "$SKIPMENU" -eq 1 ]; then
-                WT_OUT="p$AUTO_IDX"
+                idx="$AUTO_IDX"
             else
-                wt --title "$(T 'Przywróć z dysku: z kiedy?')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags \
-                   --default-item "p$(( ${idx:-0} < ${#PT_TIME[@]} ? ${idx:-0} : 0 ))" --menu "$(Tv 'Migawki $DS (zfs list -t snapshot), najnowsza na górze.' '$DS' "${FROM[0]}")" \
-                   "$(fit $((${#PT_TIME[@]} + 3)))" "$W" "$(lhfit ${#PT_TIME[@]} 3)" "${menu[@]}" || { step=1; continue; }
+                # z dysku jedzie całe drzewo pod każdym zaznaczonym (restore --from-copy)
+                _all=(); while IFS= read -r _d; do _all+=("$_d"); done < <(zfs list -H -o name -r -- "${FROM[@]}" 2>/dev/null | tr -d '')
+                [ "${#_all[@]}" -gt 0 ] || _all=("${FROM[@]}")
+                snap_pick "$(T 'Przywróć z dysku: z kiedy?')" "${FROM[0]}" "$(( ${idx:-0} < ${#PT_TIME[@]} ? ${idx:-0} : 0 ))" \
+                    "$(Tv 'Migawki $DS (zfs list -t snapshot), najnowsza na górze.' '$DS' "${FROM[0]}")" "${_all[@]}" || { step=1; continue; }
+                idx="$SP_IDX"
             fi
-            idx="${WT_OUT#p}"
             if [ "$idx" = 0 ]; then AT=""; PT=""; else AT="${PT_AT[$idx]}"; PT="${PT_TIME[$idx]}"; fi
             geom
             wt --title "$(T 'Przywróć z dysku: historia')" --yes-button "$(T Tak)" --no-button "$(T Nie)" --defaultno \
@@ -478,7 +467,7 @@ for ln in open(sys.argv[1], encoding="utf-8"):
     ds.append({"name": p[0], "used": used, "type": p[2]})
 spec = {"title": sys.argv[3], "host": sys.argv[4], "show_mode": False, "no_exc": False,
         "no_close": True,      # odzysk: dwa stany Spacji, "bez przyszłych" nic tu nie znaczy
-        "legend": _(u" [x] przywracane   [-] część   [ ] nie"),
+        "legend": _(u" [x] przywracane   [-] część   [ ] nie"), "snap_tab": True,
         "recursion": "flat", "hide": [], "datasets": ds, "excl": {},
         "roots": [r for r in sys.argv[5:] if r not in (os.environ.get("SYSROOTS") or "").split()]}
 if (os.environ.get("SYSROOTS") or "").split():
@@ -625,11 +614,9 @@ PYEOF
         fi
         step=4 ;;
     3)  # ---- Z KIEDY? --------------------------------------------------------------------
-        # punkty: migawki wiersza, w którym leży pierwszy wybrany dataset; najnowsza pierwsza, max 50
-        # --snapshot= z GUI: szukamy na calej liscie, nie tylko w 50 pozycjach menu (PT_LIM)
-        PT_LIM=50; [ -n "$AUTO_SNAP" ] && PT_LIM=100000
-        PT_LIM="$PT_LIM" "$PY" - "$TMPD/plan.json" "${SEL[0]}" <<'PYEOF' 2>/dev/null | tr -d '\r' >"$TMPD/points.tsv"
-import sys, json, os
+        # punkty: migawki wiersza, w którym leży pierwszy wybrany dataset; wszystkie, najnowsza pierwsza
+        "$PY" - "$TMPD/plan.json" "${SEL[0]}" <<'PYEOF' 2>/dev/null | tr -d '\r' >"$TMPD/points.tsv"
+import sys, json
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 s = sys.argv[2]
 best = None
@@ -637,7 +624,7 @@ for r in d.get("datasets") or []:
     c = r.get("copy") or ""
     if c and (s == c or s.startswith(c + "/")) and (best is None or len(c) > len(best.get("copy"))):
         best = r
-for sn in list(reversed((best or {}).get("snapshots") or []))[:int(os.environ.get("PT_LIM") or 50)]:
+for sn in list(reversed((best or {}).get("snapshots") or [])):
     print("%s\t%s" % (sn.get("creation"), sn.get("name")))
 PYEOF
         build_points
@@ -654,18 +641,16 @@ PYEOF
                 SKIPMENU=1
             else
                 wt --title "$(Tv 'Przywróć $REL' '$REL' "$REL")" --msgbox "$(Tv 'Migawki $SNAPN nie ma w $SNAPDS -- wybierz z listy.' '$SNAPN' "$AUTO_SNAP" '$SNAPDS' "${SEL[0]}")" 8 "$W"
-                points_cut
             fi
             AUTO_SNAP=""
         fi
         if [ "$SKIPMENU" -eq 1 ]; then
-            WT_OUT="p$AUTO_IDX"
+            idx="$AUTO_IDX"
         else
-            wt --title "$(Tv 'Przywróć $REL: z kiedy?' '$REL' "$REL")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags \
-               --default-item "p$(( ${idx:-0} < ${#PT_TIME[@]} ? ${idx:-0} : 0 ))" --menu "$(Tv 'Migawki kopii $DS, najnowsza na górze (czas utworzenia, strefa tego hosta: $TZN). Datasety potomne dostają swoją ostatnią migawkę z tej chwili lub wcześniejszą.' '$DS' "${SEL[0]}" '$TZN' "$TZN")" \
-               "$(fit $((${#PT_TIME[@]} + 3)))" "$W" "$(lhfit ${#PT_TIME[@]} 3)" "${menu[@]}" || { step=1; continue; }
+            snap_pick "$(Tv 'Przywróć $REL: z kiedy?' '$REL' "$REL")" "${SEL[0]}" "$(( ${idx:-0} < ${#PT_TIME[@]} ? ${idx:-0} : 0 ))" \
+                "$(Tv 'Migawki kopii $DS, najnowsza na górze (czas utworzenia, strefa tego hosta: $TZN). Datasety potomne dostają swoją ostatnią migawkę z tej chwili lub wcześniejszą.' '$DS' "${SEL[0]}" '$TZN' "$TZN")" "${SEL[@]}" || { step=1; continue; }
+            idx="$SP_IDX"
         fi
-        idx="${WT_OUT#p}"
         if [ "$idx" = 0 ]; then AT=""; PT=""; else AT="${PT_AT[$idx]}"; PT="${PT_TIME[$idx]}"; fi
         step=2 ;;
     4)  # ---- SPRAWDŹ + POLECENIE ---------------------------------------------------------
