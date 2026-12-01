@@ -1030,13 +1030,13 @@ st_left() {   # <ops...> -- the config of st_conf, plan only
                   *" rpool/a") printf 'rpool/a@%s\n' automated_daily_1 automated_daily_2 automated_hourly_1 other_automated_daily_1 ;;
                   *" hdd/backups/rpool/a") printf 'hdd/backups/rpool/a@%s\n' automated_daily_1 automated_daily_2 automated_daily_3 ;;
               esac; }
-      cmd_set_tiers sl "$@" --plan ) 2>&1 | sed -n '/Snapshots that STAY/,/^ *(-n lists/p'
+      cmd_set_tiers sl "$@" --plan ) 2>&1 | sed -n '/Snapshots that STAY/,/^  [^ ]\|^$/p'
 }
 st_conf; l1=$(st_left --drop-tier=daily); l2=$(st_left --src-tier=hourly --keep=12); l3=$(st_left --add-tier=weekly); l4=$(st_left --drop-tier=hourly)
 printf '[template:other-t]\n\tprune_schedule = 5 5 * * *\n\tpattern = automated_daily\n\tretain = -D9\n[prune:rpool]\n\tuse_template = other-t\n\trecursive = yes\n\tpair_label = other\n' >> "$ST/c.conf"
 l5=$(st_left --drop-tier=daily); l5c=$(bash "$REPO/gen-cron.sh" -c "$ST/c.conf" 2>&1 | grep -c -- '-L other')
 if grep -qx ' *rpool/a: 2 x automated_daily' <<<"$l1" && grep -qx ' *hdd/backups/rpool/a: 3 x automated_daily' <<<"$l1" \
-   && grep -q 'delsnaps.sh -n -R DATASET FAMILY -H0' <<<"$l1" && [ -z "$l2$l3" ] && grep -qx ' *rpool/a: 1 x automated_hourly' <<<"$l4" && ! grep -q 'hdd/backups' <<<"$l4" \
+   && grep -q 'delsnaps.sh -n "rpool/a,hdd/backups/rpool/a" "automated_daily" -H0$' <<<"$l1" && [ -z "$l2$l3" ] && grep -qx ' *rpool/a: 1 x automated_hourly' <<<"$l4" && ! grep -q 'hdd/backups' <<<"$l4" \
    && [ "$l5c" -ge 1 ] && ! grep -q ' rpool/a:' <<<"$l5" && grep -q 'hdd/backups/rpool/a: 3 x' <<<"$l5"; then
     ok "set-tiers #40: a dropped tier names the snapshots nothing prunes any more, per dataset; a changed count, an added tier or a family another line prunes names nothing"
 else
@@ -1065,6 +1065,32 @@ if [ "$l6" = "$l6w" ] && grep -qx ' *t/b: 2 x automated_hourly, 1 x automated_da
     ok "#40: the vacuum's families are read off the snapshots (Proxmox's and -P ones are not its own); a vacuum left installed covers what its -P list does not keep"
 else
     bad "#40: the vacuum" "scopes: $l6" "gone: $l7" "vacuum stays: $l8" "vacuum keeps daily: $l9"
+fi
+# REV-20261201-B07: root and child apart. B1: a flat line on the root goes, the child's own line stays --
+# the child is neither listed nor reached by a command. B2: -R narrowed to the root -- the child is left.
+# Never recursive; a prefix other snapshots share gets no command (mix) or its full family (fam).
+left8() {   # <old cron> <new cron> [listing fails: 1]
+    ( O="$1" N="$2" F="${3:-}"
+      gencron_as_target() { case "$*" in *old.conf) printf '%s\n' "$O" ;; *) printf '%s\n' "$N" ;; esac; }
+      zfs() { [ -z "$F" ] || return 1
+              printf 't/r@%s\n' daily_1 daily_2 hourly_2026-12-01_10-00-00
+              case "$*" in *" -r "*) printf 't/r/c@%s\n' daily_1 hourly_2026-12-01_10-00-00 ;; esac; }
+      snapshots_left "$ST/old.conf" "$ST/new.conf" r1 )
+}
+ln8() { printf '1 * * * * /x/delsnaps.sh %s-L r1 "%s" "%s" -D7\n' "$1" "$2" "$3"; }
+b1=$(left8 "$(ln8 '' t/r daily_)" "$(ln8 '' t/r/c daily_)")
+b2=$(left8 "$(ln8 '-R ' t/r daily_)" "$(ln8 '' t/r daily_)")
+b2u=$(left8 "$(ln8 '-R ' t/r daily_)" "$(ln8 '' t/r daily_)" 1)
+b1u=$(left8 "$(ln8 '' t/r daily_)" "$(ln8 '' t/r/c daily_)" 1)
+bok=$(left8 "$(ln8 '-R ' t/r daily_)" "$(ln8 '-R ' t/r daily_)"; left8 "$(ln8 '-R ' t/r daily_)" "$(ln8 '-R ' t/r daily_)" 1)
+bmix=$(left8 "$(ln8 '-R ' t/r '')" "$(ln8 '' t/r/c '')"; left8 "$(ln8 '' t/r d)" "$(ln8 '' t/r daily_1)")
+if grep -qx ' *t/r: 2 x daily_' <<<"$b1" && ! grep -q 't/r/c' <<<"$b1" && grep -q ' -n "t/r" "daily_" -H0$' <<<"$b1" \
+   && grep -qx ' *t/r/c: 1 x daily_' <<<"$b2" && ! grep -q ' t/r:' <<<"$b2" && grep -q ' -n "t/r/c" "daily_" -H0$' <<<"$b2" \
+   && grep -qx ' *t/r: daily_ (not counted; only the datasets under it)' <<<"$b2u" && grep -qx ' *t/r: daily_ (not counted)' <<<"$b1u" && ! grep -q -- '-H0' <<<"$b2u$b1u" \
+   && [ -z "$bok" ] && grep -q ' t/r: .*1 x hourly' <<<"$bmix" && grep -qx ' *t/r: 1 x daily_2' <<<"$bmix" && ! grep -qE -- ' -R |"d" -H0|t/r/c' <<<"$b1$bmix" && ! grep -q -- " -R " <<<"$b2"; then
+    ok "#40 REV-20261201-B07: root and child are judged apart (flat root gone: the child's line keeps it; -R narrowed: the child is named); no recursive command, no prefix that others share; unreadable is said"
+else
+    bad "#40 REV-20261201-B07" "b1: $b1" "b2: $b2" "b2u: $b2u" "b1u: $b1u" "bok: $bok" "bmix: $bmix"
 fi
 st_conf; o5=$(st_run --drop-src-tier=daily --method=age --yes)
 r5off=$(st_f relation:sl daily.source); r5h=$(st_f relation:sl hourly.retain); r5d=$(st_f relation:sl daily.retain)

@@ -8062,7 +8062,7 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
                         local sside="$side"
                         if [ "$fld" = send_schedule ]; then
                             for sside in source target "$side"; do
-                                relblock_sections "$wf" "$name" "$sside" | grep -q '^\[dataset:' && break
+                                relblock_sections "$wf" "$name" "$sside" | grep_q '^\[dataset:' && break
                             done
                             TIERS_SEND+=("$key"$'\t'"$v")
                         fi
@@ -16848,12 +16848,15 @@ prune_scopes() {
                        print d[j] "\t" r "\t" (q[i+2] == "" ? "*" : q[i+2]) "\t" l "\t" (P == "" ? "-" : P)
                    break } } }'
 }
-# -> nothing, or: one line per dataset ("    tank/a: 24 x automated_hourly, ..."), a remote one
-# counted through <host port> when given, "not counted" otherwise; then how to remove them.
-# New config empty: the relationship goes away (its lines, by -L, are what is taken).
+# -> nothing, or: one line per dataset that HAS such snapshots ("    tank/a: 24 x automated_hourly, ..."),
+# a remote one counted through <host port> when given, "not counted" otherwise; then the commands that
+# remove them. New config empty: the relationship goes away (its lines, by -L, are what is taken).
+# REV-20261201-B07: coverage is decided per SNAPSHOT of every dataset the old lines reached (an old -R
+# line narrowed to its root leaves the children), and a command is never recursive: it names the datasets
+# counted, and only a prefix under which nothing on them is still pruned.
 snapshots_left() {   # <old config> <new config or ""> <name> [<host> <port>] [<local datasets not to list>]
     local old="$1" new="$2" name="$3" host="${4:-}" port="${5:-22}" gone="${6:-}"
-    local was="" now="" d r p l x d2 r2 p2 x2 key n list own covered g w fams
+    local was="" now="" d r list own feed="" q left
     [ -f "$old" ] || return 0
     was=$( die_confine_to_subshell; gencron_as_target -c "$old" 2>/dev/null ) || return 0
     was=$(prune_scopes <<<"$was")
@@ -16863,71 +16866,90 @@ snapshots_left() {   # <old config> <new config or ""> <name> [<host> <port>] [<
     else
         now=$(awk -F'\t' -v n="$name" '$4 != n' <<<"$was")
     fi
-    local -A fam=() cnt=() seen=(); local -a order=()
-    # Does a line of <now> prune family <p> on <d>? The vacuum does, except the families it keeps all of.
-    sl_covered() {
-        local fam="$1"
-        while IFS=$'\t' read -r d2 r2 p2 _ x2; do
-            [ -n "$d2" ] || continue
-            [ "$d2" = "$d" ] || { [ "$r2" = 1 ] && case "$d" in "$d2"/*) true ;; *) false ;; esac; } || continue
-            if [ "$p2" = "*" ]; then
-                local kept=0; for w in $x2; do case "$w" in *:all) case "$fam" in "${w%:all}"*) kept=1 ;; esac ;; esac; done
-                [ "$kept" -eq 0 ] && return 0
-            else
-                case "$fam" in "$p2"*) return 0 ;; esac
-            fi
-        done <<<"$now"
-        return 1
-    }
-    while IFS=$'\t' read -r d r p l x; do
-        [ -n "$d" ] && [ "$l" = "$name" ] || continue
-        [ -z "${seen[$d$'\t'$p]+x}" ] || continue
-        seen[$d$'\t'$p]=1
-        [ "$p" = "*" ] || ! sl_covered "$p" || continue
+    was=$(awk -F'\t' -v n="$name" '$4 == n && !s[$0]++' <<<"$was")
+    [ -n "$was" ] || return 0
+    # the snapshots of every dataset the old lines reach, once per (dataset, -R)
+    while IFS=$'\t' read -r d r; do
+        [ -n "$d" ] || continue
+        q=""
         case "$d" in
-            *:*) list=""; own="${d#*:}"
-                 if [ -n "$host" ]; then
-                    if [ -z "${cnt[$d]+x}" ]; then
-                        cnt[$d]=$(rux_root_ssh "$host" "$port" "zfs list -H -o name -t snapshot $([ "$r" = 1 ] && echo -r || echo -d 1) -- $(printf '%q' "$own")" 2>/dev/null) || cnt[$d]="?"
-                    fi
-                    list="${cnt[$d]}"
-                 else list="?"; fi ;;
-            *)   for g in $gone; do case "$d/" in "$g"/*) continue 2 ;; esac; done
-                 if [ -z "${cnt[$d]+x}" ]; then
-                    if [ "$r" = 1 ]; then cnt[$d]=$(zfs list -H -o name -t snapshot -r -- "$d" 2>/dev/null) || cnt[$d]="?"
-                    else cnt[$d]=$(zfs list -H -o name -t snapshot -d 1 -- "$d" 2>/dev/null) || cnt[$d]="?"; fi
-                 fi
-                 list="${cnt[$d]}" ;;
+            *:*) own="${d#*:}"; q="${d%%:*}:"
+                 list="?"
+                 [ -z "$host" ] || list=$(rux_root_ssh "$host" "$port" "zfs list -H -o name -t snapshot $([ "$r" = 1 ] && echo -r || echo -d 1) -- $(printf '%q' "$own")" 2>/dev/null) || list="?" ;;
+            *)   if [ "$r" = 1 ]; then list=$(zfs list -H -o name -t snapshot -r -- "$d" 2>/dev/null) || list="?"
+                 else list=$(zfs list -H -o name -t snapshot -d 1 -- "$d" 2>/dev/null) || list="?"; fi ;;
         esac
-        if [ "$p" = "*" ]; then
-            # the vacuum: its families are read off the snapshots (name up to the date);
-            # Proxmox's own and what its -P words name are not its families
-            if [ "$list" = "?" ]; then
-                n=""; sl_covered "?" || n="every other family (not counted)"
-            else
-                n=""; fams=$(awk -v P="__replicate_: __migration__: vzdump: $x" '{ i = index($0, "@"); if (!i) next; s = substr($0, i + 1)
-                        k = split(P, a, " "); for (j = 1; j <= k; j++) { w = a[j]; sub(/:[^:]*$/, "", w); if (w != "" && index(s, w) == 1) next }
-                        sub(/_?[0-9][0-9][0-9][0-9]-[0-9][0-9]-.*$/, "", s); if (s != "") c[s]++ }
-                        END { for (f in c) print f "\t" c[f] }' <<<"$list" | LC_ALL=C sort)
-                while IFS=$'\t' read -r w g; do
-                    [ -n "$w" ] && ! sl_covered "$w" || continue
-                    n="${n:+$n, }$g x $w"
-                done <<<"$fams"
-            fi
-            [ -n "$n" ] || continue
-        elif [ "$list" = "?" ]; then n="$p (not counted)"
-        else
-            n=$(awk -v p="$p" '{ i = index($0, "@"); if (i && index(substr($0, i + 1), p) == 1) c++ } END { print c + 0 }' <<<"$list")
-            [ "$n" -gt 0 ] || continue
-            n="$n x $p"
-        fi
-        [ -n "${fam[$d]+x}" ] || order+=("$d")
-        fam[$d]="${fam[$d]:+${fam[$d]}, }$n"
-    done <<<"$was"
-    [ "${#order[@]}" -gt 0 ] || return 0
-    for key in "${order[@]}"; do echo "       $key: ${fam[$key]}"; done
-    echo "       to remove them, per dataset and family: $SCRIPT_DIR/delsnaps.sh -n -R DATASET FAMILY -H0"
-    echo "       (-n lists, without it they are destroyed; a remote dataset: on that host. Another copy may need them as its base)"
+        if [ "$list" = "?" ]; then feed+="U"$'\t'"$d"$'\n'
+        else feed+=$(awk -v q="$q" 'index($0, "@") { print "L\t" q $0 }' <<<"$list")$'\n'; fi
+    done < <(awk -F'\t' '!s[$1 "\t" $2]++ { print $1 "\t" $2 }' <<<"$was")
+    left=$({ sed 's/^/W\t/' <<<"$was"; [ -z "$now" ] || sed 's/^/N\t/' <<<"$now"; printf '%s' "$feed"; for d in $gone; do printf 'G\t%s\n' "$d"; done; } \
+        | awk -F'\t' -v dels="$SCRIPT_DIR/delsnaps.sh" '
+        function word(list, nm, all,   k, n, i, w) {   # is nm of a family the -P list names (all: with :all)?
+            if (list == "-") return 0
+            n = split(list, k, " ")
+            for (i = 1; i <= n; i++) { w = k[i]; if (all && w !~ /:all$/) continue
+                sub(/:[^:]*$/, "", w); if (w != "" && index(nm, w) == 1) return 1 }
+            return 0 }
+        function reach(ds, d, r) { return ds == d || (r == 1 && index(ds, d "/") == 1) }
+        function pruned(ds, nm,   i) {   # by a line that stays
+            for (i = 1; i <= nn; i++) if (reach(ds, nd[i], nr[i])) {
+                if (np[i] == "*") { if (!word(nx[i], nm, 1)) return 1 }
+                else if (index(nm, np[i]) == 1) return 1 }
+            return 0 }
+        function took(ds, nm,   i, best) {   # the longest pattern that pruned it, "*" the vacuum, "" none
+            best = ""
+            for (i = 1; i <= wn; i++) if (reach(ds, wd[i], wr[i])) {
+                if (wp[i] == "*") { if (best == "" && !word("__replicate_: __migration__: vzdump: " wx[i], nm, 0)) best = "*" }
+                else if (index(nm, wp[i]) == 1 && (best == "" || best == "*" || length(wp[i]) > length(best))) best = wp[i] }
+            return best }
+        function bare(nm) { sub(/_?[0-9][0-9][0-9][0-9]-[0-9][0-9]-.*$/, "", nm); return nm }
+        function add(ds, fam, txt) { if (!(ds in said)) { order[++on] = ds; said[ds] = txt } else said[ds] = said[ds] ", " txt }
+        $1 == "W" { wn++; wd[wn] = $2; wr[wn] = $3; wp[wn] = $4; wx[wn] = $6 }
+        $1 == "N" { nn++; nd[nn] = $2; nr[nn] = $3; np[nn] = $4; nx[nn] = $6 }
+        $1 == "U" { un[$2] = 1 }
+        $1 == "G" { gn++; gd[gn] = $2 }
+        $1 == "L" { if (!($2 in have)) { have[$2] = 1; s[++sn] = $2 } }
+        END {
+            for (i = 1; i <= sn; i++) {
+                at = match(s[i], /@[^@]*$/); ds = substr(s[i], 1, at - 1); nm = substr(s[i], at + 1)
+                sd[i] = ds; sm[i] = nm
+                o[i] = took(ds, nm); if (o[i] != "" && pruned(ds, nm)) o[i] = ""
+                for (g = 1; g <= gn; g++) if (reach(ds, gd[g], 1)) o[i] = ""
+            }
+            # a prefix is only offered where every snapshot of the dataset under it is one of these
+            for (i = 1; i <= sn; i++) if (o[i] != "") {
+                f = o[i]
+                if (f != "*" && !((sd[i], f) in chk)) { chk[sd[i], f] = 1
+                    for (j = 1; j <= sn; j++) if (sd[j] == sd[i] && o[j] == "" && index(sm[j], f) == 1) { mix[sd[i], f] = 1; break } }
+            }
+            for (i = 1; i <= sn; i++) if (o[i] != "") {
+                f = o[i]; if (f == "*" || ((sd[i], f) in mix)) f = bare(sm[i])
+                if (!((sd[i], f) in c)) { kn++; kd[kn] = sd[i]; kf[kn] = f }
+                c[sd[i], f]++
+            }
+            for (k = 1; k <= kn; k++) {
+                ds = kd[k]; f = kf[k]; ok = (f != "")
+                for (j = 1; ok && j <= sn; j++) if (sd[j] == ds && o[j] == "" && index(sm[j], f) == 1) ok = 0
+                add(ds, f, c[ds, f] " x " (f == "" ? "(no family in the name)" : f) (ok ? "" : " (no command: others under this name stay)"))
+                if (ok) { h = (ds ~ /:/) ? substr(ds, 1, index(ds, ":") - 1) : ""; own = ds; if (h != "") own = substr(ds, index(ds, ":") + 1)
+                    if (!((h, f) in cmd)) { cn++; ch[cn] = h; cf[cn] = f; cmd[h, f] = own } else cmd[h, f] = cmd[h, f] "," own }
+            }
+            # what could not be read: said, unless a line that stays reaches all the old one did
+            for (w = 1; w <= wn; w++) if (wd[w] in un) {
+                ds = wd[w]; root = 0; whole = 0
+                for (g = 1; g <= gn; g++) if (reach(ds, gd[g], 1)) whole = 1
+                for (i = 1; i <= nn; i++) if (reach(ds, nd[i], nr[i])) {
+                    if (wp[w] == "*" ? (np[i] == "*") : (np[i] == "*" ? !word(nx[i], wp[w], 1) : index(wp[w], np[i]) == 1)) {
+                        root = 1; if (wr[w] == 0 || nr[i] == 1) whole = 1 } }
+                if (whole) continue
+                txt = (wp[w] == "*" ? "every other family" : wp[w]) " (not counted" (wr[w] == 1 ? (root ? "; only the datasets under it" : ", nor on the datasets under it") : "") ")"
+                if (!((ds, txt) in dup)) { dup[ds, txt] = 1; add(ds, "", txt) }
+            }
+            for (i = 1; i <= on; i++) print "       " order[i] ": " said[order[i]]
+            if (cn > 0) print "       to remove them (each line only lists; without -n it DESTROYS them, and another copy may need them as its base):"
+            for (i = 1; i <= cn; i++) print "         " (ch[i] == "" ? dels : "on " ch[i] ": delsnaps.sh") " -n \"" cmd[ch[i], cf[i]] "\" \"" cf[i] "\" -H0"
+        }')
+    [ -z "$left" ] || printf '%s\n' "$left"
 }
 
 cmd_delete_relation() {
