@@ -1950,7 +1950,7 @@ process_dataset() {
                     # still a success. Named at the end of the run -- unless every snapshot
                     # is Proxmox's own: a pvesr target's guest is copied where it runs.
                     for _sn in "${src_all[@]}"; do
-                        case "$_sn" in __replicate_*|vzdump*|__migration__*) ;; *) NOT_COPIED+=("$src_dataset"); break ;; esac
+                        case "$_sn" in __replicate_*|vzdump*|__migration__*) ;; *) NOT_COPIED+=("$src_dataset -- it holds only snapshots of skipped families (-E)"); break ;; esac
                     done
                     ADOPT_SKIPPED=$((ADOPT_SKIPPED+1))
                     return 0
@@ -1972,6 +1972,11 @@ process_dataset() {
             if [ ${#src_snaps[@]} -eq 0 ]; then
                 if [ $FLAT_RECURSE -eq 1 ]; then
                     log 1 "No '$MESSAGE*' family on '$src_dataset' -- scaffolding under -R -e, skipped"
+                    # The same silence as #50, with -m (owner 2026-12-01): it has snapshots, none
+                    # of this family, so this job copies nothing of it. Proxmox's own do not count.
+                    for _s in "${src_all[@]}"; do
+                        case "$_s" in __replicate_*|vzdump*|__migration__*) ;; *) NOT_COPIED+=("$src_dataset -- it holds no snapshot of the family '$MESSAGE'"); break ;; esac
+                    done
                     ADOPT_SKIPPED=$((ADOPT_SKIPPED+1))
                     return 0
                 fi
@@ -3749,7 +3754,7 @@ else
         # zfs-job.sh reads this line and queues a WARNING (not a failure: rc stays).
         # On a failed run it would push the cause out of the alert's last lines.
         for _sn in ${NOT_COPIED[@]+"${NOT_COPIED[@]}"}; do
-            echo "NOT COPIED: $_sn -- it holds only snapshots of skipped families (-E)" >&2
+            echo "NOT COPIED: $_sn" >&2
         done
         echo "All datasets processed successfully" >&2
         # Reviewer contract condition 6, identical to snapsend.sh: a real
