@@ -1383,7 +1383,7 @@ else
     bad "przebiegi: start kursora" "$(printf '%s\n' "$PRZS" | grep -E 'Ten przebieg|Nadchodzący')" "historia: $(printf '%s\n' "$PRH0" | grep -E 'Ten przebieg|Nadchodzący')"
 fi
 # A15 (SITE-C 2026-11-06): okno wykonanych to 72 h (bylo 12 h), a bieg TRWAJACY (koniec "-", rc -1) stoi
-# na liscie zawsze -- tez po F8 (schowane wykonane) i gdy ruszyl dawniej niz okno. Fikstura: zadanie a --
+# na liscie zawsze -- tez przy schowanych wykonanych i gdy ruszyl dawniej niz okno. Fikstura: zadanie a --
 # wykonany OK 30 h przed NOW (stare okno 12 h go gubilo); zadanie d -- ruszylo 40 h przed NOW, nie skonczone.
 PRW="$(mktemp)"
 "$PY" - "$GES" "$PRW" "$NOW" "$GEJ" <<'PYEOF'
@@ -1431,7 +1431,7 @@ else
     bad "przebiegi: kursor przez kreske" "linie: $PRW2N" "$(printf '%s\n' "$PRW2L" | head -9)" "down: $(printf '%s\n' "$PRWD" | grep -E 'Ten przebieg|Nadchodzący')" "down,up: $(printf '%s\n' "$PRWDU" | grep -E 'Ten przebieg|Nadchodzący')"
 fi
 # U167 (wlasciciel 2026-11-09): bez END, a procesu zfs-job juz nie ma (job-stats: rc -2) -- PRZERWANY,
-# nie "biegnie" bez konca; jak wykonany, F8 go chowa. Kontrola: rc -1 wyzej nadal 'biegnie'.
+# nie "biegnie" bez konca; jak wykonany, chowa sie z nimi. Kontrola: rc -1 wyzej nadal 'biegnie'.
 PRX="$(mktemp)"
 "$PY" - "$GES" "$PRX" "$NOW" "$GEJ" <<'PYEOF'
 import datetime, json, sys
@@ -2983,7 +2983,7 @@ fi
 # add-replica --ask; Del i F7 przez okno potwierdzenia, jak pauza na F3.
 # W15 (wlasciciel 2026-10-11) + X9 (2026-10-12): F7 na F2 = zaznaczone zadanie TERAZ, bez
 # okna potwierdzenia (jak F7 na replice) -- od razu DOKLADNIE linia z crona (bez pola
-# harmonogramu), wynik w oknie. Sortowanie przeszlo na F8.
+# harmonogramu), wynik w oknie.
 : > "$XL"
 A="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --exec-log "$XL" --screen zadania --keys F7 2>&1)"
 if ! has "$A" 'Uruchomić teraz?' && has "$A" 'uruchom teraz' \
@@ -2996,7 +2996,7 @@ fi
 # 'brak zadań -- nie ma czego uruchomić'. Komunikat X14 ('ten wiersz nie ma linii w cronie ...')
 # zostaje dla WIERSZA BIEGU zadania, ktorego linii nie ma w cronie (osierocony wpis): fikstura
 # P10 z wyczyszczonymi cron_lines, wiersz 0 to nadchodzacy bieg zadania. Listwa F2: F7 Uruchom
-# teraz, F8 Schowaj wykonane, F9 Grupuj po relacji (zadnego 'Sortuj').
+# teraz (Ctrl-W i Ctrl-G na ramce; zadnego 'Sortuj').
 A="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --jobs "$FIX/empty.json" --monitors "$FIX/monitor-orphan.json" --screen zadania --keys F7 --width 200 2>&1)"
 NCJ="$(mktemp)"
 "$PY" - "$P10/list-jobs.json" "$NCJ" <<'PYEOF'
@@ -3467,8 +3467,7 @@ for _sc in zadania relacje szablony nosniki; do
         _body="$(printf '%s\n' "$_o" | sed '$d')"; _bar="$(printf '%s\n' "$_o" | tail -1)"
         printf '%s' "$_body" | grep -qE '(^|[^A-Za-z0-9])F([1-9]|1[0-2])([^0-9]|$)' && NODUP="$NODUP $_sc/$_w:F-w-oknie"
         case "$_sc" in
-            # F2 Przebiegi: F8 'Schowaj wykonane'/'Pokaż wykonane' (krotko 'Wykonane'), F9 'Grupuj po relacji'
-            # (krotko 'Grupuj') -- wspolny rdzen 'ykonane' i 'Grupuj' jest na pasku raz przy kazdej szerokosci.
+            # F2 Przebiegi: na pasku tylko 'Uruchom'; Ctrl-W i Ctrl-G stoja na ramce.
             zadania) _acts="Uruchom" ;; relacje) _acts="Uruchom Pauza" ;;
             nosniki) _acts="Uruchom" ;; *) _acts="" ;;
         esac

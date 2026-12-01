@@ -3777,7 +3777,7 @@ alert_delivery_probe() {
         log "  (queue depth could not be read for $(mta_name) -- no verdict on dispatch, only that mail(1) accepted it)"
         ;;
     0)
-        log "  local queue empty after the submission -- the message LEFT THIS MTA; recipient delivery is NOT independently verified. Confirm arrival at $email."
+        log "  local queue empty after the submission; recipient delivery is NOT independently verified. Confirm arrival at $email."
         mail_dispatch_result "$msgid" "$sent_at" || return 1
         ;;
     *)

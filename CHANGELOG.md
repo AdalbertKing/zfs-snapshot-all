@@ -15,6 +15,7 @@ when they change how the tool is used.
 - **`set-tiers` and `edit-relation` with a new copy hour (passive copy, hourly to weekly)**: the plan warns when
   the copy will get older than the monitor's warning before the next run, counting the snapshots' real hour
   and pvesr's runs.
+- **`deploy.sh` mail probe**: an empty queue no longer reads "the message LEFT THIS MTA"; the mail log line says what happened.
 - **GUI F2/F6 history: "When" is the start of a run**, as for a running and an upcoming one. It was the end.
 
 ## [1.0.38] — 2026-12-01

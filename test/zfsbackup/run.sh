@@ -7129,13 +7129,13 @@ fi
 # return anything", so there is one implementation for both questions.
 #
 # The implementation is the single remote `zfs list -H -t snapshot` in the file.
-# TWO probe implementations now, and they answer questions on opposite sides:
+# THREE named implementations. Two answer questions on opposite sides:
 # source_family_newest asks a REMOTE source over ssh, local_newest_snapshot asks
 # this collector's own copies (move-to-client's guid proof, 2026-08-29; local-backup's
 # passive rehearsal, U138). The
 # remote one cannot serve the local case -- it always opens ssh to
 # LOAD_ACCOUNT@LOAD_HOST. Both are NAMED functions with their callers counted
-# below, so a third, hand-rolled one still trips this.
+# below, so a hand-rolled one still trips this.
 # The third is lb_landing_state (REV-20261118-B01 F1): its answer lets root unmount, so it
 # must see the probe's rc, which local_newest_snapshot's pipeline drops. Named, rc-checked.
 # The fourth is pvesr_targets_under (#46, 2026-11-27): not a family probe -- which datasets
