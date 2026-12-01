@@ -307,12 +307,9 @@ fi
 # ONE pass over the logs feeds both blocks: the per-job verdict above and the
 # run table below.
 #
-# Durations come from SECONDS-OF-DAY arithmetic, not mktime: every host here
+# Durations come from date arithmetic in awk (secs), not mktime: every host here
 # runs mawk (measured 2026-09-02 on a production pve1, pve9 and pve2) and mawk
-# has no mktime. A gawk-ism would have failed silently across the estate. The
-# timezone offset in the stamp cancels between the two ends of a pair, so a
-# duration is right regardless of it; only a job spanning midnight needs the
-# wrap, which is what the +86400 is for.
+# has no mktime. A gawk-ism would have failed silently across the estate.
 # A RUN THAT SKIPPED IS NOT A RUN THAT WORKED.
 #
 # snapsend.sh locks per DATASET, not per snapshot family, and the loser exits
@@ -407,7 +404,14 @@ RUN_ROWS=""
 if [ -n "$CRON_LOGS" ]; then
     # --- twin: run-rows (the SAME text lives in zfs-backup.sh cmd_job_stats; a test pins equality) ---
     RUN_ROWS=$(zcat -f $CRON_LOGS 2>/dev/null | awk -v dstart="$_DSTART" '
-    function secs(t) { return substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) }
+    # Seconds since a fixed day, offset taken off (mawk has no mktime). Seconds of the day,
+    # with a wrap at midnight, read a 4d11h53m replica as 11h53m (owner note #65).
+    function secs(t,   y, m, z) {
+        y = substr(t,1,4) + 0; m = substr(t,6,2) + 0; if (m < 3) { y--; m += 12 }
+        z = 0; if (substr(t,20,1) ~ /[-+]/) { z = substr(t,21,2)*3600 + substr(t,24,2)*60; if (substr(t,20,1) == "-") z = -z }
+        return (365*y + int(y/4) - int(y/100) + int(y/400) + int((153*(m-3)+2)/5) + substr(t,9,2)) * 86400 \
+             + substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) - z
+    }
     /ZFS-JOB BEGIN/ || /ZFS-JOB END/ {
         day = substr($1,1,10)
         if (day < dstart) next
@@ -429,7 +433,7 @@ if [ -n "$CRON_LOGS" ]; then
         # duration of whatever ran before it -- a wrong number that looks right.
         d = ""
         if (sp[lbl] > 0) {
-            d = secs($1) - bt[lbl, sp[lbl]]; if (d < 0) d += 86400
+            d = secs($1) - bt[lbl, sp[lbl]]; if (d < 0) d = 0
             # a skip (rc 75) took no time and copied nothing: not in the average, not the max
             if (rc != 75) { tot[lbl] += d; c[lbl]++; if (d > mx[lbl]) mx[lbl] = d }
             delete bt[lbl, sp[lbl]]; sp[lbl]--
@@ -484,13 +488,20 @@ if [ -n "$CRON_LOGS" ]; then
     # the same digits at the same offsets of the LINE.
     # --- twin: ds-rows (the SAME text lives in zfs-backup.sh cmd_job_stats; a test pins equality) ---
     DS_ROWS=$(zcat -f $CRON_LOGS 2>/dev/null | awk -v dstart="$_DSTART" '
-    function secs(t) { return substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) }
+    # Seconds since a fixed day, offset taken off (mawk has no mktime). Seconds of the day,
+    # with a wrap at midnight, read a 4d11h53m replica as 11h53m (owner note #65).
+    function secs(t,   y, m, z) {
+        y = substr(t,1,4) + 0; m = substr(t,6,2) + 0; if (m < 3) { y--; m += 12 }
+        z = 0; if (substr(t,20,1) ~ /[-+]/) { z = substr(t,21,2)*3600 + substr(t,24,2)*60; if (substr(t,20,1) == "-") z = -z }
+        return (365*y + int(y/4) - int(y/100) + int(y/400) + int((153*(m-3)+2)/5) + substr(t,9,2)) * 86400 \
+             + substr(t,12,2)*3600 + substr(t,15,2)*60 + substr(t,18,2) - z
+    }
     substr($0,1,10) < dstart { next }
     /EXECUTING TRANSFER:/ { t0 = secs($0); ds = ""; next }
     /RECV CMD:/ { ds = $NF; next }
     /Transfer completed successfully/ {
         if (t0 > 0 && ds != "") {
-            d = secs($0) - t0; if (d < 0) d += 86400
+            d = secs($0) - t0; if (d < 0) d = 0
             n[ds]++; tot[ds] += d; if (d > mx[ds]) mx[ds] = d
             # The newest transfer of THIS dataset, by wall clock, so the row can
             # show what the last run cost rather than a sum nobody reads.
@@ -699,7 +710,8 @@ human_secs() {   # <seconds> -> 47s | 9m12s | 1h26m
     case "${1:-}" in ""|*[!0-9]*) printf -- "-"; return 0 ;; esac
     if [ "$1" -lt 60 ]; then printf '%ss' "$1"
     elif [ "$1" -lt 3600 ]; then printf '%dm%02ds' "$(( $1 / 60 ))" "$(( $1 % 60 ))"
-    else printf '%dh%02dm' "$(( $1 / 3600 ))" "$(( ($1 % 3600) / 60 ))"
+    elif [ "$1" -lt 86400 ]; then printf '%dh%02dm' "$(( $1 / 3600 ))" "$(( ($1 % 3600) / 60 ))"
+    else printf '%dd%02dh%02dm' "$(( $1 / 86400 ))" "$(( ($1 % 86400) / 3600 ))" "$(( ($1 % 3600) / 60 ))"
     fi
 }
 
@@ -1189,6 +1201,18 @@ relations_render() {
         timeout --foreground 300 "$zb" monitor --json > "$DG_RD/monitor.json" 2>/dev/null
     fi
     printf '%s\n' "$SKIP_ROWS" > "$DG_RD/skip.tsv"
+    # #6: what runs NOW -- the last start of a label that a live zfs-job.sh carries. A first copy
+    # of days has no END yet, and its relation read "0 biegów, aktualne". label<TAB>start
+    for _pf in "${JOB_PROC_ROOT:-/proc}"/[0-9]*/cmdline; do
+        tr '\0' '\n' < "$_pf" 2>/dev/null | awk 'seen { sub(/^[^ ]+ /, ""); print; exit } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
+    done | sort -u > "$DG_RD/live.labels"
+    if [ -s "$DG_RD/live.labels" ] && [ -n "$CRON_LOGS" ]; then
+        zcat -f $CRON_LOGS 2>/dev/null | awk -v lf="$DG_RD/live.labels" '
+            BEGIN { while ((getline x < lf) > 0) on[x] = 1 }
+            /ZFS-JOB BEGIN/ { l = ""; for (i = 5; i <= NF; i++) l = l (l == "" ? "" : " ") $i
+                              if ((l in on) && $1 > st[l]) st[l] = $1 }
+            END { for (l in st) printf "%s\t%s %s\n", l, substr(st[l],1,10), substr(st[l],12,5) }' > "$DG_RD/running.tsv"
+    fi
     DG_IP="$(hostname -I 2>/dev/null | awk '{print $1}')" \
     DG_HOST="$HOST" DG_SITE="${ZFS_ALERT_SITE:-}" DG_LABEL="$(zfs_mail_host)" DG_SENDER="$(zfs_mail_sender)" DG_DAYS="$DIGEST_DAYS" DG_QUEUE="$PROCESSING" DG_QUIET="${QUIET:-0}" \
     DG_QUIET_WHEN="$QUIET_WHEN" DG_TO="${ZFS_ALERT_EMAIL:-root}" DG_FROM="$(id -un 2>/dev/null || echo root)@$HOST" \
@@ -1315,7 +1339,9 @@ def dfmt(v):
         return "%ds" % v
     if v < 3600:
         return "%dm%02ds" % (v // 60, v % 60)
-    return "%dh%02dm" % (v // 3600, v % 3600 // 60)
+    if v < 86400:
+        return "%dh%02dm" % (v // 3600, v % 3600 // 60)
+    return "%dd%02dh%02dm" % (v // 86400, v % 86400 // 3600, v % 3600 // 60)
 
 def plural(n, one, few, many):
     if n == 1:
@@ -1347,6 +1373,7 @@ def owner_of(srcs):
 
 jobs = {}
 scope_rel = {}
+running = dict(f for f in (ln.split("\t") for ln in rd("running.tsv").splitlines()) if len(f) == 2)
 for ln in rd("jobs.tsv").splitlines():
     f = ln.split("\t")
     if f[0] == "J" and len(f) >= 15:
@@ -1374,7 +1401,11 @@ for ln in rd("jobs.tsv").splitlines():
         if DAYS < {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0):
             continue
         owner = relname or scope_rel.get(scope)
-        idle = rel(owner or scope or task)["idle"]
+        x = rel(owner or scope or task)
+        if f[1] in running:
+            x["running"] = min(running[f[1]], x.get("running") or running[f[1]])
+            continue
+        idle = x["idle"]
         t = task + (" (" + scope + ")" if scope and owner else "")
         if t not in idle:    # the same label in two cron lines is one missing job, not two
             idle.append(t)
@@ -1455,8 +1486,10 @@ for ln in qlines:
 # failed END are that run's own error -- there even when no queue holds a detail (alerts
 # sent immediately). The queued detail above stays the fallback.
 STAMP = re.compile(r"^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d\S*\s+(-\s+)?")
+# A failure the job has recovered from (#68): the row said "1 error" and nothing about it.
+FAIL_LINE = re.compile(r"Refusing|ERROR|FATAL|[Ee]rror:|cannot ")
 def log_causes(keys):
-    found = {}
+    found, past = {}, {}
     files = [f for f in (E.get("DG_LOGS") or "").split() if os.path.isfile(f)]
     for fn in sorted(files, key=lambda f: os.path.getmtime(f)):
         try:
@@ -1475,6 +1508,10 @@ def log_causes(keys):
                     continue
                 if m.group(1) == "END" and m.group(2) in keys and m.group(3) not in (None, "0"):
                     lines = [STAMP.sub("", x) for x in block if not x.startswith(("CRITICAL ", "WARNING ", "OK "))]
+                    if m.group(3) not in ("8", "75"):
+                        hit = [x for x in lines if FAIL_LINE.search(x)] or lines[-1:]
+                        past[m.group(2)] = max(past.get(m.group(2), ("", "")),
+                                               (ln[:16].replace("T", " "), pl_line(hit[0])[:300] if hit else u"przyczyny nie ma w logu"))
                     # rc=8: the last line only says the run was DEGRADED; the reason (and the
                     # fix) is the FIRST "Quiesce:" line of the run (measured on pve11).
                     # 2026-11-25 (a firm's report): the "Quiesce:" line only says "could not
@@ -1501,9 +1538,13 @@ def log_causes(keys):
                         # cut at a word, and say where the whole line is
                         found[m.group(2)] = c if len(c) <= 320 else c[:300].rsplit(" ", 1)[0] + u" … (cały wpis: F2)"
                 block = []
-    return found
-for k, c in log_causes(set(k for k, j in jobs.items() if j["rc"] not in ("0", ""))).items():
-    jobs[k]["err"] = c
+    return found, past
+found, past = log_causes(set(k for k, j in jobs.items() if j["rc"] not in ("0", "") or j["f"]))
+for k, c in found.items():
+    if jobs[k]["rc"] not in ("0", ""):
+        jobs[k]["err"] = c
+for k, (t, c) in past.items():
+    jobs[k]["past"] = u"%s: %s" % (when(t), c)
 
 def src_name(d):
     """A remote source 'account@host:dataset' as 'dataset na host': in the mail the first
@@ -1574,6 +1615,8 @@ for x in rels.values():
             break
     x["runs"] = sum(j["n"] for j in live)
     x["fails"] = sum(j["f"] for j in live)
+    if x.get("running") and not x["runs"]:
+        x["newest_cell"] = u"trwa od " + when(x["running"])
     if bad:
         x["rank"], x["state"] = 9, u"błąd biegu (%d z %s)%s" % (len(bad), n_tasks(len(live)),
                                                              ", stare" if wv == "CRITICAL" else "")
@@ -1619,6 +1662,8 @@ for x in rels.values():
         x["rank"], x["state"] = 5, u"spóźnione: " + TIER_F.get(mon_tier(worst), mon_tier(worst))
     elif x.get("paused"):
         x["rank"], x["state"] = 2, "wstrzymana"
+    elif x.get("running") and not x["runs"]:
+        x["rank"], x["state"] = 0, u"trwa pierwszy bieg w oknie"
     elif wv in ("CZEKA", "WAITING") or (not live and not mons):
         x["rank"], x["state"] = 1, "czeka na pierwszy termin"
     elif skip:
@@ -1805,7 +1850,7 @@ for x in order:
                 cls(j), h(j["task"]), h(obj(j)),
                 h(when(j["lw"])) + ("" if j["rc"] in ("0", "") else " rc=" + h(j["rc"])), j["n"], ("%d / %d" % (j["f"], j["w"])) if j["w"] else "%d" % j["f"],
                 h(j["vol"]) if copy else "-", h(j["rate"]) if copy else "-", h(j["dlast"]),
-                h(dfmt(j["avg"])), h(dfmt(j["max"] if dfmt(j["avg"]) != "-" else -1)), h(j["err"]) if cls(j) in ("err", "skip") else ""))
+                h(dfmt(j["avg"])), h(dfmt(j["max"] if dfmt(j["avg"]) != "-" else -1)), h(j["err"]) if cls(j) in ("err", "skip") else h(j.get("past") or "") if j["f"] else ""))
             if copy:
                 for d in j["ds"]:
                     rows.append(u"<tr class='ds'><td></td><td class='o'>&nbsp;&nbsp;%s</td><td></td><td>%s</td><td></td><td>%s</td>"

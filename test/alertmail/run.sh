@@ -1578,6 +1578,74 @@ CT0B
                 bad "digest: the mail's total with an unmeasured copy" "away: $(grep dopisane "$hb_dir/r0.away.rel")" "new: $(grep dopisane "$hb_dir/r0.new.rel")" "$(tail -3 "$hb_dir/r0.away.rel")"
             fi
 
+            # #65, #6, #68 (owner, 2026-12-01). One log: a replica of 4d11h53m over a change of the UTC
+            # offset; a prune that failed once, then succeeded twice; a FIRST copy running now (BEGIN,
+            # no END, a live zfs-job.sh with its label) and one that only looks so (no process).
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"; cp "$hb_dir/bin/zb" "$hb_dir/zb.keep"
+            cat > "$hb_dir/bin/crontab" <<'CT65'
+#!/bin/sh
+echo '0 23 * * * /x/zfs-job.sh "h replica copy (long1)" -- /x/snapget.sh -e -R "hdd/data" "long1/copy"'
+echo '0 22 * * * /x/zfs-job.sh "h replica copy (first1)" -- /x/snapget.sh -e -R "hdd/data" "first1/copy"'
+echo '0 22 * * * /x/zfs-job.sh "h replica copy (dead1)" -- /x/snapget.sh -e -R "hdd/data" "dead1/copy"'
+echo '0 21 * * * /x/zfs-job.sh "h daily prune (pr1)" -- /x/delsnaps.sh "hdd/pr" "automated_daily" -D7'
+CT65
+            printf '#!/bin/sh\necho %s\n' "'{\"relations\":[],\"monitors\":[]}'" > "$hb_dir/bin/zb"
+            _d6=$(date -d '-6 days' '+%Y-%m-%d'); _d2=$(date -d '-2 days' '+%Y-%m-%d'); _d3=$(date -d '-3 days' '+%Y-%m-%d')
+            {   printf '%sT18:05:00+02:00 ZFS-JOB BEGIN h replica copy (long1)\n' "$_d6"
+                printf '%sT02:22:00+00:00 ZFS-JOB BEGIN h daily prune (pr1)\n' "$_d3"
+                printf '%s 02:22:01 - cannot destroy hdd/pr@automated_daily_1: dataset is busy\n%s 02:22:01 - 1 snapshot(s) could not be removed\n' "$_d3" "$_d3"
+                printf '%sT02:22:02+00:00 ZFS-JOB END h daily prune (pr1) rc=1\n' "$_d3"
+                printf '%sT05:00:00+00:00 ZFS-JOB BEGIN h daily prune (pr1)\n%sT05:00:01+00:00 ZFS-JOB END h daily prune (pr1) rc=0\n' "$_d2" "$_d2"
+                printf '%sT04:58:00+01:00 ZFS-JOB END h replica copy (long1) rc=0\n' "$_yd"
+                printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h replica copy (first1)\n%sT22:00:00+00:00 ZFS-JOB BEGIN h replica copy (dead1)\n' "$_yd" "$_yd"
+            } > "$hb_dir/r65.log"
+            rm -rf "$hb_dir/proc65"; mkdir -p "$hb_dir/proc65/77"
+            printf '/bin/bash\0/x/zfs-job.sh\0h replica copy (first1)\0--\0/x/snapget.sh\0' > "$hb_dir/proc65/77/cmdline"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/r65.log" ZFS_STATS_LOGS="$hb_dir/s0.empty" ZFS_DIGEST_LAYOUT=relacje \
+            JOB_PROC_ROOT="$hb_dir/proc65" ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r65.err"
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
+            _r65=$(python3 -c 'import sys,email,email.policy,re,html
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/plain": print(p.get_content())
+    if p.get_content_type()=="text/html":
+        t=p.get_content()
+        for r in re.findall(r"<tr class=.*?</tr>",t): print("ROW:",html.unescape(re.sub(r"<[^>]+>","|",r)))
+        for r in re.findall(r"bez biegu w oknie[^<]*",t): print("IDLE:",r)' "$hb_dir/bin/sm.eml" 2>&1)
+            _dmy=$(date -d "$_d3" '+%d.%m'); _ydm=$(date -d "$_yd" '+%d.%m')
+            if printf '%s' "$_r65" | grep -qE '^ROW: .*long1/copy.*\|4d11h53m\|\|4d11h53m\|\|4d11h53m\|'; then
+                ok "digest #65: a run of 4d11h53m over an offset change reads 4d11h53m, not 11h53m"
+            else
+                bad "digest #65: a run longer than a day" "$_r65" "stderr: $(head -5 "$hb_dir/r65.err")"
+            fi
+            if printf '%s' "$_r65" | grep -qF "$_dmy 02:22: cannot destroy hdd/pr@automated_daily_1: dataset is busy"; then
+                ok "digest #68: a failure the job has recovered from keeps its date and line in 'ostatni błąd'"
+            else
+                bad "digest #68: 'ostatni błąd' of a recovered job" "$(printf '%s' "$_r65" | grep -E '^ROW.*hdd/pr')" "stderr: $(head -5 "$hb_dir/r65.err")"
+            fi
+            if printf '%s' "$_r65" | grep -qE "^first1 +trwa od $_ydm 22:00 +trwa pierwszy bieg w oknie" \
+               && ! printf '%s' "$_r65" | grep -qE '^dead1 .*trwa' \
+               && [ "$(printf '%s' "$_r65" | grep -c '^IDLE:')" = 1 ]; then
+                ok "digest #6: a first copy running now is said so with its start; a start no process carries is not"
+            else
+                bad "digest #6: a copy running now" "$_r65" "stderr: $(head -5 "$hb_dir/r65.err")"
+            fi
+
+            # #66: a stale alert of a guest whose pvesr replica lands on this node says so, and that
+            # the job is disabled. Controls: another target node, another guest, a remote dataset.
+            printf 'local: 100-0\n\ttarget %s\n\tdisable 1\n\nlocal: 106-0\n\ttarget othernode\n\nlocal: 107-1\n\tschedule 21:00\n\ttarget %s\n' \
+                "$(hostname -s)" "$(hostname -s)" > "$hb_dir/repl.cfg"
+            _p66() { ( ZFS_PVE_REPLICATION="$hb_dir/repl.cfg"; . "$HS/alert-env.sh"; alert_words "h profile__relacja-x__daily stale (s)" "CRITICAL dataset=$1 pattern=p newest=n age=60h"; printf '%s' "$AW_SAY" ) 2>&1; }
+            _a66=$(_p66 hdd/backups/rpool/data/vm-100-disk-0); _b66=$(_p66 hdd/backups/rpool/data/subvol-107-disk-1)
+            _c66="$(_p66 hdd/backups/rpool/data/vm-106-disk-0)$(_p66 hdd/backups/vm-10-disk-0)$(_p66 u@h:hdd/vm-100-disk-0)$(_p66 hdd/x)"
+            if printf '%s' "$_a66" | grep -qF 'Gosc 100 ma replike pvesr na ten wezel (zadanie 100-0, WYLACZONE)' \
+               && printf '%s' "$_b66" | grep -qF '(zadanie 107-1)' && ! printf '%s' "$_c66" | grep -q 'pvesr'; then
+                ok "alert #66: a stale copy of a guest with a pvesr replica on this node names the job and that it is disabled"
+            else
+                bad "alert #66: pvesr note" "a: $_a66" "b: $_b66" "controls: $_c66"
+            fi
+
             # #2, live report on pve10 (2026-11-25): an event's last line was the media gate's
             # "leaving 'replab' imported: this run did not import it, ..." in English. pl_line is
             # cut out of the digest and run on it (and on a line it must leave alone).
