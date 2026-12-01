@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.38] — 2026-12-01
+
 - **Daily report: a copy nobody measured reads `?`, not `0B`.** Until the engine's records cover the
   window (the week after an update, a new job) the figure comes from the target's snapshots. With the
   medium's pool away, with only older snapshots on a passive copy, or with a remote end there is nothing
