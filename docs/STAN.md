@@ -4,7 +4,7 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-01, przed wydaniem 1.0.38 (REV-20261201-B01..B04, wszystkie APPROVED). Tabela „Hosty” niżej: odczyt 1.0.36, 2026-11-30; 1.0.37 i 1.0.38 -- odczyt po wydaniu.
+Stan na: 2026-12-01, wydane 1.0.38 (REV-20261201-B01..B04, wszystkie APPROVED).
 
 ## Wydanie
 
@@ -35,18 +35,18 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 
 ## Hosty
 
-Odczyt 1.0.36: 2026-11-30, deploy rc 0 na każdym hoście; lab .97/.98/.99 po naprawie kont i dysku.
+Wiersze z datą 2026-12-01: odczyt 1.0.38. Site-B i trzecia firma: po 1.0.38 nieosiągalne (VPN), 2026-12-01 o 16:50 miały 1.0.37 (`e233061`); sama aktualizacja nieodczytana.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `bc27cab5` (root i konto) | 2026-11-30 |
-| pve10 (192.168.28.97) | lab | `bc27cab5` (root i konto) | 2026-11-30 |
-| pve11 (192.168.28.96) | lab | `bc27cab5` (root i konto) | 2026-11-30 |
+| pve9b (192.168.28.98) | lab | `6403fa3` (root i konto) | 2026-12-01 |
+| pve10 (192.168.28.97) | lab | `6403fa3` (root i konto) | 2026-12-01 |
+| pve11 (192.168.28.96) | lab | `6403fa3` (root i konto) | 2026-12-01 |
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
-| site-A pve1, pve2 | produkcja | `bc27cab5` | 2026-11-30 |
-| Site-B pve0, pve1 | produkcja | `bc27cab5`; pvesr 100-0 i 106-0 włączone 2026-11-29 | 2026-11-30 |
-| Site-X (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | 1.0.27 (`097a0f2`, root i konto zfsbackup); od 2026-11-18 23:29 wszystkie zadania crona rc=0 | odczyt 2026-11-19 |
+| site-A pve1, pve2 | produkcja | `6403fa3` (root i konto), deploy rc 0 | 2026-12-01 |
+| Site-B pve0, pve1 | produkcja | `bc27cab5`; pvesr 100-0 i 106-0 włączone 2026-11-29 | 2026-11-30 (1.0.37: 2026-12-01) |
+| Site-X (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | `6403fa3` (root i konto zfsbackup), deploy rc 0 | 2026-12-01 |
 | trzecia firma | produkcja, osobny projekt | — | nie |
 
 Wersje kont z wyniku publikacji i `lab-dev.sh off`, nie z osobnego `git log`. Blokadę aktualizacji na pve10 zdjęto 2026-11-25 (`update-control.sh --resume-updates`).
