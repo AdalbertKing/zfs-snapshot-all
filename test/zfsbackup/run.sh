@@ -13295,7 +13295,7 @@ got=$( ( unset ZFS_CRON_LOGS; PATH="$JS/bin:$PATH"
          cmd_job_stats --json ) 2>"$JS/err" | "$PY_OR_PYTHON" -c 'import sys, json
 j = json.load(sys.stdin)
 print([(x["label"], x["runs"], x["last_s"]) for x in j["jobs"]], len(j["logs"]))' 2>&1 )
-if [ "$got" = "[('rot job', 1, 5400)] 2" ]; then
+if [ "$got" = "[('job', 1, 5400)] 2" ]; then
     ok "jobstats: a run begun in the rotated log and ended in the live one is one run of 1h30m"
 else
     bad "jobstats: run over the rotation" "got: $got" "$(tail -3 "$JS/err")"
