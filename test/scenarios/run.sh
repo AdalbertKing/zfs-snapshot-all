@@ -643,12 +643,14 @@ _g15="$(guid_of "$S15@B")"
 _p15=$!
 # The rename must land DURING the send, not before it: a fixed sleep raced the
 # engine's own setup on a loaded host (pve9b, 2026-11-28: run 1 rc 1 twice, the
-# same tree 82/0 on pve9). Wait for the transfer to start, then one second more.
-for _i in $(seq 1 60); do
-    grep -q 'Starting transfer' "$TMPD/s15.log" 2>/dev/null && break
-    sleep 0.5
+# same tree 82/0 on pve9).
+# "Starting transfer" plus a second was still before `zfs send` had opened @B on a slow
+# host (pve9, 2026-12-01: 4 runs of 5). The received dataset exists once the stream's
+# first record has arrived, so the send holds @B open by then.
+for _i in $(seq 1 300); do
+    zfs list -H "$ROOT/s15med/$S15" >/dev/null 2>&1 && break
+    sleep 0.1
 done
-sleep 1
 zfs rename "$S15@B" "$S15@recv-4242-1"
 wait "$_p15"; _r15=$?
 check "run 1: the copy succeeds though @B became @recv-4242-1 during it" "0" "$_r15"

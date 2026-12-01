@@ -9516,6 +9516,25 @@ if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "the recursion is flat"; then
 else
     bad "set-datasets: recursion word" "rc=$rc" "$out"
 fi
+# zfs allow failing on the k-th added dataset: the first k-1 are granted already, and the
+# message said "NOTHING was changed" (2026-12-01). Failing on the first one: nothing was.
+sd_allow() {   # <dataset zfs allow refuses>
+    ( client_conf_path() { echo "$SD/c.conf"; }; workfile_track() { :; }
+      record_load() { STATE=active; RUX_MODE=local; PEER_HOST=""; LOCAL_USER=bk; CRON_CONFIG="$SD/c.conf"; }
+      cron_context_resolve() { CRON_CTX_FILE="$SD/c.conf"; }
+      relation_sources() { printf 'hdd/old\tflat\n'; }
+      zfs() { echo "zfs $*" >>"$SD/allow.calls"; [ "${!#}" != "$SD_REFUSE" ]; }
+      SD_REFUSE="$1"; : >"$SD/allow.calls"
+      cmd_set_datasets r --dataset=hdd/old:flat --dataset=hdd/n1:flat --dataset=hdd/n2:flat --yes ) 2>&1 | grep 'zfs allow on'
+}
+o1=$(sd_allow hdd/n2); o2=$(sd_allow hdd/n1)
+if printf '%s' "$o1" | grep -q "on 'hdd/n2'.*config and the cron are unchanged.*permissions on: hdd/n1$" \
+   && ! printf '%s' "$o1" | grep -q 'NOTHING was changed' \
+   && printf '%s' "$o2" | grep -q "on 'hdd/n1'.*NOTHING was changed$" && [ "$(grep -c . "$SD/allow.calls")" = 1 ]; then
+    ok "set-datasets: a refused zfs allow names the datasets already granted; on the first one nothing was changed"
+else
+    bad "set-datasets: zfs allow refused" "second: $o1" "first: $o2" "$(cat "$SD/allow.calls")"
+fi
 
 fi   # --- koniec sekcji statusjson ---
 if want showconfig; then
@@ -13252,6 +13271,35 @@ done
 # assertions below, which count what the capture holds.
 printf '#!/bin/sh\ncat "%s"\n' "$CAP/zfs-snapshots.pve2-written.txt" > "$JS/bin/zfs"; chmod +x "$JS/bin/zfs"
 js_run() { ( PATH="$JS/bin:$PATH" ZFS_CRON_LOGS="$CAP/cron-log.pve2-2days.txt" bash "$ZFSBACKUP" job-stats --json "$@" ) 2>"$JS/err"; }
+# Rotated logs (2026-12-01): on the 1st the live log holds hours, the window is days. Oldest
+# first per account; a file last written before the window is not read, nor any older one.
+mkdir -p "$JS/rot/a" "$JS/rot/b"
+for _f in a/cron.log a/cron.log.1 a/cron.log.2 b/cron.log; do : >"$JS/rot/$_f"; done
+: | gzip >"$JS/rot/a/cron.log.3.gz"
+touch -d '-1 day' "$JS/rot/a/cron.log.1"; touch -d '-40 days' "$JS/rot/a/cron.log.2"
+_w6=$(date -d '-6 days' +%Y-%m-%d)
+got=$(cd "$JS/rot" && cron_logs_since "$_w6" a/cron.log b/cron.log c/cron.log)
+touch -d '-1 day' "$JS/rot/a/cron.log.2"
+got="$got|$(cd "$JS/rot" && cron_logs_since "$_w6" a/cron.log)"
+if [ "$got" = "a/cron.log.1 a/cron.log b/cron.log|a/cron.log.3.gz a/cron.log.2 a/cron.log.1 a/cron.log" ]; then
+    ok "jobstats: the rotated logs of the window are read, oldest first, older ones are not"
+else
+    bad "jobstats: rotated logs" "got: $got"
+fi
+# End to end, the verb's own discovery pointed at the sandbox: a run over the rotation.
+rm -f "$JS/rot/a/cron.log.2" "$JS/rot/a/cron.log.3.gz"
+printf '%sT23:00:00+00:00 ZFS-JOB BEGIN rot job\n' "$(date -d '-1 day' +%Y-%m-%d)" >"$JS/rot/a/cron.log.1"
+printf '%sT00:30:00+00:00 ZFS-JOB END rot job rc=0\n' "$(date +%Y-%m-%d)" >"$JS/rot/a/cron.log"
+got=$( ( unset ZFS_CRON_LOGS; PATH="$JS/bin:$PATH"
+         eval "$(declare -f cmd_job_stats | sed "s#/root/scripts/cron.log /home/\*/cron.log#$JS/rot/a/cron.log#")"
+         cmd_job_stats --json ) 2>"$JS/err" | "$PY_OR_PYTHON" -c 'import sys, json
+j = json.load(sys.stdin)
+print([(x["label"], x["runs"], x["last_s"]) for x in j["jobs"]], len(j["logs"]))' 2>&1 )
+if [ "$got" = "[('rot job', 1, 5400)] 2" ]; then
+    ok "jobstats: a run begun in the rotated log and ended in the live one is one run of 1h30m"
+else
+    bad "jobstats: run over the rotation" "got: $got" "$(tail -3 "$JS/err")"
+fi
 JSOUT=$(js_run --days=3650)
 if printf '%s' "$JSOUT" | "$PY_OR_PYTHON" -c 'import sys,json; json.load(sys.stdin)' 2>/dev/null; then
     ok "jobstats: the output is valid JSON over a real production log and snapshot table"
