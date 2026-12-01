@@ -18,7 +18,7 @@ when they change how the tool is used.
 - **`deploy.sh` mail probe**: an empty queue no longer reads "the message LEFT THIS MTA"; the mail log line says what happened.
 - **Snapshots a change leaves without a pruner are named** (#40). `delete-relation` (plan, step 5), `set-tiers`,
   `edit-relation`, `remove-source`, `set-datasets` and a rebuilt local relation list, per dataset, the families
-  no line of that config prunes any more, with their counts, and the command that removes them. Nothing is
+  no line of that config prunes any more, with their counts, and the commands that remove exactly them. Nothing is
   destroyed. A source on another host is counted only by `delete-relation --check-source`.
 - **GUI F2/F6 history: "When" is the start of a run**, as for a running and an upcoming one. It was the end.
 - **GUI: one look for choosing a snapshot (U121).** Restore (from a relation, from disk) and browse show "from
