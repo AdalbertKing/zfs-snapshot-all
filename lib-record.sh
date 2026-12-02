@@ -248,6 +248,37 @@ record_get() {   # <file> <FIELD> [default]  -> stdout. Last assignment wins; de
     printf '%s' "$_rg_val"
 }
 
+# WHO MAY READ A RELATIONSHIP RECORD (owner note #70, 2026-12-02: the GUI run by
+# the delegated account must show its relations). The account a record names in
+# LOCAL_USER reads it: group = that account's primary group, mode 0640. A record
+# holds no secret -- the pairing keys are separate files -- and each account
+# reads only its own records, not the others'. Root's records, and a record whose
+# account does not exist on this host, stay 0600. Run as root, after each write.
+record_protect() {   # <record file> -> 0, or chmod's status
+    local _rp_f="$1" _rp_u _rp_g
+    _rp_u=$(record_get "$_rp_f" LOCAL_USER 2>/dev/null)
+    if [ -n "$_rp_u" ] && [ "$_rp_u" != root ] \
+       && _rp_g=$(id -gn "$_rp_u" 2>/dev/null) && [ -n "$_rp_g" ] \
+       && chgrp "$_rp_g" "$_rp_f" 2>/dev/null; then
+        chmod 0640 "$_rp_f"
+        return
+    fi
+    chmod 0600 "$_rp_f"
+}
+
+# The same rule over every record in a directory; prints how many changed mode or
+# group. For the records written before record_protect existed (deploy.sh).
+record_protect_all() {   # <dir> -> stdout: count changed
+    local _rpa_d="$1" _rpa_f _rpa_was _rpa_n=0
+    for _rpa_f in "$_rpa_d"/*.conf; do
+        [ -f "$_rpa_f" ] || continue
+        _rpa_was=$(stat -c '%a %G' "$_rpa_f" 2>/dev/null)
+        record_protect "$_rpa_f" || continue
+        [ "$(stat -c '%a %G' "$_rpa_f" 2>/dev/null)" = "$_rpa_was" ] || _rpa_n=$((_rpa_n + 1))
+    done
+    printf '%s' "$_rpa_n"
+}
+
 # Returns 1 when the file cannot be read and 2 when it is not a record: a line
 # that is neither blank, a comment nor KEY=value, or a value with an unclosed
 # quote. Fields before the bad line are already assigned by then, which is

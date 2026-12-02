@@ -85,9 +85,12 @@ cron_block_name_valid() {   # <name>
 #     only knows `-l`, and twelve assertions would pass for the wrong reason.
 #
 # The footgun this leaves -- a non-root process asking for root's crontab and
-# getting its own -- is unreachable here: the only caller that names root is the
-# one installing root's block, which requires being root anyway. Changing the
-# semantics silently during a refactor would have been the worse choice.
+# getting its own -- WAS reachable (owner note #69, 2026-12-02): list-jobs and the
+# monitor walk every known account, root first, and the GUI run by a delegated
+# account read its own crontab twice, once labelled "root". Those views now walk
+# cron_view_accounts (zfs-backup.sh), which never names root to a non-root
+# caller; the writers still name root only when installing root's block, as
+# root. Changing this function instead would break the suites' emulation above.
 cron_is_self() {   # <user>
     [ "$1" = "$(id -un)" ] || [ "$1" = root ]
 }
