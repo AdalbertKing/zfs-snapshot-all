@@ -134,8 +134,9 @@ run: `ZFS_TUI_LANG=pl zfs-backup gui` or `--lang=pl`.
 
 Run by a delegated account (`~/zfs-snapshot-all/zfs-backup.sh gui` -- the `/usr/local/bin/zfs-backup`
 shortcut points into root's checkout), the GUI shows that account's own relations, copies and jobs,
-under the account's name. A relation record is readable by the account it names (mode 0640, the
-account's group); root's records and other accounts' are not, plain `status` counts them in
+under the account's name. A relation record is readable by the account it names (mode 0640, the account's group, but only when
+that group holds no other account; otherwise the record stays 0600 and a line on stderr says why);
+root's records and other accounts' are not, plain `status` counts them in
 one line, `status --json` in `not_readable`. Pausing a relation, which a restore does first, still needs root.
 
 | Key | Window or action |
@@ -168,7 +169,7 @@ Details of the windows:
 
 ### Replicas onto removable media
 
-**Changing a replica.** `add-replica` with the name of an existing replica changes it. Every option
+**Changing a replica.** `add-replica` with the name of an existing replica changes it. Without `--replace`, every option
 the call does not give is kept from the installed section: the schedule, `--passive`/`--prefix`,
 `--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
 `--notify`, `--history`, the monitor thresholds, `--fixed`/`--removable` and `--recursive`; the log
@@ -176,7 +177,10 @@ line names the carried options (the schedule shows in the plan). `--source` and 
 `--exclude-family` are kept only when the call does not name `--passive` or `--prefix`; the disk's
 GUIDs and `--on-insert` only for a removable medium. `--replace` writes only what the call gives,
 apart from the schedule, which a replica keeps unless `--schedule` is given (as before): that is how
-an option is switched off from the command line, and what the GUI sends.
+an option is switched off from the command line, and what the GUI sends. A kept value is read the
+way gen-cron reads it; a value gen-cron would not accept, or 'flags' it cannot parse, refuses the
+edit before anything is written. When the call names none of `--exclude-child`, `--exclude-family`, `--passive`,
+`--prefix`, 'flags' are written back as they stand.
 
 A replica (`add-replica`, a `[replica:<name>]` section) copies datasets this host already holds onto
 another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs-media-gate.sh`:

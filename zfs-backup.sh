@@ -7144,7 +7144,7 @@ floor_rank() {   # <keep value> -> comparable integer on stdout
 # other people's sections and comments somebody wrote by hand.
 replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> <recursive 0|1> <media> <notify> <history> [warn] [crit] [passive 0|1]
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
-    local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}"
+    local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}"
     local tmp; tmp=$(mktemp) || return 1
     awk -v want="[replica:$name]" '
         $0 == want { skip=1; next }
@@ -7169,6 +7169,8 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         [ -n "$xflags" ] && printf '\tflags     = %s\n' "$xflags"
         [ -n "$mwarn" ] && printf '\tmonitor_warn = %s\n' "$mwarn"
         [ -n "$mcrit" ] && printf '\tmonitor_crit = %s\n' "$mcrit"
+        # monitor = no (cron2conf's word for a replica nobody watches), kept by an edit.
+        [ "$monoff" = no ] && printf '\tmonitor   = no\n'
         [ -n "$guids" ] && printf '\tmedia_guids = %s\n' "$guids"
         [ "$sched" != on-insert ] && [ "$oninsert" = yes ] && printf '\ton_insert = yes\n'
         [ -n "$keep" ] && printf '\tkeep      = %s\n' "$keep"
@@ -8831,7 +8833,7 @@ pvesr_targets_under() {
 # command line = --replace with the full set (the GUI always sends --replace).
 # Runs in cmd_add_replica's scope: reads _given/name/config, sets its locals.
 replica_carry_installed() {
-    local _rcf _rcs="" _rck _rcv _rct _rcn="" _rcmode=0 _rcmedia=0
+    local _rcf _rcs="" _rck _rcv _rcn="" _rcmode=0 _rcmedia=0 _rclc _rcmon=""
     for _rcf in ${config:+"$config"} ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do
         [ -r "$_rcf" ] || continue
         _rcs=$(awk -v h="[replica:$name]" '
@@ -8843,6 +8845,16 @@ replica_carry_installed() {
     done
     [ -n "$_rcs" ] || return 0
     _rcg() { case "$_given" in *" $1 "*) return 0 ;; esac; return 1; }
+    # REV-20261202-B04 B1: a value is read the way gen-cron reads it, or the edit is
+    # refused before anything is written -- never a silent default.
+    #   passive, recursive, on_insert: resolve_bool_field (yes/no, any case);
+    #   raw: yes|1|true / no|0|false (as written); monitor: yes|no.
+    _rcbool() {   # <field> <value> -> stdout 1/0, or die
+        case "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" in
+            yes) echo 1 ;; no) echo 0 ;;
+            *) die "add-replica: [replica:$name] has $1 = '$2', which gen-cron does not read as yes or no -- fix the section, or give the whole set with --replace" ;;
+        esac
+    }
     _rcg --passive || _rcg --prefix || _rcmode=1
     _rcg --fixed || _rcg --removable || _rcmedia=1
     if [ "$_rcmode" = 1 ]; then
@@ -8852,42 +8864,92 @@ replica_carry_installed() {
     _rcg --recursive || rec=0
     while IFS=$'\t' read -r _rck _rcv; do
         case "$_rck" in
-            passive)      [ "$_rcmode" = 1 ] && [ "$_rcv" = yes ] && { passive=1; _rcn="$_rcn passive"; } ;;
+            passive)      [ "$_rcmode" = 1 ] && { _rclc=$(_rcbool passive "$_rcv") || exit 1; passive="$_rclc"; _rcn="$_rcn passive"; } ;;
             prefix)       [ "$_rcmode" = 1 ] && { pref="$_rcv"; _rcn="$_rcn prefix"; } ;;
             media)        [ "$_rcmedia" = 1 ] && { media="$_rcv"; _rcn="$_rcn media"; } ;;
-            recursive)    _rcg --recursive || { [ "$_rcv" = yes ] && rec=1; } ;;
+            recursive)    _rcg --recursive || { _rclc=$(_rcbool recursive "$_rcv") || exit 1; rec="$_rclc"; } ;;
             history)      _rcg --history || { history="$_rcv"; _rcn="$_rcn history"; } ;;
             notify)       _rcg --notify || { notify="$_rcv"; _rcn="$_rcn notify"; } ;;
             monitor_warn) _rcg --monitor-warn || { mon_warn="$_rcv"; _rcn="$_rcn monitor_warn"; } ;;
             monitor_crit) _rcg --monitor-crit || { mon_crit="$_rcv"; _rcn="$_rcn monitor_crit"; } ;;
-            raw)          _rcg --raw || { [ "$_rcv" = yes ] && { rraw=1; _rcn="$_rcn raw"; }; } ;;
+            monitor)      case "$_rcv" in yes|'') ;; no) _rcmon=no ;;
+                              *) die "add-replica: [replica:$name] has monitor = '$_rcv' -- gen-cron reads only yes or no; fix the section, or give the whole set with --replace" ;; esac ;;
+            raw)          _rcg --raw || case "$_rcv" in
+                              yes|1|true) rraw=1; _rcn="$_rcn raw" ;;
+                              ''|no|0|false) ;;
+                              *) die "add-replica: [replica:$name] has raw = '$_rcv' -- gen-cron reads yes|1|true or no|0|false; fix the section, or give the whole set with --replace" ;;
+                          esac ;;
             keep)         [ "$_rcmode" = 1 ] && ! _rcg --keep && ! _rcg --vacuum && { keep="$_rcv"; _rcn="$_rcn keep"; } ;;
             vacuum)       [ "$_rcmode" = 1 ] && ! _rcg --keep && ! _rcg --vacuum && { vacuum="$_rcv"; _rcn="$_rcn vacuum"; } ;;
-            flags)        set -f
-                          set -- $_rcv
-                          set +f
-                          while [ "$#" -ge 2 ]; do
-                              _rct="$2"
-                              case "$1" in
-                                  -X) _rcg --exclude-child || xchild+=("$_rct") ;;
-                                  -E) [ "$_rcmode" = 1 ] && ! _rcg --exclude-family && xfam="${xfam:+$xfam,}$_rct" ;;
-                              esac
-                              shift 2
-                          done
-                          _rcn="$_rcn flags" ;;
+            flags)        replica_carry_flags "$_rcv" || exit 1; _rcn="$_rcn flags" ;;
         esac
     done <<< "$_rcs"
+    # monitor = no is kept unless this call sets thresholds of its own (gen-cron refuses both).
+    if [ "$_rcmon" = no ] && ! _rcg --monitor-warn && ! _rcg --monitor-crit; then
+        mon_off=no; _rcn="$_rcn monitor"
+    fi
     # The disk's identity and the plug-in trigger belong to a removable medium only.
     if [ -n "$media" ]; then
         while IFS=$'\t' read -r _rck _rcv; do
             case "$_rck" in
                 media_guids) _rcg --media-guid || { IFS=',' read -ra mguids <<< "$_rcv"; _rcn="$_rcn media_guids"; } ;;
-                on_insert)   _rcg --on-insert || { [ "$_rcv" = yes ] && on_insert=yes; _rcn="$_rcn on_insert"; } ;;
+                on_insert)   _rcg --on-insert || { _rclc=$(_rcbool on_insert "$_rcv") || exit 1; [ "$_rclc" = 1 ] && on_insert=yes; _rcn="$_rcn on_insert"; } ;;
             esac
         done <<< "$_rcs"
     fi
-    unset -f _rcg
+    unset -f _rcg _rcbool
     log "add-replica: '$name' exists -- options not given here are kept from its section:${_rcn:- none} (--replace writes only what is given)"
+}
+
+# The section's 'flags', read with gen-cron's own option grammar (flags_opt_pairs,
+# FLAGS_ARG_LETTERS taken from gen-cron.sh itself, so the two cannot drift):
+# -X and -E go to xchild/xfam (unless this call names them, or names the mode for
+# -E), every other option is kept as written, one option per token ("-iE vzdump" =
+# "-i -E vzdump", the same to getopts). A grammar it cannot follow refuses the edit.
+replica_carry_flags() {   # <flags> -> sets xchild xfam xother (cmd_add_replica's)
+    local _cf="$1" _al _tok _rest _c _want=0 _pend="" _cx=() _ce=() _co=""
+    _al=$(sed -n "s/^FLAGS_ARG_LETTERS='\([A-Za-z]*\)'.*/\1/p" "${GENCRON:-$SCRIPT_DIR/gen-cron.sh}" 2>/dev/null)
+    [ -n "$_al" ] || die "add-replica: cannot read the option grammar from gen-cron.sh -- give the whole set with --replace"
+    local -a _toks=()
+    read -r -d '' -a _toks <<< "$_cf" || true
+    _cfput() {   # <letter> [arg]
+        case "$1" in
+            X) _cx+=("$2") ;;
+            E) _ce+=("$2") ;;
+            *) _co="$_co${_co:+ }-$1${2:+ $2}" ;;
+        esac
+    }
+    for _tok in ${_toks[@]+"${_toks[@]}"}; do
+        if [ "$_want" -eq 1 ]; then _cfput "$_pend" "$_tok"; _want=0; _pend=""; continue; fi
+        case "$_tok" in
+            --*) die "add-replica: [replica:$name] flags = '$_cf' -- '$_tok' is not an option this edit can carry; give the whole set with --replace" ;;
+            -?*) _rest="${_tok#-}" ;;
+            *) die "add-replica: [replica:$name] flags = '$_cf' -- '$_tok' is not an option this edit can carry; give the whole set with --replace" ;;
+        esac
+        while [ -n "$_rest" ]; do
+            _c="${_rest%"${_rest#?}"}"; _rest="${_rest#?}"
+            case "$_al" in
+                *"$_c"*) if [ -n "$_rest" ]; then _cfput "$_c" "$_rest"; _rest=""; else _pend="$_c"; _want=1; fi ;;
+                *) _cfput "$_c" ;;
+            esac
+        done
+    done
+    [ "$_want" -eq 0 ] || die "add-replica: [replica:$name] flags = '$_cf' -- -$_pend has no argument; fix the section, or give the whole set with --replace"
+    unset -f _cfput
+    case "$_given" in *" --exclude-child "*) ;; *) xchild+=(${_cx[@]+"${_cx[@]}"}) ;; esac
+    if [ "${#_ce[@]}" -gt 0 ]; then
+        case "$_given" in
+            *" --exclude-family "*|*" --passive "*|*" --prefix "*) ;;
+            *) local _e; for _e in "${_ce[@]}"; do xfam="${xfam:+$xfam,}$_e"; done ;;
+        esac
+    fi
+    xother="$_co"
+    # Nothing in this call touches -X or -E: the installed string goes back as it
+    # stands, so the generated crontab does not change by a letter.
+    case "$_given" in
+        *" --exclude-child "*|*" --exclude-family "*|*" --passive "*|*" --prefix "*) ;;
+        *) xverbatim="$_cf" ;;
+    esac
 }
 
 cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [...]
@@ -8912,7 +8974,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     local name="" source="" dst="" sched="" pref="replica_" rec=1 media="removable" notify="" history=""
     local mon_warn="" mon_crit="" passive=0 _prefset=0 on_insert="" keep="" rraw=0 vacuum=""
     local -a xchild=() mguids=()
-    local config="" do_install=0 assume_yes=0 a _ans xfam=""
+    local config="" do_install=0 assume_yes=0 a _ans xfam="" xother="" xverbatim="" mon_off=""
     # --source IS REPEATABLE, and also takes a comma list, so a front end can
     # send either shape. One medium often holds more than one thing worth
     # keeping, and a second [replica:] onto the same disk is refused further
@@ -9019,6 +9081,9 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
             xflags="$xflags${xflags:+ }-E $_xf"
         done
     fi
+    # Options of the installed 'flags' other than -X/-E (replica_carry_flags), first.
+    [ -z "$xother" ] || xflags="$xother${xflags:+ $xflags}"
+    [ -z "$xverbatim" ] || xflags="$xverbatim"
     local _i _j
     for ((_i=0; _i<${#sources[@]}; _i++)); do
         for ((_j=_i+1; _j<${#sources[@]}; _j++)); do
@@ -9225,7 +9290,7 @@ REPEOF
             || { rm -f "$cand"; die "could not create the candidate config"; }
     fi
     replica_section_upsert "$cand" "$name" "$source" "$dst" "$sched" "$pref" "$rec" "$media" "$notify" "$history" "$mon_warn" "$mon_crit" "$passive" "$xflags" \
-        "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" \
+        "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" \
         || { rm -f "$cand"; die "could not compose the [replica:$name] section"; }
 
     show_activation_proposal "$config" "$cand" || {

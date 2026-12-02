@@ -134,8 +134,9 @@ jednorazowo: `ZFS_TUI_LANG=pl zfs-backup gui` albo `--lang=pl`.
 
 Uruchomione z konta delegowanego (`~/zfs-snapshot-all/zfs-backup.sh gui` -- skrót
 `/usr/local/bin/zfs-backup` prowadzi do checkoutu roota) GUI pokazuje relacje, kopie i zadania tego
-konta, podpisane jego nazwą. Rekord relacji może czytać konto, które ten rekord wskazuje (prawa 0640,
-grupa konta); rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
+konta, podpisane jego nazwą. Rekord relacji może czytać konto, które ten rekord wskazuje (prawa 0640, grupa
+konta, ale tylko gdy w tej grupie nie ma innego konta; inaczej rekord zostaje 0600, a wiersz na stderr
+podaje powód); rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
 wierszu, `status --json` w polu `not_readable`. Pauza
 relacji, od której zaczyna się odzysk, nadal wymaga roota.
 
@@ -169,15 +170,18 @@ Szczegóły okien:
 
 ### Repliki na nośnikach wymiennych
 
-**Zmiana repliki.** `add-replica` z nazwą istniejącej repliki ją zmienia. Każda opcja, której
+**Zmiana repliki.** `add-replica` z nazwą istniejącej repliki ją zmienia. Bez `--replace` każda opcja, której
 wywołanie nie podaje, zostaje z zainstalowanej sekcji: harmonogram, `--passive`/`--prefix`,
 `--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
 `--notify`, `--history`, progi monitora, `--fixed`/`--removable` i `--recursive`; wiersz dziennika
-wymienia przeniesione opcje (harmonogram widać w planie). `--source` i `--dst` podaje się zawsze. `--keep`, `--vacuum` i `--exclude-family` zostają
+wymienia zachowane opcje (harmonogram widać w planie). `--source` i `--dst` podaje się zawsze. `--keep`, `--vacuum` i `--exclude-family` zostają
 tylko wtedy, gdy wywołanie nie podaje `--passive` ani `--prefix`; GUID-y dysku i `--on-insert` tylko
 dla nośnika wymiennego. `--replace` zapisuje tylko to, co podano,
 poza harmonogramem, który replika zachowuje, dopóki nie poda się `--schedule` (jak dotąd). Tak
-wyłącza się opcję z linii poleceń, a GUI zawsze wysyła `--replace`.
+wyłącza się opcję z linii poleceń, a GUI zawsze wysyła `--replace`. Zachowaną wartość edycja czyta
+tak jak gen-cron; wartość, której gen-cron by nie przyjął, albo `flags`, których nie umie rozebrać,
+kończą edycję odmową, zanim cokolwiek zostanie zapisane. Gdy wywołanie nie podaje żadnej z `--exclude-child`,
+`--exclude-family`, `--passive`, `--prefix`, `flags` wracają dosłownie.
 
 Replika (`add-replica`, sekcja `[replica:<nazwa>]`) kopiuje datasety, które ten host już ma, na inną
 pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą `zfs-media-gate.sh`:
