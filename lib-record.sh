@@ -250,7 +250,8 @@ record_get() {   # <file> <FIELD> [default]  -> stdout. Last assignment wins; de
 
 # WHO MAY READ A RELATIONSHIP RECORD (owner note #70, 2026-12-02: the GUI run by
 # the delegated account must show its relations). The account a record names in
-# LOCAL_USER reads it: group = that account's primary group, mode 0640. A record
+# LOCAL_USER reads it: group = that account's primary group, mode 0640, when that
+# group is the account's alone (below). A record
 # holds no secret -- the pairing keys are separate files -- and each account
 # reads only its own records, not the others'. Root's records, and a record whose
 # account does not exist on this host, stay 0600. Run as root, after each write.

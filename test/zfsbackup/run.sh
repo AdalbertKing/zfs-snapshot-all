@@ -9653,6 +9653,16 @@ else
     else
         bad "B03 #70: status as an account" "rc=$b03_rc json: $b03_js" "list: $b03_pl"
     fi
+    # REV-20261202-B03 B1: the named form too -- the account's own record answers,
+    # another account's (not readable) is refused and nothing of it is printed.
+    b03_na=$(b03_st alpha --json); b03_narc=$?
+    b03_nz=$(b03_st zeta --json); b03_nzrc=$?
+    if [ "$b03_narc" -eq 0 ] && printf '%s' "$b03_na" | grep -q '"name":"alpha"' \
+       && [ "$b03_nzrc" -ne 0 ] && ! printf '%s' "$b03_nz" | grep -q '"name":"zeta"'; then
+        ok "B03 B1: status NAME --json as an account -- its own record answers, another account's is refused"
+    else
+        bad "B03 B1: named status as an account" "alpha rc=$b03_narc: $b03_na" "zeta rc=$b03_nzrc: $b03_nz"
+    fi
     chmod 0600 "$B03S/zeta.conf"
 fi
 
