@@ -73,12 +73,20 @@ run_cmd() {
         # B02 #72 (lab pve10 2026-12-02): po sukcesie okno znika od razu (właściciel 2026-10-27,
         # potwierdzone 2026-12-02 "A") -- więc to, czego admin nie może przegapić, idzie do
         # napisu GUI: datasety niezamontowane (restore_report_mount_state) i nieodczytany stan.
-        local _nm _nn _msg
-        _nm="$(sed -nE 's/.*restore:   ([^ ]+) \(canmount=[a-z]+\) -- the data is there.*/\1/p' "$TMPD/run.log" | tr -d '\r')"
+        # REV-20261202-B02 B1: nazwa datasetu może mieć spację (zfs_namecheck) -- cała nazwa, a w
+        # poleceniu w apostrofach (shq). Uwaga recenzenta: przy celu zdalnym napis mówi, NA KTÓRYM
+        # hoście montować (silnik podaje nazwy bez hosta).
+        local _nm _nn _msg _ds
+        _nm="$(sed -nE 's/.*restore:   (.+) \(canmount=[a-z]+\) -- the data is there.*/\1/p' "$TMPD/run.log" | tr -d '\r')"
         _nn="$(printf '%s' "$_nm" | grep -c .)"
         _msg="$(T 'Odzysk: gotowe')"
         if [ "$_nn" -gt 0 ]; then
-            _msg+=" -- $(Tv 'NIE zamontowane: zfs mount $DS' '$DS' "$(printf '%s' "$_nm" | head -n 1)")"
+            _ds="$(shq "$(printf '%s\n' "$_nm" | head -n 1)")"
+            if [ -n "${TARGET:-}" ] && [ "$TARGET" != "ten host" ]; then
+                _msg+=" -- $(Tv 'NIE zamontowane na $HOST: zfs mount $DS' '$HOST' "${TARGET_DISP:-$TARGET}" '$DS' "$_ds")"
+            else
+                _msg+=" -- $(Tv 'NIE zamontowane: zfs mount $DS' '$DS' "$_ds")"
+            fi
             [ "$_nn" -gt 1 ] && _msg+=" $(Tv '(i $N dalszych)' '$N' "$((_nn - 1))")"
         fi
         grep -q 'could not read the mount state' "$TMPD/run.log" && _msg+=" -- $(T 'stan montowania nieodczytany, zobacz zfs list -o name,mounted')"
