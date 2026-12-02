@@ -69,7 +69,12 @@ run_cmd() {
     echo
     # Napis zwykłym echo, jak w delete-relation.sh: podpowiedź `read -p` idzie na stderr,
     # a `2>/dev/null` ją chowało -- okno czekało na Enter bez słowa (właściciel, P1 10-15).
-    if [ "$RC" -eq 0 ]; then wt_end "$(T 'Odzysk: gotowe')"
+    if [ "$RC" -eq 0 ]; then
+        # B02 #72 (lab pve10 2026-12-02): po sukcesie okno znikało od razu -- ginęło m.in.
+        # "recovered, and not mounted -- zfs mount ..." i to, co nadpisanie skasowało.
+        echo "$(T '=== GOTOWE -- wynik polecenia powyżej. Enter = powrót do GUI')"
+        local _w=""; read -r _w </dev/tty 2>/dev/null || true
+        wt_end "$(T 'Odzysk: gotowe')"
     else
         # Sprawdź ponownie (właściciel 2026-10-26): odmowa przed zmianą (zajęty dataset, działający
         # gość) zwykle znika po zatrzymaniu usługi -- to samo polecenie jeszcze raz, bez wracania.
@@ -109,15 +114,17 @@ build_points() {
 }
 
 # U109: podsumowanie podaje NAZWĘ wybranej migawki, nie "Punkt: najnowszy".
-# snap_summary <dataset, z którego wzięto listę punktów>; idx/AT/PT z kroku "z kiedy".
+# snap_summary <dataset, z którego wzięto listę punktów> [<ile datasetów>]; idx/AT/PT z kroku
+# "z kiedy". B02 #74b: linia "pozostałe datasety" tylko, gdy jest ich więcej niż jeden
+# (liczba nieznana = linia zostaje).
 snap_summary() {
-    local sn="${PT_NAME[${idx:-0}]:-?}"
+    local sn="${PT_NAME[${idx:-0}]:-?}" n="${2:-}"
     if [ -n "$AT" ]; then
         echo "$(Tv 'Migawka: $SNAP ($PT, $TZN)' '$SNAP' "$1@$sn" '$PT' "$PT" '$TZN' "$TZN")"
-        echo "$(Tv '         pozostałe datasety: ich ostatnia migawka do $AT' '$AT' "$(printf '%s' "$AT" | sed -E 's/^([0-9]{4})-([0-9]{2})-([0-9]{2})/\1.\2.\3/')")"
+        [ "$n" = 1 ] || echo "$(Tv '         pozostałe datasety: ich ostatnia migawka do $AT' '$AT' "$(printf '%s' "$AT" | sed -E 's/^([0-9]{4})-([0-9]{2})-([0-9]{2})/\1.\2.\3/')")"
     else
         echo "$(Tv 'Migawka: $SNAP ($PT, najnowsza)' '$SNAP' "$1@$sn" '$PT' "${PT_TIME[0]:-?}")"
-        echo "$(T '         pozostałe datasety: ich najnowsza migawka')"
+        [ "$n" = 1 ] || echo "$(T '         pozostałe datasety: ich najnowsza migawka')"
     fi
 }
 
@@ -150,7 +157,7 @@ if [ "$REL" = --from-copy ]; then
         case "$1" in */?*) ;; *) return 1 ;; esac
         zpool list -H -o name -- "${1%%/*}" >/dev/null 2>&1
     }
-    FROM=(); ANS=(); ONTO=(); EXIST=(); AT=""; HIST=0; OVERWRITE=0; CMD=()
+    FROM=(); ANS=(); ONTO=(); EXIST=(); AT=""; HIST=0; OVERWRITE=0; CMD=(); _all=()
     step=1
     while :; do
         case $step in
@@ -400,7 +407,7 @@ $(T 'Otwórz go strzałką → i zaznacz te datasety.')" "$(fit 12)" "$W"
                     echo "  ${FROM[$i]} -> ${ONTO[$i]}"
                     for o in ${EXIST[@]+"${EXIST[@]}"}; do [ "$o" = "${ONTO[$i]}" ] && { echo "  $(T '(NADPISUJE)')"; break; }; done
                 done
-                snap_summary "${FROM[0]}"
+                if [ "${#_all[@]}" -gt 0 ]; then snap_summary "${FROM[0]}" "${#_all[@]}"; else snap_summary "${FROM[0]}"; fi
                 if [ "$HIST" -eq 1 ]; then echo "$(T 'Historia: tak')"; else echo "$(T 'Historia: nie')"; fi
                 echo
                 echo "$(T 'Polecenie:')"
@@ -556,7 +563,10 @@ PYEOF
         # (tree-last.json). Kopia spoza relacji jest ignorowana.
         _auto=0
         if [ -n "$AUTO_DS" ]; then
-            for c in "${ROWC[@]}"; do [ "$c" = "$AUTO_DS" ] && _auto=1; done
+            # B02 #74a (lab pve10 2026-12-02): F9 z migawki datasetu POD korzeniem kopii (srv-a)
+            # otwierał drzewo z całą relacją. Dataset pod korzeniem, obecny w ds.tsv, też się liczy.
+            for c in "${ROWC[@]}"; do case "$AUTO_DS" in "$c"|"$c"/*) _auto=1 ;; esac; done
+            [ "$_auto" -eq 1 ] && ! awk -F'\t' -v d="$AUTO_DS" '$1 == d { f = 1 } END { exit !f }' "$TMPD/ds.tsv" && _auto=0
             [ "$_auto" -eq 1 ] && printf '{"action":"next","roots":["%s"],"excl":{},"recursion":"flat"}\n' "$AUTO_DS" >"$TMPD/tree-out.json"
             AUTO_DS=""
         fi
@@ -628,6 +638,9 @@ PYEOF
         if [ "$DEST" = obok ]; then
             BASE="${ORIG[0]%%/*}/restore"
             txt="$(Tv 'Katalog na $TARGET, pod którym lądują przywrócone datasety (każdy pod swoją nazwą). Musi leżeć w <pula>/restore -- tylko tam zgoda na odzysk pozwala kolektorowi tworzyć.' '$TARGET' "$TARGET_DISP")"
+            # B02 #74d: relacja lokalna nie ma zgody ani kolektora -- polecenie przyjmuje każdy
+            # <pula>/<dataset> (zfs-restore.sh restore_onto_plan sprawdza tylko postać).
+            [ "$TARGET" = "ten host" ] && txt="$(T 'Katalog na tym hoście, pod którym lądują przywrócone datasety (każdy pod swoją nazwą): dowolny <pula>/<dataset>, podpowiedź <pula>/restore.')"
             while :; do
                 geom
                 wt --title "$(Tv 'Przywróć $REL: obok -- gdzie?' '$REL' "$REL")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
@@ -737,7 +750,7 @@ PYEOF
             else
                 echo "$(Tv 'Dokąd:  NA MIEJSCE na $TARGET -- NADPISUJE' '$TARGET' "$TARGET_DISP")"
             fi
-            snap_summary "${SEL[0]}"
+            snap_summary "${SEL[0]}" "${#SEL[@]}"
             if [ "$DEST" = miejsce ]; then
                 # B01 (lab pve10 2026-12-02): okno mówiło tylko "NADPISUJE"; co ginie, było dopiero
                 # w logu silnika ("Whatever came after it on the source is destroyed", "the next run
