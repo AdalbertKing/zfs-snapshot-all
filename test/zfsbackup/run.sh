@@ -9536,6 +9536,74 @@ else
     bad "set-datasets: zfs allow refused" "second: $o1" "first: $o2" "$(cat "$SD/allow.calls")"
 fi
 
+# ---- REV-20261202-B03: the delegated account's own view (owner notes #69, #70) ----
+# #69: a non-root caller's views (list-jobs, monitor) walk ITS name, never root's --
+# naming root read the caller's own crontab a second time as "root".
+b03_view() {   # <uid> <name> -> cron_view_accounts with id and the candidates stubbed
+    ( id() { case "${1:-}" in -u) echo "$B03_UID" ;; -un) echo "$B03_NAME" ;; *) command id "$@" ;; esac; }
+      cron_known_accounts() { printf 'root\nzfsbackup\nobcy\n'; }
+      cron_view_accounts | paste -sd' ' - ) 2>&1
+}
+B03_UID=1001 B03_NAME=zfsbackup; b03_acct=$(b03_view)
+B03_UID=0 B03_NAME=root; b03_root=$(b03_view)
+if [ "$b03_acct" = "zfsbackup obcy" ] && [ "$b03_root" = "root zfsbackup obcy" ]; then
+    ok "B03 #69: a delegated account's views walk its own name and never root's; root's walk every account"
+else
+    bad "B03 #69: cron_view_accounts" "as zfsbackup: '$b03_acct' (want 'zfsbackup obcy')" "as root: '$b03_root' (want 'root zfsbackup obcy')"
+fi
+B03_UID=1002 B03_NAME=fzt; b03_other=$(b03_view)
+if [ "$b03_other" = "fzt zfsbackup obcy" ]; then
+    ok "B03 #69: ...and an account no record names yet still sees itself first"
+else
+    bad "B03 #69: an unrecorded account sees itself first" "got: '$b03_other' (want 'fzt zfsbackup obcy')"
+fi
+
+# #70: a record is readable by the account it names (group = that account's group,
+# 0640); root's own and an unknown account's stay 0600. The suite runs as root on
+# the lab and as an ordinary user in CI: the named account is one whose group the
+# runner may set either way -- its own name, or `nobody` when it is root.
+B03R="$WORK/b03rec"; rm -rf "$B03R"; mkdir -p "$B03R"
+if [ "$(id -u)" = 0 ]; then b03_u=nobody; else b03_u=$(id -un); fi
+b03_g=$(id -gn "$b03_u" 2>/dev/null)
+printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03R/a.conf"
+printf "CLIENT_NAME=b\nLOCAL_USER=''\n" > "$B03R/b.conf"
+printf 'CLIENT_NAME=c\nLOCAL_USER=nosuchuser-b03\n' > "$B03R/c.conf"
+chmod 0644 "$B03R"/*.conf
+b03_n=$(record_protect_all "$B03R")
+b03_m=$(stat -c '%a %G' "$B03R/a.conf"):$(stat -c '%a' "$B03R/b.conf"):$(stat -c '%a' "$B03R/c.conf")
+if [ -n "$b03_g" ] && [ "$b03_m" = "640 $b03_g:600:600" ] && [ "$b03_n" = 3 ] \
+   && [ "$(record_protect_all "$B03R")" = 0 ]; then
+    ok "B03 #70: a record is 0640 to the account it names, 0600 for root's and an unknown account's; a second pass changes nothing"
+else
+    bad "B03 #70: record_protect" "modes: '$b03_m' (want '640 $b03_g:600:600')" "changed: '$b03_n' (want 3)"
+fi
+
+# #70: status as a non-root account lists the records it may read and COUNTS the
+# others, instead of refusing the whole answer. Needs a real non-root runner: root
+# reads a 0000 file, so on the lab this case cannot be built.
+if [ "$(id -u)" = 0 ]; then
+    echo "SKIP B03 #70: status as an account (runs as root here; covered in CI)"
+else
+    B03S="$WORK/b03status"; rm -rf "$B03S"; mkdir -p "$B03S"
+    cp "$SJ/clients/alpha.conf" "$B03S/alpha.conf"
+    sed 's/^CLIENT_NAME=.*/CLIENT_NAME=zeta/' "$SJ/clients/alpha.conf" > "$B03S/zeta.conf"
+    chmod 0000 "$B03S/zeta.conf"
+    b03_st() { ( id() { case "${1:-}" in -u) echo 1001 ;; -un) echo zfsbackup ;; *) command id "$@" ;; esac; }
+                 CLIENTS_DIR="$B03S"; RELATIONSHIPS_DIR="$SJ/rel"; CRON_CONFIG="$SJ/cron.conf"; STATS_LOG="$SJ/stats.log"
+                 cd "$SJ/cwd" || exit 9; cmd_status "$@" ) 2>&1; }
+    b03_js=$(b03_st --json); b03_rc=$?
+    b03_pl=$(b03_st)
+    if [ "$b03_rc" -eq 0 ] && printf '%s' "$b03_js" | grep -q '"name":"alpha"' \
+       && ! printf '%s' "$b03_js" | grep -q 'zeta' && printf '%s' "$b03_js" | grep -q '],"not_readable":1}$' \
+       && printf '%s' "$b03_pl" | grep -q '^alpha ' && ! printf '%s' "$b03_pl" | grep -q 'state= ' \
+       && printf '%s' "$b03_pl" | grep -q '(1 relationship record(s) of other accounts, not readable as zfsbackup)'; then
+        ok "B03 #70: status as an account lists its readable records and counts another account's, in --json and in the list"
+    else
+        bad "B03 #70: status as an account" "rc=$b03_rc json: $b03_js" "list: $b03_pl"
+    fi
+    chmod 0600 "$B03S/zeta.conf"
+fi
+
 fi   # --- koniec sekcji statusjson ---
 if want showconfig; then
 # ============================================================================
