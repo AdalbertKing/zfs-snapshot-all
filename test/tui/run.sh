@@ -7386,6 +7386,17 @@ case "$*" in
         exit 0 ;;
     "list -H -o name -- "*)              # istnieje: hdd/data i wszystko z usb9
         case "$6" in hdd/data|usb9*) echo "$6"; exit 0 ;; *) exit 1 ;; esac ;;
+    # B01: wspolna baza po GUID. Kopia ma G1, G2; hdd/data ma G1 (baza jest -> Nadpisz),
+    # usb9/nb ma tylko G9 (bazy brak -> okno mowi, ze nadpisac sie nie da).
+    "list -H -p -t snapshot -o name,guid,creation -r -- usb9/backups/192.168.28.98/hdd/data")
+        printf 'usb9/backups/192.168.28.98/hdd/data@automated_daily_2026-10-14_01-35-01\tG1\t1792020000\nusb9/backups/192.168.28.98/hdd/data@automated_hourly_2026-10-15_17-25-01\tG2\t1792081503\n'
+        exit 0 ;;
+    "list -H -p -t snapshot -o name,guid,creation -r -- hdd/data")
+        printf 'hdd/data@automated_daily_2026-10-14_01-35-01\tG1\t1792020000\n'; exit 0 ;;
+    "list -H -p -t snapshot -o name,guid,creation -r -- usb9/nb")
+        printf 'usb9/nb@inna\tG9\t1792090000\n'; exit 0 ;;
+    "list -H -o name -r -- "*)
+        case "$7" in hdd/data|usb9*) echo "$7"; exit 0 ;; *) exit 1 ;; esac ;;
     "list -H -p -t snapshot -o name,creation -s creation -d 1 -- usb9/replica")   # kontener: bez wlasnych
         exit 0 ;;
     "list -H -t snapshot -o name -r -- usb9/replica")
@@ -7619,6 +7630,24 @@ if has "$RWCS" '--yes-button ~ Uruchom ~ --no-button ~ Wstecz' && has "$RWCS" '-
     ok "restore --from-copy: okno 'Przywróć z dysku: na pewno?' ma Uruchom/Wstecz (--defaultno) i zdanie 'uruchamia to od razu, bez dalszych pytań'"
 else
     bad "restore --from-copy: okno 'na pewno?'" "$(printf '%s' "$RWCS" | cut -c1-300)"
+fi
+if ! grep -qF 'wspólnej migawki' "$RW/wt.log"; then
+    ok "restore --from-copy (B01): cel ze wspolna migawka (G1) dostaje zwykle okno Nadpisz, bez odmowy"
+else
+    bad "restore --from-copy (B01): wspolna baza uznana za brak" "$(grep -F 'wspólnej' "$RW/wt.log" | cut -c1-200)"
+fi
+
+# c1b. B01 (lab pve10 2026-12-02): cel usb9/nb istnieje i NIE ma wspolnej migawki z kopia (G9 vs G1/G2).
+# Przed poprawka okno proponowalo Nadpisz, a silnik odmawial ("no common base proven by GUID", rc 1).
+# Teraz: okno mowi, ze nadpisac sie nie da (Ok), wraca do nazwy; nowa nazwa -> bez --overwrite.
+printf '0\tp0\n1\t\n0\tusb9/nb\n0\t\n0\thdd/restore/nb2\n0\t\n' > "$RW/answers"
+rw_copy "$RW/t-cp1.json" --from-copy "$RWCP"
+C1B="restore ~ --from-copy=$RWCP ~ --onto=hdd/restore/nb2 ~ --yes"
+if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$C1B" ] \
+   && grep -qF 'nie mają z kopią żadnej wspólnej migawki (po GUID)' "$RW/wt.log" && grep -qF 'zfs destroy -r usb9/nb' "$RW/wt.log"; then
+    ok "restore --from-copy (B01): cel bez wspolnej migawki -> okno 'nadpisać ich nie można' + zfs destroy, powrot do nazwy, bez --overwrite"
+else
+    bad "restore --from-copy (B01): cel bez wspolnej bazy" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $C1B" "wt: $(grep -c 'wspólnej' "$RW/wt.log")" "err: $(cut -c1-200 "$RW/err")"
 fi
 
 # c2. nowa nazwa (nie istnieje -> bez okna nadpisania); starszy punkt p1; historia Tak
@@ -8274,6 +8303,27 @@ hdd/backups/pve2/hdd/vm-disks/subvol-107-disk-0" ]; then
     ok "kopie: kopia lokalna = baza/zrodlo (nie cala baza), pull bez zmian"
 else
     bad "kopie: sciezka kopii z pary relacji" "$kcr"
+fi
+
+# B01 (pve11, 2026-12-02): relacja lokalna bez linii w cronie dawala korzen "fz/bk/?/fz/src/data";
+# zfs-tree odrzucal CALE wywolanie i F4 pisal "brak kopii" przy pve9b, ktora miala 4 kopie.
+# Zly korzen odpada; nieudany odczyt mowi "nie odczytano", nie "brak".
+kb1="$("$PY" -c '
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("zt", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+print(m.ds_name_ok("fz/bk/?/fz/src/data"), m.ds_name_ok("hdd/backups/t2kopie/pve9b/hdd/data"), m.ds_name_ok("hdd/a b:c.d_e-f"), m.ds_name_ok(""))
+g = [{"kind": "relation", "name": "pve9b", "roots": ["hdd/b/pve9b/hdd/data"], "note": ""}]
+print(m.kopie_items(g, [], "FATAL: zfs-tree: not a dataset name")[-1]["note"])
+print(m.kopie_items(g, [], None)[-1]["note"])
+print([x.get("ds") for x in m.kopie_items(g, [{"name": "hdd/b/pve9b/hdd/data", "snapshots": 3}], None) if x.get("ds")])
+' "$TUI" 2>&1)"
+if [ "$kb1" = "False True True False
+nie odczytano datasetów: FATAL: zfs-tree: not a dataset name
+brak datasetów kopii na tym hoście
+['hdd/b/pve9b/hdd/data']" ]; then
+    ok "kopie (B01): korzen z '?' odpada (ds_name_ok), nieudany zfs-tree = 'nie odczytano', pusty = 'brak'"
+else
+    bad "kopie (B01): zly korzen / blad odczytu" "$kb1"
 fi
 
 # Test od zera 2 (2026-11-05, pve11 <- pve9b):
