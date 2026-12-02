@@ -5282,6 +5282,10 @@ do_leave() {
                 || { sleep 2; leave_end_account_processes "$account"; userdel -r "$account" 2>&1; } \
                 || die "userdel -r $account failed -- its ZFS grants are already revoked and verified gone; resolve the account removal manually, then re-run --leave='$label' to finish cleaning up state"
             log "leave: removed account '$account' (uid $uid) and its home directory"
+            # REV-20261202-B03 round 3: a record's ACL names the UID, and the next
+            # useradd may take this one. Re-protect now: a record naming the gone
+            # account resolves to no UID and becomes root-only.
+            record_protect_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}" >/dev/null || :
         else
             log "leave: account '$account' (uid $uid) already gone; its orphaned grant is now cleared"
         fi
@@ -5706,6 +5710,7 @@ check_dep ntfs-3g  ntfs-3g          optional    "browsing a Windows guest's copy
 # REV-20261027-176: restore proves a mounted file system idle with fuser before an in-place
 # restore, and refuses without it. Installed here; the refusal stays as the runtime guard.
 check_dep fuser    psmisc           optional    "restore: proving a mounted file system idle (without it an in-place restore is refused)"
+check_dep setfacl  acl              optional    "a delegated account reads its own relationship records (POSIX ACL; without it they stay root-only)"
 
 # zstd is the DEFAULT compressor since 2026-07-22 -- it measured better than pigz
 # on BOTH ratio and throughput (see the benchmark table in snapsend.sh's header).
@@ -6043,10 +6048,12 @@ else
     chmod 2775 "$ALERT_SHARED_DIR" "$ALERT_SHARED_DIR/notify-state"
     log "shared alert dir $ALERT_SHARED_DIR (2775 root:$ALERT_GROUP)"
     # Owner note #70 (2026-12-02): a relationship record is readable by the account
-    # it names (record_protect, lib-record.sh), so that account's GUI and `status`
-    # see its relations. Records written before that were all 0600 root:root.
+    # it names, by a POSIX ACL on that account's UID (record_protect, lib-record.sh;
+    # REV-20261202-B03 round 3), so that account's GUI and `status` see its
+    # relations. Every deploy runs this: it drops the group grant of rounds 1-2 and
+    # any stale entry, and a record it cannot grant stays root-only, said on stderr.
     _rp_n=$(record_protect_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}")
-    [ "${_rp_n:-0}" -eq 0 ] || log "relationship records: $_rp_n set readable by the account each one names (0640) or kept root-only (0600)"
+    [ "${_rp_n:-0}" -eq 0 ] || log "relationship records: $_rp_n changed (ACL for the account each one names, or root-only)"
 
     # REV-20260803-035: one fixed, persistent, root:zfsalert lock directory --
     # NOT /run (tmpfs, and a writability-based fallback is exactly the bug
