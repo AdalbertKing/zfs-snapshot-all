@@ -14,10 +14,12 @@ when they change how the tool is used.
   browse gets that dataset.
 - **GUI restore from disk: no "Overwrite" for a destination that shares no snapshot with the copy** (by GUID).
   The command refuses that case; the window now says so, gives `zfs destroy -r <destination>` as the way, and
-  goes back to the name.
+  goes back to the name. When the snapshots of the copy or of the destination cannot be read, the window says
+  so and offers neither "Overwrite" nor `zfs destroy`.
 - **GUI restore in place: the summary says what is lost** -- everything made on the source after the chosen
   snapshot (the whole dataset when the source shares no snapshot with the copy), and how many newer snapshots
-  of the copy the relation's next run deletes.
+  of the copy the relation's next run deletes; a dataset whose snapshots could not be read is shown as
+  UNKNOWN, never as "nothing".
 
 ## [1.0.39] — 2026-12-01
 
