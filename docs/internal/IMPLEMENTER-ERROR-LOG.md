@@ -159,7 +159,7 @@ Owner, 2026-11-06 ("100 linii kodu i 3 godziny -- niedopuszczalne"). Order, no l
 3. Only then: text-checker on the response, a single commit for the response, views and
    status, `reviewctl --generate` / `impact.sh --refresh-status` / `--verify` run on pve9 with
    `REVIEWCTL_PUBREF=HEAD`, not here (5+ min on this box). One push, one CI read.
-4. Code edits through the Edit tool only; never a Python/heredoc patch or sed replacement with a backslash in it (E53, E122, E124, E128).
+4. Code edits through the Edit tool only; never a Python/heredoc patch or sed replacement with a backslash in it (E53, E122, E124, E128, E159: a text-mode rewrite also turns a raw CR into a line break).
 5. A suite slower than its checks explain is a defect: time one engine call first. While
    working, run `only=<word>` sections. The whole suite runs once, on the final head. A
    docs-only commit never restarts it (E131).
@@ -2232,6 +2232,23 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E159 — a Python rewrite turned two literal CRs into line breaks (2026-12-02, R16)
+
+**Genesis.** B01 spliced a block into `tui/restore.sh` and added test cases to `test/tui/run.sh` with
+Python, reading and writing each file in text mode. Text mode reads a lone CR as a line break, so
+`tr -d '<CR>'` in each file became `tr -d '<LF>'`. In restore.sh the dataset list of restore from
+disk lost every record boundary and the snapshot preview saw one dataset; the Reviewer rejected
+B01 (B1). In run.sh the "przebiegi #37" case went red in CI. `bash -n` was clean both times, and the
+negative control used the same broken run.sh, so it failed on both trees and looked unrelated.
+
+**Cause.** R16 point 4 broken again: a whole-file Python rewrite instead of the Edit tool, and no
+check of the bytes the rewrite did not mean to touch.
+
+**Rule.** R16 point 4. After any scripted rewrite, compare the CR count with `main`
+(`git show main:F | tr -cd '\r' | wc -c`); in code a CR is always the escape `'\r'`, never the raw
+byte. A failure that appears on both the branch and its negative control is checked against `main`
+before it is called unrelated.
 
 ### E158 — a refusal promised in the path map, one of its three reads unchecked (2026-11-30, R3)
 
