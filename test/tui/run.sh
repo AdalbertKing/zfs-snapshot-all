@@ -5625,7 +5625,7 @@ RPOUT=$(rp_run "0${T}usb2
 0${T}
 0${T}
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --source=hdd/backups --dst=repl/replica --schedule=0 22 \* \* 5 --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --replace --source=hdd/backups --dst=repl/replica --schedule=0 22 \* \* 5 --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
    && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ collector ~' \
    && grep -F '4/6 rodzaj' "$RP/wt.log" | grep -q . && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'repl  dysk podłączony' \
@@ -5872,7 +5872,7 @@ RPOUT=$(rp_run "0${T}usb3
 0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --keep=12 --media-guid=4242 --install --yes$' "$RP/zb.log" \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --replace --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --keep=12 --media-guid=4242 --install --yes$' "$RP/zb.log" \
    && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ keep ~' \
    && ! grep -qF 'także po podłączeniu' "$RP/wt.log" && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && grep -qF 'Pierwsza kopia ruszy opóźniona po podłączeniu dysku.' "$RP/wt.log"; then
@@ -5992,7 +5992,7 @@ RPOUT=$(rp_run "0${T}usb5
 if [ "$RPRC" -eq 0 ] && grep -q '^prepare-media --list$' "$RP/zb.log" \
    && grep -qE '^prepare-media [A-Za-z0-9._-]+-usb5 /dev/disk/by-id/usb-C --base=replica --encrypt --yes$' "$RP/zb.log" \
    && grep -F 'szyfrowanie' "$RP/wt.log" | grep -qF 'Szyfrować nośnik?' \
-   && grep -qE '^add-replica usb5 --source=hdd/data --dst=[A-Za-z0-9._-]+-usb5/replica .* --media-guid=777 --on-insert=no --install --yes$' "$RP/zb.log" \
+   && grep -qE '^add-replica usb5 --replace --source=hdd/data --dst=[A-Za-z0-9._-]+-usb5/replica .* --media-guid=777 --on-insert=no --install --yes$' "$RP/zb.log" \
    && grep -F 'formatowanie nośnika' "$RP/wt.log" | grep -qF 'Sformatuj (KASUJE dysk)' \
    && grep -F 'formatowanie nośnika' "$RP/wt.log" | grep -qF -- '--defaultno' \
    && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'Sformatuj nowy nośnik' && ! grep -qF 'baza na nośniku' "$RP/wt.log"; then
@@ -6030,7 +6030,7 @@ RPOUT=$(rp_run "0${T}usb6
 0${T}
 " RP_TREE='goto:hdd/data,space,goto:hdd/data/mail,space,enter'); RPRC=$?
 # X12: koszyk to drzewo (tree.log): tytul kroku 2/6 i brak 'Sposób:' sprawdza jego ekran, nie whiptail.
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb6 --source=hdd/data --dst=repl/replica .*--recursive=yes --exclude-child=^hdd/data/mail\$ .*--install --yes$' "$RP/zb.log" \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb6 --replace --source=hdd/data --dst=repl/replica .*--recursive=yes --exclude-child=^hdd/data/mail\$ .*--install --yes$' "$RP/zb.log" \
    && grep -qF 'Pomijane:   hdd/data/mail' "$RP/wt.log" \
    && grep -F 'Co kopiować z' "$RP/tree.log" | head -1 | grep -qF 'Replika usb6 -- 2/6' \
    && ! grep -qF 'Tryb:' "$RP/tree.log" && grep -qF '[ ] mail' "$RP/tree.log"; then
@@ -6047,7 +6047,7 @@ RPOUT=$(rp_run "0${T}zrodla
 0${T}zapisz
 0${T}
 " RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb7","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":["^hdd/data/mail$"],"media_guids":"","on_insert":"no"}]}' RP_NAME=usb7)
-if grep -q '^add-replica usb7 --source=hdd/data .*--exclude-child=^hdd/data/mail\$ .*--media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
+if grep -q '^add-replica usb7 --replace --source=hdd/data .*--exclude-child=^hdd/data/mail\$ .*--media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
    && ! grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Sformatuj nowy nośnik' && grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Dodaj dysk (podłączony zostanie sformatowany)'; then
     ok "replica: zmiana repliki -- koszyk z jej zrodel i wyjatkow; obecny dysk dostaje ID; zamiast 'Sformatuj nowy' jest 'Dodaj kolejny dysk'"
 else
@@ -6066,7 +6066,7 @@ RPOUT=$(rp_run "0${T}nosnik
 0${T}
 " RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb8","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb8)
 if grep -q '^prepare-media repl /dev/disk/by-id/usb-C --base=replica --yes$' "$RP/zb.log" \
-   && grep -q '^add-replica usb8 --source=hdd/data --dst=repl/replica .*--media-guid=4242,777 --on-insert=no --install --yes$' "$RP/zb.log"; then
+   && grep -q '^add-replica usb8 --replace --source=hdd/data --dst=repl/replica .*--media-guid=4242,777 --on-insert=no --install --yes$' "$RP/zb.log"; then
     ok "replica: 'Dodaj kolejny dysk' -- ta sama pula i baza bez pytan, ID dopisane (4242,777), obecny dysk zostaje"
 else
     bad "replica: dodaj kolejny dysk" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-250)"
@@ -6136,7 +6136,7 @@ RP12="$(grep -F 'Ustawienia kopiowania: replika usb12' "$RP/wt.log" | head -1)"
 # X10 (2026-10-14): wybor "6 ostatnich" kasuje wczesniejsze "tylko roznica" (sprzeczne) --
 # do add-replica nie idzie --history, wiersz Historia znika, plan mowi, co naprawde idzie.
 RPLAST="$(grep -F 'Ustawienia kopiowania: replika usb12' "$RP/wt.log" | tail -1)"
-if grep -q '^add-replica usb12 --source=hdd/data --dst=repl/replica --schedule=0 22 \* \* \* --removable --recursive=yes --exclude-child=^hdd/data/mail\$ .*--keep=6 --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log"    && ! grep -q -- '--history=' "$RP/zb.log" && has "$RP12" 'Historia' && has "$RP12" '(wbudowane)' && ! has "$RP12" 'Kompresja'    && ! has "$RPLAST" 'Historia ' && has "$RPLAST" '6 ostatnich migawek replica_' && grep -qF 'Historia:   tylko najnowsza migawka replica_' "$RP/wt.log"; then
+if grep -q '^add-replica usb12 --replace --source=hdd/data --dst=repl/replica --schedule=0 22 \* \* \* --removable --recursive=yes --exclude-child=^hdd/data/mail\$ .*--keep=6 --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log"    && ! grep -q -- '--history=' "$RP/zb.log" && has "$RP12" 'Historia' && has "$RP12" '(wbudowane)' && ! has "$RP12" 'Kompresja'    && ! has "$RPLAST" 'Historia ' && has "$RPLAST" '6 ostatnich migawek replica_' && grep -qF 'Historia:   tylko najnowsza migawka replica_' "$RP/wt.log"; then
     ok "replica: Ustawienia kopiowania -- 'na dysku' 6 ostatnich zmienione, reszta bez zmian; X10: przy N ostatnich bez wyboru Historii (sprzeczne), plan mowi co idzie"
 else
     bad "replica: ustawienia silnika" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP12" | cut -c1-300)" "$(cat "$RP/err")"
@@ -6168,7 +6168,7 @@ RPOUT=$(rp_run "0${T}onins
 " 'RP_REPS={"replicas":[{"name":"usb13","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13)
 RP13="$(grep -F 'Zmiana repliki usb13' "$RP/wt.log" | grep -F -e '--menu' | head -1)"
 RP13B="$(grep -F 'Zmiana repliki usb13' "$RP/wt.log" | grep -F -e '--menu' | sed -n 2p)"
-if grep -q '^add-replica usb13 --source=hdd/data --dst=repl/replica .*--media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
+if grep -q '^add-replica usb13 --replace --source=hdd/data --dst=repl/replica .*--media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
    && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && has "$RP13" 'nic, tylko wg harmonogramu' && has "$RP13" 'codziennie 22:00' && has "$RP13" 'repl/replica (wymienny)' \
    && has "$RP13" 'replika usb13   kolektor' && has "$RP13" 'Zapisz zmiany (brak zmian)' && ! has "$RP13" '* ' \

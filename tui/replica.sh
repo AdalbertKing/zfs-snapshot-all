@@ -878,7 +878,7 @@ PYEOF
         trig_calc
         step=6 ;;
     6)  # plan
-        ARGV=("$ZB" add-replica "$NAME" "--source=$SRCS" "--dst=$DST" "--schedule=$SCHED")
+        ARGV=("$ZB" add-replica "$NAME" --replace "--source=$SRCS" "--dst=$DST" "--schedule=$SCHED")
         [ "$MEDIA" = fixed ] && ARGV+=(--fixed) || ARGV+=(--removable)
         [ "$REC" = yes ] && ARGV+=(--recursive=yes) || ARGV+=(--recursive=no)
         ARGV+=(${XARGS[@]+"${XARGS[@]}"})
