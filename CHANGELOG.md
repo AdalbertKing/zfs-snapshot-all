@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **GUI F4 Copies lists the copies again when one relation's copy path is not a dataset name.** A local
+  relation without cron lines gave `pool/base/?/...`; `zfs-tree` refused the whole call and every relation
+  read "no copy datasets on this host". That path is now skipped, and a failed read says "could not read the
+  datasets: ..." instead of "no copy datasets".
+- **GUI F4 opened from F2 or F3 on a local copy points at the copy** (`base/source`), not at the base, and
+  browse gets that dataset.
+- **GUI restore from disk: no "Overwrite" for a destination that shares no snapshot with the copy** (by GUID).
+  The command refuses that case; the window now says so, gives `zfs destroy -r <destination>` as the way, and
+  goes back to the name.
+- **GUI restore in place: the summary says what is lost** -- everything made on the source after the chosen
+  snapshot (the whole dataset when the source shares no snapshot with the copy), and how many newer snapshots
+  of the copy the relation's next run deletes.
+
 ## [1.0.39] — 2026-12-01
 
 - **Passive local copy fed by pvesr (`local-backup --passive`): the copy hour the plan announces is now the
