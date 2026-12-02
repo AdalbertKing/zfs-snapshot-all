@@ -38,7 +38,7 @@ Boundaries in this project: local vs remote host, branch vs `main`, index vs
 working tree, my lab residue vs the estate's real state, this process vs another.
 State the side you measured on. Never carry a conclusion across.
 
-*Evidence: E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
+*Evidence: E160 (a stale local checkout handed to three readers as `main`), E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
 
 ### R3 — A rule written in a comment is not applied by being written
 
@@ -2232,6 +2232,22 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E160 — three readers sent to a stale checkout called `main` (2026-12-02, R2)
+
+**Genesis.** For B03 (#69, #70, the `add-replica` write-up) I sent three haiku inventories to
+`D:/projekty/zfs-snapshot-all` and told them the tree there was `main` `66967879`. That checkout was
+on `b4584f5e` (1.0.10, November). Two reports were usable by luck (`lib-cron.sh` had not changed);
+the third reported that `add-replica` has no `--exclude-family` -- an option the live host had just
+accepted. The contradiction with a measurement is what exposed it, not a check.
+
+**Cause.** R2: "the working tree is main" was a belief about one side of the boundary (the local
+checkout) carried to the other (the published `main`) without a read. The session prompt's own git
+status said `b4584f5e`.
+
+**Rule.** R2. Before pointing any reader at a tree, `git log -1 --format=%h` in that tree and name
+the SHA it printed; for published `main` read a worktree made from `origin/main`, never the local
+checkout.
 
 ### E159 — a Python rewrite turned two literal CRs into line breaks (2026-12-02, R16)
 
