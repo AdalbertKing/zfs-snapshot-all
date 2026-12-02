@@ -6604,7 +6604,8 @@ fi
 # see a writer that resolves in a HELPER it calls -- correct, but no longer the
 # one decision layer. A new number here is a prompt to look, not a failure to
 # paper over.
-writers=$(grep -c '^\s*atomic_replace_and_install ' "$ZFSBACKUP")
+# (add-replica's call carries its pin in front: ARI_PIN="$_pin" atomic_replace_and_install ...)
+writers=$(grep -c '^\s*\(ARI_PIN="[^"]*" \)\?atomic_replace_and_install ' "$ZFSBACKUP")
 resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # 9 writers / 12 resolvers, MEASURED on the merged tree rather than carried over
 # from either side. main had reached 8/11 and this branch adds set-bandwidth,
