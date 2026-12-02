@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.40] — 2026-12-02
+
 - **GUI F4 Copies lists the copies again when one relation's copy path is not a dataset name.** A local
   relation without cron lines gave `pool/base/?/...`; `zfs-tree` refused the whole call and every relation
   read "no copy datasets on this host". That path is now skipped, and a failed read says "could not read the

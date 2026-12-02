@@ -4,13 +4,13 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-01, przed wydaniem 1.0.39 (REV-20261201-B05..B08, wszystkie APPROVED). Tabela „Hosty”: odczyt 1.0.38; odczyt 1.0.39 po wydaniu.
+Stan na: 2026-12-02, przed wydaniem 1.0.40 (REV-20261202-B01, APPROVED). Tabela „Hosty”: odczyt 1.0.38; odczyt 1.0.40 po wydaniu.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.38 (wydana 2026-12-01), zfsbackup `6403fa3` (dev `8a438971`). Wcześniej: 1.0.36 (wydana 2026-11-30), zfsbackup `bc27cab5` (dev `9a0f5ba7`): odkurzacz repliki, zpool scrub nośnika, `stop-replica`, odzysk z dysku (#32). Poprzednia: 1.0.35 (wydana 2026-11-28), zfsbackup `2dcaeb1` (dev `3d9485d0`): paczka P4 -- F2 pokazuje kopię repliki trwającą dłużej niż okno (#33, sprawdzone na pve0 po wydaniu), przy 80 kolumnach Relacja ustępuje kolumnie Co (S2), znaczniki ► ▼ (#41). Poprzednia: 1.0.34, paczka P3 -- replika z celu pvesr nie traci pierwszej kopii (#61), ostrzeżenie pvesr z czasem postoju (#62), postęp nośnika (#63), `remove-media-trigger --remove` (#57), mail bez `alerts.site` (#64), B01 blokada w locie (`pending`); wydana z `--accept-open-review=REV-20261128-B01` | `CHANGELOG.md` `[1.0.34]`; wynik publikacji 2026-11-28 |
+| ostatnia wersja (wydana) | 1.0.39 (wydana 2026-12-01), zfsbackup `4c439f3` (dev `bd821e7f`). Wcześniej: 1.0.38 (wydana 2026-12-01), zfsbackup `6403fa3` (dev `8a438971`); 1.0.36 (wydana 2026-11-30), zfsbackup `bc27cab5` (dev `9a0f5ba7`): odkurzacz repliki, zpool scrub nośnika, `stop-replica`, odzysk z dysku (#32). Poprzednia: 1.0.35 (wydana 2026-11-28), zfsbackup `2dcaeb1` (dev `3d9485d0`): paczka P4 -- F2 pokazuje kopię repliki trwającą dłużej niż okno (#33, sprawdzone na pve0 po wydaniu), przy 80 kolumnach Relacja ustępuje kolumnie Co (S2), znaczniki ► ▼ (#41). Poprzednia: 1.0.34, paczka P3 -- replika z celu pvesr nie traci pierwszej kopii (#61), ostrzeżenie pvesr z czasem postoju (#62), postęp nośnika (#63), `remove-media-trigger --remove` (#57), mail bez `alerts.site` (#64), B01 blokada w locie (`pending`); wydana z `--accept-open-review=REV-20261128-B01` | `CHANGELOG.md` `[1.0.34]`; wynik publikacji 2026-11-28 |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
 | REV-20261128-B01 po wydaniu | RISK-ACCEPTED na `61ddcbdc` (W15): znana luka -- wyścig w `name_hold_state` (`zfs get guid`, potem `zfs holds`, osobne wywołania) | `docs/project/OWNER-DECISIONS.md`, job CI `ledger` |
 
