@@ -15814,8 +15814,7 @@ else
     bad "B04 addreplica: carry from the installed section" "a=[$c4a]" "b=[$c4b]" "c=[$c4c]" "d=[$c4d]" "e=[$c4e]"
 fi
 # The GUI sends its whole form, so it must not inherit what it unticked: --replace.
-if grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$ZFSBACKUP_DIR/tui/replica.sh" 2>/dev/null \
-   || grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$(dirname "$ZFSBACKUP")/tui/replica.sh"; then
+if grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$(dirname "$ZFSBACKUP")/tui/replica.sh"; then
     ok "B04 addreplica: the GUI's edit sends --replace (an unticked option stays off)"
 else
     bad "B04 addreplica: tui/replica.sh without --replace"
