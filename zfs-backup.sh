@@ -376,7 +376,9 @@ Usage:
                                     explicit two-sided form. Same resumability as above.
 Replicas -- more copies of what this host already holds, usually onto disks
 that get unplugged. Every field is a flag, and add-replica is an upsert, so a
-front end never edits the config file:
+front end never edits the config file. On an existing NAME, every option the
+call does not give is kept from the installed section (the plan names them);
+--replace writes only what is given (the GUI sends it with its whole form):
   zfs-backup.sh add-replica [NAME] --ask
                                     The windows for a replica (F6 in the GUI): Ins = new,
                                     Enter + 'e' = change. Ask, show the plan, install.
@@ -8816,6 +8818,77 @@ pvesr_targets_under() {
     zfs list -H -t snapshot -o name "${r[@]}" "$1" 2>/dev/null | sed -n 's/@__replicate_.*//p' | sort -u
 }
 
+# AN EDIT KEEPS WHAT IT DOES NOT NAME (owner, 2026-12-02). add-replica on an
+# existing name used to rewrite the section from its arguments alone, so an edit
+# from the command line that named only the sources dropped --passive, the
+# exclusions, the disk GUIDs and on-insert -- and without --passive the replica got
+# prefix=replica_: a new snapshot family and a full send to the medium. Now every
+# option this call does not name is taken from the installed section. Sources and
+# --dst are still required: they are what the replica is. A field that depends on
+# the mode (keep, vacuum, -E) is carried only when the mode is not named either; the
+# disk's GUIDs and on-insert only for a removable medium. Clearing a field from the
+# command line = --replace with the full set (the GUI always sends --replace).
+# Runs in cmd_add_replica's scope: reads _given/name/config, sets its locals.
+replica_carry_installed() {
+    local _rcf _rcs="" _rck _rcv _rct _rcn="" _rcmode=0 _rcmedia=0
+    for _rcf in ${config:+"$config"} ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do
+        [ -r "$_rcf" ] || continue
+        _rcs=$(awk -v h="[replica:$name]" '
+            function trim(x) { sub(/^[ \t]+/, "", x); sub(/[ \t]+$/, "", x); return x }
+            /^[ \t]*\[/ { inr = (trim($0) == h); if (inr) found = 1; next }
+            inr && index($0, "=") { k = trim(substr($0, 1, index($0, "=") - 1)); v = trim(substr($0, index($0, "=") + 1)); print k "\t" v }
+            END { if (found) print "\t" }' "$_rcf")
+        [ -n "$_rcs" ] && break
+    done
+    [ -n "$_rcs" ] || return 0
+    _rcg() { case "$_given" in *" $1 "*) return 0 ;; esac; return 1; }
+    _rcg --passive || _rcg --prefix || _rcmode=1
+    _rcg --fixed || _rcg --removable || _rcmedia=1
+    if [ "$_rcmode" = 1 ]; then
+        passive=0; pref="replica_"
+    fi
+    [ "$_rcmedia" = 1 ] && media=""
+    _rcg --recursive || rec=0
+    while IFS=$'\t' read -r _rck _rcv; do
+        case "$_rck" in
+            passive)      [ "$_rcmode" = 1 ] && [ "$_rcv" = yes ] && { passive=1; _rcn="$_rcn passive"; } ;;
+            prefix)       [ "$_rcmode" = 1 ] && { pref="$_rcv"; _rcn="$_rcn prefix"; } ;;
+            media)        [ "$_rcmedia" = 1 ] && { media="$_rcv"; _rcn="$_rcn media"; } ;;
+            recursive)    _rcg --recursive || { [ "$_rcv" = yes ] && rec=1; } ;;
+            history)      _rcg --history || { history="$_rcv"; _rcn="$_rcn history"; } ;;
+            notify)       _rcg --notify || { notify="$_rcv"; _rcn="$_rcn notify"; } ;;
+            monitor_warn) _rcg --monitor-warn || { mon_warn="$_rcv"; _rcn="$_rcn monitor_warn"; } ;;
+            monitor_crit) _rcg --monitor-crit || { mon_crit="$_rcv"; _rcn="$_rcn monitor_crit"; } ;;
+            raw)          _rcg --raw || { [ "$_rcv" = yes ] && { rraw=1; _rcn="$_rcn raw"; }; } ;;
+            keep)         [ "$_rcmode" = 1 ] && ! _rcg --keep && ! _rcg --vacuum && { keep="$_rcv"; _rcn="$_rcn keep"; } ;;
+            vacuum)       [ "$_rcmode" = 1 ] && ! _rcg --keep && ! _rcg --vacuum && { vacuum="$_rcv"; _rcn="$_rcn vacuum"; } ;;
+            flags)        set -f
+                          set -- $_rcv
+                          set +f
+                          while [ "$#" -ge 2 ]; do
+                              _rct="$2"
+                              case "$1" in
+                                  -X) _rcg --exclude-child || xchild+=("$_rct") ;;
+                                  -E) [ "$_rcmode" = 1 ] && ! _rcg --exclude-family && xfam="${xfam:+$xfam,}$_rct" ;;
+                              esac
+                              shift 2
+                          done
+                          _rcn="$_rcn flags" ;;
+        esac
+    done <<< "$_rcs"
+    # The disk's identity and the plug-in trigger belong to a removable medium only.
+    if [ -n "$media" ]; then
+        while IFS=$'\t' read -r _rck _rcv; do
+            case "$_rck" in
+                media_guids) _rcg --media-guid || { IFS=',' read -ra mguids <<< "$_rcv"; _rcn="$_rcn media_guids"; } ;;
+                on_insert)   _rcg --on-insert || { [ "$_rcv" = yes ] && on_insert=yes; _rcn="$_rcn on_insert"; } ;;
+            esac
+        done <<< "$_rcs"
+    fi
+    unset -f _rcg
+    log "add-replica: '$name' exists -- options not given here are kept from its section:${_rcn:- none} (--replace writes only what is given)"
+}
+
 cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [...]
     # --ask [NAME]: the same questions as whiptail windows (F6 in the GUI: Ins =
     # a new replica, Enter + 'e' = change one). The windows only ask and show
@@ -8845,9 +8918,14 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     # down for a good reason: two jobs sharing a pool export it out from under
     # each other mid-write. The list belongs on the job.
     local -a sources=() _sp=()
-    local _s1
+    local _s1 _given=" " replace=0
     for a in "$@"; do
+        case "$a" in --*) _given="$_given${a%%=*} " ;; esac
         case "$a" in
+            # Owner, 2026-12-02: an edit keeps every option it does not name (see
+            # replica_carry_installed). --replace = the section is exactly these
+            # arguments, as before; the GUI sends it with its full set of fields.
+            --replace)     replace=1 ;;
             --source=*)    IFS=',' read -ra _sp <<< "${a#*=}"
                            for _s1 in "${_sp[@]}"; do [ -n "$_s1" ] && sources+=("$_s1"); done ;;
             --dst=*)       dst="${a#*=}" ;;
@@ -8920,6 +8998,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     [ -n "$name" ] || die "usage: zfs-backup.sh add-replica NAME --source=DATASET [--source=DATASET2 ...] --dst=POOL/BASE [--schedule='10 * * * *'] [--fixed] [--install]"
     case "$name" in [-.]*|*[!A-Za-z0-9._-]*) die "add-replica: '$name' -- letters, digits, dot, dash, underscore only, not starting with a dot or dash (it names the medium and becomes the media gate's state file)" ;; esac
     [ "${#sources[@]}" -gt 0 ] || die "add-replica: --source= names the dataset on THIS host to copy (repeat it for more than one)"
+    [ "$replace" -eq 1 ] || replica_carry_installed
     [ -z "$vacuum" ] || [ "$passive" -eq 1 ] || die "add-replica: --vacuum needs --passive -- the vacuum carries the source's own snapshot families and takes none of its own"
     [ -z "$vacuum" ] || [ -z "$keep" ] || die "add-replica: --vacuum and --keep -- the vacuum keeps N of each source family, --keep N of the replica's own; say one of them"
     if [ "$passive" -eq 1 ]; then
@@ -8965,7 +9044,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     # An existing replica given no --schedule keeps the one it runs at (an edit does not move it).
     if [ -z "$sched" ]; then
         local _rf
-        for _rf in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do
+        for _rf in ${config:+"$config"} ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do
             [ -r "$_rf" ] || continue
             sched=$(awk -v h="[replica:$name]" '
                 function trim(x) { sub(/^[ \t]+/, "", x); sub(/[ \t]+$/, "", x); return x }

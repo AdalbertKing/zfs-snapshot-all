@@ -169,6 +169,15 @@ Szczegóły okien:
 
 ### Repliki na nośnikach wymiennych
 
+**Zmiana repliki.** `add-replica` z nazwą istniejącej repliki ją zmienia. Każda opcja, której
+wywołanie nie podaje, zostaje z zainstalowanej sekcji: harmonogram, `--passive`/`--prefix`,
+`--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
+`--notify`, `--history`, progi monitora, `--fixed`/`--removable` i `--recursive`; plan wymienia, co
+zostało. `--source` i `--dst` podaje się zawsze. `--keep`, `--vacuum` i `--exclude-family` zostają
+tylko wtedy, gdy wywołanie nie podaje `--passive` ani `--prefix`; GUID-y dysku i `--on-insert` tylko
+dla nośnika wymiennego. `--replace` zapisuje tylko to, co podano: tak wyłącza się opcję z linii
+poleceń i to wysyła GUI.
+
 Replika (`add-replica`, sekcja `[replica:<nazwa>]`) kopiuje datasety, które ten host już ma, na inną
 pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą `zfs-media-gate.sh`:
 `attach` (importuje pulę, gdy trzeba; brak nośnika to cichy skip, nigdy alert), kopia, `detach`

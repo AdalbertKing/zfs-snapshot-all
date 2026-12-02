@@ -6,6 +6,11 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **`add-replica` on an existing replica keeps the options the call does not give** (owner,
+  2026-12-02): before, an edit naming only `--source`/`--dst` dropped `--passive` (the replica got
+  `prefix=replica_`, a new snapshot family and a full send), the exclusions, the disk's GUIDs and
+  `--on-insert`; with `--config` it also moved the schedule. `--replace` writes only what is given;
+  the GUI sends it.
 - **GUI and `list-jobs` run by a delegated account show its own jobs under its own name** (#69):
   before, the account's crontab was listed twice, once as "root", and F7 refused the account's own
   jobs as root's.

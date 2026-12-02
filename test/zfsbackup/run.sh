@@ -15781,6 +15781,46 @@ if [ -n "$PMBD" ]; then
     fi
 fi
 rm -rf "$PMD"
+# B04 (owner 2026-12-02): add-replica on an existing name keeps every option the call
+# does not name. Before, a CLI edit naming only --source/--dst dropped --passive (the
+# replica got prefix=replica_ and a full send), the -E/-X flags, the disk GUIDs and
+# on-insert. replica_carry_installed runs in cmd_add_replica's scope; the defaults
+# below are that function's. Same values as the field (weekly-rotate, 2026-12-02).
+CI4="$WORK/b04carry"; rm -rf "$CI4"; mkdir -p "$CI4"
+printf '[defaults]\n\thost_label = h\n\n[replica:wr]\n\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\trecursive = yes\n\tnotify    = ops\n\tflags     = -E __replicate_ -E vzdump -X ^hdd/backups/x$\n\tmonitor_warn = 8d\n\tmonitor_crit = 12d\n\tmedia_guids = 4242,777\n\ton_insert = yes\n\n[replica:ak]\n\tsource    = hdd/data\n\tdst       = usb2/replica\n\tschedule  = 0 23 * * *\n\tprefix    = replica_\n\tkeep      = 12\n\traw       = yes\n' > "$CI4/c.conf"
+b04_carry() {   # <name> <given> [var=value ...] -> the state after the carry, one line
+    ( source "$ZFSBACKUP" >/dev/null 2>&1
+      name="$1" _given=" $2 " config="$CI4/c.conf" SCHEDULE_CONF_GLOB="$CI4/none"; shift 2
+      pref="replica_" rec=1 media="removable" notify="" history="" mon_warn="" mon_crit=""
+      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam=""; xchild=(); mguids=()
+      for _a in "$@"; do eval "$_a"; done
+      replica_carry_installed >/dev/null 2>&1
+      printf 'p=%s pref=%s m=%s r=%s n=%s w=%s c=%s fam=%s x=%s g=%s oi=%s k=%s raw=%s' \
+          "$passive" "$pref" "$media" "$rec" "$notify" "$mon_warn" "$mon_crit" "$xfam" \
+          "${xchild[*]}" "${mguids[*]}" "$on_insert" "$keep" "$rraw" )
+}
+c4a=$(b04_carry wr "--source --dst")
+c4b=$(b04_carry wr "--source --dst --prefix" pref=rx_)
+c4c=$(b04_carry wr "--source --dst --fixed --notify --exclude-child" media= notify=)
+c4d=$(b04_carry ak "--source --dst")
+c4e=$(b04_carry nowa "--source --dst")
+if [ "$c4a" = 'p=1 pref=replica_ m=removable r=1 n=ops w=8d c=12d fam=__replicate_,vzdump x=^hdd/backups/x$ g=4242 777 oi=yes k= raw=0' ] \
+   && [ "$c4b" = 'p=0 pref=rx_ m=removable r=1 n=ops w=8d c=12d fam= x=^hdd/backups/x$ g=4242 777 oi=yes k= raw=0' ] \
+   && [ "$c4c" = 'p=1 pref=replica_ m= r=1 n= w=8d c=12d fam=__replicate_,vzdump x= g= oi= k= raw=0' ] \
+   && [ "$c4d" = 'p=0 pref=replica_ m= r=0 n= w= c= fam= x= g= oi= k=12 raw=1' ] \
+   && [ "$c4e" = 'p=0 pref=replica_ m=removable r=1 n= w= c= fam= x= g= oi= k= raw=0' ]; then
+    ok "B04 addreplica: an edit keeps the options it does not name (passive, -E/-X, GUIDs, on-insert, notify, monitor, keep, raw); a named mode drops -E, --fixed drops GUIDs/on-insert; a new name gets the defaults"
+else
+    bad "B04 addreplica: carry from the installed section" "a=[$c4a]" "b=[$c4b]" "c=[$c4c]" "d=[$c4d]" "e=[$c4e]"
+fi
+# The GUI sends its whole form, so it must not inherit what it unticked: --replace.
+if grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$ZFSBACKUP_DIR/tui/replica.sh" 2>/dev/null \
+   || grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$(dirname "$ZFSBACKUP")/tui/replica.sh"; then
+    ok "B04 addreplica: the GUI's edit sends --replace (an unticked option stays off)"
+else
+    bad "B04 addreplica: tui/replica.sh without --replace"
+fi
+rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---
 
 if want statusquiesce; then
