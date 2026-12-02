@@ -9569,14 +9569,46 @@ printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03R/a.conf"
 printf "CLIENT_NAME=b\nLOCAL_USER=''\n" > "$B03R/b.conf"
 printf 'CLIENT_NAME=c\nLOCAL_USER=nosuchuser-b03\n' > "$B03R/c.conf"
 chmod 0644 "$B03R"/*.conf
-b03_n=$(record_protect_all "$B03R")
+# The group rule itself is tested below (B03 B1); here the account's group counts as its own.
+b03_n=$(record_group_exclusive() { return 0; }; record_protect_all "$B03R")
 b03_m=$(stat -c '%a %G' "$B03R/a.conf"):$(stat -c '%a' "$B03R/b.conf"):$(stat -c '%a' "$B03R/c.conf")
 if [ -n "$b03_g" ] && [ "$b03_m" = "640 $b03_g:600:600" ] && [ "$b03_n" = 3 ] \
-   && [ "$(record_protect_all "$B03R")" = 0 ]; then
+   && [ "$(record_group_exclusive() { return 0; }; record_protect_all "$B03R")" = 0 ]; then
     ok "B03 #70: a record is 0640 to the account it names, 0600 for root's and an unknown account's; a second pass changes nothing"
 else
     bad "B03 #70: record_protect" "modes: '$b03_m' (want '640 $b03_g:600:600')" "changed: '$b03_n' (want 3)"
 fi
+
+# REV-20261202-B03 B1 (Reviewer): two delegated accounts sharing a group. With
+# LOCAL_USER=a and b in a's group (as primary or supplementary), 0640 would let b
+# read a's record. record_group_exclusive must prove nobody else is in the group;
+# anything else leaves 0600 and a line on stderr. getent/id stubbed: the decision,
+# not the host's accounts.
+b03x() {   # <passwd> <group> -> "rc|why"
+    ( id() { case "$1" in -g) echo 1001 ;; *) echo a ;; esac; }
+      getent() { case "$1" in passwd) printf '%b' "$B03X_P" ;; group) printf '%b' "$B03X_G" ;; esac; }
+      B03X_P="$1" B03X_G="$2"; w=$(record_group_exclusive a); echo "$?|$w" )
+}
+b03x1=$(b03x 'a:x:1001:1001::/h:/bin/sh\nb:x:1002:1002::/h:/bin/sh\n' 'a:x:1001:\nb:x:1002:\nzfsalert:x:999:a,b\n')
+b03x2=$(b03x 'a:x:1001:1001::/h:/bin/sh\nb:x:1002:1001::/h:/bin/sh\n' 'a:x:1001:\n')
+b03x3=$(b03x 'a:x:1001:1001::/h:/bin/sh\nb:x:1002:1002::/h:/bin/sh\n' 'a:x:1001:b\nb:x:1002:\n')
+b03x4=$(b03x 'a:x:1001:1001::/h:/bin/sh\n' 'a:x:1001:a\nalias:x:1001:b\n')
+b03x5=$(b03x 'a:x:1001:1001::/h:/bin/sh\n' 'a:x:1001:a\n')
+b03x6=$( ( PATH=/nonexistent-b03; id() { echo 1001; }; record_group_exclusive a; echo "|$?" ) 2>&1 )
+B03F="$WORK/b03shared.conf"; printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03F"; chmod 0644 "$B03F"
+b03f=$( ( record_group_exclusive() { printf 'group 1001 also has the member b'; return 1; }; record_protect "$B03F" ) 2>&1 )
+if [ "$b03x1" = "0|" ] && [ "$b03x5" = "0|" ] \
+   && [ "$b03x2" = "1|group 1001 is also the primary group of b" ] \
+   && [ "$b03x3" = "1|group 1001 also has the member b" ] \
+   && [ "$b03x4" = "1|group 1001 also has the member b" ] \
+   && case "$b03x6" in *"getent is missing"*"|1") true ;; *) false ;; esac \
+   && [ "$(stat -c '%a' "$B03F")" = 600 ] \
+   && case "$b03f" in *"stays root-only (0600): group 1001 also has the member b"*) true ;; *) false ;; esac; then
+    ok "B03 B1: the account's group is granted only when nobody else is in it (shared primary, supplementary member, a second group on the same GID, no getent -> 0600 with a reason)"
+else
+    bad "B03 B1: record_group_exclusive" "own=[$b03x1] shared-primary=[$b03x2] member=[$b03x3] same-gid=[$b03x4] self=[$b03x5] no-getent=[$b03x6]" "protect: mode $(stat -c '%a' "$B03F") [$b03f]"
+fi
+rm -f "$B03F"
 
 # #70: EVERY rewrite of a record ends in record_protect. A `{ cat; ...} > .new && mv`
 # leaves the new file with the writer's umask and root's group, and the account
@@ -15818,6 +15850,49 @@ if grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$(dirname "$ZFSBACKUP")
     ok "B04 addreplica: the GUI's edit sends --replace (an unticked option stays off)"
 else
     bad "B04 addreplica: tui/replica.sh without --replace"
+fi
+# REV-20261202-B04 B1 (Reviewer): the carry must read a value the way gen-cron does,
+# or refuse. Values gen-cron accepts -- YES/Yes for its yes/no fields, raw = true,
+# a standalone -i before -E, the compact -iE, monitor = no -- were dropped, and the
+# replica came back active, non-recursive, non-raw, unwatched-turned-watched.
+# Regression as the Reviewer asked: the generated crontab of the section before a
+# source-only edit and after it (the same steps as cmd_add_replica) are the same.
+b04_plan() {   # <section body> -> "same" | "diff:<lines>" | "refused:<msg>"
+    local d="$CI4/plan.$RANDOM" r
+    mkdir -p "$d"
+    printf '[defaults]\n\thost_label = h\n\n[replica:pl]\n%b' "$1" > "$d/before.conf"
+    cp "$d/before.conf" "$d/after.conf"
+    r=$( ( source "$ZFSBACKUP" >/dev/null 2>&1
+      name=pl _given=" --source --dst " config="$d/before.conf" SCHEDULE_CONF_GLOB="$d/none" GENCRON="$REPO/gen-cron.sh"
+      pref="replica_" rec=1 media="removable" notify="" history="" mon_warn="" mon_crit="" mon_off=""
+      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam="" xother="" xverbatim=""; xchild=(); mguids=()
+      # die exits: probe in a child first, then carry here for the variables.
+      ( replica_carry_installed >/dev/null 2>"$d/err" ) || { echo "refused:$(tr '\n' ' ' < "$d/err")"; exit 0; }
+      replica_carry_installed >/dev/null 2>&1
+      [ "$passive" = 1 ] && pref=""
+      xflags=""; for x in ${xchild[@]+"${xchild[@]}"}; do xflags="$xflags${xflags:+ }-X $x"; done
+      for x in ${xfam//,/ }; do xflags="$xflags${xflags:+ }-E $x"; done
+      [ -z "$xother" ] || xflags="$xother${xflags:+ $xflags}"
+      [ -z "$xverbatim" ] || xflags="$xverbatim"
+      replica_section_upsert "$d/after.conf" pl hdd/backups usb/replica "0 22 * * *" "$pref" "$rec" "$media" "$notify" "$history" \
+          "$mon_warn" "$mon_crit" "$passive" "$xflags" "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" ) 2>&1 )
+    case "$r" in refused:*) printf '%s' "$r"; rm -rf "$d"; return ;; esac
+    bash "$REPO/gen-cron.sh" -c "$d/before.conf" 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/b.cron"
+    bash "$REPO/gen-cron.sh" -c "$d/after.conf" 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/a.cron"
+    if [ -s "$d/b.cron" ] && cmp -s "$d/b.cron" "$d/a.cron"; then printf 'same'; else printf 'diff:%s' "$(diff "$d/b.cron" "$d/a.cron" | head -6 | tr '\n' ' ')$r"; fi
+    rm -rf "$d"
+}
+b04p1=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = YES\n\tmedia     = removable\n\trecursive = Yes\n\tflags     = -i -E vzdump -X ^hdd/backups/x$\n\tmonitor   = no\n\tmedia_guids = 4242,777\n\ton_insert = YES\n')
+b04p2=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\trecursive = yes\n\tflags     = -iX ^hdd/backups/x$\n\traw       = true\n\tkeep      = 4\n')
+b04p3=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = YES\n\tmedia     = removable\n\trecursive = yes\n\tflags     = -iE vzdump\n')
+b04p4=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = maybe\n')
+b04p5=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\tflags     = -i stray\n')
+if [ "$b04p1" = same ] && [ "$b04p2" = same ] && [ "$b04p3" = same ] \
+   && case "$b04p4" in "refused:"*"passive = 'maybe'"*) true ;; *) false ;; esac \
+   && case "$b04p5" in "refused:"*"'stray' is not an option"*) true ;; *) false ;; esac; then
+    ok "B04 B1: a source-only edit leaves the generated crontab unchanged (YES/Yes, raw = true, -i before -E, -iE/-iX, monitor = no); a value gen-cron would not read refuses the edit"
+else
+    bad "B04 B1: lossless carry" "p1=[$b04p1]" "p2=[$b04p2]" "p3=[$b04p3]" "p4=[$b04p4]" "p5=[$b04p5]"
 fi
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---

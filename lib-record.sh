@@ -254,16 +254,40 @@ record_get() {   # <file> <FIELD> [default]  -> stdout. Last assignment wins; de
 # holds no secret -- the pairing keys are separate files -- and each account
 # reads only its own records, not the others'. Root's records, and a record whose
 # account does not exist on this host, stay 0600. Run as root, after each write.
+#
+# REV-20261202-B03 B1: a group is a set of accounts, so "the account's group" is
+# "only that account" only when nobody else is in it. The group is granted only
+# when record_group_exclusive proves that from getent (no other account has it as
+# primary group, no group with that GID lists another member); anything it cannot
+# prove leaves the record 0600 and says so on stderr -- the account then sees the
+# record counted as not readable, never another account's record.
 record_protect() {   # <record file> -> 0, or chmod's status
-    local _rp_f="$1" _rp_u _rp_g
+    local _rp_f="$1" _rp_u _rp_g _rp_why
     _rp_u=$(record_get "$_rp_f" LOCAL_USER 2>/dev/null)
     if [ -n "$_rp_u" ] && [ "$_rp_u" != root ] \
-       && _rp_g=$(id -gn "$_rp_u" 2>/dev/null) && [ -n "$_rp_g" ] \
-       && chgrp "$_rp_g" "$_rp_f" 2>/dev/null; then
-        chmod 0640 "$_rp_f"
-        return
+       && _rp_g=$(id -gn "$_rp_u" 2>/dev/null) && [ -n "$_rp_g" ]; then
+        if _rp_why=$(record_group_exclusive "$_rp_u"); then
+            chmod 0600 "$_rp_f" && chgrp "$_rp_g" "$_rp_f" 2>/dev/null && { chmod 0640 "$_rp_f"; return; }
+        else
+            printf 'record %s stays root-only (0600): %s\n' "$_rp_f" "$_rp_why" >&2
+        fi
     fi
     chmod 0600 "$_rp_f"
+}
+
+record_group_exclusive() {   # <account> -> 0 when its primary group holds no one else; else 1 + why on stdout
+    local _ge_u="$1" _ge_gid _ge_o
+    command -v getent >/dev/null 2>&1 || { printf 'getent is missing, group membership cannot be checked'; return 1; }
+    _ge_gid=$(id -g "$_ge_u" 2>/dev/null) || { printf 'account %s has no group id' "$_ge_u"; return 1; }
+    case "$_ge_gid" in ''|*[!0-9]*) printf 'account %s has no group id' "$_ge_u"; return 1 ;; esac
+    _ge_o=$(getent passwd | awk -F: -v g="$_ge_gid" -v u="$_ge_u" '$4 == g && $1 != u { print $1; exit }') \
+        || { printf 'the account list cannot be read'; return 1; }
+    [ -z "$_ge_o" ] || { printf 'group %s is also the primary group of %s' "$_ge_gid" "$_ge_o"; return 1; }
+    _ge_o=$(getent group | awk -F: -v g="$_ge_gid" -v u="$_ge_u" '
+        $3 == g { n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] != "" && m[i] != u) { print m[i]; exit } }') \
+        || { printf 'the group list cannot be read'; return 1; }
+    [ -z "$_ge_o" ] || { printf 'group %s also has the member %s' "$_ge_gid" "$_ge_o"; return 1; }
+    return 0
 }
 
 # The same rule over every record in a directory; prints how many changed mode or
