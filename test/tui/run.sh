@@ -7369,6 +7369,7 @@ fi
 if [ "$1" = restore ]; then
     line=""; for a in "$@"; do line="${line:+$line ~ }$a"; done
     printf '%s\n' "$line" >> "$NR_DIR/ran"
+    [ -n "${STUB_RESTORE_OUT:-}" ] && printf '%b\n' "$STUB_RESTORE_OUT"
     echo "RESTORE-STUB OK"; exit 0
 fi
 exit 9
@@ -7474,6 +7475,7 @@ else
     bad "restore: obok, tylko docs" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $W1" "err: $(cut -c1-200 "$RW/err")" "wt: $(tail -n 3 "$RW/wt.log" | cut -c1-200)"
 fi
 RWSUM="$(grep -F -A 30 'k2: na pewno?' "$RW/wt.log" | head -40)"   # argv okna to jedna wielowierszowa pozycja dziennika
+RWB02R_OUT="$(cat "$RW/out")"; RWB02R_SUM="$RWSUM"; RWB02R_WT="$(cat "$RW/wt.log")"
 # U109 (wlasciciel 2026-10-28, symulacja A): najpierw z kiedy, potem dokad; lista punktow
 # z pelna nazwa migawki; podsumowanie nazywa migawke, nie "Punkt: najnowszy".
 RWKD="$(grep -n 'k2: z kiedy?' "$RW/wt.log" | head -1 | cut -d: -f1)"; RWDK="$(grep -n 'k2: dokąd?' "$RW/wt.log" | head -1 | cut -d: -f1)"
@@ -7528,12 +7530,29 @@ sed 's|"source":"acct@10.0.0.9:hdd/data"|"source":"hdd/data"|' "$RW/plan.remote.
 printf '0\tp0\n0\tobok\n0\thdd/restore\n0\t\n' > "$RW/answers"
 rw_run "$RW/t-docs.json"
 RWSUM_L="$(grep -F -A 30 'k2: na pewno?' "$RW/wt.log" | head -40)"
+RWB02L_WT="$(cat "$RW/wt.log")"
 if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$W1" ] && has "$RWSUM_L" 'Relacja lokalna' && ! has "$RWSUM_L" 'Wymaga zgody'; then
     ok "restore: relacja lokalna obok -> to samo polecenie, podsumowanie bez zadania zgody"
 else
     bad "restore: relacja lokalna obok" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $W1" "sum: $(printf '%s' "$RWSUM_L" | grep -i -E 'zgod|lokaln' | cut -c1-200)"
 fi
 cp "$RW/plan.remote.json" "$RW/plan.json"
+
+# B02 #72 + #74b + #74d (lab pve10 2026-12-02), na biegu 1 (zdalna, tylko docs) i 1b (lokalna, docs):
+# po sukcesie okno NIE czeka (wlasciciel 10-27, potwierdzone 12-02 "A"), a niezamontowane datasety z wyniku
+# silnika ida do napisu GUI (wt_end); przy jednym datasecie bez linii "pozostałe datasety";
+# zdalna mowi o zgodzie kolektora, lokalna -- "dowolny <pula>/<dataset>".
+printf '0\tp0\n0\tobok\n0\thdd/restore\n0\t\n' > "$RW/answers"
+STUB_RESTORE_OUT='restore: ---- recovered, and not mounted ----\nrestore:   hdd/restore/docs (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.\nrestore:   hdd/restore/docs/x (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.' rw_run "$RW/t-docs.json"
+RWB02M_OUT="$(cat "$RW/out")"
+if has "$RWB02M_OUT" 'Odzysk: gotowe -- NIE zamontowane: zfs mount hdd/restore/docs (i 1 dalszych)' && ! has "$RWB02M_OUT" 'Enter = powrót' \
+   && ! has "$RWB02R_SUM" 'pozostałe datasety' \
+   && has "$RWB02R_WT" 'tylko tam zgoda na odzysk pozwala kolektorowi' && ! has "$RWB02R_WT" 'dowolny <pula>/<dataset>' \
+   && has "$RWB02L_WT" 'dowolny <pula>/<dataset>, podpowiedź <pula>/restore.' && ! has "$RWB02L_WT" 'tylko tam zgoda na odzysk'; then
+    ok "restore (B02 #72/#74b/#74d): po sukcesie bez czekania, napis GUI 'NIE zamontowane: zfs mount ..' z wyniku silnika; 1 dataset bez 'pozostałe datasety'; 'obok -- gdzie?' lokalnej bez zgody kolektora"
+else
+    bad "restore (B02 #72/#74b/#74d)" "out: $(printf '%s' "$RWB02M_OUT" | tail -n 2)" "sum: $(printf '%s' "$RWB02R_SUM" | grep -c 'pozostałe')" "zdalna: $(printf '%s' "$RWB02R_WT" | grep -c 'kolektorowi')" "lokalna: $(printf '%s' "$RWB02L_WT" | grep -c 'dowolny')"
+fi
 
 # Kampania marudnego admina (2026-10-28): wybral starsza migawke (p1), na "dokad" dal Wstecz --
 # lista "z kiedy" wraca z kursorem na JEGO wyborze, nie na najnowszej.
@@ -7852,6 +7871,16 @@ if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$CC" ] && [ ! -e "$RW/last-spec.json" 
     ok "restore RELACJA --dataset= --snapshot=: bez drzewa, bez menu 'z kiedy'; pierwsze okno 'dokad', polecenie z --at=<czas migawki>"
 else
     bad "restore RELACJA --dataset= --snapshot=" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $CC" "err: $(cut -c1-200 "$RW/err")" "wt: $(cut -c1-160 "$RW/wt.log" | head -n 6)"
+fi
+# c3) B02 #74a (lab pve10 2026-12-02): F9 z migawki datasetu POD korzeniem kopii (docs) -- bez drzewa,
+#     tylko ten dataset (wcześniej drzewo z całą relacją). Kontrola: c) z korzeniem bierze całą relację.
+printf '0\tobok\n0\thdd/restore\n0\t\n' > "$RW/answers"
+rw_copy "$RW/t-whole.json" k2 --dataset=tank/b/hdd/data/docs --snapshot=automated_daily_2026-10-14_01-35-01
+if [ "$RW_RC" -eq 0 ] && [ ! -e "$RW/last-spec.json" ] && has "$(rw_ran)" '--source=tank/b/hdd/data/docs ~' \
+   && has "$(rw_ran)" '--onto=hdd/restore/docs ~' && ! has "$(rw_ran)" 'hdd/data/mail'; then
+    ok "restore RELACJA (B02 #74a): --dataset=<dziecko korzenia kopii> -> bez drzewa, tylko ten dataset"
+else
+    bad "restore RELACJA (B02 #74a): --dataset=<dziecko>" "rc=$RW_RC" "ran: $(rw_ran)" "spec: $([ -e "$RW/last-spec.json" ] && echo jest)" "err: $(cut -c1-200 "$RW/err")"
 fi
 # c2) kopia spoza relacji jest ignorowana: drzewo sie pokazuje (atrapa drzewa wraca Wstecz -> rc != 0)
 : > "$RW/answers"

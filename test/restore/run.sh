@@ -2734,6 +2734,22 @@ else
     bad "mount report: names the remount on --deny-restore (P10)" "$mr_out"
 fi
 
+# ---- B02 #74e: restore from disk passes the copy as the source too --------------------
+# "Source: <path> (original path -- NOT the target)" then named the replica (lab pve10
+# 2026-12-02). The line is printed only when the source differs from the copy.
+SL="$WORK/b02sl"; mkdir -p "$SL/bin"
+awk '/^restore_safe_land\(\) \{/,/^\}/' "$REPO/zfs-restore.sh" > "$SL/fn.sh"
+printf '#!/bin/sh\nexit 1\n' > "$SL/bin/zfs"; chmod +x "$SL/bin/zfs"
+sl_run() { ( die() { echo "DIE: $*"; exit 1; }; . "$SL/fn.sh"; PATH="$SL/bin:$PATH" restore_safe_land "$@" ) 2>&1; }
+sl_same="$(sl_run usb9/rep/hdd/data s1 hdd/restore/data usb9/rep/hdd/data 1)"
+sl_diff="$(sl_run hdd/backups/h/hdd/data s1 hdd/restore/data hdd/data 1)"
+if printf '%s' "$sl_same" | grep -q 'Lands in:   hdd/restore/data' && ! printf '%s' "$sl_same" | grep -q 'Source:' \
+   && printf '%s' "$sl_diff" | grep -q 'Source:     hdd/data   (original path -- NOT the target)'; then
+    ok "safe land (B02 #74e): no 'Source: original path' when the source IS the copy (restore from disk); kept for a relationship copy"
+else
+    bad "safe land (B02 #74e): Source line" "same: $sl_same" "diff: $sl_diff"
+fi
+
 # ---- P8: the guid map behind the recursive identity check ----------------------
 # Inline in restore_one until 2026-10-15, with a literal line break inside the awk
 # printf string: awk rejected the program ("runaway string constant", three times in

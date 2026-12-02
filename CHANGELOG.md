@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **GUI restore: what the run says about mounting is not lost.** A successful restore still returns to the GUI
+  without waiting; datasets the engine left unmounted are now named in the GUI's status line
+  ("NOT mounted: zfs mount <dataset>"), instead of vanishing with the run's screen.
+- **GUI restore, F9 on one dataset under a copy root** selects that dataset, not the whole relation.
+- **GUI restore wording**: no "other datasets" line when one dataset is restored; a local relation's
+  "alongside -- where?" accepts any `<pool>/<dataset>` and no longer cites a collector's grant; restore from disk
+  no longer prints the copy as "Source: original path".
+
 ## [1.0.40] — 2026-12-02
 
 - **GUI F4 Copies lists the copies again when one relation's copy path is not a dataset name.** A local

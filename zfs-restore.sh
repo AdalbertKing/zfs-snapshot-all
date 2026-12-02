@@ -291,7 +291,9 @@ restore_safe_land() {   # <copy> <snapshot> <landing> <what the source WAS> <yes
     echo
     echo "Safe restore (into the restore namespace -- production is NOT touched):"
     echo "  Copy:       ${copy}@${snap}"
-    echo "  Source:     $src   (original path -- NOT the target)"
+    # B02 #74e (lab pve10 2026-12-02): restore from disk passes the copy as the source too;
+    # "original path" then named the replica. Printed only when it is a different path.
+    [ "$src" = "$copy" ] || echo "  Source:     $src   (original path -- NOT the target)"
     echo "  Lands in:   $landing"
     echo
     if [ "$yes" -ne 1 ]; then
