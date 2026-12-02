@@ -739,7 +739,7 @@ PYEOF
                         _r="$(zfs list -H -p -t snapshot -o name,creation -s creation -d 1 -- "$d" 2>/dev/null | tr -d '\r' \
                               | awk -F'\t' -v c="$_cut" '$2 ~ /^[0-9]+$/ && ($2+0) > (c+0) { n++; last = $1 } END { if (n) printf "%d\t%s", n, last }')"
                         [ -n "$_r" ] || continue
-                        _nc=$((_nc + ${_r%%$'\t'*})); _nl+=("    $d: ${_r%%$'\t'*} (${_r#*$'\t'}…)")
+                        _nc=$((_nc + ${_r%%$'\t'*})); _l="${_r#*$'\t'}"; _nl+=("    $d: ${_r%%$'\t'*} (… @${_l#*@})")
                     done
                 fi
                 if [ "$_nc" -gt 0 ]; then
