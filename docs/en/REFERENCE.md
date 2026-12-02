@@ -171,11 +171,12 @@ Details of the windows:
 **Changing a replica.** `add-replica` with the name of an existing replica changes it. Every option
 the call does not give is kept from the installed section: the schedule, `--passive`/`--prefix`,
 `--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
-`--notify`, `--history`, the monitor thresholds, `--fixed`/`--removable` and `--recursive`; the plan
-names what was kept. `--source` and `--dst` are always given. `--keep`, `--vacuum` and
+`--notify`, `--history`, the monitor thresholds, `--fixed`/`--removable` and `--recursive`; the log
+line names the carried options (the schedule shows in the plan). `--source` and `--dst` are always given. `--keep`, `--vacuum` and
 `--exclude-family` are kept only when the call does not name `--passive` or `--prefix`; the disk's
-GUIDs and `--on-insert` only for a removable medium. `--replace` writes only what the call gives:
-that is how an option is switched off from the command line, and what the GUI sends.
+GUIDs and `--on-insert` only for a removable medium. `--replace` writes only what the call gives,
+apart from the schedule, which a replica keeps unless `--schedule` is given (as before): that is how
+an option is switched off from the command line, and what the GUI sends.
 
 A replica (`add-replica`, a `[replica:<name>]` section) copies datasets this host already holds onto
 another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs-media-gate.sh`:

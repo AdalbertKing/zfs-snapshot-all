@@ -377,8 +377,9 @@ Usage:
 Replicas -- more copies of what this host already holds, usually onto disks
 that get unplugged. Every field is a flag, and add-replica is an upsert, so a
 front end never edits the config file. On an existing NAME, every option the
-call does not give is kept from the installed section (the plan names them);
---replace writes only what is given (the GUI sends it with its whole form):
+call does not give is kept from the installed section (logged by name);
+--replace writes only what is given, the schedule apart (kept unless given,
+as before); the GUI sends --replace with its whole form:
   zfs-backup.sh add-replica [NAME] --ask
                                     The windows for a replica (F6 in the GUI): Ins = new,
                                     Enter + 'e' = change. Ask, show the plan, install.
