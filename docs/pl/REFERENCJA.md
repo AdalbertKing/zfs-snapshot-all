@@ -138,7 +138,9 @@ konta, podpisane jego nazwą. Rekord relacji może czytać konto, które ten rek
 tego konta (`stat` pokazuje 0640: przy ACL bity grupy to maska; grupa i pozostali nie mają dostępu).
 Gdy tego wpisu nie da się ustawić i odczytać -- brak `setfacl` (deploy instaluje pakiet `acl`),
 system plików bez POSIX ACL (na ZFS: `acltype=posixacl`) -- rekord zostaje tylko dla roota (0600),
-a wiersz na stderr podaje powód. Przynależność do grup nie ma znaczenia; rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
+a wiersz na stderr podaje powód. Przynależność do grup nie ma znaczenia. Wpis wskazuje numer UID:
+przed ręcznym usunięciem konta delegowanego najpierw `deploy --leave` albo deploy, żeby nowe konto
+z tym samym UID nie dostało odczytu starych rekordów (przyjęte ryzyko, właściciel 2026-12-02); rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
 wierszu, `status --json` w polu `not_readable`. Pauza
 relacji, od której zaczyna się odzysk, nadal wymaga roota.
 
