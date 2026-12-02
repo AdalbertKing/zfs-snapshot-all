@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.41] — 2026-12-02
+
 - **GUI restore: what the run says about mounting is not lost.** A successful restore still returns to the GUI
   without waiting; datasets the engine left unmounted are now named in the GUI's status line
   ("NOT mounted: zfs mount <dataset>"), instead of vanishing with the run's screen.

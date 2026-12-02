@@ -869,3 +869,13 @@ Zakres: REV-20261201-B05, B06, B07, B08 (wszystkie APPROVED) i PR-y z samymi dok
 
 Po raporcie „Recenzent zatwierdził B01 (APPROVED na `04cf1871`)” i pytaniu „Wydać teraz 1.0.40 z B01?” właściciel napisał: „Wydaj”.
 Zakres: REV-20261202-B01 (APPROVED) i PR-y z samymi dokumentami.
+
+## 2026-12-02 — #72: udany odzysk nadal bez czekania (wariant A)
+
+Przy B02 zapytany, czy udany odzysk ma czekać na Enter (B), czy zostać bez czekania z niezamontowanymi
+datasetami w napisie GUI (A), właściciel napisał: „A”. Decyzja z 2026-10-27 (powrót bez czekania) obowiązuje.
+
+## 2026-12-02 — słowo na wydanie 1.0.41
+
+Po pytaniu „Czy wydać 1.0.41 z B02 i zamknąć duplikat #1465?” właściciel napisał: „Tak oba”.
+Zakres: REV-20261202-B02 (APPROVED) i PR-y z samymi dokumentami (E159 w error-logu).
