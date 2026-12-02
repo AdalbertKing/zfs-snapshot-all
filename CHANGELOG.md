@@ -9,13 +9,18 @@ when they change how the tool is used.
 - **`add-replica` on an existing replica keeps the options the call does not give** (owner,
   2026-12-02): before, an edit naming only `--source`/`--dst` dropped `--passive` (the replica got
   `prefix=replica_`, a new snapshot family and a full send), the exclusions, the disk's GUIDs and
-  `--on-insert`; with `--config` it also moved the schedule. `--replace` writes only what is given;
-  the GUI sends it.
+  `--on-insert`; with `--config` it also moved the schedule. A field the call does not name comes
+  out the same, or -- when it is tied to a named one and gen-cron would refuse it with the result --
+  is dropped and named in the log; anything else refuses the edit before anything is written, and
+  the install refuses when the config changed after the edit read it. `--replace` writes only what
+  is given, apart from the schedule; the GUI sends it.
 - **GUI and `list-jobs` run by a delegated account show its own jobs under its own name** (#69):
   before, the account's crontab was listed twice, once as "root", and F7 refused the account's own
   jobs as root's.
 - **GUI F3/F4 work from a delegated account** (#70): a relation record is readable by the account it
-  names (0640, the account's group, only when no other account is in that group; set on every write and, for older records, by deploy); `status`
+  names, by one POSIX ACL entry on that account's UID (deploy installs the `acl` package; without
+  ACL support the record stays root-only and says why; set on every write and, for older records,
+  by deploy, which also drops the earlier group grant); `status`
   and `status --json` list the records the caller can read and count the others (a line; `not_readable` in JSON)
   instead of refusing the whole answer.
 

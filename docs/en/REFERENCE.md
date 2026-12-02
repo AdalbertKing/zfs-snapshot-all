@@ -134,8 +134,11 @@ run: `ZFS_TUI_LANG=pl zfs-backup gui` or `--lang=pl`.
 
 Run by a delegated account (`~/zfs-snapshot-all/zfs-backup.sh gui` -- the `/usr/local/bin/zfs-backup`
 shortcut points into root's checkout), the GUI shows that account's own relations, copies and jobs,
-under the account's name. A relation record is readable by the account it names (mode 0640, the account's group, but only when
-that group holds no other account; otherwise the record stays 0600 and a line on stderr says why);
+under the account's name. A relation record is readable by the account it names, by one POSIX ACL entry on that account's UID
+(`stat` shows 0640: with an ACL the group bits are the mask; group and other stay without access).
+Where that cannot be set and read back -- no `setfacl` (deploy installs the `acl` package), a
+filesystem without POSIX ACLs (on ZFS: `acltype=posixacl`) -- the record stays root-only (0600) and
+a line on stderr says why. Group membership plays no part;
 root's records and other accounts' are not, plain `status` counts them in
 one line, `status --json` in `not_readable`. Pausing a relation, which a restore does first, still needs root.
 
@@ -173,9 +176,14 @@ Details of the windows:
 the call does not give is kept from the installed section: the schedule, `--passive`/`--prefix`,
 `--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
 `--notify`, `--history`, the monitor thresholds, `--fixed`/`--removable` and `--recursive`; the log
-line names the carried options (the schedule shows in the plan). `--source` and `--dst` are always given. `--keep`, `--vacuum` and
-`--exclude-family` are kept only when the call does not name `--passive` or `--prefix`; the disk's
-GUIDs and `--on-insert` only for a removable medium. `--replace` writes only what the call gives,
+line names the carried options (the schedule shows in the plan). `--source` and `--dst` are always given. A kept
+option tied to one the call names stays while gen-cron accepts it with the result, and is otherwise
+dropped and named in the log: `--keep` goes with `--passive`, `--vacuum` and `--exclude-family` need
+`--passive` (`--vacuum` also history all), the disk's GUIDs a removable medium. `--on-insert` is kept
+whatever the medium. Before the plan, the old section and the new one are compared field by field
+on what gen-cron reads (defaults, any-case yes/no, comments, the order of the options in 'flags'):
+any field that would change without being named refuses the edit. The install refuses too when the
+config file changed after the edit read it. `--replace` writes only what the call gives,
 apart from the schedule, which a replica keeps unless `--schedule` is given (as before): that is how
 an option is switched off from the command line, and what the GUI sends. A kept value is read the
 way gen-cron reads it; a value gen-cron would not accept, or 'flags' it cannot parse, refuses the

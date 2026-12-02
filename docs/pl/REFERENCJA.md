@@ -134,9 +134,11 @@ jednorazowo: `ZFS_TUI_LANG=pl zfs-backup gui` albo `--lang=pl`.
 
 Uruchomione z konta delegowanego (`~/zfs-snapshot-all/zfs-backup.sh gui` -- skrót
 `/usr/local/bin/zfs-backup` prowadzi do checkoutu roota) GUI pokazuje relacje, kopie i zadania tego
-konta, podpisane jego nazwą. Rekord relacji może czytać konto, które ten rekord wskazuje (prawa 0640, grupa
-konta, ale tylko gdy w tej grupie nie ma innego konta; inaczej rekord zostaje 0600, a wiersz na stderr
-podaje powód); rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
+konta, podpisane jego nazwą. Rekord relacji może czytać konto, które ten rekord wskazuje, przez jeden wpis POSIX ACL na UID
+tego konta (`stat` pokazuje 0640: przy ACL bity grupy to maska; grupa i pozostali nie mają dostępu).
+Gdy tego wpisu nie da się ustawić i odczytać -- brak `setfacl` (deploy instaluje pakiet `acl`),
+system plików bez POSIX ACL (na ZFS: `acltype=posixacl`) -- rekord zostaje tylko dla roota (0600),
+a wiersz na stderr podaje powód. Przynależność do grup nie ma znaczenia; rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
 wierszu, `status --json` w polu `not_readable`. Pauza
 relacji, od której zaczyna się odzysk, nadal wymaga roota.
 
@@ -174,9 +176,14 @@ Szczegóły okien:
 wywołanie nie podaje, zostaje z zainstalowanej sekcji: harmonogram, `--passive`/`--prefix`,
 `--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
 `--notify`, `--history`, progi monitora, `--fixed`/`--removable` i `--recursive`; wiersz dziennika
-wymienia zachowane opcje (harmonogram widać w planie). `--source` i `--dst` podaje się zawsze. `--keep`, `--vacuum` i `--exclude-family` zostają
-tylko wtedy, gdy wywołanie nie podaje `--passive` ani `--prefix`; GUID-y dysku i `--on-insert` tylko
-dla nośnika wymiennego. `--replace` zapisuje tylko to, co podano,
+wymienia zachowane opcje (harmonogram widać w planie). `--source` i `--dst` podaje się zawsze. Zachowana
+opcja związana z podaną zostaje, jeśli gen-cron przyjmuje ją z wynikiem, a inaczej znika i dziennik
+ją wymienia: `--keep` znika przy `--passive`, `--vacuum` i `--exclude-family` wymagają `--passive`
+(`--vacuum` także historii all), GUID-y dysku nośnika wymiennego. `--on-insert` zostaje niezależnie
+od nośnika. Przed planem stara i nowa sekcja są porównywane pole po polu według tego, co czyta
+gen-cron (wartości domyślne, yes/no dowolną wielkością liter, komentarze, kolejność opcji w `flags`):
+pole, które zmieniłoby się bez podania, kończy edycję odmową. Instalacja też odmawia, gdy plik
+konfiguracji zmienił się po odczycie przez edycję. `--replace` zapisuje tylko to, co podano,
 poza harmonogramem, który replika zachowuje, dopóki nie poda się `--schedule` (jak dotąd). Tak
 wyłącza się opcję z linii poleceń, a GUI zawsze wysyła `--replace`. Zachowaną wartość edycja czyta
 tak jak gen-cron; wartość, której gen-cron by nie przyjął, albo `flags`, których nie umie rozebrać,
