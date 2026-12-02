@@ -4,21 +4,22 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-02, przed wydaniem 1.0.41 (REV-20261202-B02, APPROVED). Tabela „Hosty”: odczyt 1.0.40; odczyt 1.0.41 po wydaniu.
+Stan na: 2026-12-02, po wydaniu 1.0.42 (REV-20261202-B03 RISK-ACCEPTED, REV-20261202-B04 APPROVED). Tabela „Hosty”: lab z wyniku publikacji 1.0.42; produkcja z odczytów sprzed 1.0.41 -- 1.0.41 i 1.0.42 przychodzą z crona aktualizacji, po wydaniu nieodczytane.
 
 ## Wydanie
 
 | co | wartość | źródło |
 |---|---|---|
-| ostatnia wersja (wydana) | 1.0.40 (wydana 2026-12-02), zfsbackup `a8e1bda` (dev `9a923707`). Wcześniej: 1.0.39 (wydana 2026-12-01), zfsbackup `4c439f3` (dev `bd821e7f`); 1.0.38 (wydana 2026-12-01), zfsbackup `6403fa3` (dev `8a438971`); 1.0.36 (wydana 2026-11-30), zfsbackup `bc27cab5` (dev `9a0f5ba7`): odkurzacz repliki, zpool scrub nośnika, `stop-replica`, odzysk z dysku (#32). Poprzednia: 1.0.35 (wydana 2026-11-28), zfsbackup `2dcaeb1` (dev `3d9485d0`): paczka P4 -- F2 pokazuje kopię repliki trwającą dłużej niż okno (#33, sprawdzone na pve0 po wydaniu), przy 80 kolumnach Relacja ustępuje kolumnie Co (S2), znaczniki ► ▼ (#41). Poprzednia: 1.0.34, paczka P3 -- replika z celu pvesr nie traci pierwszej kopii (#61), ostrzeżenie pvesr z czasem postoju (#62), postęp nośnika (#63), `remove-media-trigger --remove` (#57), mail bez `alerts.site` (#64), B01 blokada w locie (`pending`); wydana z `--accept-open-review=REV-20261128-B01` | `CHANGELOG.md` `[1.0.34]`; wynik publikacji 2026-11-28 |
+| ostatnia wersja (wydana) | 1.0.42 (wydana 2026-12-02), zfsbackup `c4141b0` (dev `2969e6be`): rekordy relacji czytelne dla konta delegowanego przez ACL na jego UID, bez pakietu `acl` tylko dla roota (B03); `add-replica` zachowuje niepodane opcje albo odmawia zapisu (B04). Nagłówek `[1.0.42]` w CHANGELOG dopisany po publikacji: w zfsbackup `c4141b0` te pozycje stoją pod `[Unreleased]` do następnej publikacji. Wcześniej: 1.0.41 (wydana 2026-12-02), zfsbackup `454a3cc` (dev `66967879`); 1.0.40 (wydana 2026-12-02), zfsbackup `a8e1bda` (dev `9a923707`); 1.0.39 (wydana 2026-12-01), zfsbackup `4c439f3` (dev `bd821e7f`); 1.0.38 (wydana 2026-12-01), zfsbackup `6403fa3` (dev `8a438971`); 1.0.36 (wydana 2026-11-30), zfsbackup `bc27cab5` (dev `9a0f5ba7`): odkurzacz repliki, zpool scrub nośnika, `stop-replica`, odzysk z dysku (#32). Poprzednia: 1.0.35 (wydana 2026-11-28), zfsbackup `2dcaeb1` (dev `3d9485d0`): paczka P4 -- F2 pokazuje kopię repliki trwającą dłużej niż okno (#33, sprawdzone na pve0 po wydaniu), przy 80 kolumnach Relacja ustępuje kolumnie Co (S2), znaczniki ► ▼ (#41). Poprzednia: 1.0.34, paczka P3 -- replika z celu pvesr nie traci pierwszej kopii (#61), ostrzeżenie pvesr z czasem postoju (#62), postęp nośnika (#63), `remove-media-trigger --remove` (#57), mail bez `alerts.site` (#64), B01 blokada w locie (`pending`); wydana z `--accept-open-review=REV-20261128-B01` | `CHANGELOG.md`; wyniki publikacji 2026-11-28..2026-12-02 |
 | co blokuje `publish.sh --push` | REV w stanie OPEN lub IMPLEMENTED; plik wysyłany na hosty bez złożonego zakresu recenzji | `release/review-gate.sh`, `release/coverage-gate.sh` |
 | REV-20261128-B01 po wydaniu | RISK-ACCEPTED na `61ddcbdc` (W15): znana luka -- wyścig w `name_hold_state` (`zfs get guid`, potem `zfs holds`, osobne wywołania) | `docs/project/OWNER-DECISIONS.md`, job CI `ledger` |
+| REV-20261202-B03 po wydaniu | RISK-ACCEPTED na `4a5f55cc`: znana luka -- konto usunięte ręcznie (`userdel`), a jego UID dostaje nowe konto: nowe konto czyta stare rekordy relacji do najbliższego deployu; reguła: najpierw `deploy --leave` albo deploy | `docs/project/OWNER-DECISIONS.md`, issue #1383 |
 
 ## Recenzje
 
 Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Review ledger — whose move”, które CI nadpisuje po każdym pushu na `main`.
 
-| REV | stan 2026-11-28 | źródło |
+| REV | stan | źródło |
 |---|---|---|
 | REV-20261118-B01 (od zera P0: PR #1294; F1 fail-closed: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
 | REV-20261118-B02 (`--recursive`, konto bez checkoutu: #1297; F1: #1306) | CLOSED | `remote-suite.sh derive origin/main` |
@@ -32,17 +33,19 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 | REV-20261127-B02 (1.0.33: paczka P2, PR #1353, #1354; runda 2: #1358) | APPROVED (#1359) | `docs/internal/reviews/REV-20261127-B02.md` |
 | REV-20261128-B01 (1.0.34: paczka P3, PR #1360; runda 4: #1371) | RISK-ACCEPTED (decyzja właściciela, `61ddcbdc`); bez dalszych rund | `remote-suite.sh derive origin/main`, `6897871d` |
 | REV-20261128-B02 (1.0.35: paczka P4, PR #1380) | APPROVED (#1382) | issue #1383 |
+| REV-20261129-B01, B02; REV-20261130-B01..B06; REV-20261201-B01..B08; REV-20261202-B01, B02, B04 | APPROVED | issue #1383, `main` `2969e6be`, 2026-12-02 |
+| REV-20261202-B03 (1.0.42: ACL na UID konta, PR #1474) | RISK-ACCEPTED (`4a5f55cc`, decyzja właściciela #1476) | issue #1383, `main` `2969e6be`, 2026-12-02 |
 
 ## Hosty
 
-Wiersze z datą 2026-12-02: odczyt 1.0.40 (`a8e1bda`). Site-B i Site-X: 2026-12-02 nieodczytane -- bez VPN Site-B nie odpowiada, a pod 192.168.1.11 klucz SSH hosta nie zgadza się z zapamiętanym (połączenie przerwane, nic nie zaakceptowano). site-A pve2: od startu 26 dni temu `pve-firewall`, `pve-guests`, `pve-ha-crm`, `pve-ha-lrm` w stanie failed (przy starcie brak dostępu do konfiguracji klastra); kworum jest; poza zfsbackup, nie ruszane.
+Lab: wynik publikacji 1.0.42 (`c4141b0`), 2026-12-02. site-A: odczyt 1.0.40 (`a8e1bda`), 2026-12-02. Site-B i Site-X: 2026-12-02 nieodczytane -- bez VPN Site-B nie odpowiada, a pod 192.168.1.11 klucz SSH hosta nie zgadza się z zapamiętanym (połączenie przerwane, nic nie zaakceptowano). site-A pve2: od startu 26 dni temu `pve-firewall`, `pve-guests`, `pve-ha-crm`, `pve-ha-lrm` w stanie failed (przy starcie brak dostępu do konfiguracji klastra); kworum jest; poza zfsbackup, nie ruszane.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `a8e1bda` (root i konto, wynik publikacji) | 2026-12-02 |
-| pve10 (192.168.28.97) | lab | `a8e1bda` (root i konto, wynik publikacji) | 2026-12-02 |
-| pve11 (192.168.28.96) | lab | `a8e1bda` (root i konto, wynik publikacji) | 2026-12-02 |
+| pve9b (192.168.28.98) | lab | `c4141b0` (root i konto, wynik publikacji 1.0.42) | 2026-12-02 |
+| pve10 (192.168.28.97) | lab | `c4141b0` (root i konto, wynik publikacji 1.0.42) | 2026-12-02 |
+| pve11 (192.168.28.96) | lab | `c4141b0` (root i konto, wynik publikacji 1.0.42) | 2026-12-02 |
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
 | site-A pve1, pve2 | produkcja | `a8e1bda` (root i konto, `git log`), aktualizator 13:15 deploy rc 0; pule ONLINE | 2026-12-02 |
 | Site-B pve0, pve1 | produkcja | `bc27cab5`; pvesr 100-0 i 106-0 włączone 2026-11-29 | 2026-11-30 (1.0.37: 2026-12-01) |
@@ -58,10 +61,10 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 ## Otwarte
 
 - Backlog: `docs/project/FINISZ-BACKLOG.md`.
-- Site-B 2026-11-27: `pvesr disable 100-0` na pve1 (polecenie właściciela) -- pierwsza kopia repliki
-  `weekly-rotate` na pve0 trzyma zajętą migawkę celu pvesr (`@recv-2791485-1`), każdy bieg pvesr padał.
-  Włączyć (`pvesr enable 100-0`) i posprzątać `@recv-…` dopiero po końcu tej kopii, ze zgodą właściciela.
-  Poprawka w silniku: paczka P1, wydana w 1.0.32.
+- Site-B: pvesr 100-0 i 106-0 włączone ponownie 2026-11-29 po końcu pierwszej kopii repliki `weekly-rotate`
+  (blokada celu pvesr; poprawka silnika wydana w 1.0.32). Sprzątanie `@recv-…` w tym odświeżeniu niesprawdzone.
+- Site-B 2026-12-02: `rpool/data` wyjęte ze źródeł repliki `weekly-rotate` (za zgodą właściciela, #46c). Stare
+  `replica/rpool/data` (565G) zostaje na nośniku do osobnej zgody. Pierwszy bieg po zmianie (22:00) nieodczytany.
 - Po 1.0.27: odmowa B02 bez komunikatu ZFS; ręczne `gen-cron.sh --install` dla konfiguracji konta wpisuje ścieżki roota; ekrany F4 w tutorialu nieaktualne.
 - SPROSTOWANIE 2026-11-15: awaria repliki z 2026-11-14 (poprawka pvesr w 1.0.23) była u trzeciej firmy (osobny projekt),
   nie na Site-B (źródło: HANDOFF `2026-11-09-usb-media`, sekcja 6a). Na Site-B `pvesr list` (20:40 CET) pokazuje
