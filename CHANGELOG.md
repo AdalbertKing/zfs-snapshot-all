@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.42] — 2026-12-02
+
 - **`add-replica` on an existing replica keeps the options the call does not give** (owner,
   2026-12-02): before, an edit naming only `--source`/`--dst` dropped `--passive` (the replica got
   `prefix=replica_`, a new snapshot family and a full send), the exclusions, the disk's GUIDs and
