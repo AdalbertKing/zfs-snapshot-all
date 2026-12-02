@@ -7545,13 +7545,22 @@ cp "$RW/plan.remote.json" "$RW/plan.json"
 printf '0\tp0\n0\tobok\n0\thdd/restore\n0\t\n' > "$RW/answers"
 STUB_RESTORE_OUT='restore: ---- recovered, and not mounted ----\nrestore:   hdd/restore/docs (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.\nrestore:   hdd/restore/docs/x (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.' rw_run "$RW/t-docs.json"
 RWB02M_OUT="$(cat "$RW/out")"
-if has "$RWB02M_OUT" 'Odzysk: gotowe -- NIE zamontowane: zfs mount hdd/restore/docs (i 1 dalszych)' && ! has "$RWB02M_OUT" 'Enter = powrót' \
+# REV-20261202-B02 B1: nazwa ze spacja (dozwolona w ZFS) -- cala, w apostrofach; relacja lokalna bez hosta.
+# Zdalna (wyzej): napis mowi, na ktorym hoscie montowac.
+sed 's|"source":"acct@10.0.0.9:hdd/data"|"source":"hdd/data"|' "$RW/plan.remote.json" > "$RW/plan.json"
+printf '0\tp0\n0\tobok\n0\thdd/restore\n0\t\n' > "$RW/answers"
+STUB_RESTORE_OUT='restore: ---- recovered, and not mounted ----\nrestore:   hdd/restore/disk one (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.' rw_run "$RW/t-docs.json"
+RWB02S_OUT="$(cat "$RW/out")"
+cp "$RW/plan.remote.json" "$RW/plan.json"
+if has "$RWB02S_OUT" "Odzysk: gotowe -- NIE zamontowane: zfs mount 'hdd/restore/disk one'" && ! has "$RWB02S_OUT" 'dalszych' \
+   && has "$RWB02M_OUT" 'Odzysk: gotowe -- NIE zamontowane na ' && has "$RWB02M_OUT" ': zfs mount hdd/restore/docs (i 1 dalszych)' \
+   && ! has "$RWB02M_OUT" 'Enter = powrót' \
    && ! has "$RWB02R_SUM" 'pozostałe datasety' \
    && has "$RWB02R_WT" 'tylko tam zgoda na odzysk pozwala kolektorowi' && ! has "$RWB02R_WT" 'dowolny <pula>/<dataset>' \
    && has "$RWB02L_WT" 'dowolny <pula>/<dataset>, podpowiedź <pula>/restore.' && ! has "$RWB02L_WT" 'tylko tam zgoda na odzysk'; then
     ok "restore (B02 #72/#74b/#74d): po sukcesie bez czekania, napis GUI 'NIE zamontowane: zfs mount ..' z wyniku silnika; 1 dataset bez 'pozostałe datasety'; 'obok -- gdzie?' lokalnej bez zgody kolektora"
 else
-    bad "restore (B02 #72/#74b/#74d)" "out: $(printf '%s' "$RWB02M_OUT" | tail -n 2)" "sum: $(printf '%s' "$RWB02R_SUM" | grep -c 'pozostałe')" "zdalna: $(printf '%s' "$RWB02R_WT" | grep -c 'kolektorowi')" "lokalna: $(printf '%s' "$RWB02L_WT" | grep -c 'dowolny')"
+    bad "restore (B02 #72/#74b/#74d)" "out: $(printf '%s' "$RWB02M_OUT" | tail -n 1)" "spacja: $(printf '%s' "$RWB02S_OUT" | tail -n 1)" "sum: $(printf '%s' "$RWB02R_SUM" | grep -c 'pozostałe')" "zdalna: $(printf '%s' "$RWB02R_WT" | grep -c 'kolektorowi')" "lokalna: $(printf '%s' "$RWB02L_WT" | grep -c 'dowolny')"
 fi
 
 # Kampania marudnego admina (2026-10-28): wybral starsza migawke (p1), na "dokad" dal Wstecz --
