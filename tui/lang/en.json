@@ -2296,6 +2296,8 @@
 "Nie udało się odczytać migawek kopii albo celu -- nie wiadomo, czy mają wspólną migawkę:": "Could not read the snapshots of the copy or of the destination -- unknown whether they share a snapshot:",
 "Nic nie zostało zmienione. Sprawdź zfs list -t snapshot na kopii i na celu, albo podaj inną nazwę.": "Nothing was changed. Check zfs list -t snapshot on the copy and on the destination, or give another name.",
 "  na kopii: NIE WIADOMO -- nie odczytano migawek (sprawdź zfs list -t snapshot przed zatwierdzeniem):": "  on the copy: UNKNOWN -- snapshots not read (check zfs list -t snapshot before confirming):",
-"=== GOTOWE -- wynik polecenia powyżej. Enter = powrót do GUI": "=== DONE -- the command's output is above. Enter = back to the GUI",
+"NIE zamontowane: zfs mount $DS": "NOT mounted: zfs mount $DS",
+"(i $N dalszych)": "(and $N more)",
+"stan montowania nieodczytany, zobacz zfs list -o name,mounted": "mount state not read, see zfs list -o name,mounted",
 "Katalog na tym hoście, pod którym lądują przywrócone datasety (każdy pod swoją nazwą): dowolny <pula>/<dataset>, podpowiedź <pula>/restore.": "Dataset on this host under which the restored datasets land (each under its own name): any <pool>/<dataset>; suggested <pool>/restore."
 }

@@ -70,11 +70,19 @@ run_cmd() {
     # Napis zwykłym echo, jak w delete-relation.sh: podpowiedź `read -p` idzie na stderr,
     # a `2>/dev/null` ją chowało -- okno czekało na Enter bez słowa (właściciel, P1 10-15).
     if [ "$RC" -eq 0 ]; then
-        # B02 #72 (lab pve10 2026-12-02): po sukcesie okno znikało od razu -- ginęło m.in.
-        # "recovered, and not mounted -- zfs mount ..." i to, co nadpisanie skasowało.
-        echo "$(T '=== GOTOWE -- wynik polecenia powyżej. Enter = powrót do GUI')"
-        local _w=""; read -r _w </dev/tty 2>/dev/null || true
-        wt_end "$(T 'Odzysk: gotowe')"
+        # B02 #72 (lab pve10 2026-12-02): po sukcesie okno znika od razu (właściciel 2026-10-27,
+        # potwierdzone 2026-12-02 "A") -- więc to, czego admin nie może przegapić, idzie do
+        # napisu GUI: datasety niezamontowane (restore_report_mount_state) i nieodczytany stan.
+        local _nm _nn _msg
+        _nm="$(sed -nE 's/.*restore:   ([^ ]+) \(canmount=[a-z]+\) -- the data is there.*/\1/p' "$TMPD/run.log" | tr -d '\r')"
+        _nn="$(printf '%s' "$_nm" | grep -c .)"
+        _msg="$(T 'Odzysk: gotowe')"
+        if [ "$_nn" -gt 0 ]; then
+            _msg+=" -- $(Tv 'NIE zamontowane: zfs mount $DS' '$DS' "$(printf '%s' "$_nm" | head -n 1)")"
+            [ "$_nn" -gt 1 ] && _msg+=" $(Tv '(i $N dalszych)' '$N' "$((_nn - 1))")"
+        fi
+        grep -q 'could not read the mount state' "$TMPD/run.log" && _msg+=" -- $(T 'stan montowania nieodczytany, zobacz zfs list -o name,mounted')"
+        wt_end "$_msg"
     else
         # Sprawdź ponownie (właściciel 2026-10-26): odmowa przed zmianą (zajęty dataset, działający
         # gość) zwykle znika po zatrzymaniu usługi -- to samo polecenie jeszcze raz, bez wracania.

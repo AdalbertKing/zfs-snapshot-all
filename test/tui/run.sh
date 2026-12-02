@@ -7369,6 +7369,7 @@ fi
 if [ "$1" = restore ]; then
     line=""; for a in "$@"; do line="${line:+$line ~ }$a"; done
     printf '%s\n' "$line" >> "$NR_DIR/ran"
+    [ -n "${STUB_RESTORE_OUT:-}" ] && printf '%b\n' "$STUB_RESTORE_OUT"
     echo "RESTORE-STUB OK"; exit 0
 fi
 exit 9
@@ -7538,14 +7539,19 @@ fi
 cp "$RW/plan.remote.json" "$RW/plan.json"
 
 # B02 #72 + #74b + #74d (lab pve10 2026-12-02), na biegu 1 (zdalna, tylko docs) i 1b (lokalna, docs):
-# po sukcesie okno czeka ("=== GOTOWE"); przy jednym datasecie bez linii "pozostałe datasety";
-# zdalna mówi o zgodzie kolektora, lokalna -- "dowolny <pula>/<dataset>".
-if has "$RWB02R_OUT" '=== GOTOWE -- wynik polecenia powyżej. Enter = powrót do GUI' && ! has "$RWB02R_SUM" 'pozostałe datasety' \
+# po sukcesie okno NIE czeka (wlasciciel 10-27, potwierdzone 12-02 "A"), a niezamontowane datasety z wyniku
+# silnika ida do napisu GUI (wt_end); przy jednym datasecie bez linii "pozostałe datasety";
+# zdalna mowi o zgodzie kolektora, lokalna -- "dowolny <pula>/<dataset>".
+printf '0\tp0\n0\tobok\n0\thdd/restore\n0\t\n' > "$RW/answers"
+STUB_RESTORE_OUT='restore: ---- recovered, and not mounted ----\nrestore:   hdd/restore/docs (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.\nrestore:   hdd/restore/docs/x (canmount=noauto) -- the data is there and the mountpoint is empty until it is mounted.' rw_run "$RW/t-docs.json"
+RWB02M_OUT="$(cat "$RW/out")"
+if has "$RWB02M_OUT" 'Odzysk: gotowe -- NIE zamontowane: zfs mount hdd/restore/docs (i 1 dalszych)' && ! has "$RWB02M_OUT" 'Enter = powrót' \
+   && ! has "$RWB02R_SUM" 'pozostałe datasety' \
    && has "$RWB02R_WT" 'tylko tam zgoda na odzysk pozwala kolektorowi' && ! has "$RWB02R_WT" 'dowolny <pula>/<dataset>' \
    && has "$RWB02L_WT" 'dowolny <pula>/<dataset>, podpowiedź <pula>/restore.' && ! has "$RWB02L_WT" 'tylko tam zgoda na odzysk'; then
-    ok "restore (B02 #72/#74b/#74d): po sukcesie '=== GOTOWE' i czekanie; 1 dataset bez 'pozostałe datasety'; 'obok -- gdzie?' lokalnej bez zgody kolektora"
+    ok "restore (B02 #72/#74b/#74d): po sukcesie bez czekania, napis GUI 'NIE zamontowane: zfs mount ..' z wyniku silnika; 1 dataset bez 'pozostałe datasety'; 'obok -- gdzie?' lokalnej bez zgody kolektora"
 else
-    bad "restore (B02 #72/#74b/#74d)" "out: $(printf '%s' "$RWB02R_OUT" | grep -c GOTOWE)" "sum: $(printf '%s' "$RWB02R_SUM" | grep -c 'pozostałe')" "zdalna: $(printf '%s' "$RWB02R_WT" | grep -c 'kolektorowi')" "lokalna: $(printf '%s' "$RWB02L_WT" | grep -c 'dowolny')"
+    bad "restore (B02 #72/#74b/#74d)" "out: $(printf '%s' "$RWB02M_OUT" | tail -n 2)" "sum: $(printf '%s' "$RWB02R_SUM" | grep -c 'pozostałe')" "zdalna: $(printf '%s' "$RWB02R_WT" | grep -c 'kolektorowi')" "lokalna: $(printf '%s' "$RWB02L_WT" | grep -c 'dowolny')"
 fi
 
 # Kampania marudnego admina (2026-10-28): wybral starsza migawke (p1), na "dokad" dal Wstecz --
