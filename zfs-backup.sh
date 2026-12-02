@@ -12836,7 +12836,7 @@ cmd_seed() {
     {
         cat "$cpath"
         echo "STATE=seeding"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
 
     local base; base=$(snapget_local_base)
     if [ "$yes" -ne 1 ]; then
@@ -12959,7 +12959,7 @@ cmd_seed() {
         cat "$cpath"
         echo "STATE=seed_complete"
         printf 'SEED_COMPLETED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     # REV-20260802-033 F4 / owner decisions 13-14: set-endpoint is conditional,
     # not a standard step -- it is needed only when the address used by SSH
     # actually changes (a new host or port). A routed site-to-site VPN that
@@ -13577,7 +13577,7 @@ Nothing was recorded."
             write_client_field STATE                endpoint_verified
             write_client_field ENDPOINT_VERIFIED_AT "$(date '+%Y-%m-%d %H:%M:%S')"
             write_client_field ENDPOINT_VERIFIED_FOR "$LOAD_HOST:$LOAD_PORT"
-        } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+        } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
         log "client '$name': endpoint '$LOAD_HOST:$LOAD_PORT' verified -- every dataset answered PLAN=SNAPSHOT-ONLY. Ready for activate-client."
         return 0
     fi
@@ -13663,7 +13663,7 @@ If the peer has a genuinely new address, record it: $0 set-endpoint $name --host
         write_client_field STATE                endpoint_verified
         write_client_field ENDPOINT_VERIFIED_AT "$(date '+%Y-%m-%d %H:%M:%S')"
         write_client_field ENDPOINT_VERIFIED_FOR "$chosen"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     log "client '$name': endpoint '$chosen' verified, incremental-only confirmed for every dataset. Ready for activate-client."
 }
 
@@ -23461,7 +23461,7 @@ remove_local_relation() {
         cat "$cpath"
         echo "STATE=removed"
         printf 'REMOVED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     if client_paused "$name"; then rm -f "$(pause_marker_path "$name")" || :; fi
     relationship_dir_rmdir "$name"
     log "local relationship '$name' removed. The copies stay: ${MANAGED_DATASETS:-none recorded}"
@@ -23644,7 +23644,7 @@ cmd_remove_client() {
         cat "$cpath"
         echo "STATE=removed"
         printf 'REMOVED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
 
     # REV-20260804-045: teardown removes THIS relationship's operational
     # state and nothing else's -- exact path, no globbing.

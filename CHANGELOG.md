@@ -11,7 +11,7 @@ when they change how the tool is used.
   jobs as root's.
 - **GUI F3/F4 work from a delegated account** (#70): a relation record is readable by the account it
   names (0640, the account's group; set on every write and, for older records, by deploy); `status`
-  and `status --json` list the records the caller can read and count the others (`not_readable`)
+  and `status --json` list the records the caller can read and count the others (a line; `not_readable` in JSON)
   instead of refusing the whole answer.
 
 ## [1.0.41] — 2026-12-02

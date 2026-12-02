@@ -135,8 +135,8 @@ run: `ZFS_TUI_LANG=pl zfs-backup gui` or `--lang=pl`.
 Run by a delegated account (`~/zfs-snapshot-all/zfs-backup.sh gui` -- the `/usr/local/bin/zfs-backup`
 shortcut points into root's checkout), the GUI shows that account's own relations, copies and jobs,
 under the account's name. A relation record is readable by the account it names (mode 0640, the
-account's group); root's records and other accounts' are not, and `status` counts them as
-`not_readable`. Pausing a relation, which a restore does first, still needs root.
+account's group); root's records and other accounts' are not, plain `status` counts them in
+one line, `status --json` in `not_readable`. Pausing a relation, which a restore does first, still needs root.
 
 | Key | Window or action |
 |---|---|

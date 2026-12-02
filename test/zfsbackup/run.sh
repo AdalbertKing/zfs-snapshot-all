@@ -9578,6 +9578,26 @@ else
     bad "B03 #70: record_protect" "modes: '$b03_m' (want '640 $b03_g:600:600')" "changed: '$b03_n' (want 3)"
 fi
 
+# #70: EVERY rewrite of a record ends in record_protect. A `{ cat; ...} > .new && mv`
+# leaves the new file with the writer's umask and root's group, and the account
+# would lose its own record until the next deploy -- six such rewrites had no
+# chmod at all before B03 (seed, seed complete, verify-endpoint twice,
+# move-to-client, remove-client).
+b03_unprot=$(awk '/mv -f "\$\{cpath\}\.new" "\$cpath"/ {
+                    if ($0 ~ /record_protect "\$cpath"/) next
+                    n = FNR; ok = 0
+                    for (i = 1; i <= 2; i++) {
+                        if ((getline nx) <= 0) break
+                        if (nx ~ /record_protect "\$cpath"/) { ok = 1; break }
+                    }
+                    if (!ok) print n }' "$ZFSBACKUP")
+b03_mvs=$(grep -c 'mv -f "${cpath}.new" "$cpath"' "$ZFSBACKUP")
+if [ -z "$b03_unprot" ] && [ "$b03_mvs" -ge 10 ]; then
+    ok "B03 #70: every rewrite of a record ($b03_mvs) is followed by record_protect"
+else
+    bad "B03 #70: a record rewrite without record_protect" "lines: $b03_unprot" "rewrites found: $b03_mvs"
+fi
+
 # #70: status as a non-root account lists the records it may read and COUNTS the
 # others, instead of refusing the whole answer. Needs a real non-root runner: root
 # reads a 0000 file, so on the lab this case cannot be built.
