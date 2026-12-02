@@ -5227,6 +5227,16 @@ def common_base(roots):
     return "/".join(com) + "/" if com else ""
 
 
+# Nazwa datasetu, jaka ZFS przyjmie (zfs_namecheck: litery, cyfry, _ - . : spacja; pula od litery).
+# B01 (pve11, 2026-12-02): relacja lokalna bez linii w cronie dawala korzen "fz/bk/?/fz/src/data";
+# zfs-tree odrzucal CALE wywolanie i F4 pisal "brak kopii" przy kazdej relacji, takze tej z kopiami.
+_DS_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.: -]*(/[A-Za-z0-9_.: -]+)*$")
+
+
+def ds_name_ok(name):
+    return bool(name) and bool(_DS_NAME_RE.match(name))
+
+
 def kopie_copy_root(dst, src):
     """Sciezka kopii na tym hoscie z pary relacji: pull podaje pelna sciezke (konczy sie
     zrodlem), kopia lokalna -- baze, pod ktora kopia lezy jako baza/zrodlo."""
@@ -5252,7 +5262,7 @@ def kopie_groups(rows, data, now, ch):
             # a kopia lezy pod baza/zrodlo -- bez tego grupa pokazywala cale drzewo bazy,
             # z kopiami innych relacji. Pull podaje pelna sciezke (konczy sie zrodlem).
             d = kopie_copy_root(d, it.get("src"))
-            if d and ":" not in d and d not in roots:
+            if d and ":" not in d and ds_name_ok(d) and d not in roots:
                 roots.append(d)
         groups.append({"kind": "relation", "name": x["name"], "word": _(u"relacja %s") % x["name"],
                        "what": u"%s  %s" % (x.get("typ") or "", x.get("dir") or ""), "roots": roots, "note": "",
@@ -5307,7 +5317,7 @@ def kopie_copy_state(it, long=False):
     return u""
 
 
-def kopie_items(groups, tree):
+def kopie_items(groups, tree, err=None):
     """Wiersze lewego panelu: NA POCZATKU '.. [przegląd]' -- pula spoza relacji i replik
     (stare okna wyboru; wlasciciel 2026-11-18: na gorze, przypiety, jak '..' w mc), potem
     naglowki grup (nie do wyboru) i datasety (do wyboru)."""
@@ -5330,7 +5340,9 @@ def kopie_items(groups, tree):
                             "newest": int(d.get("newest") or 0), "type": d.get("type") or "filesystem",
                             "resume": bool(d.get("resume"))})
         if len(out) == n0:
-            out.append({"g": g, "note": g.get("note") or _(u"brak datasetów kopii na tym hoście")})
+            # Czytnik zawiodl: nie wiadomo, czy kopie sa -- powiedz to, nie "brak" (B01).
+            out.append({"g": g, "note": g.get("note") or (_(u"nie odczytano datasetów: %s") % err if err and g["roots"]
+                                                          else _(u"brak datasetów kopii na tym hoście"))})
     return out
 
 
@@ -6471,8 +6483,8 @@ class UI(object):
             for r in g["roots"]:
                 if r not in roots:
                     roots.append(r)
-        tree = load_ztree(self.repo, self.files, self.data, roots)[0] if roots else []
-        items = kopie_items(groups, tree)
+        tree, terr = load_ztree(self.repo, self.files, self.data, roots) if roots else ([], None)
+        items = kopie_items(groups, tree, terr)
         # Wiersz notatki (replika bez nosnika, relacja bez kopii) tez jest w tabeli -- operator
         # ma go widziec; akcji na nim nie ma (klawisze nizej).
         return items, [i for i, x in enumerate(items) if x.get("ds") or x.get("any") or x.get("note")]
@@ -6548,9 +6560,12 @@ class UI(object):
             if r and r.get("kind") == "run" and not r.get("static") and r["item"].get("kind") == "job":
                 rel = r["name"]
                 for j in run_jobs(r):
-                    dst = (job_src_dst(j)[1] or "")
+                    src, dst = job_src_dst(j)[:2]
+                    dst = dst or ""
                     if dst and dst not in ("-", "?") and ":" not in dst:
-                        ds = dst
+                        # kopia lokalna: cel w parze to BAZA, kopia lezy pod baza/zrodlo (B01, pve10
+                        # 2026-12-02: "Wskazane" pokazywalo hdd/backups i tak szlo do browse)
+                        ds = kopie_copy_root(dst, src if src not in (None, "-", "?") else "")
                         break
                 if r.get("past"):
                     at = r.get("end") or r.get("at")
@@ -6563,9 +6578,10 @@ class UI(object):
                     items = info.get("items") or []
                     if items:
                         it = items[min(self.pair_cursor, len(items) - 1)]
-                        dst = ((it.get("pair") or {}).get("dst") or "")
+                        pr = it.get("pair") or {}
+                        dst = pr.get("dst") or ""
                         if dst and ":" not in dst:
-                            ds = dst
+                            ds = kopie_copy_root(dst, pr.get("src"))
         if not rel:
             return
         items, selix = self.kopie_state()
@@ -6581,6 +6597,8 @@ class UI(object):
         if pick is None:
             self.message = _(u"relacja %s nie ma kopii na tym hoście -- nie ma czego przeglądać") % rel
             return
+        if ds and not any(items[i].get("ds") == ds for i in selix):
+            ds = None   # niczego takiego w F4 -- "Wskazane" nie zgaduje, okno zapyta
         self.cursor["odzysk"] = pick
         self.kopie_ctx = {"rel": rel, "dataset": ds, "at": at}
         if at:
