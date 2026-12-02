@@ -6604,7 +6604,8 @@ fi
 # see a writer that resolves in a HELPER it calls -- correct, but no longer the
 # one decision layer. A new number here is a prompt to look, not a failure to
 # paper over.
-writers=$(grep -c '^\s*atomic_replace_and_install ' "$ZFSBACKUP")
+# (add-replica's call carries its pin in front: ARI_PIN="$_pin" atomic_replace_and_install ...)
+writers=$(grep -c '^\s*\(ARI_PIN="[^"]*" \)\?atomic_replace_and_install ' "$ZFSBACKUP")
 resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # 9 writers / 12 resolvers, MEASURED on the merged tree rather than carried over
 # from either side. main had reached 8/11 and this branch adds set-bandwidth,
@@ -9558,76 +9559,92 @@ else
     bad "B03 #69: an unrecorded account sees itself first" "got: '$b03_other' (want 'fzt zfsbackup obcy')"
 fi
 
-# #70: a record is readable by the account it names (group = that account's group,
-# 0640); root's own and an unknown account's stay 0600. The suite runs as root on
-# the lab and as an ordinary user in CI: the named account is one whose group the
-# runner may set either way -- its own name, or `nobody` when it is root.
+# #70 / REV-20261202-B03 round 3: a record is readable by the account it names
+# through ONE POSIX ACL entry on that account's UID (stat 0640: the group-class bits
+# are the mask), and by nobody else; root's own and an unknown account's stay 0600
+# without ACL. Groups play no part. Real setfacl/getfacl where the work directory
+# takes an ACL (the lab, CI); the decision branches below are stubbed either way.
+# The named account: the runner itself when it is not root, `nobody` when it is.
 B03R="$WORK/b03rec"; rm -rf "$B03R"; mkdir -p "$B03R"
 if [ "$(id -u)" = 0 ]; then b03_u=nobody; else b03_u=$(id -un); fi
-b03_g=$(id -gn "$b03_u" 2>/dev/null)
-printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03R/a.conf"
-printf "CLIENT_NAME=b\nLOCAL_USER=''\n" > "$B03R/b.conf"
-printf 'CLIENT_NAME=c\nLOCAL_USER=nosuchuser-b03\n' > "$B03R/c.conf"
-chmod 0644 "$B03R"/*.conf
-# The group rule itself is tested below (B03 B1); here the account's group counts as its own.
-b03_n=$(record_group_exclusive() { return 0; }; record_protect_all "$B03R")
-b03_m=$(stat -c '%a %G' "$B03R/a.conf"):$(stat -c '%a' "$B03R/b.conf"):$(stat -c '%a' "$B03R/c.conf")
-if [ -n "$b03_g" ] && [ "$b03_m" = "640 $b03_g:600:600" ] && [ "$b03_n" = 3 ] \
-   && [ "$(record_group_exclusive() { return 0; }; record_protect_all "$B03R")" = 0 ]; then
-    ok "B03 #70: a record is 0640 to the account it names, 0600 for root's and an unknown account's; a second pass changes nothing"
+b03_id=$(id -u "$b03_u" 2>/dev/null)
+b03_acl=0
+: > "$B03R/probe"
+command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1 \
+    && setfacl -m "u:${b03_id:-0}:r" "$B03R/probe" 2>/dev/null && b03_acl=1
+rm -f "$B03R/probe"
+if [ "$b03_acl" = 1 ]; then
+    printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03R/a.conf"
+    printf "CLIENT_NAME=b\nLOCAL_USER=''\n" > "$B03R/b.conf"
+    printf 'CLIENT_NAME=c\nLOCAL_USER=nosuchuser-b03\n' > "$B03R/c.conf"
+    chmod 0644 "$B03R"/*.conf
+    # a stale grant from rounds 1-2 and foreign entries: a second user, a named group
+    setfacl -m "u:65533:r,g:0:r" "$B03R/a.conf"
+    # an archive with the rounds 1-2 grant, and a default ACL on the directory that
+    # would make a new temporary world-readable despite the umask
+    printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03R/a.conf.removed-1"; chmod 0644 "$B03R/a.conf.removed-1"
+    setfacl -d -m o::r "$B03R"
+    b03_dt=$( ( umask 077; record_tmp "$B03R/d.new" >/dev/null ); stat -c '%a' "$B03R/d.new"; rm -f "$B03R/d.new" )
+    setfacl -k "$B03R"
+    b03_n=$(record_protect_all "$B03R" 2>"$WORK/b03.err")
+    b03_m=$(stat -c '%a' "$B03R/a.conf"):$(stat -c '%a' "$B03R/b.conf"):$(stat -c '%a' "$B03R/c.conf")
+    if [ "$b03_m" = "640:600:600" ] && [ "$b03_n" = 4 ] && [ "$b03_dt" = 600 ] \
+       && record_access_is "$B03R/a.conf.removed-1" "$b03_id" \
+       && record_access_is "$B03R/a.conf" "$b03_id" && record_access_is "$B03R/b.conf" "" \
+       && record_access_is "$B03R/c.conf" "" && grep -q 'nosuchuser-b03 cannot read it: account nosuchuser-b03 has no user id' "$WORK/b03.err" \
+       && [ "$(record_protect_all "$B03R" 2>/dev/null)" = 0 ]; then
+        ok "B03 #70: one ACL entry for the account a record names (stat 0640), foreign entries dropped, archives too; root's and an unknown account's root-only with a reason; a temporary is 0600 under a default ACL; a second pass changes nothing"
+    else
+        bad "B03 #70: record_protect (ACL)" "modes: '$b03_m' (want 640:600:600), changed '$b03_n' (want 4), tmp under a default ACL: $b03_dt" "acl a: $(getfacl -n -c "$B03R/a.conf" 2>&1 | tr '\n' ' ') err: $(cat "$WORK/b03.err")"
+    fi
 else
-    bad "B03 #70: record_protect" "modes: '$b03_m' (want '640 $b03_g:600:600')" "changed: '$b03_n' (want 3)"
+    echo "SKIP B03 #70: real ACL on $WORK (setfacl/getfacl missing or the filesystem takes no ACL)"
 fi
 
-# REV-20261202-B03 B1 (Reviewer): two delegated accounts sharing a group. With
-# LOCAL_USER=a and b in a's group (as primary or supplementary), 0640 would let b
-# read a's record. record_group_exclusive must prove nobody else is in the group;
-# anything else leaves 0600 and a line on stderr. getent/id stubbed: the decision,
-# not the host's accounts.
-b03x() {   # <passwd> <group> -> "rc|why"
-    ( id() { case "$1" in -g) echo 1001 ;; *) echo a ;; esac; }
-      getent() { case "$1" in passwd) printf '%b' "$B03X_P" ;; group) printf '%b' "$B03X_G" ;; esac; }
-      B03X_P="$1" B03X_G="$2"; w=$(record_group_exclusive a); echo "$?|$w" )
-}
-b03x1=$(b03x 'a:x:1001:1001::/h:/bin/sh\nb:x:1002:1002::/h:/bin/sh\n' 'a:x:1001:\nb:x:1002:\nzfsalert:x:999:a,b\n')
-b03x2=$(b03x 'a:x:1001:1001::/h:/bin/sh\nb:x:1002:1001::/h:/bin/sh\n' 'a:x:1001:\n')
-b03x3=$(b03x 'a:x:1001:1001::/h:/bin/sh\nb:x:1002:1002::/h:/bin/sh\n' 'a:x:1001:b\nb:x:1002:\n')
-b03x4=$(b03x 'a:x:1001:1001::/h:/bin/sh\n' 'a:x:1001:a\nalias:x:1001:b\n')
-b03x5=$(b03x 'a:x:1001:1001::/h:/bin/sh\n' 'a:x:1001:a\n')
-b03x6=$( ( PATH=/nonexistent-b03; id() { echo 1001; }; record_group_exclusive a; echo "|$?" ) 2>&1 )
-B03F="$WORK/b03shared.conf"; printf 'CLIENT_NAME=a\nLOCAL_USER=%s\n' "$b03_u" > "$B03F"; chmod 0644 "$B03F"
-b03f=$( ( record_group_exclusive() { printf 'group 1001 also has the member b'; return 1; }; record_protect "$B03F" ) 2>&1 )
-if [ "$b03x1" = "0|" ] && [ "$b03x5" = "0|" ] \
-   && [ "$b03x2" = "1|group 1001 is also the primary group of b" ] \
-   && [ "$b03x3" = "1|group 1001 also has the member b" ] \
-   && [ "$b03x4" = "1|group 1001 also has the member b" ] \
-   && case "$b03x6" in *"getent is missing"*"|1") true ;; *) false ;; esac \
-   && [ "$(stat -c '%a' "$B03F")" = 600 ] \
-   && case "$b03f" in *"stays root-only (0600): group 1001 also has the member b"*) true ;; *) false ;; esac; then
-    ok "B03 B1: the account's group is granted only when nobody else is in it (shared primary, supplementary member, a second group on the same GID, no getent -> 0600 with a reason)"
+# Every way it can fail ends root-only with a reason, or -- when not even root-only
+# can be proved -- unpublished: no setfacl on PATH, setfacl refusing (a filesystem
+# without ACLs), a read-back that is not the grant. The temporary is 0600 from
+# birth whatever the umask, and a refused publish leaves the old record as it was.
+B03F="$WORK/b03f"; rm -rf "$B03F"; mkdir -p "$B03F/bin"
+for b03_c in id stat chmod chown sed grep sort ls cut rm mv cat getfacl getent; do
+    b03_p=$(command -v "$b03_c" 2>/dev/null) && ln -sf "$b03_p" "$B03F/bin/$b03_c"
+done
+b03_rec() { printf 'CLIENT_NAME=f\nLOCAL_USER=%s\n' "$b03_u"; }
+b03_t1=$( ( umask 022; b03_rec > "$(record_tmp "$B03F/r1.conf.new")"; stat -c '%a' "$B03F/r1.conf.new"
+            PATH="$B03F/bin"; record_publish "$B03F/r1.conf.new" "$B03F/r1.conf"; echo "rc=$?" ) 2>&1 )
+b03_t2=$( ( umask 022; setfacl() { [ "$1" = -b ] && return 0; return 1; }
+            b03_rec > "$(record_tmp "$B03F/r2.conf.new")"; record_publish "$B03F/r2.conf.new" "$B03F/r2.conf"; echo "rc=$?" ) 2>&1 )
+printf 'CLIENT_NAME=f\nLOCAL_USER=root\nOLD=1\n' > "$B03F/r3.conf"; chmod 0600 "$B03F/r3.conf"
+b03_t3=$( ( setfacl() { return 0; }
+            getfacl() { printf 'user::rw-\nuser:4242:r--\ngroup::---\nmask::r--\nother::---\n'; }
+            b03_rec > "$(record_tmp "$B03F/r3.conf.new")"; record_publish "$B03F/r3.conf.new" "$B03F/r3.conf"; echo "rc=$?" ) 2>&1 )
+b03_pre=$(printf 'x\n' > "$B03F/pre.new"; chmod 0644 "$B03F/pre.new"; ( umask 000; record_tmp "$B03F/pre.new" >/dev/null ); stat -c '%a' "$B03F/pre.new")
+case "$b03_t1" in "600"*) b03_ok1=1 ;; *) b03_ok1=0 ;; esac
+if [ "$b03_ok1" = 1 ] && case "$b03_t1" in *"setfacl is missing (install the 'acl' package)"*"rc=0") true ;; *) false ;; esac \
+   && [ "$(stat -c '%a' "$B03F/r1.conf")" = 600 ] && record_access_is "$B03F/r1.conf" "" \
+   && case "$b03_t2" in *"setfacl refused"*"acltype=posixacl"*"rc=0") true ;; *) false ;; esac \
+   && [ "$(stat -c '%a' "$B03F/r2.conf")" = 600 ] \
+   && case "$b03_t3" in *"read back is not exactly"*"root-only access could not be verified -- not published"*"rc=1") true ;; *) false ;; esac \
+   && [ ! -e "$B03F/r3.conf.new" ] && grep -q '^OLD=1$' "$B03F/r3.conf" && [ "$b03_pre" = 600 ]; then
+    ok "B03 round 3: no setfacl, a refusing setfacl -> root-only with the reason; an unprovable read-back -> not published, old record kept; the temporary is 0600 from birth"
 else
-    bad "B03 B1: record_group_exclusive" "own=[$b03x1] shared-primary=[$b03x2] member=[$b03x3] same-gid=[$b03x4] self=[$b03x5] no-getent=[$b03x6]" "protect: mode $(stat -c '%a' "$B03F") [$b03f]"
+    bad "B03 round 3: failure paths" "missing=[$b03_t1] refused=[$b03_t2]" "readback=[$b03_t3] r3=$(cat "$B03F/r3.conf" 2>&1 | tr '\n' ' ') pre=$b03_pre"
 fi
-rm -f "$B03F"
+rm -rf "$B03F"
 
-# #70: EVERY rewrite of a record ends in record_protect. A `{ cat; ...} > .new && mv`
-# leaves the new file with the writer's umask and root's group, and the account
-# would lose its own record until the next deploy -- six such rewrites had no
-# chmod at all before B03 (seed, seed complete, verify-endpoint twice,
-# move-to-client, remove-client).
-b03_unprot=$(awk '/mv -f "\$\{cpath\}\.new" "\$cpath"/ {
-                    if ($0 ~ /record_protect "\$cpath"/) next
-                    n = FNR; ok = 0
-                    for (i = 1; i <= 2; i++) {
-                        if ((getline nx) <= 0) break
-                        if (nx ~ /record_protect "\$cpath"/) { ok = 1; break }
-                    }
-                    if (!ok) print n }' "$ZFSBACKUP")
-b03_mvs=$(grep -c 'mv -f "${cpath}.new" "$cpath"' "$ZFSBACKUP")
-if [ -z "$b03_unprot" ] && [ "$b03_mvs" -ge 10 ]; then
-    ok "B03 #70: every rewrite of a record ($b03_mvs) is followed by record_protect"
+# #70 / round 3: EVERY write of a record goes through record_tmp (0600 before a byte
+# is written) and record_publish (protected before it is moved into place). A bare
+# `> "${cpath}.new"`, `mv -f ... "$cpath"` or a record_protect after the move would
+# publish an unprotected file, or grant on a version other than the one read.
+b03_bare=$(grep -n -E '> "\$\{(cpath|_lbc)\}\.new"|mv -f "\$\{?(cpath|_lbc|out)\}?(\.new)?" "\$(cpath|_lbc)"|record_protect "\$(cpath|_lbc)"|cp -p "\$cpath"' "$ZFSBACKUP" | head -5)
+b03_tmp=$(grep -c 'record_tmp "' "$ZFSBACKUP"); b03_pub=$(grep -c 'record_publish "' "$ZFSBACKUP")
+# move-to-client writes both records into mktemp files and moves them after the
+# install: they are protected before it (the rename keeps the inode).
+grep -q 'record_protect "$to_tmp" && record_protect "$from_tmp"' "$ZFSBACKUP" || b03_bare="$b03_bare move-to-client"
+if [ -z "$b03_bare" ] && [ "$b03_tmp" -ge 16 ] && [ "$b03_pub" -ge 16 ]; then
+    ok "B03 round 3: every record write is record_tmp + record_publish ($b03_tmp/$b03_pub), no bare .new, mv or post-move record_protect"
 else
-    bad "B03 #70: a record rewrite without record_protect" "lines: $b03_unprot" "rewrites found: $b03_mvs"
+    bad "B03 round 3: a record write outside record_tmp/record_publish" "lines: $b03_bare" "record_tmp: $b03_tmp record_publish: $b03_pub"
 fi
 
 # #70: status as a non-root account lists the records it may read and COUNTS the
@@ -15834,7 +15851,7 @@ b04_carry() {   # <name> <given> [var=value ...] -> the state after the carry, o
     ( source "$ZFSBACKUP" >/dev/null 2>&1
       name="$1" _given=" $2 " config="$CI4/c.conf" SCHEDULE_CONF_GLOB="$CI4/none"; shift 2
       pref="replica_" rec=1 media="removable" notify="" history="" mon_warn="" mon_crit=""
-      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam=""; xchild=(); mguids=()
+      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam="" xother="" xverbatim="" mon_off="" sched=""; xchild=(); mguids=()
       for _a in "$@"; do eval "$_a"; done
       replica_carry_installed >/dev/null 2>&1
       printf 'p=%s pref=%s m=%s r=%s n=%s w=%s c=%s fam=%s x=%s g=%s oi=%s k=%s raw=%s' \
@@ -15848,10 +15865,10 @@ c4d=$(b04_carry ak "--source --dst")
 c4e=$(b04_carry nowa "--source --dst")
 if [ "$c4a" = 'p=1 pref=replica_ m=removable r=1 n=ops w=8d c=12d fam=__replicate_,vzdump x=^hdd/backups/x$ g=4242 777 oi=yes k= raw=0' ] \
    && [ "$c4b" = 'p=0 pref=rx_ m=removable r=1 n=ops w=8d c=12d fam= x=^hdd/backups/x$ g=4242 777 oi=yes k= raw=0' ] \
-   && [ "$c4c" = 'p=1 pref=replica_ m= r=1 n= w=8d c=12d fam=__replicate_,vzdump x= g= oi= k= raw=0' ] \
+   && [ "$c4c" = 'p=1 pref=replica_ m= r=1 n= w=8d c=12d fam=__replicate_,vzdump x= g= oi=yes k= raw=0' ] \
    && [ "$c4d" = 'p=0 pref=replica_ m= r=0 n= w= c= fam= x= g= oi= k=12 raw=1' ] \
    && [ "$c4e" = 'p=0 pref=replica_ m=removable r=1 n= w= c= fam= x= g= oi= k= raw=0' ]; then
-    ok "B04 addreplica: an edit keeps the options it does not name (passive, -E/-X, GUIDs, on-insert, notify, monitor, keep, raw); a named mode drops -E, --fixed drops GUIDs/on-insert; a new name gets the defaults"
+    ok "B04 addreplica: an edit keeps the options it does not name (passive, -E/-X, GUIDs, on-insert, notify, monitor, keep, raw); a named mode drops -E, --fixed drops the GUIDs but not on-insert (round 3); a new name gets the defaults"
 else
     bad "B04 addreplica: carry from the installed section" "a=[$c4a]" "b=[$c4b]" "c=[$c4c]" "d=[$c4d]" "e=[$c4e]"
 fi
@@ -15875,7 +15892,7 @@ b04_plan() {   # <section body> -> "same" | "diff:<lines>" | "refused:<msg>"
     r=$( ( source "$ZFSBACKUP" >/dev/null 2>&1
       name=pl _given=" --source --dst " config="$d/before.conf" SCHEDULE_CONF_GLOB="$d/none" GENCRON="$REPO/gen-cron.sh"
       pref="replica_" rec=1 media="removable" notify="" history="" mon_warn="" mon_crit="" mon_off=""
-      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam="" xother="" xverbatim=""; xchild=(); mguids=()
+      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam="" xother="" xverbatim="" sched=""; xchild=(); mguids=()
       # die exits: probe in a child first, then carry here for the variables.
       ( replica_carry_installed >/dev/null 2>"$d/err" ) || { echo "refused:$(tr '\n' ' ' < "$d/err")"; exit 0; }
       replica_carry_installed >/dev/null 2>&1
@@ -15885,7 +15902,10 @@ b04_plan() {   # <section body> -> "same" | "diff:<lines>" | "refused:<msg>"
       [ -z "$xother" ] || xflags="$xother${xflags:+ $xflags}"
       [ -z "$xverbatim" ] || xflags="$xverbatim"
       replica_section_upsert "$d/after.conf" pl hdd/backups usb/replica "0 22 * * *" "$pref" "$rec" "$media" "$notify" "$history" \
-          "$mon_warn" "$mon_crit" "$passive" "$xflags" "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" ) 2>&1 )
+          "$mon_warn" "$mon_crit" "$passive" "$xflags" "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off"
+      [ -z "${B04P_DROP:-}" ] || sed -i "/^[[:space:]]*$B04P_DROP[[:space:]]*=/d" "$d/after.conf"
+      ( replica_lossless_gate "$(replica_section_read "$d/before.conf" pl)" "$(replica_section_read "$d/after.conf" pl)" ) >/dev/null 2>"$d/gerr" \
+          || { echo "refused:gate:$(tr '\n' ' ' < "$d/gerr")"; exit 0; } ) 2>&1 )
     case "$r" in refused:*) printf '%s' "$r"; rm -rf "$d"; return ;; esac
     bash "$REPO/gen-cron.sh" -c "$d/before.conf" 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/b.cron"
     bash "$REPO/gen-cron.sh" -c "$d/after.conf" 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/a.cron"
@@ -15903,6 +15923,96 @@ if [ "$b04p1" = same ] && [ "$b04p2" = same ] && [ "$b04p3" = same ] \
     ok "B04 B1: a source-only edit leaves the generated crontab unchanged (YES/Yes, raw = true, -i before -E, -iE/-iX, monitor = no); a value gen-cron would not read refuses the edit"
 else
     bad "B04 B1: lossless carry" "p1=[$b04p1]" "p2=[$b04p2]" "p3=[$b04p3]" "p4=[$b04p4]" "p5=[$b04p5]"
+fi
+# REV-20261202-B04 round 3: lossless or refused. Cases the round-2 carry lost or the
+# Reviewer named: on_insert on a FIXED medium (gen-cron reads it whatever the
+# medium), comments as gen-cron strips them, a duplicate field (gen-cron refuses),
+# and a planted writer that cannot write a field -- the gate must refuse it.
+b04p6=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\ton_insert = YES\n')
+b04p7=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_ # own family\n#\tkeep      = 3\n\tnotify    = ops\n')
+b04p8=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\tprefix    = rq_\n')
+b04p9=$(B04P_DROP=media_guids b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\tmedia_guids = 4242,777\n')
+if [ "$b04p6" = same ] && [ "$b04p7" = same ] \
+   && case "$b04p8" in "refused:"*"prefix is given twice"*) true ;; *) false ;; esac \
+   && case "$b04p9" in "refused:gate:"*"media_guids: '4242,777' -> ''"*"--replace"*) true ;; *) false ;; esac; then
+    ok "B04 round 3: on_insert on a fixed medium and a commented section come through a source-only edit unchanged; a duplicate field refuses; a field the writer drops is refused by the gate"
+else
+    bad "B04 round 3: carry + gate" "p6=[$b04p6] p7=[$b04p7]" "p8=[$b04p8]" "p9=[$b04p9]"
+fi
+# The upsert removes the section as gen-cron names it: "[replica: pl ]" with a CR
+# is the same section and must not stay beside the new one (two jobs, one medium).
+printf '[defaults]\n\thost_label = h\n[replica: up ]\r\n\tsource = a/b\n[replica:other]\n\tsource = c/d\n' > "$CI4/up.conf"
+( source "$ZFSBACKUP" >/dev/null 2>&1
+  replica_section_upsert "$CI4/up.conf" up a/b usb/r "0 1 * * *" replica_ 1 removable "" "" ) >/dev/null 2>&1
+if [ "$(grep -c 'replica:' "$CI4/up.conf")" = 2 ] && grep -q '^\[replica:up\]$' "$CI4/up.conf" && grep -q '^\[replica:other\]$' "$CI4/up.conf"; then
+    ok "B04 round 3: the upsert replaces a section whose header gen-cron reads with spaces or a CR, and leaves the next section alone"
+else
+    bad "B04 round 3: upsert header matching" "$(tr '\r\n' '^|' < "$CI4/up.conf")"
+fi
+# Tied fields: a named mode drops what gen-cron refuses with it and keeps what it
+# accepts -- keep goes with --passive, stays with --prefix.
+c4f=$(b04_carry ak "--source --dst --passive" passive=1)
+c4g=$(b04_carry ak "--source --dst --prefix" pref=zz_)
+if case "$c4f" in *" k= "*) true ;; *) false ;; esac && case "$c4g" in *" k=12 "*) true ;; *) false ;; esac; then
+    ok "B04 round 3: keep is dropped by a named --passive (gen-cron refuses both) and kept by a named --prefix"
+else
+    bad "B04 round 3: tied keep" "passive: $c4f" "prefix: $c4g"
+fi
+# The gate itself, on effective values: canonical spellings compare equal (YES, true,
+# history all, monitor yes, '#' comments, -iE = -i -E); order inside the options
+# that are not -X/-E counts; on-insert as a schedule is the trigger itself.
+b04_gate() {   # <given> <old body> <new body> [sched] -> pass | refused:<msg>
+    printf '[replica:g]\n%b' "$2" > "$CI4/go.conf"; printf '[replica:g]\n%b' "$3" > "$CI4/gn.conf"
+    ( source "$ZFSBACKUP" >/dev/null 2>&1; name=g _given=" $1 " sched="${4:-}" GENCRON="$REPO/gen-cron.sh"
+      ( replica_lossless_gate "$(replica_section_read "$CI4/go.conf" g)" "$(replica_section_read "$CI4/gn.conf" g)" ) >/dev/null 2>"$CI4/gerr" \
+          && echo pass || echo "refused:$(tr '\n' ' ' < "$CI4/gerr")" )
+}
+g1=$(b04_gate "--source --dst" '\tpassive = YES\n\trecursive = Yes\n\thistory = all\n\tmonitor = yes\n\traw = true\n\tnotify = ops # x\n\tflags = -iE vzdump\n' '\tpassive = yes\n\trecursive = yes\n\traw = yes\n\tnotify = ops\n\tflags = -i -E vzdump\n')
+g2=$(b04_gate "--source --dst" '\tflags = -i -s\n' '\tflags = -s -i\n')
+g3=$(b04_gate "--source --dst --passive" '\tprefix = r_\n\tkeep = 4\n\tflags = -E a\n' '\tpassive = yes\n')
+g4=$(b04_gate "--source --dst --schedule" '\tschedule = on-insert\n' '\tschedule = 0 1 * * *\n\ton_insert = yes\n' '0 1 * * *')
+g5=$(b04_gate "--source --dst --schedule" '\tschedule = on-insert\n' '\tschedule = 0 1 * * *\n' '0 1 * * *')
+g6=$(b04_gate "--source --dst" '\tmedia = removable\n\tmedia_guids = 1,2\n\tvacuum = a:3\n' '\tmedia = removable\n')
+if [ "$g1" = pass ] && [ "$g3" = pass ] && [ "$g4" = pass ] \
+   && case "$g2" in *"flags.other: '-i -s' -> '-s -i'"*) true ;; *) false ;; esac \
+   && case "$g5" in *"on_insert: 'yes' -> 'no'"*) true ;; *) false ;; esac \
+   && case "$g6" in *"media_guids: '1,2' -> ''"*"vacuum: 'a:3' -> ''"*|*"vacuum: 'a:3' -> ''"*"media_guids: '1,2' -> ''"*) true ;; *) false ;; esac; then
+    ok "B04 round 3: the gate compares effective values (YES/true/defaults/comments/-iE equal), refuses a reordered option list, a lost on-insert trigger and every unnamed field that changes"
+else
+    bad "B04 round 3: replica_lossless_gate" "g1=[$g1] g2=[$g2] g3=[$g3]" "g4=[$g4] g5=[$g5] g6=[$g6]"
+fi
+# The pin and the commit lock: the candidate was made from one config; when the file
+# changed in between (here: another section added), the install refuses and leaves
+# the other change in place; unchanged, it swaps. The lock is held through the
+# install (gen-cron, stubbed, cannot take it).
+b04_ari() {   # <pin|-> <mutate 0|1> -> rc:<rc> lockheld:<y|n> + the config's [x] line count
+    local d="$CI4/ari"; rm -rf "$d"; mkdir -p "$d"
+    printf '[defaults]\n\thost_label = h\n' > "$d/c.conf"; printf '[defaults]\n\thost_label = h\n\n[replica:new]\n' > "$d/w.conf"
+    local pin; pin=$(cksum < "$d/c.conf"); [ "$1" = - ] && pin=""
+    [ "$2" = 1 ] && printf '\n[replica:x]\n' >> "$d/c.conf"
+    ( source "$ZFSBACKUP" >/dev/null 2>&1
+      gencron_as_target() { case "$*" in *--install*) flock -n "$d/.zfsbackup-commit.lock" true && echo free > "$d/lk" || echo held > "$d/lk" ;; esac; return 0; }
+      crontab_for_target() { :; }; assert_block_runnable_by() { return 0; }; quiesce_whitelist_warn() { :; }
+      warn_if_block_has_other_source() { :; }; cron_target_user() { echo root; }
+      ARI_PIN="$pin" atomic_replace_and_install "$d/c.conf" "$d/w.conf" ) >"$d/out" 2>&1
+    printf 'rc:%s lock:%s new:%s x:%s w:%s' "$?" "$(cat "$d/lk" 2>/dev/null)" "$(grep -c 'replica:new' "$d/c.conf")" "$(grep -c 'replica:x' "$d/c.conf")" "$([ -e "$d/w.conf" ] && echo left || echo gone)"
+}
+a1=$(b04_ari pin 0); a2=$(b04_ari pin 1); a2o=$(cat "$CI4/ari/out"); a3=$(b04_ari - 1)
+if [ "$a1" = "rc:0 lock:held new:1 x:0 w:gone" ] && [ "$a2" = "rc:1 lock: new:0 x:1 w:gone" ] \
+   && printf '%s' "$a2o" | grep -q 'changed after this edit read it' && [ "$a3" = "rc:0 lock:held new:1 x:0 w:gone" ]; then
+    ok "B04 round 3: a pinned install refuses when the config changed in between (the other change stays), swaps when it did not; the commit lock is held through the install"
+else
+    bad "B04 round 3: pin + commit lock" "same=[$a1] changed=[$a2] (out: $a2o)" "unpinned=[$a3]"
+fi
+# Wiring: cmd_add_replica gates before the plan is shown, and pins its install.
+b04_fn=$(sed -n '/^cmd_add_replica() {/,/^}/p' "$ZFSBACKUP")
+b04_g=$(printf '%s\n' "$b04_fn" | grep -n 'replica_lossless_gate' | head -1 | cut -d: -f1)
+b04_s=$(printf '%s\n' "$b04_fn" | grep -n 'show_activation_proposal "$config" "$cand"' | head -1 | cut -d: -f1)
+if [ -n "$b04_g" ] && [ -n "$b04_s" ] && [ "$b04_g" -lt "$b04_s" ] \
+   && printf '%s\n' "$b04_fn" | grep -q 'ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand"'; then
+    ok "B04 round 3: add-replica runs the gate before the plan and pins its install"
+else
+    bad "B04 round 3: gate/pin wiring in cmd_add_replica" "gate line $b04_g, plan line $b04_s"
 fi
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---

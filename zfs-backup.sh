@@ -6772,6 +6772,23 @@ atomic_replace_and_install() {
         quiesce_whitelist_warn "$(cron_target_user)" "$_blk"
     fi
     rm -f "$_blk"
+    # REV-20261202-B04 round 3: ONE COMMIT AT A TIME per config. Every writer through
+    # this door takes the config's commit lock (a file beside it) and holds it
+    # through the swap and the install. Only a caller that pinned the config it read
+    # (ARI_PIN: add-replica, cksum or "absent") is also refused when the file is no
+    # longer that one -- another edit got there first, in any section. The other
+    # writers do not pin yet: they are serialised, not checked for staleness.
+    local _arl _arlf; _arlf="$(dirname "$realfile")/.zfsbackup-commit.lock"
+    # Opened for reading: flock needs only a descriptor, so a lock file another
+    # account created (0644) serves this one too.
+    { [ -e "$_arlf" ] || ( umask 022; : >> "$_arlf" ); } && exec {_arl}<"$_arlf" \
+        || { rm -f "$workfile"; die "could not open the commit lock $_arlf -- nothing was touched"; }
+    flock -w 60 "$_arl" || { rm -f "$workfile"; die "another change to $realfile is being installed (commit lock held for 60 s) -- nothing was touched; run this again"; }
+    if [ -n "${ARI_PIN:-}" ]; then
+        local _now="absent"
+        [ ! -e "$realfile" ] || _now=$(cksum < "$realfile" 2>/dev/null) || _now="unreadable"
+        [ "$_now" = "$ARI_PIN" ] || { rm -f "$workfile"; die "$realfile changed after this edit read it -- another change came first. Nothing was touched; run the command again on the new file."; }
+    fi
     local backup="" crontab_backup
     crontab_backup=$(mktemp) || { rm -f "$workfile"; die "mktemp failed for crontab backup"; }
     crontab_for_target > "$crontab_backup" 2>/dev/null
@@ -6804,6 +6821,7 @@ atomic_replace_and_install() {
     fi
     [ -n "$backup" ] && rm -f "$backup"
     rm -f "$crontab_backup"
+    exec {_arl}>&-
 }
 
 # ------------------------------------------------------------------------------
@@ -7146,9 +7164,18 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
     local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}"
     local tmp; tmp=$(mktemp) || return 1
-    awk -v want="[replica:$name]" '
-        $0 == want { skip=1; next }
-        skip && /^[[]/ { skip=0 }
+    # REV-20261202-B04 round 3: the header as gen-cron reads it ('#' ends the line,
+    # trimmed, kind and name trimmed around ':') -- "[replica: x]" or a CR at the end
+    # is the same section, and must not survive next to the new one.
+    awk -v want="replica:$name" '
+        function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
+        { line = $0; sub(/#.*/, "", line); t = trim(line) }
+        t ~ /^\[.+\]$/ {
+            h = trim(substr(t, 2, length(t) - 2))
+            if (index(h, ":")) h = trim(substr(h, 1, index(h, ":") - 1)) ":" trim(substr(h, index(h, ":") + 1))
+            skip = (h == want)
+            if (skip) next
+        }
         skip { next }
         { print }
     ' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
@@ -8825,28 +8852,38 @@ pvesr_targets_under() {
 # existing name used to rewrite the section from its arguments alone, so an edit
 # from the command line that named only the sources dropped --passive, the
 # exclusions, the disk GUIDs and on-insert -- and without --passive the replica got
-# prefix=replica_: a new snapshot family and a full send to the medium. Now every
-# option this call does not name is taken from the installed section. Sources and
-# --dst are still required: they are what the replica is. A field that depends on
-# the mode (keep, vacuum, -E) is carried only when the mode is not named either; the
-# disk's GUIDs and on-insert only for a removable medium. Clearing a field from the
-# command line = --replace with the full set (the GUI always sends --replace).
-# Runs in cmd_add_replica's scope: reads _given/name/config, sets its locals.
+# prefix=replica_: a new snapshot family and a full send to the medium.
+#
+# REV-20261202-B04 round 3 (design 6cbd476f, ruling ACCEPTED-WITH-CHANGE): without
+# --replace an edit changes only the fields the call names and the fields gen-cron
+# ties to them (mode -> keep, vacuum, -E; history -> vacuum; medium -> media_guids);
+# everything else comes out with the same effective value, or the edit is refused
+# before anything is written. Three parts:
+#   * the carry (here): every field read on its own, the way gen-cron reads it
+#     (replica_section_read: '#' ends a line, duplicate or unknown field refused);
+#     on_insert whatever the medium (gen-cron.sh:3425); a tied field kept while
+#     gen-cron accepts it with the result, else dropped and said;
+#   * the gate (replica_lossless_gate): old and candidate section compared field by
+#     field, after the candidate is composed and before plan or install;
+#   * the pin: the whole config is fingerprinted when the candidate is copied from
+#     it, and atomic_replace_and_install refuses, under the config's commit lock,
+#     when the file is no longer that one (another edit in between, any section).
+# Clearing a field from the command line = --replace with the full set (the GUI
+# always sends --replace). Runs in cmd_add_replica's scope: reads _given/name/config,
+# sets its locals.
 replica_carry_installed() {
-    local _rcf _rcs="" _rck _rcv _rcn="" _rcmode=0 _rcmedia=0 _rclc _rcmon=""
+    local _rcf _rcs="" _rck _rcv _rcn="" _rcd="" _rcmode=0 _rcmedia=0 _rclc _rcmon="" _rcsched="" _rcoi="" _rcmg=""
     for _rcf in ${config:+"$config"} ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do
         [ -r "$_rcf" ] || continue
-        _rcs=$(awk -v h="[replica:$name]" '
-            function trim(x) { sub(/^[ \t]+/, "", x); sub(/[ \t]+$/, "", x); return x }
-            /^[ \t]*\[/ { inr = (trim($0) == h); if (inr) found = 1; next }
-            inr && index($0, "=") { k = trim(substr($0, 1, index($0, "=") - 1)); v = trim(substr($0, index($0, "=") + 1)); print k "\t" v }
-            END { if (found) print "\t" }' "$_rcf")
+        _rcs=$(replica_section_read "$_rcf" "$name") || die "add-replica: cannot read $_rcf -- nothing was changed"
         [ -n "$_rcs" ] && break
     done
     [ -n "$_rcs" ] || return 0
+    replica_section_refuse_bad "$_rcs" "$_rcf"
+    REPLICA_CARRY_PAIRS="$_rcs"
     _rcg() { case "$_given" in *" $1 "*) return 0 ;; esac; return 1; }
-    # REV-20261202-B04 B1: a value is read the way gen-cron reads it, or the edit is
-    # refused before anything is written -- never a silent default.
+    # A value is read the way gen-cron reads it, or the edit is refused before
+    # anything is written -- never a silent default.
     #   passive, recursive, on_insert: resolve_bool_field (yes/no, any case);
     #   raw: yes|1|true / no|0|false (as written); monitor: yes|no.
     _rcbool() {   # <field> <value> -> stdout 1/0, or die
@@ -8862,8 +8899,10 @@ replica_carry_installed() {
     fi
     [ "$_rcmedia" = 1 ] && media=""
     _rcg --recursive || rec=0
+    REPLICA_CARRIED_E=0
     while IFS=$'\t' read -r _rck _rcv; do
         case "$_rck" in
+            schedule)     _rcsched="$_rcv"; _rcg --schedule || { sched="$_rcv"; _rcn="$_rcn schedule"; } ;;
             passive)      [ "$_rcmode" = 1 ] && { _rclc=$(_rcbool passive "$_rcv") || exit 1; passive="$_rclc"; _rcn="$_rcn passive"; } ;;
             prefix)       [ "$_rcmode" = 1 ] && { pref="$_rcv"; _rcn="$_rcn prefix"; } ;;
             media)        [ "$_rcmedia" = 1 ] && { media="$_rcv"; _rcn="$_rcn media"; } ;;
@@ -8879,44 +8918,99 @@ replica_carry_installed() {
                               ''|no|0|false) ;;
                               *) die "add-replica: [replica:$name] has raw = '$_rcv' -- gen-cron reads yes|1|true or no|0|false; fix the section, or give the whole set with --replace" ;;
                           esac ;;
-            keep)         [ "$_rcmode" = 1 ] && ! _rcg --keep && ! _rcg --vacuum && { keep="$_rcv"; _rcn="$_rcn keep"; } ;;
-            vacuum)       [ "$_rcmode" = 1 ] && ! _rcg --keep && ! _rcg --vacuum && { vacuum="$_rcv"; _rcn="$_rcn vacuum"; } ;;
+            keep)         _rcg --keep || { keep="$_rcv"; _rcn="$_rcn keep"; } ;;
+            vacuum)       _rcg --vacuum || { vacuum="$_rcv"; _rcn="$_rcn vacuum"; } ;;
             flags)        replica_carry_flags "$_rcv" || exit 1; _rcn="$_rcn flags" ;;
+            on_insert)    _rcoi="$_rcv" ;;
+            media_guids)  _rcmg="$_rcv" ;;
         esac
     done <<< "$_rcs"
     # monitor = no is kept unless this call sets thresholds of its own (gen-cron refuses both).
     if [ "$_rcmon" = no ] && ! _rcg --monitor-warn && ! _rcg --monitor-crit; then
         mon_off=no; _rcn="$_rcn monitor"
     fi
-    # The disk's identity and the plug-in trigger belong to a removable medium only.
-    if [ -n "$media" ]; then
-        while IFS=$'\t' read -r _rck _rcv; do
-            case "$_rck" in
-                media_guids) _rcg --media-guid || { IFS=',' read -ra mguids <<< "$_rcv"; _rcn="$_rcn media_guids"; } ;;
-                on_insert)   _rcg --on-insert || { _rclc=$(_rcbool on_insert "$_rcv") || exit 1; [ "$_rclc" = 1 ] && on_insert=yes; _rcn="$_rcn on_insert"; } ;;
-            esac
-        done <<< "$_rcs"
+    # on_insert does not depend on the medium (gen-cron.sh:3425). An on-insert
+    # schedule IS the insertion trigger, so leaving it for a timed one keeps it.
+    if ! _rcg --on-insert; then
+        if [ -n "$_rcoi" ]; then
+            _rclc=$(_rcbool on_insert "$_rcoi") || exit 1
+            [ "$_rclc" = 1 ] && on_insert=yes
+            _rcn="$_rcn on_insert"
+        fi
+        if [ "$_rcsched" = on-insert ] && [ "$sched" != on-insert ]; then on_insert=yes; _rcn="$_rcn on_insert"; fi
+    fi
+    # Tied fields stay while gen-cron accepts them with the result, else they go and
+    # the log says so: media_guids needs a removable medium (gen-cron.sh:3419), keep
+    # a replica that is not passive (:3438), vacuum a passive one with history all
+    # (:3450), -E a passive one (this verb, below).
+    # Only when the option it is tied to is named: an installed value is otherwise
+    # carried as it stands (and a section gen-cron refuses stays refused).
+    if [ -n "$_rcmg" ] && ! _rcg --media-guid; then
+        if [ "$media" = removable ] || [ "$_rcmedia" = 1 ]; then IFS=',' read -ra mguids <<< "$_rcmg"; _rcn="$_rcn media_guids"
+        else _rcd="$_rcd media_guids"; fi
+    fi
+    if [ "$_rcmode" = 0 ] && [ -n "$keep" ] && ! _rcg --keep && [ "$passive" = 1 ]; then keep=""; _rcd="$_rcd keep"; fi
+    if [ -n "$vacuum" ] && ! _rcg --vacuum && { [ "$_rcmode" = 0 ] || _rcg --history; }; then
+        if [ "$passive" != 1 ]; then vacuum=""; _rcd="$_rcd vacuum"
+        else case "$history" in ''|all) ;; *) vacuum=""; _rcd="$_rcd vacuum" ;; esac; fi
+    fi
+    if [ "$_rcmode" = 0 ] && [ "$REPLICA_CARRIED_E" = 1 ] && [ "$passive" != 1 ]; then
+        xfam=""; xverbatim=""; _rcd="$_rcd -E"
     fi
     unset -f _rcg _rcbool
-    log "add-replica: '$name' exists -- options not given here are kept from its section:${_rcn:- none} (--replace writes only what is given)"
+    log "add-replica: '$name' exists -- options not given here are kept from its section:${_rcn:- none}${_rcd:+; dropped, not valid with what this call sets:$_rcd} (--replace writes only what is given)"
+}
+
+# One [replica:NAME] section, read the way gen-cron's parse_ini reads it: '#' ends
+# the line, blank lines skipped, the header trimmed inside its brackets and around
+# the ':', key and value split on the first '=' and trimmed, lines without '=' (and
+# lines before any header) ignored. Prints "key<TAB>value" per field, "!dup<TAB>key"
+# for a field given twice and "!unknown<TAB>key" for one gen-cron does not read in a
+# replica (gen-cron.sh:1653 and :1764 refuse both), then a lone TAB when the section
+# exists. Nothing at all = no such section.
+replica_section_read() {   # <file> <name> -> stdout
+    awk -v want="replica:$2" -v allow=" source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum " '
+        function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
+        { line = $0; sub(/#.*/, "", line); t = trim(line); if (t == "") next }
+        t ~ /^\[.+\]$/ {
+            h = trim(substr(t, 2, length(t) - 2))
+            if (index(h, ":")) h = trim(substr(h, 1, index(h, ":") - 1)) ":" trim(substr(h, index(h, ":") + 1))
+            insec = (h == want); if (insec) found = 1
+            next
+        }
+        insec && index(t, "=") {
+            k = trim(substr(t, 1, index(t, "=") - 1)); v = trim(substr(t, index(t, "=") + 1))
+            if (k in seen) print "!dup\t" k
+            else if (index(allow, " " k " ") == 0) print "!unknown\t" k
+            seen[k] = 1
+            print k "\t" v
+        }
+        END { if (found) print "\t" }' "$1"
+}
+
+replica_section_refuse_bad() {   # <pairs> <file> -> die when gen-cron would refuse the section
+    local _bad
+    _bad=$(printf '%s\n' "$1" | awk -F'\t' '$1 == "!dup" { printf " %s is given twice;", $2 } $1 == "!unknown" { printf " %s is not a replica field;", $2 }')
+    [ -z "$_bad" ] || die "add-replica: [replica:$name] in $2:$_bad gen-cron refuses this section -- fix it, or give the whole set with --replace. Nothing was changed."
 }
 
 # The section's 'flags', read with gen-cron's own option grammar (flags_opt_pairs,
-# FLAGS_ARG_LETTERS taken from gen-cron.sh itself, so the two cannot drift):
-# -X and -E go to xchild/xfam (unless this call names them, or names the mode for
-# -E), every other option is kept as written, one option per token ("-iE vzdump" =
-# "-i -E vzdump", the same to getopts). A grammar it cannot follow refuses the edit.
-replica_carry_flags() {   # <flags> -> sets xchild xfam xother (cmd_add_replica's)
-    local _cf="$1" _al _tok _rest _c _want=0 _pend="" _cx=() _ce=() _co=""
+# FLAGS_ARG_LETTERS taken from gen-cron.sh itself, so the two cannot drift): one
+# option per token ("-iE vzdump" = "-i -E vzdump", the same to getopts). -X and -E
+# collect into RF_X/RF_E in their order, every other option into RF_OTHER in its
+# order. A grammar it cannot follow refuses the edit.
+replica_flags_parse() {   # <flags> -> RF_OTHER RF_X[] RF_E[]
+    local _cf="$1" _al _tok _rest _c _want=0 _pend=""
+    RF_OTHER=""; RF_X=(); RF_E=()
     _al=$(sed -n "s/^FLAGS_ARG_LETTERS='\([A-Za-z]*\)'.*/\1/p" "${GENCRON:-$SCRIPT_DIR/gen-cron.sh}" 2>/dev/null)
     [ -n "$_al" ] || die "add-replica: cannot read the option grammar from gen-cron.sh -- give the whole set with --replace"
     local -a _toks=()
     read -r -d '' -a _toks <<< "$_cf" || true
     _cfput() {   # <letter> [arg]
         case "$1" in
-            X) _cx+=("$2") ;;
-            E) _ce+=("$2") ;;
-            *) _co="$_co${_co:+ }-$1${2:+ $2}" ;;
+            X) RF_X+=("$2") ;;
+            E) RF_E+=("$2") ;;
+            *) RF_OTHER="$RF_OTHER${RF_OTHER:+ }-$1${2:+ $2}" ;;
         esac
     }
     for _tok in ${_toks[@]+"${_toks[@]}"}; do
@@ -8936,20 +9030,91 @@ replica_carry_flags() {   # <flags> -> sets xchild xfam xother (cmd_add_replica'
     done
     [ "$_want" -eq 0 ] || die "add-replica: [replica:$name] flags = '$_cf' -- -$_pend has no argument; fix the section, or give the whole set with --replace"
     unset -f _cfput
-    case "$_given" in *" --exclude-child "*) ;; *) xchild+=(${_cx[@]+"${_cx[@]}"}) ;; esac
-    if [ "${#_ce[@]}" -gt 0 ]; then
+}
+
+# -X and -E go to xchild/xfam unless this call names them; every other option is
+# kept as written. Nothing in this call touches -X, -E or the mode: the installed
+# string goes back as it stands, so the generated crontab does not change by a letter.
+replica_carry_flags() {   # <flags> -> sets xchild xfam xother xverbatim (cmd_add_replica's)
+    local RF_OTHER; local -a RF_X=() RF_E=()
+    replica_flags_parse "$1"
+    case "$_given" in *" --exclude-child "*) ;; *) xchild+=(${RF_X[@]+"${RF_X[@]}"}) ;; esac
+    if [ "${#RF_E[@]}" -gt 0 ]; then
         case "$_given" in
-            *" --exclude-family "*|*" --passive "*|*" --prefix "*) ;;
-            *) local _e; for _e in "${_ce[@]}"; do xfam="${xfam:+$xfam,}$_e"; done ;;
+            *" --exclude-family "*) ;;
+            *) local _e; for _e in "${RF_E[@]}"; do xfam="${xfam:+$xfam,}$_e"; done; REPLICA_CARRIED_E=1 ;;
         esac
     fi
-    xother="$_co"
-    # Nothing in this call touches -X or -E: the installed string goes back as it
-    # stands, so the generated crontab does not change by a letter.
+    xother="$RF_OTHER"
     case "$_given" in
         *" --exclude-child "*|*" --exclude-family "*|*" --passive "*|*" --prefix "*) ;;
-        *) xverbatim="$_cf" ;;
+        *) xverbatim="$1" ;;
     esac
+}
+
+# Every replica field, normalized the way gen-cron reads it, one "field<TAB>value"
+# per line: absent = gen-cron's default (history all, monitor yes, the booleans no);
+# booleans lowercased; raw yes|1|true -> yes; on_insert is yes under an on-insert
+# schedule (that schedule is the trigger); flags split into the other options, -X
+# and -E, each kept IN ITS ORDER. A value gen-cron would refuse stays as written
+# and compares as itself.
+replica_effective() {   # <pairs> -> stdout
+    local _k _v _f
+    local -A _E=()
+    while IFS=$'\t' read -r _k _v; do
+        [ -n "$_k" ] && [ "${_k#!}" = "$_k" ] && _E[$_k]="$_v"
+    done <<< "$1"
+    _rebool() { local _l; _l=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]'); case "$_l" in ''|no) echo no ;; yes) echo yes ;; *) printf '%s' "$1" ;; esac; }
+    for _f in source dst schedule prefix notify media media_guids monitor_warn monitor_crit keep vacuum; do
+        printf '%s\t%s\n' "$_f" "${_E[$_f]:-}"
+    done
+    printf 'passive\t%s\n' "$(_rebool "${_E[passive]:-}")"
+    printf 'recursive\t%s\n' "$(_rebool "${_E[recursive]:-}")"
+    if [ "${_E[schedule]:-}" = on-insert ]; then printf 'on_insert\tyes\n'
+    else printf 'on_insert\t%s\n' "$(_rebool "${_E[on_insert]:-}")"; fi
+    case "${_E[raw]:-}" in yes|1|true) printf 'raw\tyes\n' ;; ''|no|0|false) printf 'raw\tno\n' ;; *) printf 'raw\t%s\n' "${_E[raw]}" ;; esac
+    case "${_E[monitor]:-}" in ''|yes) printf 'monitor\tyes\n' ;; *) printf 'monitor\t%s\n' "${_E[monitor]}" ;; esac
+    case "${_E[history]:-}" in ''|all) printf 'history\tall\n' ;; *) printf 'history\t%s\n' "${_E[history]}" ;; esac
+    local RF_OTHER; local -a RF_X=() RF_E=()
+    replica_flags_parse "${_E[flags]:-}"
+    printf 'flags.other\t%s\nflags.X\t%s\nflags.E\t%s\n' "$RF_OTHER" "${RF_X[*]-}" "${RF_E[*]-}"
+    unset -f _rebool
+}
+
+# THE GATE: old section against the candidate, every field this call neither names
+# nor ties to what it names. Any difference refuses the edit before plan or install,
+# naming the field, the old and the new value.
+replica_lossless_gate() {   # <old pairs> <new pairs>  (cmd_add_replica's scope: _given, name, sched)
+    local _skip=" " _o _n _f _v _diff=""
+    local -A _O=() _N=()
+    case "$_given" in *" --source "*)  _skip="$_skip source " ;; esac
+    case "$_given" in *" --dst "*)     _skip="$_skip dst " ;; esac
+    case "$_given" in *" --schedule "*) _skip="$_skip schedule "; [ "$sched" = on-insert ] && _skip="$_skip on_insert " ;; esac
+    case "$_given" in *" --passive "*|*" --prefix "*) _skip="$_skip passive prefix keep vacuum flags.E " ;; esac
+    case "$_given" in *" --notify "*)  _skip="$_skip notify " ;; esac
+    case "$_given" in *" --fixed "*|*" --removable "*) _skip="$_skip media media_guids " ;; esac
+    case "$_given" in *" --recursive "*) _skip="$_skip recursive " ;; esac
+    case "$_given" in *" --exclude-child "*) _skip="$_skip flags.X " ;; esac
+    case "$_given" in *" --exclude-family "*) _skip="$_skip flags.E " ;; esac
+    case "$_given" in *" --raw "*)     _skip="$_skip raw " ;; esac
+    case "$_given" in *" --history "*) _skip="$_skip history vacuum " ;; esac
+    case "$_given" in *" --monitor-warn "*) _skip="$_skip monitor_warn monitor " ;; esac
+    case "$_given" in *" --monitor-crit "*) _skip="$_skip monitor_crit monitor " ;; esac
+    case "$_given" in *" --media-guid "*) _skip="$_skip media_guids " ;; esac
+    case "$_given" in *" --on-insert "*) _skip="$_skip on_insert " ;; esac
+    case "$_given" in *" --keep "*)    _skip="$_skip keep " ;; esac
+    case "$_given" in *" --vacuum "*)  _skip="$_skip vacuum " ;; esac
+    _o=$(replica_effective "$1") || exit 1
+    _n=$(replica_effective "$2") || exit 1
+    while IFS=$'\t' read -r _f _v; do [ -n "$_f" ] && _O[$_f]="$_v"; done <<< "$_o"
+    while IFS=$'\t' read -r _f _v; do [ -n "$_f" ] && _N[$_f]="$_v"; done <<< "$_n"
+    for _f in "${!_O[@]}"; do
+        case "$_skip" in *" $_f "*) continue ;; esac
+        [ "${_O[$_f]}" = "${_N[$_f]:-}" ] || _diff="$_diff
+    $_f: '${_O[$_f]}' -> '${_N[$_f]:-}'"
+    done
+    [ -z "$_diff" ] || die "add-replica: this edit would change [replica:$name] where it was not asked to:$_diff
+Nothing was written. Name the option for that field, or give the whole set with --replace."
 }
 
 cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [...]
@@ -9061,6 +9226,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     [ -n "$name" ] || die "usage: zfs-backup.sh add-replica NAME --source=DATASET [--source=DATASET2 ...] --dst=POOL/BASE [--schedule='10 * * * *'] [--fixed] [--install]"
     case "$name" in [-.]*|*[!A-Za-z0-9._-]*) die "add-replica: '$name' -- letters, digits, dot, dash, underscore only, not starting with a dot or dash (it names the medium and becomes the media gate's state file)" ;; esac
     [ "${#sources[@]}" -gt 0 ] || die "add-replica: --source= names the dataset on THIS host to copy (repeat it for more than one)"
+    REPLICA_CARRY_PAIRS=""
     [ "$replace" -eq 1 ] || replica_carry_installed
     [ -z "$vacuum" ] || [ "$passive" -eq 1 ] || die "add-replica: --vacuum needs --passive -- the vacuum carries the source's own snapshot families and takes none of its own"
     [ -z "$vacuum" ] || [ -z "$keep" ] || die "add-replica: --vacuum and --keep -- the vacuum keeps N of each source family, --keep N of the replica's own; say one of them"
@@ -9280,10 +9446,14 @@ $(awk '
 REPEOF
     fi
 
-    local cand; cand=$(mktemp) || die "mktemp failed"
+    local cand _pin="absent" _oldsec=""; cand=$(mktemp) || die "mktemp failed"
     chmod 0644 "$cand" 2>/dev/null || :
     if [ -f "$config" ]; then
         cp -p "$config" "$cand" || { rm -f "$cand"; die "could not read $config to plan against it"; }
+        # REV-20261202-B04 round 3: the candidate is pinned to the config it was
+        # copied from; the install refuses if that file is no longer this one.
+        _pin=$(cksum < "$cand") || { rm -f "$cand"; die "could not fingerprint $config"; }
+        _oldsec=$(replica_section_read "$cand" "$name") || { rm -f "$cand"; die "could not read $config"; }
     else
         assert_config_not_claimed_if_missing "$config"
         printf '[defaults]\n\thost_label = %s\n' "$COLLECTOR_LABEL" > "$cand" \
@@ -9292,6 +9462,18 @@ REPEOF
     replica_section_upsert "$cand" "$name" "$source" "$dst" "$sched" "$pref" "$rec" "$media" "$notify" "$history" "$mon_warn" "$mon_crit" "$passive" "$xflags" \
         "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" \
         || { rm -f "$cand"; die "could not compose the [replica:$name] section"; }
+    # THE GATE (REV-20261202-B04 round 3): an edit without --replace changes only
+    # what it names. The old section is the one in the pinned copy -- or, when the
+    # section lives in another jobs file, the one the carry read.
+    if [ "$replace" -ne 1 ]; then
+        [ -n "$_oldsec" ] || _oldsec="$REPLICA_CARRY_PAIRS"
+        if [ -n "$_oldsec" ]; then
+            replica_section_refuse_bad "$_oldsec" "$config"
+            local _newsec; _newsec=$(replica_section_read "$cand" "$name")
+            ( replica_section_refuse_bad "$_newsec" "the candidate" ) || { rm -f "$cand"; exit 1; }
+            ( replica_lossless_gate "$_oldsec" "$_newsec" ) || { rm -f "$cand"; exit 1; }
+        fi
+    fi
 
     show_activation_proposal "$config" "$cand" || {
         rm -f "$cand"
@@ -9309,7 +9491,7 @@ REPEOF
         read -rp "Install the above? [y/N] " _ans </dev/tty 2>/dev/null || _ans=""
         case "$_ans" in t|T|tak|TAK|y|Y|yes|YES) ;; *) rm -f "$cand"; die "not confirmed -- nothing was installed" ;; esac
     fi
-    atomic_replace_and_install "$config" "$cand" \
+    ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" \
         || die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
     log "replica '$name' installed: $source -> $dst"
 }
@@ -11314,7 +11496,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             write_client_field CRON_CONFIG        "$config"
             write_client_field CREATED_AT         "$_lbcreated"
             write_client_field ACTIVATED_AT       "$(date '+%Y-%m-%d %H:%M:%S')"
-        } > "${_lbc}.new" && mv -f "${_lbc}.new" "$_lbc" && record_protect "$_lbc" \
+        } > "$(record_tmp "${_lbc}.new")" && record_publish "${_lbc}.new" "$_lbc" \
             || die "the cron is installed, but the record of '$lb_name' could not be written ($_lbc) -- F3 will not show it"
     fi
 
@@ -11973,8 +12155,8 @@ cmd_add_client() {
             write_client_field "EXCLUDE_CHILD_$_xi" "$_x"
         done
         write_client_field CREATED_AT        "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "$cpath" || die "could not write $cpath"
-    record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath" \
+        || die "could not write $cpath"
 
     log "client '$name' created, state=pending_enroll, profile=$profile"
     if [ "$recursion" = atomic ]; then
@@ -12981,7 +13163,7 @@ cmd_seed() {
     {
         cat "$cpath"
         echo "STATE=seeding"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
 
     local base; base=$(snapget_local_base)
     if [ "$yes" -ne 1 ]; then
@@ -13104,7 +13286,7 @@ cmd_seed() {
         cat "$cpath"
         echo "STATE=seed_complete"
         printf 'SEED_COMPLETED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
     # REV-20260802-033 F4 / owner decisions 13-14: set-endpoint is conditional,
     # not a standard step -- it is needed only when the address used by SSH
     # actually changes (a new host or port). A routed site-to-site VPN that
@@ -13299,8 +13481,7 @@ cmd_final_catchup() {
         write_client_field FINAL_CATCHUP_PORT "$LOAD_PORT"
         printf 'FINAL_CATCHUP_EPOCH=%s\n' "$(date '+%s')"
         printf 'FINAL_CATCHUP_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
-    record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
     log "client '$name': final catch-up over '$(endpoint_display)' complete. This collector may now be relocated. If the peer is still reachable at the SAME host:port afterward (e.g. a routed VPN), no set-endpoint call is needed at all -- just re-run: $0 verify-endpoint $name"
 }
 
@@ -13419,7 +13600,7 @@ cmd_set_endpoint() {
     esac
 
     local out="$cpath.new"
-    cp -p "$cpath" "$out" || die "could not copy $cpath"
+    cat "$cpath" > "$(record_tmp "$out")" || die "could not copy $cpath"
     {
         write_client_field ACTIVE_ENDPOINT "$new_endpoint"
         write_client_field ENDPOINT_KNOWN "${kept[*]}"
@@ -13441,9 +13622,7 @@ cmd_set_endpoint() {
         elif [ "${STATE:-}" != "seed_complete" ]; then
             write_client_field STATE seed_complete
         fi
-    } >> "$out"
-    mv -f "$out" "$cpath"
-    record_protect "$cpath"
+    } >> "$out" && record_publish "$out" "$cpath" || die "could not write $cpath"
     if [ "${STATE:-}" = "active" ] || [ "${STATE:-}" = "endpoint_change_pending" ]; then
         warn "endpoint changed to '$new_endpoint', but the INSTALLED cron still runs over '${INSTALLED_ENDPOINT:-?}'. Backups keep working over the old endpoint until: verify-endpoint $name, then activate-client $name."
     fi
@@ -13722,7 +13901,7 @@ Nothing was recorded."
             write_client_field STATE                endpoint_verified
             write_client_field ENDPOINT_VERIFIED_AT "$(date '+%Y-%m-%d %H:%M:%S')"
             write_client_field ENDPOINT_VERIFIED_FOR "$LOAD_HOST:$LOAD_PORT"
-        } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+        } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
         log "client '$name': endpoint '$LOAD_HOST:$LOAD_PORT' verified -- every dataset answered PLAN=SNAPSHOT-ONLY. Ready for activate-client."
         return 0
     fi
@@ -13808,7 +13987,7 @@ If the peer has a genuinely new address, record it: $0 set-endpoint $name --host
         write_client_field STATE                endpoint_verified
         write_client_field ENDPOINT_VERIFIED_AT "$(date '+%Y-%m-%d %H:%M:%S')"
         write_client_field ENDPOINT_VERIFIED_FOR "$chosen"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
     log "client '$name': endpoint '$chosen' verified, incremental-only confirmed for every dataset. Ready for activate-client."
 }
 
@@ -14482,8 +14661,7 @@ $PROBE_DETAIL"
         write_client_field CRON_CONFIG        "$cronfile"
         write_client_field INSTALLED_ENDPOINT "$ACTIVE_ENDPOINT"
         write_client_field LOCAL_USER         "${LOCAL_USER:-}"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
-    record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
     log "client '$name' active (snaponly: snapshots on $LOAD_HOST, nothing copied)."
     # NO first snapshots here (variant C, owner 2026-11-01 (U137)): creating or editing a
     # relationship takes nothing and freezes nothing -- each tier's first snapshot is its
@@ -15039,8 +15217,7 @@ cmd_activate_client() {
             write_client_field PROFILE        "${PROFILE:-}"
             write_client_field SOURCE_PROFILE "${SOURCE_PROFILE:-}"
         fi
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
-    record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
 
     if [ "$regen" -eq 1 ]; then
         log "relationship '$name' edited: profile '${old_profile:-<none>}' -> '${PROFILE:-}', source profile '${old_src_profile:-<same>}' -> '${SOURCE_PROFILE:-<same>}'."
@@ -17547,12 +17724,12 @@ relation_marked_headers() {   # <config> <marker line> <dataset|prune>
 record_replace_fields() {   # <record> <FIELD> <value> [<FIELD> <value>]... -- one atomic rewrite
     local f="$1" tmp k v; shift
     tmp=$(mktemp "$(dirname "$f")/.rec.XXXXXX") || return 1
-    cp -p "$f" "$tmp" || { rm -f "$tmp"; return 1; }
+    cat "$f" > "$tmp" || { rm -f "$tmp"; return 1; }
     while [ "$#" -ge 2 ]; do
         k="$1"; v="$2"; shift 2
-        { grep -v "^$k=" "$tmp"; printf '%s=%q\n' "$k" "$v"; } > "$tmp.n" && mv "$tmp.n" "$tmp" || { rm -f "$tmp" "$tmp.n"; return 1; }
+        { grep -v "^$k=" "$tmp"; printf '%s=%q\n' "$k" "$v"; } > "$(record_tmp "$tmp.n")" && mv "$tmp.n" "$tmp" || { rm -f "$tmp" "$tmp.n"; return 1; }
     done
-    mv_preserving_mode "$tmp" "$f"
+    record_publish "$tmp" "$f"
 }
 
 remove_config_section() {   # <file> <exact header> -- the section and its lines, nothing else
@@ -17763,9 +17940,9 @@ cmd_remove_source() {
              [ -n "$_rskeep" ] && write_client_field RUX_SOURCE "${RUX_SOURCE%%:*}:$_rskeep"
              [ -n "${REQUESTED_DATASETS:-}" ] && write_client_field REQUESTED_DATASETS "$_keep"
              [ -n "${MANAGED_SOURCES:-}" ] && write_client_field MANAGED_SOURCES "$_skeep"
-             write_client_field MANAGED_DATASETS "$_mkeep"; } > "${cpath}.new" \
-           && mv -f "${cpath}.new" "$cpath"; then
-            record_protect "$cpath" 2>/dev/null || :
+             write_client_field MANAGED_DATASETS "$_mkeep"; } > "$(record_tmp "${cpath}.new")" \
+           && record_publish "${cpath}.new" "$cpath"; then
+            :
         else
             rm -f "${cpath}.new"
             warn "remove-source: could not take '$ds' out of the record of '$name' ($cpath) -- remove it from REQUESTED_DATASETS and '$landing' from MANAGED_DATASETS manually"
@@ -18010,7 +18187,6 @@ cmd_set_datasets() {
     fi
     record_replace_fields "$cpath" "${recf[@]}" \
         || die "set-datasets: could not update the record of '$name' ($cpath); the config is already installed"
-    record_protect "$cpath" 2>/dev/null || :
 
     # An added dataset takes no snapshot and no copy now (variant C, owner 2026-11-01 (U137)):
     # its first run is the relationship's next cron run, as for every other dataset.
@@ -18142,10 +18318,9 @@ cmd_add_source() {
             case "$ds" in "$_rq"|"$_rq"/*) _in=1 ;; esac
         done < <(dataset_list_split "$REQUESTED_DATASETS")
         if [ "$_in" -eq 0 ]; then
-            { cat "$cpath"; write_client_field REQUESTED_DATASETS "$REQUESTED_DATASETS,$ds"; } > "${cpath}.new" \
-                && mv -f "${cpath}.new" "$cpath" \
+            { cat "$cpath"; write_client_field REQUESTED_DATASETS "$REQUESTED_DATASETS,$ds"; } > "$(record_tmp "${cpath}.new")" \
+                && record_publish "${cpath}.new" "$cpath" \
                 || die "add-source: could not record '$ds' in the request of '$name' ($cpath) -- the source already grants it; re-run this command"
-            record_protect "$cpath" 2>/dev/null || :
             log "add-source: '$ds' recorded in the request of '$name'"
         fi
     fi
@@ -18162,10 +18337,9 @@ cmd_add_source() {
             case "$ds" in "$_rs"|"$_rs"/*) _rs_in=1 ;; esac
         done < <(dataset_list_split "$_rs_ds")
         if [ "$_rs_in" -eq 0 ]; then
-            { cat "$cpath"; write_client_field RUX_SOURCE "${RUX_SOURCE%%:*}:$_rs_ds,$ds"; } > "${cpath}.new" \
-                && mv -f "${cpath}.new" "$cpath" \
+            { cat "$cpath"; write_client_field RUX_SOURCE "${RUX_SOURCE%%:*}:$_rs_ds,$ds"; } > "$(record_tmp "${cpath}.new")" \
+                && record_publish "${cpath}.new" "$cpath" \
                 || die "add-source: could not record '$ds' in the request of '$name' ($cpath) -- the source already grants it; re-run this command"
-            record_protect "$cpath" 2>/dev/null || :
             log "add-source: '$ds' recorded in RUX_SOURCE of '$name'"
         fi
     fi
@@ -18646,8 +18820,8 @@ record_note_dataset() {   # <name> <add|drop> <source dataset> <landing> -- REQU
         fi
         { cat "$cpath"
           [ -n "${REQUESTED_DATASETS:-}" ] && write_client_field REQUESTED_DATASETS "$req"
-          write_client_field MANAGED_DATASETS "$man"; } > "${cpath}.new" \
-            && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+          write_client_field MANAGED_DATASETS "$man"; } > "$(record_tmp "${cpath}.new")" \
+            && record_publish "${cpath}.new" "$cpath"
     ) || warn "edit-config: the record of '$name' could not follow '$ds' ($op) -- fix MANAGED_DATASETS in $(client_conf_path "$name") manually"
 }
 
@@ -23389,6 +23563,9 @@ then run this again."
         write_client_field MOVED_AT            "$(date '+%Y-%m-%d %H:%M:%S')"
     } > "$from_tmp" || { _mv_cleanup; die "move-to-client: could not write '$from'\''s new record -- nothing has been changed."; }
     [ -s "$to_tmp" ] && [ -s "$from_tmp" ] || { _mv_cleanup; die "move-to-client: a prepared record came out empty -- refusing to install a config whose ownership records cannot follow it. Nothing has been changed."; }
+    # REV-20261202-B03 round 3: protected while still temporary; the mv below keeps the inode.
+    record_protect "$to_tmp" && record_protect "$from_tmp" \
+        || { _mv_cleanup; die "move-to-client: the new records could not be protected (see above) -- nothing has been changed."; }
 
     # Byte copies to go back to, because atomic_replace_and_install discards its
     # own backups once it succeeds.
@@ -23414,6 +23591,7 @@ then run this again."
         cp -p "$cfg_bak" "$cronfile"      || warn "CRITICAL: could not restore $cronfile from $cfg_bak -- fix manually"
         cp -p "$rec_to_bak" "$to_rec"     || warn "CRITICAL: could not restore $to_rec -- fix manually"
         cp -p "$rec_from_bak" "$from_rec" || warn "CRITICAL: could not restore $from_rec -- fix manually"
+        record_protect "$to_rec"; record_protect "$from_rec"
         [ -s "$cron_bak" ] && { _restore_target_crontab "$cron_bak" || warn "CRITICAL: could not restore the crontab from $cron_bak -- restore manually as $(cron_target_user): crontab $cron_bak"; }
         _mv_cleanup; rm -f "$cfg_bak" "$rec_to_bak" "$rec_from_bak" "$cron_bak"
         die "move-to-client: NOTHING was moved. '$from' has NOT been paused and still owns its sections."
@@ -23606,7 +23784,7 @@ remove_local_relation() {
         cat "$cpath"
         echo "STATE=removed"
         printf 'REMOVED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
     if client_paused "$name"; then rm -f "$(pause_marker_path "$name")" || :; fi
     relationship_dir_rmdir "$name"
     log "local relationship '$name' removed. The copies stay: ${MANAGED_DATASETS:-none recorded}"
@@ -23789,7 +23967,7 @@ cmd_remove_client() {
         cat "$cpath"
         echo "STATE=removed"
         printf 'REMOVED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
+    } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
 
     # REV-20260804-045: teardown removes THIS relationship's operational
     # state and nothing else's -- exact path, no globbing.
