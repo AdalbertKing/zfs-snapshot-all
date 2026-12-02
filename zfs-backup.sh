@@ -6085,6 +6085,19 @@ cron_known_accounts() {   # -> one candidate per line, root first, deduplicated
     } 2>/dev/null | awk 'NF && !seen[$0]++'
 }
 
+# The accounts a VIEW reads (list-jobs, monitor): what the caller can actually
+# see, under its own name (owner note #69, 2026-12-02). Root sees every known
+# account. Any other caller cannot read another account's crontab, and naming
+# "root" to it read its OWN crontab a second time under root's name
+# (cron_is_self): the GUI of a delegated account showed its own jobs twice, half
+# of them "root", and F7 refused them as root's. So a non-root caller gets its
+# own name first and never root; the installers keep cron_known_accounts.
+cron_view_accounts() {   # -> one account per line
+    [ "$(id -u)" = 0 ] && { cron_known_accounts; return; }
+    local _cva_me; _cva_me=$(id -un)
+    { printf '%s\n' "$_cva_me"; cron_known_accounts; } | awk 'NF && $0 != "root" && !seen[$0]++'
+}
+
 # ------------------------------------------------------------------------------
 # THE decision layer: WHICH cron config, and AS WHICH account.
 #
@@ -11156,7 +11169,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             write_client_field CRON_CONFIG        "$config"
             write_client_field CREATED_AT         "$_lbcreated"
             write_client_field ACTIVATED_AT       "$(date '+%Y-%m-%d %H:%M:%S')"
-        } > "${_lbc}.new" && mv -f "${_lbc}.new" "$_lbc" && chmod 0600 "$_lbc" \
+        } > "${_lbc}.new" && mv -f "${_lbc}.new" "$_lbc" && record_protect "$_lbc" \
             || die "the cron is installed, but the record of '$lb_name' could not be written ($_lbc) -- F3 will not show it"
     fi
 
@@ -11816,7 +11829,7 @@ cmd_add_client() {
         done
         write_client_field CREATED_AT        "$(date '+%Y-%m-%d %H:%M:%S')"
     } > "$cpath" || die "could not write $cpath"
-    chmod 0600 "$cpath"
+    record_protect "$cpath"
 
     log "client '$name' created, state=pending_enroll, profile=$profile"
     if [ "$recursion" = atomic ]; then
@@ -12823,7 +12836,7 @@ cmd_seed() {
     {
         cat "$cpath"
         echo "STATE=seeding"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
 
     local base; base=$(snapget_local_base)
     if [ "$yes" -ne 1 ]; then
@@ -12946,7 +12959,7 @@ cmd_seed() {
         cat "$cpath"
         echo "STATE=seed_complete"
         printf 'SEED_COMPLETED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     # REV-20260802-033 F4 / owner decisions 13-14: set-endpoint is conditional,
     # not a standard step -- it is needed only when the address used by SSH
     # actually changes (a new host or port). A routed site-to-site VPN that
@@ -13142,7 +13155,7 @@ cmd_final_catchup() {
         printf 'FINAL_CATCHUP_EPOCH=%s\n' "$(date '+%s')"
         printf 'FINAL_CATCHUP_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
     } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
-    chmod 0600 "$cpath"
+    record_protect "$cpath"
     log "client '$name': final catch-up over '$(endpoint_display)' complete. This collector may now be relocated. If the peer is still reachable at the SAME host:port afterward (e.g. a routed VPN), no set-endpoint call is needed at all -- just re-run: $0 verify-endpoint $name"
 }
 
@@ -13285,7 +13298,7 @@ cmd_set_endpoint() {
         fi
     } >> "$out"
     mv -f "$out" "$cpath"
-    chmod 0600 "$cpath"
+    record_protect "$cpath"
     if [ "${STATE:-}" = "active" ] || [ "${STATE:-}" = "endpoint_change_pending" ]; then
         warn "endpoint changed to '$new_endpoint', but the INSTALLED cron still runs over '${INSTALLED_ENDPOINT:-?}'. Backups keep working over the old endpoint until: verify-endpoint $name, then activate-client $name."
     fi
@@ -13564,7 +13577,7 @@ Nothing was recorded."
             write_client_field STATE                endpoint_verified
             write_client_field ENDPOINT_VERIFIED_AT "$(date '+%Y-%m-%d %H:%M:%S')"
             write_client_field ENDPOINT_VERIFIED_FOR "$LOAD_HOST:$LOAD_PORT"
-        } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+        } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
         log "client '$name': endpoint '$LOAD_HOST:$LOAD_PORT' verified -- every dataset answered PLAN=SNAPSHOT-ONLY. Ready for activate-client."
         return 0
     fi
@@ -13650,7 +13663,7 @@ If the peer has a genuinely new address, record it: $0 set-endpoint $name --host
         write_client_field STATE                endpoint_verified
         write_client_field ENDPOINT_VERIFIED_AT "$(date '+%Y-%m-%d %H:%M:%S')"
         write_client_field ENDPOINT_VERIFIED_FOR "$chosen"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     log "client '$name': endpoint '$chosen' verified, incremental-only confirmed for every dataset. Ready for activate-client."
 }
 
@@ -14325,7 +14338,7 @@ $PROBE_DETAIL"
         write_client_field INSTALLED_ENDPOINT "$ACTIVE_ENDPOINT"
         write_client_field LOCAL_USER         "${LOCAL_USER:-}"
     } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
-    chmod 0600 "$cpath"
+    record_protect "$cpath"
     log "client '$name' active (snaponly: snapshots on $LOAD_HOST, nothing copied)."
     # NO first snapshots here (variant C, owner 2026-11-01 (U137)): creating or editing a
     # relationship takes nothing and freezes nothing -- each tier's first snapshot is its
@@ -14882,7 +14895,7 @@ cmd_activate_client() {
             write_client_field SOURCE_PROFILE "${SOURCE_PROFILE:-}"
         fi
     } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
-    chmod 0600 "$cpath"
+    record_protect "$cpath"
 
     if [ "$regen" -eq 1 ]; then
         log "relationship '$name' edited: profile '${old_profile:-<none>}' -> '${PROFILE:-}', source profile '${old_src_profile:-<same>}' -> '${SOURCE_PROFILE:-<same>}'."
@@ -16273,7 +16286,7 @@ cmd_monitor() {
             while [ "$(jobs -rp | wc -l)" -ge 8 ]; do wait -n 2>/dev/null || break; done
         done < <(sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' "$blk")
         rm -f "$blk"
-    done < <(cron_known_accounts)
+    done < <(cron_view_accounts)
     wait
 
     local i rc verdict reason acct schedule label ds pat warn crit rec excl engine_named engine_run parsed
@@ -17607,7 +17620,7 @@ cmd_remove_source() {
              [ -n "${MANAGED_SOURCES:-}" ] && write_client_field MANAGED_SOURCES "$_skeep"
              write_client_field MANAGED_DATASETS "$_mkeep"; } > "${cpath}.new" \
            && mv -f "${cpath}.new" "$cpath"; then
-            chmod 0600 "$cpath" 2>/dev/null || :
+            record_protect "$cpath" 2>/dev/null || :
         else
             rm -f "${cpath}.new"
             warn "remove-source: could not take '$ds' out of the record of '$name' ($cpath) -- remove it from REQUESTED_DATASETS and '$landing' from MANAGED_DATASETS manually"
@@ -17852,7 +17865,7 @@ cmd_set_datasets() {
     fi
     record_replace_fields "$cpath" "${recf[@]}" \
         || die "set-datasets: could not update the record of '$name' ($cpath); the config is already installed"
-    chmod 0600 "$cpath" 2>/dev/null || :
+    record_protect "$cpath" 2>/dev/null || :
 
     # An added dataset takes no snapshot and no copy now (variant C, owner 2026-11-01 (U137)):
     # its first run is the relationship's next cron run, as for every other dataset.
@@ -17987,7 +18000,7 @@ cmd_add_source() {
             { cat "$cpath"; write_client_field REQUESTED_DATASETS "$REQUESTED_DATASETS,$ds"; } > "${cpath}.new" \
                 && mv -f "${cpath}.new" "$cpath" \
                 || die "add-source: could not record '$ds' in the request of '$name' ($cpath) -- the source already grants it; re-run this command"
-            chmod 0600 "$cpath" 2>/dev/null || :
+            record_protect "$cpath" 2>/dev/null || :
             log "add-source: '$ds' recorded in the request of '$name'"
         fi
     fi
@@ -18007,7 +18020,7 @@ cmd_add_source() {
             { cat "$cpath"; write_client_field RUX_SOURCE "${RUX_SOURCE%%:*}:$_rs_ds,$ds"; } > "${cpath}.new" \
                 && mv -f "${cpath}.new" "$cpath" \
                 || die "add-source: could not record '$ds' in the request of '$name' ($cpath) -- the source already grants it; re-run this command"
-            chmod 0600 "$cpath" 2>/dev/null || :
+            record_protect "$cpath" 2>/dev/null || :
             log "add-source: '$ds' recorded in RUX_SOURCE of '$name'"
         fi
     fi
@@ -18489,7 +18502,7 @@ record_note_dataset() {   # <name> <add|drop> <source dataset> <landing> -- REQU
         { cat "$cpath"
           [ -n "${REQUESTED_DATASETS:-}" ] && write_client_field REQUESTED_DATASETS "$req"
           write_client_field MANAGED_DATASETS "$man"; } > "${cpath}.new" \
-            && mv -f "${cpath}.new" "$cpath" && chmod 0600 "$cpath"
+            && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     ) || warn "edit-config: the record of '$name' could not follow '$ds' ($op) -- fix MANAGED_DATASETS in $(client_conf_path "$name") manually"
 }
 
@@ -19851,7 +19864,7 @@ cmd_list_jobs() {
             done
         done
         [ -n "$eng_lines" ] && rm -f "$eng_lines"
-    done < <(cron_known_accounts)
+    done < <(cron_view_accounts)
 
     if [ "$as_json" -eq 1 ]; then
         printf '],"count":%s,"unreadable":[%s]}\n' "$seen" "$JOBS_UNREADABLE"
@@ -22424,7 +22437,8 @@ LASTRES
 # that publishes a record it did not itself validate. Third time in one session
 # (see E40); recorded as its own entry.
 cmd_status_json() {   # [client name]
-    local name="$1" f first=1 out="" rec
+    local name="$1" f first=1 out="" rec _sj_skip=0 _sj_uid
+    _sj_uid=$(id -u)
     if [ -n "$name" ]; then
         local cpath; cpath=$(client_conf_path "$name")
         [ -r "$cpath" ] || die "no client '$name'"
@@ -22434,6 +22448,11 @@ cmd_status_json() {   # [client name]
     elif [ -d "$CLIENTS_DIR" ]; then
         for f in "$CLIENTS_DIR"/*.conf; do
             [ -e "$f" ] || continue
+            # ANOTHER ACCOUNT'S RECORD (owner note #70, 2026-12-02). A delegated
+            # account reads only the records that name it (record_protect); the
+            # rest are not part of its answer, and are counted, not hidden. A
+            # record it MAY read and that is refused still refuses the list.
+            if [ ! -r "$f" ] && [ "$_sj_uid" != 0 ]; then _sj_skip=$((_sj_skip + 1)); continue; fi
             rec=$(status_json_record "$f" 0) \
                 || die "status --json: the record at $f was refused (see above) -- refusing to publish a partial list. Nothing was written to stdout."
             [ "$first" -eq 1 ] || out="$out,"
@@ -22441,7 +22460,11 @@ cmd_status_json() {   # [client name]
             out="$out$rec"
         done
     fi
-    printf '{"relations":[%s]}\n' "$out"
+    if [ "$_sj_skip" -gt 0 ]; then
+        printf '{"relations":[%s],"not_readable":%s}\n' "$out" "$_sj_skip"
+    else
+        printf '{"relations":[%s]}\n' "$out"
+    fi
 }
 
 cmd_status() {
@@ -22457,9 +22480,13 @@ cmd_status() {
     [ "$as_json" -eq 1 ] && { cmd_status_json "$name"; return 0; }
     if [ -z "$name" ]; then
         [ -d "$CLIENTS_DIR" ] || { log "no clients yet"; return 0; }
-        local f
+        local f _st_skip=0 _st_uid
+        _st_uid=$(id -u)
         for f in "$CLIENTS_DIR"/*.conf; do
             [ -e "$f" ] || continue
+            # Another account's record (#70): counted below, not printed as an
+            # empty "state= endpoint=" row.
+            if [ ! -r "$f" ] && [ "$_st_uid" != 0 ]; then _st_skip=$((_st_skip + 1)); continue; fi
             ( CLIENT_NAME=""; STATE=""; ACTIVE_ENDPOINT=""; RUX_MODE=""
               record_load client "$f"
               pausemark=""
@@ -22467,6 +22494,7 @@ cmd_status() {
               [ "${RUX_MODE:-}" = local ] && ACTIVE_ENDPOINT="(local)"
               printf '%-20s state=%-18s endpoint=%s%s\n' "$CLIENT_NAME" "$STATE" "$ACTIVE_ENDPOINT" "$pausemark" )
         done
+        [ "$_st_skip" -eq 0 ] || printf '(%s relationship record(s) of other accounts, not readable as %s)\n' "$_st_skip" "$(id -un)"
         return 0
     fi
     local cpath; cpath=$(client_conf_path "$name")
@@ -23433,7 +23461,7 @@ remove_local_relation() {
         cat "$cpath"
         echo "STATE=removed"
         printf 'REMOVED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
     if client_paused "$name"; then rm -f "$(pause_marker_path "$name")" || :; fi
     relationship_dir_rmdir "$name"
     log "local relationship '$name' removed. The copies stay: ${MANAGED_DATASETS:-none recorded}"
@@ -23616,7 +23644,7 @@ cmd_remove_client() {
         cat "$cpath"
         echo "STATE=removed"
         printf 'REMOVED_AT="%s"\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath"
+    } > "${cpath}.new" && mv -f "${cpath}.new" "$cpath" && record_protect "$cpath"
 
     # REV-20260804-045: teardown removes THIS relationship's operational
     # state and nothing else's -- exact path, no globbing.

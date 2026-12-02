@@ -132,6 +132,13 @@ same komendy, więc wszystko, co robi, da się zrobić z linii poleceń. GUI sta
 po polsku: F10 Ustawienia, pozycja `language` (zapisuje `[gui] language = pl` w `settings.ini`);
 jednorazowo: `ZFS_TUI_LANG=pl zfs-backup gui` albo `--lang=pl`.
 
+Uruchomione z konta delegowanego (`~/zfs-snapshot-all/zfs-backup.sh gui` -- skrót
+`/usr/local/bin/zfs-backup` prowadzi do checkoutu roota) GUI pokazuje relacje, kopie i zadania tego
+konta, podpisane jego nazwą. Rekord relacji może czytać konto, które ten rekord wskazuje (prawa 0640,
+grupa konta); rekordów roota i innych kont nie, zwykły `status` liczy je w jednym
+wierszu, `status --json` w polu `not_readable`. Pauza
+relacji, od której zaczyna się odzysk, nadal wymaga roota.
+
 | Klawisz | Okno lub akcja |
 |---|---|
 | F1 | Pomoc |

@@ -6042,6 +6042,11 @@ else
     # writable by the other account no matter which one created it.
     chmod 2775 "$ALERT_SHARED_DIR" "$ALERT_SHARED_DIR/notify-state"
     log "shared alert dir $ALERT_SHARED_DIR (2775 root:$ALERT_GROUP)"
+    # Owner note #70 (2026-12-02): a relationship record is readable by the account
+    # it names (record_protect, lib-record.sh), so that account's GUI and `status`
+    # see its relations. Records written before that were all 0600 root:root.
+    _rp_n=$(record_protect_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}")
+    [ "${_rp_n:-0}" -eq 0 ] || log "relationship records: $_rp_n set readable by the account each one names (0640) or kept root-only (0600)"
 
     # REV-20260803-035: one fixed, persistent, root:zfsalert lock directory --
     # NOT /run (tmpfs, and a writability-based fallback is exactly the bug
