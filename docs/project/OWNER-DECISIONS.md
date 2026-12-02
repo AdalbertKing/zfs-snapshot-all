@@ -879,3 +879,15 @@ datasetami w napisie GUI (A), właściciel napisał: „A”. Decyzja z 2026-10-
 
 Po pytaniu „Czy wydać 1.0.41 z B02 i zamknąć duplikat #1465?” właściciel napisał: „Tak oba”.
 Zakres: REV-20261202-B02 (APPROVED) i PR-y z samymi dokumentami (E159 w error-logu).
+
+## 2026-12-02 — B03: przyjęte ryzyko ponownie użytego UID (S8, wariant A)
+
+Werdykt recenzenta na `4a5f55cc` (#1475): CHANGES-REQUIRED wyłącznie za ryzyko szczątkowe -- ACL
+rekordu wskazuje numer UID, więc konto delegowane usunięte ręcznie (`userdel`, nie `deploy --leave`),
+którego UID dostanie nowe konto, czyta stare rekordy do najbliższego zapisu rekordu lub deployu.
+Po wycenie (A: reguła operacyjna; B: ochrona co dobę z crona, okno najwyżej doba; C: inny mechanizm
+niż ACL) właściciel napisał: „A, przyjmuję”. Reguła: przed ręcznym usunięciem konta delegowanego
+najpierw `deploy --leave` albo deploy (zdejmuje jego dostęp do rekordów). Izolacja kont istniejących
+równocześnie bez zmian. Luka w backlogu: `UWAGI-zfsbackup-paczka.md`.
+
+<!-- risk-accepted: REV-20261202-B03 4a5f55cc81519253f6b99b3c4b5bdf9569363937 -->

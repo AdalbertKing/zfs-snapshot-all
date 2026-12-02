@@ -138,7 +138,10 @@ under the account's name. A relation record is readable by the account it names,
 (`stat` shows 0640: with an ACL the group bits are the mask; group and other stay without access).
 Where that cannot be set and read back -- no `setfacl` (deploy installs the `acl` package), a
 filesystem without POSIX ACLs (on ZFS: `acltype=posixacl`) -- the record stays root-only (0600) and
-a line on stderr says why. Group membership plays no part;
+a line on stderr says why. Group membership plays no part. The entry names a numeric UID: before
+deleting a delegated account by hand, run `deploy --leave` or a deploy first, so that a new account
+given the same UID does not inherit read access to the old records (accepted residual, Owner
+2026-12-02);
 root's records and other accounts' are not, plain `status` counts them in
 one line, `status --json` in `not_readable`. Pausing a relation, which a restore does first, still needs root.
 
