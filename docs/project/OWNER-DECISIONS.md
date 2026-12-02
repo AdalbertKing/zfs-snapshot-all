@@ -891,3 +891,10 @@ najpierw `deploy --leave` albo deploy (zdejmuje jego dostęp do rekordów). Izol
 równocześnie bez zmian. Luka w backlogu: `UWAGI-zfsbackup-paczka.md`.
 
 <!-- risk-accepted: REV-20261202-B03 4a5f55cc81519253f6b99b3c4b5bdf9569363937 -->
+
+## 2026-12-02 — słowo na wydanie 1.0.42
+
+Po pytaniu „Wydać teraz 1.0.42 z B03 i B04?” właściciel napisał: „Tak, wydaj”.
+Zakres: REV-20261202-B03 (RISK-ACCEPTED na `4a5f55cc`), REV-20261202-B04 (APPROVED na `4a5f55cc`)
+i PR-y z samymi dokumentami.
+
