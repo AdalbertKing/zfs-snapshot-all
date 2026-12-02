@@ -1061,7 +1061,7 @@ for items in ([it("A", "a")], [it("A", "a"), it("B", "b")]):
     print([(r["at"] - N, r["end"] - r["start"], len(r.get("agg") or [])) for r in rows])
 PYEOF
 )"
-K37="$(printf '%s' "$K37" | tr -d '' | paste -sd' ' -)"
+K37="$(printf '%s' "$K37" | tr -d '\r' | paste -sd' ' -)"
 if [ "$K37" = "[(-5000, 4400, 0)] [(-5060, 4400, 2)]" ]; then
     ok "przebiegi #37: Kiedy = start biegu (wiersz zbiorczy: najwczesniejszy), okno historii po koncu"
 else
@@ -7389,12 +7389,19 @@ case "$*" in
     # B01: wspolna baza po GUID. Kopia ma G1, G2; hdd/data ma G1 (baza jest -> Nadpisz),
     # usb9/nb ma tylko G9 (bazy brak -> okno mowi, ze nadpisac sie nie da).
     "list -H -p -t snapshot -o name,guid,creation -r -- usb9/backups/192.168.28.98/hdd/data")
+        [ -n "${STUB_COPYSNAP_RC:-}" ] && exit "$STUB_COPYSNAP_RC"     # REV B01 B3: odczyt kopii pada
         printf 'usb9/backups/192.168.28.98/hdd/data@automated_daily_2026-10-14_01-35-01\tG1\t1792020000\nusb9/backups/192.168.28.98/hdd/data@automated_hourly_2026-10-15_17-25-01\tG2\t1792081503\n'
         exit 0 ;;
     "list -H -p -t snapshot -o name,guid,creation -r -- hdd/data")
         printf 'hdd/data@automated_daily_2026-10-14_01-35-01\tG1\t1792020000\n'; exit 0 ;;
     "list -H -p -t snapshot -o name,guid,creation -r -- usb9/nb")
         printf 'usb9/nb@inna\tG9\t1792090000\n'; exit 0 ;;
+    "list -H -o name -r -- usb9/backups/192.168.28.98/hdd/data")   # REV B01 B1: kopia z dzieckiem
+        printf 'usb9/backups/192.168.28.98/hdd/data
+usb9/backups/192.168.28.98/hdd/data/docs
+'; exit 0 ;;
+    "list -H -p -t snapshot -o name,refer,creation -s creation -r -- "*)   # snap_pick: >1 dataset
+        echo "$*" >> "$NR_DIR/zfs.kids"; exit 0 ;;
     "list -H -o name -r -- "*)
         case "$7" in hdd/data|usb9*) echo "$7"; exit 0 ;; *) exit 1 ;; esac ;;
     "list -H -p -t snapshot -o name,creation -s creation -d 1 -- usb9/replica")   # kontener: bez wlasnych
@@ -7403,6 +7410,9 @@ case "$*" in
         printf 'usb9/replica/hdd/data/docs@a\nusb9/replica/hdd/data/docs@b\nusb9/replica/tank/x@a\n'
         exit 0 ;;
     "list -H -p -t snapshot -o name,creation -s creation -d 1 -- "*)   # od najstarszej; $13 = dataset
+        [ -n "${STUB_D1_FAIL:-}" ] && [ "${13}" = "$STUB_D1_FAIL" ] && exit 1   # REV B01 B2
+        if [ -n "${STUB_D1_OLD:-}" ]; then printf '%s@automated_daily_2026-10-14_01-35-01	1792020000
+' "${13}"; exit 0; fi
         printf '%s@automated_daily_2026-10-14_01-35-01\t1792020000\n%s@automated_hourly_2026-10-15_17-25-01\t1792081503\n' "${13}" "${13}"
         exit 0 ;;
 esac
@@ -7550,6 +7560,26 @@ if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$W2" ]; then
 else
     bad "restore: na miejsce, cala relacja" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $W2" "err: $(cut -c1-200 "$RW/err")"
 fi
+# REV-20261202-B01 B2: "Co zginie" -- liczba tylko z odczytanych datasetow; nieudany odczyt = NIE WIADOMO,
+# nigdy "nic"; "nic" tylko, gdy wszystko odczytane i puste. 3 datasety x 1 migawka po granicy p1.
+RWB2A="$(cat "$RW/wt.log")"
+printf '0	p1
+0	miejsce
+0	
+' > "$RW/answers"
+STUB_D1_FAIL=tank/b/hdd/data/mail rw_run "$RW/t-whole.json"
+RWB2F="$(cat "$RW/wt.log")"
+printf '0	p1
+0	miejsce
+0	
+' > "$RW/answers"
+STUB_D1_OLD=1 rw_run "$RW/t-whole.json"
+RWB2E="$(cat "$RW/wt.log")"
+if has "$RWB2A" 'na kopii: 3 nowszych migawek' && ! has "$RWB2A" 'NIE WIADOMO'    && has "$RWB2F" 'na kopii: NIE WIADOMO' && has "$RWB2F" '    tank/b/hdd/data/mail' && has "$RWB2F" 'na kopii: 2 nowszych migawek' && ! has "$RWB2F" 'na kopii: nic'    && has "$RWB2E" 'na kopii: nic -- nie ma migawek nowszych od wybranej.' && ! has "$RWB2E" 'NIE WIADOMO'; then
+    ok "restore (REV B01 B2): 'Co zginie' na kopii -- 3 odczytane; odczyt mail pada -> NIE WIADOMO + mail, 2 z reszty, bez 'nic'; wszystko odczytane i puste -> 'nic'"
+else
+    bad "restore (REV B01 B2): co zginie na kopii" "ok: $(printf '%s' "$RWB2A" | grep -c 'na kopii')" "fail: $(printf '%s' "$RWB2F" | grep -F 'na kopii' | cut -c1-200)" "empty: $(printf '%s' "$RWB2E" | grep -F 'na kopii' | cut -c1-200)"
+fi
 
 # 3. miejsce z wylaczonym mail: nie cala relacja -> --source z lista (rodzice przed dziecmi)
 printf '0\tp0\n0\tmiejsce\n0\t\n' > "$RW/answers"
@@ -7648,6 +7678,47 @@ if [ "$RW_RC" -eq 0 ] && [ "$(rw_ran)" = "$C1B" ] \
     ok "restore --from-copy (B01): cel bez wspolnej migawki -> okno 'nadpisać ich nie można' + zfs destroy, powrot do nazwy, bez --overwrite"
 else
     bad "restore --from-copy (B01): cel bez wspolnej bazy" "rc=$RW_RC" "ran: $(rw_ran)" "chce: $C1B" "wt: $(grep -c 'wspólnej' "$RW/wt.log")" "err: $(cut -c1-200 "$RW/err")"
+fi
+# REV-20261202-B01 B3: nieudany odczyt migawek to "nie wiadomo" -- ani rada zfs destroy, ani Nadpisz.
+# c1c: odczyt migawek celu usb9/rf pada (atrapa: exit 9). c1d: odczyt migawek KOPII pada, cel hdd/data
+# (ze wspolna baza, c1 dostaje Nadpisz). Oba: okno "Nie udało się odczytać", powrot do nazwy.
+C1C="restore ~ --from-copy=$RWCP ~ --onto=hdd/restore/nb3 ~ --yes"
+printf '0	p0
+1	
+0	usb9/rf
+0	
+0	hdd/restore/nb3
+0	
+' > "$RW/answers"
+rw_copy "$RW/t-cp1.json" --from-copy "$RWCP"
+RWB3D="$(rw_ran)|$RW_RC"; RWB3DL="$(cat "$RW/wt.log")"
+printf '0	p0
+1	
+0	hdd/data
+0	
+0	hdd/restore/nb3
+0	
+' > "$RW/answers"
+export STUB_COPYSNAP_RC=1; rw_copy "$RW/t-cp1.json" --from-copy "$RWCP"; unset STUB_COPYSNAP_RC
+RWB3C="$(rw_ran)|$RW_RC"; RWB3CL="$(cat "$RW/wt.log")"
+if [ "$RWB3D" = "$C1C|0" ] && has "$RWB3DL" 'Nie udało się odczytać migawek kopii albo celu' && has "$RWB3DL" '  usb9/rf' && ! has "$RWB3DL" 'zfs destroy'    && [ "$RWB3C" = "$C1C|0" ] && has "$RWB3CL" 'Nie udało się odczytać migawek kopii albo celu' && ! has "$RWB3CL" 'JUŻ ISTNIEJĄ' && ! has "$RWB3CL" 'zfs destroy'; then
+    ok "restore --from-copy (REV B01 B3): odczyt migawek celu albo kopii pada -> 'Nie udało się odczytać', bez zfs destroy i bez Nadpisz, powrot do nazwy"
+else
+    bad "restore --from-copy (REV B01 B3): blad odczytu" "cel: $RWB3D / $(printf '%s' "$RWB3DL" | grep -cF 'Nie udało')" "kopia: $RWB3C / $(printf '%s' "$RWB3CL" | grep -cF 'Nie udało')" "chce: $C1C|0"
+fi
+# REV-20261202-B01 B1: z dysku podglad migawek dostaje CALE drzewo kopii (rodzic + docs). Przy zjedzonych
+# separatorach wierszy (tr -d LF) lista miala 1 pozycje i snap_pick nie pytal o dzieci (brak zfs.kids).
+rm -f "$RW/zfs.kids"
+printf '0	p0
+0	
+0	hdd/restore/b1
+0	
+' > "$RW/answers"
+rw_copy "$RW/t-cp1.json" --from-copy "$RWCP"
+if grep -qF -- "-r -- $RWCP" "$RW/zfs.kids" 2>/dev/null; then
+    ok "restore --from-copy (REV B01 B1): podglad 'z kiedy?' dostaje kopie z dzieckiem (2 datasety -> zapytanie o migawki dzieci)"
+else
+    bad "restore --from-copy (REV B01 B1): podglad gubi dzieci" "kids: $(cat "$RW/zfs.kids" 2>/dev/null)" "err: $(cut -c1-200 "$RW/err")"
 fi
 
 # c2. nowa nazwa (nie istnieje -> bez okna nadpisania); starszy punkt p1; historia Tak
