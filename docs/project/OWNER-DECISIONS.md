@@ -864,3 +864,8 @@ Zakres: REV-20261201-B01, B02, B03, B04 (wszystkie APPROVED) i PR-y z samymi dok
 
 Po raporcie „Dalej: końcowy werdykt B07, potem 1.0.39 (B05–B08) na Twoje słowo” właściciel napisał: „Check i publikuj”.
 Zakres: REV-20261201-B05, B06, B07, B08 (wszystkie APPROVED) i PR-y z samymi dokumentami.
+
+## 2026-12-02 — słowo na wydanie 1.0.40
+
+Po raporcie „Recenzent zatwierdził B01 (APPROVED na `04cf1871`)” i pytaniu „Wydać teraz 1.0.40 z B01?” właściciel napisał: „Wydaj”.
+Zakres: REV-20261202-B01 (APPROVED) i PR-y z samymi dokumentami.
