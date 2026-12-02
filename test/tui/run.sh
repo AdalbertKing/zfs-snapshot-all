@@ -1061,8 +1061,7 @@ for items in ([it("A", "a")], [it("A", "a"), it("B", "b")]):
     print([(r["at"] - N, r["end"] - r["start"], len(r.get("agg") or [])) for r in rows])
 PYEOF
 )"
-K37="$(printf '%s' "$K37" | tr -d '
-' | paste -sd' ' -)"
+K37="$(printf '%s' "$K37" | tr -d '\r' | paste -sd' ' -)"
 if [ "$K37" = "[(-5000, 4400, 0)] [(-5060, 4400, 2)]" ]; then
     ok "przebiegi #37: Kiedy = start biegu (wiersz zbiorczy: najwczesniejszy), okno historii po koncu"
 else
