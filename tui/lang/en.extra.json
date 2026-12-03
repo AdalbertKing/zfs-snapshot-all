@@ -169,6 +169,7 @@
 "Silnik": "Engine",
 "Dodatkowe": "Extras",
 "Zaawansowane": "Advanced",
+"Gotowy szablon albo \"Ręcznie\" (tabela szczebli). [zamraża] = przed migawkami dobowymi i rzadszymi goście są zamrażani.": "A ready template or \"Set manually\" (tier table). [freezes] = guests are frozen before daily and sparser snapshots.",
 "konto": "account",
 "pomijane:": "skipped:",
 "prefiksy": "prefixes",

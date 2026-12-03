@@ -3913,6 +3913,24 @@ else
 fi
 rm -rf "$NRE"
 
+# #93 (wlasciciel 2026-12-03, pve1): migawki lokalne -- Zaawansowane nie maja zadnego pola, a wiersz
+# stal na podsumowaniu z wartoscia "…" i Enter po cichu wracal; krok 3 odsylal tam po zgode na
+# zamrazanie. Kontrola: backup (W17D wyzej) ma wiersz z 'pasywnie: nie;'.
+N93=$(nr_run "0${T}snap
+0${T}default
+0${T}mig93
+0${T}root
+0${T}create
+0${T}
+" NR_TREE="$NRTK")
+N93S="$(grep -F 'Nowa relacja -- podsumowanie' "$NR/wt.log" | head -1)"; N93P="$(grep -F '[zamraża] =' "$NR/wt.log" | head -1)"
+if has "$N93" "CMD: " && [ -n "$N93S" ] && ! has "$N93S" ' ~ adv ~ ' && has "$N93S" ' ~ create ~ ' \
+   && [ -n "$N93P" ] && ! has "$N93P" 'Zaawansowanych'; then
+    ok "new-relation #93: migawki lokalne -- podsumowanie bez pustego wiersza Zaawansowane, krok szablonu nie odsyla tam po zgode"
+else
+    bad "new-relation #93" "$N93" "$(printf '%s' "$N93S" | cut -c1-600)" "$(printf '%s' "$N93P" | cut -c1-300)" "$(tail -3 "$NR/err" 2>/dev/null)"
+fi
+
 # A>B>C (wlasciciel 2026-10-20): backup ze zrodla, ktore ma juz migawki NASZEJ rodziny
 # (magazyn kopii innego kolektora) -- kreator poleca passive-flat i w podsumowaniu pisze
 # UWAGA LANCUCH, gdy wybrano szablon stemplujacy. Kontrola: ta sama jazda bez rodziny na

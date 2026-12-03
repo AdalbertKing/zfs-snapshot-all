@@ -12,6 +12,11 @@ when they change how the tool is used.
   ended in `set-tiers: no tier 'yearly'`, also after unticking the tier. The window now shows the
   relation's own tiers and method, titled LOCAL SNAPSHOTS. `set-tiers` on such a relation adds
   and drops tiers (`--add-tier`, `--drop-tier`) instead of refusing a tier it does not have yet.
+- **New relation, "Local snapshots": no empty "Advanced" row** (owner, 2026-12-03): the summary
+  showed "Advanced …", and Enter on it returned to the summary without a window -- this kind has
+  nothing there. The row is shown only when it has something, and the template step no longer
+  sends the admin to it for the freezing consent. The template/account mismatch message no
+  longer says the account is under "Advanced" (it is a step of its own).
 - **F2 Runs: queue/history is Ctrl-K, not Ctrl-W** (owner, 2026-12-03). In the Proxmox web
   console Ctrl-W closes the browser tab before the GUI sees it.
 - **`install.sh --check` works on a host without git**: it fetches the package archive from
