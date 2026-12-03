@@ -110,6 +110,10 @@ ACCT_U="${ACCT_U%$'\r'}"
 # po szablonie nie ma drugiego okna "w źródle kopii", a "Ustawienia kopiowania" (łącze,
 # kompresja, szyfr) nie dotyczą -- nic nie jest przesyłane.
 SNAPONLY=0; [ "${RMODE:-}" = snaponly ] && SNAPONLY=1
+# MIGAWKI LOKALNE (relacja lokalna bez celu, "Local snapshots"): szczeble są tylko po stronie
+# źródła. Tabela Harmonogramu pokazuje je zamiast pustej strony celu -- bez tego okno
+# pokazywało wszystkie szczeble wyłączone i sposób PŁASKI (#78, pve1 i pve10 2026-12-03).
+NOCOPY=0; [ "${RMODE:-}" = local ] && { [ -z "${TGT:-}" ] || [ "$TGT" = - ]; } && NOCOPY=1
 # Relacja lokalna (bez peera): źródłem jest ten host -- lista datasetów bez adresu.
 SRCHOST="$(host_name "$PEER" "$NAME")"; LDS_ARGS=("$PEER"); HOST="$SRCHOST"
 SRCNAME="$PEER"
@@ -268,8 +272,8 @@ rel_tiers() {
     # tabela przy powrocie (Wstecz z okna źródła) startuje od nich ($TMPD/rt-work.json), a
     # nie znów od configu -- wpisana zmiana nie ulatuje. set-tiers wykonuje argumenty po
     # kolei, więc późniejsze poprawiają wcześniejsze.
-    "$PY" - "$TMPD/rt.json" "$TMPD/rargs.acc" "$TMPD/prof.json.tiers" "$TMPD/newtiers" "$TMPD/rt-work.json" <<'PYEOF'
-import copy, json, re, sys
+    NOCOPY="$NOCOPY" "$PY" - "$TMPD/rt.json" "$TMPD/rargs.acc" "$TMPD/prof.json.tiers" "$TMPD/newtiers" "$TMPD/rt-work.json" <<'PYEOF'
+import copy, json, os, re, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 try:
     args = [l.rstrip("\r\n") for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
@@ -280,6 +284,10 @@ LET = {"hourly": "h", "daily": "d", "weekly": "w", "monthly": "m", "yearly": "y"
 SEND = {"hourly": "1 * * * *", "daily": "11 1 * * *", "weekly": "21 2 * * 0", "monthly": "31 3 1 * *", "yearly": "31 3 1 1 *"}
 tgt = [copy.deepcopy(t) for t in d.get("target", [])]
 src = [copy.deepcopy(t) for t in d.get("source", [])]
+if os.environ.get("NOCOPY") == "1" and not tgt:
+    # #78: migawki lokalne -- jedyną stroną jest źródło; tabela edytuje JEGO szczeble
+    # (set-tiers przepisuje --tier na --src-tier), drugiego okna źródła nie ma.
+    tgt, src = src, []
 def find(lst, n):
     for t in lst:
         if t.get("name") == n:
@@ -365,6 +373,7 @@ harm_flow() {
     local SAVE_P="${PROFILE:-}" SAVE_S="${CUR_S:-}"
     PROFILE="@rel"; CUR_S="@rel-src"; SRCKEEP=""
     local nsrc; nsrc=$("$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1],encoding="utf-8")).get("source",[])))' "$TMPD/rt.json")
+    [ "$NOCOPY" -eq 1 ] && nsrc=0   # #78: szczeble źródła SĄ tabelą, drugiego okna nie ma
     if [ -n "$only_src" ]; then
         if [ "$nsrc" -eq 0 ]; then
             wt --title "$(T 'Retencja źródła')" --msgbox "$(T 'Źródło tej relacji nie ma własnej retencji (czyści je tylko cel).')" 8 "$W"
@@ -378,8 +387,13 @@ harm_flow() {
             clear 2>/dev/null
             _ttl="$(Tv 'Harmonogram i retencja: W CELU KOPII – $(hostname -s 2>/dev/null || hostname)' '$(hostname -s 2>/dev/null || hostname)' "$(hostname -s 2>/dev/null || hostname)")"
             [ "$SNAPONLY" -eq 1 ] && _ttl="$(Tv 'Harmonogram i retencja: MIGAWKI NA ŹRÓDLE – $SRCNAME' '$SRCNAME' "$SRCNAME")"
+            [ "$NOCOPY" -eq 1 ] && _ttl="$(Tv 'Harmonogram i retencja: MIGAWKI LOKALNE – $(hostname -s 2>/dev/null || hostname)' '$(hostname -s 2>/dev/null || hostname)' "$(hostname -s 2>/dev/null || hostname)")"
             TEMPLATE_JSON="$TMPD/rt-work.json" ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "@rel" "$TMPD/rargs" "$_ttl" \
                 || { PROFILE="$SAVE_P"; CUR_S="$SAVE_S"; return 0; }
+            # #78: zmiany sprzed tej tabeli -- odmowa czasownika cofa tylko to, co właśnie dopisano
+            # (wcześniej odrzucone argumenty zostawały w akumulatorze i każda następna próba
+            # niosła je dalej, np. --add-tier=yearly obok --drop-tier=yearly).
+            cp "$TMPD/rargs.acc" "$TMPD/rargs.acc.prev"
             cat "$TMPD/rargs" >>"$TMPD/rargs.acc"
             mapfile -t RARGS <"$TMPD/rargs.acc"
             # X15 (właściciel 2026-10-13): okno źródła widzi szczeble PO zmianach w tabeli celu --
@@ -403,6 +417,9 @@ harm_flow() {
         info "$T_CHG" "$(T 'Liczę plan (cały config przez generator)...')"
         if ! "${ARGV[@]}" --plan >"$TMPD/plan.txt" 2>&1; then
             wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(verb_refusal "$TMPD/plan.txt" | fold -s -w $((W - 6)))" 12 "$W"
+            if [ -z "$only_src" ] && [ -f "$TMPD/rargs.acc.prev" ]; then
+                cp "$TMPD/rargs.acc.prev" "$TMPD/rargs.acc"; mapfile -t RARGS <"$TMPD/rargs.acc"; rel_tiers
+            fi
             [ -n "$only_src" ] && hs=2 || hs=1; continue
         fi
         { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo

@@ -934,7 +934,8 @@ step_manual() {
     awk -F'\t' -v n="$base" '$1==n {f=1} END{exit !f}' "$TMPD/prof.tsv" || base="$(awk -F'\t' '$7!=1{print $1; exit}' "$TMPD/prof.tsv")"
     hn="relacja-$(rname_default)"
     clear 2>/dev/null
-    ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "$base" "$TMPD/margs" "$(title 6 "$(T 'Retencja: W CELU KOPII –') $(hostname -s 2>/dev/null || hostname)")" || return 1
+    local _rt; _rt="$(T 'Retencja: W CELU KOPII –')"; [ "$NOCOPY" -eq 1 ] && _rt="$(T 'Retencja: MIGAWKI LOKALNE –')"   # #78: bez kopii nie ma celu
+    ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "$base" "$TMPD/margs" "$(title 6 "$_rt $(hostname -s 2>/dev/null || hostname)")" || return 1
     local -a margs=(); mapfile -t margs <"$TMPD/margs"
     info "$(title 6 "$(T 'Ręcznie')")" "$(T 'Zapisuję ustawienia relacji...')"
     out=$("$ZB" save-profile "--from=$base" "--as=$hn" --hidden --force ${margs[@]+"${margs[@]}"} "--description=$(T 'Własne ustawienia relacji (kreator)')" 2>&1) \
