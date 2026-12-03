@@ -6640,7 +6640,8 @@ case "$1" in
                         # X6: ER_HAND = config zmieniony recznie (minuta 29), plan wpisze 31.
                         [ -n "${ER_HAND:-}" ] && printf -- '--- proposed config: /etc/x.conf ---\n  [template:profile__relacja-r1__daily]\n  -\tprune_schedule = 29 1 * * *\n  +\tprune_schedule = 31 1 * * *\n\n' || : ;;
                     esac ;;
-    list-datasets)  echo '{"datasets":[{"name":"hdd"},{"name":"hdd/data"},{"name":"hdd/data/mail"},{"name":"hdd/iso"},{"name":"hdd/vm"}]}' ;;
+    list-datasets)  [ -n "${ER_LDS_FAIL:-}" ] && { echo "$ER_LDS_FAIL" >&2; echo "FATAL: list-datasets: zfs list failed (rc=255)" >&2; exit 1; }
+                    echo '{"datasets":[{"name":"hdd"},{"name":"hdd/data"},{"name":"hdd/data/mail"},{"name":"hdd/iso"},{"name":"hdd/vm"}]}' ;;
     relation-sources) printf 'hdd/data\tflat\n' ;;
     set-datasets)   # X21: hdd/vm "lezy w celu" -- plan (bez --yes) odmawia, jak prawdziwy czasownik.
                     case " $* " in *" --dataset=hdd/vm:"*) echo "FATAL: set-datasets: target 'hdd/backups' overlaps 'hdd/vm' (atrapa)"; exit 1 ;; esac
@@ -6697,6 +6698,23 @@ if [ "$ERRC" -eq 0 ] && grep -qx 'set-datasets r1 --dataset=hdd/iso:flat --yes' 
     ok "edit-relation: Datasety -- koszyk z configu (relation-sources), kilka zmian, jeden plan DOJDA/ODPADNA, JEDNO set-datasets --yes ze stanem docelowym; bez Sposob"
 else
     bad "edit-relation: Datasety (W4)" "rc=$ERRC" "$(cat "$ER/zb.log")" "$(grep -E 'Co kopiować|BĘDĄ DODANE|PRZESTANĄ BYĆ' "$ER/wt.log" | cut -c1-250)" "$(tail -3 "$ER/err")"
+fi
+# #92 (lab 2026-12-03, pve10 -> pve14): para bez zaufania root->root -- okno Datasety mowi,
+# czego brakuje (SSH roota na zrodlo) zamiast golego "Permission denied (publickey)".
+# Kontrola: inny blad list-datasets zostaje przy dawnym "nie odpowiedzial".
+E92A=$(ER_LDS_FAIL='root@10.0.0.9: Permission denied (publickey).' er_run "0${T}dane
+0${T}
+1${T}
+"); E92AL="$(grep -F 'Lista datasetów niedostępna' "$ER/wt.log" | head -1)"
+E92B=$(ER_LDS_FAIL='cannot open hdd: dataset does not exist' er_run "0${T}dane
+0${T}
+1${T}
+"); E92BL="$(grep -F 'Lista datasetów niedostępna' "$ER/wt.log" | head -1)"
+if has "$E92AL" 'czyta się i zmienia przez SSH roota: root@' && has "$E92AL" 'Permission denied (publickey)' && ! has "$E92AL" 'nie odpowiedział:' \
+   && has "$E92BL" 'nie odpowiedział:' && ! has "$E92BL" 'SSH roota' && ! grep -q '^set-datasets' "$ER/zb.log"; then
+    ok "edit-relation #92: Datasety bez zaufania root->root -- komunikat mowi, ze potrzebny SSH roota na zrodlo; inny blad -- jak dawniej"
+else
+    bad "edit-relation #92" "$(printf '%s' "$E92AL" | cut -c1-500)" "$(printf '%s' "$E92BL" | cut -c1-300)" "$(tail -3 "$ER/err")"
 fi
 # RELACJA = CONFIG (właściciel 2026-10-25): jedna reguła drzewa dla każdego rodzaju relacji --
 # [x] = DS:flat, [-] = DS:no + zaznaczone dzieci osobno, [ ] = nic. Pozycje z configu

@@ -14877,6 +14877,24 @@ if [ "$(sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$DR/clients/e.conf" | tail -1)" = 
 else
     bad "delrel U1: no SOURCE_LEAVE_PENDING in the kept record" "$(cat "$DR/clients/e.conf")"
 fi
+# #92 (lab 2026-12-03, pve10 -> pve14): with no root SSH to the source, "run the same
+# command again" stopped at 2/4 every time; the way out (--keep-source, after a --leave
+# done by hand there) was not named. The stop names it, and it works on such a record:
+# the source is not contacted, the record is purged, nothing is destroyed.
+sed 's/^CLIENT_NAME=e$/CLIENT_NAME=e92/' "$DR/clients/e.conf" > "$DR/clients/e92.conf"
+printf '#!/bin/sh\necho "$@" >>"%s"\necho "root@10.0.0.9: Permission denied (publickey)." >&2\nexit 255\n' "$DR/ssh92.calls" > "$DR/bin/ssh"
+: > "$DR/ssh92.calls"; : > "$DR/zfs.calls"
+DR92=$( PATH="$DR/bin:$PATH" dr_run e92 --yes ); rc92a=$?
+n92a=$(wc -l < "$DR/ssh92.calls")
+DR92K=$( PATH="$DR/bin:$PATH" dr_run e92 --keep-source --yes ); rc92b=$?
+if [ "$rc92a" -ne 0 ] && [ "$n92a" -ge 1 ] && printf '%s' "$DR92" | grep -q -- '--keep-source: the source is then not contacted' \
+   && [ "$rc92b" -eq 0 ] && [ ! -f "$DR/clients/e92.conf" ] && [ "$(wc -l < "$DR/ssh92.calls")" -eq "$n92a" ] && [ ! -s "$DR/zfs.calls" ]; then
+    ok "delrel #92: a source half stopped by SSH names --keep-source; with it the record is purged, the source not contacted again, nothing destroyed"
+else
+    bad "delrel #92: --keep-source way out" "rc=$rc92a/$rc92b" "$DR92" "$DR92K" "$(cat "$DR/err")" "ssh calls: $(cat "$DR/ssh92.calls")" "zfs: $(cat "$DR/zfs.calls")"
+fi
+rm -f "$DR/clients/e92.conf"
+printf '#!/bin/sh\necho "ssh: connect to host failed" >&2\nexit %s\n' '255' > "$DR/bin/ssh"
 # REV-20261116-B02 F1: the marker is written BEFORE anything changes, and a write that
 # fails stops the verb there. The refusal is real: a file-size limit of 0 makes the append
 # fail for root too (SIGXFSZ ignored, so the write returns EFBIG); output goes through a
