@@ -924,3 +924,7 @@ komunikaty, praca bez zaufania root->root w 1.1.
 
 Po werdyktach APPROVED dla REV-20261203-B01 i B02 (#1481) właściciel napisał: „Check i wydaj.
 A potem test na labach marudnego admina mający sprawdzić wszystkie dzisiejsze usterki”.
+
+#94 (po zmianie tabeli szczebli relacja nosi samą nazwę szablonu): na pytanie „Czy #94 (etykieta
+szablonu po ręcznej zmianie tabeli) ma wejść jako poprawka do 1.0.43?” właściciel napisał: „Tak”
+(2026-12-03, po wydaniu 1.0.43 -- więc w następnym wydaniu).
