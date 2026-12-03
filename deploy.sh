@@ -5882,8 +5882,17 @@ fi
 # ------------------------------------------------------------------------------
 log "Phase 6: verify the deployment"
 # ------------------------------------------------------------------------------
-cd "$REPO_DIR" || die "cannot cd into $REPO_DIR"
-log "HEAD: $(git log -1 --oneline)"
+# --check-only on a host that has no checkout yet (the first `install.sh --check`, #81,
+# pve1 2026-12-03): Phase 2 already said so. Verify the files this deploy.sh runs from
+# instead of stopping here -- the later phases, the alert-delivery verdict among them,
+# still have something to say.
+if [ "$CHECK_ONLY" -eq 1 ] && [ ! -d "$REPO_DIR" ]; then
+    warn "no checkout at $REPO_DIR yet -- verifying the copy this deploy.sh runs from ($_DEPLOY_DIR)"
+    cd "$_DEPLOY_DIR" || die "cannot cd into $_DEPLOY_DIR"
+else
+    cd "$REPO_DIR" || die "cannot cd into $REPO_DIR"
+fi
+log "HEAD: $(git log -1 --oneline 2>/dev/null || echo '(not a git checkout)')"
 
 FAIL=0
 
@@ -8741,7 +8750,8 @@ else
         su "$USERNAME" -c "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -C '${USERNAME}@$(hostname -s)'" \
             || die "ssh-keygen failed"
     fi
-    log "public key (see Part 6 below for what to do with it):"
+    # #83 (pve1 2026-12-03): the line pointed at a "Part 6 below" that the output never has.
+    log "public key of $USERNAME:"
     cat "$SSHDIR/id_ed25519.pub"
 
     # ------------------------------------------------------------------------------
@@ -8922,6 +8932,27 @@ EOF
         # no hint which option takes the right ones (install test, 2026-11-05).
         _pools=$(zpool list -H -o name 2>/dev/null | tr '\n' ' ')
         die "none of the ${#DATASETS[@]} requested dataset(s) (${DATASETS[*]}) exist on this host, so '$USERNAME' was granted NOTHING. The account exists but cannot touch a single dataset -- that is this run failing, not succeeding. Name the datasets to delegate and re-run, e.g. bash $0 --grant-datasets=${_pools%% *}${_pools:+  (pools here: ${_pools% })}; the names: zfs list -H -o name"
+    fi
+
+    # #80 (pve1 2026-12-03): the guests' disks sat on a second pool ('ssd', a Proxmox
+    # zfspool storage) outside the default rpool/data + rpool/ROOT/pve-1, and nothing said
+    # so -- the account could not snapshot a single VM, found out only at the first relation.
+    # A zfspool storage whose pool dataset no granted dataset covers (a grant covers its
+    # descendants) is named, with the command that adds it. The grant itself is unchanged.
+    if [ -r /etc/pve/storage.cfg ]; then
+        _sp_miss=""
+        while IFS= read -r _sp; do
+            [ -n "$_sp" ] || continue
+            _cov=0
+            for ds in "${DATASETS[@]}"; do
+                case "$_sp" in "$ds"|"$ds"/*) _cov=1; break ;; esac
+            done
+            [ "$_cov" -eq 1 ] || _sp_miss="${_sp_miss:+$_sp_miss }$_sp"
+        done < <(awk '/^[a-z]+:/ { z = ($1 == "zfspool:") } z && $1 == "pool" { print $2 }' /etc/pve/storage.cfg)
+        if [ -n "$_sp_miss" ]; then
+            _want="$(printf '%s ' "${DATASETS[@]}" $_sp_miss | tr ' ' '\n' | grep . | paste -sd, -)"
+            warn "Proxmox zfspool storage outside '$USERNAME's delegation: $_sp_miss -- the guests' disks there cannot be snapshotted or sent by this account. To include it: bash $0 --backup-user=$USERNAME --grant-datasets=$_want"
+        fi
     fi
 
     # RECORDED, so the next automatic self-update can pass this SAME list back
