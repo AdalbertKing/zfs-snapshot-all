@@ -942,7 +942,7 @@ while :; do
                 # roota na źródło (list-datasets, set-datasets --commit-scope); para mająca tylko
                 # konto delegowane dostawała gołe "Permission denied (publickey)".
                 if grep -qE 'Permission denied \(publickey|Host key verification failed' "$TMPD/ds.err" 2>/dev/null; then
-                    wt --title "$(T 'Lista datasetów niedostępna')" --msgbox "$(Tv 'Datasety relacji czyta się i zmienia przez SSH roota: root@$PEER z tego hosta (lista, a przy zapisie nadanie praw na źródle). Tu to logowanie nie przechodzi -- para tej relacji ma tylko konto delegowane.\nŻeby zmienić datasety: ssh root@$PEER z tego hosta musi działać kluczem, bez hasła (i ze znanym kluczem hosta).\n\nSSH odpowiedział:\n' '$PEER' "$PEER")$(tail -3 "$TMPD/ds.err")" 16 "$W"; continue
+                    wt --title "$(T 'Lista datasetów niedostępna')" --msgbox "$(Tv 'Datasety relacji czyta się i zmienia przez SSH roota: root@$PEER z tego hosta (lista, a przy zapisie nadanie praw na źródle). Tu to logowanie nie przechodzi -- para tej relacji ma tylko konto delegowane.\nŻeby zmienić datasety: ssh root@$PEER z tego hosta musi działać kluczem, bez hasła (i ze znanym kluczem hosta).\n\nSSH odpowiedział:\n' '$PEER' "$PEER")$(tail -3 "$TMPD/ds.err" | tr -d '\r')" 16 "$W"; continue
                 fi
                 wt --title "$(T 'Lista datasetów niedostępna')" --msgbox "$(Tv 'list-datasets $SRCHOST nie odpowiedział:\n' '$SRCHOST' "$SRCHOST")$(tail -3 "$TMPD/ds.err")" 12 "$W"; continue
             fi
