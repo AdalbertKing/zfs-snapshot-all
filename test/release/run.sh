@@ -521,6 +521,11 @@ if bash "$REPO/test/reviewctl.sh" --derive HEAD 2>/dev/null | bash "$GATE" >/dev
     ok "publish --push: HEAD's ledger has a verdict for every review (gate not exercised here)"
 elif printf '%s\n' "$out3" | grep -q "Reviewer's gate refused" && [ "$(git -C "$REL" rev-parse HEAD)" = "$before" ]; then
     ok "publish --push: an open review in HEAD's ledger refuses before anything is written"
+elif printf '%s\n' "$out3" | grep -q "still has entries under \[Unreleased\]" && [ "$(git -C "$REL" rev-parse HEAD)" = "$before" ]; then
+    # Between releases HEAD's CHANGELOG has entries under [Unreleased]: the CHANGELOG guard
+    # refuses first, before the gate -- still nothing written. The gate itself is pinned by the
+    # fixture cases below.
+    ok "publish --push: HEAD has entries under [Unreleased] -- refused before anything is written (gate not reached here)"
 else
     bad "publish --push: an open review in HEAD's ledger refuses before anything is written" "$out3"
 fi
@@ -559,21 +564,32 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
     fi
     # CHANGELOG guard (owner 2026-12-02; 1.0.42 went out with its entries under [Unreleased] and
     # the GUI showed 1.0.41): an entry under [Unreleased] refuses the push; so does a top version
-    # the release repository already has. Nothing is written into the release checkout.
-    CLR="$WORK/cl-rel"; git init -q -b main "$CLR"; git -C "$CLR" commit -q --allow-empty -m start
+    # the PUBLISHED release (origin/main of the release checkout) already has. Nothing is written
+    # into the release checkout or its origin. A version only in the checkout's working tree (a
+    # run without --push committed the candidate there) is NOT "already published": the first
+    # cut of the guard read the working tree, and every prepare-then-push was refused (CI,
+    # PR #1479); this suite's own F4a cases caught it.
+    CLR="$WORK/cl-rel"; git init -q --bare "$CLR.git"; git init -q -b main "$CLR"
+    git -C "$DEVW" show "$devrev:CHANGELOG.md" > "$CLR/CHANGELOG.md"; git -C "$CLR" add CHANGELOG.md; git -C "$CLR" commit -qm "published changelog"
+    git -C "$CLR" remote add origin "$CLR.git" && git -C "$CLR" push -q origin main
     clbefore="$(git -C "$CLR" rev-parse HEAD)"
     awk '/^## \[Unreleased\]/{print; print ""; print "- **an entry not yet released**"; next} 1' "$DEVW/CHANGELOG.md" > "$WORK/cl.unrel"
     cp "$WORK/cl.unrel" "$DEVW/CHANGELOG.md"; git -C "$DEVW" commit -qam "fixture: an entry under [Unreleased]"; clrev1="$(git -C "$DEVW" rev-parse HEAD)"
     o_cl1="$(bash "$DEVW/release/publish.sh" "$clrev1" "$CLR" --push 2>&1)"; r_cl1=$?
     git -C "$DEVW" show "$devrev:CHANGELOG.md" > "$DEVW/CHANGELOG.md"; git -C "$DEVW" commit -qam "fixture: [Unreleased] empty again"
-    git -C "$DEVW" show "$devrev:CHANGELOG.md" > "$CLR/CHANGELOG.md"; git -C "$CLR" add CHANGELOG.md; git -C "$CLR" commit -qm "published changelog"
-    clbefore2="$(git -C "$CLR" rev-parse HEAD)"
     o_cl2="$(bash "$DEVW/release/publish.sh" "$(git -C "$DEVW" rev-parse HEAD)" "$CLR" --push 2>&1)"; r_cl2=$?
-    if [ "$r_cl1" -ne 0 ] && grep -q "still has entries under \[Unreleased\]" <<<"$o_cl1" && [ "$(git -C "$CLR" rev-parse HEAD^)" = "$clbefore" ] \
-       && [ "$r_cl2" -ne 0 ] && grep -q "which the release repository already has" <<<"$o_cl2" && [ "$(git -C "$CLR" rev-parse HEAD)" = "$clbefore2" ]; then
-        ok "publish --push: an entry under [Unreleased], or a top version the release already has, is refused before anything is written"
+    # Control: the same version only in the working tree of a checkout whose origin has none.
+    CLW="$WORK/cl-work"; git init -q --bare "$CLW.git"; git init -q -b main "$CLW"; git -C "$CLW" commit -q --allow-empty -m start
+    git -C "$CLW" remote add origin "$CLW.git" && git -C "$CLW" push -q origin main
+    git -C "$DEVW" show "$devrev:CHANGELOG.md" > "$CLW/CHANGELOG.md"; git -C "$CLW" add CHANGELOG.md; git -C "$CLW" commit -qm "prepared, not pushed"
+    o_cl3="$(bash "$DEVW/release/publish.sh" "$(git -C "$DEVW" rev-parse HEAD)" "$CLW" --push 2>&1)"
+    if [ "$r_cl1" -ne 0 ] && grep -q "still has entries under \[Unreleased\]" <<<"$o_cl1" \
+       && [ "$r_cl2" -ne 0 ] && grep -q "which the published release already has" <<<"$o_cl2" \
+       && [ "$(git -C "$CLR" rev-parse HEAD)" = "$clbefore" ] && [ "$(git -C "$CLR.git" rev-parse main)" = "$clbefore" ] \
+       && ! grep -q "already has" <<<"$o_cl3" && ! grep -q "Unreleased" <<<"$o_cl3"; then
+        ok "publish --push: an entry under [Unreleased], or a top version the PUBLISHED release already has, is refused before anything is written; the same version only in the prepared working tree is not"
     else
-        bad "publish --push: CHANGELOG guard" "unreleased rc=$r_cl1: $o_cl1" "same version rc=$r_cl2: $o_cl2"
+        bad "publish --push: CHANGELOG guard" "unreleased rc=$r_cl1: $o_cl1" "same version rc=$r_cl2: $o_cl2" "prepared only: $o_cl3"
     fi
     git -C "$DEVW" reset -q --hard "$devrev"
     # <dir> [published-rev] -> release clone with a bare local origin. With a revision, the

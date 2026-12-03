@@ -47,17 +47,16 @@ rev=$(git -C "$dev" rev-parse --verify "$1^{commit}") || die "'$1' is not a comm
 # --- the CHANGELOG names this release (owner, 2026-12-02) ----------------------------------
 # 1.0.42 went out with its entries still under [Unreleased]: the public CHANGELOG had no
 # [1.0.42] heading, and the GUI, which reads its version off the first `## [x.y.z]` heading,
-# showed 1.0.41 on every 1.0.42 host. A pushed release needs an empty [Unreleased] and a
-# version heading the published release does not have yet. Checked before
-# anything is read or written, like the name list above.
+# showed 1.0.41 on every 1.0.42 host. A pushed release needs an empty [Unreleased] (checked
+# here, before anything is read or written) and a version heading the PUBLISHED release does
+# not have yet (checked below, against origin/main of the release checkout -- never against
+# its working tree, which a run without --push has already filled with this candidate).
 if [ "$push" -eq 1 ]; then
     cl=$(git -C "$dev" show "$rev:CHANGELOG.md" 2>/dev/null) || die "$rev has no CHANGELOG.md"
     unrel=$(printf '%s\n' "$cl" | awk '/^## \[Unreleased\]/{f=1;next} /^## \[/{f=0} f && NF' )
     [ -z "$unrel" ] || die "CHANGELOG.md at $rev still has entries under [Unreleased] -- move them under a '## [x.y.z] — <date>' heading first"
     newv=$(printf '%s\n' "$cl" | sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' | head -1)
     [ -n "$newv" ] || die "CHANGELOG.md at $rev has no '## [x.y.z]' heading"
-    oldv=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$2/CHANGELOG.md" 2>/dev/null | head -1)
-    [ "$newv" != "$oldv" ] || die "CHANGELOG.md at $rev names $newv, which the release repository already has -- add the new version's heading"
 fi
 
 # Every effective push destination of origin in <release-checkout> must be the staging
@@ -94,6 +93,8 @@ if [ "$push" -eq 1 ] && [ -d "$2/.git" ] \
    && git -C "$2" rev-parse -q --verify refs/remotes/origin/main >/dev/null; then
     git -C "$2" merge-base --is-ancestor refs/remotes/origin/main HEAD 2>/dev/null \
         || die "$2 is behind (or off) its origin/main -- the push would be rejected; clone the release repo fresh, or fast-forward it, and publish again"
+    oldv=$(git -C "$2" show refs/remotes/origin/main:CHANGELOG.md 2>/dev/null | sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' | head -1)
+    [ "$newv" != "$oldv" ] || die "CHANGELOG.md at $rev names $newv, which the published release already has -- add the new version's heading"
 fi
 
 # --- the Reviewer's gate, before anything is written (PROTOCOL V3.13) ----------------------
