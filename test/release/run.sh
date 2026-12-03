@@ -545,12 +545,37 @@ if git -C "$REPO" worktree add -q --detach "$DEVW" HEAD 2>/dev/null; then
         > "$DEVW/docs/internal/reviews/REVIEW_LEDGER.md"
     git -C "$DEVW" add -f docs/internal/reviews/REVIEW_LEDGER.md
     git -C "$DEVW" add -A docs/internal/reviews
+    # The CHANGELOG guard (publish.sh, 2026-12-02) refuses a push while [Unreleased] has
+    # entries -- which a development HEAD between releases usually has. The gates below are
+    # about the review state, so the fixture's [Unreleased] is emptied; the guard has its own
+    # case right after the control.
+    awk '/^## \[Unreleased\]/{print; print ""; f=1; next} /^## \[/{f=0} !f' "$DEVW/CHANGELOG.md" > "$DEVW/CHANGELOG.md.t" \
+        && mv "$DEVW/CHANGELOG.md.t" "$DEVW/CHANGELOG.md" && git -C "$DEVW" add CHANGELOG.md
     git -C "$DEVW" commit -qm "fixture: one open review" && devrev="$(git -C "$DEVW" rev-parse HEAD)"
     if bash "$DEVW/test/reviewctl.sh" --derive "$devrev" 2>/dev/null | grep -q '^| REV-20990101-003 | OPEN | Claude |'; then
         ok "publish fixture: the derived state of the fixture commit is exactly one open review (control)"
     else
         bad "publish fixture: one open review" "$(bash "$DEVW/test/reviewctl.sh" --derive "$devrev" 2>&1 | tail -5)"
     fi
+    # CHANGELOG guard (owner 2026-12-02; 1.0.42 went out with its entries under [Unreleased] and
+    # the GUI showed 1.0.41): an entry under [Unreleased] refuses the push; so does a top version
+    # the release repository already has. Nothing is written into the release checkout.
+    CLR="$WORK/cl-rel"; git init -q -b main "$CLR"; git -C "$CLR" commit -q --allow-empty -m start
+    clbefore="$(git -C "$CLR" rev-parse HEAD)"
+    awk '/^## \[Unreleased\]/{print; print ""; print "- **an entry not yet released**"; next} 1' "$DEVW/CHANGELOG.md" > "$WORK/cl.unrel"
+    cp "$WORK/cl.unrel" "$DEVW/CHANGELOG.md"; git -C "$DEVW" commit -qam "fixture: an entry under [Unreleased]"; clrev1="$(git -C "$DEVW" rev-parse HEAD)"
+    o_cl1="$(bash "$DEVW/release/publish.sh" "$clrev1" "$CLR" --push 2>&1)"; r_cl1=$?
+    git -C "$DEVW" show "$devrev:CHANGELOG.md" > "$DEVW/CHANGELOG.md"; git -C "$DEVW" commit -qam "fixture: [Unreleased] empty again"
+    git -C "$DEVW" show "$devrev:CHANGELOG.md" > "$CLR/CHANGELOG.md"; git -C "$CLR" add CHANGELOG.md; git -C "$CLR" commit -qm "published changelog"
+    clbefore2="$(git -C "$CLR" rev-parse HEAD)"
+    o_cl2="$(bash "$DEVW/release/publish.sh" "$(git -C "$DEVW" rev-parse HEAD)" "$CLR" --push 2>&1)"; r_cl2=$?
+    if [ "$r_cl1" -ne 0 ] && grep -q "still has entries under \[Unreleased\]" <<<"$o_cl1" && [ "$(git -C "$CLR" rev-parse HEAD^)" = "$clbefore" ] \
+       && [ "$r_cl2" -ne 0 ] && grep -q "which the release repository already has" <<<"$o_cl2" && [ "$(git -C "$CLR" rev-parse HEAD)" = "$clbefore2" ]; then
+        ok "publish --push: an entry under [Unreleased], or a top version the release already has, is refused before anything is written"
+    else
+        bad "publish --push: CHANGELOG guard" "unreleased rc=$r_cl1: $o_cl1" "same version rc=$r_cl2: $o_cl2"
+    fi
+    git -C "$DEVW" reset -q --hard "$devrev"
     # <dir> [published-rev] -> release clone with a bare local origin. With a revision, the
     # pushed start commit carries it as RELEASE-OF: what hosts received last (round 2, F4a).
     mkrel() {
