@@ -913,3 +913,9 @@ Na pytanie, czy dodać test „otwórz okno edycji na prawdziwej relacji, zapisz
 zmian” dla każdego okna edycji i rodzaju relacji (lekcja z #78: test przepisania atrapował
 funkcję, która odmawia, a GUI szło tylko na atrapie), właściciel napisał: „Oczywiście”.
 Strażnik CHANGELOG w `publish.sh` nazwany 2026-12-02 („Strażnik CHANGELOG do 1.0.43, tak”).
+
+#93 (pusty wiersz „Zaawansowane” w kreatorze migawek lokalnych): „Tak, #93 do 1.0.43”.
+#92 (źródło bez SSH roota z kolektora: okno Datasety i `delete-relation`): „Rób #92”, potem na
+pytanie „tylko jasne komunikaty w 1.0.43, pełne działanie bez roota na źródle do 1.1?” --
+„Robić”. Zmiana datasetów to nadanie praw ZFS na źródle, czynność roota tam; w 1.0.43 tylko
+komunikaty, praca bez zaufania root->root w 1.1.

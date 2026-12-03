@@ -17510,6 +17510,10 @@ cmd_delete_relation() {
         else
             log "!!!     zfs-backup.sh delete-relation $name --yes"
         fi
+        # #92 (lab, 2026-12-03): without root SSH to the source, "run it again" stops here
+        # again, every time. The way out the verb already has was not named.
+        log "!!!     If the source's half was done there by hand (or the source is gone), add"
+        log "!!!     --keep-source: the source is then not contacted and the record is purged."
         return 1
     fi
     if [ "$do_record" -eq 1 ] && record_is_removed_name_live_as_source "$name"; then

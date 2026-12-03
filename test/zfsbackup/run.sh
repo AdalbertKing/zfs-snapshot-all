@@ -14877,6 +14877,38 @@ if [ "$(sed -n 's/^SOURCE_LEAVE_PENDING=//p' "$DR/clients/e.conf" | tail -1)" = 
 else
     bad "delrel U1: no SOURCE_LEAVE_PENDING in the kept record" "$(cat "$DR/clients/e.conf")"
 fi
+# #92 (lab 2026-12-03, pve10 -> pve14): with no root SSH to the source, "run the same
+# command again" stopped at 2/4 every time; the way out (--keep-source, after a --leave
+# done by hand there) was not named. The stop names it, and it works on such a record:
+# the source is not contacted, the record is purged, nothing is destroyed.
+sed 's/^CLIENT_NAME=e$/CLIENT_NAME=e92/' "$DR/clients/e.conf" > "$DR/clients/e92.conf"
+# printf, not echo: rux_root_ssh passes `ssh -n ...`, and sh's echo takes that -n as its own
+# option -- no newline, so `wc -l` counted 0 calls (CI, 2026-12-03).
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\necho "root@10.0.0.9: Permission denied (publickey)." >&2\nexit 255\n' "$DR/ssh92.calls" > "$DR/bin/ssh"
+: > "$DR/ssh92.calls"; : > "$DR/zfs.calls"
+DR92=$( PATH="$DR/bin:$PATH" dr_run e92 --yes ); rc92a=$?
+n92a=$(wc -l < "$DR/ssh92.calls")
+DR92K=$( PATH="$DR/bin:$PATH" dr_run e92 --keep-source --yes ); rc92b=$?
+# Here-strings, not `printf | grep -q`: under pipefail an early grep is 141 on a match (U149).
+# Each condition named, so a failure says which one.
+why92=""
+[ "$rc92a" -ne 0 ] || why92="$why92 rc92a=0;"
+[ "$n92a" -ge 1 ] || why92="$why92 n92a=$n92a;"
+grep -q -- '--keep-source: the source is then not contacted' <<<"$DR92" || why92="$why92 no-hint;"
+grep -q '2\. source    : skipped -- --keep-source' <<<"$DR92K" || why92="$why92 no-skip;"
+grep -q "3/4 purge the record of 'e92'" <<<"$DR92K" || why92="$why92 no-3/4;"
+n92b=$(wc -l < "$DR/ssh92.calls")
+[ "$n92b" -eq "$n92a" ] || why92="$why92 ssh $n92a->$n92b;"
+[ ! -s "$DR/zfs.calls" ] || why92="$why92 zfs-called;"
+if [ -z "$why92" ]; then
+    # The purge itself needs root (clean-relationships.sh refuses otherwise, as in CI); whether it
+    # succeeds is pinned by the purge cases above. Here: the way out skips the source and reaches it.
+    ok "delrel #92: a source half stopped by SSH names --keep-source; with it the source is not contacted again, the run goes on to the purge (3/4), nothing destroyed"
+else
+    bad "delrel #92: --keep-source way out" "failed:$why92" "rc=$rc92a/$rc92b" "$DR92" "$DR92K" "$(cat "$DR/err")" "ssh calls: $(cat "$DR/ssh92.calls")" "zfs: $(cat "$DR/zfs.calls")"
+fi
+rm -f "$DR/clients/e92.conf"
+printf '#!/bin/sh\necho "ssh: connect to host failed" >&2\nexit %s\n' '255' > "$DR/bin/ssh"
 # REV-20261116-B02 F1: the marker is written BEFORE anything changes, and a write that
 # fails stops the verb there. The refusal is real: a file-size limit of 0 makes the append
 # fail for root too (SIGXFSZ ignored, so the write returns EFBIG); output goes through a
