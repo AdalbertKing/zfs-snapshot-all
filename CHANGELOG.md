@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.43] — 2026-12-03
+
 - **A source without root SSH from the collector: the GUI and `delete-relation` say so** (lab,
   2026-12-03). Edit -> Datasets showed a bare `Permission denied (publickey)`; it now says that a
   relation's datasets are read and changed over root SSH to the source and what has to work.

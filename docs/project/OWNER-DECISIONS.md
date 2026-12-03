@@ -919,3 +919,8 @@ Strażnik CHANGELOG w `publish.sh` nazwany 2026-12-02 („Strażnik CHANGELOG do
 pytanie „tylko jasne komunikaty w 1.0.43, pełne działanie bez roota na źródle do 1.1?” --
 „Robić”. Zmiana datasetów to nadanie praw ZFS na źródle, czynność roota tam; w 1.0.43 tylko
 komunikaty, praca bez zaufania root->root w 1.1.
+
+## 2026-12-03 -- wydanie 1.0.43
+
+Po werdyktach APPROVED dla REV-20261203-B01 i B02 (#1481) właściciel napisał: „Check i wydaj.
+A potem test na labach marudnego admina mający sprawdzić wszystkie dzisiejsze usterki”.
