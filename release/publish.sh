@@ -93,7 +93,8 @@ if [ "$push" -eq 1 ] && [ -d "$2/.git" ] \
    && git -C "$2" rev-parse -q --verify refs/remotes/origin/main >/dev/null; then
     git -C "$2" merge-base --is-ancestor refs/remotes/origin/main HEAD 2>/dev/null \
         || die "$2 is behind (or off) its origin/main -- the push would be rejected; clone the release repo fresh, or fast-forward it, and publish again"
-    oldv=$(git -C "$2" show refs/remotes/origin/main:CHANGELOG.md 2>/dev/null | sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' | head -1)
+    oldv=$(git -C "$2" show refs/remotes/origin/main:CHANGELOG.md 2>/dev/null | sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' | head -1) \
+        || oldv=""   # no CHANGELOG published yet: pipefail would end the run silently (rc 128)
     [ "$newv" != "$oldv" ] || die "CHANGELOG.md at $rev names $newv, which the published release already has -- add the new version's heading"
 fi
 
