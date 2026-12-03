@@ -80,7 +80,7 @@ zkeys() {   # <wzorzec wiersza listy> [argumenty zrodel: --status/--jobs/...] ->
     dv=0
     [ "$ln" -gt 5 ] && dv=$(printf '%s\n' "$full" | sed -n "5,$((ln-1))p" | grep -cE '^║ (── teraz|► )')
     n=$((ln - 5 - dv))
-    keys="${ZK_PRE:+$ZK_PRE,}home"   # ZK_PRE: klawisze przed home (np. ctrl-w = historia); liczymy od gory listy
+    keys="${ZK_PRE:+$ZK_PRE,}home"   # ZK_PRE: klawisze przed home (np. ctrl-k = historia); liczymy od gory listy
     for ((i=0; i<n; i++)); do keys="$keys,down"; done
     printf '%s' "$keys"
 }
@@ -786,11 +786,11 @@ else
     bad "zadania: brak biegow" "$ZH3_LINE" "$ZH3"
 fi
 
-# Ctrl-W/Ctrl-G NA F2 PRZEBIEGI (U79/U80; do 2026-11-18 F8/F9, wlasciciel: przelaczniki widoku
+# Ctrl-K/Ctrl-G NA F2 PRZEBIEGI (U79/U80; do 2026-11-18 F8/F9, wlasciciel: przelaczniki widoku
 # listy schodza z paska F na ramke listy). Trzytrybowe sortowanie ZNIKLO razem z kolumnami
 # Prefiks/Nastepny/Kopie. U193 (2026-11-24): F2 ma DWA widoki czytane od kreski 'teraz' w dol --
-# KOLEJKA (start; nadchodzace rosnaco) i HISTORIA (po Ctrl-W; wykonane malejaco); trwajace biegi
-# nad kreska w obu. Ctrl-W = kolejka/historia (przelacznik), Ctrl-G = grupuj po relacji / jedna os.
+# KOLEJKA (start; nadchodzace rosnaco) i HISTORIA (po Ctrl-K; wykonane malejaco); trwajace biegi
+# nad kreska w obu. Ctrl-K = kolejka/historia (przelacznik), Ctrl-G = grupuj po relacji / jedna os.
 # Fikstura hostA nie ma wykonanych biegow (brak --stats), wiec historia jest tu pusta; wiersze
 # historii i kursor po przelaczeniu -- w sekcji 'przebiegi: wiersze tylko do czytania' nizej.
 # jobs.json (fixture hostA) ma zadanie GODZINOWE "wysyłka hourly" (schedule
@@ -800,21 +800,21 @@ fi
 # jest wiec DETERMINISTYCZNA niezaleznie od dokladnej minuty NOW.
 ZJARGS="--jobs $FIX/jobs.json --monitors $FIX/monitors.json"
 ZSORT0="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --width 200 --height 100 2>&1)"
-ZSORT1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-w --width 200 2>&1)"
+ZSORT1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-k --width 200 2>&1)"
 ZSORTF="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys F8,F9 --width 200 2>&1)"
-# Podpis 'Ctrl-W kolejka' ramka rysuje tylko przy niepustej liscie (historia hostA jest pusta) -- podpis historii
+# Podpis 'Ctrl-K kolejka' ramka rysuje tylko przy niepustej liscie (historia hostA jest pusta) -- podpis historii
 # sprawdza test U96 nizej (ma wykonane biegi).
-# U193: F2 ma dwa widoki -- KOLEJKA (start) i HISTORIA (po jednym Ctrl-W); tytul nazywa widok, podpis na
-# ramce mowi, dokad prowadzi Ctrl-W; kreska "teraz" stoi w obu widokach (takze gdy nic nie biegnie).
-if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" '-- kolejka 6h' && ! has "$ZSORT0" 'historia 72h' && has "$ZSORT0" 'Ctrl-W historia' \
+# U193: F2 ma dwa widoki -- KOLEJKA (start) i HISTORIA (po jednym Ctrl-K); tytul nazywa widok, podpis na
+# ramce mowi, dokad prowadzi Ctrl-K; kreska "teraz" stoi w obu widokach (takze gdy nic nie biegnie).
+if has "$ZSORT0" 'Przebiegi na ' && has "$ZSORT0" '-- kolejka 6h' && ! has "$ZSORT0" 'historia 72h' && has "$ZSORT0" 'Ctrl-K historia' \
    && hasE "$ZSORT0" '^║ ── teraz [0-9]{2}:[0-9]{2}' \
    && has "$ZSORT1" 'Przebiegi na ' && has "$ZSORT1" '-- historia 72h' && ! has "$ZSORT1" 'kolejka 6h' \
    && hasE "$ZSORT1" '^║ ── teraz [0-9]{2}:[0-9]{2}' \
    && ! has "$ZSORT1" 'sort:' && ! has "$ZSORT1" 'Sortuj' && ! has "$(printf '%s\n' "$ZSORT0" | tail -1)" 'wykonane' \
-   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-W historia  Ctrl-G grupuj'; then
-    ok "zadania: Ctrl-W raz -- tytul 'historia 72h' (start: 'kolejka 6h', podpis na ramce 'Ctrl-W historia'); kreska teraz w obu; pasek F bez przelacznikow, F8/F9 na F2 niczego nie przelaczaja"
+   && has "$ZSORTF" '-- kolejka 6h' && ! has "$ZSORTF" 'po relacjach' && has "$ZSORTF" 'Ctrl-K historia  Ctrl-G grupuj'; then
+    ok "zadania: Ctrl-K raz -- tytul 'historia 72h' (start: 'kolejka 6h', podpis na ramce 'Ctrl-K historia'); kreska teraz w obu; pasek F bez przelacznikow, F8/F9 na F2 niczego nie przelaczaja"
 else
-    bad "zadania: Ctrl-W raz -- tytul" "$ZSORT0" "$ZSORT1" "$ZSORTF"
+    bad "zadania: Ctrl-K raz -- tytul" "$ZSORT0" "$ZSORT1" "$ZSORTF"
 fi
 L1=$(lst "$ZSORT0" | grep -nE "^║ $KD .*wysyłka .*nadchodzący" | head -1 | cut -d: -f1)
 L2=$(lst "$ZSORT0" | grep -nE "^║ $KD .*kopia .*nadchodzący" | head -1 | cut -d: -f1)
@@ -827,11 +827,11 @@ if [ -n "$L1" ] && [ -z "$L2" ] && [ "$TW" = "$(printf '%s\n' $TW | sort | tr '\
 else
     bad "zadania: kolejnosc wierszy na osi czasu" "L1=$L1 L2=$L2" "$ZSORT0"
 fi
-ZSORT2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-w,ctrl-w --width 200 2>&1)"
-if has "$ZSORT2" '-- kolejka 6h' && ! has "$ZSORT2" 'historia 72h' && has "$ZSORT2" 'Ctrl-W historia'; then
-    ok "zadania: Ctrl-W dwa razy -- wraca kolejka (tytul 'kolejka 6h', ramka 'Ctrl-W historia')"
+ZSORT2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-k,ctrl-k --width 200 2>&1)"
+if has "$ZSORT2" '-- kolejka 6h' && ! has "$ZSORT2" 'historia 72h' && has "$ZSORT2" 'Ctrl-K historia'; then
+    ok "zadania: Ctrl-K dwa razy -- wraca kolejka (tytul 'kolejka 6h', ramka 'Ctrl-K historia')"
 else
-    bad "zadania: Ctrl-W dwa razy -- tytul" "$ZSORT2"
+    bad "zadania: Ctrl-K dwa razy -- tytul" "$ZSORT2"
 fi
 ZSORTS="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys s --width 200 2>&1)"
 if has "$ZSORTS" '-- kolejka 6h' && has "$ZSORTS" '$ s_ '; then
@@ -839,9 +839,9 @@ if has "$ZSORTS" '-- kolejka 6h' && has "$ZSORTS" '$ s_ '; then
 else
     bad "zadania: 's' jako tekst" "$ZSORTS"
 fi
-ZSORT3="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-w,ctrl-w,ctrl-w --width 200 2>&1)"
+ZSORT3="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys ctrl-k,ctrl-k,ctrl-k --width 200 2>&1)"
 if has "$ZSORT3" '-- historia 72h' && ! has "$ZSORT3" 'kolejka 6h' && ! has "$ZSORT3" 'po relacjach'; then
-    ok "zadania: Ctrl-W trzy razy -- to przelacznik, nie cykl: znowu 'historia 72h'"
+    ok "zadania: Ctrl-K trzy razy -- to przelacznik, nie cykl: znowu 'historia 72h'"
 else
     bad "zadania: F8 trzy razy -- przelacznik" "$ZSORT3"
 fi
@@ -855,7 +855,7 @@ else
     bad "zadania: F9 grupowanie" "$ZG9" "$ZG99"
 fi
 # Ctrl-G zostawia kursor na TYM SAMYM biegu (run_cursor_for): panel (tytul i 'Kiedy' z data) jest ten
-# sam przed i po -- inaczej przelaczenie widoku przenosiloby operatora na cudze zadanie. Ctrl-W (U193)
+# sam przed i po -- inaczej przelaczenie widoku przenosiloby operatora na cudze zadanie. Ctrl-K (U193)
 # przenosi kursor na pierwszy bieg pod kreska widoku (tu: kolejka -> historia -> kolejka, czyli
 # najblizszy nadchodzacy), a NIE zostawia go na biegu z innego widoku (kontrola: ZC0 to wiersz dalej).
 panel_id() { printf '%s\n' "$1" | sed -n 2p | sed 's/^.*╗//'; printf '%s\n' "$1" | grep -oE 'Kiedy +20[0-9]{2}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:[0-9]{2}' | head -1; }
@@ -863,12 +863,12 @@ ZCK="$(zkeys "^║ $KD +pve9 +wysyłka " $ZJARGS)"
 ZCK2="${ZCK:+$ZCK,}down,down"   # dwa wiersze nizej: 17:05, nie pierwszy wiersz pod kreska
 ZC1="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "$ZCK" --width 200 --height 60 2>&1)")"
 ZC0="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "$ZCK2" --width 200 --height 60 2>&1)")"
-ZC8="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "$ZCK2,ctrl-w,ctrl-w" --width 200 --height 60 2>&1)")"
+ZC8="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "$ZCK2,ctrl-k,ctrl-k" --width 200 --height 60 2>&1)")"
 ZC9="$(panel_id "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ZJARGS --screen zadania --keys "$ZCK2,ctrl-g" --width 200 --height 60 2>&1)")"
 if [ -n "$ZC0" ] && has "$ZC0" 'Kiedy' && [ "$ZC0" = "$ZC9" ] && [ "$ZC0" != "$ZC1" ] && [ "$ZC8" = "$ZC1" ]; then
-    ok "zadania: po Ctrl-G kursor zostaje na tym samym biegu (ten sam panel: tytul i termin); Ctrl-W idzie na pierwszy bieg pod kreska"
+    ok "zadania: po Ctrl-G kursor zostaje na tym samym biegu (ten sam panel: tytul i termin); Ctrl-K idzie na pierwszy bieg pod kreska"
 else
-    bad "zadania: kursor po F8/F9" "pierwszy: $ZC1" "przed: $ZC0" "Ctrl-W x2: $ZC8" "Ctrl-G: $ZC9"
+    bad "zadania: kursor po F8/F9" "pierwszy: $ZC1" "przed: $ZC0" "Ctrl-K x2: $ZC8" "Ctrl-G: $ZC9"
 fi
 
 # ============================================================================
@@ -909,7 +909,7 @@ PYEOF
 UWT="$(printf '%s\n' "$UWT" | tr -d '\r')"
 UWT0="$(printf '%s\n' "$UWT" | sed -n 2p)"; UWT="$(printf '%s\n' "$UWT" | sed -n 1p)"
 UWA="--status $FIX/status-group.json --jobs $UWD/jobs.json --monitors $FIX/monitors-group.json --stats $UWD/stats.json"
-UWR="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $UWA --screen zadania --keys ctrl-w --width 200 --height 400 2>&1)"
+UWR="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $UWA --screen zadania --keys ctrl-k --width 200 --height 400 2>&1)"
 UWL="$(lst "$UWR")"
 UWRQ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $UWA --screen zadania --width 200 --height 400 2>&1)"
 UWLQ="$(lst "$UWRQ")"
@@ -921,7 +921,7 @@ if [ -n "$UWT" ] && [ -n "$UWT0" ] && hasE "$UWR" '^║ Kiedy +Relacja +Co +Wyni
    && hasE "$UWL" "^║ $UWT +sync-test +pobranie .* OK +[0-9]+ [a-z]+ +3\.0K *\$" \
    && hasE "$UWL" "^║ $UWT0 +sync-test +pobranie .* OK +[0-9]+ [a-z]+ +977K *\$" \
    && hasE "$UWLQ" "^║ $KD +sync-test +pobranie .* nadchodzący +- +- *\$" && ! hasE "$UWL" 'nadchodzący' \
-   && has "$UWR" '-- historia 72h' && has "$UWR" 'Ctrl-W kolejka' \
+   && has "$UWR" '-- historia 72h' && has "$UWR" 'Ctrl-K kolejka' \
    && hasE "$UWR" '║ Źródło +Cel +Dane' && ! hasE "$UWR" '║ Źródło +Cel +Wynik'; then
     ok "przebiegi U96/U97: kolumna Dane -- drugi bieg 3.0K (suma written migawek rodziny na celu miedzy biegami), pierwszy 977K (stara migawka 999999 B, hbytes_short), nadchodzacy '-'; dolna zakladka Źródło/Cel/Dane"
 else
@@ -929,7 +929,7 @@ else
 fi
 # (b) Enter na wykonanym biegu: okno ma TYLKO linie crona tego biegu (etykieta 'hourly backup'), nie
 # druga linie tego samego zadania ('extra backup'); okno relacji (F3) ma obie -- kontrola pozytywna.
-UWK="$(ZK_PRE=ctrl-w zkeys "^║ $UWT +sync-test +pobranie " $UWA)"; UWKRC=$?
+UWK="$(ZK_PRE=ctrl-k zkeys "^║ $UWT +sync-test +pobranie " $UWA)"; UWKRC=$?
 UWW="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $UWA --screen zadania --keys "${UWK:+$UWK,}enter" --width 200 --height 200 2>&1)"
 UWF="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $UWA --screen relacje --keys enter,right --width 200 --height 300 2>&1)
 $("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $UWA --screen relacje --keys down,enter,right --width 200 --height 300 2>&1)"
@@ -1185,12 +1185,12 @@ d["runs"] = [{"label": lbl, "start": iso(now - 3600 * k - 40), "end": iso(now - 
               "error": "delsnaps: test" if k == 5 else ""} for k in range(11, 0, -1)]
 print(json.dumps(d))
 PYEOF
-# U193: wykonane biegi sa w HISTORII (Ctrl-W), nadchodzace w KOLEJCE (start).
-FPZ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys ctrl-w --width 200 --height 200 2>&1)"
+# U193: wykonane biegi sa w HISTORII (Ctrl-K), nadchodzace w KOLEJCE (start).
+FPZ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys ctrl-k --width 200 --height 200 2>&1)"
 FPZQ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys "" --width 200 --height 200 2>&1)"
-FPZD="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys "$(ZK_PRE=ctrl-w zkeys "lokalny prune .*×10" $FPARGS --stats "$FPF")" --width 200 --height 60 2>&1)"
+FPZD="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys "$(ZK_PRE=ctrl-k zkeys "lokalny prune .*×10" $FPARGS --stats "$FPF")" --width 200 --height 60 2>&1)"
 # 80 kolumn: kolumna Co znika, "xN" stoi w Wyniku, wiec zwiniecie dalej widac (kampania 2026-10-28).
-FPZ80="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys ctrl-w --width 80 --height 200 2>&1)"
+FPZ80="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $FPARGS --stats "$FPF" --screen zadania --keys ctrl-k --width 80 --height 200 2>&1)"
 FZP="$(lst "$FPZ" | grep -cE "lokalny prune .*(OK|BŁĄD)")"; FZN="$(lst "$FPZQ" | grep -cE "lokalny prune .*nadchodzący")"
 FZT="$(lst "$FPZQ" | grep -cE "pobranie .*nadchodzący")"
 if [ "$FZP" = 2 ] && hasE "$FPZ" "lokalny prune .* OK ×10 \(błędy: 1\)" && hasE "$FPZ" "lokalny prune .* BŁĄD rc=1" \
@@ -1343,12 +1343,12 @@ json.dump({"window_days": 7, "runs": runs, "jobs": [row("a", 0), row("b", 1), ro
                        "error_at": "", "error": ""}],
            "datasets": [], "volume": []}, open(sys.argv[3], "w", encoding="utf-8"))
 PYEOF
-GE="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES" --screen zadania --keys ctrl-w --width 200 --height 50 2>&1)"   # U193: wykonane biegi = HISTORIA (Ctrl-W)
+GE="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES" --screen zadania --keys ctrl-k --width 200 --height 50 2>&1)"   # U193: wykonane biegi = HISTORIA (Ctrl-K)
 # F2 PRZEBIEGI: slowa 'błąd przebiegu' w liscie juz nie ma (to byl werdykt zadania; jest na F3, test
 # 'relacje: relacja z nieudanym ostatnim biegiem' nizej). Lista mowi o KONKRETNYM biegu: wykonany
 # bieg z rc=1 to wiersz "BŁĄD rc=1", rc=75 (blokada) to "pominięty" -- nie blad, inna relacja
 # bez biegow w oknie ma tylko wiersze nadchodzace; kreska "teraz" dzieli wykonane od nadchodzacych.
-GEK="$(ZK_PRE=ctrl-w zkeys "^║ $KD +sync-test +.*BŁĄD rc=1" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES")"
+GEK="$(ZK_PRE=ctrl-k zkeys "^║ $KD +sync-test +.*BŁĄD rc=1" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES")"
 GEP="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES" --screen zadania --keys "$GEK" --width 200 --height 60 2>&1)"
 GEL="$(lst "$GE")"
 if [ "$(printf '%s\n' "$GEL" | grep -cE "^║ $KD +sync-test .*BŁĄD rc=1")" = 1 ] && ! hasE "$GEL" "^║ $KD +sync-test .*BŁĄD rc=75" \
@@ -1391,13 +1391,13 @@ PYEOF
 PRARGS="--status $GS --jobs $GEJ --monitors $GM --stats $PRS"
 prz() {   # <klawisze> [extra] -> ekran F2
     # U193: F2 startuje w KOLEJCE, kursor na pierwszym biegu pod "teraz" (najblizszy nadchodzacy);
-    # po Ctrl-W (historia) na najswiezszym wykonanym. Wykonane biegi sa tylko w historii.
+    # po Ctrl-K (historia) na najswiezszym wykonanym. Wykonane biegi sa tylko w historii.
     "$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRARGS --screen zadania --keys "$1" --width 200 --height 60 "${@:2}" 2>&1
 }
 pr_when() { printf '%s\n' "$1" | grep -oE 'Kiedy +20[0-9]{2}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:[0-9]{2}' | head -1; }
 PR0="$(prz "")"
 PR0L="$(lst "$PR0")"
-PRH0="$(prz ctrl-w)"
+PRH0="$(prz ctrl-k)"
 PRH0L="$(lst "$PRH0")"
 # U193: kolejka -- kreska "teraz" otwiera liste, pod nia nadchodzace rosnaco, wykonanego biegu OK nie ma;
 # historia -- kreska otwiera liste, pod nia wykonany bieg OK, nadchodzacych nie ma.
@@ -1417,7 +1417,7 @@ fi
 # Kursor nigdy nie staje na kresce "teraz": z pierwszego biegu pod nia 'up' nie ma dokad isc (nic nie trwa
 # nad kreska) i zostaje; panel zawsze mowi o biegu. Przeskok kreski miedzy biegiem trwajacym a nadchodzacym --
 # w tescie 'okno 72 h i bieg trwajacy' nizej (ma bieg trwajacy nad kreska).
-PRD="$(prz up)"; PRDD="$(prz up,up)"; PRHU="$(prz ctrl-w,up)"; PRUP="$(prz down)"
+PRD="$(prz up)"; PRDD="$(prz up,up)"; PRHU="$(prz ctrl-k,up)"; PRUP="$(prz down)"
 if has "$PRD" 'Nadchodzący przebieg' && ! has "$PRD" '── Ten przebieg' \
    && has "$PRDD" 'Nadchodzący przebieg' && [ "$(pr_when "$PRD")" = "$(pr_when "$PRDD")" ] && [ "$(pr_when "$PRD")" = "$(pr_when "$PR0")" ] \
    && has "$PRHU" '── Ten przebieg' && ! has "$PRHU" 'Nadchodzący przebieg' \
@@ -1428,10 +1428,10 @@ else
 fi
 PXL="$(mktemp)"; : > "$PXL"
 # Start BEZ klawiszy: F2 otwiera sie w KOLEJCE z kursorem zaraz pod "teraz" -- na najblizszym nadchodzacym
-# (U193; w U166 byl to najswiezszy wykonany). Po Ctrl-W kursor zaraz pod kreska historii: najswiezszy wykonany.
+# (U193; w U166 byl to najswiezszy wykonany). Po Ctrl-K kursor zaraz pod kreska historii: najswiezszy wykonany.
 PRZS="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRARGS --screen zadania --keys "" --width 200 --height 60 2>&1)"
 if hasE "$PRZS" 'Nadchodzący przebieg' && ! hasE "$PRZS" '── Ten przebieg' && hasE "$PRH0" '── Ten przebieg' && ! hasE "$PRH0" 'Nadchodzący przebieg'; then
-    ok "przebiegi: F2 otwiera sie w kolejce z kursorem zaraz pod 'teraz' (najblizszy nadchodzacy); po Ctrl-W pod kreska historii (najswiezszy wykonany, U193)"
+    ok "przebiegi: F2 otwiera sie w kolejce z kursorem zaraz pod 'teraz' (najblizszy nadchodzacy); po Ctrl-K pod kreska historii (najswiezszy wykonany, U193)"
 else
     bad "przebiegi: start kursora" "$(printf '%s\n' "$PRZS" | grep -E 'Ten przebieg|Nadchodzący')" "historia: $(printf '%s\n' "$PRH0" | grep -E 'Ten przebieg|Nadchodzący')"
 fi
@@ -1456,8 +1456,8 @@ st["runs"] = [{"label": "hourly backup (sync-test-%s)" % grp["a"], "start": iso(
 json.dump(st, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
 PRWARGS="--status $GS --jobs $GEJ --monitors $GM --stats $PRW"
-# U193: wykonane (okno 72 h) sa w HISTORII (Ctrl-W); w KOLEJCE (start) wykonanego nie ma, a bieg trwajacy stoi nad kreska w obu.
-PRW1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRWARGS --screen zadania --keys ctrl-w,home --width 200 --height 60 2>&1)"
+# U193: wykonane (okno 72 h) sa w HISTORII (Ctrl-K); w KOLEJCE (start) wykonanego nie ma, a bieg trwajacy stoi nad kreska w obu.
+PRW1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRWARGS --screen zadania --keys ctrl-k,home --width 200 --height 60 2>&1)"
 PRW2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $PRWARGS --screen zadania --keys home --width 200 --height 60 2>&1)"
 # Kursor i kreska: start na biegu TRWAJACYM (nad kreska), 'down' przeskakuje kreske na najblizszy nadchodzacy
 # (panel 'Nadchodzący przebieg'), 'down,up' wraca na trwajacy; 'up' z pierwszego wiersza zostaje.
@@ -1497,7 +1497,7 @@ def iso(ts):
 st["runs"] = [{"label": "hourly backup (sync-test-%s)" % d, "start": iso(now - 7200), "end": "-", "rc": -2, "error": ""}]
 json.dump(st, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
-PRX1L="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$PRX" --screen zadania --keys ctrl-w,home --width 200 --height 60 2>&1)")"
+PRX1L="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$PRX" --screen zadania --keys ctrl-k,home --width 200 --height 60 2>&1)")"
 PRX2L="$(lst "$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$PRX" --screen zadania --keys home --width 200 --height 60 2>&1)")"
 rm -f "$PRX"
 if [ "$(printf '%s\n' "$PRX1L" | grep -cE "^║ $KD .* PRZERWANY( |$)")" = 1 ] && ! printf '%s\n' "$PRX1L" | grep -qE "^║ $KD .* trwa( |$)" \
@@ -1521,7 +1521,7 @@ def iso(ts):
 st["runs"] = [dict(r0, start=iso(now - 600 - 1800 * k - 30), end=iso(now - 600 - 1800 * k)) for k in range(20)]
 json.dump(st, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
-PRZH="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" ${PRARGS%--stats*} --stats "$PRM" --screen zadania --keys ctrl-w --width 200 --height 16 2>&1)"
+PRZH="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" ${PRARGS%--stats*} --stats "$PRM" --screen zadania --keys ctrl-k --width 200 --height 16 2>&1)"
 rm -f "$PRM"
 PRZT="$(printf '%s\n' "$PRZH" | grep -oE 'Kiedy +[0-9]{4}\.[0-9]{2}\.[0-9]{2} [0-9]{2}:[0-9]{2}' | head -1 | grep -oE '[0-9]{2}:[0-9]{2}$')"
 if [ -n "$PRZT" ] && printf '%s\n' "$PRZH" | sed 's/║│.*//' | grep -qE "^║ [0-9]{4}\.[0-9]{2}\.[0-9]{2} $PRZT "; then
@@ -1529,7 +1529,7 @@ if [ -n "$PRZT" ] && printf '%s\n' "$PRZH" | sed 's/║│.*//' | grep -qE "^║
 else
     bad "przebiegi: wiersz kursora zasloniety" "czas z panelu: '$PRZT'" "$PRZH"
 fi
-PRF="$(prz ctrl-w,F7 --exec-log "$PXL")"
+PRF="$(prz ctrl-k,F7 --exec-log "$PXL")"
 PRF_LOG="$(cat "$PXL")"
 PRG="$(prz F7 --exec-log "$PXL")"
 if has "$PRF" 'ten przebieg już był -- F7 uruchamia zadanie z wiersza nadchodzącego' && [ -z "$PRF_LOG" ] \
@@ -1548,8 +1548,8 @@ rm -f "$PXL"
 # Na biegu NADCHODZACYM (up, U166) nie ma chwili: fokus zostaje na liscie, Enter tylko go przenosi.
 PZ="--zfs-tree $P10/zfs-tree.json --zfs-snapshots $P10/zfs-snapshots.json"
 PKX="$(mktemp)"; : > "$PKX"
-PK4="$(prz ctrl-w,F4 --exec-log "$PKX" $PZ)"
-PK4E="$(prz ctrl-w,F4,enter --exec-log "$PKX" $PZ)"; PK4LOG="$(cat "$PKX")"
+PK4="$(prz ctrl-k,F4 --exec-log "$PKX" $PZ)"
+PK4E="$(prz ctrl-k,F4,enter --exec-log "$PKX" $PZ)"; PK4LOG="$(cat "$PKX")"
 : > "$PKX"
 PK4N="$(prz F4 --exec-log "$PKX" $PZ)"
 PK4NE="$(prz F4,enter --exec-log "$PKX" $PZ)"; PK4NLOG="$(cat "$PKX")"
@@ -1568,12 +1568,12 @@ else
     bad "kopie: F4 z nadchodzacego biegu" "$(printf '%s\n' "$PK4N" | grep -E 'Kopie na|zfs list|Migawka|Enter/Tab')" "log: $PK4NLOG"
 fi
 rm -f "$PKX"
-# U193: Ctrl-W przelacza KOLEJKA <-> HISTORIA i kladzie kursor na pierwszym biegu pod kreska nowego widoku
+# U193: Ctrl-K przelacza KOLEJKA <-> HISTORIA i kladzie kursor na pierwszym biegu pod kreska nowego widoku
 # (pierwszy trwajacy, jesli jest -- ten przypadek w tescie 'okno 72 h'); NIE zostaje na biegu ze starego widoku.
 # Ctrl-G przeklada wiersze do grup, a bieg pod kursorem sie nie zmienia (run_cursor_for), takze w historii.
 PRN="$(prz "")"; PRDN="$(prz down)"
-PRH="$PRH0"; PRHR="$(prz ctrl-w,ctrl-w)"; PRHD="$(prz ctrl-w,down)"
-PRG9="$(prz down,ctrl-g)"; PRG9H="$(prz ctrl-w,ctrl-g)"; PRGG="$(prz down,ctrl-g,ctrl-g)"
+PRH="$PRH0"; PRHR="$(prz ctrl-k,ctrl-k)"; PRHD="$(prz ctrl-k,down)"
+PRG9="$(prz down,ctrl-g)"; PRG9H="$(prz ctrl-k,ctrl-g)"; PRGG="$(prz down,ctrl-g,ctrl-g)"
 PRHL="$PRH0L"; PRHRL="$(lst "$PRHR")"; PRG9L="$(lst "$PRG9")"; PRG9HL="$(lst "$PRG9H")"
 # pierwszy wiersz biegu pod kreska "teraz" (data w Kiedy) -- tam ma stac kursor po przelaczeniu
 under_when() { printf '%s\n' "$1" | sed -n '/^║ ── teraz/,$p' | grep -oE "^║ $KD" | head -1 | sed 's/^║ //'; }
@@ -1588,9 +1588,9 @@ if ! hasE "$PRHL" "^║ $KD +sync-test +pobranie .* nadchodzący" && hasE "$PRHL
    && [ "$(pr_when "$PRDN")" != "$(pr_when "$PRN")" ] && [ "$(pr_when "$PRG9")" = "$(pr_when "$PRDN")" ] && [ "$(pr_when "$PRGG")" = "$(pr_when "$PRDN")" ] \
    && hasE "$PRG9L" '^║ ► sync-test' && hasE "$PRG9L" '^║ ── teraz' && [ "$(pr_when "$PRG9H")" = "$(pr_when "$PRH")" ] \
    && hasE "$PRG9HL" '^║ ► sync-test' && hasE "$PRG9HL" "^║ +│ $KD .* OK( |$)"; then
-    ok "przebiegi: Ctrl-W przelacza kolejke i historie, kursor trafia na pierwszy bieg pod kreska nowego widoku (nie zostaje na starym); Ctrl-G zostawia kursor na tym samym biegu, takze w historii (grupa ma swoja kreske)"
+    ok "przebiegi: Ctrl-K przelacza kolejke i historie, kursor trafia na pierwszy bieg pod kreska nowego widoku (nie zostaje na starym); Ctrl-G zostawia kursor na tym samym biegu, takze w historii (grupa ma swoja kreske)"
 else
-    bad "przebiegi: Ctrl-W/Ctrl-G i kursor" "kolejka start: $(pr_when "$PRN") (pod kreska: '$PRUW', panel '$PRPW')" "historia: $(pr_when "$PRH") (pod kreska: '$PRHW', panel '$PRQW')" "ctrl-w,ctrl-w: $(pr_when "$PRHR")" "down: $(pr_when "$PRDN")" "down,ctrl-g: $(pr_when "$PRG9")" "down,ctrl-g,ctrl-g: $(pr_when "$PRGG")" "ctrl-w,ctrl-g: $(pr_when "$PRG9H")"
+    bad "przebiegi: Ctrl-K/Ctrl-G i kursor" "kolejka start: $(pr_when "$PRN") (pod kreska: '$PRUW', panel '$PRPW')" "historia: $(pr_when "$PRH") (pod kreska: '$PRHW', panel '$PRQW')" "ctrl-k,ctrl-k: $(pr_when "$PRHR")" "down: $(pr_when "$PRDN")" "down,ctrl-g: $(pr_when "$PRG9")" "down,ctrl-g,ctrl-g: $(pr_when "$PRGG")" "ctrl-k,ctrl-g: $(pr_when "$PRG9H")"
 fi
 rm -f "$PRS"
 GER="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$GS" --jobs "$GEJ" --monitors "$GM" --stats "$GES" --screen relacje --width 200 2>&1)"
@@ -2602,17 +2602,17 @@ fi
 # R4-1/R4-2 PRZEZ PRAWDZIWA PETLE CURSES (pty), nie przez --keys: runda 3
 # miala 'u' i 's' zielone tutaj i martwe na zywo. Klawisze ida jako bajty
 # terminala (ESC [ 18 ~ = F7, ESC [ 19 ~ = F8); kazdy blok to to, co program narysowal po nim.
-PK="$("$PY" "$REPO/test/tui/pty-keys.py" "$TUI" 's,ctrl-w,F3,F4,u,ctrl-r' -- --offline --utf8 --now "$NOW" --jobs "$FIX/jobs.json" --monitors "$FIX/monitors.json" 2>&1)"; PKRC=$?
+PK="$("$PY" "$REPO/test/tui/pty-keys.py" "$TUI" 's,ctrl-k,F3,F4,u,ctrl-r' -- --offline --utf8 --now "$NOW" --jobs "$FIX/jobs.json" --monitors "$FIX/monitors.json" 2>&1)"; PKRC=$?
 pkb() { printf '%s\n' "$PK" | awk -v k="=== $1" -v n="$2" '$0 ~ /^=== / { i++; on = ($0 == k && i == n) ; next } on'; }
 if [ "$PKRC" -eq 2 ]; then
     echo "SKIP pty: brak modulu pty (Windows) -- klawisze przez petle curses sprawdza CI"
 elif has "$(pkb s 2)" 's_' && ! has "$(pkb s 2)" 'historia 72h' && has "$(pkb start 1)" 'kolejka 6h' \
-     && has "$(pkb ctrl-w 3)" 'historia 72h' && ! has "$(pkb ctrl-w 3)" 'kolejka 6h' \
+     && has "$(pkb ctrl-k 3)" 'historia 72h' && ! has "$(pkb ctrl-k 3)" 'kolejka 6h' \
      && has "$(pkb F4 5)" 'Kopie na' && ! has "$(pkb F4 5)" 'POTWIERDZENIE' \
      && has "$(pkb u 6)" 'u_' && has "$(pkb ctrl-r 7)" 'odświeżam'; then
     # U85: F7 na Kopiach to teraz Przeglądaj (oddaje terminal prawdziwemu `browse`) -- w petli pty
     # tego klawisza nie wciskamy; jego droge sprawdza 'odzysk: F7 na Kopiach' przez --exec-log.
-    ok "pty: 's' i 'u' to tekst linii, Ctrl-W (bajt 0x17) przelacza F2 Przebiegi z kolejki 6h na historie 72h (tytul 'historia 72h'), F4 na F3 otwiera Kopie (petla curses, R4-1/R4-2)"
+    ok "pty: 's' i 'u' to tekst linii, Ctrl-K (bajt 0x0b) przelacza F2 Przebiegi z kolejki 6h na historie 72h (tytul 'historia 72h'), F4 na F3 otwiera Kopie (petla curses, R4-1/R4-2)"
 else
     bad "pty: klawisze przez petle curses" "$PK"
 fi
@@ -3057,7 +3057,7 @@ fi
 # 'brak zadań -- nie ma czego uruchomić'. Komunikat X14 ('ten wiersz nie ma linii w cronie ...')
 # zostaje dla WIERSZA BIEGU zadania, ktorego linii nie ma w cronie (osierocony wpis): fikstura
 # P10 z wyczyszczonymi cron_lines, wiersz 0 to nadchodzacy bieg zadania. Listwa F2: F7 Uruchom
-# teraz (Ctrl-W i Ctrl-G na ramce; zadnego 'Sortuj').
+# teraz (Ctrl-K i Ctrl-G na ramce; zadnego 'Sortuj').
 A="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --jobs "$FIX/empty.json" --monitors "$FIX/monitor-orphan.json" --screen zadania --keys F7 --width 200 2>&1)"
 NCJ="$(mktemp)"
 "$PY" - "$P10/list-jobs.json" "$NCJ" <<'PYEOF'
@@ -3528,7 +3528,7 @@ for _sc in zadania relacje szablony nosniki; do
         _body="$(printf '%s\n' "$_o" | sed '$d')"; _bar="$(printf '%s\n' "$_o" | tail -1)"
         printf '%s' "$_body" | grep -qE '(^|[^A-Za-z0-9])F([1-9]|1[0-2])([^0-9]|$)' && NODUP="$NODUP $_sc/$_w:F-w-oknie"
         case "$_sc" in
-            # F2 Przebiegi: na pasku tylko 'Uruchom'; Ctrl-W i Ctrl-G stoja na ramce.
+            # F2 Przebiegi: na pasku tylko 'Uruchom'; Ctrl-K i Ctrl-G stoja na ramce.
             zadania) _acts="Uruchom" ;; relacje) _acts="Uruchom Pauza" ;;
             nosniki) _acts="Uruchom" ;; *) _acts="" ;;
         esac
@@ -3912,6 +3912,24 @@ else
     bad "new-relation: W17 raw" "$W17A" "$W17L1" "$W17B" "$W17L3"
 fi
 rm -rf "$NRE"
+
+# #93 (wlasciciel 2026-12-03, pve1): migawki lokalne -- Zaawansowane nie maja zadnego pola, a wiersz
+# stal na podsumowaniu z wartoscia "…" i Enter po cichu wracal; krok 3 odsylal tam po zgode na
+# zamrazanie. Kontrola: backup (W17D wyzej) ma wiersz z 'pasywnie: nie;'.
+N93=$(nr_run "0${T}snap
+0${T}default
+0${T}mig93
+0${T}root
+0${T}create
+0${T}
+" NR_TREE="$NRTK")
+N93S="$(grep -F 'Nowa relacja -- podsumowanie' "$NR/wt.log" | head -1)"; N93P="$(grep -F '[zamraża] =' "$NR/wt.log" | head -1)"
+if has "$N93" "CMD: " && [ -n "$N93S" ] && ! has "$N93S" ' ~ adv ~ ' && has "$N93S" ' ~ create ~ ' \
+   && [ -n "$N93P" ] && ! has "$N93P" 'Zaawansowanych'; then
+    ok "new-relation #93: migawki lokalne -- podsumowanie bez pustego wiersza Zaawansowane, krok szablonu nie odsyla tam po zgode"
+else
+    bad "new-relation #93" "$N93" "$(printf '%s' "$N93S" | cut -c1-600)" "$(printf '%s' "$N93P" | cut -c1-300)" "$(tail -3 "$NR/err" 2>/dev/null)"
+fi
 
 # A>B>C (wlasciciel 2026-10-20): backup ze zrodla, ktore ma juz migawki NASZEJ rodziny
 # (magazyn kopii innego kolektora) -- kreator poleca passive-flat i w podsumowaniu pisze

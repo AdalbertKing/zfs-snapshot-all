@@ -6,6 +6,31 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **GUI: the retention of a "Local snapshots" relation can be changed again** (install on a fresh
+  host, 2026-12-03): Edit -> Schedule -> Set manually showed every tier unticked and the method
+  FLAT -- the window read the copy target, which such a relation does not have -- and saving
+  ended in `set-tiers: no tier 'yearly'`, also after unticking the tier. The window now shows the
+  relation's own tiers and method, titled LOCAL SNAPSHOTS. `set-tiers` on such a relation adds
+  and drops tiers (`--add-tier`, `--drop-tier`) instead of refusing a tier it does not have yet.
+- **New relation, "Local snapshots": no empty "Advanced" row** (owner, 2026-12-03): the summary
+  showed "Advanced …", and Enter on it returned to the summary without a window -- this kind has
+  nothing there. The row is shown only when it has something, and the template step no longer
+  sends the admin to it for the freezing consent. The template/account mismatch message no
+  longer says the account is under "Advanced" (it is a step of its own).
+- **F2 Runs: queue/history is Ctrl-K, not Ctrl-W** (owner, 2026-12-03). In the Proxmox web
+  console Ctrl-W closes the browser tab before the GUI sees it.
+- **`install.sh --check` works on a host without git**: it fetches the package archive from
+  GitHub and reports the rest, instead of stopping at "git is missing". `deploy.sh --check-only`
+  on a host without the checkout no longer ends `FATAL` in Phase 6: the later phases and the
+  alert-delivery verdict are reported.
+- **`install.sh` no longer tells a fresh host to switch off the package's own cron lines** (the
+  hourly self-update, `PATH=`): only jobs outside the package's blocks are listed as old backups.
+- **`deploy.sh` names a Proxmox `zfspool` storage outside the delegated account's datasets**, with
+  the `--grant-datasets` command that adds it (guests on a second pool could not be backed up by
+  the account, and nothing said so).
+- The public-key line of the delegated account no longer points at a "Part 6 below" that does not
+  exist.
+
 ## [1.0.42] — 2026-12-02
 
 - **`add-replica` on an existing replica keeps the options the call does not give** (owner,

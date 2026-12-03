@@ -70,7 +70,7 @@ Wszystko w bashu, zadania chodzą z crona, a do codziennej pracy jest tekstowe G
 3. Sprawdź po godzinie: **F2 Przebiegi**. Są dwa widoki, oba czytane w dół od kreski „teraz”; biegi trwające stoją nad kreską.
    KOLEJKA (F2 otwiera się na niej): pod kreską biegi nadchodzące z najbliższych 6 godzin, najbliższy pierwszy.
    HISTORIA: pod kreską biegi zakończone z ostatnich 72 godzin (wynik, czas, powód błędu), najnowszy pierwszy.
-   Ctrl-W przełącza kolejkę i historię; po przełączeniu kursor staje na pierwszym biegu trwającym, a gdy
+   Ctrl-K przełącza kolejkę i historię; po przełączeniu kursor staje na pierwszym biegu trwającym, a gdy
    takiego nie ma, na pierwszym wierszu pod kreską. Linie crona jednej relacji, zadania i szczebla, które startują
    w odstępie najwyżej 5 minut (po jednej linii na dataset), to jeden wiersz, `N datasetów`, z najgorszym
    wynikiem; Enter rozwija go do wiersza na dataset. Bieg, który padł bez zakończenia, pokazuje się jako PRZERWANY.

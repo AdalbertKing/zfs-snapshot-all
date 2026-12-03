@@ -1378,10 +1378,62 @@ got=$( ( CLIENTS_DIR="$LN/clients"
          cron_context_resolve() { CRON_CTX_FILE="$LN/c.conf"; }; assert_cron_config_matches_installed() { :; }; relblock_require() { :; }
          tiers_apply_ops() { shift 2; printf 'OP %s\n' "$@"; exit 0; }
          cmd_set_tiers ln --tier=hourly --retain=-H12 --drop-tier=weekly --add-tier=daily --src-tier=monthly --yes ) 2>&1 )
-if [ "$(printf '%s\n' "$got" | grep '^OP ' | tr '\n' ' ')" = 'OP --src-tier=hourly OP --retain=-H12 OP --drop-src-tier=weekly OP --add-src-tier=daily OP --src-tier=monthly ' ]; then
-    ok "migawki lokalne: set-tiers --tier/--drop-tier/--add-tier mean the source side (its only side); --src-tier and values pass unchanged"
+if [ "$(printf '%s\n' "$got" | grep '^OP ' | tr '\n' ' ')" = 'OP --src-tier=hourly OP --retain=-H12 OP --drop-tier=weekly OP --add-tier=daily OP --src-tier=daily OP --src-tier=monthly ' ]; then
+    ok "migawki lokalne: set-tiers --tier means the source side (its only side); --add-tier/--drop-tier stay tier ops, an added tier is then selected on the source; --src-tier and values pass unchanged"
 else
     bad "migawki lokalne: set-tiers side" "$got"
+fi
+# #78 (pve1 + pve10, 2026-12-03): the same ops through the REAL tiers_apply_ops on a local
+# relationship without a target. Before, --add-tier became --add-src-tier and was refused
+# for a tier the relationship lacked ("no tier 'yearly'"); --drop-tier became
+# --drop-src-tier and left the tier in place, only switched off on the source.
+SN="$RL/sn"; mkdir -p "$SN/clients"
+printf 'CLIENT_NAME=sn\nRUX_MODE=local\nSTATE=active\nCLIENT_TARGET=\nCRON_CONFIG=%s\n' "$SN/c.conf" > "$SN/clients/sn.conf"
+sn_conf() { cat > "$SN/c.conf" <<'EOF'
+[defaults]
+	host_label = t
+
+[relation:sn]
+	tiers = hourly, daily
+	gfs = yes
+	hourly.send_schedule = 1 * * * *
+	hourly.prefix = automated_hourly_
+	hourly.prune_schedule = 21 * * * *
+	hourly.pattern = automated_hourly
+	hourly.retain = -H24
+	hourly.monitor = 90m 150m
+	daily.send_schedule = 11 1 * * *
+	daily.prefix = automated_daily_
+	daily.prune_schedule = 31 1 * * *
+	daily.pattern = automated_daily
+	daily.retain = -D7
+	daily.quiesce = auto,degrade
+
+[dataset:rpool/a]
+	relation     = sn
+	side         = source
+	pair_label   = sn
+EOF
+}
+sn_run() {
+    ( CLIENTS_DIR="$SN/clients"
+      cron_context_resolve() { CRON_CTX_FILE="$SN/c.conf"; }
+      assert_cron_config_matches_installed() { :; }
+      gencron_as_target() { bash "$REPO/gen-cron.sh" "$@" >/dev/null 2>&1; }
+      show_activation_proposal() { :; }
+      atomic_replace_and_install() { cp "$2" "$1"; }
+      cmd_set_tiers sn "$@" ) 2>&1
+}
+sn_f() { awk -v h="[$1]" -v k="$2" '$0==h{f=1;next} /^\[/{f=0} f{t=$0; sub(/^[ \t]+/,"",t); if (index(t,k" ")==1||index(t,k"=")==1){sub(/^[^=]*=[ \t]*/,"",t); print t; exit}}' "$SN/c.conf"; }
+sn_conf; snA=$(sn_run --add-tier=yearly --keep=1 --yes); snArc=$?
+snAt=$(sn_f relation:sn tiers); snAy="$(sn_f relation:sn yearly.source_retain)$(sn_f relation:sn yearly.retain)"
+sn_conf; snD=$(sn_run --drop-tier=hourly --yes); snDrc=$?
+snDt=$(sn_f relation:sn tiers); snDl=$(grep -c '^	hourly\.' "$SN/c.conf")
+if [ "$snArc" -eq 0 ] && [ "$snAt" = "hourly, daily, yearly" ] && grep -q -- '-Y1' <<<"$snAy" && ! grep -q "no tier" <<<"$snA" \
+   && [ "$snDrc" -eq 0 ] && [ "$snDt" = daily ] && [ "$snDl" = 0 ]; then
+    ok "migawki lokalne (#78): --add-tier=yearly --keep=1 adds the tier with -Y1 on its only side; --drop-tier=hourly removes the tier and every field of it"
+else
+    bad "migawki lokalne (#78): add/drop a tier" "add rc=$snArc tiers=[$snAt] yearly=[$snAy]" "drop rc=$snDrc tiers=[$snDt] left=$snDl" "$snA" "$snD"
 fi
 rm -f "$WORK/crontab-store"; seed_cfg
 out="$( ( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" CLIENTS_DIR="$LC"

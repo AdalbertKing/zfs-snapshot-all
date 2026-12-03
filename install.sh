@@ -8,7 +8,8 @@
 #   bash install.sh              # the install itself
 #
 # What it does, in this order (the same steps as docs/pl/ESENCJA.md "Pierwsze uruchomienie"):
-#   1. git: installed with apt-get when missing (--check refuses instead: it changes nothing).
+#   1. git: installed with apt-get when missing (--check installs nothing: it fetches the
+#      package archive from GitHub instead and reports the rest).
 #   2. The package directory (default /root/scripts/zfs-snapshot-all):
 #      - missing             -> git clone of the release repository;
 #      - a git clone already -> left as it is (updates come from update-control.sh, hourly);
@@ -74,20 +75,44 @@ die()  { printf 'install: ERROR: %s\n' "$*" >&2; exit 1; }
 case "$DIR" in /*) ;; *) die "--dir must be an absolute path: $DIR" ;; esac
 
 # --- 1. git -------------------------------------------------------------------------------------
+NOGIT=0
 if ! command -v git >/dev/null 2>&1; then
-    [ "$CHECK" = 1 ] && die "git is missing; --check changes nothing -- install it first: apt-get install -y git"
-    say "git is missing: apt-get install -y git"
-    apt-get install -y git || die "apt-get install git failed"
-    command -v git >/dev/null 2>&1 || die "git is still missing after apt-get"
+    if [ "$CHECK" = 1 ]; then
+        # #82 (pve1 2026-12-03): a fresh Proxmox never has git, and --check used to stop here
+        # with nothing else to say. It changes nothing, so it fetches the package as an
+        # archive instead and reports the rest; install.sh itself installs git.
+        say "check: git is missing -- install.sh installs it (apt-get install -y git); this check fetches the package archive instead"
+        NOGIT=1
+    else
+        say "git is missing: apt-get install -y git"
+        apt-get install -y git || die "apt-get install git failed"
+        command -v git >/dev/null 2>&1 || die "git is still missing after apt-get"
+    fi
 fi
 
 # --- --check: a throw-away clone, nothing on the host changes ------------------------------------
 if [ "$CHECK" = 1 ]; then
     tmp="$(mktemp -d)" || die "mktemp failed"
     trap 'rm -rf "$tmp"' EXIT
-    say "check: git clone $URL (temporary, $tmp)"
-    git clone -q "$URL" "$tmp/zfsbackup" || die "git clone $URL failed"
-    say "check: version $(git -C "$tmp/zfsbackup" log -1 --format='%h %cd' --date=short)"
+    if [ "$NOGIT" = 1 ]; then
+        # GitHub serves every branch as an archive; the clone would take the default branch, main.
+        arc="${URL%.git}/archive/refs/heads/main.tar.gz"
+        say "check: fetching $arc (temporary, $tmp)"
+        mkdir -p "$tmp/zfsbackup" || die "mkdir $tmp/zfsbackup failed"
+        if command -v wget >/dev/null 2>&1; then
+            wget -qO "$tmp/arc.tar.gz" "$arc" || die "wget $arc failed -- install git (apt-get install -y git) and re-run --check"
+        elif command -v curl >/dev/null 2>&1; then
+            curl -fsSL -o "$tmp/arc.tar.gz" "$arc" || die "curl $arc failed -- install git (apt-get install -y git) and re-run --check"
+        else
+            die "git, wget and curl are all missing -- install git (apt-get install -y git) and re-run --check"
+        fi
+        tar -xzf "$tmp/arc.tar.gz" -C "$tmp/zfsbackup" --strip-components=1 || die "the archive from $arc did not unpack"
+        say "check: version: archive of main (no git history to name a commit)"
+    else
+        say "check: git clone $URL (temporary, $tmp)"
+        git clone -q "$URL" "$tmp/zfsbackup" || die "git clone $URL failed"
+        say "check: version $(git -C "$tmp/zfsbackup" log -1 --format='%h %cd' --date=short)"
+    fi
     if [ -d "$DIR/.git" ]; then
         say "check: $DIR is a git clone already -- install.sh would leave it and re-run deploy.sh"
     elif [ -e "$DIR" ]; then
@@ -232,7 +257,18 @@ if ! read_root_crontab "$ct"; then
     say "  2. root crontab could not be read ($CRONTAB_ERR) -- check it for old backup jobs yourself"
     rm -f "$ct"; exit 0
 fi
-others="$(grep -v '^[[:space:]]*#' "$ct" | grep -i 'zfs\|snapsend\|snapget\|syncoid\|zrep' | grep -vF -- "$DIR/")"
+# #79 (pve1 2026-12-03): the package's own lines are not old jobs. Skipped: everything inside
+# the package's blocks (# BEGIN/END zfs-backup-host, zfs-backup-managed -- the hourly
+# self-update line lives there, under ~/.zfs-snapshot-all-update-state/), comments, and
+# variable lines (PATH=..., MAILTO=...), which run nothing. A fresh host used to be told to
+# switch off its own self-update.
+others="$(awk '
+    /^# BEGIN zfs-backup-(host|managed)([^A-Za-z0-9_-]|$)/ { inblk = 1; next }
+    /^# END zfs-backup-(host|managed)[[:space:]]*$/       { inblk = 0; next }
+    inblk { next }
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ { next }
+    { print }' "$ct" | grep -i 'zfs\|snapsend\|snapget\|syncoid\|zrep' | grep -vF -- "$DIR/")"
 rm -f "$ct"
 if [ -n "$others" ]; then
     say "  2. root crontab lines outside the package that mention zfs/snapsend/snapget/syncoid/zrep -- switch the old backup jobs off once the relation runs:"

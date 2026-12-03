@@ -8356,15 +8356,22 @@ cmd_set_tiers() {
     # the report, and the cron untouched (owner campaign, pve9 2026-10-18).
     # Read off the CONFIG, not the record: the relationship has no target side when
     # none of its sections is one (an old record may simply lack CLIENT_TARGET).
+    # --add-tier / --drop-tier stay as they are: with the source as the only side, adding
+    # or dropping the TIER is the change. Rewritten to --add-src-tier / --drop-src-tier they
+    # only switched the source side of a tier the relationship already had, so a new tier
+    # was always refused ("no tier 'yearly'", GUI on a fresh host, 2026-12-03, #78).
     if [ "${RUX_MODE:-}" = local ] && [ -z "$(tiers_side_sections "$cronfile" "$name" local target)" ]; then
-        local _i
-        for _i in "${!ops[@]}"; do
-            case "${ops[$_i]}" in
-                --tier=*)      ops[$_i]="--src-tier=${ops[$_i]#--tier=}" ;;
-                --drop-tier=*) ops[$_i]="--drop-src-tier=${ops[$_i]#--drop-tier=}" ;;
-                --add-tier=*)  ops[$_i]="--add-src-tier=${ops[$_i]#--add-tier=}" ;;
+        # An added tier is then selected on the source side, so a --keep / --retain after it
+        # lands where the line is rendered from.
+        local _o; local -a _ops=()
+        for _o in "${ops[@]}"; do
+            case "$_o" in
+                --tier=*)     _ops+=("--src-tier=${_o#--tier=}") ;;
+                --add-tier=*) _ops+=("$_o" "--src-tier=${_o#--add-tier=}") ;;
+                *)            _ops+=("$_o") ;;
             esac
         done
+        ops=("${_ops[@]}")
     fi
     local workfile; workfile=$(mktemp "$(dirname "$cronfile")/.zfsbackup-work.XXXXXX") || die "mktemp failed next to $cronfile"
     workfile_track "$workfile"

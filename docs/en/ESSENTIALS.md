@@ -71,7 +71,7 @@ server console.
 3. Check after an hour: **F2 Przebiegi (runs)**. There are two views, both read downward from the `now` line; running runs stand
    above the line. QUEUE (F2 opens on it): upcoming runs of the next 6 hours below the line, nearest first.
    HISTORY: finished runs of the last 72 hours below the line (result, time, reason for an error), newest first.
-   Ctrl-W switches queue and history; after switching, the cursor is on the first running run, or, when
+   Ctrl-K switches queue and history; after switching, the cursor is on the first running run, or, when
    there is none, on the first row under the line. Cron lines of one relation, task and tier that start within
    5 minutes of each other (one line per dataset) are one row, `N datasets`, with the worst result; Enter expands
    it to one row per dataset. A run that died without finishing shows as INTERRUPTED.

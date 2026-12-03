@@ -934,7 +934,8 @@ step_manual() {
     awk -F'\t' -v n="$base" '$1==n {f=1} END{exit !f}' "$TMPD/prof.tsv" || base="$(awk -F'\t' '$7!=1{print $1; exit}' "$TMPD/prof.tsv")"
     hn="relacja-$(rname_default)"
     clear 2>/dev/null
-    ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "$base" "$TMPD/margs" "$(title 6 "$(T 'Retencja: W CELU KOPII –') $(hostname -s 2>/dev/null || hostname)")" || return 1
+    local _rt; _rt="$(T 'Retencja: W CELU KOPII –')"; [ "$NOCOPY" -eq 1 ] && _rt="$(T 'Retencja: MIGAWKI LOKALNE –')"   # #78: bez kopii nie ma celu
+    ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "$base" "$TMPD/margs" "$(title 6 "$_rt $(hostname -s 2>/dev/null || hostname)")" || return 1
     local -a margs=(); mapfile -t margs <"$TMPD/margs"
     info "$(title 6 "$(T 'Ręcznie')")" "$(T 'Zapisuję ustawienia relacji...')"
     out=$("$ZB" save-profile "--from=$base" "--as=$hn" --hidden --force ${margs[@]+"${margs[@]}"} "--description=$(T 'Własne ustawienia relacji (kreator)')" 2>&1) \
@@ -1017,8 +1018,12 @@ step_profile() {
         # pierwsza pozycje -- nie, gdy admin juz cos tu wybral.
         [ "$PROFILE" != "$def" ] && { [ "$def" = default ] || [ "$def" = "${items[2]}" ]; } && in_list d7h24 "${items[@]}" && def=d7h24
     fi
+    # #93 (2026-12-03): zgoda na zamrażanie siedzi w "Dodatkowe" (Zaawansowane); gdzie tego pola
+    # nie ma (migawki lokalne), tekst tam nie odsyła -- odsyłał do okna, którego nie było.
+    local frz; frz="$(T 'Gotowy szablon albo "Ręcznie" (tabela szczebli). [zamraża] = przed migawkami dobowymi i rzadszymi goście są zamrażani (zgoda w Zaawansowanych podsumowania).')"
+    field_applies extra || frz="$(T 'Gotowy szablon albo "Ręcznie" (tabela szczebli). [zamraża] = przed migawkami dobowymi i rzadszymi goście są zamrażani.')"
     wt --title "$(title 6 "$q6")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-       --menu "${lead}$(T 'Gotowy szablon albo "Ręcznie" (tabela szczebli). [zamraża] = przed migawkami dobowymi i rzadszymi goście są zamrażani (zgoda w Zaawansowanych podsumowania).')$([ "$has_ladder" -eq 1 ] && printf '%s' "$(T ' [poziomy GFS] = jedna rodzina migawek liczona poziomami GFS (sprawdzane przy Utwórz).')") $(T 'Zmienisz później.')" "$H" "$W" "$(lhfit $((${#items[@]} / 2)) "$tl")" \
+       --menu "${lead}${frz}$([ "$has_ladder" -eq 1 ] && printf '%s' "$(T ' [poziomy GFS] = jedna rodzina migawek liczona poziomami GFS (sprawdzane przy Utwórz).')") $(T 'Zmienisz później.')" "$H" "$W" "$(lhfit $((${#items[@]} / 2)) "$tl")" \
        "${items[@]}" || return 1
     if [ "$WT_OUT" = __manual__ ]; then
         step_manual || { step_profile; return $?; }
@@ -1821,6 +1826,7 @@ wz_walk() {   # <od którego kroku> -> 0 = doszedł do końca, 1 = przerwane
         fi
     done
 }
+adv_any() { field_applies passive || field_applies fastprune || field_applies extra; }
 wz_adv() {   # Zaawansowane: dodatki i pasywnie; wraca do podsumowania
     local pick=""
     while :; do
@@ -1853,11 +1859,15 @@ while :; do
     for f in "${WZ_LIST[@]}"; do
         CARD_TAGS+=("$f"); CARD_NAMES+=("$(CARD_NAMES_OF "$f")"); CARD_VALUES+=("$(field_value "$f")"); CARD_FIXED+=(0)
     done
-    CARD_TAGS+=(adv); CARD_NAMES+=("$(T 'Zaawansowane')")
-    a=""; field_applies passive && a="$(T 'pasywnie:') $(field_value passive)"
-    field_applies fastprune && [ -n "$FASTPRUNE" ] && a="$(Tv 'krótka retencja $FASTPRUNE h' '$FASTPRUNE' "$FASTPRUNE")"
-    [ "$NOCOPY" -eq 0 ] && a="${a:+$a; }$(field_value extra)"
-    CARD_VALUES+=("$a"); CARD_FIXED+=(0)
+    # #93 (właściciel 2026-12-03, pve1): wiersz tylko wtedy, gdy Zaawansowane mają choć jedno pole --
+    # dla migawek lokalnych stał z wartością "…", a Enter po cichu wracał do podsumowania.
+    if adv_any; then
+        CARD_TAGS+=(adv); CARD_NAMES+=("$(T 'Zaawansowane')")
+        a=""; field_applies passive && a="$(T 'pasywnie:') $(field_value passive)"
+        field_applies fastprune && [ -n "$FASTPRUNE" ] && a="$(Tv 'krótka retencja $FASTPRUNE h' '$FASTPRUNE' "$FASTPRUNE")"
+        [ "$NOCOPY" -eq 0 ] && a="${a:+$a; }$(field_value extra)"
+        CARD_VALUES+=("$a"); CARD_FIXED+=(0)
+    fi
     miss="$(missing_fields)"
     CARD_ACT_TAGS=(create); CARD_ACT_LABELS=("$(T 'UTWÓRZ RELACJĘ -- plan, Uruchom')${miss:+   ($(T 'brak:') $miss)}")
     card_menu "$(T 'Nowa relacja -- podsumowanie')" "$(T 'Sprawdź. Poprawiony krok wraca tutaj, do podsumowania.')" "$cur" "$(T 'Przerwij')" \
@@ -1871,11 +1881,11 @@ while :; do
                 wt --title "$(T 'Brakuje kroków')" --msgbox "$(Tv 'Do założenia relacji brakuje: $miss.' '$miss' "$miss")" 8 "$W"
                 continue
             fi
-            # Konto jest w Zaawansowanych, więc mogło nie być oglądane: niedopasowanie
+            # Konto jest krokiem przejścia, ale mogło zostać przy domyślnym: niedopasowanie
             # szablonu do konta sprawdza się też tutaj, zanim plan pójdzie do czasownika.
             if account_is_flat "$(account_name)" \
                && [ "$(awk -F'\t' -v n="$PROFILE" '$1==n{print $6}' "$TMPD/prof.tsv" 2>/dev/null)" != flat ]; then
-                wt --title "$(T 'Szablon nie pasuje do konta')" --msgbox "$(Tv 'Na koncie $(field_value acct) działają relacje z retencją W SZCZEBLACH, a szablon\n$PROFILE ma poziomy GFS -- polecenie by to odmówiło.\n\nZmień szablon albo konto (Zaawansowane).' '$(field_value acct)' "$(field_value acct)" '$PROFILE' "$PROFILE")" 10 "$W"
+                wt --title "$(T 'Szablon nie pasuje do konta')" --msgbox "$(Tv 'Na koncie $(field_value acct) działają relacje z retencją W SZCZEBLACH, a szablon\n$PROFILE ma poziomy GFS -- polecenie by to odmówiło.\n\nZmień szablon albo konto.' '$(field_value acct)' "$(field_value acct)" '$PROFILE' "$PROFILE")" 10 "$W"
                 cur=profile; continue
             fi
             step_summary

@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
+*Evidence: E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -115,7 +115,7 @@ watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
 
-*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron).*
+*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron), E161 (a rewrite tested with the refusing function stubbed out; every GUI window walked by scenario, none opened and saved unchanged).*
 
 ### R13 — Stage files by name, never by directory
 
@@ -179,7 +179,7 @@ lab host is a loop device over a file or a spare disk, never a zvol of the same 
 never a file that itself lives on that host's ZFS. The file's directory is ext4 or tmpfs;
 `df -T` says so before `zpool create`.
 
-*Evidence: E125, E126, E151 (a file in a ZFS-backed `/var/tmp`).*
+*Evidence: E125, E126, E151 (a file in a ZFS-backed `/var/tmp`), E162 (a hermetic suite run as root on a lab host wrote its stubs into `/usr/bin`).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2232,6 +2232,61 @@ before the round.
 **Rule.** R3. Merging work that no REV covers is followed at once by its V3.14 batch
 response (`reviewctl respond`, base = the last `RELEASE-OF`), not at release time. A
 memory note never overrides PROTOCOL or WORKFLOW; the note is corrected the same day.
+
+### E161 — the GUI could not change a local relation's retention, and every test passed (2026-12-03, R12)
+
+**Genesis.** On a fresh host (1.0.42) the owner made a "Local snapshots" relation from a template
+and changed its retention in the GUI: every save ended in `set-tiers: no tier 'yearly'`, also after
+unticking the tier. Reproduced 1:1 on pve10. Two defects: the edit window built its table from the
+empty TARGET side (every tier unticked, method FLAT, under a line saying the numbers came from the
+relation's config), and `set-tiers` rewrote `--add-tier` into `--add-src-tier`, which only switches
+an existing tier. The refused args also stayed in the window's accumulator.
+
+**Cause.** R12: the passes proved the shapes they ran. The one test of the rewrite
+(`test/localbackup`) stubbed `tiers_apply_ops` -- the function that refuses -- and asserted the op
+strings. The commit that added the rewrite (`dc59215c`) added no test. GUI tests ran on the stub
+`zb`, which refuses nothing. The lab walks followed a scenario list that never edited the retention
+of a relation made from a template without yearly.
+
+**Rule.** R12. A rewrite of ops is tested through the real function it feeds, with an input the
+relation does not have. And the owner's invariant (2026-12-03, "Oczywiście"): every edit window,
+for every relation kind, opened on a real relation on the lab and saved unchanged must say
+"nothing changed" -- a window that does not show the relation as it is fails that at once.
+
+### E162 — a test stub copied over a link replaced `/usr/bin/id` on pve10 (2026-12-03, R17)
+
+**Genesis.** The new `test/install` case for `--check` without git builds a PATH from links to
+every command in `/usr/bin`, then copied its `id` and `crontab` stubs into that directory. `cp`
+onto an existing link writes through it: run as root on pve10, the stubs replaced `/usr/bin/id`
+and `/usr/bin/crontab`. The `id` stub execs `/usr/bin/id`, so every `id` call looped; the lab's
+jobs and the GUI hung for 18 minutes until `ps` showed `/bin/bash /usr/bin/id -un` at 50% CPU.
+Restored from the coreutils and cron packages of the same version; `dpkg --verify` clean; root's
+crontab untouched (its last change predates the stubs).
+
+**Cause.** R17: a lab host is not a scratch directory. The suite needs no root (its own `id` stub
+says uid 0) and was run as root anyway, and the fixture wrote outside its temp directory through
+a link it had made itself.
+
+**Rule.** R17. A hermetic suite runs on a lab host as `tester`, never as root. A fixture never
+copies onto a name it has linked; the names the stubs take get no link (the case now skips them).
+
+### E163 — the CHANGELOG guard read the release checkout's working tree (2026-12-03, R3)
+
+**Genesis.** The `publish.sh --push` guard (Owner, 2026-12-02) compared the candidate's version
+with `<release-checkout>/CHANGELOG.md`. A run without `--push` commits the candidate there, so
+every prepare-then-push saw its own version and was refused. CI on PR #1479: the release suite
+failed 21 cases (F4a, B01, F4f); the guard's own case passed, because its fixture had no prepare
+run. Fixed in d1e551be: the version is read from the release checkout's `origin/main`.
+
+**Cause.** R3: `publish.sh` states this exact invariant further down the same file -- "The published
+revision is read from the release repo's remote, never from the checkout's working RELEASE-OF: a
+run without --push writes and commits the candidate there" (round 2, F4a). The new check was
+written without grepping for how the same file already reads "what is published". And the suite
+that pins that invariant was left to CI instead of being run on the lab before the push.
+
+**Rule.** R3. A new comparison with "the published state" reuses the file's existing reader of
+that state (here `refs/remotes/origin/main` after the fetch), and the guard's test includes the
+prepare-then-push control.
 
 ### E160 — three readers sent to a stale checkout called `main` (2026-12-02, R2)
 
