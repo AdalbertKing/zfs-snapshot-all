@@ -6,6 +6,12 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- **A tier-table change is shown as one** (#94, lab, 2026-12-03). After Edit -> Schedule -> Set
+  manually the relation kept naming only its template ("d7h24 -- keeps 24 h, 7 days" with a
+  yearly tier in the cron). The record now notes the change (`TIERS_EDITED`, cleared when a
+  template is applied again); F3 and the relation windows say "<template> + tier table changes",
+  and the edit menu shows what the config keeps.
+
 ## [1.0.43] — 2026-12-03
 
 - **A source without root SSH from the collector: the GUI and `delete-relation` say so** (lab,
