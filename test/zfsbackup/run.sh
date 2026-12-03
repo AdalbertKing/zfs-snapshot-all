@@ -14887,8 +14887,9 @@ printf '#!/bin/sh\necho "$@" >>"%s"\necho "root@10.0.0.9: Permission denied (pub
 DR92=$( PATH="$DR/bin:$PATH" dr_run e92 --yes ); rc92a=$?
 n92a=$(wc -l < "$DR/ssh92.calls")
 DR92K=$( PATH="$DR/bin:$PATH" dr_run e92 --keep-source --yes ); rc92b=$?
-if [ "$rc92a" -ne 0 ] && [ "$n92a" -ge 1 ] && printf '%s' "$DR92" | grep -q -- '--keep-source: the source is then not contacted' \
-   && printf '%s' "$DR92K" | grep -q '2\. source    : skipped -- --keep-source' && printf '%s' "$DR92K" | grep -q "3/4 purge the record of 'e92'" \
+# Here-strings, not `printf | grep -q`: under pipefail an early grep is 141 on a match (U149).
+if [ "$rc92a" -ne 0 ] && [ "$n92a" -ge 1 ] && grep -q -- '--keep-source: the source is then not contacted' <<<"$DR92" \
+   && grep -q '2\. source    : skipped -- --keep-source' <<<"$DR92K" && grep -q "3/4 purge the record of 'e92'" <<<"$DR92K" \
    && [ "$(wc -l < "$DR/ssh92.calls")" -eq "$n92a" ] && [ ! -s "$DR/zfs.calls" ]; then
     # The purge itself needs root (clean-relationships.sh refuses otherwise, as in CI); whether it
     # succeeds is pinned by the purge cases above. Here: the way out skips the source and reaches it.
