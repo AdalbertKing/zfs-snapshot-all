@@ -64,12 +64,13 @@ try:
 except Exception:
     st = {}
 with open(tmpd + "/st.tsv", "w", encoding="utf-8", newline="\n") as f:
-    f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (st.get("state") or "-", st.get("profile") or "-", st.get("source_profile") or "-",
+    f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (st.get("state") or "-", st.get("profile") or "-", st.get("source_profile") or "-",
                                         st.get("peer_host") or "-",
                                         # "konto@host:dataset" -> "dataset" (sam dataset do drzewa)
                                         ",".join(x.rsplit(":", 1)[-1] for x in (st.get("sources") or [])) or "-",
                                         "1" if (str(st.get("passive") or "") == "1" or st.get("mode") == "sync") else "0",
-                                        st.get("client_target") or "-", st.get("mode") or "-", st.get("local_user") or "-"))
+                                        st.get("client_target") or "-", st.get("mode") or "-", st.get("local_user") or "-",
+                                        "1" if st.get("tiers_edited") == "1" else "0"))   # #94
 d = json.load(open(sys.argv[2], encoding="utf-8"))
 rows = []
 with open(tmpd + "/prof.json.tiers", "w", encoding="utf-8", newline="\n") as tf, \
@@ -103,8 +104,8 @@ geom
 info "$T_CHG" "$(T 'Czytam relację i szablony...')"
 "$ZB" status "$NAME" --json >"$TMPD/st.json" 2>/dev/null
 load_lists || { wt --title "$(T 'Szablony niedostępne')" --msgbox "$(T 'Lista szablonów nie odpowiedziała:\n')$(tail -3 "$TMPD/prof.err")" 12 "$W"; exit 1; }
-IFS=$'\t' read -r STATE CUR_P CUR_S PEER SRCS MIRROR TGT RMODE ACCT_U <"$TMPD/st.tsv" || { STATE=-; CUR_P=-; CUR_S=-; PEER=-; SRCS=-; MIRROR=0; TGT=-; RMODE=-; ACCT_U=-; }
-ACCT_U="${ACCT_U%$'\r'}"
+IFS=$'\t' read -r STATE CUR_P CUR_S PEER SRCS MIRROR TGT RMODE ACCT_U TIERS_ED <"$TMPD/st.tsv" || { STATE=-; CUR_P=-; CUR_S=-; PEER=-; SRCS=-; MIRROR=0; TGT=-; RMODE=-; ACCT_U=-; TIERS_ED=0; }
+ACCT_U="${ACCT_U%$'\r'}"; TIERS_ED="${TIERS_ED%$'\r'}"
 # MIGAWKI ZDALNIE (snaponly, REV-20261017-152 runda 3; właściciel 2026-10-18: ta sama
 # ścieżka 'e' co każda relacja). Szablon JEST tu retencją źródła (celu nie ma), więc
 # po szablonie nie ma drugiego okna "w źródle kopii", a "Ustawienia kopiowania" (łącze,
@@ -199,7 +200,9 @@ fi
 RECURSION=flat; BASKET_NO_MODE=1; BASKET_NO_EXC=0
 title() { T 'Zmień relację %s -- %s' "$NAME" "$2"; }
 cur_words() {   # słowa o obecnym szablonie celu
-    if [ "$CUR_P" = "$HNAME" ]; then echo "$(T 'własne ustawienia relacji (tabela szczebli)')"; else echo "${CUR_P:-$(T '<nie zapisany>')}"; fi
+    if [ "$CUR_P" = "$HNAME" ]; then echo "$(T 'własne ustawienia relacji (tabela szczebli)')"
+    elif [ "${TIERS_ED:-0}" = 1 ]; then echo "$(T '%s + zmiany w tabeli szczebli' "${CUR_P:-$(T '<nie zapisany>')}")"   # #94
+    else echo "${CUR_P:-$(T '<nie zapisany>')}"; fi
 }
 
 # X24 (właściciel 2026-10-14): "szablon nadpisuje zmiany -- to logiczne. Brać liczby z
@@ -486,6 +489,24 @@ eng_pick() {   # <tytuł> <tekst> <domyślny tag> <tag> <opis> ... -> wybór w W
 # Karta (U65, pve10 2026-10-22): ile trzyma źródło -- z CONFIGU (show-tiers), nie z nazwy
 # profilu źródła: zmiana tabelą (set-tiers) zmienia liczby, a nazwa zostaje, i karta mówiła
 # "tyle samo co w kopii" przy źródle trzymającym 72 z 168. Raz na okno.
+# #94 (lab, 2026-12-03): what the relation keeps NOW, from the config (show-tiers), in the words
+# the template list uses ("trzyma 24 godz., 7 dni, 3 lata [N najnowszych]"). Copy side; a
+# relation without one (local or remote snapshots) keeps on the source.
+cfg_words() {
+    [ -s "$TMPD/tiers.json" ] || "$ZB" show-tiers "$NAME" --json >"$TMPD/tiers.json" 2>/dev/null || { rm -f "$TMPD/tiers.json"; return 0; }
+    "$PY" - "$TMPD/tiers.json" "$HERE/tui/zfs-tui.py" <<'PYEOF' 2>/dev/null | tr -d '\r'
+import json, sys, importlib.util
+spec = importlib.util.spec_from_file_location("zfs_tui", sys.argv[2])
+tui = importlib.util.module_from_spec(spec); spec.loader.exec_module(tui)
+tui.load_lang(tui.ui_lang())
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+tiers = d.get("target") or d.get("source") or []
+if tiers:
+    w = tui.profile_words({"tiers": tiers, "mechanism": tiers[0].get("mechanism", "")})
+    print("%s [%s]" % (w["retention"], w["mech"]))
+PYEOF
+}
+
 srcret_words() {
     [ -s "$TMPD/tiers.json" ] || "$ZB" show-tiers "$NAME" --json >"$TMPD/tiers.json" 2>/dev/null || { rm -f "$TMPD/tiers.json"; echo "?"; return 0; }
     "$PY" - "$TMPD/tiers.json" <<'PYEOF' 2>/dev/null | tr -d '\r' || echo "?"
@@ -826,6 +847,7 @@ while :; do
     fi
     _sz="$(cur_words)"
     _pw="$(awk -F'\t' -v n="$CUR_P" '$1==n{print $2; exit}' "$TMPD/prof.tsv" 2>/dev/null | sed -e "s/^$CUR_P  *//" -e 's/  */ /g')"
+    [ "${TIERS_ED:-0}" = 1 ] && _pw="$(cfg_words)"   # #94: the template's words are not what is installed
     [ -n "$_pw" ] && _sz="$_sz -- $_pw"
     [ "${#P_EDIT[@]}" -gt 0 ] && [ -z "$P_FP" ] && _sz="$(cur_words) -> $P_EDIT_WORDS $_zm"
     [ "${#P_RARGS[@]}" -gt 0 ] && _sz="$_sz, $(T tabela) $_zm"

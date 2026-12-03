@@ -1435,6 +1435,18 @@ if [ "$snArc" -eq 0 ] && [ "$snAt" = "hourly, daily, yearly" ] && grep -q -- '-Y
 else
     bad "migawki lokalne (#78): add/drop a tier" "add rc=$snArc tiers=[$snAt] yearly=[$snAy]" "drop rc=$snDrc tiers=[$snDt] left=$snDl" "$snA" "$snD"
 fi
+# #94 (lab pve10, 2026-12-03): after set-tiers the GUI still named only the template ("d7h24
+# -- keeps 24 h, 7 days" with a yearly tier in the cron). The record now says the tiers were
+# changed -- on a real change only, never on a plan -- and the record still loads.
+printf 'CLIENT_NAME=sn\nRUX_MODE=local\nSTATE=active\nCLIENT_TARGET=\nPROFILE=d7h24\nCRON_CONFIG=%s\n' "$SN/c.conf" > "$SN/clients/sn.conf"
+sn_conf; sn_run --add-tier=yearly --keep=3 --plan >/dev/null; snPe=$(grep -c '^TIERS_EDITED=' "$SN/clients/sn.conf")
+sn_conf; snE=$(sn_run --add-tier=yearly --keep=3 --yes); snErc=$?
+snEv=$( TIERS_EDITED=""; record_load client "$SN/clients/sn.conf" && printf '%s|%s' "${TIERS_EDITED:-}" "${PROFILE:-}" ); snElrc=$?
+if [ "$snPe" = 0 ] && [ "$snErc" -eq 0 ] && [ "$snElrc" -eq 0 ] && [ "$snEv" = "1|d7h24" ]; then
+    ok "#94: set-tiers --yes records TIERS_EDITED=1 next to the template name (a --plan records nothing); the record still loads"
+else
+    bad "#94: TIERS_EDITED after set-tiers" "plan lines=$snPe yes rc=$snErc load rc=$snElrc value=[$snEv]" "$snE" "$(cat "$SN/clients/sn.conf")"
+fi
 rm -f "$WORK/crontab-store"; seed_cfg
 out="$( ( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" CLIENTS_DIR="$LC"
           cmd_local_backup --source=rpool/data --target=hdd/backups --replace --config="$CFG" ) 2>&1 )"

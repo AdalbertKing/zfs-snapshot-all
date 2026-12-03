@@ -169,6 +169,7 @@
 "Silnik": "Engine",
 "Dodatkowe": "Extras",
 "Zaawansowane": "Advanced",
+"%s + zmiany w tabeli szczebli": "%s + tier table changes",
 "Datasety relacji czyta się i zmienia przez SSH roota: root@$PEER z tego hosta (lista, a przy zapisie nadanie praw na źródle). Tu to logowanie nie przechodzi -- para tej relacji ma tylko konto delegowane.\\nŻeby zmienić datasety: ssh root@$PEER z tego hosta musi działać kluczem, bez hasła (i ze znanym kluczem hosta).\\n\\nSSH odpowiedział:\\n": "A relation's datasets are read and changed over root SSH: root@$PEER from this host (the list, and on save the grant on the source). That login does not get through here -- this relation's pair has only the delegated account.\\nTo change the datasets: ssh root@$PEER from this host must work with a key, without a password (and with a known host key).\\n\\nSSH answered:\\n",
 "Gotowy szablon albo \"Ręcznie\" (tabela szczebli). [zamraża] = przed migawkami dobowymi i rzadszymi goście są zamrażani.": "A ready template or \"Set manually\" (tier table). [freezes] = guests are frozen before daily and sparser snapshots.",
 "konto": "account",
