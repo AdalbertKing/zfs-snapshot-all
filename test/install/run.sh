@@ -156,6 +156,48 @@ check "no clone, no deploy"          [ ! -s "$T/$c/log" ]
 check "crontab unchanged"            cmp -s "$T/$c/cron" "$T/$c/cron.before"
 check "says what was restored"       grep -q "Restored: crontab unchanged, directory ok. Nothing was cloned." "$T/$c/out"
 
+# #79 (pve1, 2026-12-03): a fresh host was told to switch off the package's own lines -- the
+# hourly self-update under ~/.zfs-snapshot-all-update-state/ and a PATH= line naming the
+# package directory. Only a real job outside the package is an old backup job.
+echo "== 10. the closing list names old jobs only, not the package's own lines"
+c=c10; D="$T/$c/scripts/zfs-snapshot-all"; mkdir -p "$D/.git" "$T/$c"
+printf '#!/bin/bash\necho "deploy $*" >> "$STUB_LOG"\n' > "$D/deploy.sh"
+printf '%s\n' "PATH=/usr/bin:/bin:/root/scripts:$D" "MAILTO=root" \
+    "# BEGIN zfs-backup-host (written by deploy.sh)" \
+    "15 * * * * /root/.zfs-snapshot-all-update-state/update-control.sh --self-update >>/root/scripts/git-pull.log 2>&1" \
+    "# END zfs-backup-host" \
+    "0 3 * * * /usr/sbin/syncoid rpool/data backup/data" > "$T/$c/cron"
+run $c --dir="$D"; rc=$?
+check "rc=0"                         [ "$rc" = 0 ]
+check "old syncoid job listed"       grep -q "syncoid rpool/data" "$T/$c/out"
+check "self-update line not listed"  sh -c '! grep -q "update-control.sh --self-update" "$1"' _ "$T/$c/out"
+check "PATH= line not listed"        sh -c '! grep -q "PATH=" "$1"' _ "$T/$c/out"
+
+# #82 (pve1, 2026-12-03): on a fresh Proxmox git is missing, and --check stopped there with
+# nothing else to say. It fetches the package archive and runs deploy.sh --check-only from it.
+# A PATH without git: every command of /usr/bin and /bin except git, plus the stubs; wget
+# serves an archive whose deploy.sh records its arguments.
+echo "== 11. --check without git: the archive instead of a clone, deploy.sh --check-only runs"
+c=c11; D="$T/$c/scripts/zfs-snapshot-all"; NG="$T/nogit"; mkdir -p "$NG" "$T/$c/arc/zfsbackup-main"
+# The names the stubs take get NO link: a stub copied over a link to /usr/bin/id would be
+# written into /usr/bin/id itself (it was, on a lab host run as root, 2026-12-03).
+for f in /usr/bin/* /bin/*; do
+    n="${f##*/}"
+    case "$n" in git|id|crontab|wget|curl) continue ;; esac
+    [ -e "$NG/$n" ] || [ -L "$NG/$n" ] || ln -s "$f" "$NG/$n" 2>/dev/null
+done
+cp "$BIN/id" "$BIN/crontab" "$NG/"
+printf '#!/bin/bash\necho "deploy $*" >> "%s"\n' "$T/$c/log" > "$T/$c/arc/zfsbackup-main/deploy.sh"; chmod +x "$T/$c/arc/zfsbackup-main/deploy.sh"
+tar -czf "$T/$c/arc.tar.gz" -C "$T/$c/arc" zfsbackup-main
+printf '#!/bin/bash\necho "wget $*" >> "%s"\nwhile [ $# -gt 1 ]; do [ "$1" = -qO ] && { cp "%s" "$2"; exit 0; }; shift; done; exit 1\n' "$T/$c/log" "$T/$c/arc.tar.gz" > "$NG/wget"; chmod +x "$NG/wget"
+export HOME="$T/$c/home" STUB_LOG="$T/$c/log" STUB_CRON="$T/$c/cron"; mkdir -p "$HOME"
+PATH="$NG" bash "$INSTALL" --dir="$D" --check > "$T/$c/out" 2>&1; rc=$?
+check "rc=0"                         [ "$rc" = 0 ]
+check "says git is missing"          grep -q "git is missing" "$T/$c/out"
+check "fetched the main archive"     grep -q "wget .*zfsbackup/archive/refs/heads/main.tar.gz" "$T/$c/log"
+check "deploy --check-only ran"      grep -qx "deploy --check-only" "$T/$c/log"
+check "directory not created"        [ ! -e "$D" ]
+
 echo
 echo "install: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
