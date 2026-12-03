@@ -2162,7 +2162,7 @@ def sort_zad_rows(rows, mode, data):
 # juz bieglo, i to, ktore pobiegnie. Jedna os czasu z kreska "teraz": nad nia
 # biegi z ostatnich PRZ_PAST_H godzin (job-stats --runs, z dziennika crona), pod
 # nia nadchodzace z najblizszych PRZ_AHEAD_H (z linii crona, co najmniej jeden
-# na zadanie). Ctrl-W kolejka/historia, Ctrl-G grupuje po relacji (w grupie chronologicznie).
+# na zadanie). Ctrl-K kolejka/historia, Ctrl-G grupuje po relacji (w grupie chronologicznie).
 # Lista = kiedy i z jakim skutkiem; panel = jak ustawione + ten bieg; dol =
 # zrodlo -> cel tego biegu. Kazdy fakt w jednym miejscu.
 # A15 (wlasciciel 2026-11-06, field: "moglem sprawdzac wstecz, a to bardzo wazne"): 12 h
@@ -3561,10 +3561,10 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
     empty = [_(u"Brak zadań zfs-backup na tym hoście (nie ma relacji albo jej config jest nieczytelny)."),
              _(u"Nową relację zakładasz na F3 Relacje: Ins.")]
     # Wlasciciel 2026-11-18: przelaczniki WIDOKU listy (wykonane, grupowanie) nie sa akcjami
-    # okna -- schodza z paska F na ramke listy, Ctrl-W i Ctrl-G (jak Ctrl-R, Ctrl-O).
+    # okna -- schodza z paska F na ramke listy, Ctrl-K i Ctrl-G (jak Ctrl-R, Ctrl-O).
     # S2: the hints only F2 has go first -- a narrow frame drops whole hints from the end.
-    foot = (u"Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia")) + u"  Ctrl-G " + (_(u"oś czasu") if grouped else _(u"grupuj"))
-            + u"  " + _(u"Enter okno zadania  Tab źródło → cel")) if n_runs else         ((u"Ctrl-W " + (_(u"kolejka") if show_done else _(u"historia"))) if rows else "")
+    foot = (u"Ctrl-K " + (_(u"kolejka") if show_done else _(u"historia")) + u"  Ctrl-G " + (_(u"oś czasu") if grouped else _(u"grupuj"))
+            + u"  " + _(u"Enter okno zadania  Tab źródło → cel")) if n_runs else         ((u"Ctrl-K " + (_(u"kolejka") if show_done else _(u"historia"))) if rows else "")
     # 2026-11-25: an empty history still has the "now" line -- without the hint the operator
     # has no way back to the queue shown on the frame.
     # S2 (owner 2026-11-28): when four columns do not fit (80 columns), the relation gives way
@@ -5574,7 +5574,7 @@ HELP = [
     u"                 nadchodzące (6 h), pod nią wykonane z 72 h (wynik, błąd).",
     u"                 Panel: ten bieg i ustawienia zadania (kierunek, źródło i cel,",
     u"                 kiedy, ile trzyma, czasy, strażnik); na dole źródło → cel.",
-    u"                 F7 uruchamia zadanie z wiersza nadchodzącego, Ctrl-W kolejka/historia,",
+    u"                 F7 uruchamia zadanie z wiersza nadchodzącego, Ctrl-K kolejka/historia,",
     u"                 Ctrl-G grupuje po relacji. F4 tu = Kopie od razu na tym biegu.",
     u"  F3  Relacje    zarządzanie: Enter szczegóły (opis, CONFIG i CRON; tam 'e'",
     u"                 = Zmień relację: adres hosta, datasety, szablon, retencja",
@@ -5637,7 +5637,7 @@ HELP = [
     u"  F1-F6             główne okna (F4 Kopie: przeglądanie i odzysk); F12 wyjście",
     u"  F7 F8 F9          akcje BIEŻĄCEGO okna -- podpisane TYLKO na pasku na dole",
     u"                    (wąski terminal: zapis skrócony, cyfra = klawisz F)",
-    u"  Ctrl-G Ctrl-W     widok listy (F2, F4): grupuj po relacji; F2 kolejka/historia -- na ramce listy",
+    u"  Ctrl-G Ctrl-K     widok listy (F2, F4): grupuj po relacji; F2 kolejka/historia -- na ramce listy",
     "",
     u"  strzałki          ruch po liście     PgUp PgDn Home End   szybciej",
     u"  Ctrl-R            odśwież źródła (monitor liczy na żywo, to chwilę trwa)",
@@ -5686,7 +5686,7 @@ class UI(object):
         self.ctab = {}            # ekran -> numer zakladki dolnego panelu (TABS)
         self.kopie_ctx = None   # F4 Kopie otwarte z Przebiegow/Relacji: {"rel", "dataset", "at"}
         self.zad_sort = 0   # kolejnosc zadan (F3 zakladka Zadania): relacje, w srodku wg nastepnego
-        # F2 Przebiegi: Ctrl-W kolejka/historia (U193: F2 zawsze startuje na KOLEJCE), Ctrl-G grupy
+        # F2 Przebiegi: Ctrl-K kolejka/historia (U193: F2 zawsze startuje na KOLEJCE), Ctrl-G grupy
         self.prz_done, self.prz_group = False, False
         self.prz_open = set()                         # F2: rozwiniete wiersze zbiorcze (U171, Enter)
         self.kopie_group = False                      # F4 Kopie: grupy (Ctrl-G, jak F2)
@@ -7379,17 +7379,17 @@ class UI(object):
         if k == "ctrl-g" and self.screen == "odzysk":
             self.kopie_group = not self.kopie_group    # kursor zostaje na tej samej kopii
             return "stay"
-        if k in ("ctrl-w", "ctrl-g") and self.screen == "zadania":
+        if k in ("ctrl-k", "ctrl-g") and self.screen == "zadania":
             c0 = self.cursor["zadania"]
             cur_row = self.runrows[c0] if 0 <= c0 < len(self.runrows) else None
-            if k == "ctrl-w":
+            if k == "ctrl-k":
                 self.prz_done = not self.prz_done
             else:
                 self.prz_group = not self.prz_group
             self.runrows = build_runs(self.data, self.jobrows, self.now(), self.prz_done, self.prz_group, opened=self.prz_open, view=self.prz_view())
-            # U193: po zmianie widoku (Ctrl-W) kursor na pierwszym trwajacym, bez niego pierwszy pod
+            # U193: po zmianie widoku (Ctrl-K) kursor na pierwszym trwajacym, bez niego pierwszy pod
             # kreska -- tamten bieg zwykle w nowym widoku nie istnieje. Ctrl-G trzyma ten sam wiersz.
-            self.cursor["zadania"] = self.run_cursor_for(None if k == "ctrl-w" else cur_row)
+            self.cursor["zadania"] = self.run_cursor_for(None if k == "ctrl-k" else cur_row)
             return "stay"
         # LINIA POLECEN: pisanie, kasowanie, historia, wykonanie. Litera to
         # TEKST, nie skrot -- 'echo' ma dac 'echo', nie 'cho' (pve9, pty).
@@ -7405,7 +7405,7 @@ class UI(object):
             return "stay"
         # Klawisz F dziala takze przy tekscie w linii -- nie jest tekstem. Ctrl-R
         # (odswiez, od 2026-10-09 jedyny -- F5 to Szablony) tez: przy F5 dzialalo.
-        FKEYS = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "ctrl-r", "ctrl-g", "ctrl-w")
+        FKEYS = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "ctrl-r", "ctrl-g", "ctrl-k")
         if self.focus == "cmd" and not self.cmd and k not in FKEYS:
             if k in ("esc", "tab"):
                 self.focus = "list"
@@ -7912,7 +7912,7 @@ def curses_loop(ui):
                        curses.KEY_F7: "F7", curses.KEY_F8: "F8", curses.KEY_IC: "ins", curses.KEY_DC: "del",
                        curses.KEY_BACKSPACE: "bs", 127: "bs", 8: "bs", curses.KEY_ENTER: "enter",
                        10: "enter", 13: "enter", 27: "esc", curses.KEY_F10: "F10", curses.KEY_F9: "F9", curses.KEY_F11: "F11", curses.KEY_F12: "F12", 9: "tab",
-                       21: "ctrl-u", 18: "ctrl-r", 15: "ctrl-o", 7: "ctrl-g", 23: "ctrl-w"})
+                       21: "ctrl-u", 18: "ctrl-r", 15: "ctrl-o", 7: "ctrl-g", 11: "ctrl-k"})
         stdscr.keypad(True)
         # OBA DIALEKTY STRZALEK I F-KLAWISZY, CZYTANE WPROST. keypad() wlacza w
         # terminalu tryb aplikacyjny (ESC O B), a terminal, ktory go nie honoruje
