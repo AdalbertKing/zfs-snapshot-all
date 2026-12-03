@@ -14888,8 +14888,11 @@ DR92=$( PATH="$DR/bin:$PATH" dr_run e92 --yes ); rc92a=$?
 n92a=$(wc -l < "$DR/ssh92.calls")
 DR92K=$( PATH="$DR/bin:$PATH" dr_run e92 --keep-source --yes ); rc92b=$?
 if [ "$rc92a" -ne 0 ] && [ "$n92a" -ge 1 ] && printf '%s' "$DR92" | grep -q -- '--keep-source: the source is then not contacted' \
-   && [ "$rc92b" -eq 0 ] && [ ! -f "$DR/clients/e92.conf" ] && [ "$(wc -l < "$DR/ssh92.calls")" -eq "$n92a" ] && [ ! -s "$DR/zfs.calls" ]; then
-    ok "delrel #92: a source half stopped by SSH names --keep-source; with it the record is purged, the source not contacted again, nothing destroyed"
+   && printf '%s' "$DR92K" | grep -q '2\. source    : skipped -- --keep-source' && printf '%s' "$DR92K" | grep -q "3/4 purge the record of 'e92'" \
+   && [ "$(wc -l < "$DR/ssh92.calls")" -eq "$n92a" ] && [ ! -s "$DR/zfs.calls" ]; then
+    # The purge itself needs root (clean-relationships.sh refuses otherwise, as in CI); whether it
+    # succeeds is pinned by the purge cases above. Here: the way out skips the source and reaches it.
+    ok "delrel #92: a source half stopped by SSH names --keep-source; with it the source is not contacted again, the run goes on to the purge (3/4), nothing destroyed"
 else
     bad "delrel #92: --keep-source way out" "rc=$rc92a/$rc92b" "$DR92" "$DR92K" "$(cat "$DR/err")" "ssh calls: $(cat "$DR/ssh92.calls")" "zfs: $(cat "$DR/zfs.calls")"
 fi
