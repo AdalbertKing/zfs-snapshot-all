@@ -14882,7 +14882,9 @@ fi
 # done by hand there) was not named. The stop names it, and it works on such a record:
 # the source is not contacted, the record is purged, nothing is destroyed.
 sed 's/^CLIENT_NAME=e$/CLIENT_NAME=e92/' "$DR/clients/e.conf" > "$DR/clients/e92.conf"
-printf '#!/bin/sh\necho "$@" >>"%s"\necho "root@10.0.0.9: Permission denied (publickey)." >&2\nexit 255\n' "$DR/ssh92.calls" > "$DR/bin/ssh"
+# printf, not echo: rux_root_ssh passes `ssh -n ...`, and sh's echo takes that -n as its own
+# option -- no newline, so `wc -l` counted 0 calls (CI, 2026-12-03).
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\necho "root@10.0.0.9: Permission denied (publickey)." >&2\nexit 255\n' "$DR/ssh92.calls" > "$DR/bin/ssh"
 : > "$DR/ssh92.calls"; : > "$DR/zfs.calls"
 DR92=$( PATH="$DR/bin:$PATH" dr_run e92 --yes ); rc92a=$?
 n92a=$(wc -l < "$DR/ssh92.calls")
