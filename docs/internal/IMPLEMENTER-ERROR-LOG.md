@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
+*Evidence: E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -2269,6 +2269,24 @@ a link it had made itself.
 
 **Rule.** R17. A hermetic suite runs on a lab host as `tester`, never as root. A fixture never
 copies onto a name it has linked; the names the stubs take get no link (the case now skips them).
+
+### E163 — the CHANGELOG guard read the release checkout's working tree (2026-12-03, R3)
+
+**Genesis.** The `publish.sh --push` guard (Owner, 2026-12-02) compared the candidate's version
+with `<release-checkout>/CHANGELOG.md`. A run without `--push` commits the candidate there, so
+every prepare-then-push saw its own version and was refused. CI on PR #1479: the release suite
+failed 21 cases (F4a, B01, F4f); the guard's own case passed, because its fixture had no prepare
+run. Fixed in d1e551be: the version is read from the release checkout's `origin/main`.
+
+**Cause.** R3: `publish.sh` states this exact invariant further down the same file -- "The published
+revision is read from the release repo's remote, never from the checkout's working RELEASE-OF: a
+run without --push writes and commits the candidate there" (round 2, F4a). The new check was
+written without grepping for how the same file already reads "what is published". And the suite
+that pins that invariant was left to CI instead of being run on the lab before the push.
+
+**Rule.** R3. A new comparison with "the published state" reuses the file's existing reader of
+that state (here `refs/remotes/origin/main` after the fetch), and the guard's test includes the
+prepare-then-push control.
 
 ### E160 — three readers sent to a stale checkout called `main` (2026-12-02, R2)
 
