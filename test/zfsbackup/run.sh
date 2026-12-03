@@ -14888,14 +14888,22 @@ DR92=$( PATH="$DR/bin:$PATH" dr_run e92 --yes ); rc92a=$?
 n92a=$(wc -l < "$DR/ssh92.calls")
 DR92K=$( PATH="$DR/bin:$PATH" dr_run e92 --keep-source --yes ); rc92b=$?
 # Here-strings, not `printf | grep -q`: under pipefail an early grep is 141 on a match (U149).
-if [ "$rc92a" -ne 0 ] && [ "$n92a" -ge 1 ] && grep -q -- '--keep-source: the source is then not contacted' <<<"$DR92" \
-   && grep -q '2\. source    : skipped -- --keep-source' <<<"$DR92K" && grep -q "3/4 purge the record of 'e92'" <<<"$DR92K" \
-   && [ "$(wc -l < "$DR/ssh92.calls")" -eq "$n92a" ] && [ ! -s "$DR/zfs.calls" ]; then
+# Each condition named, so a failure says which one.
+why92=""
+[ "$rc92a" -ne 0 ] || why92="$why92 rc92a=0;"
+[ "$n92a" -ge 1 ] || why92="$why92 n92a=$n92a;"
+grep -q -- '--keep-source: the source is then not contacted' <<<"$DR92" || why92="$why92 no-hint;"
+grep -q '2\. source    : skipped -- --keep-source' <<<"$DR92K" || why92="$why92 no-skip;"
+grep -q "3/4 purge the record of 'e92'" <<<"$DR92K" || why92="$why92 no-3/4;"
+n92b=$(wc -l < "$DR/ssh92.calls")
+[ "$n92b" -eq "$n92a" ] || why92="$why92 ssh $n92a->$n92b;"
+[ ! -s "$DR/zfs.calls" ] || why92="$why92 zfs-called;"
+if [ -z "$why92" ]; then
     # The purge itself needs root (clean-relationships.sh refuses otherwise, as in CI); whether it
     # succeeds is pinned by the purge cases above. Here: the way out skips the source and reaches it.
     ok "delrel #92: a source half stopped by SSH names --keep-source; with it the source is not contacted again, the run goes on to the purge (3/4), nothing destroyed"
 else
-    bad "delrel #92: --keep-source way out" "rc=$rc92a/$rc92b" "$DR92" "$DR92K" "$(cat "$DR/err")" "ssh calls: $(cat "$DR/ssh92.calls")" "zfs: $(cat "$DR/zfs.calls")"
+    bad "delrel #92: --keep-source way out" "failed:$why92" "rc=$rc92a/$rc92b" "$DR92" "$DR92K" "$(cat "$DR/err")" "ssh calls: $(cat "$DR/ssh92.calls")" "zfs: $(cat "$DR/zfs.calls")"
 fi
 rm -f "$DR/clients/e92.conf"
 printf '#!/bin/sh\necho "ssh: connect to host failed" >&2\nexit %s\n' '255' > "$DR/bin/ssh"
