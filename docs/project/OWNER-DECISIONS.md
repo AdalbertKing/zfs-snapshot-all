@@ -898,3 +898,18 @@ Po pytaniu „Wydać teraz 1.0.42 z B03 i B04?” właściciel napisał: „Tak,
 Zakres: REV-20261202-B03 (RISK-ACCEPTED na `4a5f55cc`), REV-20261202-B04 (APPROVED na `4a5f55cc`)
 i PR-y z samymi dokumentami.
 
+
+## 2026-12-03 — zakres paczki 1.0.43 z wdrożenia na świeżym hoście
+
+Po raporcie z wdrożenia 1.0.42 na świeżym hoście Proxmox (sprawdzonym w kodzie, #78 odtworzone na
+pve10) właściciel napisał: „Tak, #78-#84 do 1.0.43”. Zakres: #78 retencja relacji „Local snapshots”
+w GUI (`no tier 'yearly'`), #79 `install.sh` każe wyłączyć własne linie crona pakietu, #80 brak
+ostrzeżenia o puli `zfspool` poza delegacją konta, #81 `--check-only` kończy się FATAL w Phase 6,
+#82 `install.sh --check` zatrzymuje się na braku gita, #83 „Part 6 below”, #84 F2 Ctrl-W -> Ctrl-K.
+Do 1.1: `apt-get update` przed gitem, komunikaty `--check-only`, podział uprawnień na źródle,
+kolejność faz, Phase 8f bez porównania, czytnik kart 0 B, własna retencja odkurzacza w GUI.
+
+Na pytanie, czy dodać test „otwórz okno edycji na prawdziwej relacji, zapisz bez zmian = brak
+zmian” dla każdego okna edycji i rodzaju relacji (lekcja z #78: test przepisania atrapował
+funkcję, która odmawia, a GUI szło tylko na atrapie), właściciel napisał: „Oczywiście”.
+Strażnik CHANGELOG w `publish.sh` nazwany 2026-12-02 („Strażnik CHANGELOG do 1.0.43, tak”).
