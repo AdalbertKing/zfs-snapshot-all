@@ -686,7 +686,13 @@ load_profiles() {   # -> $TMPD/prof.tsv: nazwa <TAB> zdanie ; słowa z tui/zfs-t
     # --no-render (W1, 2026-10-12): z renderowaniem list-profiles trwal na pve9b 16,6 s,
     # bez niego 1,8 s; valid/families nie sa potrzebne do wyboru (sprawdza je czasownik).
     "$ZB" list-profiles --json --no-render >"$TMPD/prof.json" 2>"$TMPD/prof.err" || return 1
-    "$PY" - "$TMPD/prof.json" "$HERE/tui/zfs-tui.py" <<'PYEOF' | tr -d '\r' >"$TMPD/prof.tsv"
+    prof_tsv "$TMPD/prof.json" >"$TMPD/prof.tsv"
+    [ -s "$TMPD/prof.tsv" ]
+}
+# Wiersze prof.tsv z JSON-u list-profiles: nazwa, "trzyma ... [sposób]", rytm, zamrażanie,
+# zamraża (0/1), kształt, ukryty. Te same słowa dla listy szablonów i dla tabeli "Ręcznie" (A-L9).
+prof_tsv() {   # <json list-profiles> -> stdout
+    "$PY" - "$1" "$HERE/tui/zfs-tui.py" <<'PYEOF' | tr -d '\r'
 import sys, json, importlib.util
 spec = importlib.util.spec_from_file_location("zfs_tui", sys.argv[2])
 tui = importlib.util.module_from_spec(spec); spec.loader.exec_module(tui)
@@ -738,7 +744,46 @@ rows.sort(key=lambda r: (r[0] != "default", r[0].lower()))     # default na gór
 for n, t, c, q, f, sh, hd in rows:
     print("%s\t%s\t%s\t%s\t%d\t%s\t%d" % (n or "-", t or "-", c or "-", q or "-", f, sh or "-", hd))
 PYEOF
-    [ -s "$TMPD/prof.tsv" ]
+}
+# A-L9 (lab pve10, 2026-12-04): plan i podsumowanie "Ręcznie" opisywały szablon BAZOWY ("godzinowe,
+# dobowe; trzyma 24 h, 7 dni") zamiast tabeli. Wiersz prof.tsv dla TABELI: szablon bazowy ze
+# szczeblami, liczbami, sposobem i zamrażaniem z manual.state; nic, gdy tabeli nie ma.
+manual_tsv() {
+    manual_on && [ -s "$TMPD/manual.state" ] && [ -s "$TMPD/prof.json" ] || return 1
+    "$PY" - "$TMPD/prof.json" "$TMPD/manual.state" "$MANUAL_BASE" "$TMPD/manual.prof.json" <<'PYEOF' 2>/dev/null || return 1
+import sys, json, copy
+pj, st, base, out = sys.argv[1:5]
+d = json.load(open(pj, encoding="utf-8"))
+s = json.load(open(st, encoding="utf-8"))
+b = next((p for p in d.get("profiles", []) if p.get("name") == base), None)
+if b is None:
+    sys.exit(1)
+by = {t.get("name"): t for t in b.get("tiers", [])}
+# Szczebel dodany w tabeli nie ma harmonogramu w bazowym -- do słów rytmu wystarczy jego rodzaj.
+sched = {"hourly": "1 * * * *", "daily": "11 1 * * *", "weekly": "21 2 * * 0", "monthly": "31 3 1 * *", "yearly": "41 4 1 1 *"}
+meth = (s.get("choice") or {}).get("value") or b.get("mechanism")
+tiers = []
+for r in s.get("rows", []):
+    if not r.get("on", True):
+        continue
+    k = r.get("key")
+    t = copy.deepcopy(by.get(k) or {"name": k, "pattern": "automated_" + k, "send_schedule": sched.get(k, "")})
+    if r.get("mode") in ("keep", "retain"):
+        v = str(r.get("value") or r.get("base") or "")
+        if meth == "age":
+            t["retain"] = "-%s%s" % ((r.get("letter") or "").lower(), v); t["keep"] = ""
+        else:
+            t["keep"] = v; t["retain"] = ""
+    if r.get("q") is not None:
+        t["quiesce"] = "auto,degrade" if r.get("q") else ""
+    tiers.append(t)
+p = copy.deepcopy(b)
+p.update(tiers=tiers, hidden=False)
+if meth in ("flat", "gfs", "age"):
+    p["mechanism"] = meth
+json.dump({"profiles": [p]}, open(out, "w", encoding="utf-8"))
+PYEOF
+    prof_tsv "$TMPD/manual.prof.json" | head -1
 }
 FREEZE=1
 # KONTO MA KSZTAŁT (nie cały kolektor). Zmierzone na pve10, 2026-09-20: gdy jakaś
@@ -1380,7 +1425,6 @@ manual_cmd() {
     local a; printf '%s ' "$(shq "$ZB")" set-tiers "$(shq "$RNAME")"; for a in "${MANUAL_OPS[@]}" ${MANUAL_SRC[@]+"${MANUAL_SRC[@]}"}; do printf '%s ' "$(shq "$a")"; done; echo "--yes"
 }
 fp_cmd() { fp_on && echo "$(shq "$ZB") set-tiers $(shq "$RNAME") $(Tv '<każdy szczebel> --retain=-h$FASTPRUNE --prune-schedule=<min> * * * *' '$FASTPRUNE' "$FASTPRUNE") --yes"; }
-manual_words() { manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ] && printf ' + %s %s' "$(T 'tabela:')" "${MANUAL_OPS[*]}"; }
 # U31 (kampania 2026-10-19): plan kopii lokalnej (local-backup) wkleja CAŁY kandydat configu
 # i CAŁY blok crona hosta -- na pve10 331 linii, w tym relacje ab i cb. W oknie zostają sekcje
 # i linie crona TEJ relacji; reszta (bez zmian) liczona jednym zdaniem. Plan zdalnej relacji
@@ -1437,7 +1481,8 @@ summary_text() {
     fi
     echo "$(Tv 'Tryb:  $(mode_words).   Nazwa: $RNAME.   Konto: ${a:-root}.' '$(mode_words)' "$(mode_words)" '$RNAME' "$RNAME" '${a:-root}' "${a:-root}")"
     # W6 (kampania 2026-11-03): kopia pasywna niczego nie zamraża -- opis szablonu bez "zamraża".
-    echo "$(T 'Szablon:') $( manual_on && echo "$(Tv 'Ręcznie -- na bazie $PROFILE, potem tabela szczebli' '$PROFILE' "$PROFILE")$(manual_words)" || echo "$PROFILE")$( [ -s "$TMPD/prof.tsv" ] && awk -F'\t' -v n="$PROFILE" -v pas="$( { is_passive_copy || passive_forced; } && echo 1)" -v fp="$([ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ] && echo 1)" '$1==n{print "  (" $3 (fp ? "" : "; " $2) (pas ? "" : "; " $4) ")"}' "$TMPD/prof.tsv")$( [ -n "$SRCPROF" ] && echo "$(Tv '; u źródła: $SRCPROF' '$SRCPROF' "$SRCPROF")")$( [ "${#SRC_OPS[@]}" -gt 0 ] && printf '; %s %s' "$(T 'u źródła:')" "$(src_ops_words)")"
+    local _mt=""; _mt="$(manual_tsv)" || _mt=""
+    echo "$(T 'Szablon:') $( manual_on && echo "$(Tv 'Ręcznie -- na bazie $PROFILE, potem tabela szczebli' '$PROFILE' "$PROFILE")" || echo "$PROFILE")$( { [ -n "$_mt" ] && printf '%s\n' "$_mt" || cat "$TMPD/prof.tsv" 2>/dev/null; } | awk -F'\t' -v n="$PROFILE" -v pas="$( { is_passive_copy || passive_forced; } && echo 1)" -v fp="$([ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ] && echo 1)" '$1==n{print "  (" $3 (fp ? "" : "; " $2) (pas ? "" : "; " $4) ")"; exit}')$( [ -n "$SRCPROF" ] && echo "$(Tv '; u źródła: $SRCPROF' '$SRCPROF' "$SRCPROF")")$( [ "${#SRC_OPS[@]}" -gt 0 ] && printf '; %s %s' "$(T 'u źródła:')" "$(src_ops_words)")"
     if [ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ]; then
         echo "$(Tv 'Źródło: krótka retencja $FASTPRUNE h -- każda migawka żyje tyle godzin, czyszczenie co godzinę; bez monitorów szczebli rzadszych niż $FASTPRUNE h -- ich wiek pilnuje archiwum. Bez kopii pasywnej na kolektorze starszych migawek nie będzie nigdzie.' '$FASTPRUNE' "$FASTPRUNE")"
         # Warunek uczciwości (projekt fastprune): archiwum = kopia pasywna NA TYM HOŚCIE, której
@@ -1785,7 +1830,7 @@ field_value() {   # <pole> -> wartość na karcie ("" = jeszcze nie ustawione)
         target) [ -n "$TARGET" ] && { [ "$MODE" = local ] && echo "$TARGET  -> $TARGET/…" || echo "$TARGET  -> $TARGET/$(landing)/…"; } ;;
         profile)
             [ -n "$PROFILE" ] || return 0
-            if manual_on; then echo "$(Tv 'Ręcznie: $PROFILE + tabela szczebli' '$PROFILE' "$PROFILE")"; return; fi
+            if manual_on; then a="$(manual_tsv | cut -f2)"; echo "$(Tv 'Ręcznie: $PROFILE + tabela szczebli' '$PROFILE' "$PROFILE")${a:+ -- $a}"; return; fi
             a="$(awk -F'\t' -v n="$PROFILE" '$1==n{print $2; exit}' "$TMPD/prof.tsv" 2>/dev/null)"
             # U136: z fastprune szablon daje szczeble, nie czas życia -- "trzyma 24 h, 7 dni" byłoby nieprawdą
             [ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ] && a="$(Tv 'krótka retencja $FASTPRUNE h' '$FASTPRUNE' "$FASTPRUNE")"

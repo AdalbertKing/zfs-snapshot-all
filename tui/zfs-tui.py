@@ -4233,10 +4233,15 @@ def _relation_opis_lines(row, data, now, ch, w, repo=None, files=None):
             # prune_schedule_src_hourly), a show-config podaje szablon pelna nazwa
             # (profile__relacja-pve9__hourly). Okno bralo wtedy rytm bloku: pve9 na pve10
             # "co godzinę (:01)", cron pobieral o :13 (przejscie na zywo 2026-10-23).
+            # A-L11 (lab pve10, 2026-12-04): kopia LOKALNA -- szablon zrodla to ...__lsrc_hourly,
+            # a sekcja zrodla nosi send_schedule_hourly; okno mowilo "co godzine (:01)" z bloku
+            # relacji, cron kopiowal o :38.
             def _tf(field, u):
                 if not u:
                     return None
-                return f.get(field + "_" + u) or f.get(field + "_" + u.rsplit("__", 1)[-1])
+                s = u.rsplit("__", 1)[-1]
+                return (f.get(field + "_" + u) or f.get(field + "_" + s)
+                        or (f.get(field + "_" + s[len("lsrc_"):]) if s.startswith("lsrc_") else None))
             if sec.get("kind") in ("dataset", "snaponly"):
                 _src, _dst = f.get("src") or "", sec.get("name") or ""
                 _w = u"pobranie" if "@" in _src else (u"wysyłka" if "@" in _dst else u"kopia")
@@ -4322,6 +4327,10 @@ def _relation_opis_lines(row, data, now, ch, w, repo=None, files=None):
                     out.append(_(u"    (i %d podobnych dla pozostałych datasetów)") % (len(rl) - 1))
             if m.get("paused_local"):
                 out.append(_(u"    linia wstrzymana (pauza)"))
+    elif row.get("verdict") == "SPRAWDZAM":
+        # A-L14 (lab pve10, 2026-12-04): okno otwarte, zanim monitor odpowiedział (mark_pending),
+        # mówiło "bez monitora", choć cron ma monitory -- po ponownym otwarciu były.
+        out.append(_(u"  monitor: sprawdzam… (otwórz okno ponownie za chwilę)"))
     else:
         out.append(_(u"  bez monitora -- nikt nie sprawdza, czy kopia dalej się robi"))
     last = row["last"]

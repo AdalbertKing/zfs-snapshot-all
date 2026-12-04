@@ -397,6 +397,24 @@ run_zfs() {
     fi
 }
 
+# A-L8 (lab pve10, 2026-12-04): a relationship's prune of its COPY TARGET is scheduled at its own
+# minute and can run before the first copy has created the target (new relationship: prune at :15,
+# first copy at :55). The listing then failed, the job failed and an ALERT was queued for a dataset
+# that is simply not there yet. There is nothing to prune in a dataset that does not exist, so a
+# relationship's job (-L) skips it -- but ONLY on ZFS's own word "dataset does not exist" (LC_ALL=C),
+# probed after the failure. Any other failure (ssh, permission, pool) stays an error. A target that
+# never appears is reported by the monitor; a run without -L (by hand) stays loud.
+absent_for_relation() {   # <dataset> <ruser> <rhost> -> 0 = skip it
+    [ -n "${PAIR_LABEL:-}" ] || return 1
+    local out
+    out=$(LC_ALL=C run_zfs "$2" "$3" list -H -o name "$1" 2>&1) && return 1
+    case "$out" in *"dataset does not exist"*) return 0 ;; esac
+    return 1
+}
+skip_absent() {   # <dataset> <ruser> <rhost>
+    echo "SKIPPED: ${3:+$2@$3:}$1 does not exist -- nothing to prune (relationship $PAIR_LABEL: its first copy creates it; if it never appears, the monitor reports it)" >&2
+}
+
 # Destroy exactly one snapshot (local or remote), returning zfs's exit status.
 # Default is a plain `zfs destroy <snap>`: removes only that snapshot and, by
 # design, FAILS if it has dependent clones instead of taking them down with it.
@@ -704,6 +722,11 @@ delete_snapshots() {
     # refuse the connection, and this is what was hiding that refusal).
     local all_snapshots
     if ! all_snapshots=$(run_zfs "$ruser" "$rhost" list -H -o name -s creation -t snapshot "${ds}" 2>/dev/null); then
+        if absent_for_relation "$ds" "$ruser" "$rhost"; then
+            skip_absent "$ds" "$ruser" "$rhost"
+            emit_stats "$ds_label" "$pat" "skipped_absent" "$(( $(date +%s) - ds_start ))" 0 0
+            return 0
+        fi
         echo "Error: could not list snapshots for $ds_label -- ssh/zfs failed (check connectivity, -p/-k/-c/-K/-O, or that the dataset exists)" >&2
         emit_stats "$ds_label" "$pat" "failed" "$(( $(date +%s) - ds_start ))" 0 0
         # Set directly rather than relying on the caller to check this
@@ -1145,6 +1168,10 @@ process_datasets_recursively() {
                 *) walk_bad="the listing names '${child}', which is not under the root"; break ;;
             esac
         done <<< "$all_datasets"
+    fi
+    if [ "$walk_rc" -ne 0 ] && absent_for_relation "$base_ds" "$ruser" "$rhost"; then
+        skip_absent "$base_ds" "$ruser" "$rhost"
+        return 0
     fi
     if [ -n "$walk_bad" ]; then
         echo "Error: -R on ${rhost:+$ruser@$rhost:}${base_ds}: ${walk_bad} -- nothing in this tree was pruned" >&2

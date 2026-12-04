@@ -1531,6 +1531,8 @@
 "Zadania na %s": "Jobs on %s",
 "Zadania na %s (%s, %s) -- %s": "Jobs on %s (%s, %s) -- %s",
 "Zadania tej relacji po zmianie (zastępują %d dotychczasowych):": "Jobs of this relation after the change (replacing %d existing):",
+"Znikają (bez następcy w nowym planie):": "Removed (nothing replaces them in the new plan):",
+"  monitor: sprawdzam… (otwórz okno ponownie za chwilę)": "  monitor: checking… (open the window again in a moment)",
 "Zadania w cronie: bez zmian.": "Cron jobs: no change.",
 "Zadanie": "Job",
 "Zadanie %s -- uruchom teraz (konto %s)": "Job %s -- run now (account %s)",

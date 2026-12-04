@@ -259,6 +259,8 @@
 "Własne ustawienia relacji $NAME": "Custom settings of relation $NAME",
 "(retencja źródła) albo później w 'Harmonogram i retencja'.": "(source retention) or later in 'Schedule and retention'.",
 "Zadania tej relacji po zmianie (zastępują %d dotychczasowych):": "Jobs of this relation after the change (replacing %d existing):",
+"Znikają (bez następcy w nowym planie):": "Removed (nothing replaces them in the new plan):",
+"  monitor: sprawdzam… (otwórz okno ponownie za chwilę)": "  monitor: checking… (open the window again in a moment)",
 "Zadania w cronie: bez zmian.": "Cron jobs: no change.",
 "Nie udało się.": "Failed.",
 "Powód:": "Reason:",

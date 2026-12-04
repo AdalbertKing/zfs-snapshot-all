@@ -1042,6 +1042,27 @@ check "F3 U149: a complete walk over 64 KiB -> rc 0, root and child keep the new
       "0|4|auto_3|auto_3" "$(F_WALK=big f_run -R "$POOL/f3big" "auto_" -H1)|$(snaps_of f3big)|$(snaps_of f3big/c1)"
 rm -rf "$FSHIM"
 
+# --- A-L8 (lab pve10, 2026-12-04): a relationship's prune before its first copy ---------
+# The copy target does not exist yet. With -L (a relationship's cron job) ZFS's own
+# "dataset does not exist" is a skip (rc 0, SKIPPED named) -- recursive and flat. Without
+# -L (by hand) it stays an error. An existing dataset with -L is pruned as before.
+AL8_RD="$(mktemp -d)"
+al8() { RELATIONSHIPS_DIR="$AL8_RD" "$DELSNAPS" "$@" 2>&1 >/dev/null; echo "rc=$?"; }
+r=$(al8 -R -L al8rel "$POOL/al8-nope" "auto_" -H24)
+check "A-L8 -R -L, target absent: rc 0, SKIPPED names it" \
+      "rc=0|1" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c "SKIPPED: $POOL/al8-nope does not exist")"
+r=$(al8 -L al8rel "$POOL/al8-nope" "auto_" -H24)
+check "A-L8 flat -L, target absent: rc 0, SKIPPED names it" \
+      "rc=0|1" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c "SKIPPED: $POOL/al8-nope does not exist")"
+r=$(al8 -R "$POOL/al8-nope" "auto_" -H24)
+check "A-L8 control: without -L (by hand) an absent dataset is still an error" \
+      "rc=1|0" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c SKIPPED)"
+mkds al8ok; mksnaps al8ok auto_1 auto_2 auto_3
+r=$(al8 -L al8rel "$POOL/al8ok" "auto_" -H1)
+check "A-L8 control: -L on an existing dataset prunes as before (keeps the newest)" \
+      "rc=0|auto_3" "$(printf '%s' "$r" | tail -1)|$(snaps_of al8ok)"
+rm -rf "$AL8_RD"
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"
