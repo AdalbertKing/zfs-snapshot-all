@@ -10,8 +10,9 @@ when they change how the tool is used.
 
 - **Restore to a remote target: a child that is not in the copy is left alone** (A-R1). Rolling a
   remote target back went through every dataset under it, so a child the copy does not have was
-  rolled back too whenever it carried a snapshot of the same name. It is now skipped and named in
-  the log, as the local rewind already did.
+  rolled back too whenever it carried a snapshot of the same name. It is now skipped, as the local
+  rewind already did, and the question before the overwrite names every such dataset ("left alone,
+  not in the copy"). Owner decision 2026-12-04: such datasets are kept, not destroyed.
 - **Resuming an interrupted transfer no longer rolls the target back** (A-S4, A-W2). The resume
   was received with `zfs recv -F`, past every check the normal path makes first: measured on
   ZFS 2.2.10, bytes written and a snapshot taken on the target after the interruption were
