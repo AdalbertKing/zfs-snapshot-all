@@ -999,7 +999,7 @@ validate_subtree() {   # <src> <tgt> <snapshot> [ruser] [rhost] -> 0 ok, 1 somet
     done <<< "$src_have"
 
     [ -z "$missing" ] && return 0
-    log 0 "VERIFY FAILED (subtree): the stream reported success but these descendants did not receive @${snap}:$missing"
+    log 0 "VERIFY FAILED (subtree): these descendants do not have @${snap} on the target:$missing"
     log 0 "A recursive receive skips a descendant whose local state cannot accept the increment and still exits 0. Treating this run as FAILED rather than reporting a backup that is missing part of the tree. Reconcile the target (-F) or re-pull it (-f) once you know why it diverged."
     return 1
 }
@@ -2177,6 +2177,17 @@ process_dataset() {
     else
         if [[ " ${tgt_snaps[*]} " == *" ${latest_snap} "* ]]; then
             if validate_snapshot "$src_dataset" "$tgt_dataset" "$latest_snap" "$remote_user" "$remote_host"; then
+                # A-S2/A-W2 (audit 2026-12-04): under -r the root having the
+                # newest snapshot says nothing about the descendants. A run
+                # whose child did not land failed at validate_subtree after
+                # the transfer; the next run found the root up to date and
+                # skipped here with rc=0, and the alarm went out. Prove the
+                # tree before calling it "already there".
+                if [ $RECURSIVE -eq 1 ] && ! validate_subtree "$src_dataset" "$tgt_dataset" "$latest_snap" "$remote_user" "$remote_host"; then
+                    log 0 "Not skipping: '${tgt_dataset}@${latest_snap}' is already on the target, but part of the tree is not -- an earlier transfer left a descendant behind. Reporting FAILED until the tree is complete."
+                    release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
+                    return 1
+                fi
                 log 1 "Snapshot already exists in target - skipping"
                 release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
                 return 0
