@@ -8,6 +8,10 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Recursive copies: "already there -- skipping" no longer hides a child that did not land**
+  (A-S2, A-W2). Under `-r` a run whose descendant did not receive failed, but the next run saw
+  the root up to date, skipped with exit code 0 and cleared the alarm. Both engines now prove
+  the whole tree before skipping; a missing descendant keeps the run FAILED and names it.
 - **Retention: a count with a leading zero no longer destroys the whole family** (A-S1).
   `delsnaps.sh -H08` / `-D09` was read by bash as an octal number; the keep-count came out
   empty and every matching snapshot was destroyed with exit code 0 (`-H010` kept 8). A config
