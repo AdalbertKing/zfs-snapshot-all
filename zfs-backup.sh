@@ -12461,15 +12461,70 @@ profile_family_root() {
     if [ -z "$root" ]; then
         local pfx
         pfx=$(awk -F= 'NF==2 && $1 ~ /^[[:space:]]*prefix[[:space:]]*$/ {gsub(/[[:space:]]/,"",$2); print $2; exit}' "$PROFILE_TPL_FILE")
-        case "$pfx" in
-            *hourly_)  root="${pfx%hourly_}" ;;
-            *daily_)   root="${pfx%daily_}" ;;
-            *weekly_)  root="${pfx%weekly_}" ;;
-            *monthly_) root="${pfx%monthly_}" ;;
-            *)         root="$pfx" ;;
-        esac
+        root=$(family_root_of_prefix "$pfx")
     fi
     printf '%s' "${root:-automated_}"
+}
+
+# A send prefix with a recognizable tier word stripped (serwis_hourly_ -> serwis_).
+family_root_of_prefix() {
+    case "$1" in
+        *hourly_)  printf '%s' "${1%hourly_}" ;;
+        *daily_)   printf '%s' "${1%daily_}" ;;
+        *weekly_)  printf '%s' "${1%weekly_}" ;;
+        *monthly_) printf '%s' "${1%monthly_}" ;;
+        *)         printf '%s' "$1" ;;
+    esac
+}
+
+# A-B3 (audit 2026-12-04): THE SEED AND THE CATCH-UP READ THE RELATIONSHIP, NOT ITS
+# TEMPLATE. Owner: a template is only a template -- what a relationship is created
+# from. Once the relationship has its block ([relation:NAME] in its config), the
+# block is what runs: a changed tier table lives there, and the template file named
+# in the record says nothing about it any more (and may not exist on this host --
+# an imported relationship, B10). The family root then comes from the block by the
+# rule profile_family_root uses on a file: a tier's gfs_pattern, else the first
+# tier's prefix with the tier word stripped, else automated_. Before the block
+# exists -- a seed run during creation -- the template chosen at creation is read,
+# as before.
+seed_block_cfg() {   # <name> -> the config holding the relationship's block (rc 1: none)
+    local cfg="${CRON_CONFIG:-}"
+    [ -n "$cfg" ] && [ -r "$cfg" ] && relblock_has "$cfg" "$1" || return 1
+    printf '%s' "$cfg"
+}
+seed_family_root() {   # <name>
+    local cfg t v pfx="" root=""
+    if cfg=$(seed_block_cfg "$1"); then
+        local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
+        relblock_load "$cfg" "$1"
+        for t in "${RB_TIERS[@]}"; do
+            v=$(rb_get "$t" target gfs_pattern 2>/dev/null) || v=""
+            [ -n "$v" ] && { root="$v"; break; }
+        done
+        if [ -z "$root" ]; then
+            for t in "${RB_TIERS[@]}"; do
+                v=$(rb_get "$t" target prefix 2>/dev/null) || v=""
+                [ -n "$v" ] && { pfx="$v"; break; }
+            done
+            root=$(family_root_of_prefix "$pfx")
+        fi
+        printf '%s' "${root:-automated_}"
+        return 0
+    fi
+    profile_family_root
+}
+seed_is_prefixless() {   # <name> -- the block's answer to profile_is_prefixless
+    local cfg t
+    if cfg=$(seed_block_cfg "$1"); then
+        local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
+        relblock_load "$cfg" "$1"
+        for t in "${RB_TIERS[@]}"; do
+            [ -n "$(rb_get "$t" target prefix 2>/dev/null)" ] && return 1
+            [ -n "$(rb_get "$t" target gfs_pattern 2>/dev/null)" ] && return 1
+        done
+        return 0
+    fi
+    profile_is_prefixless
 }
 
 # Does the active profile stamp NO family of its own? True for `passive` and
@@ -12484,11 +12539,10 @@ profile_is_prefixless() {
     ! grep -qE '^[[:space:]]*(prefix|gfs_pattern)[[:space:]]*='         "$PROFILE_TPL_FILE" "$PROFILE_PRUNE_FILE" 2>/dev/null
 }
 
-# The seed's name: root + daily_. For the default profile this is byte-for-
-# byte the automated_daily_ the call-site comment below argues for; the
-# argument itself (not the monitor's cadence name, but inside the ladder's
-# reach) now holds for every profile instead of one.
-profile_seed_prefix() { printf '%sdaily_' "$(profile_family_root)"; }
+# The seed's name is root + daily_ (built at the call sites from seed_family_root).
+# For the default profile this is byte-for-byte the automated_daily_ the
+# call-site comment below argues for; the argument itself (not the monitor's
+# cadence name, but inside the ladder's reach) holds for every profile.
 
 # The seed and the catch-up run OUTSIDE the activation plan, where nothing
 # has chosen a profile yet -- but the client record has (create-time
@@ -13234,9 +13288,10 @@ cmd_seed() {
         # relationship is a CONSUMER there. It adopts the newest existing
         # snapshot as its base (-e, generic automated_ prefix) and creates
         # nothing. A fresh source probes negative and seeds exactly as before.
-        seed_profile_context
-        local seed_root; seed_root=$(profile_family_root)
-        local -a seed_flags=(-m "$(profile_seed_prefix)")
+        # A-B3: the relationship's block when it has one, the template only before.
+        seed_block_cfg "$name" >/dev/null || seed_profile_context
+        local seed_root; seed_root=$(seed_family_root "$name")
+        local -a seed_flags=(-m "${seed_root}daily_")
         # DECLARED passive (LAB-E, 2026-08-23): no probe, no family name, no
         # stamp. The relationship SAID it is passive at create, so the seed
         # adopts the newest existing snapshot whatever it is called (engine -e
@@ -13265,7 +13320,7 @@ cmd_seed() {
         else
         local fam_rc; source_family_exists "$ds" "$seed_root"; fam_rc=$?
         [ "$fam_rc" -eq "$SOURCE_PROBE_UNKNOWN" ]             && die_probe_unknown "$ds" "whether this seed adopts that family or creates one"
-        if [ "$fam_rc" -eq 0 ] && [ "${PEER_SAVED_MODE:-}" = sync ] && profile_is_prefixless; then
+        if [ "$fam_rc" -eq 0 ] && [ "${PEER_SAVED_MODE:-}" = sync ] && seed_is_prefixless "$name"; then
             # The same pickup the installed sync-chain line will carry (R5-2):
             # the newest snapshot of ANY family minus the excluded ones, not
             # the newest automated_ -- a seed narrower than its cron line
@@ -13411,9 +13466,10 @@ cmd_final_catchup() {
         # relationship is a CONSUMER there. It adopts the newest existing
         # snapshot as its base (-e, generic automated_ prefix) and creates
         # nothing. A fresh source probes negative and seeds exactly as before.
-        seed_profile_context
-        local seed_root; seed_root=$(profile_family_root)
-        local -a seed_flags=(-m "$(profile_seed_prefix)")
+        # A-B3: the relationship's block when it has one, the template only before.
+        seed_block_cfg "$name" >/dev/null || seed_profile_context
+        local seed_root; seed_root=$(seed_family_root "$name")
+        local -a seed_flags=(-m "${seed_root}daily_")
         # DECLARED passive (LAB-E, 2026-08-23): no probe, no family name, no
         # stamp. The relationship SAID it is passive at create, so the seed
         # adopts the newest existing snapshot whatever it is called (engine -e
@@ -13442,7 +13498,7 @@ cmd_final_catchup() {
         else
         local fam_rc; source_family_exists "$ds" "$seed_root"; fam_rc=$?
         [ "$fam_rc" -eq "$SOURCE_PROBE_UNKNOWN" ]             && die_probe_unknown "$ds" "whether this seed adopts that family or creates one"
-        if [ "$fam_rc" -eq 0 ] && [ "${PEER_SAVED_MODE:-}" = sync ] && profile_is_prefixless; then
+        if [ "$fam_rc" -eq 0 ] && [ "${PEER_SAVED_MODE:-}" = sync ] && seed_is_prefixless "$name"; then
             # The same pickup the installed sync-chain line will carry (R5-2):
             # the newest snapshot of ANY family minus the excluded ones, not
             # the newest automated_ -- a seed narrower than its cron line
@@ -14270,6 +14326,12 @@ emit_snaponly_sections() {   # <workfile> <name>
     local _so_now; _so_now=$(date +%s)
     local tag=""
     [ "$SNAPONLY_STAMP" = 1 ] && tag="$(snaponly_collector_tag)"
+    # A-B7 (audit 2026-12-04): an installed relationship whose record names no
+    # template is not rebuilt from `default` behind the operator's back -- a
+    # template is used only when someone chooses it.
+    if [ -z "${PROFILE:-}" ] && [ "${STATE:-}" = active ]; then
+        die "snaponly: '$name' has no template recorded, and its snapshot sections would have to be built anew -- choose the template to build them from: zfs-backup.sh edit-relation $name --profile=<template>. Nothing was changed."
+    fi
     local pf; pf="$(profile_file "${PROFILE:-$PROFILE_DEFAULT_NAME}")"
     [ -r "$pf" ] || die "snaponly: profile '${PROFILE:-$PROFILE_DEFAULT_NAME}' not found (looked in $PROFILE_ROOT and $PROFILE_USER_ROOT)"
     local spf="$pf"

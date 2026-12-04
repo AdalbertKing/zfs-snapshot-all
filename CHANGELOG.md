@@ -8,6 +8,12 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Templates: the first copy and the catch-up follow the relationship, not its template** (A-B3,
+  A-B7). They took the snapshot family from the template file named in the relationship record,
+  also after the relationship had been changed (or imported, with no such file on the host). They
+  now read the relationship's own block; the template is read only while the relationship is
+  being created. A snapshot-only relationship with no template recorded is no longer rebuilt from
+  `default` -- the run asks for a template to be chosen.
 - **Restore to a remote target: a child that is not in the copy is left alone** (A-R1). Rolling a
   remote target back went through every dataset under it, so a child the copy does not have was
   rolled back too whenever it carried a snapshot of the same name. It is now skipped, as the local
