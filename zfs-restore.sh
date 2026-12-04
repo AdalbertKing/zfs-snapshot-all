@@ -2047,18 +2047,32 @@ restore_remote_ahead() {   # <account@host> <target root> <recovery point name> 
 # restore target that have no counterpart on the copy -- the ones a rewind leaves
 # alone. One name per line; an unanswered listing names nothing (the rewind
 # itself re-checks each dataset).
-restore_absent_children() {   # <copy> <target: account@host:dataset or dataset>
-    local copy="$1" src="$2" root list ds
+# A-R1b (audit stage 4, 2026-12-04): a failed `zfs list` on the copy is NOT "the copy does not
+# have it". Only ZFS's own "dataset does not exist" is an absence; any other failure is
+# "could not tell" (as in A-L8, delsnaps.sh absent_for_relation).
+restore_copy_has() {   # <dataset on the copy> -> 0 there | 1 does not exist | 2 could not tell
+    local out
+    out="$(LC_ALL=C zfs list -H -o name "$1" 2>&1)" && return 0
+    case "$out" in *"dataset does not exist"*) return 1 ;; esac
+    return 2
+}
+restore_absent_children() {   # <copy> <target: account@host:dataset or dataset> -> names; rc 2 = could not tell
+    local copy="$1" src="$2" root list ds _h
     case "$src" in
         *:*) root="${src#*:}"
-             list="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "${src%%:*}" "zfs list -H -o name -r '$root'" 2>/dev/null)" || return 0 ;;
+             list="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "${src%%:*}" "zfs list -H -o name -r '$root'" 2>/dev/null)" || return 2 ;;
         *)   root="$src"
-             list="$(zfs list -H -o name -r "$root" 2>/dev/null)" || return 0 ;;
+             list="$(zfs list -H -o name -r "$root" 2>/dev/null)" || return 2 ;;
     esac
     while IFS= read -r ds; do
         [ -n "$ds" ] && [ "$ds" != "$root" ] || continue
-        zfs list -H -o name "${copy}${ds#"$root"}" >/dev/null 2>&1 || printf '%s\n' "$ds"
+        restore_copy_has "${copy}${ds#"$root"}"; _h=$?
+        case "$_h" in
+            1) printf '%s\n' "$ds" ;;
+            2) return 2 ;;
+        esac
     done <<<"$list"
+    return 0
 }
 
 restore_remote_newer_snaps() {   # <account@host> <target root> <point> [depth]
@@ -2682,11 +2696,30 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         # A-R1 (owner 2026-12-04, "Zostawiamy"): a dataset under the target
         # that the copy does not have is LEFT ALONE by the rewind -- named
         # here, so the question before the overwrite shows it.
-        local _absent=""
+        local _absent="" _arc=0 _ask=0
         case "$src" in
-            *:*) if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ "${RESTORE_SCOPE_EXPANDED:-0}" -ne 1 ]; then
-                     _absent="$(restore_absent_children "$copy" "$src")"; fi ;;
-            *)   [ -n "${RESTORE_LOCAL_ROLLBACK_TO:-}" ] && _absent="$(restore_absent_children "$copy" "$src")" ;;
+            *:*) [ "${RESTORE_STRATEGY:-}" = rollback ] && [ "${RESTORE_SCOPE_EXPANDED:-0}" -ne 1 ] && _ask=1 ;;
+            *)   [ -n "${RESTORE_LOCAL_ROLLBACK_TO:-}" ] && _ask=1 ;;
+        esac
+        if [ "$_ask" -eq 1 ]; then
+            _absent="$(restore_absent_children "$copy" "$src")"; _arc=$?
+            if [ "$_arc" -ne 0 ]; then
+                RESTORE_ONE_VERDICT="could not tell which datasets under '$src' the copy has"
+                log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing: a dataset the copy may have is not one to leave alone unnamed."
+                return 1
+            fi
+        fi
+        # A-R2b (audit stage 4): an OLDER common base is named here, with what the
+        # rollback destroys on the target -- before, only the run's own log said it.
+        case "$src" in
+            *:*) if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ -n "${RESTORE_ROLLBACK_TO:-}" ]; then
+                     local _gone _gdepth=""
+                     [ "${RESTORE_SCOPE_EXPANDED:-0}" -eq 1 ] && _gdepth="-d 0"
+                     _gone="$(restore_remote_newer_snaps "${src%%:*}" "${src#*:}" "$RESTORE_ROLLBACK_TO" "$_gdepth")"
+                     [ "$RESTORE_ROLLBACK_TO" != "$point" ] \
+                         && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- the target no longer has $point: rolled back to the common base $RESTORE_ROLLBACK_TO, then the increment"
+                     RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- destroyed on the target: $( [ -n "$_gone" ] && printf '%s' "$_gone" | paste -sd' ' - || printf 'no snapshot (only writes since %s)' "$RESTORE_ROLLBACK_TO")"
+                 fi ;;
         esac
         [ -n "$_absent" ] && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- left alone, not in the copy: $(printf '%s' "$_absent" | paste -sd' ' -)"
         return 0
@@ -2744,8 +2777,13 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
             # local rewind below already does. It used to be rolled back too
             # whenever it carried a snapshot of the same name, under
             # --source/--target the whole subtree.
-            if ! zfs list -H -o name "${copy}${_ds#"$_tgt"}" >/dev/null 2>&1; then
-                log 1 "restore:   $_ds has no counterpart on the copy -- not part of this recovery, left alone"
+            local _ch; restore_copy_has "${copy}${_ds#"$_tgt"}"; _ch=$?
+            if [ "$_ch" -eq 1 ]; then
+                log 0 "restore:   $_ds has no counterpart on the copy -- not part of this recovery, left alone"
+                continue
+            elif [ "$_ch" -ne 0 ]; then
+                log 0 "restore:   $_ds -- could not read whether the copy has ${copy}${_ds#"$_tgt"} -- NOT rolled back"
+                _failed=1
                 continue
             fi
             if ! ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
@@ -2845,8 +2883,13 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         done <<<"$_llist"
         while IFS= read -r _lds; do
             [ -n "$_lds" ] || continue
-            if ! zfs list -H -o name "${copy}${_lds#"$src"}" >/dev/null 2>&1; then
-                log 1 "restore:   $_lds has no counterpart on the copy -- not part of this recovery, left alone"
+            local _lch; restore_copy_has "${copy}${_lds#"$src"}"; _lch=$?
+            if [ "$_lch" -eq 1 ]; then
+                log 0 "restore:   $_lds has no counterpart on the copy -- not part of this recovery, left alone"
+                continue
+            elif [ "$_lch" -ne 0 ]; then
+                log 0 "restore:   $_lds -- could not read whether the copy has ${copy}${_lds#"$src"} -- NOT rolled back"
+                _lfailed=1
                 continue
             fi
             if _lerr="$(zfs rollback -r "${_lds}@${RESTORE_LOCAL_ROLLBACK_TO}" 2>&1)"; then
@@ -4018,6 +4061,18 @@ restore_run_scope() {   # uses RESTORE_SCOPE_COPY[] / RESTORE_SCOPE_SRC[]
         return 2
     fi
 
+    # --check (A-R1b, A-R2b; audit stage 4): the pre-flight and nothing else. Every refusal above
+    # has run, every dataset's verdict -- mode, an older common base, what the rollback destroys,
+    # what is left alone -- is printed, and the run stops before anything changes. The GUI's
+    # "are you sure" window reads this, so it names what the run will do in the engine's own words.
+    if [ "${RESTORE_CHECK_ONLY:-0}" = 1 ]; then
+        local _cl
+        log 0 "restore: --check: all ${#fitlist[@]} dataset(s) in scope can be restored; nothing was changed:"
+        for _cl in ${fitlist[@]+"${fitlist[@]}"}; do log 0 "restore:   FIT      ${_cl%%|*}   ${_cl#*|}"; done
+        restore_pause_release
+        return 0
+    fi
+
     # --in-place-live-root: the running system restored where it stands (owner 2026-10-26,
     # CLI only). Typed confirmation (the host's name, even with --yes), a FULL copy of the
     # system as it is now beside it -- `zfs rollback -r` destroys every snapshot newer than
@@ -4088,9 +4143,14 @@ restore_run_scope() {   # uses RESTORE_SCOPE_COPY[] / RESTORE_SCOPE_SRC[]
     for _l in ${fitlist[@]+"${fitlist[@]}"}; do
         case "${_l#*|}" in *"by 'rewind'"*|*"by 'replace'"*) _ow+=("$_l") ;; esac
     done
-    if [ "${#_ow[@]}" -gt 0 ] && [ "${yes:-0}" -ne 1 ]; then
+    # A-R1b (audit stage 4): the list -- base, what goes, what is left alone -- goes to the
+    # run's log WITH --yes too. The GUI always passes --yes, so before this the names were
+    # printed nowhere a GUI run could see them.
+    if [ "${#_ow[@]}" -gt 0 ]; then
         log 0 "restore: this run OVERWRITES ${#_ow[@]} dataset(s) -- whatever is newer than the point there is destroyed (the full loss set: the same command with --plan):"
         for _l in "${_ow[@]}"; do log 0 "restore:   ${_l%%|*}   ${_l#*|}"; done
+    fi
+    if [ "${#_ow[@]}" -gt 0 ] && [ "${yes:-0}" -ne 1 ]; then
         read -rp "Overwrite? [y/N] " _ans || _ans=""
         case "$_ans" in
             t|T|tak|TAK|y|Y|yes|YES) ;;
@@ -5144,6 +5204,7 @@ cmd_restore() {
             --plan)       plan=1 ;;
             --json)       json=1 ;;
             --grant)      grant=1 ;;
+            --check)      RESTORE_CHECK_ONLY=1 ;;
             --dataset=*)  dataset="${a#*=}" ;;
             --dataset)    need_val --dataset "${2:-}"; dataset="$2"; shift ;;
             # Wall-clock, not a snapshot name (OWNER-RESTORE-CLI-GRAMMAR-2026-08-13).

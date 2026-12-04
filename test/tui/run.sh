@@ -7523,6 +7523,12 @@ if [ "$1" = restore ] && case " $* " in *" --grant "*) true ;; *) false ;; esac;
     printf '%b\n' "${STUB_GRANT_OUT:-HOST=10.0.0.9\nLABEL=pve9\nGRANT=create rewind}"
     exit "${STUB_GRANT_RC:-0}"
 fi
+# A-R1b/A-R2b: `restore ... --check` -- przebieg wstepny silnika (nic nie zmienia); osobny dziennik.
+if [ "$1" = restore ] && case " $* " in *" --check "*) true ;; *) false ;; esac; then
+    printf '%s\n' "$*" >> "$NR_DIR/checked"
+    [ -n "${STUB_CHECK_OUT:-}" ] && printf '%b\n' "$STUB_CHECK_OUT" >&2
+    exit "${STUB_CHECK_RC:-0}"
+fi
 if [ "$1" = restore ]; then
     line=""; for a in "$@"; do line="${line:+$line ~ }$a"; done
     printf '%s\n' "$line" >> "$NR_DIR/ran"
@@ -7764,6 +7770,27 @@ if has "$RWB2A" 'na kopii: 3 nowszych migawek' && ! has "$RWB2A" 'NIE WIADOMO'  
     ok "restore (REV B01 B2): 'Co zginie' na kopii -- 3 odczytane; odczyt mail pada -> NIE WIADOMO + mail, 2 z reszty, bez 'nic'; wszystko odczytane i puste -> 'nic'"
 else
     bad "restore (REV B01 B2): co zginie na kopii" "ok: $(printf '%s' "$RWB2A" | grep -c 'na kopii')" "fail: $(printf '%s' "$RWB2F" | grep -F 'na kopii' | cut -c1-200)" "empty: $(printf '%s' "$RWB2E" | grep -F 'na kopii' | cut -c1-200)"
+fi
+# A-R1b / A-R2b (audyt etap 4, 2026-12-04): okno "na pewno?" przy NA MIEJSCE pokazuje wynik
+# przebiegu wstepnego silnika (--check, bez --yes): starsza baza, co zginie na celu, datasety celu
+# spoza kopii. Sam bieg dalej z --yes i bez --check. Odmowa silnika -> zdanie "ODMOWI".
+rm -f "$RW/checked"
+printf '0\tp1\n0\tmiejsce\n0\t\n' > "$RW/answers"
+STUB_CHECK_OUT='restore: --check: all 1 dataset(s) in scope can be restored; nothing was changed:\nrestore:   FIT      acct@10.0.0.9:hdd/data   restorable by rewind from p1 -- the target no longer has p1: rolled back to the common base p0, then the increment -- destroyed on the target: hdd/data@p2 -- left alone, not in the copy: hdd/data/tmp' \
+    rw_run "$RW/t-whole.json"
+RWCK="$(cat "$RW/wt.log")"; RWCKC="$(cat "$RW/checked" 2>/dev/null)"; RWCKRAN="$(rw_ran)"
+printf '0\tp1\n0\tmiejsce\n0\t\n' > "$RW/answers"
+STUB_CHECK_RC=2 STUB_CHECK_OUT='restore: REFUSED before anything was touched -- 1 of 1 dataset(s) in scope cannot be restored:\nrestore:   UNFIT    acct@10.0.0.9:hdd/data   does not grant rewind' \
+    rw_run "$RW/t-whole.json"
+RWCKR="$(cat "$RW/wt.log")"
+if has "$RWCK" 'Sprawdzenie biegu (silnik, --check, nic nie zmienia):' && has "$RWCK" 'common base p0' \
+   && has "$RWCK" 'destroyed on the target: hdd/data@p2' && has "$RWCK" 'left alone, not in the copy: hdd/data/tmp' \
+   && grep -q -- '--check' <<<"$RWCKC" && ! grep -q -- '--yes' <<<"$RWCKC" \
+   && grep -q -- '--yes' <<<"$RWCKRAN" && ! grep -q -- '--check' <<<"$RWCKRAN" \
+   && has "$RWCKR" 'UNFIT    acct@10.0.0.9:hdd/data' && has "$RWCKR" 'Silnik ODMÓWI'; then
+    ok "restore (A-R1b/A-R2b): okno NA MIEJSCE pokazuje przebieg wstepny silnika (--check bez --yes): baza p0, co zginie na celu, datasety spoza kopii; bieg z --yes; odmowa -> 'ODMÓWI'"
+else
+    bad "restore (A-R1b/A-R2b): wynik --check w oknie" "checked: $RWCKC" "ran: $RWCKRAN" "$(printf '%s' "$RWCK" | grep -F -A3 'Sprawdzenie biegu' | cut -c1-200)" "$(printf '%s' "$RWCKR" | grep -F -A3 'Sprawdzenie biegu' | cut -c1-200)"
 fi
 
 # 3. miejsce z wylaczonym mail: nie cala relacja -> --source z lista (rodzice przed dziecmi)

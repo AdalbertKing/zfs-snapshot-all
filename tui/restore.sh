@@ -756,6 +756,16 @@ PYEOF
         CMD+=("--config=$CFG" "--yes")   # to okno jest jedynym "Na pewno?" (wlasciciel 2026-10-29)
         CMDTXT=""
         for w in "${CMD[@]}"; do CMDTXT+="${CMDTXT:+ }$(shq "$w")"; done
+        # A-R1b / A-R2b (audit stage 4, 2026-12-04): na miejsce -- silnik sprawdza bieg (--check,
+        # nic nie zmienia) i okno pokazuje jego wynik: tryb, starsza wspolna baza, co zginie na
+        # celu, datasety celu spoza kopii (zostaja). Wczesniej te nazwy byly tylko w pytaniu
+        # terminalowym bez --yes, a okno zawsze dodaje --yes.
+        CHK=""; CHKRC=0
+        if [ "$DEST" = miejsce ]; then
+            CCMD=(); for w in "${CMD[@]}"; do [ "$w" = --yes ] || CCMD+=("$w"); done
+            CHK="$("${CCMD[@]}" --check 2>&1 </dev/null)"; CHKRC=$?
+            CHK="$(printf '%s\n' "$CHK" | tr -d '\r' | grep -E '^restore:   (FIT|UNFIT) |^restore: REFUSED' | sed 's/^restore: */  /')"
+        fi
         {
             echo "$(Tv 'Skąd:   relacja $REL (kopie na tym kolektorze)' '$REL' "$REL")"
             if [ "$WHOLE" = 1 ]; then echo "$(T 'Co:     cała relacja')"; else echo "$(Tv 'Co:     ${#SEL[@]} dataset(ów)' '${#SEL[@]}' "${#SEL[@]}")"; fi
@@ -801,6 +811,14 @@ PYEOF
                     echo "$(T '  Któraś potrzebna? Najpierw przywróć ją obok oryginału.')"
                 elif [ "${#_nu[@]}" -eq 0 ]; then
                     echo "$(T '  na kopii: nic -- nie ma migawek nowszych od wybranej.')"
+                fi
+                echo
+                echo "$(T 'Sprawdzenie biegu (silnik, --check, nic nie zmienia):')"
+                if [ -n "$CHK" ]; then
+                    printf '%s\n' "$CHK"
+                    [ "$CHKRC" -eq 0 ] || echo "$(T '  Silnik ODMÓWI -- powód wyżej; Uruchom nic nie zmieni.')"
+                else
+                    echo "$(Tv '  brak odpowiedzi silnika (kod $RC) -- sprawdź z linii poleceń: to samo polecenie z --check zamiast --yes.' '$RC' "$CHKRC")"
                 fi
             fi
             echo
