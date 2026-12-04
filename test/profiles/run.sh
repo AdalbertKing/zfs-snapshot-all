@@ -1036,7 +1036,7 @@ cat > "$TMP/b4.conf" <<'CONF'
 	tiers = hourly, daily
 	hourly.target_send_schedule = 1 * * * *
 	hourly.target_prefix = own_hourly_
-	hourly.retain = -H12
+	hourly.retain = -h12
 	hourly.target_monitor = 90m 150m
 	hourly.monitor_since = 1794914770
 	daily.target_send_schedule = 11 1 * * *
@@ -1055,14 +1055,16 @@ b4_out="$(bash -c "
     f=\$(profile_from_relation r1) && cat \"\$f\" && rm -f \"\$f\"
     profile_from_relation nosuch" 2>&1)"
 b4_ok=1
-for want in '[template:hourly]' $'\tprefix         = own_hourly_' $'\tretain         = -H12' $'\tmonitor_warn   = 90m' \
-            $'\tmonitor_crit   = 150m' '[template:daily]' $'\tretain         = -D3' $'\tuse_template = hourly,daily' \
+for want in '[template:hourly]' $'\tprefix         = own_hourly_' $'\tretain         = -h12' $'\tmonitor_warn   = 90m' \
+            $'\tmonitor_crit   = 150m' '[template:daily]' $'\tkeep           = 3' $'\tuse_template = hourly,daily' \
             '[excluded:vzdump]' $'\tkeep = 2' "DIE: save-profile: 'nosuch' has no [relation:] block"; do
     grep -qF -- "$want" <<<"$b4_out" || { b4_ok=0; b4_miss="$want"; }
 done
 grep -q 'monitor_since\|managed-by' <<<"$b4_out" && { b4_ok=0; b4_miss="monitor_since or the config comment copied"; }
+# A-L7 (lab pve10, 2026-12-04): a count (-D3) becomes keep = 3 -- as retain the template read "by age".
+grep -q 'retain *= *-D3' <<<"$b4_out" && { b4_ok=0; b4_miss="the count -D3 written as retain"; }
 if [ "$b4_ok" -eq 1 ]; then
-    ok "A-B4: a template from a relationship's block -- its tiers, retention, monitor, excluded floors; no block refused"
+    ok "A-B4: a template from a relationship's block -- its tiers, retention (age stays retain, a count becomes keep, A-L7), monitor, excluded floors; no block refused"
 else
     bad "A-B4: template from relationship" "missing/extra: $b4_miss" "$b4_out"
 fi

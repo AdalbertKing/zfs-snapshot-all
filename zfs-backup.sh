@@ -11225,6 +11225,13 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     echo
     echo "--- generated cron block (gen-cron.sh -c, full) ---"
     gencron_as_target -c "$cand"
+    # A-L5 (lab pve10, 2026-12-04): an EDIT (--replace) of a local relationship printed only the
+    # full block, so the edit window found no "what will change in the crontab" and said "no
+    # change" while the plan dropped and changed jobs. The same diff as every other edit plan.
+    if [ "$do_install" -ne 1 ] && [ "$lb_replace" -eq 1 ] && [ -f "$config" ]; then
+        echo
+        show_activation_proposal "$config" "$cand" || warn "local-backup: the crontab diff could not be computed -- the full block above is the plan"
+    fi
     if [ "$do_install" -ne 1 ]; then
         # U16/U13: what --install will do as root for the account, said in the plan.
         if [ -n "$LOCAL_USER" ]; then
@@ -20556,8 +20563,15 @@ profile_from_relation() {   # <name> -> path of a profile file (rc 1 after die's
         for t in "${RB_TIERS[@]}"; do
             sd=target; [ "${RB[$t.target]:-}" = no ] && sd=source
             printf '[template:%s]\n' "$t"
+            local tg; tg=$(rb_get "$t" "$sd" gfs 2>/dev/null) || tg=""
             for b in send_schedule prefix notify_word tier_label prune_schedule pattern retain keep gfs quiesce monitor_warn monitor_crit monitor_schedule; do
                 v=$(rb_get "$t" "$sd" "$b" 2>/dev/null) || continue
+                # A-L7 (lab pve10, 2026-12-04): a count (-D14, capital letter) outside GFS is a
+                # template's `keep = 14` -- written as retain, the template read as "by age" on F5
+                # and in list-profiles (any retain = age there), though it counts N newest.
+                if [ "$b" = retain ] && [[ "$v" =~ ^-[HDWMY]([0-9]+)$ ]]; then
+                    case "$tg" in yes|true|1) ;; *) printf '\t%-14s = %s\n' keep "${BASH_REMATCH[1]}"; continue ;; esac
+                fi
                 [ -n "$v" ] && printf '\t%-14s = %s\n' "$b" "$v"
             done
         done

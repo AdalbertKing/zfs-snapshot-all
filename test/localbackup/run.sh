@@ -1207,6 +1207,15 @@ if grep -qx -- '--profile=d30' <<<"$got" && grep -qx -- '--replace' <<<"$got" \
 else
     bad "local relationship: edit-relation on a local one" "$got"
 fi
+# A-L5 (lab pve10, 2026-12-04): the --replace plan (an edit) also prints the crontab diff the
+# edit window reads ("what will change in the crontab"); a new relationship's plan does not.
+lbr_body=$(sed -n '/^cmd_local_backup() {/,/^}/p' "$REPO/zfs-backup.sh")
+if printf '%s\n' "$lbr_body" | grep -A2 -F '[ "$do_install" -ne 1 ] && [ "$lb_replace" -eq 1 ] && [ -f "$config" ]' \
+     | grep -qF 'show_activation_proposal "$config" "$cand"'; then
+    ok "A-L5: local-backup --replace --plan (edit) prints the crontab diff, not only the full block"
+else
+    bad "A-L5: local edit plan without the crontab diff" "$(printf '%s\n' "$lbr_body" | grep -n 'show_activation_proposal\|lb_replace' | head -5)"
+fi
 # STAGE B (owner 2026-10-13, "config jako jedyne zrodlo prawdy"): add-source / remove-source
 # of a LOCAL relationship change only THAT source's sections in the config -- no rebuild of
 # the rest from the profile in the record (which lost tiers set with set-tiers or by hand).
