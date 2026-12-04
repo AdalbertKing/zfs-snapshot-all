@@ -638,6 +638,23 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
         fi
     done
 
+    # A-R6 (audit 2026-12-04): --overwrite rolls back and receives into each destination,
+    # and restore_live_guard -- the running system, a busy file system, a running guest's
+    # disk -- was asked only on the relationship-addressed path (restore_one). Asked here
+    # for every pair, before the question and before anything is touched. The destination
+    # of this form is usually a collector COPY of a guest disk whose guest lives on another
+    # host: "no such guest here" is then the normal case, not a reason to refuse
+    # (RESTORE_GUARD_COPY_DEST); a guest running here, or one a cluster node owns (a pvesr
+    # replica target), is still refused.
+    if [ "$overwrite" -eq 1 ]; then
+        local _lgi _lgr
+        for (( _lgi=0; _lgi<${#to[@]}; _lgi++ )); do
+            _lgr=0
+            RESTORE_GUARD_COPY_DEST=1 restore_live_guard "${to[$_lgi]}" replace || _lgr=$?
+            [ "$_lgr" -eq 0 ] || bad+=("${to[$_lgi]}: ${RESTORE_ONE_VERDICT:-refused by the live-dataset guard}")
+        done
+    fi
+
     if [ "${#bad[@]}" -gt 0 ]; then
         log 0 "restore --from-copy: REFUSED before anything was created -- ${#bad[@]} of ${#from[@]} pair(s) cannot be restored:"
         for (( i=0; i<${#bad[@]}; i++ )); do log 0 "restore:   UNFIT    ${bad[$i]}"; done
@@ -752,8 +769,15 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
     # The landing half is the SAME engine the relationship-addressed safe restore
     # uses. The confirmation is passed as already taken: the one question above
     # covers the whole list, which is the point of taking a list at all.
-    local rc=0
+    # A-R7 (audit 2026-12-04): the helpers below end with `die` (exit), so the first pair
+    # that failed ended the whole run -- the next pairs were never tried, no per-pair
+    # report, and the keys this run loaded stayed loaded. Owner's rule (GRANT-AND-MODES
+    # 140-143): continue and report. Each pair runs in a subshell, like restore_one_isolated.
+    local rc=0 _prc
+    local -a _pres=()
     for (( i=0; i<${#from[@]}; i++ )); do
+      _prc=0
+      (
         if [ "$overwrite" -eq 1 ]; then
             # NOTE THE ORDER. The engine's first argument is what gets
             # OVERWRITTEN and its second is what the data comes FROM -- the
@@ -770,7 +794,15 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
         else
             restore_safe_land "${from[$i]}" "${snaps[$i]}" "${to[$i]}" "${from[$i]}" 1 || rc=1
         fi
+        exit "$rc"
+      ) || _prc=$?
+      if [ "$_prc" -eq 0 ]; then _pres+=("OK       ${from[$i]} -> ${to[$i]}")
+      else rc=1; _pres+=("FAILED   ${from[$i]} -> ${to[$i]} (rc $_prc; the reason is above)"); fi
     done
+    if [ "${#from[@]}" -gt 1 ]; then
+        log 0 "restore --from-copy: per pair:"
+        for (( i=0; i<${#_pres[@]}; i++ )); do log 0 "restore:   ${_pres[$i]}"; done
+    fi
     # Only the keys THIS run loaded go back; one an operator loaded stays.
     for _kroot in ${RESTORE_KEYS_LOADED[@]+"${RESTORE_KEYS_LOADED[@]}"}; do
         zfs unload-key "$_kroot" 2>/dev/null && log 1 "restore: key of $_kroot unloaded again (this run loaded it)"
@@ -2725,6 +2757,9 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         if [ "$_lfailed" -eq 1 ]; then
             RESTORE_ONE_VERDICT="the source could not be rolled back to $RESTORE_LOCAL_ROLLBACK_TO (the datasets are named above)"
             log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing further was attempted."
+            # A-R8 (audit 2026-12-04): the file systems unmounted above went back up only
+            # after the engine; a refused rollback returned here and left them unmounted.
+            restore_local_remount
             return $((RESTORE_ONE_CHANGED + 1))
         fi
         # What it costs the BACKUP, said now: the copy keeps its snapshots newer
@@ -2748,6 +2783,7 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
     log 1 "restore:   ${RESTORE_ENGINE:-snapsend.sh} ${RESTORE_ENGINE_ARGV[*]}"
     if [ "${RESTORE_DRY_RUN:-0}" -eq 1 ]; then
         RESTORE_ONE_VERDICT="dry run -- the command above was NOT executed"
+        restore_local_remount   # A-R8: nothing unmounted for the run stays unmounted
         return $((RESTORE_ONE_CHANGED + 1))
     fi
     # From here the engine may destroy: whatever happens next, this dataset
@@ -3701,6 +3737,8 @@ restore_live_guard() {   # <destination> [mode] -> 0 fine | 1 refused (RESTORE_O
         # verdict says where the guest is, when the cluster file system shows it.
         local _qrc=0 _n _where=""
         if ! command -v "$kind" >/dev/null 2>&1; then
+            # A-R6: a host without qm/pct runs no guest, so a copy destination there is idle.
+            [ "${RESTORE_GUARD_COPY_DEST:-0}" = 1 ] && return 0
             RESTORE_ONE_VERDICT="cannot check whether guest $id is running: '$kind' is not available here -- run this as root on the Proxmox host that owns the guest; refused rather than assumed stopped"
             return 1
         fi
@@ -3713,6 +3751,9 @@ restore_live_guard() {   # <destination> [mode] -> 0 fine | 1 refused (RESTORE_O
                             _n="${_n%/}"; _where="${_n##*/}"
                         fi
                     done
+                    # A-R6: a copy of a guest disk from ANOTHER host (no node of this
+                    # cluster owns guest $id) is a backup, not a guest's disk.
+                    [ -z "$_where" ] && [ "${RESTORE_GUARD_COPY_DEST:-0}" = 1 ] && return 0
                     if [ -n "$_where" ]; then
                         RESTORE_ONE_VERDICT="guest $id runs on node $_where, not here -- '$ds' here is its replication target (pvesr); restore it on $_where. Refused."
                     else

@@ -2944,6 +2944,49 @@ else
     bad "guest state guard (REV-180)" "cases=$gs_n" "$gs_fail"
 fi
 
+# A-R6 (audit 2026-12-04): restore --from-copy --overwrite asks the same guard for every
+# destination, as a COPY destination (RESTORE_GUARD_COPY_DEST=1): a collector copy of a guest
+# disk whose guest is defined nowhere in this cluster, or a host with no qm/pct, is idle; a
+# guest running here, or owned by a cluster node (pvesr replica target), still refuses.
+gs_fail="" gs_n=0
+export RESTORE_GUARD_COPY_DEST=1
+gs_case without rpool/data/vm-106-disk-0 stopped 0 -
+gs_case with rpool/data/vm-106-disk-0 absent 0 -
+gs_case with rpool/data/vm-106-disk-0 running 1 "guest 106 is RUNNING"
+GS_NODES="$GS/nodes" gs_case with rpool/data/vm-106-disk-0 absent 1 "guest 106 runs on node pveX, not here"
+unset RESTORE_GUARD_COPY_DEST
+if [ -z "$gs_fail" ] && [ "$gs_n" = 4 ]; then
+    ok "A-R6: a copy destination -- no qm here or a guest defined nowhere in the cluster passes; a running guest and a pvesr replica target refuse"
+else
+    bad "A-R6: copy-destination guard" "cases=$gs_n" "$gs_fail"
+fi
+# The --from-copy --overwrite path calls that guard, with the other pre-flight refusals.
+# (A here-string, not `sed | grep -q`: grep -q leaves at the first match, sed then dies of
+# SIGPIPE, and under pipefail the pipeline fails although the line is there.)
+rfc_body=$(sed -n '/^cmd_restore_from_copy() {/,/^}/p' "$ZB")
+if grep -qF 'RESTORE_GUARD_COPY_DEST=1 restore_live_guard "${to[$_lgi]}" replace' <<<"$rfc_body"; then
+    ok "A-R6: restore --from-copy --overwrite asks restore_live_guard for every destination before anything is touched"
+else
+    bad "A-R6: --from-copy --overwrite does not call restore_live_guard"
+fi
+# A-R7 / A-R8, STRUCTURAL (the shape of the code, not a run): each --from-copy pair runs in a
+# subshell, so a `die` in one pair ends that pair only and the per-pair report and the key
+# unload are reached; a refused local rollback and a dry run mount again what the run unmounted.
+if grep -qF '      ) || _prc=$?' <<<"$rfc_body" \
+   && grep -qF 'restore --from-copy: per pair:' <<<"$rfc_body"; then
+    ok "A-R7 (structural): every --from-copy pair runs in a subshell and the run reports each pair"
+else
+    bad "A-R7: --from-copy pairs are not isolated"
+fi
+r1_body=$(sed -n '/^restore_one() {/,/^}/p' "$ZB")
+r8_after="$(grep -A5 'Nothing further was attempted' <<<"$r1_body")"
+if [ "$(grep -c 'restore_local_remount' <<<"$r1_body")" -ge 3 ] \
+   && grep -q '^ *restore_local_remount$' <<<"$r8_after"; then
+    ok "A-R8 (structural): a refused local rollback mounts again what the run unmounted"
+else
+    bad "A-R8: a refused local rollback leaves the file systems unmounted"
+fi
+
 # BUSY, FAIL CLOSED (owner 2026-10-26; REV-20261027-176). The ACTUAL restore_live_guard, with
 # EXECUTABLE stubs on a constrained PATH: zfs (answers the mount, records every call), fuser
 # (idle rc1 silent / busy rc0 PIDs / error rc1 + message, measured on pve9; plus an odd rc 2),
