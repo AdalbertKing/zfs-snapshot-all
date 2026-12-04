@@ -11027,6 +11027,17 @@ if [ "$im_rc" -eq 0 ] && printf '%s' "$im_np_calls" | grep -q '|--profile=import
 else
     bad "importrel: import without the profile file" "rc=$im_rc rc2=$im_rc2" "$im_np_calls" "$(tail -3 "$WORK/im.err")"
 fi
+# A-B66 (audit 2026-12-04, no hidden templates): after an import through the helper the record
+# names NO template (the exported one is not on this host), and the helper's directory is removed.
+irr_body=$(sed -n '/^import_restore_relblock() {/,/^}/p' "$ZFSBACKUP")
+imr_body=$(sed -n '/^cmd_import_relation() {/,/^}/p' "$ZFSBACKUP")
+if printf '%s\n' "$irr_body" | grep -qF 'record_replace_fields "$cpath" PROFILE "" SOURCE_PROFILE ""' \
+   && ! printf '%s\n' "$irr_body" | grep -qF 'PROFILE "$IMPORT_LABEL_PROFILE"' \
+   && printf '%s\n' "$imr_body" | grep -qF '[ -n "$im_dir" ] && rm -rf -- "$im_dir"'; then
+    ok "importrel (A-B66): through the helper -> the record names no template; the helper's directory does not stay"
+else
+    bad "importrel (A-B66): record label / helper cleanup" "$(printf '%s\n' "$irr_body" | grep -n 'record_replace_fields')"
+fi
 im_run "$IM/ksiegowosc.json"; im_rc=$?
 if [ "$im_rc" -eq 0 ] && grep -q 'zfs-backup.sh add-client ksiegowosc' "$WORK/im.out" \
         && grep -q 'zfs-backup.sh seed ksiegowosc --yes' "$WORK/im.out" && grep -q 'zfs-backup.sh activate ksiegowosc --yes' "$WORK/im.out" \

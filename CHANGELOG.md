@@ -8,6 +8,11 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Importing a relationship whose template is not on this host leaves no template behind** (A-B66).
+  `import-relation` built a hidden helper template `import-<NAME>` in a temporary directory, kept that
+  directory, and wrote the absent template's name into the record. The record now names no template
+  (the relationship follows none here, as after `set-tiers`), and the helper's directory is removed once
+  the import completes.
 - **Source retention in the wizard leaves no source template** (A-B65). A changed source
   retention saved a template `<template>-src-<tiers>` (hidden from the lists by its name; for an own
   relationship `relacja-<NAME>-src`, hidden by the flag) and passed it as `--source-profile=`. The
