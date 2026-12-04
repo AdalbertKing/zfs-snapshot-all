@@ -7308,8 +7308,8 @@ else
 fi
 # A-L15 (lab pve10, 2026-12-04): menu po zmianie tabeli pokazywalo liczby SPRZED niej ("d7h24 --
 # trzyma 24 godz., 7 dni, tabela [zmiana]"). Teraz wiersz mowi stan PO zmianie: bez szablonu, 12.
-if grep -qF -- 'd7h24 -> bez szablonu -- trzyma 12 godz., 7 dni' "$ER/wt.log" && ! grep -qF 'tabela [zmiana]' "$ER/wt.log"; then
-    ok "edit-relation: A-L15 -- wiersz harmonogramu w menu po zmianie tabeli: 'd7h24 -> bez szablonu -- trzyma 12 godz., 7 dni', nie liczby sprzed zmiany"
+if grep -qF -- 'd7h24 -> bez szablonu [zmiana] -- trzyma 12 godz.' "$ER/wt.log" && ! grep -qF 'tabela [zmiana]' "$ER/wt.log"; then
+    ok "edit-relation: A-L15 -- wiersz harmonogramu w menu po zmianie tabeli: 'd7h24 -> bez szablonu [zmiana] -- trzyma 12 godz.', nie liczby sprzed zmiany"
 else
     bad "edit-relation: A-L15 wiersz harmonogramu po zmianie tabeli" "$(grep -oE 'd7h24[^|]{0,90}' "$ER/wt.log" | sort -u | head -5)"
 fi

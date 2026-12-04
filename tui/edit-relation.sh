@@ -908,7 +908,7 @@ while :; do
     # ("d7h24 -- trzyma 24 h, 7 dni, tabela [zmiana]"). Teraz stan PO zmianie -- bez szablonu (A-B62).
     if [ "${#P_RARGS[@]}" -gt 0 ]; then
         _pw="$(rargs_words)"
-        _sz="$(cur_words) -> $(T 'bez szablonu')${_pw:+ -- $_pw} $_zm"
+        _sz="$(cur_words) -> $(T 'bez szablonu') $_zm${_pw:+ -- $_pw}"   # znacznik przed liczbami: wiersz menu ucina koniec
     fi
     # U65 (uwaga 3: "Silnik: jak w configu -- nie wiadomo co"): wartości słowami, nie "jak w configu".
     _sr="$(srcret_words)"
