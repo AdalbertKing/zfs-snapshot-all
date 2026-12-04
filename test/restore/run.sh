@@ -2986,6 +2986,39 @@ if [ "$(grep -c 'restore_local_remount' <<<"$r1_body")" -ge 3 ] \
 else
     bad "A-R8: a refused local rollback leaves the file systems unmounted"
 fi
+# A-R1, STRUCTURAL: the REMOTE rewind loop skips a child with no counterpart on the copy before
+# its `zfs rollback` (the local loop always did). The counterpart test must come first in the
+# loop body, and the loop must still roll back.
+r1_rloop="$(sed -n "/while IFS= read -r _ds; do/,/done <<< \"\$_list\"/p" <<<"$r1_body")"
+r1_cp=$(grep -n 'zfs list -H -o name "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
+r1_rb=$(grep -n "zfs rollback -r '\${_ds}@" <<<"$r1_rloop" | head -1 | cut -d: -f1)
+if [ -n "$r1_cp" ] && [ -n "$r1_rb" ] && [ "$r1_cp" -lt "$r1_rb" ] \
+   && grep -qF 'not part of this recovery, left alone' <<<"$r1_rloop"; then
+    ok "A-R1 (structural): the remote rewind leaves a child absent from the copy alone"
+else
+    bad "A-R1: the remote rewind rolls back children absent from the copy" "counterpart line: ${r1_cp:-none}  rollback line: ${r1_rb:-none}"
+fi
+# A-R1 (owner 2026-12-04, "Zostawiamy"): the pre-flight names what the rewind leaves alone.
+# restore_absent_children with stubs: target tank/vm has children a, b, c; the copy has a only.
+ra_out="$(
+    eval "$(product_fn "$ZB" restore_absent_children)"
+    SSH_OPTS=()
+    zfs() { case "$*" in
+        "list -H -o name -r tank/vm") printf 'tank/vm\ntank/vm/a\ntank/vm/b\ntank/vm/b/c\n' ;;
+        "list -H -o name hdd/copy/vm/a") echo hdd/copy/vm/a ;;
+        *) return 1 ;; esac; }
+    ssh() { shift; shift; case "$*" in "zfs list -H -o name -r 'tank/vm'") zfs list -H -o name -r tank/vm ;; *) return 255 ;; esac; }
+    printf 'L:%s\n' "$(restore_absent_children hdd/copy/vm tank/vm | paste -sd' ' -)"
+    printf 'R:%s\n' "$(restore_absent_children hdd/copy/vm root@h:tank/vm | paste -sd' ' -)"
+    ssh() { return 255; }
+    printf 'U:%s\n' "$(restore_absent_children hdd/copy/vm root@h:tank/vm | paste -sd' ' -)"
+)"
+if [ "$ra_out" = "$(printf 'L:tank/vm/b tank/vm/b/c\nR:tank/vm/b tank/vm/b/c\nU:')" ] \
+   && grep -qF -- '-- left alone, not in the copy: ' "$ZB"; then
+    ok "A-R1: the pre-flight names the datasets absent from the copy (local, remote; none when ssh fails)"
+else
+    bad "A-R1: absent datasets not named" "$ra_out"
+fi
 
 # BUSY, FAIL CLOSED (owner 2026-10-26; REV-20261027-176). The ACTUAL restore_live_guard, with
 # EXECUTABLE stubs on a constrained PATH: zfs (answers the mount, records every call), fuser
