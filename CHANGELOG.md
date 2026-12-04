@@ -13,7 +13,7 @@ when they change how the tool is used.
   template it no longer followed. `set-tiers` now clears the template names in the record; F3 and
   the relationship windows say "no template", and the edit menu shows what the config keeps.
   Applying a template again ("Use template", `edit-relation --profile=`) names it again. Without a
-  template, `edit-relation` asks for one (it rebuilds from it), and a new dataset with no dataset
+  template, `edit-relation` is refused until one is named (it rebuilds from it), and a new dataset with no dataset
   in the relationship to copy from is refused instead of taking the `default` template.
 - **"Save as template" saves what the relationship does now** (A-B4). In the relationship card
   it copied the template the relationship was once created from, so after a tier change it saved
