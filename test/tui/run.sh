@@ -4500,9 +4500,10 @@ else
 fi
 
 # 3j. RETENCJA U ZRODLA (wlasciciel, uwaga 19, 2026-09-24): krok 9 -- "Inna
-#     retencja u zrodla" -> menu szczebli profilu CELU z jego liczbami; zmiana
-#     liczby > 0 buduje profil pochodny przez save-profile, 0 = --drop-tier
-#     (dozwolone tylko, gdy inny szczebel tej samej rodziny wciaz sprzata).
+#     retencja u zrodla" -> menu szczebli profilu CELU z jego liczbami. A-B65 (audyt
+#     2026-12-04, zadnych ukrytych szablonow): zmiana to slowa set-tiers (--src-tier ... --keep=N,
+#     0 = --drop-src-tier), nalozone na config relacji po utworzeniu -- bez profilu <cel>-src-<...>
+#     (0 dozwolone tylko, gdy inny szczebel tej samej rodziny wciaz sprzata).
 # T1: dobowe 7 -> 3, tygodniowe 4 -> 0 (godzinowe i miesieczne bez zmian).
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
@@ -4519,11 +4520,11 @@ NROUT=$(nr_run "0${T}backup
 0${T}
 " NR_GRID_KEYS=down,right,bs,3,down,left,space,enter NR_TREE="$NRTK|goto:hdd/backups,enter")
 NRL6SRC="$(grep -F 'Jak długo trzymać w celu' "$NR/wt.log" | head -1)"
-if grep -qF 'save-profile --from=default --force --tier=keep_daily --keep=3 --drop-tier=keep_weekly --as=default-src-H24D3M12' "$NR/zb.log" \
-   && [ "$(grep -c '^save-profile' "$NR/zb.log")" = 1 ] \
+if grep -qx 'set-tiers pve9b --src-tier=keep_daily --keep=3 --drop-src-tier=keep_weekly --yes' "$NR/zb.log" \
+   && ! grep -q '^save-profile' "$NR/zb.log" \
    && printf '%s' "$NROUT" | grep -qF 'TUTAJ (cel)' && printf '%s' "$NROUT" | grep -qF 'U ŹRÓDŁA' \
-   && has "$NROUT" '--source-profile=default-src-H24D3M12'; then
-    ok "new-relation: retencja zrodla to LICZBY szczebli celu -> profil pochodny przez save-profile, 0 = --drop-tier (wlasciciel, uwaga 19)"
+   && ! has "$NROUT" '--source-profile=' && has "$NROUT" '--profile=default '; then
+    ok "new-relation: retencja zrodla to LICZBY szczebli celu -> po utworzeniu set-tiers --src-tier, 0 = --drop-src-tier; bez profilu pochodnego (uwaga 19, A-B65)"
 else
     bad "new-relation: retencja zrodla, T1" "$NROUT" "$(cat "$NR/zb.log")"
 fi
@@ -4545,9 +4546,9 @@ NROUT=$(nr_run "0${T}backup
 0${T}
 " NR_GRID_KEYS=right,bs,bs,1,2,down,bs,3,enter NR_TREE="$NRTK|goto:hdd/backups,enter")
 if printf '%s' "$NROUT" | grep -qE '\[X\] godzinowe +24 godz\.' && printf '%s' "$NROUT" | grep -qE '\[X\] dobowe +7 dni' \
-   && grep -qF 'save-profile --from=d7h24-age --force --tier=hourly --retain=-h12 --tier=daily --retain=-d3 --as=d7h24-age-src-H12D3' "$NR/zb.log" \
-   && ! grep -q -- '--keep=' "$NR/zb.log" \
-   && has "$NROUT" '--source-profile=d7h24-age-src-H12D3'; then
+   && grep -qx 'set-tiers pve9b --src-tier=hourly --retain=-h12 --src-tier=daily --retain=-d3 --yes' "$NR/zb.log" \
+   && ! grep -q -- '--keep=' "$NR/zb.log" && ! grep -q '^save-profile' "$NR/zb.log" \
+   && ! has "$NROUT" '--source-profile='; then
     ok "new-relation: retencja zrodla dla szablonu WIEKU -- szczeble z jednostka, zapis przez --retain, nie --keep (K1)"
 else
     bad "new-relation: retencja zrodla, T1-age (K1)" "$(grep -F 'zrodle\|źródle' "$NR/wt.log" | tail -2)" "$(cat "$NR/zb.log")"

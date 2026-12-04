@@ -13,6 +13,12 @@ when they change how the tool is used.
   directory, and wrote the absent template's name into the record. The record now names no template
   (the relationship follows none here, as after `set-tiers`), and the helper's directory is removed once
   the import completes.
+- **Source retention in the wizard leaves no source template** (A-B65). A changed source
+  retention saved a template `<template>-src-<tiers>` (hidden from the lists by its name; for an own
+  relationship `relacja-<NAME>-src`, hidden by the flag) and passed it as `--source-profile=`. The
+  window now gives `set-tiers` words (`--src-tier ... --keep=`/`--retain=`, `--drop-src-tier`), put
+  onto the relationship's config right after the create -- the edit window's own path. No GUI window
+  saves a hidden template any more.
 - **Short source retention in the wizard leaves no hidden template** (A-B64). "Remote snapshots"
   with short retention (Advanced) saved a hidden copy of the chosen template,
   `relacja-<NAME>-fastprune`, and created the relationship from it. The relationship is now created
