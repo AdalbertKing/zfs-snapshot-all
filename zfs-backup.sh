@@ -2527,7 +2527,14 @@ capture_client_remote_source_prunes() {   # <file> <name> ; fills SOURCE_PRUNE_P
 # endpoint (LOAD_*), so the CREATE emitter and the step-5 retrofit compute it the
 # same way and cannot drift.
 source_prune_sflags() {
-    local s="-K ${LOAD_KEYFILE:-} -k ${LOAD_ALIAS_KH:-} -O HostKeyAlias=${LOAD_ALIAS:-} -O GlobalKnownHostsFile=/dev/null -O CheckHostIP=no"
+    # A-S5: an option whose value is empty is left out. It used to be written as
+    # "-K  -k  -O HostKeyAlias=", where -K took "-k" as its key file; gen-cron
+    # now refuses that line (each option takes exactly one value).
+    local s=""
+    [ -n "${LOAD_KEYFILE:-}" ] && s="-K $LOAD_KEYFILE"
+    [ -n "${LOAD_ALIAS_KH:-}" ] && s="${s:+$s }-k $LOAD_ALIAS_KH"
+    [ -n "${LOAD_ALIAS:-}" ] && s="${s:+$s }-O HostKeyAlias=$LOAD_ALIAS"
+    s="${s:+$s }-O GlobalKnownHostsFile=/dev/null -O CheckHostIP=no"
     [ "${LOAD_PORT:-22}" != "22" ] && s="$s -p $LOAD_PORT"
     printf '%s' "$s"
 }

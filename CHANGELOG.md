@@ -14,6 +14,12 @@ when they change how the tool is used.
   now read the relationship's own block; the template is read only while the relationship is
   being created. A snapshot-only relationship with no template recorded is no longer rebuilt from
   `default` -- the run asks for a template to be chosen.
+- **Generator: config values that reach the cron line are checked** (A-S5, A-S6). `[excluded:]`
+  `keep` accepted `12abc` and `12$(...)` (a glob, not a number) and pasted it into the cron line,
+  where the substitution ran on every run; `ssh_flags` checked only the option words, not their
+  values. Now `keep` is a number or `all`; each `ssh_flags` option takes one value (a port is a
+  number, other values letters, digits and `. _ / @ : = , + -`). A `%` in any generated line is
+  refused: cron would cut the command there.
 - **Resuming an interrupted transfer no longer rolls the target back** (A-S4, A-W2). The resume
   was received with `zfs recv -F`, past every check the normal path makes first: measured on
   ZFS 2.2.10, bytes written and a snapshot taken on the target after the interruption were
