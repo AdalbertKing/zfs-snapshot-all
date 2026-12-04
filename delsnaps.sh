@@ -638,6 +638,16 @@ parse_time_arguments() {
                 exit 1 ;;
         esac
     done
+    # A-S1 (audit 2026-12-04): a leading zero made bash read the count as OCTAL. -H08 / -D09
+    # are no octal number, calculate_keep_count produced an empty keep, and without set -e
+    # the count branch went on with to_delete = every match (rc 0); -H010 kept 8, not 10.
+    # gen-cron accepts "keep = 08" and set-tiers --retain=-D08, so the value can reach here.
+    # Every count is decimal from now on: 08 is 8.
+    local _dn
+    for _dn in years months weeks days hours \
+               keep_years keep_months keep_weeks keep_days keep_hours; do
+        printf -v "$_dn" '%d' "$((10#${!_dn}))"
+    done
 
     if [ "$BOOKMARK_MODE" = true ] && [ "$count_flag_seen" = true ]; then
         echo "Error: -B (bookmark mode) only supports age-based flags (-y/-m/-w/-d/-h) -- count-based retention doesn't apply to bookmarks (exactly one exists per target at a time by design)" >&2
@@ -735,6 +745,11 @@ delete_snapshots() {
     if [ "$mode" = "count" ]; then
         local total="${#filtered[@]}"
         local keep=$param
+        # A-S1: an empty or non-numeric keep (an arithmetic that failed) must never mean
+        # "keep none" -- refuse instead of destroying every match.
+        case "$keep" in
+            ''|*[!0-9-]*) echo "Error: keep-count '$keep' is not a number -- refusing to prune $ds" >&2; return 1 ;;
+        esac
         [ "$keep" -lt 0 ] && keep=0
         local to_delete=$((total - keep))
         [ "$to_delete" -lt 0 ] && to_delete=0
@@ -1390,6 +1405,10 @@ if [ "$GFS_MODE" = true ]; then
 elif [ "$count_flag_seen" = true ]; then
     retain_mode="count"
     retain_param=$(calculate_keep_count)
+    # A-S1: the keep-count is a plain number or the run does nothing at all.
+    case "$retain_param" in
+        ''|*[!0-9]*) echo "Error: keep-count '$retain_param' is not a number -- nothing was deleted." >&2; exit 1 ;;
+    esac
     dbg "mode=count keep_count=$retain_param"
 else
     retain_mode="age"

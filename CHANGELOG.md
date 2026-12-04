@@ -8,6 +8,11 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Retention: a count with a leading zero no longer destroys the whole family** (A-S1).
+  `delsnaps.sh -H08` / `-D09` was read by bash as an octal number; the keep-count came out
+  empty and every matching snapshot was destroyed with exit code 0 (`-H010` kept 8). A config
+  `keep = 08` or `set-tiers --retain=-D08` could reach it. Counts are now decimal (08 = 8), and
+  a keep-count that is not a number refuses the run before anything is deleted.
 - **Restore `--from-copy --overwrite`: the live-dataset guard, every pair, and no file system left
   unmounted** (A-R6, A-R7, A-R8). The guard that refuses the running system, a busy file system
   and a running guest's disk was asked only when restoring by relation; `--from-copy --overwrite`
@@ -16,6 +21,8 @@ when they change how the tool is used.
   With several pairs, the first failure no longer ends the run: every pair is tried, reported
   OK/FAILED, and the keys the run loaded are unloaded. A refused local rollback (and a dry run)
   mounts again the file systems the run unmounted.
+
+### Other
 
 - **A tier-table change is shown as one** (#94, lab, 2026-12-03). After Edit -> Schedule -> Set
   manually the relation kept naming only its template ("d7h24 -- keeps 24 h, 7 days" with a
