@@ -754,6 +754,12 @@ Inspection / teardown:
                                     and show-config remains the byte-exact authority.
   zfs-backup.sh save-profile --from=NAME --as=NAME2
                                     [--tier=TIER --field=value ...]...
+  zfs-backup.sh save-profile --from-relation=REL --as=NAME2
+                                    a new template from what relationship REL runs
+                                    NOW (its [relation:] block: tiers, cadence,
+                                    prefixes, retention, quiesce, monitor; the
+                                    config's excluded floors) -- not from the
+                                    template it was once created from
                                     (several --tier= in one call: each field goes to
                                     the --tier= before it; NAME2 may not be the name
                                     of a factory template)
@@ -20513,6 +20519,42 @@ template_dialog() {
     ZFS_BACKUP="${ZFS_BACKUP:-$SCRIPT_DIR/zfs-backup.sh}" bash "$dlg" "$1" "$2"
 }
 
+# A-B4 (audit 2026-12-04): a template file built from a relationship's block --
+# what "save as template" means once a relationship's tiers may differ from the
+# template it was created from. The target side of each tier (a tier that runs
+# only on the source takes the source side), the relationship's own excluded
+# floors from its config, [dataset] using every tier. Prints the temp file path;
+# the caller validates and renders it like any other copy.
+profile_from_relation() {   # <name> -> path of a profile file (rc 1 after die's message)
+    local name="$1" cpath cfg t sd b v out
+    cpath=$(client_conf_path "$name")
+    [ -r "$cpath" ] || die "save-profile: no relationship '$name' on this host. Nothing was written."
+    record_load client "$cpath"
+    cron_context_resolve record "" "" "${CRON_CONFIG:-}" "${LOCAL_USER:-}"
+    cfg="$CRON_CTX_FILE"
+    [ -n "$cfg" ] && [ -r "$cfg" ] || die "save-profile: no config for '$name'. Nothing was written."
+    relblock_has "$cfg" "$name" || die "save-profile: '$name' has no [relation:] block in $cfg (a snapshot-only relationship, or the old config shape) -- a template cannot be built from it. Nothing was written."
+    local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
+    relblock_load "$cfg" "$name"
+    [ "${#RB_TIERS[@]}" -gt 0 ] || die "save-profile: '$name' has no tiers in its block. Nothing was written."
+    out=$(mktemp) || die "save-profile: mktemp failed"
+    {
+        printf '[profile]\n\tversion     = 1\n'
+        for t in "${RB_TIERS[@]}"; do
+            sd=target; [ "${RB[$t.target]:-}" = no ] && sd=source
+            printf '[template:%s]\n' "$t"
+            for b in send_schedule prefix notify_word tier_label prune_schedule pattern retain keep gfs quiesce monitor_warn monitor_crit monitor_schedule; do
+                v=$(rb_get "$t" "$sd" "$b" 2>/dev/null) || continue
+                [ -n "$v" ] && printf '\t%-14s = %s\n' "$b" "$v"
+            done
+        done
+        printf '[dataset]\n\tuse_template = %s\n' "$(IFS=,; echo "${RB_TIERS[*]}")"
+        awk 'function trim(x){sub(/^[ \t]+/,"",x);sub(/[ \t]+$/,"",x);return x}
+             {l=$0; sub(/\r$/,"",l)} l ~ /^[ \t]*\[/ {inx=(trim(l) ~ /^\[excluded:/)} inx && (l ~ /^[ 	]*\[/ || l ~ /^[ 	]*[A-Za-z_]+[ 	]*=/) {print l}' "$cfg"
+    } > "$out"
+    printf '%s' "$out"
+}
+
 cmd_save_profile() {
     # --ask (owner note 24, 2026-10-09): Ins on F5 = --ask --from=NAME (a new
     # template based on it), 'e' = --ask --edit=NAME (change an own one).
@@ -20525,7 +20567,7 @@ cmd_save_profile() {
         [ -n "$_af" ] || die "save-profile --ask needs --from=NAME (a new template based on it) or --edit=NAME"
         template_dialog new "$_af"; return $?
     fi
-    local from="" as="" tier="" desc="" method="" force=0 hidden=0 a
+    local from="" from_rel="" as="" tier="" desc="" method="" force=0 hidden=0 a
     # ftier: the tier each field belongs to -- the --tier= given LAST before it.
     # One call can change several tiers (owner note 24: the F5 dialog asks every
     # tier in turn); a single --tier= reads exactly as before.
@@ -20533,6 +20575,7 @@ cmd_save_profile() {
     for a in "$@"; do
         case "$a" in
             --from=*)        from="${a#*=}" ;;
+            --from-relation=*) from_rel="${a#*=}" ;;
             --as=*)          as="${a#*=}" ;;
             --tier=*)        tier="${a#*=}" ;;
             --drop-tier=*)   drop+=("${a#*=}") ;;
@@ -20547,7 +20590,8 @@ cmd_save_profile() {
             *)               die "save-profile: takes no positional arguments (use --from= and --as=)" ;;
         esac
     done
-    [ -n "$from" ] || die "save-profile: --from=NAME is required -- this verb opens an existing template and saves a modified copy; it does not compose a profile from nothing"
+    [ -n "$from" ] && [ -n "$from_rel" ] && die "save-profile: --from= and --from-relation= are two different sources -- name one. Nothing was written."
+    [ -n "$from" ] || [ -n "$from_rel" ] || die "save-profile: --from=NAME is required (or --from-relation=NAME) -- this verb opens an existing template and saves a modified copy; it does not compose a profile from nothing"
     [ -n "$as" ]   || die "save-profile: --as=NAME is required -- the copy needs its own name"
     case "$as" in
         */*) die "save-profile: --as must be a NAME, not a path: the copy always lands in $PROFILE_USER_ROOT" ;;
@@ -20558,8 +20602,17 @@ cmd_save_profile() {
     [ -f "$PROFILE_ROOT/${as%.conf}.conf" ] \
         && die "save-profile: '${as%.conf}' is the name of a FACTORY template -- an own one needs a name of its own (e.g. ${as%.conf}-moj). Nothing was written."
 
-    local src; src=$(profile_file "$from")
-    [ -f "$src" ] || die "save-profile: no profile '$from' (looked in $PROFILE_USER_ROOT and $PROFILE_ROOT). Nothing was written."
+    local src
+    if [ -n "$from_rel" ]; then
+        # A-B4 (audit 2026-12-04): "save as template" from a RELATIONSHIP takes what
+        # the relationship runs -- its [relation:] block -- not the template file it
+        # was once created from (owner: a template is only a template).
+        src=$(profile_from_relation "$from_rel") || exit 1
+        from="relationship $from_rel"
+    else
+        src=$(profile_file "$from")
+        [ -f "$src" ] || die "save-profile: no profile '$from' (looked in $PROFILE_USER_ROOT and $PROFILE_ROOT). Nothing was written."
+    fi
 
     local dest; dest=$(save_profile_dest "$as")
     # Refusing to write into the package directory is not a policy choice, it is
@@ -20588,6 +20641,7 @@ cmd_save_profile() {
     local workdir; workdir=$(mktemp -d) || die "save-profile: mktemp -d failed"
     local work="$workdir/${as%.conf}.conf"
     cp -p "$src" "$work" || { rm -rf "$workdir"; die "save-profile: could not copy $src"; }
+    [ -n "$from_rel" ] && rm -f "$src"
     chmod 0644 "$work" 2>/dev/null || :
 
     # --add-tier first: the fields after it then land in the section it made

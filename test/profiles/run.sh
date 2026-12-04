@@ -1028,6 +1028,45 @@ else
     bad "passive-flat: the profile file is missing" "$PF"
 fi
 
+# A-B4 (audit 2026-12-04): "save as template" from a relationship builds the profile from
+# its BLOCK (what it runs now), not from the template it was created from. The real
+# profile_from_relation and block readers; the record and the config lookup stubbed.
+cat > "$TMP/b4.conf" <<'CONF'
+[relation:r1]
+	tiers = hourly, daily
+	hourly.target_send_schedule = 1 * * * *
+	hourly.target_prefix = own_hourly_
+	hourly.retain = -H12
+	hourly.target_monitor = 90m 150m
+	hourly.monitor_since = 1794914770
+	daily.target_send_schedule = 11 1 * * *
+	daily.target_prefix = own_daily_
+	daily.retain = -D3
+[excluded:vzdump]
+	# managed-by: zfs-backup.sh profile=default
+	keep = 2
+CONF
+b4_out="$(bash -c "
+    die() { echo \"DIE: \$*\"; exit 3; }
+    client_conf_path() { echo '$TMP/b4.conf'; }
+    record_load() { :; }
+    cron_context_resolve() { CRON_CTX_FILE='$TMP/b4.conf'; }
+    $(for f in relblock_has relblock_dump relblock_load rb_get profile_from_relation; do sed -n "/^$f() {/,/^}/p" "$ROOT/zfs-backup.sh"; done)
+    f=\$(profile_from_relation r1) && cat \"\$f\" && rm -f \"\$f\"
+    profile_from_relation nosuch" 2>&1)"
+b4_ok=1
+for want in '[template:hourly]' $'\tprefix         = own_hourly_' $'\tretain         = -H12' $'\tmonitor_warn   = 90m' \
+            $'\tmonitor_crit   = 150m' '[template:daily]' $'\tretain         = -D3' $'\tuse_template = hourly,daily' \
+            '[excluded:vzdump]' $'\tkeep = 2' "DIE: save-profile: 'nosuch' has no [relation:] block"; do
+    grep -qF -- "$want" <<<"$b4_out" || { b4_ok=0; b4_miss="$want"; }
+done
+grep -q 'monitor_since\|managed-by' <<<"$b4_out" && { b4_ok=0; b4_miss="monitor_since or the config comment copied"; }
+if [ "$b4_ok" -eq 1 ]; then
+    ok "A-B4: a template from a relationship's block -- its tiers, retention, monitor, excluded floors; no block refused"
+else
+    bad "A-B4: template from relationship" "missing/extra: $b4_miss" "$b4_out"
+fi
+
 # A-B3 (audit 2026-12-04): the seed and the catch-up take the family root from the
 # RELATIONSHIP'S BLOCK once it has one, not from the template named in its record.
 # The real functions, extracted; profile_family_root / profile_is_prefixless stubbed
