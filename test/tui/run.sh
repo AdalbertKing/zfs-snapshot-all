@@ -3797,6 +3797,7 @@ case "$1" in
     save-profile)   echo "save-profile: ok (atrapa)" ;;
     delete-profile) echo "delete-profile: ok (atrapa)" ;;
     set-datasets)   echo ">>> atrapa: set-datasets" ;;
+    set-tiers)      echo ">>> atrapa: set-tiers" ;;   # A-B63: "Ręcznie" po utworzeniu
     *)              echo "atrapa zb: nieznany czasownik $1" >&2; exit 9 ;;
 esac
 EOF
@@ -6588,9 +6589,10 @@ fi
 rm -rf "$TP"
 
 # ============================================================================
-# P4 (wlasciciel 2026-10-09): relacja "z szablonu i recznie" -- ukryty szablon relacji.
-# Kreator: krok 6 "Recznie..." = tabela szczebli (tui/template.sh relation), wynik
-# save-profile --hidden jako relacja-<NAZWA>; zmiana nazwy w kroku 7 przenosi szkic.
+# P4 (wlasciciel 2026-10-09): relacja "z szablonu i recznie". A-B63 (audyt 2026-12-04, zadnych
+# ukrytych szablonow): krok 6 "Recznie..." = tabela szczebli (tui/template.sh relation) na bazie
+# WIDOCZNEGO szablonu; relacja powstaje z --profile=<baza>, a tabela idzie potem na jej config
+# jednym set-tiers. Zadnego save-profile, zadnego --hidden, nic do sprzatania.
 # ============================================================================
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
@@ -6605,10 +6607,11 @@ NROUT=$(nr_run "0${T}backup
 1${T}
 0${T}create
 0${T}
-" NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter'); NRRC=$?
-if [ "$NRRC" -eq 0 ] && grep -q '^save-profile --from=d7h24 --as=relacja-pve9b --hidden --force --description=' "$NR/zb.log" \
-   && has "$NROUT" "--profile=relacja-pve9b " && ! grep -q '^delete-profile' "$NR/zb.log"; then
-    ok "new-relation: Recznie -- tabela szczebli, ukryty szablon relacja-<nazwa> (--hidden), relacja z --profile=relacja-<nazwa>"
+" NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter' NR_GRID_KEYS=down,down,down,down,space,enter); NRRC=$?
+if [ "$NRRC" -eq 0 ] && has "$NROUT" "--profile=d7h24 " \
+   && grep -qx 'set-tiers pve9b --add-tier=monthly --yes' "$NR/zb.log" \
+   && ! grep -q -- '--hidden' "$NR/zb.log" && ! grep -q '^save-profile' "$NR/zb.log" && ! grep -q '^delete-profile' "$NR/zb.log"; then
+    ok "new-relation: Recznie -- relacja z widocznego szablonu (--profile=d7h24), tabela szczebli jednym set-tiers po utworzeniu; bez ukrytego szablonu (A-B63)"
 else
     bad "new-relation: Recznie" "rc=$NRRC" "$(cat "$NR/zb.log")" "$(tail -3 "$NR/err")"
 fi
@@ -6626,13 +6629,14 @@ NROUT=$(nr_run "0${T}backup
 0${T}create
 0${T}
 " NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter'); NRRC=$?
-# Wlasciciel 2026-10-29: relacja z drugim hostem nazywa sie jak ten host -- zmiany nazwy w
-# kroku 7 juz nie ma, wiec szkic "Recznie" zostaje relacja-<host>, nic sie nie przenosi.
-if [ "$NRRC" -eq 0 ] && has "$NROUT" "--name=pve9b " && has "$NROUT" "--profile=relacja-pve9b " \
+# Wlasciciel 2026-10-29: relacja z drugim hostem nazywa sie jak ten host (bez okna nazwy).
+# A-B63: "Recznie" bez zmiany w tabeli = sam szablon bazowy -- nic po utworzeniu.
+if [ "$NRRC" -eq 0 ] && has "$NROUT" "--name=pve9b " && has "$NROUT" "--profile=d7h24 " \
+   && ! grep -q '^set-tiers' "$NR/zb.log" && ! grep -q '^save-profile' "$NR/zb.log" \
    && ! grep -q '^delete-profile' "$NR/zb.log" && ! grep -qF 'Pod tą nazwą relacja będzie widoczna' "$NR/wt.log"; then
-    ok "new-relation: Recznie -- bez okna nazwy (nazwa = host), szkic relacja-<host> bez przenoszenia"
+    ok "new-relation: Recznie bez zmian w tabeli -- sam szablon bazowy, bez set-tiers; bez okna nazwy (nazwa = host)"
 else
-    bad "new-relation: Recznie + zmiana nazwy" "rc=$NRRC" "$(cat "$NR/zb.log")"
+    bad "new-relation: Recznie bez zmian" "rc=$NRRC" "$(cat "$NR/zb.log")"
 fi
 
 # Zmien relacje (tui/edit-relation.sh): od U25 pierwsze okno to KARTA "Relacja r1" (ta sama co w
