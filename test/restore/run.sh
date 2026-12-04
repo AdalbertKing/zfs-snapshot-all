@@ -3005,7 +3005,7 @@ fi
 # its `zfs rollback` (the local loop always did). The counterpart test must come first in the
 # loop body, and the loop must still roll back.
 r1_rloop="$(sed -n "/while IFS= read -r _ds; do/,/done <<< \"\$_list\"/p" <<<"$r1_body")"
-r1_cp=$(grep -n 'zfs list -H -o name "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
+r1_cp=$(grep -n 'restore_copy_has "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
 r1_rb=$(grep -n "zfs rollback -r '\${_ds}@" <<<"$r1_rloop" | head -1 | cut -d: -f1)
 if [ -n "$r1_cp" ] && [ -n "$r1_rb" ] && [ "$r1_cp" -lt "$r1_rb" ] \
    && grep -qF 'not part of this recovery, left alone' <<<"$r1_rloop"; then
