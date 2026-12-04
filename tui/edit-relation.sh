@@ -947,8 +947,11 @@ while :; do
             # Z RELACJI SZABLON (właściciel 2026-10-09): nowy, zwykły szablon (pojawi się na
             # F5 i w kreatorze). A-B4 (audyt 2026-12-04): z tego, co relacja robi TERAZ
             # (jej blok w configu), nie z pliku szablonu, z którego kiedyś powstała.
+            # A-L13 (lab pve10, 2026-12-04): bez szablonu zdanie kończyło się "teraz: bez szablonu" --
+            # mówimy, co relacja trzyma (jej config), nazwa szablonu tylko gdy config nieczytelny.
+            _sw="$(cfg_words)"; [ -n "$_sw" ] || _sw="$(cur_words)"
             wt --title "$(T 'Zapisz jako szablon')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-               --inputbox "$(Tv 'Nazwa nowego szablonu (litery, cyfry, . _ -).\nTrzyma i robi migawki tak jak relacja $NAME teraz: $(cur_words).' '$NAME' "$NAME" '$(cur_words)' "$(cur_words)")" 10 "$W" "$NAME-$(T szablon)" || continue
+               --inputbox "$(Tv 'Nazwa nowego szablonu (litery, cyfry, . _ -).\nTrzyma i robi migawki tak jak relacja $NAME teraz: $(cur_words).' '$NAME' "$NAME" '$(cur_words)' "$_sw")" 10 "$W" "$NAME-$(T szablon)" || continue
             n="${WT_OUT// /}"
             case "$n" in ''|-*|*[!A-Za-z0-9._-]*) wt --title "$(T 'Zła nazwa')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- tylko litery, cyfry, kropka, myślnik, podkreślenie; na początku nie myślnik.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue ;; esac
             if awk -F'\t' -v n="$n" '$1==n{f=1} END{exit !f}' "$TMPD/prof.tsv"; then
@@ -1137,8 +1140,15 @@ for l in lines:
 # Uruchom (zmierzone jazdą po pty na pve10, 2026-10-07). Monitory bez zmian
 # rytmu (*/15) nie są wypisywane.
 crontab = False
-gone = 0
+gone = []
 new = []
+def job(body):
+    f = body.split()
+    m = re.search(r'zfs-job\.sh "([^"]*)"', body)
+    lbl = m.group(1).split(" ", 1)[-1] if m else "?"
+    lbl = re.sub(r"^profile__.*?__", "", lbl)
+    r = re.search(r'\s(-[HDWMY]\d+)\s*$', body)
+    return lbl, "  %-14s %s%s" % (" ".join(f[:5]), lbl, ("  " + r.group(1)) if r else "")
 for l in lines:
     if "what will change in the crontab" in l:
         crontab = True; continue
@@ -1148,25 +1158,24 @@ for l in lines:
     body = l.strip()[1:]
     if "check-snap-age" in body:
         continue
-    if sign == "-":
-        gone += 1
-        continue
-    f = body.split()
-    when = " ".join(f[:5])
-    m = re.search(r'zfs-job\.sh "([^"]*)"', body)
-    lbl = m.group(1).split(" ", 1)[-1] if m else "?"
-    lbl = re.sub(r"^profile__.*?__", "", lbl)
-    r = re.search(r'\s(-[HDWMY]\d+)\s*$', body)
-    new.append("  %-14s %s%s" % (when, lbl, ("  " + r.group(1)) if r else ""))
+    (gone if sign == "-" else new).append(job(body))
+# A-L10 (lab pve10, 2026-12-04): zadania, które znikają bez następcy (szczebel, którego nowy
+# szablon nie ma), były tylko liczbą -- admin nie widział, że odpada tygodniowe.
+kept = {lbl for lbl, _x in new}
+dropped = [x for lbl, x in gone if lbl not in kept]
 # W18 (kampania 2026-11-03): zmiana, ktora tylko DODAJE szczeble, nie usuwa zadnej linii --
 # "zastepuja 0 dotychczasowych" bylo prawda, ale czytalo sie jak blad.
 if new and not gone:
     print(u"\n" + _(u"Nowe zadania tej relacji (dotychczasowe zostają bez zmian):"))
 elif new or gone:
-    print(u"\n" + (_(u"Zadania tej relacji po zmianie (zastępują %d dotychczasowych):") % gone))
-    for x in new:
+    print(u"\n" + (_(u"Zadania tej relacji po zmianie (zastępują %d dotychczasowych):") % len(gone)))
+for _l, x in new:
+    print(x)
+if dropped:
+    print(u"\n" + _(u"Znikają (bez następcy w nowym planie):"))
+    for x in dropped:
         print(x)
-else:
+if not new and not gone:
     print(u"\n" + _(u"Zadania w cronie: bez zmian."))
 PYEOF
     if [ "$ACTION" = szablon ] && [ -s "$TMPD/srcwarn.txt" ] && [ "${#SARGS[@]}" -eq 0 ]; then

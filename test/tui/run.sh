@@ -6666,6 +6666,37 @@ if [ "$NRRC" -eq 0 ] && grep -qx 'set-tiers pve9b --tier=hourly --keep=12 --src-
 else
     bad "new-relation: A-L2 Recznie, zrodlo jak cel" "rc=$NRRC" "$(grep '^set-tiers' "$NR/zb.log")" "$(tail -3 "$NR/err")"
 fi
+# A-L9 (lab pve10, 2026-12-04): plan tego samego przebiegu opisuje TABELE (godzinowe 12), nie
+# szablon bazowy (24), i nie wkleja surowych slow set-tiers do linii szablonu.
+AL9=$(tr '~' '\n' < "$NR/wt.log" | grep -F 'na bazie d7h24, potem tabela szczebli' | head -1)
+if [ -n "$AL9" ] && printf '%s' "$AL9" | grep -q '12' && ! printf '%s' "$AL9" | grep -q -- '--tier=\| 24 '; then
+    ok "new-relation: A-L9 -- linia szablonu w planie opisuje tabele (12), nie szablon bazowy (24), bez surowych slow --tier="
+else
+    bad "new-relation: A-L9 linia szablonu w planie" "$AL9"
+fi
+# A-L10 (lab pve10, 2026-12-04): plan "uzyj szablonu" w oknie zmiany -- zadanie, ktore znika bez
+# nastepcy (szczebel tygodniowy), jest wypisane, nie tylko policzone. Parser planu wyciety z okna.
+AL10="$(mktemp -d)"
+awk '/"\$PY" - "\$TMPD\/plan.txt" "\$NAME" <<.PYEOF. >"\$TMPD\/plan2.txt"/{f=1;next} f&&/^PYEOF/{exit} f' "$REPO/tui/edit-relation.sh" > "$AL10/p.py"
+cat > "$AL10/plan.txt" <<'EOF'
+Relation edit: r1 -> d7h24
+
+--- what will change in the crontab (left side = what IS installed now) ---
+  -8 2 * * * /r/zfs-job.sh "h profile__relacja-r1__daily prune (r1)" -- /r/delsnaps.sh -R -L r1 "t" "automated_daily" -D14
+  +8 2 * * * /r/zfs-job.sh "h profile__relacja-r1__daily prune (r1)" -- /r/delsnaps.sh -R -L r1 "t" "automated_daily" -D7
+  -21 2 * * 0 /r/zfs-job.sh "h profile__relacja-r1__lsrc_weekly snapshot (r1)" -- /r/snapget.sh -L r1 "a" "b"
+  -41 2 * * 0 /r/zfs-job.sh "h profile__relacja-r1__weekly prune (r1)" -- /r/delsnaps.sh -R -L r1 "t" "automated_weekly" -W4
+EOF
+AL10O=$("$PY" "$AL10/p.py" "$AL10/plan.txt" r1 2>&1)
+if printf '%s' "$AL10O" | grep -q 'zastępują 3 dotychczasowych' && printf '%s' "$AL10O" | grep -q 'daily prune (r1)  -D7' \
+   && printf '%s' "$AL10O" | sed -n '/Znikają/,$p' | grep -q 'weekly prune (r1)  -W4' \
+   && printf '%s' "$AL10O" | sed -n '/Znikają/,$p' | grep -q 'lsrc_weekly snapshot (r1)' \
+   && ! printf '%s' "$AL10O" | sed -n '/Znikają/,$p' | grep -q 'daily prune'; then
+    ok "edit-relation: A-L10 -- plan zmiany szablonu wypisuje zadania znikajace bez nastepcy (tygodniowe), zastapione dobowe tylko jako nowe"
+else
+    bad "edit-relation: A-L10 znikajace zadania w planie" "$AL10O"
+fi
+rm -rf "$AL10"
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
 0${T}

@@ -4233,10 +4233,15 @@ def _relation_opis_lines(row, data, now, ch, w, repo=None, files=None):
             # prune_schedule_src_hourly), a show-config podaje szablon pelna nazwa
             # (profile__relacja-pve9__hourly). Okno bralo wtedy rytm bloku: pve9 na pve10
             # "co godzinę (:01)", cron pobieral o :13 (przejscie na zywo 2026-10-23).
+            # A-L11 (lab pve10, 2026-12-04): kopia LOKALNA -- szablon zrodla to ...__lsrc_hourly,
+            # a sekcja zrodla nosi send_schedule_hourly; okno mowilo "co godzine (:01)" z bloku
+            # relacji, cron kopiowal o :38.
             def _tf(field, u):
                 if not u:
                     return None
-                return f.get(field + "_" + u) or f.get(field + "_" + u.rsplit("__", 1)[-1])
+                s = u.rsplit("__", 1)[-1]
+                return (f.get(field + "_" + u) or f.get(field + "_" + s)
+                        or (f.get(field + "_" + s[len("lsrc_"):]) if s.startswith("lsrc_") else None))
             if sec.get("kind") in ("dataset", "snaponly"):
                 _src, _dst = f.get("src") or "", sec.get("name") or ""
                 _w = u"pobranie" if "@" in _src else (u"wysyłka" if "@" in _dst else u"kopia")
