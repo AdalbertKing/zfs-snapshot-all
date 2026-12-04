@@ -8,6 +8,22 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Second live GUI walk on the lab** (A-L8..A-L14, A-B68).
+  - A relationship's prune no longer fails, and no longer raises an alert, when its copy target does not
+    exist yet (a new relationship whose prune minute comes before its first copy). The job writes
+    `SKIPPED: ... does not exist` and ends 0. This applies only to a relationship's own job (`-L`), and
+    only when ZFS says "dataset does not exist"; any other failure is still an error. A target that never
+    appears is still reported by the monitor: waiting, then stale after its thresholds (A-L8).
+  - The wizard plan and summary for "Manual" describe the table (tiers, numbers, method, freezing),
+    not the base template, and no longer paste raw `set-tiers` words into the template line (A-L9,
+    A-L12).
+  - The "use template" plan in the edit window lists the jobs that disappear without a successor
+    (for example a weekly tier the new template does not have); before, it only counted them (A-L10).
+  - The description of a local copy shows the copy time from cron (the source section), not the
+    relation block's default (A-L11).
+  - "Save as template" says what the relationship keeps now (from its config), instead of "no template" (A-L13).
+  - A relationship's description opened before the monitor answered said "no monitor"; it now says
+    "checking" (A-L14).
 - **Live GUI walk on the lab: template and table defects** (A-L1..A-L7, A-B67).
   - "Manual" in the wizard opened a second time shows the table chosen before, not the
     template's numbers again (A-L1).
