@@ -21145,7 +21145,7 @@ import_restore_relblock() {   # <name> <export document> [--check: rc 1 = differ
     # Created through a helper (import_helper_profile): the template the relationship was
     # exported with is not on this host, so here it follows no template -- the record names
     # none (A-B66; it named the absent template, then the throw-away helper before that).
-    if [ -z "$check" ] && [ -n "${IMPORT_LABEL_PROFILE:-}" ]; then
+    if [ -z "$check" ] && { [ -n "${IMPORT_LABEL_PROFILE:-}" ] || [ "${IMPORT_NO_PROFILE:-0}" = 1 ]; }; then
         record_replace_fields "$cpath" PROFILE "" SOURCE_PROFILE "" \
             || warn "import-relation: the record of '$name' still names the helper template -- the relationship itself is complete"
     fi
@@ -21249,6 +21249,11 @@ ARGV
     IMPORT_LABEL_PROFILE=""; IMPORT_LABEL_SRCPROFILE=""
     local im_p="" im_sp="" im_dir="" im_rel im_hp i
     for x in "${argv[@]}"; do case "$x" in --profile=*) im_p="${x#*=}" ;; --source-profile=*) im_sp="${x#*=}" ;; esac; done
+    # A-T3 (audit stage 4, 2026-12-04): a relationship exported WITHOUT a template (set-tiers
+    # cleared it; the export leaves empty fields out) has no --profile in its replay, and
+    # add-client then takes and RECORDS `default`. Its own [relation:] block is restored
+    # below, so the record must name no template here either.
+    IMPORT_NO_PROFILE=0; [ -z "$im_p" ] && IMPORT_NO_PROFILE=1
     if [ -n "$im_p" ] && ! [ -f "$(profile_file "$(profile_name_of "$im_p").conf")" ]; then
         im_rel=$(json_value_of "$doc" relation)
         case "$im_rel" in ''|null|'{}') die "import-relation: profile '$im_p' is not on this host, and '$file' carries no relation block to build '$name' from. Copy the profile here (profiles/ or $PROFILE_USER_ROOT) and re-run." ;; esac
