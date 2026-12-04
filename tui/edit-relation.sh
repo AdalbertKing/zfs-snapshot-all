@@ -417,7 +417,13 @@ harm_flow() {
             wt --title "$(T 'Harmonogram i retencja')" --msgbox "$(T 'Nic nie zmieniono -- relacja zostaje, jak jest.')" 8 "$W"
             PROFILE="$SAVE_P"; CUR_S="$SAVE_S"; return 0
         fi
-        ARGV=("$ZB" set-tiers "$NAME" ${RARGS[@]+"${RARGS[@]}"} ${SARGS[@]+"${SARGS[@]}"})
+        # A-L2 (lab pve10, 2026-12-04): źródło "tyle samo co w kopii" zostawało przy starych liczbach,
+        # gdy tabela celu je zmieniała (cel 14, źródło dalej 30). MIRR = te same liczby dla źródła
+        # w szczeblach, w których źródło trzymało dziś tyle samo co cel; okno źródła (SARGS) po nich.
+        local -a MIRR=()
+        [ "$SNAPONLY" -eq 1 ] || [ "$NOCOPY" -eq 1 ] || [ "${#RARGS[@]}" -eq 0 ] \
+            || mapfile -t MIRR < <(mirror_src_ops "$TMPD/rt.json" "${RARGS[@]}" ${SARGS[@]+"${SARGS[@]}"})
+        ARGV=("$ZB" set-tiers "$NAME" ${RARGS[@]+"${RARGS[@]}"} ${MIRR[@]+"${MIRR[@]}"} ${SARGS[@]+"${SARGS[@]}"})
         info "$T_CHG" "$(T 'Liczę plan (cały config przez generator)...')"
         if ! "${ARGV[@]}" --plan >"$TMPD/plan.txt" 2>&1; then
             wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(verb_refusal "$TMPD/plan.txt" | fold -s -w $((W - 6)))" 12 "$W"
@@ -427,13 +433,15 @@ harm_flow() {
             [ -n "$only_src" ] && hs=2 || hs=1; continue
         fi
         { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo
+          # A-L6 (lab pve10, 2026-12-04): zmiana tabeli odpina relację od szablonu (A-B62) -- mówimy to.
+          no_template || { echo "$(Tv 'Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P). Szablon z jej ustawień zapisze klawisz s w oknie relacji.' '$CUR_P' "$CUR_P")"; echo; }
           sed -n '/^Relation .* -- tiers:/,/^plan only/p' "$TMPD/plan.txt" | grep -v '^plan only'
           echo
           grep -E '^ +[-+][0-9*]' "$TMPD/plan.txt" | grep -v 'check-snap-age' | sed -E 's/profile__[^ ]*__//; s|/[^ ]*/zfs-job\.sh "([^"]*)".* (-[HDWMY][0-9]+) *$|\1  \2|; t; s|/[^ ]*/zfs-job\.sh "([^"]*)".*|\1|' | head -40
           echo
           echo "Komenda:  $(for a in "${ARGV[@]}"; do printf '%s ' "$(shq "$a")"; done)--yes"; } >"$TMPD/plan2.txt"
         # Plan przeszedł -- zmiana czeka na liście ("Zapisz zmiany" wykona wszystko razem).
-        P_TIERS=(${RARGS[@]+"${RARGS[@]}"} ${SARGS[@]+"${SARGS[@]}"}); cp "$TMPD/plan2.txt" "$TMPD/p_tiers.txt"
+        P_TIERS=(${RARGS[@]+"${RARGS[@]}"} ${MIRR[@]+"${MIRR[@]}"} ${SARGS[@]+"${SARGS[@]}"}); cp "$TMPD/plan2.txt" "$TMPD/p_tiers.txt"
         P_RARGS=(${RARGS[@]+"${RARGS[@]}"})   # tabela celu otwarta drugi raz startuje od nich
         P_SARGS=(${SARGS[@]+"${SARGS[@]}"})
         P_EDIT=(); P_FP=""
@@ -1053,6 +1061,8 @@ while :; do
             continue 2
         fi
         { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo
+          # A-L6 (lab pve10, 2026-12-04): zmiana tabeli odpina relację od szablonu (A-B62) -- mówimy to.
+          no_template || { echo "$(Tv 'Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P). Szablon z jej ustawień zapisze klawisz s w oknie relacji.' '$CUR_P' "$CUR_P")"; echo; }
           sed -n '/^Relation .* -- tiers:/,/^plan only/p' "$TMPD/plan.txt" | grep -v '^plan only'
           echo
           grep -E '^ +[-+][0-9*]' "$TMPD/plan.txt" | grep -v 'check-snap-age' | head -40

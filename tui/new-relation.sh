@@ -35,10 +35,10 @@ TMPD="$(mktemp -d)" || exit 1
 # "Ręcznie" w kroku 6 (A-B63, audyt 2026-12-04: żadnych ukrytych szablonów): relacja powstaje
 # z WIDOCZNEGO szablonu MANUAL_BASE, a tabela szczebli idzie potem na jej config jednym
 # set-tiers (MANUAL_OPS) -- tak samo jak "Ręcznie" w oknie zmiany relacji. Pliku szablonu nie ma.
-MANUAL_BASE=""; MANUAL_OPS=(); NR_DONE=0
+MANUAL_BASE=""; MANUAL_OPS=(); MANUAL_SRC=(); NR_DONE=0
 manual_on() { [ -n "$MANUAL_BASE" ] && [ "$PROFILE" = "$MANUAL_BASE" ]; }
 drop_manual_draft() {
-    MANUAL_BASE=""; MANUAL_OPS=()
+    MANUAL_BASE=""; MANUAL_OPS=(); MANUAL_SRC=(); rm -f "$TMPD/manual.state"
 }
 trap 'drop_manual_draft; rm -rf "$TMPD"' EXIT
 
@@ -947,7 +947,10 @@ step_manual() {
     awk -F'\t' -v n="$base" '$1==n {f=1} END{exit !f}' "$TMPD/prof.tsv" || base="$(awk -F'\t' '$7!=1{print $1; exit}' "$TMPD/prof.tsv")"
     clear 2>/dev/null
     local _rt; _rt="$(T 'Retencja: W CELU KOPII –')"; [ "$NOCOPY" -eq 1 ] && _rt="$(T 'Retencja: MIGAWKI LOKALNE –')"   # #78: bez kopii nie ma celu
-    ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "$base" "$TMPD/margs" "$(title 6 "$_rt $(hostname -s 2>/dev/null || hostname)")" || return 1
+    # A-L1 (lab pve10, 2026-12-04): powrót do "Ręcznie" otwierał czysty szablon bazowy -- wcześniejsze
+    # zmiany tabeli przepadały. Stan tabeli (TEMPLATE_STATE) żyje, dopóki baza jest ta sama.
+    [ "$MANUAL_BASE" = "$base" ] || rm -f "$TMPD/manual.state"
+    TEMPLATE_STATE="$TMPD/manual.state" ZFS_BACKUP="$ZB" bash "$HERE/tui/template.sh" relation "$base" "$TMPD/margs" "$(title 6 "$_rt $(hostname -s 2>/dev/null || hostname)")" || return 1
     local -a margs=(); mapfile -t margs <"$TMPD/margs"
     # Tylko słowa tabeli (te same, które przyjmuje set-tiers); słowa zapisu szablonu odpadają.
     MANUAL_OPS=(); local _m
@@ -955,7 +958,38 @@ step_manual() {
         case "$_m" in --as=*|--from=*|--force|--hidden|--description=*|'') ;; *) MANUAL_OPS+=("$_m") ;; esac
     done
     MANUAL_BASE="$base"; PROFILE="$base"
+    manual_mirror
     return 0
+}
+# A-L2 (lab pve10, 2026-12-04): relacja powstaje z jednego szablonu, więc źródło ma jego liczby;
+# tabela celu idzie przez --tier=T (tylko cel). MANUAL_SRC = te same liczby dla źródła
+# (mirror_src_ops) -- "bez zmian = źródło jak cel" jest wtedy prawdą. Nie przy migawkach bez
+# kopii (tam --tier JEST źródłem) ani przy kopii pasywnej (źródło nic nie trzyma). Wiersze
+# "@manual" w prof.json.tiers = szczeble i liczby celu PO tabeli -- z nich liczy okno źródła.
+manual_mirror() {
+    MANUAL_SRC=()
+    [ "${#MANUAL_OPS[@]}" -gt 0 ] || return 0
+    [ "$MODE" != snaponly ] && [ "$NOCOPY" -eq 0 ] && ! is_passive_copy && ! passive_forced \
+        && mapfile -t MANUAL_SRC < <(mirror_src_ops - "${MANUAL_OPS[@]}")
+    [ -s "$TMPD/manual.state" ] && [ -s "$TMPD/prof.json.tiers" ] || return 0
+    "$PY" - "$TMPD/manual.state" "$TMPD/prof.json.tiers" "$MANUAL_BASE" <<'PYEOF' 2>/dev/null
+import sys, json
+st, tf, base = sys.argv[1:4]
+s = json.load(open(st, encoding="utf-8"))
+lines = [l for l in open(tf, encoding="utf-8").read().splitlines() if l and not l.startswith("@manual\t")]
+fam = {l.split("\t")[1]: l.split("\t")[2] for l in lines if l.split("\t")[0] == base}
+meth = (s.get("choice") or {}).get("value")
+for r in s.get("rows", []):
+    if not r.get("on", True) or r.get("mode") not in ("keep", "retain"):
+        continue
+    v = str(r.get("value") or r.get("base") or "")
+    if not v.isdigit():
+        continue
+    k = r["key"]
+    kind = ("retain:" + (r.get("letter") or "").lower()) if meth == "age" else "keep"
+    lines.append("@manual\t%s\t%s\t%s\t%s" % (k, fam.get(k) or ("automated_" + k), v, kind))
+open(tf, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
+PYEOF
 }
 step_profile() {
     local items=() n w c q f sh hd def label chain=0 lead="" has_ladder=0
@@ -1233,7 +1267,10 @@ step_srcret() {
     if [ "$RECURSION" != atomic ] && [ -s "$TMPD/prof.json.tiers" ]; then
         SRC_TITLE="$(title 9 "$(T 'Retencja: W ŹRÓDLE KOPII –') $(hostw)")"
         # A-B65: tryb configu (jak okno zmiany relacji) -- słowa set-tiers, nie szablon źródła.
-        SRC_ARGS_OUT="$TMPD/srcargs" SRC_ARGS_BASE=target source_retention_editor || return 1
+        # A-L2: po "Ręcznie" okno liczy od tabeli celu (wiersze @manual), nie od szablonu bazowego.
+        local _sp="$PROFILE"
+        manual_on && grep -q '^@manual'$'	' "$TMPD/prof.json.tiers" && _sp="@manual"
+        PROFILE="$_sp" SRC_ARGS_OUT="$TMPD/srcargs" SRC_ARGS_BASE=target source_retention_editor || return 1
         SRC_OPS=(); mapfile -t SRC_OPS < <(grep . "$TMPD/srcargs" 2>/dev/null); SRCPROF=""
     else
         src_reset
@@ -1340,7 +1377,7 @@ cmd_oneline() { local a; for a in "${ARGV[@]}"; do printf '%s ' "$(shq "$a")"; d
 # ("Ręcznie" = tabela szczebli na config) musi być tu, gdzie admin czyta, nie tylko w pełnym planie.
 manual_cmd() {
     manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ] || return 0
-    local a; printf '%s ' "$(shq "$ZB")" set-tiers "$(shq "$RNAME")"; for a in "${MANUAL_OPS[@]}"; do printf '%s ' "$(shq "$a")"; done; echo "--yes"
+    local a; printf '%s ' "$(shq "$ZB")" set-tiers "$(shq "$RNAME")"; for a in "${MANUAL_OPS[@]}" ${MANUAL_SRC[@]+"${MANUAL_SRC[@]}"}; do printf '%s ' "$(shq "$a")"; done; echo "--yes"
 }
 fp_cmd() { fp_on && echo "$(shq "$ZB") set-tiers $(shq "$RNAME") $(Tv '<każdy szczebel> --retain=-h$FASTPRUNE --prune-schedule=<min> * * * *' '$FASTPRUNE' "$FASTPRUNE") --yes"; }
 manual_words() { manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ] && printf ' + %s %s' "$(T 'tabela:')" "${MANUAL_OPS[*]}"; }
@@ -1551,7 +1588,7 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
           build_argv install; cmd_oneline; echo; build_argv
           if manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ]; then
               echo "$(T 'Potem tabela szczebli ("Ręcznie") na config relacji:')"
-              echo "  $(shq "$ZB") set-tiers $(shq "$RNAME") $(for _m in "${MANUAL_OPS[@]}"; do printf '%s ' "$(shq "$_m")"; done)--yes"
+              echo "  $(shq "$ZB") set-tiers $(shq "$RNAME") $(for _m in "${MANUAL_OPS[@]}" ${MANUAL_SRC[@]+"${MANUAL_SRC[@]}"}; do printf '%s ' "$(shq "$_m")"; done)--yes"
           fi
           echo
           if [ "$NOCOPY" -eq 1 ]; then echo "$(Tv 'Cel: brak (same migawki).  Szablon: $PROFILE.' '$PROFILE' "$PROFILE")"
@@ -1610,7 +1647,7 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
             # A-B63: "Ręcznie" = szablon + tabela szczebli na config relacji (bez ukrytego szablonu).
             if [ "$RC_RUN" -eq 0 ] && manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ]; then
                 : >"$TMPD/run3.log"
-                run_progress "$(Tv 'Nowa relacja '\''$RNAME'\'': tabela szczebli' '$RNAME' "$RNAME")" "$TMPD/run3.log" "$ZB" set-tiers "$RNAME" "${MANUAL_OPS[@]}" --yes || RC_RUN=$?
+                run_progress "$(Tv 'Nowa relacja '\''$RNAME'\'': tabela szczebli' '$RNAME' "$RNAME")" "$TMPD/run3.log" "$ZB" set-tiers "$RNAME" "${MANUAL_OPS[@]}" ${MANUAL_SRC[@]+"${MANUAL_SRC[@]}"} --yes || RC_RUN=$?
                 cat "$TMPD/run3.log" >>"$TMPD/run.log"
             fi
             # A-B65: retencja źródła na config relacji (po tabeli "Ręcznie").

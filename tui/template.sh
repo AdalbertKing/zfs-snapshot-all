@@ -232,7 +232,9 @@ s = {"title": title, "head": [_(u"SZCZEBEL"), _(u"TRZYMA"), _(u"SPÓJNE (zamraż
      "fields": ([] if action in ("edit", "relation") else [{"key": "name", "label": _(u"Nazwa"), "value": new}]),
      "after": ([] if action == "relation" else [{"key": "desc", "label": _(u"Opis"), "value": bdesc if action == "edit" else ""}]),
      # X19: w relacji szczeble sa z jej CONFIGU, nie z "bazowego" szablonu.
-     "note": [(_(u"Liczby i sposób są z configu tej relacji; godziny zostają, jak są.") if action == "relation"
+     # A-L4 (lab pve10, 2026-12-04): w kreatorze relacji jeszcze nie ma -- liczby są z szablonu.
+     "note": [((_(u"Liczby i sposób są z configu tej relacji; godziny zostają, jak są.") if _os.environ.get("TEMPLATE_JSON")
+                else (_(u"Liczby i sposób są z szablonu %s; godziny zostają, jak są.") % name)) if action == "relation"
                else _(u"Harmonogram i sposób (płaski / wiek / GFS) są z bazowego.")),
               _(u"Szczebel wyłączysz tylko, gdy jego migawki czyści inny.")],
      "rows": rows, "taken": [x.strip() for x in open(names, encoding="utf-8") if x.strip()],
@@ -240,6 +242,9 @@ s = {"title": title, "head": [_(u"SZCZEBEL"), _(u"TRZYMA"), _(u"SPÓJNE (zamraż
      "choice": choice}
 json.dump(s, open(spec, "w", encoding="utf-8"), ensure_ascii=False)
 PYEOF
+# A-L1 (lab pve10, 2026-12-04): TEMPLATE_STATE = plik wołającego z tabelą wybraną poprzednio (ta
+# sama baza) -- powrót do "Ręcznie" otwiera to, co wybrano, a słowa i tak liczą się od bazy.
+if [ "$ACTION" = relation ] && [ -n "${TEMPLATE_STATE:-}" ] && [ -s "$TEMPLATE_STATE" ]; then cp "$TEMPLATE_STATE" "$SPEC"; fi
 
 while :; do
     clear 2>/dev/null
@@ -312,6 +317,7 @@ with open(tmpd + "/vals.txt", "w", encoding="utf-8") as f:
     f.write(o["fields"].get("name", "") + "\n" + o["fields"].get("desc", "") + "\n")
 PYEOF
     if [ "$ACTION" = relation ]; then
+        [ -n "${TEMPLATE_STATE:-}" ] && cp "$SPEC" "$TEMPLATE_STATE"
         tr -d '\r' <"$TMPD/targs.txt" >"$ROUT"; tr -d '\r' <"$TMPD/plan.lines" >"$ROUT.plan"
         exit 0
     fi
