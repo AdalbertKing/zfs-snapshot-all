@@ -12,6 +12,17 @@ when they change how the tool is used.
   it copied the template the relationship was once created from, so after a tier change it saved
   the old settings, and with no template recorded it refused. `save-profile --from-relation=NAME`
   builds the template from the relationship's own settings; the card uses it.
+- **Templates: the first copy and the catch-up follow the relationship, not its template** (A-B3,
+  A-B7). They took the snapshot family from the template file named in the relationship record,
+  also after the relationship had been changed (or imported, with no such file on the host). They
+  now read the relationship's own block; the template is read only while the relationship is
+  being created. A snapshot-only relationship with no template recorded is no longer rebuilt from
+  `default` -- the run asks for a template to be chosen.
+- **Restore to a remote target: a child that is not in the copy is left alone** (A-R1). Rolling a
+  remote target back went through every dataset under it, so a child the copy does not have was
+  rolled back too whenever it carried a snapshot of the same name. It is now skipped, as the local
+  rewind already did, and the question before the overwrite names every such dataset ("left alone,
+  not in the copy"). Owner decision 2026-12-04: such datasets are kept, not destroyed.
 - **Generator: config values that reach the cron line are checked** (A-S5, A-S6). `[excluded:]`
   `keep` accepted `12abc` and `12$(...)` (a glob, not a number) and pasted it into the cron line,
   where the substitution ran on every run; `ssh_flags` checked only the option words, not their

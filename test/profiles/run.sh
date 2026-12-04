@@ -1067,5 +1067,60 @@ else
     bad "A-B4: template from relationship" "missing/extra: $b4_miss" "$b4_out"
 fi
 
+# A-B3 (audit 2026-12-04): the seed and the catch-up take the family root from the
+# RELATIONSHIP'S BLOCK once it has one, not from the template named in its record.
+# The real functions, extracted; profile_family_root / profile_is_prefixless stubbed
+# to say "TEMPLATE" so a read of the template is visible.
+b3_fns="$(for f in relblock_has relblock_dump relblock_load rb_get family_root_of_prefix seed_block_cfg seed_family_root seed_is_prefixless; do
+    sed -n "/^$f() {/,/^}/p" "$ROOT/zfs-backup.sh"
+    sed -n "/^$f() { .*}$/p" "$ROOT/zfs-backup.sh"
+done)"
+cat > "$TMP/b3.conf" <<'CONF'
+[relation:own]
+	tiers = h24, d30
+	h24.prefix = serwis_hourly_
+	d30.prefix = serwis_daily_
+[relation:ladder]
+	tiers = h24
+	h24.prefix = automated_hourly_
+	h24.gfs_pattern = arch_
+[relation:passive]
+	tiers = d30
+	d30.retain = -D30
+[dataset:tank/x]
+	relation = own
+CONF
+b3_run() { CRON_CONFIG="$TMP/b3.conf" bash -c "
+    profile_family_root() { printf TEMPLATE; }
+    profile_is_prefixless() { echo TEMPLATE >&2; return 0; }
+    $b3_fns
+    $1" 2>&1; }
+b3_got="$(b3_run 'for n in own ladder passive gone; do printf "%s=%s " "$n" "$(seed_family_root "$n")"; done
+    for n in own passive; do seed_is_prefixless "$n" && printf "%s:prefixless " "$n" || printf "%s:own " "$n"; done')"
+b3_want="own=serwis_ ladder=arch_ passive=automated_ gone=TEMPLATE own:own passive:prefixless "
+if [ "$b3_got" = "$b3_want" ]; then
+    ok "A-B3: the seed's family root and prefixless answer come from the relationship's block; no block -> the template"
+else
+    bad "A-B3: seed family root" "want [$b3_want] got [$b3_got]"
+fi
+
+# A-B7: an installed snaponly relationship with no template recorded is refused, not
+# rebuilt from `default`. The real emit_snaponly_sections, stubbed up to the profile read.
+b7_run() { PROFILE="$1" STATE="$2" bash -c "
+    die() { echo \"DIE: \$*\"; exit 3; }
+    snaponly_stamp_decide() { echo 0; }
+    profile_file() { echo \"/nonexistent/\$1.conf\"; }
+    PROFILE_DEFAULT_NAME=default PROFILE_ROOT=/p PROFILE_USER_ROOT=/u
+    $(sed -n '/^emit_snaponly_sections() {/,/^}/p' "$ROOT/zfs-backup.sh")
+    emit_snaponly_sections \"$TMP/b3.conf\" so1" 2>&1; }
+b7_a="$(b7_run '' active)"; b7_b="$(b7_run '' seeding)"; b7_c="$(b7_run tpl active)"
+if [[ "$b7_a" == "DIE: snaponly: 'so1' has no template recorded"* ]] \
+   && [[ "$b7_b" == "DIE: snaponly: profile 'default' not found"* ]] \
+   && [[ "$b7_c" == "DIE: snaponly: profile 'tpl' not found"* ]]; then
+    ok "A-B7: an installed snaponly relationship with no template is refused; creation keeps its default; a named template is read"
+else
+    bad "A-B7: snaponly default" "active/empty [$b7_a] seeding/empty [$b7_b] active/tpl [$b7_c]"
+fi
+
 echo "profiles: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

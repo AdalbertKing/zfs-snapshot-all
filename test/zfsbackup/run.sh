@@ -8728,7 +8728,9 @@ fi
 # sites; source-read like 67d, because the seed needs a live source to run.
 for fn in cmd_seed cmd_final_catchup; do
     body=$(awk -v F="$fn" 'index($0, F "() {")==1{f=1} f{print} f&&/^\}$/{exit}' "$ZFSBACKUP")
-    if printf '%s\n' "$body" | grep -q 'PEER_SAVED_MODE:-}" = sync \] && profile_is_prefixless; then' \
+    # A-B3 (2026-12-04): asked through seed_is_prefixless -- the relationship's block
+    # once it has one, the template only before (test/profiles pins that function).
+    if printf '%s\n' "$body" | grep -q 'PEER_SAVED_MODE:-}" = sync \] && seed_is_prefixless "$name"; then' \
        && printf '%s\n' "$body" | grep -q 'read -r -a seed_flags <<< "-e$(client_family_exclude_flags)"'; then
         ok "passivepick: $fn seeds a prefixless sync pickup with the same -e -E flags as the cron line"
     else
