@@ -21126,10 +21126,11 @@ import_restore_relblock() {   # <name> <export document> [--check: rc 1 = differ
     case "$rel" in ''|null|'{}') return 0 ;; esac
     local cpath; cpath=$(client_conf_path "$name")
     [ -r "$cpath" ] || return 0
-    # Created through a helper (import_helper_profile): the record names the profile
-    # the relationship was exported with, not the throw-away helper.
+    # Created through a helper (import_helper_profile): the template the relationship was
+    # exported with is not on this host, so here it follows no template -- the record names
+    # none (A-B66; it named the absent template, then the throw-away helper before that).
     if [ -z "$check" ] && [ -n "${IMPORT_LABEL_PROFILE:-}" ]; then
-        record_replace_fields "$cpath" PROFILE "$IMPORT_LABEL_PROFILE" ${IMPORT_LABEL_SRCPROFILE:+SOURCE_PROFILE "$IMPORT_LABEL_SRCPROFILE"} \
+        record_replace_fields "$cpath" PROFILE "" SOURCE_PROFILE "" \
             || warn "import-relation: the record of '$name' still names the helper template -- the relationship itself is complete"
     fi
     ( record_load client "$cpath"
@@ -21609,6 +21610,8 @@ UNREP
         die "import-relation: '$x $name' did not complete -- the record exists and the lifecycle is resumable: fix what it named, then re-run 'zfs-backup.sh $x $name' (a NEW peer first needs deploy.sh --join there, as add-client printed)."
     done
     import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
+    # A-B66: the helper template lived only for this import -- nothing of it stays on the host.
+    [ -n "$im_dir" ] && rm -rf -- "$im_dir"
     log "import-relation: '$name' reproduced from $file"
 }
 
