@@ -181,6 +181,17 @@ run_del "$POOL/keephuge" "auto_" -Habc
 check "count: a non-numeric keep is refused (rc 1) and destroys nothing" \
       "1|auto_1 auto_2 auto_3" "$RC|$(snaps_of keephuge)"
 
+# A-S1 (audit 2026-12-04): a leading zero was read as OCTAL. -H08 is no octal number, the
+# keep came out empty and the count branch destroyed every match with rc 0. 08 is eight.
+mkds keepoct
+mksnaps keepoct auto_1 auto_2 auto_3
+run_del "$POOL/keepoct" "auto_" -H08
+check "count: -H08 is eight, not octal -- keeps all 3 (rc 0)" \
+      "0|auto_1 auto_2 auto_3" "$RC|$(snaps_of keepoct)"
+run_del "$POOL/keepoct" "auto_" -D02
+check "count: -D02 keeps 2" \
+      "0|auto_2 auto_3" "$RC|$(snaps_of keepoct)"
+
 # Retention flags are slots that SUM into one keep-count -- -D1 -H2 means keep
 # 3, not "1 daily and 2 hourly". Worth pinning: reading them as independent
 # per-tier budgets is the obvious wrong assumption.

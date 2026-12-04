@@ -6,6 +6,16 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Audit 2026-12-04
+
+- **Retention: a count with a leading zero no longer destroys the whole family** (A-S1).
+  `delsnaps.sh -H08` / `-D09` was read by bash as an octal number; the keep-count came out
+  empty and every matching snapshot was destroyed with exit code 0 (`-H010` kept 8). A config
+  `keep = 08` or `set-tiers --retain=-D08` could reach it. Counts are now decimal (08 = 8), and
+  a keep-count that is not a number refuses the run before anything is deleted.
+
+### Deployments
+
 - **A tier-table change is shown as one** (#94, lab, 2026-12-03). After Edit -> Schedule -> Set
   manually the relation kept naming only its template ("d7h24 -- keeps 24 h, 7 days" with a
   yearly tier in the cron). The record now notes the change (`TIERS_EDITED`, cleared when a
