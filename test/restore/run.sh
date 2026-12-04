@@ -2976,11 +2976,22 @@ fi
 # A-R7 / A-R8, STRUCTURAL (the shape of the code, not a run): each --from-copy pair runs in a
 # subshell, so a `die` in one pair ends that pair only and the per-pair report and the key
 # unload are reached; a refused local rollback and a dry run mount again what the run unmounted.
-if grep -qF '      ) || _prc=$?' <<<"$rfc_body" \
-   && grep -qF 'restore --from-copy: per pair:' <<<"$rfc_body"; then
-    ok "A-R7 (structural): every --from-copy pair runs in a subshell and the run reports each pair"
+# A-R7b (audit stage 4, 2026-12-04): a RUN, not the shape. Three pairs, the second fails --
+# the report says OK, FAILED, OK and the run returns 1. The subshell used to inherit the run's
+# rc, so the third (successful) pair was reported FAILED too.
+fc_out="$(
+    eval "$(product_fn "$ZB" restore_fc_pairs)"
+    log() { shift; printf '%s\n' "$*"; }
+    restore_safe_land() { case "$1" in */b) echo "landing $1 failed" >&2; return 1 ;; *) return 0 ;; esac; }
+    restore_replace_pair() { return 0; }
+    from=(c/a c/b c/c); to=(t/a t/b t/c); snaps=(s s s); overwrite=0; yes=1
+    restore_fc_pairs 2>/dev/null; echo "rc=$?"
+)"
+if grep -qE '^restore:   OK +c/a -> t/a$' <<<"$fc_out" && grep -qE '^restore:   FAILED +c/b -> t/b ' <<<"$fc_out" \
+   && grep -qE '^restore:   OK +c/c -> t/c$' <<<"$fc_out" && grep -qx 'rc=1' <<<"$fc_out"; then
+    ok "A-R7b: --from-copy, three pairs, the second fails -> OK / FAILED / OK, run rc 1 (each pair reports its own result)"
 else
-    bad "A-R7: --from-copy pairs are not isolated"
+    bad "A-R7b: per-pair report after a failed pair" "$fc_out"
 fi
 r1_body=$(sed -n '/^restore_one() {/,/^}/p' "$ZB")
 r8_after="$(grep -A5 'Nothing further was attempted' <<<"$r1_body")"

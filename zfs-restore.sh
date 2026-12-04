@@ -487,6 +487,45 @@ cmd_restore_safe() {   # <dataset> <snapshot> <config> <yes>
 # refusal, unique staging, guid verification and promotion-by-rename that the
 # relationship-addressed safe restore has used since it was proven live on
 # 2026-08-15. A new ADDRESS for a proven engine, not a second engine.
+# The pairs of one --from-copy run (A-R7, A-R7b). Reads the caller's from/to/snaps/overwrite/yes.
+# Each pair runs in a subshell and reports ITS OWN result: the subshell used to inherit the
+# run's rc and `exit "$rc"`, so after the first failed pair every later one -- successful
+# too -- was reported FAILED (audit stage 4, 2026-12-04). Returns 1 if any pair failed.
+restore_fc_pairs() {
+    local rc=0 _prc _r i
+    local -a _pres=()
+    for (( i=0; i<${#from[@]}; i++ )); do
+      _prc=0
+      (
+        _r=0   # A-R7b: this pair's own result -- never the run's rc inherited from earlier pairs
+        if [ "$overwrite" -eq 1 ]; then
+            # NOTE THE ORDER. The engine's first argument is what gets
+            # OVERWRITTEN and its second is what the data comes FROM -- the
+            # opposite way round from this command's own reading, where
+            # --from-copy is the source. Named rather than trusted to memory,
+            # because getting it backwards here destroys the replica instead of
+            # restoring from it.
+            # The point chosen above (--snapshot, --at, or the newest) goes WITH the
+            # pair: without it restore_replace_pair re-planned over every snapshot
+            # and took the newest -- `--at 06:30` restored to 09:01, previewed a
+            # 0 B loss and reported success (lab, pve9b usb9 replica, 2026-10-15).
+            restore_replace_pair "${to[$i]}" "${from[$i]}" "$yes" \
+                "replica -> copy (two datasets given directly)" "${snaps[$i]}" || _r=1
+        else
+            restore_safe_land "${from[$i]}" "${snaps[$i]}" "${to[$i]}" "${from[$i]}" 1 || _r=1
+        fi
+        exit "$_r"
+      ) || _prc=$?
+      if [ "$_prc" -eq 0 ]; then _pres+=("OK       ${from[$i]} -> ${to[$i]}")
+      else rc=1; _pres+=("FAILED   ${from[$i]} -> ${to[$i]} (rc $_prc; the reason is above)"); fi
+    done
+    if [ "${#from[@]}" -gt 1 ]; then
+        log 0 "restore --from-copy: per pair:"
+        for (( i=0; i<${#_pres[@]}; i++ )); do log 0 "restore:   ${_pres[$i]}"; done
+    fi
+    return "$rc"
+}
+
 cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes> <overwrite 0|1> <config>
     local copies="$1" ontos="$2" snapshot="$3" at_epoch="$4" yes="$5"
     # TWO ACTIONS, ONE ROUTE. Everything between here and the last loop --
@@ -773,36 +812,8 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
     # that failed ended the whole run -- the next pairs were never tried, no per-pair
     # report, and the keys this run loaded stayed loaded. Owner's rule (GRANT-AND-MODES
     # 140-143): continue and report. Each pair runs in a subshell, like restore_one_isolated.
-    local rc=0 _prc
-    local -a _pres=()
-    for (( i=0; i<${#from[@]}; i++ )); do
-      _prc=0
-      (
-        if [ "$overwrite" -eq 1 ]; then
-            # NOTE THE ORDER. The engine's first argument is what gets
-            # OVERWRITTEN and its second is what the data comes FROM -- the
-            # opposite way round from this command's own reading, where
-            # --from-copy is the source. Named rather than trusted to memory,
-            # because getting it backwards here destroys the replica instead of
-            # restoring from it.
-            # The point chosen above (--snapshot, --at, or the newest) goes WITH the
-            # pair: without it restore_replace_pair re-planned over every snapshot
-            # and took the newest -- `--at 06:30` restored to 09:01, previewed a
-            # 0 B loss and reported success (lab, pve9b usb9 replica, 2026-10-15).
-            restore_replace_pair "${to[$i]}" "${from[$i]}" "$yes" \
-                "replica -> copy (two datasets given directly)" "${snaps[$i]}" || rc=1
-        else
-            restore_safe_land "${from[$i]}" "${snaps[$i]}" "${to[$i]}" "${from[$i]}" 1 || rc=1
-        fi
-        exit "$rc"
-      ) || _prc=$?
-      if [ "$_prc" -eq 0 ]; then _pres+=("OK       ${from[$i]} -> ${to[$i]}")
-      else rc=1; _pres+=("FAILED   ${from[$i]} -> ${to[$i]} (rc $_prc; the reason is above)"); fi
-    done
-    if [ "${#from[@]}" -gt 1 ]; then
-        log 0 "restore --from-copy: per pair:"
-        for (( i=0; i<${#_pres[@]}; i++ )); do log 0 "restore:   ${_pres[$i]}"; done
-    fi
+    local rc=0
+    restore_fc_pairs || rc=1
     # Only the keys THIS run loaded go back; one an operator loaded stays.
     for _kroot in ${RESTORE_KEYS_LOADED[@]+"${RESTORE_KEYS_LOADED[@]}"}; do
         zfs unload-key "$_kroot" 2>/dev/null && log 1 "restore: key of $_kroot unloaded again (this run loaded it)"
