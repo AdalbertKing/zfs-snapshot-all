@@ -11048,6 +11048,14 @@ T3="$WORK/t3"; rm -rf "$T3"; mkdir -p "$T3"; cp -a "$EX" "$T3/ex"
 sed -i "s/^PROFILE=.*/PROFILE=''/; s/^SOURCE_PROFILE=.*/SOURCE_PROFILE=''/" "$T3/ex/clients/ksiegowosc.conf"
 ( export CLIENTS_DIR="$T3/ex/clients" SERVER_CONF="$T3/no-server-conf"
   bash "$ZFSBACKUP" export-relation ksiegowosc --json ) >"$T3/doc.json" 2>"$T3/ex.err"; t3_exrc=$?
+# The fixture's config has no [relation:] block (old shape); a relationship without a template
+# always has one -- its table lives there. Put one in, as the other importrel cases do. (Without
+# a block the import really builds from `default`, and naming it is then true.)
+if grep -qE '"relation":(null|\{\})' "$T3/doc.json"; then
+    sed -i -E 's/"relation":(null|\{\})/"relation":{"tiers":"hourly","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H12"}/' "$T3/doc.json"
+else
+    sed -i 's/"replay":/"relation":{"tiers":"hourly","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H12"},"replay":/' "$T3/doc.json"
+fi
 mkdir -p "$T3/clients"
 ( export CLIENTS_DIR="$T3/clients" SERVER_CONF="$T3/no-server-conf"
   bash -c '
