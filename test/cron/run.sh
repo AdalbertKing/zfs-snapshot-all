@@ -1161,6 +1161,20 @@ check "X8b ...and the END marker still records the real status" \
 : > "$X_N/calls"
 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/engine.sh" 1
 check "X9 control: exit 1 still goes to notify-fail.sh only" "FAIL|lbl" "$(cat "$X_N/calls")"
+# A-W3 (audit 2026-12-04): a failed run whose notify script is missing left only the END
+# marker -- no alert and no word that none went out. The log now says so.
+: > "$X_N/calls"; : > "$X_N/log"
+bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/no-such-notify.sh" -- "$X_N/engine.sh" 1
+check "A-W3 a failure with no notify script says ALERT NOT SENT in the log" \
+      "1" "$(grep -c 'ALERT NOT SENT -- lbl failed (rc=1)' "$X_N/log")"
+# A-G1 (audit 2026-12-04): `gen-cron.sh -c` with no value spun forever (shift 2 with one argument).
+timeout 20 bash "$GEN" -c >/dev/null 2>&1; g1_rc=$?
+check "A-G1 gen-cron.sh -c with no value refuses (rc 1) instead of looping" "1" "$g1_rc"
+# A-S1b (audit 2026-12-04): monitor thresholds with a leading zero were octal -- 030m was 24 min.
+csa_fn="$(sed -n '/^parse_duration() {/,/^}/p' "$REPO/check-snap-age.sh")"
+check "A-S1b check-snap-age: 030m is 30 minutes, 08h is 8 hours (decimal, not octal)" \
+      "1800 28800" "$(bash -c "$csa_fn"'
+printf "%s %s" "$(parse_duration 030m)" "$(parse_duration 08h)"' 2>&1)"
 # X9b (U159): exit 8 -- snapshots taken without quiescing the guest -- is a warning too.
 : > "$X_N/calls"
 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" -- "$X_N/engine.sh" 8

@@ -3300,7 +3300,7 @@ if [[ "$LOCAL_BASE" == *":"* ]] || [[ "$LOCAL_BASE" == *"@"* ]]; then
     log 0 "Second argument must be a plain local path, no host -- remote source(s) go in the FIRST argument as [user@]host:dataset now (v2.61+). Got: $LOCAL_BASE"
     exit 1
 fi
-LOCAL_BASE=$(echo "$LOCAL_BASE" | sed 's:^/+::; s:/+$::')
+LOCAL_BASE=$(echo "$LOCAL_BASE" | sed -E 's:^/+::; s:/+$::')   # A-W4: -E, in basic sed '+' is a literal
 
 if [ $FLAT_RECURSE -eq 1 ]; then
     declare -a EXPANDED_DATASETS=()

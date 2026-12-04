@@ -5288,7 +5288,10 @@ REPLICA_FULL=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        -c) CONFIG="$2"; shift 2 ;;
+        # A-G1 (audit 2026-12-04): `-c` with no value: `shift 2` fails with one argument left and
+        # the loop spun forever on the same "-c".
+        -c) [ $# -ge 2 ] || { echo "Error: -c needs a config file" >&2; exit 1; }
+            CONFIG="$2"; shift 2 ;;
         --install) INSTALL=1; shift ;;
         --uninstall) UNINSTALL=1; shift ;;
         --migrate-recursion) MIGRATE=1; shift ;;

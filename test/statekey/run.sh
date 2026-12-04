@@ -137,6 +137,28 @@ else
         "adopted: '$(read_inflight_snap tank/t tank/s)'"
 fi
 
+# A-M2 (audit 2026-12-04): is_pvesr_managed decides whether a hold is placed, and a hold on a
+# pvesr dataset wedges Proxmox replication. A probe that FAILED was read as "0 replicate
+# snapshots" = not pvesr and cached for the run. Now: failed = managed (no hold), not cached.
+# zfs and ssh are shell functions here, steered by PV_ZFS / PV_SSH.
+SSH_OPTS=(-o BatchMode=yes)
+zfs() { case "${PV_ZFS:-}" in fail) return 1 ;; repl) printf 'tank/p@__replicate_101-0_1\ntank/p@automated_x\n' ;; *) printf 'tank/p@automated_x\n' ;; esac; }
+ssh() { case "${PV_SSH:-}" in fail) return 255 ;; cut) printf 'tank/p@automated_x\n' ;; repl) printf 'tank/p@__replicate_101-0_1\n__zsa_probe_ok__\n' ;; *) printf 'tank/p@automated_x\n__zsa_probe_ok__\n' ;; esac; }
+# In THIS shell (no subshells), so the cache carries from one call to the next: the failed
+# probe of tank/p must not stop the next call from asking again and answering "plain".
+pv_got=""
+pv() { if is_pvesr_managed "$@" 2>/dev/null; then pv_got="$pv_got managed"; else pv_got="$pv_got plain"; fi; }
+PVESR_MANAGED_CACHE=()
+PV_ZFS=fail pv tank/p; PV_ZFS=ok pv tank/p; PV_ZFS=repl pv tank/q
+pv_got="$pv_got |"
+PV_SSH=fail pv tank/p u h; PV_SSH=cut pv tank/p u h; PV_SSH=ok pv tank/p u h; PV_SSH=repl pv tank/r u h
+pv_got="${pv_got# }"
+if [ "$pv_got" = "managed plain managed | managed managed plain managed" ]; then
+    ok "A-M2: a failed pvesr probe (zfs list, ssh, a cut answer) means no hold and is not cached; a clean answer decides as before"
+else
+    bad "A-M2: pvesr probe on failure" "got: $pv_got" "want: managed plain managed | managed managed plain managed"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

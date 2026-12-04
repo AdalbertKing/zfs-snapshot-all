@@ -314,6 +314,13 @@ elif [ "$rc" -eq 8 ]; then
         "$(tail -n "$DETAIL" "$e" 2>/dev/null)" 2>>"$LOG"
 elif [ "$rc" -ne 0 ] && [ -x "$NOTIFY" ]; then
     "$NOTIFY" "$LABEL" "$(tail -n "$DETAIL" "$e" 2>/dev/null)" 2>>"$LOG"
+elif [ "$rc" -ne 0 ]; then
+    # A-W3 (audit 2026-12-04): a failed run whose notify script is missing or not executable
+    # left only the END marker -- no alert and no word that none was sent. Said in the log and
+    # in syslog, where the operator and the daily report can see it.
+    _u="zfs-job: ALERT NOT SENT -- $LABEL failed (rc=$rc), and the notify script $NOTIFY is missing or not executable"
+    printf '%s\n' "$_u" >>"$LOG" 2>/dev/null
+    command -v logger >/dev/null 2>&1 && logger -p user.err -t zfs-job -- "$_u" 2>/dev/null
 elif [ -n "${tree_moved:-}" ]; then
     _u="zfs-job: guest guard: left out of this run, a pvesr replica here: $tree_moved -- the rest of the tree ran; back those guests up where they run"
     printf '%s\n' "$_u" >>"$LOG" 2>/dev/null

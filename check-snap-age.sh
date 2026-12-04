@@ -295,6 +295,9 @@ parse_duration() {
     local s="$1"
     [[ "$s" =~ ^([0-9]+)([mhd])$ ]] || { echo "invalid duration '$s' (expected <N>m, <N>h, or <N>d)" >&2; return 1; }
     local num="${BASH_REMATCH[1]}" unit="${BASH_REMATCH[2]}"
+    # A-S1b (audit 2026-12-04): a leading zero made bash read the number as octal --
+    # "030m" was 24 minutes, "08h" an arithmetic error. Decimal, always.
+    num=$((10#$num))
     case "$unit" in
         m) echo $((num * 60)) ;;
         h) echo $((num * 3600)) ;;
