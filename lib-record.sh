@@ -186,6 +186,9 @@ record_field_name_ok() {   # <name>
 #
 # server.conf says "edit by hand if needed"; the hand may only set the three
 # fields the package reads from it. Anything else is not a server.conf.
+#
+# TIERS_EDITED (#94, never released) is no longer written or read; it stays
+# allowed so a lab record that unreleased code wrote still loads (A-B62).
 record_field_allowed() {   # <set> <name>
     case "$1" in
     client)

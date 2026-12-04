@@ -8,6 +8,13 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **A changed tier table means the relationship follows no template** (A-B62; replaces #94,
+  which was not released). After Edit -> Schedule -> Set manually the relationship kept naming the
+  template it no longer followed. `set-tiers` now clears the template names in the record; F3 and
+  the relationship windows say "no template", and the edit menu shows what the config keeps.
+  Applying a template again ("Use template", `edit-relation --profile=`) names it again. Without a
+  template, `edit-relation` asks for one (it rebuilds from it), and a new dataset with no dataset
+  in the relationship to copy from is refused instead of taking the `default` template.
 - **Templates: the first copy and the catch-up follow the relationship, not its template** (A-B3,
   A-B7). They took the snapshot family from the template file named in the relationship record,
   also after the relationship had been changed (or imported, with no such file on the host). They
@@ -61,11 +68,6 @@ when they change how the tool is used.
 
 ### Other
 
-- **A tier-table change is shown as one** (#94, lab, 2026-12-03). After Edit -> Schedule -> Set
-  manually the relation kept naming only its template ("d7h24 -- keeps 24 h, 7 days" with a
-  yearly tier in the cron). The record now notes the change (`TIERS_EDITED`, cleared when a
-  template is applied again); F3 and the relation windows say "<template> + tier table changes",
-  and the edit menu shows what the config keeps.
 
 ## [1.0.43] — 2026-12-03
 
