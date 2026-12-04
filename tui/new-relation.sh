@@ -39,9 +39,6 @@ MANUAL_BASE=""; MANUAL_OPS=(); NR_DONE=0
 manual_on() { [ -n "$MANUAL_BASE" ] && [ "$PROFILE" = "$MANUAL_BASE" ]; }
 drop_manual_draft() {
     MANUAL_BASE=""; MANUAL_OPS=()
-    # U136: szablon fastprune powstaje przy planie -- bez założonej relacji nie zostaje.
-    [ -n "${FP_P:-}" ] && [ "$NR_DONE" -ne 1 ] && "$ZB" delete-profile "$FP_P" --yes --if-unused >/dev/null 2>&1
-    FP_P=""
 }
 trap 'drop_manual_draft; rm -rf "$TMPD"' EXIT
 
@@ -298,7 +295,7 @@ raw_default() {
 # --- krok 5: dokąd (tylko backup) ---------------------------------------------
 # Lekcja ze starego kreatora: lista pokazywała cudze lądowiska i podgląd jeździł za
 # kursorem. Tu kandydatów jest mało i każdy ma POWÓD; reszta to "inna ścieżka".
-TARGET=""; PROFILE=""; RNAME=""; ACCT="root"; ACCT_OTHER=""; SRCKEEP=""; FORCE_PASSIVE=0; FASTPRUNE=""; FP_P=""
+TARGET=""; PROFILE=""; RNAME=""; ACCT="root"; ACCT_OTHER=""; SRCKEEP=""; FORCE_PASSIVE=0; FASTPRUNE=""
 EXFAM="__replicate_,vzdump,__migration__"; GRANT=1; MANUAL=0; SRCPROF=""; RAW=0
 # Zamrażanie ma DWIE połowy (zmierzone pve10 <- pve9b, 2026-09-20): szablon, który każe
 # zamrażać, ORAZ zgoda źródła, żeby konto kolektora mogło zamrażać jego gości. Bez zgody
@@ -840,17 +837,16 @@ fp_archives() {   # -> nazwy aktywnych kopii pasywnych na tym hoście, których 
         "$TMPD/rel.all" | sort -u | paste -sd, - | sed 's/,/, /g'
 }
 step_fastprune() { fp_ask "$FASTPRUNE" || return 1; FASTPRUNE="$FP_ANS"; }
-fp_build() {   # FASTPRUNE -> ukryty szablon FP_P (kopia PROFILE); 1 = błąd (okno pokazane)
-    if [ -z "$FASTPRUNE" ] || [ "$MODE" != snaponly ]; then
-        [ -n "$FP_P" ] && "$ZB" delete-profile "$FP_P" --yes >/dev/null 2>&1
-        FP_P=""; return 0
-    fi
-    local name="relacja-$RNAME-fastprune"
-    load_profiles
-    fp_save "$PROFILE" "$FASTPRUNE" "$name" "$RNAME" || return 1
-    # nazwa relacji zmieniona po poprzednim planie: stara kopia szablonu nie zostaje
-    [ -n "$FP_P" ] && [ "$FP_P" != "$name" ] && "$ZB" delete-profile "$FP_P" --yes >/dev/null 2>&1
-    FP_P="$name"
+# A-B64 (audyt 2026-12-04: żadnych ukrytych szablonów): krótka retencja nie robi już kopii
+# szablonu (relacja-<NAZWA>-fastprune). Relacja powstaje z wybranego szablonu, a po utworzeniu
+# config -> show-tiers -> fp_ops -> set-tiers, jak w oknie zmiany relacji (fp_run niżej).
+fp_on() { [ -n "$FASTPRUNE" ] && [ "$MODE" = snaponly ]; }
+fp_run() {   # po utworzeniu: krótka retencja na config relacji; rc jak set-tiers (log do $1)
+    fp_on || return 0
+    "$ZB" show-tiers "$RNAME" --json >"$TMPD/fp.json" 2>>"$1" || { echo "show-tiers $RNAME: $(T 'odmowa')" >>"$1"; return 1; }
+    local -a ops=(); mapfile -t ops < <(fp_ops "$TMPD/fp.json" "$FASTPRUNE")
+    [ "${#ops[@]}" -gt 0 ] || { echo "$(T 'krótka retencja: config relacji nie ma szczebli z migawkami')" >>"$1"; return 1; }
+    "$ZB" set-tiers "$RNAME" "${ops[@]}" --yes >>"$1" 2>&1
 }
 chain_ans() {   # -> chain | own | "" (brak odpowiedzi dla obecnego koszyka)
     # IFS ze spacją: CHAIN_FOR zapisano "${B_ROOT[*]}" przy zwykłym IFS, a build_argv woła tę
@@ -1282,7 +1278,7 @@ build_argv() {   # [install] -> ARGV[]
     if [ "$MODE" = sync ]; then ARGV+=("--mode=sync")
     elif [ "$MODE" = snaponly ]; then ARGV+=("--mode=snaponly")
     elif [ "$MODE" != local ]; then ARGV+=("--target=$TARGET" "--landing=$(landing)"); fi
-    [ -n "$PROFILE" ] && ARGV+=("--profile=${FP_P:-$PROFILE}")
+    [ -n "$PROFILE" ] && ARGV+=("--profile=$PROFILE")
     [ -n "$SRCPROF" ] && ARGV+=("--source-profile=$SRCPROF")
     [ -n "$RNAME" ] && ARGV+=("--name=$RNAME")
     [ "$RECURSION" = atomic ] && ARGV+=("--recursive=atomic")
@@ -1327,6 +1323,7 @@ manual_cmd() {
     manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ] || return 0
     local a; printf '%s ' "$(shq "$ZB")" set-tiers "$(shq "$RNAME")"; for a in "${MANUAL_OPS[@]}"; do printf '%s ' "$(shq "$a")"; done; echo "--yes"
 }
+fp_cmd() { fp_on && echo "$(shq "$ZB") set-tiers $(shq "$RNAME") $(Tv '<każdy szczebel> --retain=-h$FASTPRUNE --prune-schedule=<min> * * * *' '$FASTPRUNE' "$FASTPRUNE") --yes"; }
 manual_words() { manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ] && printf ' + %s %s' "$(T 'tabela:')" "${MANUAL_OPS[*]}"; }
 # U31 (kampania 2026-10-19): plan kopii lokalnej (local-backup) wkleja CAŁY kandydat configu
 # i CAŁY blok crona hosta -- na pve10 331 linii, w tym relacje ab i cb. W oknie zostają sekcje
@@ -1444,7 +1441,7 @@ summary_text() {
         echo
         echo "$(T 'Komenda (to samo wpisałbyś z palca):')"
         cmd_oneline; echo
-        manual_cmd
+        manual_cmd; fp_cmd
         case " ${ARGV[*]} " in *" --exclude-child="*) echo "(^$(T nazwa)\$ $(T '= dokładnie ten dataset, nie łapie np. ...disk-01)')" ;; esac
         return 0
     fi
@@ -1457,7 +1454,7 @@ summary_text() {
     echo
     echo "$(T 'Komenda (to samo wpisałbyś z palca):')"
     cmd_oneline; echo
-    manual_cmd
+    manual_cmd; fp_cmd
     case " ${ARGV[*]} " in *" --exclude-child="*) echo "(^$(T nazwa)\$ $(T '= dokładnie ten dataset, nie łapie np. ...disk-01)')" ;; esac
     return 0
 }
@@ -1501,7 +1498,6 @@ step_summary() {    # 0 = wykonano (RC_RUN), 1 = wstecz, 2 = do datasetów, 3 = 
         # w poprzednim oknie... Uruchom?”. Karta przed UTWÓRZ jest już podsumowaniem; teraz
         # po UTWÓRZ jest jedno okno: zdanie po polsku, komenda, ostrzeżenia czasownika i
         # Uruchom. Pełny plan (sekcje configu, linie crona) idzie do pliku obok dziennika.
-        fp_build || return 1
         build_argv install
         summary_text >"$TMPD/summary.txt"
         check_pruners; rc=$?
@@ -1542,7 +1538,7 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
           if [ "$NOCOPY" -eq 1 ]; then echo "$(Tv 'Cel: brak (same migawki).  Szablon: $PROFILE.' '$PROFILE' "$PROFILE")"
           # Kampania 2026-10-22: migawki zdalne dostawały zdanie lustra ("ta sama ścieżka").
           elif [ "$MODE" = snaponly ]; then echo "$(Tv 'Bez kopii: migawki na $HOST, jego datasety.  Szablon: $PROFILE.' '$HOST' "$(hostw)" '$PROFILE' "$PROFILE")"
-               [ -n "$FP_P" ] && echo "$(Tv 'Krótka retencja $FASTPRUNE h: szablon relacji $FP_P (kopia $PROFILE).' '$FASTPRUNE' "$FASTPRUNE" '$FP_P' "$FP_P" '$PROFILE' "$PROFILE")"
+               fp_on && echo "$(Tv 'Krótka retencja $FASTPRUNE h: po utworzeniu set-tiers na każdy szczebel z configu relacji (jak w oknie zmiany).' '$FASTPRUNE' "$FASTPRUNE")"
           else echo "$(T 'Cel:') ${TARGET:-$(T '(lustro: ta sama ścieżka)')}.  $(Tv 'Trzyma tutaj: $PROFILE.  U źródła:' '$PROFILE' "$PROFILE") $(if is_passive_copy; then T 'nic (pasywnie)'; else printf '%s' "${SRCPROF:-$(T 'jak tutaj')}"; fi)."; fi
           if [ "$MODE" != snaponly ] && [ "$NOCOPY" -eq 0 ] && { is_passive_copy || passive_forced; }; then
               echo "$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')"; fi
@@ -1597,6 +1593,13 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
                 : >"$TMPD/run3.log"
                 run_progress "$(Tv 'Nowa relacja '\''$RNAME'\'': tabela szczebli' '$RNAME' "$RNAME")" "$TMPD/run3.log" "$ZB" set-tiers "$RNAME" "${MANUAL_OPS[@]}" --yes || RC_RUN=$?
                 cat "$TMPD/run3.log" >>"$TMPD/run.log"
+            fi
+            # A-B64: krótka retencja na config relacji (po tabeli "Ręcznie", więc obejmuje i jej szczeble).
+            if [ "$RC_RUN" -eq 0 ] && fp_on; then
+                : >"$TMPD/run4.log"
+                info "$(Tv 'Nowa relacja '\''$RNAME'\'': krótka retencja' '$RNAME' "$RNAME")" "$(Tv 'Krótka retencja $FASTPRUNE h na każdy szczebel...' '$FASTPRUNE' "$FASTPRUNE")"
+                fp_run "$TMPD/run4.log" || RC_RUN=$?
+                cat "$TMPD/run4.log" >>"$TMPD/run.log"
             fi
             # DZIENNIK DLA F3 Ins (owner note 5): TUI ustawia ZFS_TUI_LOG na
             # sciezke ~/.zfs-tui/new-relation-<stamp>.log; dopisujemy do niego, zeby wynik biegu

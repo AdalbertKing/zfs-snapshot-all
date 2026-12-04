@@ -3798,6 +3798,8 @@ case "$1" in
     delete-profile) echo "delete-profile: ok (atrapa)" ;;
     set-datasets)   echo ">>> atrapa: set-datasets" ;;
     set-tiers)      echo ">>> atrapa: set-tiers" ;;   # A-B63: "Ręcznie" po utworzeniu
+    # A-B64: krótka retencja po utworzeniu czyta config relacji -- kształt d7h24
+    show-tiers)     echo '{"target":[{"name":"hourly","send_schedule":"0 * * * *","prune_schedule":"21 * * * *","monitor_warn":"90m","monitor_crit":"150m"},{"name":"daily","send_schedule":"10 1 * * *","prune_schedule":"31 1 * * *","monitor_warn":"26h","monitor_crit":"30h"}]}' ;;
     *)              echo "atrapa zb: nieznany czasownik $1" >&2; exit 9 ;;
 esac
 EOF
@@ -4096,8 +4098,9 @@ else
 fi
 
 # U136 (wlasciciel 2026-11-04: fastprune w Zaawansowanych, jedno pole): migawki zdalne,
-# N=24 -- kreator robi ukryty szablon relacja-<nazwa>-fastprune z wybranego (d7h24): kazdy
-# szczebel retain=-h24, bez keep, czyszczenie co godzine; monitor zdjety tylko z dobowego
+# N=24. A-B64 (audyt 2026-12-04, zadnych ukrytych szablonow): relacja powstaje z wybranego
+# szablonu (--profile=d7h24), a po utworzeniu config -> show-tiers -> fp_ops -> set-tiers: kazdy
+# szczebel retain=-h24, czyszczenie co godzine o jego minucie; monitor zdjety tylko z dobowego
 # (odstep 24 h >= N), godzinowy go zachowuje. Kontrola: SOWO (bez fastprune) -- --profile=d7h24.
 FPA="0${T}snaponly
 0${T}192.168.28.98
@@ -4130,12 +4133,16 @@ if has "$FPW" 'UWAGA: na tym hoście NIE MA kopii pasywnej z hdd/test-kreator' &
 else
     bad "new-relation U136: archiwum w planie" "$(printf '%s' "$FPW" | grep -oE '(UWAGA: na tym|Archiwum na tym)[^~]{0,120}' | head -2)" "$(printf '%s' "$FPW2" | grep -oE '(UWAGA: na tym|Archiwum na tym)[^~]{0,120}' | head -2)"
 fi
-FPH='--tier=hourly --retain=-h24 --keep= --prune_schedule=21 * * * * --tier=daily'
-FPD='--tier=daily --retain=-h24 --keep= --prune_schedule=21 * * * * --monitor_warn= --monitor_crit='
-if has "$FPO" 'CMD: ' && has "$FPO" '--profile=relacja-pve9b-fastprune' && has "$FPZ" '--from=d7h24 --as=relacja-pve9b-fastprune --hidden --force' \
-   && has "$FPZ" "$FPH" && has "$FPZ" "$FPD" && has "$FPW" 'd7h24 -- krótka retencja 24 h' \
+# Ten sam przebieg jeszcze raz (prawa domyslnie nadawane stad): instalacja atrapy przechodzi,
+# wiec widac krok po utworzeniu.
+FPB="$FPA"
+FPO=$(nr_run "$FPB" NR_TREE="$NRTK|goto:hdd/backups,enter"); FPZ="$(cat "$NR/zb.log")"
+FPS='set-tiers pve9b --tier=hourly --retain=-h24 --prune-schedule=21 * * * * --tier=daily --retain=-h24 --prune-schedule=31 * * * * --monitor-warn= --monitor-crit= --yes'
+if has "$FPO" 'CMD: ' && has "$FPO" '--profile=d7h24 ' && ! has "$FPZ" 'fastprune' && ! has "$FPZ" '--hidden' \
+   && ! printf '%s\n' "$FPZ" | grep -q '^save-profile' && printf '%s\n' "$FPZ" | grep -qx 'show-tiers pve9b --json' \
+   && printf '%s\n' "$FPZ" | grep -qxF -- "$FPS" && has "$FPW" 'd7h24 -- krótka retencja 24 h' \
    && has "$SOWO" '--profile=d7h24' && ! has "$SOWO" 'fastprune'; then
-    ok "new-relation U136: migawki zdalne, Zaawansowane -> fastprune 24 -- szablon relacja-pve9b-fastprune z d7h24: retain -h24 i czyszczenie co godzine w kazdym szczeblu, monitor zdjety z dobowego, godzinowy zostaje; bez fastprune --profile=d7h24"
+    ok "new-relation U136 (A-B64): migawki zdalne, Zaawansowane -> fastprune 24 -- relacja z d7h24, po utworzeniu set-tiers z configu: retain -h24 i czyszczenie co godzine o minucie szczebla, monitor zdjety z dobowego, godzinowy zostaje; bez ukrytego szablonu; bez fastprune --profile=d7h24"
 else
     bad "new-relation U136 fastprune" "CMD: $(printf '%s' "$FPO" | grep 'CMD:')" "zb: $FPZ" "$(printf '%s' "$FPW" | grep -o -e '--title ~ [^~]*' | head -14 | tr '\n' ';')"
 fi
