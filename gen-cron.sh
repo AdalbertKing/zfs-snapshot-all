@@ -1253,16 +1253,39 @@ lint_ssh_flags() {
         *:*) ;;
         *) warn "$ctx: ssh_flags is set but scope '$scope' has no ':' -- delsnaps.sh only opens ssh for entries that look remote, so this has no effect unless the scope itself is missing a host prefix" ;;
     esac
-    for tok in $flags; do
+    # A-S5 (audit 2026-12-04): only words starting with '-' used to be checked,
+    # so any VALUE passed -- and the whole string is pasted into the cron line,
+    # where a shell runs it on every run (`$(...)`, `;`, quotes; `%` cuts a cron
+    # line). Now each option takes exactly one value; a port is a number, any
+    # other value uses a plain set of characters (paths, host aliases,
+    # cipher names, Key=Value). read -a, not `for in $flags`: no globbing.
+    local -a _toks; local _want=""
+    read -r -a _toks <<< "$flags"
+    for tok in "${_toks[@]}"; do
+        if [ -n "$_want" ]; then
+            if [ "$_want" = -p ]; then
+                case "$tok" in
+                    [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) ;;
+                    *) die "$ctx: ssh_flags -p '$tok' -- a port number" ;;
+                esac
+            else
+                case "$tok" in
+                    -*|*[!A-Za-z0-9._/@:=,+-]*) die "$ctx: ssh_flags $_want '$tok' -- the value may use letters, digits and . _ / @ : = , + - only, and must not start with '-' (it is written into a cron line)" ;;
+                esac
+            fi
+            _want=""; continue
+        fi
         case "$tok" in
-            -p|-k|-c|-K|-O) ;;
+            -p|-k|-c|-K|-O) _want="$tok" ;;
             -R) die "$ctx: ssh_flags has -R -- use this section's own 'recursive = yes' instead" ;;
             -F) die "$ctx: ssh_flags has -F -- use this section's own 'clear_cut = yes' instead" ;;
             -B) die "$ctx: ssh_flags has -B -- bookmark mode is [prune-bookmarks:], not a flag to add here" ;;
             -n) die "$ctx: ssh_flags has -n (dry-run) -- never actually prunes anything as a recurring job" ;;
             -*) die "$ctx: ssh_flags has '$tok' -- only -p/-k/-c/-K/-O are accepted here (SSH connection options); retention and recursion have their own fields" ;;
+            *) die "$ctx: ssh_flags has '$tok' where an option was expected -- -p/-k/-c/-K/-O, each followed by one value" ;;
         esac
     done
+    [ -z "$_want" ] || die "$ctx: ssh_flags ends with $_want and no value"
 }
 
 # cron2conf.sh carries a byte-identical copy of this, deliberately -- it is
@@ -2343,10 +2366,12 @@ build_excluded_section() {
     local sec="$1" prefix="$2" keep
     ini_has "$sec" keep || die "[excluded:$prefix] has no 'keep' (how many NEWEST to protect: a number, or 'all')"
     keep="$(trim "$(ini_get "$sec" keep)")"
+    # A-S5 (audit 2026-12-04): `[1-9][0-9]*` is a glob, not a number -- it let
+    # `12abc` and `12$(...)` through into `-P "prefix:keep"` in the cron line.
     case "$keep" in
-        all|0|[1-9]|[1-9][0-9]*) ;;
         "") die "[excluded:$prefix]: 'keep' is set but blank -- use a number, or 'all'" ;;
-        *) die "[excluded:$prefix]: keep='$keep' -- expected a non-negative integer or 'all'" ;;
+        all|0) ;;
+        0*|*[!0-9]*) die "[excluded:$prefix]: keep='$keep' -- expected a non-negative integer or 'all'" ;;
     esac
     PROTECT_FLAGS="$PROTECT_FLAGS-P \"$prefix:$keep\" "
 }
@@ -5761,6 +5786,16 @@ emit_monitor
 # whose whole point was a monitor-only config.
 [ "${#JOB_LINES[@]}" -gt 0 ] || [ "${#RETAIN_LINES[@]}" -gt 0 ] || [ "${#MONITOR_LINES[@]}" -gt 0 ] \
     || die "no send/prune/monitor rules resolved from $CONFIG"
+
+# A-S6 (audit 2026-12-04): in a crontab an unescaped `%` ends the command and
+# feeds the rest to its stdin -- a value carrying one would silently cut a job
+# line. Nothing this generator writes uses `%` itself, so any `%` came from the
+# config: refuse it here, whatever field it rode in on.
+for _pl in "${JOB_LINES[@]}" "${RETAIN_LINES[@]}" "${MONITOR_LINES[@]}"; do
+    case "$_pl" in
+        *%*) die "a value from $CONFIG puts '%' into a cron line (cron cuts the command there): $_pl" ;;
+    esac
+done
 
 if [ "$INSTALL" -eq 1 ]; then
     install_crontab

@@ -1137,7 +1137,9 @@ it alarms on a healthy job every cycle and is refused.
 **`ssh_flags = <-p/-k/-c/-K/-O only>`** gives a `[prune:]` or `[prune-bookmarks:]` section's remote
 scope `delsnaps.sh`'s ssh options (port, known_hosts, cipher, private key, extra `-o`). It is
 deliberately narrow: `-R`/`-F`/`-B`/`-n` are rejected because they have their own field
-(`recursive=`/`clear_cut=`) or section type (`-B` is what `[prune-bookmarks:]` is). On a scope with
+(`recursive=`/`clear_cut=`) or section type (`-B` is what `[prune-bookmarks:]` is). Each option takes
+exactly one value: a port is a number, any other value only letters, digits and `. _ / @ : = , + -`
+(the value is written into the cron line). On a scope with
 no `:` it is a warning, not a rejection. The use for `[prune-bookmarks:]`: a `snapget.sh` pull's
 bookmarks accumulate on the *remote* source, so cleaning one up needs to reach that host. Two
 remote scopes that share schedule, pattern, age and recursion but have different `ssh_flags` do

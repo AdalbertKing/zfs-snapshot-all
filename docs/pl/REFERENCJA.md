@@ -1154,7 +1154,9 @@ cyklu i jest odrzucany.
 **`ssh_flags = <tylko -p/-k/-c/-K/-O>`** daje zdalnemu zakresowi sekcji `[prune:]` lub
 `[prune-bookmarks:]` opcje ssh `delsnaps.sh` (port, known_hosts, szyfr, klucz prywatny, dodatkowe
 `-o`). Jest celowo wąskie: `-R`/`-F`/`-B`/`-n` są odrzucane, bo mają własne pole
-(`recursive=`/`clear_cut=`) albo własny typ sekcji (`-B` to właśnie `[prune-bookmarks:]`). Na zakresie
+(`recursive=`/`clear_cut=`) albo własny typ sekcji (`-B` to właśnie `[prune-bookmarks:]`). Każda opcja
+ma dokładnie jedną wartość: port to liczba, pozostałe wartości tylko litery, cyfry i `. _ / @ : = , + -`
+(wartość trafia do linii crona). Na zakresie
 bez `:` jest to ostrzeżenie, a nie odrzucenie. Zastosowanie dla `[prune-bookmarks:]`: bookmarki
 pobrania `snapget.sh` gromadzą się na *zdalnym* źródle, więc ich wyczyszczenie wymaga dotarcia do
 tego hosta. Dwa zdalne zakresy, które mają ten sam harmonogram, wzorzec, wiek i rekursję, ale różne
