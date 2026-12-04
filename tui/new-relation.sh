@@ -937,8 +937,8 @@ rname_default() {
     else echo "${HOSTNAME_R:-$HOST}"; fi
 }
 # RĘCZNIE (P4, właściciel 2026-10-09: relacja "z szablonu i ręcznie"): ta sama tabela co
-# szablon na F5 (sposób, wszystkie szczeble, liczby, zamrażanie); wynik = ukryty szablon
-# relacja-<NAZWA> (save-profile --hidden), F5 go nie pokazuje. 0 = zapisany, 1 = wstecz.
+# szablon na F5 (sposób, wszystkie szczeble, liczby, zamrażanie); wynik = słowa set-tiers
+# (MANUAL_OPS) nałożone na config po utworzeniu, bez szablonu (A-B63). 0 = zapisany, 1 = wstecz.
 step_manual() {
     local base
     base="$PROFILE"
