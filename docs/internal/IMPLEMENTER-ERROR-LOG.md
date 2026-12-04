@@ -179,7 +179,7 @@ lab host is a loop device over a file or a spare disk, never a zvol of the same 
 never a file that itself lives on that host's ZFS. The file's directory is ext4 or tmpfs;
 `df -T` says so before `zpool create`.
 
-*Evidence: E125, E126, E151 (a file in a ZFS-backed `/var/tmp`), E162 (a hermetic suite run as root on a lab host wrote its stubs into `/usr/bin`).*
+*Evidence: E125, E126, E151 (a file in a ZFS-backed `/var/tmp`), E162 (a hermetic suite run as root on a lab host wrote its stubs into `/usr/bin`), E166 (records cleared on pve2 before the code that reads them), E167 (a backup that copied a media key).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2311,6 +2311,35 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E167 — the backup before the pve2 cleanup took a media key with it (2026-12-04, R17)
+
+**Genesis.** Before clearing the four template names on pve2 (owner: "Tak, posprzątaj pve2") I
+copied the whole `/etc/zfs-snapshot-all` to `/root/audyt-szablony-20261204-175102/`. That copy
+holds `etc/keys/pve2-weekly-rotate.key`, a second copy of a media key. The cleanup did not touch
+keys. Found by the audit (stage 4, point 1.3), not by me.
+
+**Cause.** "Back up before a change" applied to a directory instead of to the change. A key copied
+to another path is one more place it can leak from, and nobody cleans it up later.
+
+**Rule.** R17. A backup before a production change covers what the change touches -- the named
+files and records -- never a whole directory that holds keys. Deleting the existing copy needs the
+owner's word.
+
+### E166 — production records cleared before the code that reads them was deployed (2026-12-04, R17)
+
+**Genesis.** On pve2 (1.0.43) I set `PROFILE=''` in four records before the A-B62 release that
+handles an empty name was deployed. On 1.0.43, `edit-relation` without `--profile` and the GUI's
+"Harmonogram" rebuild such a relationship from `default`, which is a different snapshot family for
+`pve2-bim` and `pve2-nextcloud`. The audit's stage 1 point 1.4 had named that order; the audit
+caught it again at stage 4 (point 1.1). Until the release: no schedule change on those
+relationships.
+
+**Cause.** The cleanup was planned as data work separate from the release. Data in the new shape
+is only safe for code that already understands that shape.
+
+**Rule.** R17. On a production host the order is code first, then records. A record in a shape
+the deployed version does not handle waits for the deployment.
 
 ### E165 — `set-tiers` run from `/dev/shm` wrote that path into the lab crontab (2026-12-04, R2, repeat of E60)
 
