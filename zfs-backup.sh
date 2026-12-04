@@ -8413,11 +8413,14 @@ cmd_set_tiers() {
     fi
     EDIT_RELATION_NAME="$name"
     atomic_replace_and_install "$cronfile" "$workfile"
-    # #94 (lab, 2026-12-03): the tiers now differ from the template the record names, and the GUI
-    # showed only the template ("d7h24 -- keeps 24 h, 7 days" with a yearly tier in the cron).
-    # The record says so; applying a template again (activate-client regeneration) clears it.
-    write_client_field TIERS_EDITED 1 >> "$cpath" \
-        || log "!!! set-tiers: the tiers are changed, but $cpath could not be updated to say so -- the GUI still names only the template"
+    # A-B62 (audit 2026-12-04, owner: "a changed table = a relationship without a template"):
+    # the tiers no longer are any template's, so the record names none. Applying a template
+    # again (edit-relation --profile=, "Użyj szablonu") writes its name back. Replaces #94's
+    # TIERS_EDITED marker, which kept the old name next to a note that it was not true.
+    # The record is read last-assignment-wins: empty values are WRITTEN, not left out.
+    { write_client_field PROFILE "" && write_client_field SOURCE_PROFILE ""; } >> "$cpath" \
+        || log "!!! set-tiers: the tiers are changed, but $cpath could not be updated -- the record still names the template it no longer follows"
+    log "set-tiers: '$name' now follows no template (its own tier table); 'save-profile --from-relation=$name' makes one of it"
     # A tier ADDED here takes NO snapshot now (variant C, owner 2026-11-01 (U137)): changing a
     # relationship freezes nothing and creates nothing; the tier's first snapshot is its
     # first cron run. (The monitor reading such a tier as waiting, not stale, is U137 C2.)
@@ -14744,7 +14747,6 @@ $PROBE_DETAIL"
         if [ "$rerender" -eq 1 ]; then
             write_client_field PROFILE        "${PROFILE:-}"
             write_client_field SOURCE_PROFILE "${SOURCE_PROFILE:-}"
-            write_client_field TIERS_EDITED   ""   # #94: the template's tiers again
         fi
         write_client_field CRON_CONFIG        "$cronfile"
         write_client_field INSTALLED_ENDPOINT "$ACTIVE_ENDPOINT"
@@ -14866,7 +14868,7 @@ cmd_activate_client() {
         [ "$edit_profile_given" -eq 1 ] && PROFILE="$edit_profile"
         [ "$edit_src_given" -eq 1 ] && SOURCE_PROFILE="$edit_src"
         [ -n "${PROFILE:-}" ] \
-            || die "edit-relation: '$name' has no recorded profile (it predates the field) -- say which one with --profile=NAME. Nothing was changed."
+            || die "edit-relation: '$name' follows no template (its tier table was changed, or the record predates the field) -- edit-relation rebuilds the relationship FROM a template, so name one with --profile=NAME. To change its tiers without a template: set-tiers $name. Nothing was changed."
         profile_validate_file "$(profile_file "$PROFILE")" "$GENCRON" \
             || die "edit-relation: --profile='$PROFILE': $PROFILE_ERR"
     fi
@@ -14994,6 +14996,11 @@ cmd_activate_client() {
         apply_client_profile_choice 1 "$PROFILE"
         PROFILE_LOADED=""
         client_section_plan "$workfile" "$name" "$is_new_relationship"
+    elif [ "$is_new_relationship" -eq 0 ] && [ "${#PLAN_REGEN_DS[@]}" -gt 0 ]; then
+        # A-B62: no sibling to clone and no template recorded. This rendered the new
+        # dataset(s) from the global default before (the 2026-10-08 failure above, by
+        # another road) -- a template is used only when someone chooses it.
+        die "activate-client: '$name' follows no template and has no dataset whose sections the new one(s) (${PLAN_REGEN_DS[*]}) could take -- name the template to build them from: zfs-backup.sh edit-relation $name --profile=<template>. Nothing was changed."
     fi
     [ "$regen" -eq 1 ] && drop_own_relation_templates "$workfile" "$name"
     # X27 S2: the relationship is its [relation:] block -- an existing one must already
@@ -15304,7 +15311,6 @@ cmd_activate_client() {
         if [ "$regen" -eq 1 ]; then
             write_client_field PROFILE        "${PROFILE:-}"
             write_client_field SOURCE_PROFILE "${SOURCE_PROFILE:-}"
-            write_client_field TIERS_EDITED   ""   # #94: the template's tiers again
         fi
     } > "$(record_tmp "${cpath}.new")" && record_publish "${cpath}.new" "$cpath"
 
@@ -17216,7 +17222,12 @@ cmd_edit_relation() {
     if [ "$(record_get "$(client_conf_path "$name")" RUX_MODE 2>/dev/null)" = local ]; then
         # A LOCAL relationship: the same local-backup that made it, re-described with
         # the new profile (L2, 2026-10-09). --plan shows, --yes installs.
-        local how=0 b; local_relation_argv "$name"
+        local how=0 b _gp=0; local_relation_argv "$name"
+        # A-B62: the rebuild below is local-backup --replace, which takes the default template
+        # when none is named -- the same refusal as activate-client's regeneration.
+        for b in "$@"; do case "$b" in --profile=?*) _gp=1 ;; esac; done
+        [ "$_gp" -eq 1 ] || [ -n "$(record_get "$(client_conf_path "$name")" PROFILE 2>/dev/null)" ] \
+            || die "edit-relation: '$name' follows no template (its tier table was changed) -- edit-relation rebuilds the relationship FROM a template, so name one with --profile=NAME. To change its tiers without a template: set-tiers $name. Nothing was changed."
         for b in "$@"; do
             case "$b" in
                 --plan) how=plan ;; --yes|-y) [ "$how" = plan ] || how=1 ;;
@@ -22790,7 +22801,6 @@ status_pair_label_from_config() {   # <client name> -> the pair_label of the fir
 status_json_record() {   # <client record path> <ask the peer: 0|1>
     (
     local ask="$2"
-    TIERS_EDITED=""   # #94: an older record has no such line; nothing inherited from the caller
     # THE RECORD LOAD IS A GATE. record_load returns non-zero for a malformed
     # value and dies for a field outside the per-record allowlist -- both are the
     # parser REFUSING the file as data. Its status was not read here
@@ -22834,7 +22844,6 @@ status_json_record() {   # <client record path> <ask the peer: 0|1>
     jsonw_field peer_pair_state    "$peerstate"
     jsonw_field profile            "${PROFILE:-}"
     jsonw_field source_profile     "${SOURCE_PROFILE:-}"
-    jsonw_field tiers_edited       "${TIERS_EDITED:-}"   # #94: "1" = set-tiers changed the template's tiers
     jsonw_field client_target      "${CLIENT_TARGET:-}"
     # The directory under the target the copies land in (snapget_local_base) -- the
     # GUI rebuilt it from peer_host and showed a path that does not exist once the

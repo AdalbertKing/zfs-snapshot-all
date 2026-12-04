@@ -64,13 +64,12 @@ try:
 except Exception:
     st = {}
 with open(tmpd + "/st.tsv", "w", encoding="utf-8", newline="\n") as f:
-    f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (st.get("state") or "-", st.get("profile") or "-", st.get("source_profile") or "-",
+    f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (st.get("state") or "-", st.get("profile") or "-", st.get("source_profile") or "-",
                                         st.get("peer_host") or "-",
                                         # "konto@host:dataset" -> "dataset" (sam dataset do drzewa)
                                         ",".join(x.rsplit(":", 1)[-1] for x in (st.get("sources") or [])) or "-",
                                         "1" if (str(st.get("passive") or "") == "1" or st.get("mode") == "sync") else "0",
-                                        st.get("client_target") or "-", st.get("mode") or "-", st.get("local_user") or "-",
-                                        "1" if st.get("tiers_edited") == "1" else "0"))   # #94
+                                        st.get("client_target") or "-", st.get("mode") or "-", st.get("local_user") or "-"))
 d = json.load(open(sys.argv[2], encoding="utf-8"))
 rows = []
 with open(tmpd + "/prof.json.tiers", "w", encoding="utf-8", newline="\n") as tf, \
@@ -104,8 +103,8 @@ geom
 info "$T_CHG" "$(T 'Czytam relację i szablony...')"
 "$ZB" status "$NAME" --json >"$TMPD/st.json" 2>/dev/null
 load_lists || { wt --title "$(T 'Szablony niedostępne')" --msgbox "$(T 'Lista szablonów nie odpowiedziała:\n')$(tail -3 "$TMPD/prof.err")" 12 "$W"; exit 1; }
-IFS=$'\t' read -r STATE CUR_P CUR_S PEER SRCS MIRROR TGT RMODE ACCT_U TIERS_ED <"$TMPD/st.tsv" || { STATE=-; CUR_P=-; CUR_S=-; PEER=-; SRCS=-; MIRROR=0; TGT=-; RMODE=-; ACCT_U=-; TIERS_ED=0; }
-ACCT_U="${ACCT_U%$'\r'}"; TIERS_ED="${TIERS_ED%$'\r'}"
+IFS=$'\t' read -r STATE CUR_P CUR_S PEER SRCS MIRROR TGT RMODE ACCT_U <"$TMPD/st.tsv" || { STATE=-; CUR_P=-; CUR_S=-; PEER=-; SRCS=-; MIRROR=0; TGT=-; RMODE=-; ACCT_U=-; }
+ACCT_U="${ACCT_U%$'\r'}"
 # MIGAWKI ZDALNIE (snaponly, REV-20261017-152 runda 3; właściciel 2026-10-18: ta sama
 # ścieżka 'e' co każda relacja). Szablon JEST tu retencją źródła (celu nie ma), więc
 # po szablonie nie ma drugiego okna "w źródle kopii", a "Ustawienia kopiowania" (łącze,
@@ -199,10 +198,12 @@ fi
 # w każdym rodzaju relacji: drzewo -> pozycje (basket_entries) -> jedno set-datasets.
 RECURSION=flat; BASKET_NO_MODE=1; BASKET_NO_EXC=0
 title() { T 'Zmień relację %s -- %s' "$NAME" "$2"; }
+no_template() {   # A-B62: set-tiers zeruje PROFILE; stary ukryty szablon relacji to też nie wybrany szablon
+    [ -z "$CUR_P" ] || [ "$CUR_P" = "$HNAME" ]
+}
 cur_words() {   # słowa o obecnym szablonie celu
-    if [ "$CUR_P" = "$HNAME" ]; then echo "$(T 'własne ustawienia relacji (tabela szczebli)')"
-    elif [ "${TIERS_ED:-0}" = 1 ]; then echo "$(T '%s + zmiany w tabeli szczebli' "${CUR_P:-$(T '<nie zapisany>')}")"   # #94
-    else echo "${CUR_P:-$(T '<nie zapisany>')}"; fi
+    if no_template; then echo "$(T 'bez szablonu')"
+    else echo "$CUR_P"; fi
 }
 
 # X24 (właściciel 2026-10-14): "szablon nadpisuje zmiany -- to logiczne. Brać liczby z
@@ -847,7 +848,7 @@ while :; do
     fi
     _sz="$(cur_words)"
     _pw="$(awk -F'\t' -v n="$CUR_P" '$1==n{print $2; exit}' "$TMPD/prof.tsv" 2>/dev/null | sed -e "s/^$CUR_P  *//" -e 's/  */ /g')"
-    [ "${TIERS_ED:-0}" = 1 ] && _pw="$(cfg_words)"   # #94: the template's words are not what is installed
+    no_template && _pw="$(cfg_words)"   # A-B62: bez szablonu słowa idą z configu relacji
     [ -n "$_pw" ] && _sz="$_sz -- $_pw"
     [ "${#P_EDIT[@]}" -gt 0 ] && [ -z "$P_FP" ] && _sz="$(cur_words) -> $P_EDIT_WORDS $_zm"
     [ "${#P_RARGS[@]}" -gt 0 ] && _sz="$_sz, $(T tabela) $_zm"

@@ -1519,18 +1519,15 @@ def pl_relacje(n):
     return _(u"%d relacji") % n
 
 
-def profile_word(name, rel_name=None, edited=False):
-    """Szablon relacji słowami: ukryty szablon relacji (relacja-<NAZWA>, P4) to
-    'własne ustawienia (tabela)', nie nazwa pliku. edited (#94, rekord TIERS_EDITED=1):
-    set-tiers zmienił szczeble szablonu -- sama nazwa szablonu mówiła nieprawdę."""
+def profile_word(name, rel_name=None):
+    """Szablon relacji słowami. A-B62 (audyt 2026-12-04, właściciel: zmieniona tabela =
+    relacja bez szablonu): set-tiers zeruje nazwę w rekordzie, więc pusta nazwa to
+    'bez szablonu'; tak samo stary ukryty szablon relacji (relacja-<NAZWA>, P4) -- to nie
+    szablon, który ktoś wybrał. Zastępuje dopisek #94 (TIERS_EDITED)."""
     if not name:
-        return "?"
-    # X19 (wlasciciel 2026-10-14): szczeble zyja w CONFIGU relacji; nazwa szablonu mowi
-    # tylko, z czego relacja POWSTALA -- ukryty szablon relacji to "wlasne ustawienia".
+        return _(u"bez szablonu")
     if rel_name and name.startswith("relacja-%s" % rel_name):
-        return _(u"własne ustawienia relacji")
-    if edited:
-        return _(u"%s + zmiany w tabeli szczebli") % name
+        return _(u"bez szablonu")
     return name
 
 
@@ -3453,7 +3450,7 @@ def rel_panel_pairs(row, data, now, ch):
             pairs.append((_(u"Kopia"), _(u"brak -- migawki i ich retencja zostają na źródle")))
     accts = sorted({j.get("account", "") for j in row["jobs"] if j.get("account")})
     pairs.append((_(u"Konto"), rel.get("local_user") or ", ".join(accts) or "?"))
-    prof = profile_word(rel.get("profile"), rel.get("name"), rel.get("tiers_edited") == "1")
+    prof = profile_word(rel.get("profile"), rel.get("name"))
     if rel.get("source_profile"):
         prof += _(u"   źródło: %s") % rel["source_profile"]
     pairs.append((_(u"Szablon"), prof))
@@ -3917,7 +3914,7 @@ def rel_detail_pairs(row, data, now, ch):
     tgt = rel.get("client_target", "?")
     md = rel.get("managed_datasets", [])
     pairs.append((_("Cel"), tgt + ("   -> %s" % ", ".join(md) if md else "")))
-    prof = profile_word(rel.get("profile"), rel.get("name"), rel.get("tiers_edited") == "1")
+    prof = profile_word(rel.get("profile"), rel.get("name"))
     if rel.get("source_profile"):
         prof += _(u"   źródło: %s") % rel["source_profile"]
     rec = rel.get("recursion") or ""
@@ -4199,7 +4196,7 @@ def _relation_opis_lines(row, data, now, ch, w, repo=None, files=None):
     out.append(_(u"jak długo trzyma"))
     # X19: liczby i godziny są niżej (wiersze kopii i sprzątania, z configu); szablon to
     # tylko informacja, z czego relacja powstała.
-    pairs = [(_(u"Powstała z"), profile_word(rel.get("profile"), rel.get("name"), rel.get("tiers_edited") == "1"))]
+    pairs = [(_(u"Powstała z"), profile_word(rel.get("profile"), rel.get("name")))]
     if not rel.get("source_profile") and (rel.get("passive") == "1" or rel.get("mode") == "sync"):
         pairs.append((_(u"Źródło"), _(u"bez czyszczenia (źródło nie czyści)")))
     if any(job_is_mirror(j) for j in row.get("jobs") or []):

@@ -437,20 +437,20 @@ if [ "$NSOUT" = "seed NAME | activate NAME | activate NAME" ]; then
 else
     bad "F3 nastepny krok relacji nieaktywnej" "$NSOUT"
 fi
-# #94 (lab pve10, 2026-12-03): po set-tiers (rekord TIERS_EDITED=1, status "tiers_edited":"1")
-# F3 i okno relacji pokazywaly sama nazwe szablonu. Ukryty szablon relacji -- bez zmian.
+# A-B62 (audyt 2026-12-04; zastepuje #94): set-tiers zeruje PROFILE -- pusta nazwa i stary ukryty
+# szablon relacji (relacja-<NAZWA>) to "bez szablonu"; nazwa wybranego szablonu bez dopisku.
 PWOUT="$("$PY" - "$TUI" <<'PYEOF'
 import sys, importlib.util
 spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-print(m.profile_word("d7h24", "r1", True), "|", m.profile_word("d7h24", "r1"), "|", m.profile_word("relacja-r1", "r1", True))
+print(m.profile_word("", "r1"), "|", m.profile_word("d7h24", "r1"), "|", m.profile_word("relacja-r1", "r1"))
 PYEOF
 )"
-if [ "$PWOUT" = "d7h24 + zmiany w tabeli szczebli | d7h24 | własne ustawienia relacji" ]; then
-    ok "#94: profile_word -- szablon po zmianie tabeli szczebli ma dopisek, bez zmiany sama nazwa, ukryty szablon relacji bez zmian"
+if [ "$PWOUT" = "bez szablonu | d7h24 | bez szablonu" ]; then
+    ok "A-B62: profile_word -- pusta nazwa i ukryty szablon relacji to 'bez szablonu', wybrany szablon swoja nazwa"
 else
-    bad "#94: profile_word z tiers_edited" "$PWOUT"
+    bad "A-B62: profile_word bez szablonu" "$PWOUT"
 fi
 # ODSWIEZANIE PO POWROCIE (wlasciciel 2026-10-09, uwaga 1: zapisany szablon pojawial sie na
 # F5 dopiero po Odswiez). Pelne refresh() czyta od nowa takze dane czytane na zadanie:
