@@ -8,6 +8,12 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Generator: config values that reach the cron line are checked** (A-S5, A-S6). `[excluded:]`
+  `keep` accepted `12abc` and `12$(...)` (a glob, not a number) and pasted it into the cron line,
+  where the substitution ran on every run; `ssh_flags` checked only the option words, not their
+  values. Now `keep` is a number or `all`; each `ssh_flags` option takes one value (a port is a
+  number, other values letters, digits and `. _ / @ : = , + -`). A `%` in any generated line is
+  refused: cron would cut the command there.
 - **Replica disk in the slot that will not import: an alarm, not "nothing is wrong"** (A-M1).
   The media gate read every failed `zpool import` as an unplugged disk (exit 1, no alarm). When
   the scan lists a pool of that name and the import still fails (a damaged pool, a missing
