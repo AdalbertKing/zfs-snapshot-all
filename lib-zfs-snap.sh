@@ -544,14 +544,25 @@ HOLD_TAG="zfssnapall_inflight"
 declare -A PVESR_MANAGED_CACHE=()
 is_pvesr_managed() {
     local ds="$1" remote_user="${2:-}" remote_host="${3:-}"
-    local key="${remote_host}:${ds}" found
+    local key="${remote_host}:${ds}" found out prc=0
     if [ -z "${PVESR_MANAGED_CACHE[$key]+x}" ]; then
+        # A-M2 (audit 2026-12-04): a probe that FAILED (ssh, zfs list) read as "0 replicate
+        # snapshots" = not pvesr, cached for the run -- and the hold this function exists to
+        # prevent was then placed, wedging pvesr. A failed probe now answers "managed" (skip
+        # the hold: the direction the comment above already chose for doubt) and is NOT
+        # cached, so the next call asks again.
         if [ -n "$remote_host" ]; then
-            found=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
-                "zfs list -t snapshot -H -o name -d 1 '$ds' 2>/dev/null | grep -c '@__replicate_'" 2>/dev/null) || found=0
+            out=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
+                "zfs list -t snapshot -H -o name -d 1 '$ds' && echo __zsa_probe_ok__" 2>/dev/null) || prc=$?
+            case "$out" in *__zsa_probe_ok__) ;; *) [ "$prc" -ne 0 ] || prc=1 ;; esac
         else
-            found=$(zfs list -t snapshot -H -o name -d 1 "$ds" 2>/dev/null | grep -c '@__replicate_') || found=0
+            out=$(zfs list -t snapshot -H -o name -d 1 "$ds" 2>/dev/null) || prc=$?
         fi
+        if [ "$prc" -ne 0 ]; then
+            log 1 "pvesr probe of ${remote_host:+$remote_host:}$ds failed (rc $prc) -- treated as Proxmox-replicated: no hold this time"
+            return 0
+        fi
+        found=$(printf '%s\n' "$out" | grep -c '@__replicate_') || found=0
         [[ "$found" =~ ^[0-9]+$ ]] || found=0
         if [ "$found" -gt 0 ]; then PVESR_MANAGED_CACHE[$key]=1; else PVESR_MANAGED_CACHE[$key]=0; fi
     fi
@@ -2900,6 +2911,12 @@ quiesce_freeze_pending() {
             QUIESCE_FROZEN+=("qemu:$id")
             log 1 "Quiesce: froze VM $id via qemu-guest-agent"
         else
+            # A-W1 (audit 2026-12-04): a freeze that RETURNED an error (a timeout while a
+            # slow VSS engaged) can still leave the guest frozen, and only guests on
+            # QUIESCE_FROZEN are thawed later. The guest was not frozen when this run
+            # started (checked in quiesce_prepare), so a freeze here is ours: thaw it now,
+            # best effort -- a thaw of a guest that is not frozen changes nothing.
+            quiesce_do_thaw "$id" || log 1 "Quiesce: thaw of VM $id after its failed freeze did not succeed (it was most likely never frozen)"
             # Guests frozen earlier in this same loop are still frozen here, so
             # the gate thaws before it agrees to anything.
             log 0 "Quiesce: VM $id did not respond to fsfreeze-freeze (agent missing, disabled or busy) -- -q asked for a frozen snapshot and this would not be one."
@@ -3660,6 +3677,9 @@ for id in $pending_vms; do
         echo "$id" >> "$frozen_file"
         echo "QLOG froze VM $id via qemu-guest-agent"
     else
+        # A-W1: a failed freeze can still leave the guest frozen; it is not on the list
+        # the trap thaws, so it is thawed here, best effort.
+        gq_thaw "$id" || echo "QLOG thaw of VM $id after its failed freeze did not succeed (most likely it was never frozen)"
         echo "QERR VM $id did not respond to fsfreeze-freeze (agent missing, disabled or busy)" >&2
         exit 5
     fi

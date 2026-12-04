@@ -21,6 +21,13 @@ when they change how the tool is used.
   With several pairs, the first failure no longer ends the run: every pair is tried, reported
   OK/FAILED, and the keys the run loaded are unloaded. A refused local rollback (and a dry run)
   mounts again the file systems the run unmounted.
+- **Engines: six smaller audit fixes** (A-M2, A-W1, A-W3, A-W4, A-S1b, A-G1). A pvesr probe that
+  failed (ssh, `zfs list`) no longer reads as "not replicated": no hold is placed and the answer
+  is not cached. A guest whose freeze returned an error is thawed right away. A failed job whose
+  notify script is missing now logs "ALERT NOT SENT" (and to syslog) instead of only its END
+  marker. The target path normalisation (`//pool/x//`) now works (`sed -E`). Monitor thresholds
+  with a leading zero are decimal (`030m` was 24 minutes). `gen-cron.sh -c` with no value refuses
+  instead of looping forever.
 
 ### Other
 
