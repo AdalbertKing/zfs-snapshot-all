@@ -14,6 +14,11 @@ when they change how the tool is used.
   values. Now `keep` is a number or `all`; each `ssh_flags` option takes one value (a port is a
   number, other values letters, digits and `. _ / @ : = , + -`). A `%` in any generated line is
   refused: cron would cut the command there.
+- **Resuming an interrupted transfer no longer rolls the target back** (A-S4, A-W2). The resume
+  was received with `zfs recv -F`, past every check the normal path makes first: measured on
+  ZFS 2.2.10, bytes written and a snapshot taken on the target after the interruption were
+  discarded at exit code 0. A resume is now received without `-F`; an untouched target resumes as
+  before, a moved one is refused by ZFS and, after the last attempt, the normal checks decide.
 - **Recursive copies: "already there -- skipping" no longer hides a child that did not land**
   (A-S2, A-W2). Under `-r` a run whose descendant did not receive failed, but the next run saw
   the root up to date, skipped with exit code 0 and cleared the alarm. Both engines now prove

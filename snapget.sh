@@ -1789,7 +1789,16 @@ process_dataset() {
             else
                 increment_resume_attempts "$tgt_dataset" "$src_dataset"
                 log 1 "Found resume token for $tgt_dataset - resuming interrupted transfer (attempt $((attempts + 1))/$MAX_RESUME_ATTEMPTS)"
-                local resume_recv_flags="-F -s"
+                # A-S4/A-W2 (audit 2026-12-04): no -F here. Measured on
+                # pve10 (zfs-2.2.10): a resumed receive with -F rolls the
+                # target back over bytes written after the interruption and
+                # destroys a snapshot taken there since -- at rc=0, past every
+                # check the normal path makes before its -F (P-0: written@,
+                # snapshots after the base). Without -F an untouched target
+                # resumes the same; a moved one is refused by ZFS, and after
+                # MAX_RESUME_ATTEMPTS the partial state is abandoned and the
+                # normal path's checks decide.
+                local resume_recv_flags="-s"
                 [ $UNMOUNT -eq 1 ] && resume_recv_flags="$resume_recv_flags -u"
                 [ -n "$RECV_EXCLUDE_FLAGS" ] && resume_recv_flags="$resume_recv_flags$RECV_EXCLUDE_FLAGS"
                 local resume_send_cmd="zfs send -t $resume_token"
@@ -1819,7 +1828,7 @@ process_dataset() {
                     fi
                     log 1 "Quiesce: continuing to this run's snapshot '${SNAP_MESSAGE}${RUN_SUFFIX}'"
                 else
-                    log 0 "Resume attempt failed"
+                    log 0 "Resume attempt failed (attempt $((attempts + 1))/$MAX_RESUME_ATTEMPTS). A resume is received without -F: if the target was written to or snapshotted since the interruption, ZFS refuses it; after the last attempt the partial transfer is abandoned and the normal checks decide."
                     # Still under MAX_RESUME_ATTEMPTS -- leave the hold in
                     # place for the next attempt.
                     return 1

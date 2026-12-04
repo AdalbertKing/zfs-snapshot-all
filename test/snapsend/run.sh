@@ -2703,6 +2703,44 @@ check "pvesr target, a failure with every snapshot still there: the shim fired" 
 check "pvesr target, a failure with every snapshot still there: the run fails" "1" "$RC"
 check "pvesr target, a failure with every snapshot still there: no retry" "0" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
 
+# --- A-S4/A-W2 (audit 2026-12-04): a resume is received without -F ----------------
+# Measured on pve10 (zfs-2.2.10): `zfs send -t <token> | zfs recv -F -s` onto a
+# target snapshotted (or written) after the interruption rolls it back at rc=0
+# -- the snapshot taken there is destroyed. Without -F ZFS refuses. Here: an
+# interrupted increment, then a snapshot on the target; the run must fail and
+# the snapshot must survive. Control: the same, target untouched, resumes.
+: "${SRCBASE:=$POOL/origin}" "${LOCALPULL:=$POOL/lp}" "${PULLED:=$LOCALPULL/$SRCBASE}"
+AS4M="$TMPD/as4mnt"
+as4_fill() {   # <dataset> <MiB>: write data into an unmounted dataset
+    zfs set mountpoint="$AS4M" "$1" && zfs mount "$1" 2>/dev/null
+    dd if=/dev/urandom of="$AS4M/f$2" bs=1M count="$2" 2>/dev/null
+    zfs umount "$1"; zfs inherit mountpoint "$1"
+}
+as4_case() {   # <label> <send|get> <touch|keep>
+    local src tgt
+    if [ "$2" = send ]; then src="$POOL/as4$2$3"; tgt="$(tgt_of "as4$2$3")"
+    else src="$SRCBASE/$POOL/as4$2$3"; tgt="$PULLED/$POOL/as4$2$3"; fi
+    zfs create -p "$src" || exit 1
+    as4_fill "$src" 2; zfs snapshot "$src@s1"
+    if [ "$2" = send ]; then run_send -e "$src" "$BK"; else run_get -e "$src" "$LOCALPULL"; fi
+    as4_fill "$src" 40; tick; zfs snapshot "$src@s2"
+    zfs send -i @s1 "$src@s2" | head -c 4000000 | zfs recv -s -u "$tgt" 2>/dev/null
+    local tok; tok=$(zfs get -H -o value receive_resume_token "$tgt" 2>/dev/null)
+    [ "$3" = touch ] && zfs snapshot "$tgt@extra"
+    if [ "$2" = send ]; then run_send_out -v 2 -e "$src" "$BK"; else run_get_out -v 2 -e "$src" "$LOCALPULL"; fi
+    local extra; extra=$(zfs list -H -o name -t snapshot "$tgt@extra" >/dev/null 2>&1 && echo kept || echo gone)
+    if [ "$3" = touch ]; then
+        check "$1: target snapshotted after the interruption -- token|rc|@extra" \
+              "token|1|kept" "$([ -n "$tok" ] && [ "$tok" != - ] && echo token || echo none)|$RC|$extra"
+    else
+        check "$1: untouched target resumes -- token|rc|resumed|s2" \
+              "token|0|1|s2" "$([ -n "$tok" ] && [ "$tok" != - ] && echo token || echo none)|$RC|$(printf '%s\n' "$OUT" | grep -c 'Resumed transfer completed')|$(zfs list -H -o name -t snapshot "$tgt@s2" >/dev/null 2>&1 && echo s2)"
+    fi
+}
+as4_case "A-W2 push" send touch
+as4_case "A-W2 push" send keep
+as4_case "A-S4 pull" get touch
+as4_case "A-S4 pull" get keep
 # --- A-S2/A-W2 (audit 2026-12-04): "already there" under -r proves the tree -------
 # A child that did not land made the run fail at validate_subtree; the next run
 # found the ROOT up to date and skipped with rc=0, so the alarm went out with
