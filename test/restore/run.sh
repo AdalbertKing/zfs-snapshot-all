@@ -2694,6 +2694,10 @@ esac
 # feeds is deliberately NOT asserted in any suite -- see this file's header.
 . "$DIR/hasguid.sh"
 
+# A-R2: no recovery point on the target -- an older common base by guid (rollback +
+# increment) before a full replace. Probe contract only; the classification is lab-proven.
+. "$DIR/remotebase.sh"
+
 # The check that CLOSES a run: did the target land on the recovery point. Asked
 # as identity, after a lab campaign caught it asking as accounting.
 . "$DIR/offpoint.sh"
