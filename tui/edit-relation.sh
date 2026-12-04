@@ -516,6 +516,51 @@ if tiers:
 PYEOF
 }
 
+# Słowa tabeli celu PO oczekującej zmianie (P_RARGS) -- config relacji (show-tiers) z nałożonymi
+# słowami set-tiers. Dodany szczebel bez liczby dostaje liczbę domyślną tabeli (CANON w
+# tui/template.sh; set-tiers --add-tier daje tę samą).
+rargs_words() {
+    [ "${#P_RARGS[@]}" -gt 0 ] || return 0
+    cfg_words >/dev/null   # tworzy $TMPD/tiers.json
+    [ -s "$TMPD/tiers.json" ] || return 0
+    "$PY" - "$TMPD/tiers.json" "$HERE/tui/zfs-tui.py" "${P_RARGS[@]}" <<'PYEOF' 2>/dev/null | tr -d '\r'
+import json, sys, copy, importlib.util
+spec = importlib.util.spec_from_file_location("zfs_tui", sys.argv[2])
+tui = importlib.util.module_from_spec(spec); spec.loader.exec_module(tui)
+tui.load_lang(tui.ui_lang())
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+tiers = [copy.deepcopy(t) for t in (d.get("target") or d.get("source") or [])]
+mech = tiers[0].get("mechanism", "") if tiers else ""
+dflt = {"hourly": "24", "daily": "7", "weekly": "4", "monthly": "12", "yearly": "5"}
+order = ["hourly", "daily", "weekly", "monthly", "yearly"]
+def find(n):
+    return next((t for t in tiers if t.get("name") == n), None)
+cur = None
+for a in sys.argv[3:]:
+    k, _x, v = a.partition("=")
+    if k in ("--tier", "--add-tier"):
+        cur = find(v)
+        if cur is None and k == "--add-tier":
+            cur = {"name": v, "keep": dflt.get(v, ""), "retain": ""}
+            if mech == "age" and v[:1]:
+                cur = {"name": v, "keep": "", "retain": "-%s%s" % (v[:1], dflt.get(v, ""))}
+            tiers.append(cur)
+    elif k == "--drop-tier":
+        tiers = [t for t in tiers if t.get("name") != v]; cur = None
+    elif k in ("--src-tier", "--add-src-tier", "--drop-src-tier"):
+        cur = None
+    elif k == "--keep" and cur is not None:
+        cur["keep"], cur["retain"] = v, ""
+    elif k == "--retain" and cur is not None:
+        cur["retain"], cur["keep"] = v, ""
+    elif k == "--method":
+        mech = v
+tiers.sort(key=lambda t: order.index(t["name"]) if t.get("name") in order else 99)
+if tiers:
+    w = tui.profile_words({"tiers": tiers, "mechanism": mech})
+    print("%s [%s]" % (w["retention"], w["mech"]))
+PYEOF
+}
 srcret_words() {
     [ -s "$TMPD/tiers.json" ] || "$ZB" show-tiers "$NAME" --json >"$TMPD/tiers.json" 2>/dev/null || { rm -f "$TMPD/tiers.json"; echo "?"; return 0; }
     "$PY" - "$TMPD/tiers.json" <<'PYEOF' 2>/dev/null | tr -d '\r' || echo "?"
@@ -859,7 +904,12 @@ while :; do
     no_template && _pw="$(cfg_words)"   # A-B62: bez szablonu słowa idą z configu relacji
     [ -n "$_pw" ] && _sz="$_sz -- $_pw"
     [ "${#P_EDIT[@]}" -gt 0 ] && [ -z "$P_FP" ] && _sz="$(cur_words) -> $P_EDIT_WORDS $_zm"
-    [ "${#P_RARGS[@]}" -gt 0 ] && _sz="$_sz, $(T tabela) $_zm"
+    # A-L15 (lab pve10, 2026-12-04): oczekująca zmiana tabeli pokazywała liczby SPRZED zmiany
+    # ("d7h24 -- trzyma 24 h, 7 dni, tabela [zmiana]"). Teraz stan PO zmianie -- bez szablonu (A-B62).
+    if [ "${#P_RARGS[@]}" -gt 0 ]; then
+        _pw="$(rargs_words)"
+        _sz="$(cur_words) -> $(T 'bez szablonu')${_pw:+ -- $_pw} $_zm"
+    fi
     # U65 (uwaga 3: "Silnik: jak w configu -- nie wiadomo co"): wartości słowami, nie "jak w configu".
     _sr="$(srcret_words)"
     [ "${#P_SARGS[@]}" -gt 0 ] && _sr="$_sr -> $(sargs_words) $_zm"
