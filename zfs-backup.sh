@@ -20591,7 +20591,7 @@ cmd_save_profile() {
         esac
     done
     [ -n "$from" ] && [ -n "$from_rel" ] && die "save-profile: --from= and --from-relation= are two different sources -- name one. Nothing was written."
-    [ -n "$from" ] || [ -n "$from_rel" ] || die "save-profile: --from=NAME (or --from-relation=NAME) is required -- this verb opens an existing template and saves a modified copy; it does not compose a profile from nothing"
+    [ -n "$from" ] || [ -n "$from_rel" ] || die "save-profile: --from=NAME is required (or --from-relation=NAME) -- this verb opens an existing template and saves a modified copy; it does not compose a profile from nothing"
     [ -n "$as" ]   || die "save-profile: --as=NAME is required -- the copy needs its own name"
     case "$as" in
         */*) die "save-profile: --as must be a NAME, not a path: the copy always lands in $PROFILE_USER_ROOT" ;;
