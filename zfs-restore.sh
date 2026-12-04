@@ -1994,6 +1994,24 @@ restore_remote_ahead() {   # <account@host> <target root> <recovery point name> 
 # much as its false positives leave it worth.
 #
 # Prints "<dataset>@<snapshot>" per line, oldest first. Empty means none.
+# A-R1 (audit 2026-12-04; owner 2026-12-04 "Zostawiamy"): the datasets under a
+# restore target that have no counterpart on the copy -- the ones a rewind leaves
+# alone. One name per line; an unanswered listing names nothing (the rewind
+# itself re-checks each dataset).
+restore_absent_children() {   # <copy> <target: account@host:dataset or dataset>
+    local copy="$1" src="$2" root list ds
+    case "$src" in
+        *:*) root="${src#*:}"
+             list="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "${src%%:*}" "zfs list -H -o name -r '$root'" 2>/dev/null)" || return 0 ;;
+        *)   root="$src"
+             list="$(zfs list -H -o name -r "$root" 2>/dev/null)" || return 0 ;;
+    esac
+    while IFS= read -r ds; do
+        [ -n "$ds" ] && [ "$ds" != "$root" ] || continue
+        zfs list -H -o name "${copy}${ds#"$root"}" >/dev/null 2>&1 || printf '%s\n' "$ds"
+    done <<<"$list"
+}
+
 restore_remote_newer_snaps() {   # <account@host> <target root> <point> [depth]
     local peer="$1" root="$2" point="$3" depth="${4-}"
     ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
@@ -2597,6 +2615,16 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
     fi
     if [ "${RESTORE_PREFLIGHT_ONLY:-0}" = 1 ]; then
         RESTORE_ONE_VERDICT="restorable by '$mode' from $point"
+        # A-R1 (owner 2026-12-04, "Zostawiamy"): a dataset under the target
+        # that the copy does not have is LEFT ALONE by the rewind -- named
+        # here, so the question before the overwrite shows it.
+        local _absent=""
+        case "$src" in
+            *:*) if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ "${RESTORE_SCOPE_EXPANDED:-0}" -ne 1 ]; then
+                     _absent="$(restore_absent_children "$copy" "$src")"; fi ;;
+            *)   [ -n "${RESTORE_LOCAL_ROLLBACK_TO:-}" ] && _absent="$(restore_absent_children "$copy" "$src")" ;;
+        esac
+        [ -n "$_absent" ] && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- left alone, not in the copy: $(printf '%s' "$_absent" | paste -sd' ' -)"
         return 0
     fi
 
@@ -2643,6 +2671,15 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         # newer than this one", not "descend" -- so each needs its own.
         while IFS= read -r _ds; do
             [ -n "$_ds" ] || continue
+            # A-R1 (audit 2026-12-04): a child of the target with no counterpart
+            # on the copy is not part of this recovery -- left alone, as the
+            # local rewind below already does. It used to be rolled back too
+            # whenever it carried a snapshot of the same name, under
+            # --source/--target the whole subtree.
+            if ! zfs list -H -o name "${copy}${_ds#"$_tgt"}" >/dev/null 2>&1; then
+                log 1 "restore:   $_ds has no counterpart on the copy -- not part of this recovery, left alone"
+                continue
+            fi
             if ! ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
                  "zfs rollback -r '${_ds}@${RESTORE_ROLLBACK_TO}'" 2>/dev/null; then
                 # A dataset that never had this snapshot is not a failure: a
