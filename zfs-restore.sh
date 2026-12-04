@@ -2643,6 +2643,15 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         # newer than this one", not "descend" -- so each needs its own.
         while IFS= read -r _ds; do
             [ -n "$_ds" ] || continue
+            # A-R1 (audit 2026-12-04): a child of the target with no counterpart
+            # on the copy is not part of this recovery -- left alone, as the
+            # local rewind below already does. It used to be rolled back too
+            # whenever it carried a snapshot of the same name, under
+            # --source/--target the whole subtree.
+            if ! zfs list -H -o name "${copy}${_ds#"$_tgt"}" >/dev/null 2>&1; then
+                log 1 "restore:   $_ds has no counterpart on the copy -- not part of this recovery, left alone"
+                continue
+            fi
             if ! ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
                  "zfs rollback -r '${_ds}@${RESTORE_ROLLBACK_TO}'" 2>/dev/null; then
                 # A dataset that never had this snapshot is not a failure: a

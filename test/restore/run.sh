@@ -2986,6 +2986,18 @@ if [ "$(grep -c 'restore_local_remount' <<<"$r1_body")" -ge 3 ] \
 else
     bad "A-R8: a refused local rollback leaves the file systems unmounted"
 fi
+# A-R1, STRUCTURAL: the REMOTE rewind loop skips a child with no counterpart on the copy before
+# its `zfs rollback` (the local loop always did). The counterpart test must come first in the
+# loop body, and the loop must still roll back.
+r1_rloop="$(sed -n "/while IFS= read -r _ds; do/,/done <<< \"\$_list\"/p" <<<"$r1_body")"
+r1_cp=$(grep -n 'zfs list -H -o name "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
+r1_rb=$(grep -n "zfs rollback -r '\${_ds}@" <<<"$r1_rloop" | head -1 | cut -d: -f1)
+if [ -n "$r1_cp" ] && [ -n "$r1_rb" ] && [ "$r1_cp" -lt "$r1_rb" ] \
+   && grep -qF 'not part of this recovery, left alone' <<<"$r1_rloop"; then
+    ok "A-R1 (structural): the remote rewind leaves a child absent from the copy alone"
+else
+    bad "A-R1: the remote rewind rolls back children absent from the copy" "counterpart line: ${r1_cp:-none}  rollback line: ${r1_rb:-none}"
+fi
 
 # BUSY, FAIL CLOSED (owner 2026-10-26; REV-20261027-176). The ACTUAL restore_live_guard, with
 # EXECUTABLE stubs on a constrained PATH: zfs (answers the mount, records every call), fuser
