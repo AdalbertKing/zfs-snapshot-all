@@ -84,6 +84,11 @@ restore_pause_take() { printf 'pause: take %s
 ' "${1:-}" >&2; return 0; }
 restore_pause_release() { :; }
 restore_relations() { :; }
+# A-R6: the live-dataset guard. Records the call; refuses the destination FC_LIVE_REFUSE names.
+restore_live_guard() { printf 'GUARD %s %s copy=%s
+' "$1" "${2:-}" "${RESTORE_GUARD_COPY_DEST:-0}" >&2
+    if [ "$1" = "${FC_LIVE_REFUSE:-}" ]; then RESTORE_ONE_VERDICT="guest 106 is RUNNING on this host"; return 1; fi
+    return 0; }
 STUB
         awk -v want="restore_at_pick() {" 'index($0, want)==1 {f=1} f{print} f&&/^\}$/{exit}' "$ZB"
         awk -v want="cmd_restore_from_copy() {" 'index($0, want)==1 {f=1} f{print} f&&/^\}$/{exit}' "$ZB"
@@ -363,6 +368,15 @@ case "$out" in
     *"PAIR overwrite=hdd/taken from=hdd/copyA point=automated_2026-06-15_12-00-00"*)
         ok "overwrite: without --at the newest point BY CREATION reaches the engine" ;;
     *) bad "overwrite: without --at the newest point BY CREATION reaches the engine" "$out" ;;
+esac
+# A-R6 (audit 2026-12-04): --overwrite asks the live-dataset guard for the destination, as a
+# copy destination, and a refusal stops the run before the engine with the guard's reason.
+out="$(FC_LIVE_REFUSE=hdd/taken fc_run 'hdd/copyA' 'hdd/taken' '' '' 1 2>&1)"
+case "$out" in
+    *"PAIR "*) bad "A-R6: a destination the live guard refuses never reaches the engine" "$out" ;;
+    *"GUARD hdd/taken replace copy=1"*"hdd/taken: guest 106 is RUNNING on this host"*)
+        ok "A-R6: --overwrite asks the live guard (copy destination) and its refusal stops the run before the engine" ;;
+    *) bad "A-R6: a destination the live guard refuses never reaches the engine" "$out" ;;
 esac
 # THE MEDIUM'S KEY (owner 2026-10-15): an encrypted copy whose key is not loaded,
 # with no key file and no answer, is refused BEFORE anything lands -- not left to
