@@ -1340,7 +1340,16 @@ EOF
     while IFS= read -r _qd; do
         say "USB disk $_qd (usb-storage default is 2; lost at every unplug, so set at every attach)"
     done < <(usb_queue_raise)
-    if ! zpool import ${IMPORT_DIRS[@]+"${IMPORT_DIRS[@]}"} "${IMPORT_ID:-$POOL}" 2>/dev/null; then
+    if ! _imp_err="$(zpool import ${IMPORT_DIRS[@]+"${IMPORT_DIRS[@]}"} "${IMPORT_ID:-$POOL}" 2>&1 >/dev/null)"; then
+        # A-M1 (audit 2026-12-04): every failed import read as "not here, nothing is wrong"
+        # (exit 1, no alarm). But the scan above SAW a pool of this name ($cand): a damaged
+        # pool, a missing vdev or newer ZFS features look exactly like an unplugged disk, and
+        # only the age monitor noticed, days later. A medium the scan sees and that will not
+        # import is a FAILURE, said with ZFS's own words.
+        if [ "${cand:-0}" -ge 1 ]; then
+            say "FAILED: medium '$POOL' for '$LABEL' IS in the slot (the scan sees it), but 'zpool import' refused it: $(printf '%s' "$_imp_err" | head -2 | tr '\n' ' ')-- nothing was run. Check the disk: zpool import; dmesg. It is not just unplugged."
+            emit failed; exit 2
+        fi
         last="never"; [ -r "$SEEN" ] && last="$(cat "$SEEN" 2>/dev/null)"
         say "SKIPPED: medium '$POOL' for '$LABEL' is not here (last seen: $last). Nothing was run and nothing is wrong -- plug it in and the next run catches up."
         emit skipped_absent; exit 1

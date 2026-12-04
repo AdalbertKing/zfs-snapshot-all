@@ -88,6 +88,8 @@ case "$1" in
           g="${p#*:}"; [ "$g" = "$p" ] && g="${POOL_GUID:-11111111}"
           if [ "${p%%:*}" = "$2" ] || [ "$g" = "$2" ]; then
               # Round 5 B1: SWAP_AT_IMPORT=<guid> -- another disk is under the name right after it.
+              # A-M1: IMPORT_FAILS -- the scan lists the pool, the import itself refuses.
+              [ -n "${IMPORT_FAILS:-}" ] && { echo "cannot import '$2': I/O error" >&2; exit 1; }
               [ -n "${SWAP_AT_IMPORT:-}" ] && [ -n "${GUID_FILE:-}" ] && printf '%s\n' "$SWAP_AT_IMPORT" > "$GUID_FILE"
               echo "${p%%:*}" >> "$IMPORTED_LOG"; [ -n "${IMPORT_ARG_LOG:-}" ] && echo "$2" >> "$IMPORT_ARG_LOG"; exit 0
           fi
@@ -227,6 +229,20 @@ check "away: attach exits 1, the caller's signal to skip" "1" "$rc"
 has "SKIPPED" "$out" && ok "away: ...and says SKIPPED, not failed" || bad "away: ...and says SKIPPED, not failed" "$out"
 has "nothing is wrong" "$out" && ok "away: ...and says so in as many words" || bad "away: ...and says so in as many words" "$out"
 check "away: nothing was exported" "" "$(cat "$EXPORTED_LOG")"
+
+# A-M1 (audit 2026-12-04): THE DISK IS IN THE SLOT BUT WILL NOT IMPORT. The scan lists
+# `pool: rotpool`, the import itself fails (a damaged pool, a missing vdev, newer features).
+# That was "SKIPPED ... nothing is wrong" (exit 1, no alarm); it is a failure (exit 2).
+: > "$IMPORTED_LOG"
+POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd"
+out="$(IMPORT_FAILS=1 g attach rotpool rep)"; rc=$?
+check "A-M1 a medium the scan sees but that will not import fails the attach (exit 2)" "2" "$rc"
+if has "FAILED" "$out" && has "I/O error" "$out" && ! has "nothing is wrong" "$out"; then
+    ok "A-M1 ...says FAILED with ZFS's own words, never 'nothing is wrong'"
+else
+    bad "A-M1 ...says FAILED with ZFS's own words, never 'nothing is wrong'" "$out"
+fi
+POOLS="hdd"; IMPORTABLE=""; DATASETS="hdd"
 
 # THE LINE AN OPERATOR READS MOST OFTEN. detach sits OUTSIDE the generated
 # `if`, so it runs on every night the disk is in a safe -- far more often than
