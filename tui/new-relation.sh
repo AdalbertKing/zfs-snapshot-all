@@ -297,6 +297,23 @@ raw_default() {
 # kursorem. Tu kandydatów jest mało i każdy ma POWÓD; reszta to "inna ścieżka".
 TARGET=""; PROFILE=""; RNAME=""; ACCT="root"; ACCT_OTHER=""; SRCKEEP=""; FORCE_PASSIVE=0; FASTPRUNE=""
 EXFAM="__replicate_,vzdump,__migration__"; GRANT=1; MANUAL=0; SRCPROF=""; RAW=0
+# A-B65 (audyt 2026-12-04, żadnych ukrytych szablonów): retencja źródła to słowa set-tiers
+# (--src-tier ...), nałożone na config relacji po utworzeniu -- nie szablon <cel>-src-<...>.
+SRC_OPS=()
+src_reset() { SRCPROF=""; SRC_OPS=(); }
+src_ops_words() {   # SRC_OPS -> "dobowe 3, godzinowe 12, tygodniowe wyłączone"
+    local i a t="" out=""
+    for a in ${SRC_OPS[@]+"${SRC_OPS[@]}"}; do
+        case "$a" in
+            --src-tier=*) t="$(tier_word "${a#*=}")" ;;
+            --keep=*) out="${out:+$out, }$t ${a#*=}" ;;
+            --retain=-*) out="${out:+$out, }$t ${a#--retain=-?}$(age_unit "$(printf '%s' "${a#--retain=-}" | cut -c1)" 2>/dev/null | sed 's/^/ /')" ;;
+            --drop-src-tier=*) out="${out:+$out, }$(tier_word "${a#*=}") $(T 'wyłączone')" ;;
+        esac
+    done
+    echo "$out"
+}
+src_cmd() { [ "${#SRC_OPS[@]}" -gt 0 ] || return 0; local a; printf '%s ' "$(shq "$ZB")" set-tiers "$(shq "$RNAME")"; for a in "${SRC_OPS[@]}"; do printf '%s ' "$(shq "$a")"; done; echo "--yes"; }
 # Zamrażanie ma DWIE połowy (zmierzone pve10 <- pve9b, 2026-09-20): szablon, który każe
 # zamrażać, ORAZ zgoda źródła, żeby konto kolektora mogło zamrażać jego gości. Bez zgody
 # każda "zamrażana" migawka wychodzi jako automated_<szczebel>_crash_<czas>.
@@ -909,7 +926,7 @@ step_chain() {   # 0 = odpowiedź zapisana, 1 = wstecz
        own "$(T 'Nikt ich już nie robi (resztki) -- robię własne')" || return 1
     CHAIN_ANS="$WT_OUT"; CHAIN_FOR="${B_ROOT[*]}"
     # "Resztki" z wybranym wcześniej passive-flat nie robiłyby niczego -- szablon do wyboru od nowa.
-    [ "$CHAIN_ANS" = own ] && [ "$PROFILE" = "$REC_PROFILE" ] && { PROFILE=""; SRCPROF=""; VIS="${VIS/ profile / }"; }
+    [ "$CHAIN_ANS" = own ] && [ "$PROFILE" = "$REC_PROFILE" ] && { PROFILE=""; src_reset; VIS="${VIS/ profile / }"; }
     return 0
 }
 # Domyślna nazwa relacji (krok 7 proponuje to samo) -- od niej nazwa szkicu "Ręcznie".
@@ -1154,7 +1171,7 @@ step_extra() {
         [ "$GRANT" -eq 1 ] && on_grant=ON || on_grant=OFF
         [ "$GQUIESCE" -eq 1 ] && on_q=ON || on_q=OFF
         [ "$MANUAL" -eq 1 ] && on_man=ON || on_man=OFF
-        [ "$RECURSION" = atomic ] && SRCPROF=""
+        [ "$RECURSION" = atomic ] && src_reset
         # KRÓTKIE ETYKIETY, objaśnienia nad listą (U5, 2026-10-06): etykieta
         # dłuższa niż okno rozjeżdżała ramkę checklisty (zmierzone w kroku 9 na
         # 80 kolumnach). Każda i tak przechodzi przez clip_label -- przy wąskim
@@ -1198,7 +1215,7 @@ step_extra() {
         fi
         # Migawki zdalnie nic nie kopiują: pomijane prefiksy i retencja "w źródle
         # kopii" nie mają czego dotyczyć (szablon jest retencją źródła).
-        if [ "$MODE" = snaponly ]; then EXFAM=""; SRCPROF=""; return 0; fi
+        if [ "$MODE" = snaponly ]; then EXFAM=""; src_reset; return 0; fi
         if ! prefix_editor; then
             [ "${#items[@]}" -gt 0 ] || return 1
             continue
@@ -1215,9 +1232,11 @@ step_srcret() {
     [ -s "$TMPD/prof.json.tiers" ] || load_profiles
     if [ "$RECURSION" != atomic ] && [ -s "$TMPD/prof.json.tiers" ]; then
         SRC_TITLE="$(title 9 "$(T 'Retencja: W ŹRÓDLE KOPII –') $(hostw)")"
-        source_retention_editor || return 1
+        # A-B65: tryb configu (jak okno zmiany relacji) -- słowa set-tiers, nie szablon źródła.
+        SRC_ARGS_OUT="$TMPD/srcargs" SRC_ARGS_BASE=target source_retention_editor || return 1
+        SRC_OPS=(); mapfile -t SRC_OPS < <(grep . "$TMPD/srcargs" 2>/dev/null); SRCPROF=""
     else
-        SRCPROF=""
+        src_reset
     fi
     return 0
 }
@@ -1381,7 +1400,7 @@ summary_text() {
     fi
     echo "$(Tv 'Tryb:  $(mode_words).   Nazwa: $RNAME.   Konto: ${a:-root}.' '$(mode_words)' "$(mode_words)" '$RNAME' "$RNAME" '${a:-root}' "${a:-root}")"
     # W6 (kampania 2026-11-03): kopia pasywna niczego nie zamraża -- opis szablonu bez "zamraża".
-    echo "$(T 'Szablon:') $( manual_on && echo "$(Tv 'Ręcznie -- na bazie $PROFILE, potem tabela szczebli' '$PROFILE' "$PROFILE")$(manual_words)" || echo "$PROFILE")$( [ -s "$TMPD/prof.tsv" ] && awk -F'\t' -v n="$PROFILE" -v pas="$( { is_passive_copy || passive_forced; } && echo 1)" -v fp="$([ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ] && echo 1)" '$1==n{print "  (" $3 (fp ? "" : "; " $2) (pas ? "" : "; " $4) ")"}' "$TMPD/prof.tsv")$( [ -n "$SRCPROF" ] && echo "$(Tv '; u źródła: $SRCPROF' '$SRCPROF' "$SRCPROF")")"
+    echo "$(T 'Szablon:') $( manual_on && echo "$(Tv 'Ręcznie -- na bazie $PROFILE, potem tabela szczebli' '$PROFILE' "$PROFILE")$(manual_words)" || echo "$PROFILE")$( [ -s "$TMPD/prof.tsv" ] && awk -F'\t' -v n="$PROFILE" -v pas="$( { is_passive_copy || passive_forced; } && echo 1)" -v fp="$([ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ] && echo 1)" '$1==n{print "  (" $3 (fp ? "" : "; " $2) (pas ? "" : "; " $4) ")"}' "$TMPD/prof.tsv")$( [ -n "$SRCPROF" ] && echo "$(Tv '; u źródła: $SRCPROF' '$SRCPROF' "$SRCPROF")")$( [ "${#SRC_OPS[@]}" -gt 0 ] && printf '; %s %s' "$(T 'u źródła:')" "$(src_ops_words)")"
     if [ "$MODE" = snaponly ] && [ -n "$FASTPRUNE" ]; then
         echo "$(Tv 'Źródło: krótka retencja $FASTPRUNE h -- każda migawka żyje tyle godzin, czyszczenie co godzinę; bez monitorów szczebli rzadszych niż $FASTPRUNE h -- ich wiek pilnuje archiwum. Bez kopii pasywnej na kolektorze starszych migawek nie będzie nigdzie.' '$FASTPRUNE' "$FASTPRUNE")"
         # Warunek uczciwości (projekt fastprune): archiwum = kopia pasywna NA TYM HOŚCIE, której
@@ -1441,7 +1460,7 @@ summary_text() {
         echo
         echo "$(T 'Komenda (to samo wpisałbyś z palca):')"
         cmd_oneline; echo
-        manual_cmd; fp_cmd
+        manual_cmd; src_cmd; fp_cmd
         case " ${ARGV[*]} " in *" --exclude-child="*) echo "(^$(T nazwa)\$ $(T '= dokładnie ten dataset, nie łapie np. ...disk-01)')" ;; esac
         return 0
     fi
@@ -1454,7 +1473,7 @@ summary_text() {
     echo
     echo "$(T 'Komenda (to samo wpisałbyś z palca):')"
     cmd_oneline; echo
-    manual_cmd; fp_cmd
+    manual_cmd; src_cmd; fp_cmd
     case " ${ARGV[*]} " in *" --exclude-child="*) echo "(^$(T nazwa)\$ $(T '= dokładnie ten dataset, nie łapie np. ...disk-01)')" ;; esac
     return 0
 }
@@ -1481,7 +1500,7 @@ check_pruners() {
        pasywnie "$(T 'Pasywnie -- bez retencji u źródła (szablon passive)')" \
        datasety "$(T 'Inne datasety -- wróć do wyboru')" || return 1
     case "$WT_OUT" in
-        pasywnie) PROFILE=passive; SRCPROF=""; return 3 ;;
+        pasywnie) PROFILE=passive; src_reset; return 3 ;;
         datasety) return 2 ;;
     esac
     return 1
@@ -1539,7 +1558,7 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
           # Kampania 2026-10-22: migawki zdalne dostawały zdanie lustra ("ta sama ścieżka").
           elif [ "$MODE" = snaponly ]; then echo "$(Tv 'Bez kopii: migawki na $HOST, jego datasety.  Szablon: $PROFILE.' '$HOST' "$(hostw)" '$PROFILE' "$PROFILE")"
                fp_on && echo "$(Tv 'Krótka retencja $FASTPRUNE h: po utworzeniu set-tiers na każdy szczebel z configu relacji (jak w oknie zmiany).' '$FASTPRUNE' "$FASTPRUNE")"
-          else echo "$(T 'Cel:') ${TARGET:-$(T '(lustro: ta sama ścieżka)')}.  $(Tv 'Trzyma tutaj: $PROFILE.  U źródła:' '$PROFILE' "$PROFILE") $(if is_passive_copy; then T 'nic (pasywnie)'; else printf '%s' "${SRCPROF:-$(T 'jak tutaj')}"; fi)."; fi
+          else echo "$(T 'Cel:') ${TARGET:-$(T '(lustro: ta sama ścieżka)')}.  $(Tv 'Trzyma tutaj: $PROFILE.  U źródła:' '$PROFILE' "$PROFILE") $(if is_passive_copy; then T 'nic (pasywnie)'; else if [ "${#SRC_OPS[@]}" -gt 0 ]; then src_ops_words | tr -d '\n'; else printf '%s' "${SRCPROF:-$(T 'jak tutaj')}"; fi; fi)."; fi
           if [ "$MODE" != snaponly ] && [ "$NOCOPY" -eq 0 ] && { is_passive_copy || passive_forced; }; then
               echo "$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')"; fi
           if [ "$MODE" = snaponly ] || [ "$NOCOPY" -eq 1 ]; then :
@@ -1593,6 +1612,12 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
                 : >"$TMPD/run3.log"
                 run_progress "$(Tv 'Nowa relacja '\''$RNAME'\'': tabela szczebli' '$RNAME' "$RNAME")" "$TMPD/run3.log" "$ZB" set-tiers "$RNAME" "${MANUAL_OPS[@]}" --yes || RC_RUN=$?
                 cat "$TMPD/run3.log" >>"$TMPD/run.log"
+            fi
+            # A-B65: retencja źródła na config relacji (po tabeli "Ręcznie").
+            if [ "$RC_RUN" -eq 0 ] && [ "${#SRC_OPS[@]}" -gt 0 ]; then
+                : >"$TMPD/run5.log"
+                run_progress "$(Tv 'Nowa relacja '\''$RNAME'\'': retencja źródła' '$RNAME' "$RNAME")" "$TMPD/run5.log" "$ZB" set-tiers "$RNAME" "${SRC_OPS[@]}" --yes || RC_RUN=$?
+                cat "$TMPD/run5.log" >>"$TMPD/run.log"
             fi
             # A-B64: krótka retencja na config relacji (po tabeli "Ręcznie", więc obejmuje i jej szczeble).
             if [ "$RC_RUN" -eq 0 ] && fp_on; then
@@ -1699,7 +1724,8 @@ field_applies() {   # <pole> -> 0, gdy pole jest w tej relacji
         *)      return 0 ;;
     esac
 }
-src_words() {   # SRCPROF <cel>-src-H24D3 -> "godzinowe 24, dobowe 3" (retention-lib)
+src_words() {   # SRC_OPS (A-B65) albo SRCPROF <cel>-src-H24D3 -> "godzinowe 24, dobowe 3" (retention-lib)
+    [ "${#SRC_OPS[@]}" -gt 0 ] && { src_ops_words; return; }
     [ -n "$SRCPROF" ] || { echo "$(T 'jak tutaj (cel)')"; return; }
     src_words_of "$SRCPROF"
 }
@@ -1774,7 +1800,7 @@ run_field() {   # <pole> -> rc okna pola (0 = ustawione)
         ds)      step_datasets; rc=$? ;;
         target)  step_target; rc=$? ;;
         profile) before="$PROFILE"; step_profile; rc=$?
-                 [ "$rc" -eq 0 ] && [ "$before" != "$PROFILE" ] && { SRCPROF=""; VIS="${VIS/ srcret / }"; } ;;
+                 [ "$rc" -eq 0 ] && [ "$before" != "$PROFILE" ] && { src_reset; VIS="${VIS/ srcret / }"; } ;;
         srcret)  step_srcret; rc=$? ;;
         chain)   step_chain; rc=$? ;;
         name)    step_name; rc=$? ;;

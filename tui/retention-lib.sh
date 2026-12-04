@@ -71,9 +71,10 @@ import json, sys
 for r in json.load(open(sys.argv[1], encoding="utf-8"))["rows"]:
     print("%s\t%s" % (r["key"], r["value"] if r["on"] else "off"))' "$TMPD/srcout.json" | tr -d '\r')
     SRCKEEP="$PROFILE:${sk[*]}"
-    # CONFIG JAKO JEDYNE ŹRÓDŁO (właściciel 2026-10-13): w "Zmień relację" okno nie zapisuje
-    # szablonu -- oddaje argumenty set-tiers (--src-tier ...) w pliku SRC_ARGS_OUT, liczone
-    # względem OBECNEGO źródła relacji (CUR_S w prof.json.tiers), nie względem celu.
+    # CONFIG JAKO JEDYNE ŹRÓDŁO (właściciel 2026-10-13): okno nie zapisuje szablonu -- oddaje
+    # argumenty set-tiers (--src-tier ...) w pliku SRC_ARGS_OUT, liczone względem OBECNEGO źródła
+    # relacji (CUR_S w prof.json.tiers) albo, przy SRC_ARGS_BASE=target (kreator, "Użyj
+    # szablonu"), względem celu. A-B65: kreator też, więc to jedyny tryb.
     if [ -n "${SRC_ARGS_OUT:-}" ]; then
         : >"$SRC_ARGS_OUT"
         local cur
@@ -98,46 +99,10 @@ for r in json.load(open(sys.argv[1], encoding="utf-8"))["rows"]:
         SRCPROF=""
         return 0
     fi
-    # nic nie zmienione -> źródło jak cel (bez osobnego profilu)
-    [ "${sk[*]}" != "${tk[*]}" ] || { SRCPROF=""; return 0; }
-    name="$PROFILE-src-"
-    local from="$PROFILE" own=0
-    # CONFIG WINS (właściciel 2026-10-13): szablon źródła WŁASNEJ relacji (relacja-<NAZWA>)
-    # ma STAŁĄ nazwę -- dawniej każda zmiana liczb dawała nowy plik (pve9b: pięć wariantów
-    # jednej relacji). Budowany z obecnego szablonu źródła tej relacji, gdy jest (CUR_S),
-    # żeby jego wartości zostały;
-    # wtedy liczby idą WSZYSTKIE, bo baza ma własne.
-    case "$PROFILE" in
-        relacja-*)
-            own=1
-            case "${CUR_S:-}" in "$PROFILE-src"*) from="$CUR_S" ;; esac ;;
-    esac
-    # Baza źródła musi mieć te same szczeble co cel; inaczej (szczebel dodany w celu)
-    # jak dawniej -- z szablonu celu.
-    if [ "$from" != "$PROFILE" ]; then
-        for i in "${!tn[@]}"; do
-            awk -F'\t' -v p="$from" -v t="${tn[$i]}" '$1==p && $2==t {f=1} END {exit !f}' "$TMPD/prof.json.tiers" || { from="$PROFILE"; break; }
-        done
-    fi
-    local -a args=(--from="$from" --force)
-    for i in "${!tn[@]}"; do
-        if [ "${sk[$i]}" = off ]; then args+=(--drop-tier="${tn[$i]}"); continue; fi
-        name="$name$(tier_letter "${tn[$i]}")${sk[$i]}"
-        [ "$from" = "$PROFILE" ] && [ "${sk[$i]}" = "${tk[$i]}" ] && continue
-        # Ten sam tryb co w szablonie celu: licznik zostaje licznikiem, wiek wiekiem.
-        case "${tm[$i]}" in
-            retain:*) args+=(--tier="${tn[$i]}" "--retain=-${tm[$i]#retain:}${sk[$i]}") ;;
-            *)        args+=(--tier="${tn[$i]}" "--keep=${sk[$i]}") ;;
-        esac
-    done
-    # Szablon źródła ukrytej relacji (relacja-NAZWA) też jest ukryty -- kampania 2026-10-26:
-    # relacja-pve11-src stał na liście szablonów kreatora jak zwykły szablon.
-    [ "$own" -eq 1 ] && { name="$PROFILE-src"; args+=(--hidden); }
-    info "${SRC_TITLE:-$(T 'Retencja źródła')}" "$(Tv 'Zapisuję szablon źródła $name...' '$name' "$name")"
-    out=$("$ZB" save-profile "${args[@]}" --as="$name" --description="$(Tv 'Retencja ŹRÓDŁA na bazie $PROFILE (pochodny, z kreatora)' '$PROFILE' "$PROFILE")" 2>&1) \
-        || { wt --title "$(T 'Szablon źródła odrzucony')" --msgbox "$(printf '%s' "$out" | tail -6)" 14 "$W"; return 1; }
-    SRCPROF="$name"
-    return 0
+    # A-B65 (audyt 2026-12-04, żadnych ukrytych szablonów): okno nie zapisuje już szablonu
+    # źródła (<cel>-src-<...>, relacja-<NAZWA>-src) -- wszyscy wołający podają SRC_ARGS_OUT.
+    echo "source_retention_editor: SRC_ARGS_OUT is required (no source template is saved)" >&2
+    return 1
 }
 
 # Retencja źródła słowami z nazwy profilu pochodnego <cel>-src-H24D3 -> "godzinowe 24, dobowe 3";
