@@ -8,6 +8,11 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Resuming an interrupted transfer no longer rolls the target back** (A-S4, A-W2). The resume
+  was received with `zfs recv -F`, past every check the normal path makes first: measured on
+  ZFS 2.2.10, bytes written and a snapshot taken on the target after the interruption were
+  discarded at exit code 0. A resume is now received without `-F`; an untouched target resumes as
+  before, a moved one is refused by ZFS and, after the last attempt, the normal checks decide.
 - **Replica disk in the slot that will not import: an alarm, not "nothing is wrong"** (A-M1).
   The media gate read every failed `zpool import` as an unplugged disk (exit 1, no alarm). When
   the scan lists a pool of that name and the import still fails (a damaged pool, a missing
