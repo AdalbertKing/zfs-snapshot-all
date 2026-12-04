@@ -8,6 +8,10 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **"Save as template" saves what the relationship does now** (A-B4). In the relationship card
+  it copied the template the relationship was once created from, so after a tier change it saved
+  the old settings, and with no template recorded it refused. `save-profile --from-relation=NAME`
+  builds the template from the relationship's own settings; the card uses it.
 - **Generator: config values that reach the cron line are checked** (A-S5, A-S6). `[excluded:]`
   `keep` accepted `12abc` and `12$(...)` (a glob, not a number) and pasted it into the cron line,
   where the substitution ran on every run; `ssh_flags` checked only the option words, not their
