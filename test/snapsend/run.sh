@@ -2703,6 +2703,38 @@ check "pvesr target, a failure with every snapshot still there: the shim fired" 
 check "pvesr target, a failure with every snapshot still there: the run fails" "1" "$RC"
 check "pvesr target, a failure with every snapshot still there: no retry" "0" "$(printf '%s\n' "$_pvout" | grep -c 'Planning it again once')"
 
+# --- A-S2/A-W2 (audit 2026-12-04): "already there" under -r proves the tree -------
+# A child that did not land made the run fail at validate_subtree; the next run
+# found the ROOT up to date and skipped with rc=0, so the alarm went out with
+# the child still missing. Simulated by destroying the child's newest snapshot
+# on the target. Before the fix both engines answer rc=0 "skipping".
+zfs create -p "$POOL/as2/child" || exit 1
+zfs snapshot -r "$POOL/as2@s1"; tick; zfs snapshot -r "$POOL/as2@s2"
+run_send -r -e "$POOL/as2" "$BK"
+TAS2="$(tgt_of as2)"
+check "A-W2 push: the tree lands" "s1 s2" "$(snaps_of "$TAS2/child")"
+run_send_out -r -e "$POOL/as2" "$BK"
+check "A-W2 push, complete tree: still a skip" "0" "$RC"
+zfs destroy "$TAS2/child@s2"
+run_send_out -r -e "$POOL/as2" "$BK"
+check "A-W2 push, child behind: the run fails" "1" "$RC"
+check "A-W2 push, child behind: says why" "1" "$(printf '%s\n' "$OUT" | grep -c 'Not skipping')"
+check "A-W2 push, child behind: names the child" "yes" "$(printf '%s\n' "$OUT" | grep -qF "$TAS2/child" && echo yes)"
+
+# SUITE_ONLY=A-S2 runs this section without the pull section that names these.
+: "${SRCBASE:=$POOL/origin}" "${LOCALPULL:=$POOL/lp}" "${PULLED:=$LOCALPULL/$SRCBASE}"
+zfs create -p "$SRCBASE/$POOL/as2g/child" || exit 1
+zfs snapshot -r "$SRCBASE/$POOL/as2g@s1"; tick; zfs snapshot -r "$SRCBASE/$POOL/as2g@s2"
+run_get -r -e "$SRCBASE/$POOL/as2g" "$LOCALPULL"
+TAS2G="$PULLED/$POOL/as2g"
+check "A-S2 pull: the tree lands" "s1 s2" "$(snaps_of "$TAS2G/child")"
+run_get_out -r -e "$SRCBASE/$POOL/as2g" "$LOCALPULL"
+check "A-S2 pull, complete tree: still a skip" "0" "$RC"
+zfs destroy "$TAS2G/child@s2"
+run_get_out -r -e "$SRCBASE/$POOL/as2g" "$LOCALPULL"
+check "A-S2 pull, child behind: the run fails" "1" "$RC"
+check "A-S2 pull, child behind: says why" "1" "$(printf '%s\n' "$OUT" | grep -c 'Not skipping')"
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"

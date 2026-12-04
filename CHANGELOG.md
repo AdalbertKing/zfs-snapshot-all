@@ -8,6 +8,10 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Recursive copies: "already there -- skipping" no longer hides a child that did not land**
+  (A-S2, A-W2). Under `-r` a run whose descendant did not receive failed, but the next run saw
+  the root up to date, skipped with exit code 0 and cleared the alarm. Both engines now prove
+  the whole tree before skipping; a missing descendant keeps the run FAILED and names it.
 - **Replica disk in the slot that will not import: an alarm, not "nothing is wrong"** (A-M1).
   The media gate read every failed `zpool import` as an unplugged disk (exit 1, no alarm). When
   the scan lists a pool of that name and the import still fails (a damaged pool, a missing
