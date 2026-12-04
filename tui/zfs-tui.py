@@ -4327,6 +4327,10 @@ def _relation_opis_lines(row, data, now, ch, w, repo=None, files=None):
                     out.append(_(u"    (i %d podobnych dla pozostałych datasetów)") % (len(rl) - 1))
             if m.get("paused_local"):
                 out.append(_(u"    linia wstrzymana (pauza)"))
+    elif row.get("verdict") == "SPRAWDZAM":
+        # A-L14 (lab pve10, 2026-12-04): okno otwarte, zanim monitor odpowiedział (mark_pending),
+        # mówiło "bez monitora", choć cron ma monitory -- po ponownym otwarciu były.
+        out.append(_(u"  monitor: sprawdzam… (otwórz okno ponownie za chwilę)"))
     else:
         out.append(_(u"  bez monitora -- nikt nie sprawdza, czy kopia dalej się robi"))
     last = row["last"]

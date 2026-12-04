@@ -403,7 +403,7 @@ run_zfs() {
 # that is simply not there yet. There is nothing to prune in a dataset that does not exist, so a
 # relationship's job (-L) skips it -- but ONLY on ZFS's own word "dataset does not exist" (LC_ALL=C),
 # probed after the failure. Any other failure (ssh, permission, pool) stays an error. A target that
-# never appears is reported by the copy job and by the monitor; a run without -L (by hand) stays loud.
+# never appears is reported by the monitor; a run without -L (by hand) stays loud.
 absent_for_relation() {   # <dataset> <ruser> <rhost> -> 0 = skip it
     [ -n "${PAIR_LABEL:-}" ] || return 1
     local out
@@ -412,7 +412,7 @@ absent_for_relation() {   # <dataset> <ruser> <rhost> -> 0 = skip it
     return 1
 }
 skip_absent() {   # <dataset> <ruser> <rhost>
-    echo "SKIPPED: ${3:+$2@$3:}$1 does not exist -- nothing to prune (relationship $PAIR_LABEL: its copy creates it; if it never appears, the copy job and the monitor report it)" >&2
+    echo "SKIPPED: ${3:+$2@$3:}$1 does not exist -- nothing to prune (relationship $PAIR_LABEL: its first copy creates it; if it never appears, the monitor reports it)" >&2
 }
 
 # Destroy exactly one snapshot (local or remote), returning zfs's exit status.
