@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Audit 2026-12-04
+
+- **Restore `--from-copy --overwrite`: the live-dataset guard, every pair, and no file system left
+  unmounted** (A-R6, A-R7, A-R8). The guard that refuses the running system, a busy file system
+  and a running guest's disk was asked only when restoring by relation; `--from-copy --overwrite`
+  now asks it for every destination before the question (a collector copy of a guest disk whose
+  guest lives on another host passes; a guest running here or a pvesr replica target refuses).
+  With several pairs, the first failure no longer ends the run: every pair is tried, reported
+  OK/FAILED, and the keys the run loaded are unloaded. A refused local rollback (and a dry run)
+  mounts again the file systems the run unmounted.
+
 - **A tier-table change is shown as one** (#94, lab, 2026-12-03). After Edit -> Schedule -> Set
   manually the relation kept naming only its template ("d7h24 -- keeps 24 h, 7 days" with a
   yearly tier in the cron). The record now notes the change (`TIERS_EDITED`, cleared when a
