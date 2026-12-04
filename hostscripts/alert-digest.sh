@@ -1881,15 +1881,36 @@ if not order:
                 u"(relacja „migawki zdalne” w jego statystyce).</p>")
 if events:
     rows.append(u"<h2>Zdarzenia z okresu</h2><table><tr><th>kiedy</th><th>rodzaj</th><th>zadanie</th><th>ostatnia linia</th></tr>")
-    for ep, sev, job, det in events:
+    # ONE ROW PER REPEATED STATE (owner #103, 2026-12-04: "zobacz jaki wrzask"): a monitor
+    # queues the same line every 15 min, and a new replica gave 68 identical WARNING rows.
+    # Events of one job, one severity and the same last line -- digits aside, so a
+    # timestamp or an age inside it does not split them -- become one row with the count,
+    # the first and last time, and the last line as it stood last.
+    def ev_time(ep):
         try:
-            t = time.strftime("%d.%m %H:%M", time.localtime(int(ep)))
+            return time.strftime("%d.%m %H:%M", time.localtime(int(ep)))
         except ValueError:
-            t = ep
+            return ep
+    groups = []
+    gidx = {}
+    for ep, sev, job, det in events:
+        last = det[-1] if det else ""
+        k = (sev, job, re.sub(r"[0-9]+", "#", last))
+        if k in gidx:
+            g = groups[gidx[k]]
+            g[1] = ep; g[3] = last; g[4] += 1
+        else:
+            gidx[k] = len(groups)
+            groups.append([ep, ep, (sev, job), last, 1])
+    for first, lastep, (sev, job), last, n in groups:
+        t = ev_time(first) if n == 1 else u"%s – %s" % (ev_time(first), ev_time(lastep))
         relname, task, base, scope = parse_label(job)
+        txt = pl_line(last) if last else ""
+        if n > 1:
+            txt = u"%d× -- ostatnio: %s" % (n, txt)
         rows.append(u"<tr class='%s'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
             "err" if sev == "ALERT" else "warn", h(t), "alarm" if sev == "ALERT" else u"ostrzeżenie",
-            h((relname + ": " if relname else "") + task), h(pl_line(det[-1]) if det else "")))
+            h((relname + ": " if relname else "") + task), h(txt)))
     rows.append("</table>")
 skips = [l.split("\t") for l in rd("skip.tsv").splitlines() if l.strip()]
 if skips:

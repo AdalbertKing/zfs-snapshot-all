@@ -1329,8 +1329,17 @@ SRC_TREE=""; SRC_SNAP=""; SRC_WRITTEN=""; POOL_GUID=11111111
 POOLS="hdd"; IMPORTABLE=""; DATASETS="hdd"
 rm -f "$STATE"/agerep.*
 out="$(g age agepool agerep --warn 2d --crit 4d)"; rc=$?
-check "AG1: no record at all is a WARNING (rc 1), never OK" "1" "$rc"
-has "no copy has ever been recorded" "$out" && ok "AG1: ...and says so" || bad "AG1: ...and says so" "$out"
+check "AG1: no record yet, first watched now: OK (rc 0), not a WARNING from the first minute (#104)" "0" "$rc"
+has "no copy yet" "$out" && ok "AG1: ...and says no copy yet" || bad "AG1: ...and says no copy yet" "$out"
+[ -s "$STATE/agerep.watched-since" ] && ok "AG1: ...and remembers when it was first watched" || bad "AG1: ...watched-since written" "$(ls "$STATE")"
+echo $(( $(date +%s) - 3 * 86400 )) > "$STATE/agerep.watched-since"
+out="$(g age agepool agerep --warn 2d --crit 4d)"; rc=$?
+check "AG1b: no copy for 3 days of watching against 2d/4d is a WARNING (rc 1)" "1" "$rc"
+has "no copy has ever been recorded" "$out" && ok "AG1b: ...and says so" || bad "AG1b: ...and says so" "$out"
+echo $(( $(date +%s) - 5 * 86400 )) > "$STATE/agerep.watched-since"
+out="$(g age agepool agerep --warn 2d --crit 4d)"; rc=$?
+check "AG1c: ...and CRITICAL (rc 2) past crit" "2" "$rc"
+rm -f "$STATE/agerep.watched-since"
 touch -d "3 days ago" "$STATE/agerep.synced"
 out="$(g age agepool agerep --warn 2d --crit 4d)"; rc=$?
 check "AG2: an older .synced record falls back to its mtime -- 3 days against 2d/4d is a WARNING" "1" "$rc"
