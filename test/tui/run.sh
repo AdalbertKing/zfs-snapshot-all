@@ -6644,8 +6644,9 @@ else
     bad "new-relation: Recznie" "rc=$NRRC" "$(cat "$NR/zb.log")" "$(tail -3 "$NR/err")"
 fi
 # A-L2 (lab pve10, 2026-12-04): relacja powstaje z szablonu (zrodlo = jego liczby), tabela idzie
-# --tier= (tylko cel) -- bez lustra zrodlo zostawalo przy 7 przy celu 5. Teraz te same liczby dla
-# zrodla w tym samym set-tiers.
+# --tier= (tylko cel) -- bez lustra zrodlo zostawalo przy 24 przy celu 12. Teraz te same liczby dla
+# zrodla w tym samym set-tiers. NR_GRID_KEYS ida do KAZDEJ tabeli: w oknie zrodla te same klawisze
+# trafiaja w okno zrodla; jego wynik idzie osobnym set-tiers po tym (okno zrodla wygrywa).
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
 0${T}
@@ -6659,9 +6660,9 @@ NROUT=$(nr_run "0${T}backup
 1${T}
 0${T}create
 0${T}
-" NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter' NR_GRID_KEYS=down,down,right,bs,5,enter); NRRC=$?
-if [ "$NRRC" -eq 0 ] && grep -qx 'set-tiers pve9b --tier=daily --keep=5 --src-tier=daily --keep=5 --yes' "$NR/zb.log"; then
-    ok "new-relation: A-L2 -- Recznie dobowe 5: zrodlo dostaje te same 5 w tym samym set-tiers (nie zostaje przy liczbie szablonu)"
+" NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter' NR_GRID_KEYS=down,right,bs,bs,1,2,enter); NRRC=$?
+if [ "$NRRC" -eq 0 ] && grep -qx 'set-tiers pve9b --tier=hourly --keep=12 --src-tier=hourly --keep=12 --yes' "$NR/zb.log"; then
+    ok "new-relation: A-L2 -- Recznie godzinowe 12: zrodlo dostaje te same 12 w tym samym set-tiers; okno zrodla ma osobny set-tiers po nim"
 else
     bad "new-relation: A-L2 Recznie, zrodlo jak cel" "rc=$NRRC" "$(grep '^set-tiers' "$NR/zb.log")" "$(tail -3 "$NR/err")"
 fi
