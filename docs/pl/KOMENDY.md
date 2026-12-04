@@ -165,6 +165,11 @@ deploy.sh --show-restore=ETYKIETA
 **zniszczyć** to, co maszyna ma teraz, i położyć starszą kopię. Bez niego
 kolektor może pisać tam, gdzie jest wolne miejsce.
 
+Odzysk potrzebuje `--replace` tylko wtedy, gdy maszyna nie ma z kopią żadnej wspólnej migawki.
+Jeśli nie ma już punktu odzysku, ale ma starszą wspólną migawkę (po GUID), odzysk cofa ją do tej
+migawki i dosyła resztę z kopii. Wystarcza do tego zwykła zgoda; cofnięcie niszczy to, co maszyna
+ma po tej migawce.
+
 Zgoda **nie wygasa**. Nadaje dokładnie `receive,rollback,create,canmount,mountpoint`
 i przy cofnięciu zabiera **dokładnie je** — uprawnienia backupu zostają.
 
