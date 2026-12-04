@@ -558,7 +558,10 @@ for a in sys.argv[3:]:
 tiers.sort(key=lambda t: order.index(t["name"]) if t.get("name") in order else 99)
 if tiers:
     w = tui.profile_words({"tiers": tiers, "mechanism": mech})
-    print("%s [%s]" % (w["retention"], w["mech"]))
+    r, pre = w["retention"], tui._(u"trzyma %s") % ""
+    if pre and r.startswith(pre):
+        r = r[len(pre):]   # bez "trzyma": wiersz menu ucina koniec (~47 znaków), liczby mają się zmieścić
+    print("%s [%s]" % (r, w["mech"]))
 PYEOF
 }
 srcret_words() {
@@ -908,7 +911,8 @@ while :; do
     # ("d7h24 -- trzyma 24 h, 7 dni, tabela [zmiana]"). Teraz stan PO zmianie -- bez szablonu (A-B62).
     if [ "${#P_RARGS[@]}" -gt 0 ]; then
         _pw="$(rargs_words)"
-        _sz="$(cur_words) -> $(T 'bez szablonu') $_zm${_pw:+ -- $_pw}"   # znacznik przed liczbami: wiersz menu ucina koniec
+        # Krótko i liczby najpierw: wiersz menu ucina koniec (~47 znaków, pve10 2026-12-04).
+        _sz="$_zm $(T 'bez szablonu')${_pw:+: $_pw}"
     fi
     # U65 (uwaga 3: "Silnik: jak w configu -- nie wiadomo co"): wartości słowami, nie "jak w configu".
     _sr="$(srcret_words)"

@@ -164,7 +164,8 @@ deploy.sh --show-restore=LABEL
 **destroying** what the machine has now and putting an older copy in its place. Without it
 the collector can write where there is free space.
 
-A restore needs `--replace` only when the machine shares no snapshot with the copy. If it
+A restore needs `--replace` only when the machine shares no snapshot with the copy at or before
+the recovery point. If it
 no longer has the recovery point but still shares an older snapshot (matched by GUID), the
 restore rolls it back to that snapshot and sends the rest from the copy. The ordinary consent
 covers that; the rollback destroys whatever the machine has after that snapshot.
