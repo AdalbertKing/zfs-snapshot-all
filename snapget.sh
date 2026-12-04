@@ -2185,7 +2185,7 @@ process_dataset() {
                 # tree before calling it "already there".
                 if [ $RECURSIVE -eq 1 ] && ! validate_subtree "$src_dataset" "$tgt_dataset" "$latest_snap" "$remote_user" "$remote_host"; then
                     log 0 "Not skipping: '${tgt_dataset}@${latest_snap}' is already on the target, but part of the tree is not -- an earlier transfer left a descendant behind. Reporting FAILED until the tree is complete."
-                    release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host"
+                    release_inflight "$tgt_dataset" "$src_dataset" "$remote_user" "$remote_host" || return 1
                     return 1
                 fi
                 log 1 "Snapshot already exists in target - skipping"
