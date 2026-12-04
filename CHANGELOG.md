@@ -19,6 +19,19 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Audit stage 4 corrections** (A-R7b, A-R1b, A-R2b, A-T3; A-B70).
+  - `restore --from-copy` with several pairs reports each pair's own result; after a failed pair,
+    a later pair that succeeded was reported FAILED (A-R7b).
+  - New `restore ... --check`: the checks before the run and nothing else. Per dataset it names
+    the mode, the older common snapshot when the target no longer has the point, what the rollback
+    destroys on the target, and the datasets under the target that the copy does not have (they are
+    left alone). With `--yes` the same list goes to the run's log; the GUI's "Restore in place"
+    window shows it before "Run" (A-R1b, A-R2b).
+  - A failed `zfs list` on the copy no longer counts as "the copy does not have this dataset". Only
+    ZFS's "dataset does not exist" does; any other failure refuses the rollback of that dataset
+    (A-R1b).
+  - A relationship exported without a template is imported without one; before, the record named
+    `default` (A-T3).
 - **Restore onto a remote machine that no longer has the recovery point** (A-R2, A-B69). The
   machine is rolled back to the newest older snapshot it shares with the copy (matched by guid) and
   receives the increment from there, under the `rewind` grant. Before, such a restore asked for

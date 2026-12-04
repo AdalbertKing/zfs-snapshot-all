@@ -113,6 +113,12 @@ zfs-backup.sh restore RELACJA --at="2026-08-10 12:00" --yes
 
 `--at` to **czas zegarowy**, rozwiązywany per dataset po `creation`.
 
+To samo polecenie z `--check` zamiast `--yes` robi tylko sprawdzenia sprzed biegu i niczego nie
+zmienia. Pokazuje dla każdego datasetu tryb (create / rewind / replace), starszą wspólną migawkę,
+gdy cel nie ma już punktu, co cofnięcie skasuje na celu i datasety pod celem, których kopia nie
+ma (zostają nietknięte). Z `--yes` ta sama lista trafia do dziennika biegu. GUI pokazuje ją
+w oknie przed „Uruchom”.
+
 ### Odtworzenie na **inną** maszynę
 
 ```bash

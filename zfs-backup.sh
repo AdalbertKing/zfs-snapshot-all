@@ -365,6 +365,13 @@ Usage:
                                     each snapshot was REALLY taken -- ZFS 'creation', never
                                     the name, plus the recovery STRATEGY and what it would
                                     destroy on the source.
+  zfs-backup.sh restore RELATION [--target ...|--source ...] [--at=TIME] --check
+                                    The run's pre-flight and nothing else: every refusal,
+                                    and per dataset the mode, an older common base, what
+                                    the rollback destroys on the target and the datasets
+                                    under the target that the copy does not have (left
+                                    alone). Pauses the relationship for the read; changes
+                                    nothing. The GUI shows it before "Run".
   zfs-backup.sh restore --dataset=D --snapshot=S [--yes]
                                     SAFE restore into the derived restore namespace. The
                                     original path is never the target.
