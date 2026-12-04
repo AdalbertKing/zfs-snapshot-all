@@ -1167,7 +1167,7 @@ dropped = [x for lbl, x in gone if lbl not in kept]
 # "zastepuja 0 dotychczasowych" bylo prawda, ale czytalo sie jak blad.
 if new and not gone:
     print(u"\n" + _(u"Nowe zadania tej relacji (dotychczasowe zostają bez zmian):"))
-elif new or gone:
+elif new:   # same znikające: bez nagłówka nad pustą listą (A-L10, na żywo)
     print(u"\n" + (_(u"Zadania tej relacji po zmianie (zastępują %d dotychczasowych):") % len(gone)))
 for _l, x in new:
     print(x)
