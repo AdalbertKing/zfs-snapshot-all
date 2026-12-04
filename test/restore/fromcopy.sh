@@ -92,6 +92,7 @@ restore_live_guard() { printf 'GUARD %s %s copy=%s
 STUB
         awk -v want="restore_at_pick() {" 'index($0, want)==1 {f=1} f{print} f&&/^\}$/{exit}' "$ZB"
         awk -v want="cmd_restore_from_copy() {" 'index($0, want)==1 {f=1} f{print} f&&/^\}$/{exit}' "$ZB"
+        awk -v want="restore_fc_pairs() {" 'index($0, want)==1 {f=1} f{print} f&&/^\}$/{exit}' "$ZB"
         awk -v want="restore_copy_key_ready() {" 'index($0, want)==1 {f=1} f{print} f&&/^\}$/{exit}' "$ZB"
         printf 'cmd_restore_from_copy %q %q %q %q 1 %q ""
 ' "$copies" "$ontos" "$snap" "$at" "$ow"

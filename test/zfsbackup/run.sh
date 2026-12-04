@@ -11038,6 +11038,45 @@ if printf '%s\n' "$irr_body" | grep -qF 'record_replace_fields "$cpath" PROFILE 
 else
     bad "importrel (A-B66): record label / helper cleanup" "$(printf '%s\n' "$irr_body" | grep -n 'record_replace_fields')"
 fi
+# A-T3 (audit stage 4, 2026-12-04): a relationship WITHOUT a template (PROFILE='' as set-tiers
+# leaves it) exports with no --profile; on import add-client takes `default` and records it
+# (zfs-backup.sh add-client: `[ -n "$profile" ] || profile=default`, then PROFILE written).
+# A RUN: the real export of a record with PROFILE='', the real cmd_import_relation and the
+# real import_restore_relblock; add-client is replaced by what it does to the record (the
+# profile it was given, else `default`). After the import the record must name no template.
+T3="$WORK/t3"; rm -rf "$T3"; mkdir -p "$T3"; cp -a "$EX" "$T3/ex"
+sed -i "s/^PROFILE=.*/PROFILE=''/; s/^SOURCE_PROFILE=.*/SOURCE_PROFILE=''/" "$T3/ex/clients/ksiegowosc.conf"
+( export CLIENTS_DIR="$T3/ex/clients" SERVER_CONF="$T3/no-server-conf"
+  bash "$ZFSBACKUP" export-relation ksiegowosc --json ) >"$T3/doc.json" 2>"$T3/ex.err"; t3_exrc=$?
+# The fixture's config has no [relation:] block (old shape); a relationship without a template
+# always has one -- its table lives there. Put one in, as the other importrel cases do. (Without
+# a block the import really builds from `default`, and naming it is then true.)
+if grep -qE '"relation":(null|\{\})' "$T3/doc.json"; then
+    sed -i -E 's/"relation":(null|\{\})/"relation":{"tiers":"hourly","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H12"}/' "$T3/doc.json"
+else
+    sed -i 's/"replay":/"relation":{"tiers":"hourly","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H12"},"replay":/' "$T3/doc.json"
+fi
+mkdir -p "$T3/clients"
+( export CLIENTS_DIR="$T3/clients" SERVER_CONF="$T3/no-server-conf"
+  bash -c '
+    source "$1"; shift
+    cmd_add_client() { local n="$1" p=""; shift
+        for a in "$@"; do case "$a" in --profile=*) p="${a#*=}" ;; esac; done
+        printf "CLIENT_NAME=%s\nSTATE=pending\nPROFILE=%s\n" "$n" "${p:-$PROFILE_DEFAULT_NAME}" > "$CLIENTS_DIR/$n.conf"; }
+    cmd_activate() { :; }
+    cmd_seed() { :; }
+    rux_root_ssh() { return 255; }
+    rux_entry() { :; }
+    zfs() { return 1; }
+    cmd_import_relation "$@"' im "$ZFSBACKUP" "$T3/doc.json" --yes ) >"$T3/im.out" 2>"$T3/im.err"; t3_imrc=$?
+t3_rec="$(grep -E '^(SOURCE_)?PROFILE=' "$T3/clients/ksiegowosc.conf" 2>/dev/null | tail -2 | paste -sd' ' -)"
+if [ "$t3_exrc" -eq 0 ] && ! grep -q -- '--profile=' "$T3/doc.json" && grep -q '"relation"' "$T3/doc.json" \
+   && [ "$t3_imrc" -eq 0 ] && [ "$(grep '^PROFILE=' "$T3/clients/ksiegowosc.conf" | tail -1)" = "PROFILE=''" ]; then
+    ok "importrel (A-T3): a relationship exported without a template is imported without one (record PROFILE='', not default)"
+else
+    bad "importrel (A-T3): import of a relationship without a template" "export rc=$t3_exrc import rc=$t3_imrc" "record: $t3_rec" \
+        "profile in doc: $(grep -o -- '--profile=[^"]*' "$T3/doc.json" | head -1)" "$(tail -3 "$T3/im.err")"
+fi
 im_run "$IM/ksiegowosc.json"; im_rc=$?
 if [ "$im_rc" -eq 0 ] && grep -q 'zfs-backup.sh add-client ksiegowosc' "$WORK/im.out" \
         && grep -q 'zfs-backup.sh seed ksiegowosc --yes' "$WORK/im.out" && grep -q 'zfs-backup.sh activate ksiegowosc --yes' "$WORK/im.out" \

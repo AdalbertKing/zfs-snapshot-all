@@ -2976,11 +2976,22 @@ fi
 # A-R7 / A-R8, STRUCTURAL (the shape of the code, not a run): each --from-copy pair runs in a
 # subshell, so a `die` in one pair ends that pair only and the per-pair report and the key
 # unload are reached; a refused local rollback and a dry run mount again what the run unmounted.
-if grep -qF '      ) || _prc=$?' <<<"$rfc_body" \
-   && grep -qF 'restore --from-copy: per pair:' <<<"$rfc_body"; then
-    ok "A-R7 (structural): every --from-copy pair runs in a subshell and the run reports each pair"
+# A-R7b (audit stage 4, 2026-12-04): a RUN, not the shape. Three pairs, the second fails --
+# the report says OK, FAILED, OK and the run returns 1. The subshell used to inherit the run's
+# rc, so the third (successful) pair was reported FAILED too.
+fc_out="$(
+    eval "$(product_fn "$ZB" restore_fc_pairs)"
+    log() { shift; printf '%s\n' "$*"; }
+    restore_safe_land() { case "$1" in */b) echo "landing $1 failed" >&2; return 1 ;; *) return 0 ;; esac; }
+    restore_replace_pair() { return 0; }
+    from=(c/a c/b c/c); to=(t/a t/b t/c); snaps=(s s s); overwrite=0; yes=1
+    restore_fc_pairs 2>/dev/null; echo "rc=$?"
+)"
+if grep -qE '^restore:   OK +c/a -> t/a$' <<<"$fc_out" && grep -qE '^restore:   FAILED +c/b -> t/b ' <<<"$fc_out" \
+   && grep -qE '^restore:   OK +c/c -> t/c$' <<<"$fc_out" && grep -qx 'rc=1' <<<"$fc_out"; then
+    ok "A-R7b: --from-copy, three pairs, the second fails -> OK / FAILED / OK, run rc 1 (each pair reports its own result)"
 else
-    bad "A-R7: --from-copy pairs are not isolated"
+    bad "A-R7b: per-pair report after a failed pair" "$fc_out"
 fi
 r1_body=$(sed -n '/^restore_one() {/,/^}/p' "$ZB")
 r8_after="$(grep -A5 'Nothing further was attempted' <<<"$r1_body")"
@@ -2994,7 +3005,7 @@ fi
 # its `zfs rollback` (the local loop always did). The counterpart test must come first in the
 # loop body, and the loop must still roll back.
 r1_rloop="$(sed -n "/while IFS= read -r _ds; do/,/done <<< \"\$_list\"/p" <<<"$r1_body")"
-r1_cp=$(grep -n 'zfs list -H -o name "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
+r1_cp=$(grep -n 'restore_copy_has "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
 r1_rb=$(grep -n "zfs rollback -r '\${_ds}@" <<<"$r1_rloop" | head -1 | cut -d: -f1)
 if [ -n "$r1_cp" ] && [ -n "$r1_rb" ] && [ "$r1_cp" -lt "$r1_rb" ] \
    && grep -qF 'not part of this recovery, left alone' <<<"$r1_rloop"; then
@@ -3004,24 +3015,32 @@ else
 fi
 # A-R1 (owner 2026-12-04, "Zostawiamy"): the pre-flight names what the rewind leaves alone.
 # restore_absent_children with stubs: target tank/vm has children a, b, c; the copy has a only.
+# A-R1b (audit stage 4): only ZFS's "dataset does not exist" is an absence. A listing that
+# fails otherwise (E: an I/O error on the copy) or an unanswered ssh (U) is rc 2, "could not
+# tell" -- before, both read as "not in the copy" (E) or as "nothing to name" (U).
 ra_out="$(
+    eval "$(product_fn "$ZB" restore_copy_has)"
     eval "$(product_fn "$ZB" restore_absent_children)"
     SSH_OPTS=()
     zfs() { case "$*" in
         "list -H -o name -r tank/vm") printf 'tank/vm\ntank/vm/a\ntank/vm/b\ntank/vm/b/c\n' ;;
         "list -H -o name hdd/copy/vm/a") echo hdd/copy/vm/a ;;
+        "list -H -o name hdd/copy/vm/b"|"list -H -o name hdd/copy/vm/b/c")
+            [ -n "${RA_IOERR:-}" ] && { echo "cannot open '${*##* }': I/O error" >&2; return 1; }
+            echo "cannot open '${*##* }': dataset does not exist" >&2; return 1 ;;
         *) return 1 ;; esac; }
     ssh() { shift; shift; case "$*" in "zfs list -H -o name -r 'tank/vm'") zfs list -H -o name -r tank/vm ;; *) return 255 ;; esac; }
-    printf 'L:%s\n' "$(restore_absent_children hdd/copy/vm tank/vm | paste -sd' ' -)"
-    printf 'R:%s\n' "$(restore_absent_children hdd/copy/vm root@h:tank/vm | paste -sd' ' -)"
+    o="$(restore_absent_children hdd/copy/vm tank/vm)"; r=$?; printf 'L:%s rc=%s\n' "$(printf '%s' "$o" | paste -sd' ' -)" "$r"
+    o="$(restore_absent_children hdd/copy/vm root@h:tank/vm)"; r=$?; printf 'R:%s rc=%s\n' "$(printf '%s' "$o" | paste -sd' ' -)" "$r"
+    o="$(RA_IOERR=1 restore_absent_children hdd/copy/vm tank/vm)"; printf 'E:rc=%s\n' "$?"
     ssh() { return 255; }
-    printf 'U:%s\n' "$(restore_absent_children hdd/copy/vm root@h:tank/vm | paste -sd' ' -)"
+    o="$(restore_absent_children hdd/copy/vm root@h:tank/vm)"; printf 'U:rc=%s\n' "$?"
 )"
-if [ "$ra_out" = "$(printf 'L:tank/vm/b tank/vm/b/c\nR:tank/vm/b tank/vm/b/c\nU:')" ] \
-   && grep -qF -- '-- left alone, not in the copy: ' "$ZB"; then
-    ok "A-R1: the pre-flight names the datasets absent from the copy (local, remote; none when ssh fails)"
+if grep -qx 'L:tank/vm/b tank/vm/b/c rc=0' <<<"$ra_out" && grep -qx 'R:tank/vm/b tank/vm/b/c rc=0' <<<"$ra_out" \
+   && grep -qx 'E:rc=2' <<<"$ra_out" && grep -qx 'U:rc=2' <<<"$ra_out"; then
+    ok "A-R1/A-R1b: absent datasets named (local, remote); a failed copy listing or an unanswered ssh is 'could not tell' (rc 2), not 'absent'"
 else
-    bad "A-R1: absent datasets not named" "$ra_out"
+    bad "A-R1/A-R1b: absent datasets / could not tell" "$ra_out"
 fi
 
 # BUSY, FAIL CLOSED (owner 2026-10-26; REV-20261027-176). The ACTUAL restore_live_guard, with

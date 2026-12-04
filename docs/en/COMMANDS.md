@@ -112,6 +112,12 @@ zfs-backup.sh restore RELATION --at="2026-08-10 12:00" --yes
 
 `--at` is **wall-clock time**, resolved per dataset by `creation`.
 
+The same command with `--check` instead of `--yes` runs only the checks before the run and
+changes nothing. It shows, per dataset, the mode (create / rewind / replace), the older common
+snapshot when the target no longer has the point, what the rollback destroys on the target, and
+the datasets under the target that the copy does not have (they are left alone). With `--yes`
+the same list goes to the run's log. The GUI shows it in the window before "Run".
+
 ### Restore onto a **different** machine
 
 ```bash
