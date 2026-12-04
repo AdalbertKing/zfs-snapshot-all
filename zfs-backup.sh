@@ -8417,8 +8417,10 @@ cmd_set_tiers() {
     # the tiers no longer are any template's, so the record names none. Applying a template
     # again (edit-relation --profile=, "Użyj szablonu") writes its name back. Replaces #94's
     # TIERS_EDITED marker, which kept the old name next to a note that it was not true.
-    # The record is read last-assignment-wins: empty values are WRITTEN, not left out.
-    { write_client_field PROFILE "" && write_client_field SOURCE_PROFILE ""; } >> "$cpath" \
+    # Empty values are WRITTEN, not left out. A-L3 (lab 2026-12-04): the fields are replaced in
+    # place -- appended, every set-tiers added two more lines (read last-assignment-wins).
+    record_replace_fields "$cpath" PROFILE "" SOURCE_PROFILE "" \
+        || { write_client_field PROFILE "" && write_client_field SOURCE_PROFILE ""; } >> "$cpath" \
         || log "!!! set-tiers: the tiers are changed, but $cpath could not be updated -- the record still names the template it no longer follows"
     log "set-tiers: '$name' now follows no template (its own tier table); 'save-profile --from-relation=$name' makes one of it"
     # A tier ADDED here takes NO snapshot now (variant C, owner 2026-11-01 (U137)): changing a
