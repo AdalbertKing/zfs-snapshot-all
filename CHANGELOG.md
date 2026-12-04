@@ -8,6 +8,11 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Short source retention in the wizard leaves no hidden template** (A-B64). "Remote snapshots"
+  with short retention (Advanced) saved a hidden copy of the chosen template,
+  `relacja-<NAME>-fastprune`, and created the relationship from it. The relationship is now created
+  from the chosen template, and right after the create the retention goes onto its config the way the
+  edit window does it: `show-tiers` -> every tier `retain=-h<N>`, pruned hourly -> one `set-tiers`.
 - **"Manual" in the new-relation wizard leaves no hidden template** (A-B63). Step 6 "Manual"
   saved the edited tier table as a hidden template `relacja-<NAME>` and created the relationship
   from it. The relationship is now created from the visible template the table started from, and

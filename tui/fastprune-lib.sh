@@ -8,9 +8,9 @@
 #
 # Wołający ustawia: ZB, PY, TMPD, W (wt-lib.sh) i plik $TMPD/prof.json (list-profiles --json).
 #
-# Kreator: szablon fastprune to ukryta KOPIA szablonu bazowego (fp_save), użyta raz, przy
-# zakładaniu. Okno zmiany relacji czyta i zmienia CONFIG (fp_cfg, fp_ops -> set-tiers) i żadnego
-# szablonu nie czyta (REV-20261104-187 runda 3).
+# Kreator i okno zmiany relacji czytają i zmieniają CONFIG relacji (fp_cfg, fp_ops -> set-tiers)
+# i żadnego szablonu nie czytają ani nie zapisują (REV-20261104-187 runda 3; A-B64: kreator też,
+# bez ukrytej kopii szablonu relacja-<NAZWA>-fastprune).
 
 # fp_ask <obecne N albo ""> [edit] -> FP_ANS (N albo ""); rc 1 = Wstecz. Kreator: puste = bez
 # krótkiej retencji. "edit" (okno zmiany relacji): puste = bez zmiany -- to okno jej nie wyłącza.
@@ -44,53 +44,6 @@ fp_ask() {
     done
 }
 
-fp_of() {   # <szablon> -> "N base" z jego znacznika fastprune, albo nic
-    "$PY" - "$TMPD/prof.json" "$1" <<'PYEOF' | tr -d '\r'
-import sys, json, re
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-for p in d.get("profiles", []):
-    if p.get("name") == sys.argv[2]:
-        m = re.search(r"\[fastprune (\d+) base=([^\]\s]+)\]", p.get("description") or "")
-        if m:
-            print(m.group(1), m.group(2))
-PYEOF
-}
-
-fp_save() {   # <bazowy szablon> <N> <nazwa ukrytego> <relacja> -> 0 zapisany; 1 = błąd (okno pokazane)
-    local base="$1" n="$2" name="$3" rel="$4" args=()
-    mapfile -t args < <("$PY" - "$TMPD/prof.json" "$base" "$n" <<'PYEOF'
-import sys, json
-d = json.load(open(sys.argv[1], encoding="utf-8")); name = sys.argv[2]; n = int(sys.argv[3])
-def every(s):   # odstęp send_schedule w godzinach
-    f = s.split()
-    if len(f) < 5: return 8760
-    m, h, dom, mon, dow = f[:5]
-    if h == "*": return 1
-    if h.startswith("*/") and h[2:].isdigit(): return int(h[2:])
-    if dow != "*": return 168
-    if dom == "*" and mon == "*": return 24
-    if mon == "*": return 744
-    return 8760
-for p in d.get("profiles", []):
-    if p.get("name") != name: continue
-    for t in p.get("tiers", []):
-        if not t.get("send_schedule"): continue
-        print("--tier=" + t["name"]); print("--retain=-h%d" % n); print("--keep=")
-        print("--prune_schedule=21 * * * *")
-        if every(t["send_schedule"]) >= n:
-            print("--monitor_warn="); print("--monitor_crit=")
-PYEOF
-)
-    if [ "${#args[@]}" -eq 0 ]; then
-        wt --title "$(T 'Krótka retencja niemożliwa')" --msgbox "$(Tv 'Szablon $PROFILE nie ma szczebli, które robią migawki -- krótka retencja nie ma czego skracać.' '$PROFILE' "$base")" 9 "$W"; return 1
-    fi
-    if ! "$ZB" save-profile "--from=$base" "--as=$name" --hidden --force \
-         "--description=$(Tv 'Krótka retencja $FASTPRUNE h z $PROFILE (relacja $RNAME)' '$FASTPRUNE' "$n" '$PROFILE' "$base" '$RNAME' "$rel") [fastprune $n base=$base]" \
-         "${args[@]}" >/dev/null 2>"$TMPD/fp.err"; then
-        wt --title "$(T 'Krótka retencja: szablonu nie zapisano')" --msgbox "$(tail -4 "$TMPD/fp.err")" 14 "$W"; return 1
-    fi
-    return 0
-}
 
 # U136 / REV-20261104-187 runda 3: krótka retencja źródła czytana z CONFIGU relacji (show-tiers),
 # nie z ukrytego szablonu: N, gdy każdy szczebel z migawkami trzyma `retain = -h<N>` (to samo N)
