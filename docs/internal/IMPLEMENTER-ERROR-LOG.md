@@ -2288,6 +2288,46 @@ that pins that invariant was left to CI instead of being run on the lab before t
 that state (here `refs/remotes/origin/main` after the fetch), and the guard's test includes the
 prepare-then-push control.
 
+### E164 — hidden templates kept being added after the Owner forbade them (2026-10-09 .. 2026-12-03, R3)
+
+**Genesis.** The Fable audit of 2026-12-04 found three writers of hidden templates in the GUI and
+one in the engine: the wizard's "Manual" table (`relacja-<NAME>`, 09.10), the source retention
+(`<template>-src-<tiers>` with `--hidden`, 26.10), the short source retention
+(`relacja-<NAME>-fastprune`, 04.11), and `import-relation`'s helper `import-<NAME>` (22.10). On
+13.10 (#521, #525) only the reconciling of hidden templates was removed; the wizard still wrote
+them, and `docs/project/REVIEW-BACKLOG-2026-10-16.md` said "hidden templates ... removed". The
+Owner was not told that half was left. Three of the four came AFTER that day. On 03.12 #94 answered
+"the table was changed" with a flag (`TIERS_EDITED`) instead of detaching the relationship from
+its template.
+
+**Cause.** R3: the decision "a template is used only at creation; no hidden temporary templates"
+was written down (DESIGN 22.10) and then not applied -- each new window reached for
+`save-profile --hidden` because the create verb took a profile name, and nobody grepped for
+`--hidden` before adding one more. Leaving part of an Owner order undone without saying so turned
+a known gap into a false status line.
+
+**Rule.** R3, with a reflex: before adding a path that saves a template, grep the writers
+(`save-profile`, `--hidden`, `PROFILE_USER_ROOT`) and check it against the Owner's template
+decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
+template. An Owner order done only in part is reported as partly done, with what is left.
+Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E165 — `set-tiers` run from `/dev/shm` wrote that path into the lab crontab (2026-12-04, R2, repeat of E60)
+
+**Genesis.** The A-B62 live check on pve10 ran `set-tiers` and `edit-relation` from the branch
+unpacked in `/dev/shm/b62`. With `--yes` both regenerate the cron block, and the block took the path the verb
+ran from. Noticed by reading `crontab -l` afterwards; `clients/`, `jobs.pve10.conf` and the crontab
+were restored from the copy made before the test (`cmp` equal).
+
+**Cause.** R2: E60's reflex is in this file -- a verb from a clone writes the clone's path. The
+check was planned as "a lab test from the unpacked tree", which is right for the suite and wrong
+for a verb that installs cron.
+
+**Rule.** R2 / E60. A verb that writes cron (`set-tiers`, `edit-relation`, `add-client`,
+`activate`, `import-relation`, the GUI's Uruchom) runs only from the deployed checkout on the host.
+From `/dev/shm` only suites. If a branch has to run live, install it on the lab host and roll back
+afterwards; back up `clients/`, the jobs config and `crontab -l` first.
+
 ### E160 — three readers sent to a stale checkout called `main` (2026-12-02, R2)
 
 **Genesis.** For B03 (#69, #70, the `add-replica` write-up) I sent three haiku inventories to

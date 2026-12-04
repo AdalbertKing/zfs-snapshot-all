@@ -323,7 +323,8 @@ otwarto nowego REV; REV-170 pozostaje CLOSED.
 
 Etapy S1–S4 zrobione 2026-10-14 (PROJECT_STATUS); zamknięcie etapu ogłosił właściciel w czacie, w drzewie nie ma
 osobnego zapisu zamknięcia. Relacja jest teraz blokiem `[relation:NAZWA]` w configu i jest **jedynym**
-źródłem prawdy; ukryte szablony relacji i ich uzgadnianie usunięte; `migrate-profile`, `migrate-config`,
+źródłem prawdy; usunięte uzgadnianie ukrytych szablonów relacji z configiem (same ukryte
+szablony kreator pisał dalej -- usunięte dopiero w audycie 2026-12-04, A-B62..A-B66, E164); `migrate-profile`, `migrate-config`,
 `cron2conf`, `clean-templates` usunięte.
 
 - #521 → #525: config wygrywa z ukrytym szablonem; `show-tiers` / `set-tiers`; usunięcie uzgadniania;
