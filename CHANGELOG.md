@@ -12,6 +12,10 @@ when they change how the tool is used.
   (A-S2, A-W2). Under `-r` a run whose descendant did not receive failed, but the next run saw
   the root up to date, skipped with exit code 0 and cleared the alarm. Both engines now prove
   the whole tree before skipping; a missing descendant keeps the run FAILED and names it.
+- **Replica disk in the slot that will not import: an alarm, not "nothing is wrong"** (A-M1).
+  The media gate read every failed `zpool import` as an unplugged disk (exit 1, no alarm). When
+  the scan lists a pool of that name and the import still fails (a damaged pool, a missing
+  vdev, newer ZFS features), the attach now fails (exit 2) and says what ZFS answered.
 - **Retention: a count with a leading zero no longer destroys the whole family** (A-S1).
   `delsnaps.sh -H08` / `-D09` was read by bash as an octal number; the keep-count came out
   empty and every matching snapshot was destroyed with exit code 0 (`-H010` kept 8). A config
