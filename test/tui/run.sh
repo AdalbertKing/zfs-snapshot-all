@@ -7306,6 +7306,13 @@ if [ "$ERRC" -eq 0 ] && grep -qx 'set-tiers r1 --tier=hourly --keep=12 --yes' "$
 else
     bad "edit-relation: A-L2/A-L6 zrodlo z wlasna liczba / zdanie o szablonie" "rc=$ERRC" "$(grep '^set-tiers' "$ER/zb.log")" "$(grep -c 'nie ma szablonu' "$ER/wt.log")" "$(tail -3 "$ER/err")"
 fi
+# A-L15 (lab pve10, 2026-12-04): menu po zmianie tabeli pokazywalo liczby SPRZED niej ("d7h24 --
+# trzyma 24 godz., 7 dni, tabela [zmiana]"). Teraz wiersz mowi stan PO zmianie: bez szablonu, 12.
+if grep -qF -- '[zmiana] bez szablonu: 12 godz., 7 dni' "$ER/wt.log" && ! grep -qF 'tabela [zmiana]' "$ER/wt.log"; then
+    ok "edit-relation: A-L15 -- wiersz harmonogramu w menu po zmianie tabeli: '[zmiana] bez szablonu: 12 godz., 7 dni', nie liczby sprzed zmiany"
+else
+    bad "edit-relation: A-L15 wiersz harmonogramu po zmianie tabeli" "$(grep -oE '(d7h24|\[zmiana\])[^|]{0,90}' "$ER/wt.log" | sort -u | head -5)"
+fi
 # REV-20261104-187: migawki zdalne (snaponly) -- harmon -> __manual__ to ta sama tabela z configu
 # (show-tiers) i jeden set-tiers; zadnego save-profile ani edit-relation --profile= (na main:
 # ukryty szablon relacja-r1 i edit-relation r1 --profile=relacja-r1).

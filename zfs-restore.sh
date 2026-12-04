@@ -1934,6 +1934,44 @@ restore_remote_has_guid() {   # <account@host> <dataset> <guid> -> 0 yes | 1 no 
     esac
 }
 
+# AN OLDER COMMON BASE ON A REMOTE TARGET (A-R2, audit 2026-12-04).
+#
+# The target no longer holds the recovery point. That alone used to classify as
+# `full-live` -- destroy the dataset, send it whole, under the `replace` grant --
+# while the LOCAL path looks for ANY common base. Owner decision 2026-08-12
+# (OWNER-RECOVERY-DEFAULT-POLICY): the base is found by GUID, the target goes back
+# to it, the copy sends the increment from there; a full replace only when there is
+# no base at all.
+#
+# <account@host> <dataset> <copy rows up to the point: name TAB creation TAB guid>
+# -> stdout: the TARGET's snapshot name (after '@') carrying the newest copy guid
+#    at or before the point; 0 found | 1 none | 2 unanswered.
+# One read of the target; the match is made here. A guid the target carries twice
+# is not a base anyone can roll back to by name -- the next older one is tried.
+restore_remote_base() {
+    local peer="$1" ds="$2" rows="$3"
+    [ -n "$peer" ] && [ -n "$ds" ] || return 2
+    local out
+    out="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
+        zfs list -H -o name '$ds' >/dev/null 2>&1 || { echo NODS; exit 0; }
+        echo LIST
+        zfs list -H -p -t snapshot -o name,guid -d 1 '$ds' 2>/dev/null
+        exit 0" 2>/dev/null)" || return 2
+    case "$out" in
+        NODS) return 1 ;;
+        LIST*) ;;
+        *) return 2 ;;
+    esac
+    local _name
+    _name="$(printf '%s\n' "$out" | awk -F'\t' '
+        NR == FNR { if (NF >= 2) { n[$2 ""]++; s[$2 ""] = $1 }; next }
+        { g[++k] = $3 "" }
+        END { for (i = k; i >= 1; i--) if (g[i] != "" && n[g[i]] == 1) { print s[g[i]]; exit } }
+    ' - <(printf '%s\n' "$rows"))"   # text: 64-bit GUIDs (REV-20261128-B01 F1)
+    [ -n "$_name" ] || return 1
+    printf '%s\n' "${_name#*@}"
+}
+
 # DOES THE TARGET DIFFER FROM THE RECOVERY POINT? -- WRITES **OR** SNAPSHOTS.
 #
 # This asked `written@<point>` and nothing else, and the header it replaces
@@ -2336,7 +2374,22 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
                     return 1
                 fi
                 if [ "$_hasrc" -ne 0 ]; then
-                    RESTORE_STRATEGY=full-live
+                    # A-R2: no recovery point there -- an OLDER common base, by
+                    # guid, before any talk of replacing the dataset whole.
+                    local _bcut _base _brc
+                    _bcut="$(printf '%s\n' "$rows" | awk -F'\t' -v p="${copy}@${point}" '{ print } $1 == p { exit }')"
+                    _base="$(restore_remote_base "${src%%:*}" "${src#*:}" "$_bcut")"; _brc=$?
+                    if [ "$_brc" -eq 2 ]; then
+                        RESTORE_ONE_VERDICT="could not ask '$src' for a common base with the copy"
+                        log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing: an unanswered question read as 'no base' is how a rewind becomes a full replace."
+                        return 1
+                    elif [ "$_brc" -eq 0 ]; then
+                        RESTORE_STRATEGY=rollback
+                        RESTORE_ROLLBACK_TO="$_base"
+                        log 1 "restore: $src no longer has $point; common base with the copy (by guid): $_base -- rolled back to it, then the increment up to $point"
+                    else
+                        RESTORE_STRATEGY=full-live
+                    fi
                 else
                     # The target still holds the recovery point, so a rollback
                     # can reach it. What has grown ON TOP of it decides the rest:
@@ -2640,7 +2693,11 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
     # children -- so the loop is remote and explicit rather than implied.
     if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ -n "${RESTORE_ROLLBACK_TO:-}" ]; then
         local _peer="${src%%:*}" _tgt="${src#*:}" _ds _list _failed=0
-        log 0 "restore: $src -- the target differs from $point (snapshots after it, writes since it, or both); rolling it back to reach that point. Whatever came after is destroyed."
+        if [ "$RESTORE_ROLLBACK_TO" = "$point" ]; then
+            log 0 "restore: $src -- the target differs from $point (snapshots after it, writes since it, or both); rolling it back to reach that point. Whatever came after is destroyed."
+        else
+            log 0 "restore: $src -- the target no longer has $point; rolling it back to $RESTORE_ROLLBACK_TO (the common base with the copy) to send the increment to $point from there. Whatever came after $RESTORE_ROLLBACK_TO on the target is destroyed."
+        fi
 
         # TWO ssh calls, and no remote command substitution in either.
         #

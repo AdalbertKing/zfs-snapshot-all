@@ -8,6 +8,16 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Restore onto a remote machine that no longer has the recovery point** (A-R2, A-B69). The
+  machine is rolled back to the newest older snapshot it shares with the copy (matched by guid) and
+  receives the increment from there, under the `rewind` grant. Before, such a restore asked for
+  `replace`: destroy the dataset and send it whole. A full replace is now used only when there is no
+  common snapshot at or before the recovery point. If the machine cannot be asked, the restore
+  refuses; it does not fall back to a full replace.
+- The edit window's schedule row, with a table change pending, shows the numbers after the change
+  ("[change] no template: 12 h, 7 days ..."). Before, the row showed the numbers from
+  before the change (A-L15).
+
 - **Second live GUI walk on the lab** (A-L8..A-L14, A-B68).
   - A relationship's prune no longer fails, and no longer raises an alert, when its copy target does not
     exist yet (a new relationship whose prune minute comes before its first copy). The job writes
