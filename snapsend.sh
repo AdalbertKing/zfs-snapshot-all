@@ -2817,7 +2817,7 @@ if [[ -n "$REMOTE" ]]; then
             REMOTE_HOST="$remote_part"
         fi
 
-        TARGET_BASE=$(echo "$target_base" | sed 's:^/+::; s:/+$::')
+        TARGET_BASE=$(echo "$target_base" | sed -E 's:^/+::; s:/+$::')   # A-W4: -E, in basic sed '+' is a literal
     elif [[ "$REMOTE" == *"@"* ]]; then
         # SYNC mode: bare user@host, no path. A ZFS dataset name can never
         # contain '@' (it is the snapshot separator), so this can never collide

@@ -454,7 +454,9 @@ esac
 # A freeze that was attempted and did not take.
 r=$(run_refuse "id=106 kind=qemu running=yes frozen=no" 1)
 check "refuse: a freeze that did not take fails the run" "3" "${r%%|*}"
-check "refuse: ...after actually trying it" "freeze 106," "$(sed -n 's/^[0-9]*|\([^|]*\)|.*/\1/p' <<<"$r")"
+# A-W1 (audit 2026-12-04): a freeze that returned an error can still leave the guest frozen,
+# and it is on no list the trap thaws -- so the run thaws it right after the failed freeze.
+check "refuse: ...after actually trying it, and thaws what its failed freeze may have frozen (A-W1)" "freeze 106,thaw 106," "$(sed -n 's/^[0-9]*|\([^|]*\)|.*/\1/p' <<<"$r")"
 
 # Containers cannot be frozen at all -- the promise is a FLUSH, and a flush that
 # failed is still a promise not kept.
@@ -868,6 +870,8 @@ rq_reset 'exit 0'
 out=$(QFREEZE=1 rq_run2); rc=$?
 check "err1: a failed freeze does not snapshot" "no" "$(rq_snapshotted)"
 check "err1: and the run fails (5)" "5" "$rc"
+# A-W1: and the guest its failed freeze may have left frozen is thawed (the helper's thaw).
+check "err1: and the guest is thawed after its failed freeze (A-W1)" "yes" "$(grep -q 'thaw 100' "$RQ_D/trace" && echo yes || echo no)"
 
 # 2. the guest was already frozen -> no snapshot, and it is left alone.
 rq_reset 'exit 0'
