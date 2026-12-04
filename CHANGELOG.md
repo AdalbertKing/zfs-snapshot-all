@@ -8,6 +8,24 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Live GUI walk on the lab: template and table defects** (A-L1..A-L7, A-B67).
+  - "Manual" in the wizard opened a second time shows the table chosen before, not the
+    template's numbers again (A-L1).
+  - A table change on the target side now gives the source the same numbers; before, the source
+    stayed at the template's numbers. In the wizard that is every changed tier (the source starts
+    from the template, as the target does); in the edit window only tiers where the source kept what
+    the target kept, and tiers added now. The source window's own choice wins. Not for remote
+    snapshots, no-copy relationships or passive copies (A-L2).
+  - `set-tiers` replaces the template fields in the record instead of appending two lines each
+    run (A-L3).
+  - The relationship card says "Template" instead of "Created from"; the table note no longer names a
+    config file when the table comes from a template (A-L4).
+  - The edit plan of a local relationship shows what changes in the crontab; before, it said "no
+    change" while the plan dropped and changed jobs (A-L5).
+  - The edit plan says that after a table change the relationship follows no template, and that
+    `s` saves one from its settings (A-L6).
+  - "Save as template" writes a count (`-D14`) as `keep = 14`; written as `retain` the template
+    read "by age" in F5 (A-L7).
 - **Importing a relationship whose template is not on this host leaves no template behind** (A-B66).
   `import-relation` built a hidden helper template `import-<NAME>` in a temporary directory, kept that
   directory, and wrote the absent template's name into the record. The record now names no template

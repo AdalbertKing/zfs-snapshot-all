@@ -8417,8 +8417,10 @@ cmd_set_tiers() {
     # the tiers no longer are any template's, so the record names none. Applying a template
     # again (edit-relation --profile=, "Użyj szablonu") writes its name back. Replaces #94's
     # TIERS_EDITED marker, which kept the old name next to a note that it was not true.
-    # The record is read last-assignment-wins: empty values are WRITTEN, not left out.
-    { write_client_field PROFILE "" && write_client_field SOURCE_PROFILE ""; } >> "$cpath" \
+    # Empty values are WRITTEN, not left out. A-L3 (lab 2026-12-04): the fields are replaced in
+    # place -- appended, every set-tiers added two more lines (read last-assignment-wins).
+    record_replace_fields "$cpath" PROFILE "" SOURCE_PROFILE "" \
+        || { write_client_field PROFILE "" && write_client_field SOURCE_PROFILE ""; } >> "$cpath" \
         || log "!!! set-tiers: the tiers are changed, but $cpath could not be updated -- the record still names the template it no longer follows"
     log "set-tiers: '$name' now follows no template (its own tier table); 'save-profile --from-relation=$name' makes one of it"
     # A tier ADDED here takes NO snapshot now (variant C, owner 2026-11-01 (U137)): changing a
@@ -11223,6 +11225,13 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     echo
     echo "--- generated cron block (gen-cron.sh -c, full) ---"
     gencron_as_target -c "$cand"
+    # A-L5 (lab pve10, 2026-12-04): an EDIT (--replace) of a local relationship printed only the
+    # full block, so the edit window found no "what will change in the crontab" and said "no
+    # change" while the plan dropped and changed jobs. The same diff as every other edit plan.
+    if [ "$do_install" -ne 1 ] && [ "$lb_replace" -eq 1 ] && [ -f "$config" ]; then
+        echo
+        show_activation_proposal "$config" "$cand" || warn "local-backup: the crontab diff could not be computed -- the full block above is the plan"
+    fi
     if [ "$do_install" -ne 1 ]; then
         # U16/U13: what --install will do as root for the account, said in the plan.
         if [ -n "$LOCAL_USER" ]; then
@@ -20554,8 +20563,15 @@ profile_from_relation() {   # <name> -> path of a profile file (rc 1 after die's
         for t in "${RB_TIERS[@]}"; do
             sd=target; [ "${RB[$t.target]:-}" = no ] && sd=source
             printf '[template:%s]\n' "$t"
+            local tg; tg=$(rb_get "$t" "$sd" gfs 2>/dev/null) || tg=""
             for b in send_schedule prefix notify_word tier_label prune_schedule pattern retain keep gfs quiesce monitor_warn monitor_crit monitor_schedule; do
                 v=$(rb_get "$t" "$sd" "$b" 2>/dev/null) || continue
+                # A-L7 (lab pve10, 2026-12-04): a count (-D14, capital letter) outside GFS is a
+                # template's `keep = 14` -- written as retain, the template read as "by age" on F5
+                # and in list-profiles (any retain = age there), though it counts N newest.
+                if [ "$b" = retain ] && [[ "$v" =~ ^-[HDWMY]([0-9]+)$ ]]; then
+                    case "$tg" in yes|true|1) ;; *) printf '\t%-14s = %s\n' keep "${BASH_REMATCH[1]}"; continue ;; esac
+                fi
                 [ -n "$v" ] && printf '\t%-14s = %s\n' "$b" "$v"
             done
         done

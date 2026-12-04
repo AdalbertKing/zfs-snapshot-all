@@ -4194,9 +4194,9 @@ def _relation_opis_lines(row, data, now, ch, w, repo=None, files=None):
     out.extend(detail_kv(ch, pairs, w))
     out.append("")
     out.append(_(u"jak długo trzyma"))
-    # X19: liczby i godziny są niżej (wiersze kopii i sprzątania, z configu); szablon to
-    # tylko informacja, z czego relacja powstała.
-    pairs = [(_(u"Powstała z"), profile_word(rel.get("profile"), rel.get("name")))]
+    # X19: liczby i godziny są niżej (wiersze kopii i sprzątania, z configu); tu tylko nazwa
+    # szablonu, za którym relacja idzie ("bez szablonu" po zmianie tabeli, A-B62; A-L4: było "Powstała z").
+    pairs = [(_(u"Szablon"), profile_word(rel.get("profile"), rel.get("name")))]
     if not rel.get("source_profile") and (rel.get("passive") == "1" or rel.get("mode") == "sync"):
         pairs.append((_(u"Źródło"), _(u"bez czyszczenia (źródło nie czyści)")))
     if any(job_is_mirror(j) for j in row.get("jobs") or []):

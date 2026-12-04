@@ -860,6 +860,8 @@
 "Liczba godzin: same cyfry, puste = bez zmiany.": "Number of hours: digits only, empty = no change.",
 "Liczba godzin: same cyfry, puste = wyłączone.": "Number of hours: digits only, empty = off.",
 "Liczby i sposób są z configu tej relacji; godziny zostają, jak są.": "Numbers and mode come from this relation's config; hours stay as they are.",
+"Liczby i sposób są z szablonu %s; godziny zostają, jak są.": "Numbers and mode come from template %s; hours stay as they are.",
+"Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P). Szablon z jej ustawień zapisze klawisz s w oknie relacji.": "After this change the relation follows no template (until now: $CUR_P). The s key in the relation window saves its settings as a template.",
 "Liczę plan (cały config przez generator)...": "Computing the plan (whole config through the generator)...",
 "Liczę plan (generacja, próba pobrania, prawa na źródle)...": "Computing the plan (generation, pull trial, permissions on the source)...",
 "Liczę plan...": "Computing the plan...",

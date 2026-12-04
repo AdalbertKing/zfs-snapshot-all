@@ -1207,6 +1207,15 @@ if grep -qx -- '--profile=d30' <<<"$got" && grep -qx -- '--replace' <<<"$got" \
 else
     bad "local relationship: edit-relation on a local one" "$got"
 fi
+# A-L5 (lab pve10, 2026-12-04): the --replace plan (an edit) also prints the crontab diff the
+# edit window reads ("what will change in the crontab"); a new relationship's plan does not.
+lbr_body=$(sed -n '/^cmd_local_backup() {/,/^}/p' "$REPO/zfs-backup.sh")
+if printf '%s\n' "$lbr_body" | grep -A2 -F '[ "$do_install" -ne 1 ] && [ "$lb_replace" -eq 1 ] && [ -f "$config" ]' \
+     | grep -qF 'show_activation_proposal "$config" "$cand"'; then
+    ok "A-L5: local-backup --replace --plan (edit) prints the crontab diff, not only the full block"
+else
+    bad "A-L5: local edit plan without the crontab diff" "$(printf '%s\n' "$lbr_body" | grep -n 'show_activation_proposal\|lb_replace' | head -5)"
+fi
 # STAGE B (owner 2026-10-13, "config jako jedyne zrodlo prawdy"): add-source / remove-source
 # of a LOCAL relationship change only THAT source's sections in the config -- no rebuild of
 # the rest from the profile in the record (which lost tiers set with set-tiers or by hand).
@@ -1448,6 +1457,15 @@ if [ "$snP0" = "$snP1" ] && [ "$snErc" -eq 0 ] && [ "$snElrc" -eq 0 ] && [ "$snE
     ok "A-B62: set-tiers --yes leaves the relationship without a template (PROFILE, SOURCE_PROFILE empty; a --plan writes nothing); the record still loads"
 else
     bad "A-B62: no template after set-tiers" "plan changed=$([ "$snP0" = "$snP1" ] && echo no || echo yes) yes rc=$snErc load rc=$snElrc value=[$snEv]" "$snE" "$(cat "$SN/clients/sn.conf")"
+fi
+# A-L3 (lab 2026-12-04): a second set-tiers replaces the fields -- one PROFILE= and one
+# SOURCE_PROFILE= line, not two more per call.
+sn_run --tier=yearly --keep=4 --yes >/dev/null 2>&1; snL3rc=$?
+if [ "$snL3rc" -eq 0 ] && [ "$(grep -c '^PROFILE=' "$SN/clients/sn.conf")" = 1 ] \
+   && [ "$(grep -c '^SOURCE_PROFILE=' "$SN/clients/sn.conf")" = 1 ] && grep -qx "PROFILE=''" "$SN/clients/sn.conf"; then
+    ok "A-L3: set-tiers twice -> one PROFILE='' and one SOURCE_PROFILE='' line in the record"
+else
+    bad "A-L3: record fields replaced, not appended" "rc=$snL3rc" "$(grep -n 'PROFILE=' "$SN/clients/sn.conf")"
 fi
 rm -f "$WORK/crontab-store"; seed_cfg
 out="$( ( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" CLIENTS_DIR="$LC"

@@ -6594,6 +6594,26 @@ if printf '%s' "$TPOUT" | grep -qE '\[ \] tygodniowe +— +\[ \]' && printf '%s'
 else
     bad "template: X1 koherentne przy wylaczonym szczeblu" "$(printf '%s' "$TPOUT" | grep -E 'SZCZEBEL|\] ')" "$(printf '%s' "$TPON" | grep -E '\] ')"
 fi
+# A-L1 (lab pve10, 2026-12-04): "Recznie..." w kreatorze otwarte DRUGI raz pokazuje tabele wybrana
+# poprzednio (TEMPLATE_STATE), nie znow liczby szablonu -- wyjscie bez zmian oddaje te sama zmiane.
+# Kontrola: bez TEMPLATE_STATE drugie wyjscie nie ma zadnej zmiany.
+tp_rel() {   # <klawisze> <plik-stanu albo ""> -> argumenty tabeli w $TP/rel.args
+    rm -f "$TP/wt.log" "$TP/wt.n" "$TP/zb.log" "$TP/rel.args"; : > "$TP/answers"
+    ( export NR_DIR="$TP" WHIPTAIL="$TP/bin/whiptail" ZFS_BACKUP="$TP/bin/zb" PYTHON="$PY" \
+             ZFS_GRID="$PY $REPO/tui/grid.py --keys $1"
+      [ -n "$2" ] && export TEMPLATE_STATE="$2"
+      bash "$REPO/tui/template.sh" relation d7h24 "$TP/rel.args" "Krok 6" ) >/dev/null 2>"$TP/err" </dev/null
+}
+rm -f "$TP/manual.state"
+tp_rel "down,down,right,bs,5,enter" "$TP/manual.state"; TPA1=$(tr '\n' ' ' < "$TP/rel.args" 2>/dev/null)
+tp_rel "enter" "$TP/manual.state"; TPA2=$(tr '\n' ' ' < "$TP/rel.args" 2>/dev/null)
+tp_rel "enter" ""; TPA3=$(tr '\n' ' ' < "$TP/rel.args" 2>/dev/null)
+if printf '%s' "$TPA1" | grep -qF -- '--tier=daily --keep=5' && [ "$TPA2" = "$TPA1" ] \
+   && ! printf '%s' "$TPA3" | grep -q -- '--keep='; then
+    ok "template: A-L1 -- tabela relacji otwarta drugi raz (TEMPLATE_STATE) pamieta wybrana zmiane (dobowe 5); bez stanu -- liczby szablonu"
+else
+    bad "template: A-L1 ponowne otwarcie Recznie" "1: $TPA1" "2: $TPA2" "bez stanu: $TPA3" "$(tail -3 "$TP/err")"
+fi
 rm -rf "$TP"
 
 # ============================================================================
@@ -6622,6 +6642,29 @@ if [ "$NRRC" -eq 0 ] && has "$NROUT" "--profile=d7h24 " \
     ok "new-relation: Recznie -- relacja z widocznego szablonu (--profile=d7h24), tabela szczebli jednym set-tiers po utworzeniu; bez ukrytego szablonu (A-B63)"
 else
     bad "new-relation: Recznie" "rc=$NRRC" "$(cat "$NR/zb.log")" "$(tail -3 "$NR/err")"
+fi
+# A-L2 (lab pve10, 2026-12-04): relacja powstaje z szablonu (zrodlo = jego liczby), tabela idzie
+# --tier= (tylko cel) -- bez lustra zrodlo zostawalo przy 24 przy celu 12. Teraz te same liczby dla
+# zrodla w tym samym set-tiers. NR_GRID_KEYS ida do KAZDEJ tabeli: w oknie zrodla te same klawisze
+# trafiaja w okno zrodla; jego wynik idzie osobnym set-tiers po tym (okno zrodla wygrywa).
+NROUT=$(nr_run "0${T}backup
+0${T}192.168.28.98
+0${T}
+0${T}__manual__
+0${T}pve9b
+0${T}root
+0${T}adv
+0${T}extra
+0${T}grant
+0${T}__done__
+1${T}
+0${T}create
+0${T}
+" NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter' NR_GRID_KEYS=down,right,bs,bs,1,2,enter); NRRC=$?
+if [ "$NRRC" -eq 0 ] && grep -qx 'set-tiers pve9b --tier=hourly --keep=12 --src-tier=hourly --keep=12 --yes' "$NR/zb.log"; then
+    ok "new-relation: A-L2 -- Recznie godzinowe 12: zrodlo dostaje te same 12 w tym samym set-tiers; okno zrodla ma osobny set-tiers po nim"
+else
+    bad "new-relation: A-L2 Recznie, zrodlo jak cel" "rc=$NRRC" "$(grep '^set-tiers' "$NR/zb.log")" "$(tail -3 "$NR/err")"
 fi
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
@@ -7213,11 +7256,24 @@ EROUT=$(er_run "0${T}harmon
 0${T}
 " "down,down,right,bs,5,enter\nenter"); ERRC=$?
 ERT2=$(printf '%s' "$EROUT" | awk '/Harmonogram i retencja: W CELU KOPII/{n++} n==2' | grep -E '\] dobowe')
-if [ "$ERRC" -eq 0 ] && printf '%s' "$ERT2" | grep -qE '\[X\] dobowe +5 ' && grep -qx 'set-tiers r1 --tier=daily --keep=5 --yes' "$ER/zb.log" \
+if [ "$ERRC" -eq 0 ] && printf '%s' "$ERT2" | grep -qE '\[X\] dobowe +5 ' && grep -qx 'set-tiers r1 --tier=daily --keep=5 --src-tier=daily --keep=5 --yes' "$ER/zb.log" \
    && [ "$(grep -c '^set-tiers .*--yes$' "$ER/zb.log")" -eq 1 ]; then
-    ok "edit-relation: X20 -- tabela celu otwarta drugi raz pamieta wpisana zmiane (dobowe 5), set-tiers dostaje ja raz"
+    ok "edit-relation: X20 -- tabela celu otwarta drugi raz pamieta wpisana zmiane (dobowe 5), set-tiers dostaje ja raz; zrodlo trzymalo tyle co cel (7) -- dostaje te same 5 (A-L2)"
 else
     bad "edit-relation: X20 zmiana w tabeli celu po ponownym otwarciu" "rc=$ERRC" "druga tabela: $ERT2" "$(grep '^set-tiers' "$ER/zb.log")"
+fi
+# A-L2 (lab pve10, 2026-12-04): zrodlo trzyma INNA liczbe niz cel (godzinowe 48 przy 24 w celu) --
+# zmiana w tabeli celu go nie rusza; plan mowi, ze relacja traci szablon (A-L6).
+EROUT=$(ER_SRC_KEEP=48 er_run "0${T}harmon
+0${T}__manual__
+0${T}wykonaj
+0${T}
+" "down,right,bs,bs,1,2,enter"); ERRC=$?
+if [ "$ERRC" -eq 0 ] && grep -qx 'set-tiers r1 --tier=hourly --keep=12 --yes' "$ER/zb.log" \
+   && grep -qF 'Po tej zmianie relacja nie ma szablonu (dotąd: d7h24)' "$ER/wt.log"; then
+    ok "edit-relation: A-L2/A-L6 -- zrodlo z wlasna liczba (48) zostaje; plan mowi, ze relacja traci szablon d7h24"
+else
+    bad "edit-relation: A-L2/A-L6 zrodlo z wlasna liczba / zdanie o szablonie" "rc=$ERRC" "$(grep '^set-tiers' "$ER/zb.log")" "$(grep -c 'nie ma szablonu' "$ER/wt.log")" "$(tail -3 "$ER/err")"
 fi
 # REV-20261104-187: migawki zdalne (snaponly) -- harmon -> __manual__ to ta sama tabela z configu
 # (show-tiers) i jeden set-tiers; zadnego save-profile ani edit-relation --profile= (na main:

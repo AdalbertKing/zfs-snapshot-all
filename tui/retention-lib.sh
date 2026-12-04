@@ -16,6 +16,45 @@ tier_word() {   # <nazwa szczebla> -> słowo
     esac
 }
 tier_letter() { case "$1" in *hourly) echo H ;; *daily) echo D ;; *weekly) echo W ;; *monthly) echo M ;; *yearly|*annual) echo Y ;; *) echo X ;; esac; }
+# A-L2 (lab pve10, 2026-12-04): "Bez zmian = źródło jak cel" -- tabela celu ("Ręcznie") zmienia
+# set-tiers --tier=T, czyli TYLKO cel; źródło zostawało przy liczbach szablonu (cel 12 h, źródło
+# 24 h). mirror_src_ops <rt.json|-> <słowa set-tiers celu...> drukuje te same liczby dla źródła
+# (--src-tier=T --keep/--retain=...). Z rt.json (show-tiers --json) tylko szczeble, w których
+# źródło trzymało dziś tyle samo co cel (i szczeble dodane właśnie teraz); bez rt.json ("-",
+# kreator: relacja dopiero powstaje z jednego szablonu) każdy. Słowa okna źródła idą PO nich
+# i wygrywają.
+mirror_src_ops() {
+    local rt="$1"; shift
+    "$PY" - "$rt" "$@" <<'PYEOF' 2>/dev/null | tr -d '\r'
+import sys, json
+rt, ops = sys.argv[1], sys.argv[2:]
+same = None
+if rt != "-":
+    try:
+        d = json.load(open(rt, encoding="utf-8"))
+    except Exception:
+        d = {}
+    def held(side):
+        return {x.get("name"): (str(x.get("keep") or ""), str(x.get("retain") or "")) for x in (d.get(side) or [])}
+    tg, sr = held("target"), held("source")
+    if not sr:
+        sys.exit(0)          # źródło nic nie trzyma (pasywnie) -- nie ma czego wyrównywać
+    same = {n for n in tg if n in sr and sr[n] == tg[n]}
+t, added = None, set()
+# Szczebel, który okno źródła ustawia jawnie (--src-tier=T w tych samych argumentach), wygrywa.
+explicit = {a.partition("=")[2] for a in ops if a.startswith(("--src-tier=", "--add-src-tier="))}
+for a in ops:
+    k, _, v = a.partition("=")
+    if k in ("--tier", "--add-tier"):
+        t = v
+        if k == "--add-tier":
+            added.add(v)
+    elif k in ("--src-tier", "--add-src-tier", "--drop-tier", "--drop-src-tier"):
+        t = None
+    elif k in ("--keep", "--retain") and t and t not in explicit and (same is None or t in same or t in added):
+        print("--src-tier=" + t); print(a)
+PYEOF
+}
 age_unit() {   # <litera jednostki retain> -> słowo
     case "$1" in h) T 'godz.' ;; d) T dni ;; w) T 'tyg.' ;; m) T 'mies.' ;; y) T lat ;; *) printf '%s' "$1" ;; esac
 }
