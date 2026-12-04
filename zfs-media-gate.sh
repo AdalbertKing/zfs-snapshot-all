@@ -198,6 +198,7 @@ command -v zpool >/dev/null || { echo "zfs-media-gate: 'zpool' not found in PATH
 
 STATE_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
 SEEN="$STATE_DIR/$LABEL.last-seen"
+WATCHED="$STATE_DIR/$LABEL.watched-since"   # first age check without any copy (#104)
 OURS="$STATE_DIR/$LABEL.imported-by-us"
 SCRUBREC="$STATE_DIR/$LABEL.scrub"     # <epoch> <done|paused|failed> <errors> <health> (owner note #29)
 # <epoch> <failed|refused>: the last export of this medium by a detach did not happen. Removed
@@ -753,8 +754,33 @@ if [ "$VERB" = age ]; then
         exit "$_rc"
     fi
     if [ -z "$_at" ]; then
-        echo "WARNING replica=$LABEL pool=$POOL -- no copy has ever been recorded for this medium (warn=$AGE_WARN crit=$AGE_CRIT)"
-        exit 1
+        # NO COPY YET (owner #104, 2026-12-04): a new replica was WARNING from its first
+        # minute, before it could have run once (Site-X: 68 rows of it in one report).
+        # Its age is counted from the first time this monitor watched it, kept in
+        # <label>.watched-since; the same warn/crit then apply. An unwritable state
+        # directory keeps the old answer: WARNING at once.
+        _ws=""
+        [ -r "$WATCHED" ] && { _ws=$(head -1 "$WATCHED" 2>/dev/null); case "$_ws" in ''|*[!0-9]*) _ws="" ;; esac; }
+        if [ -z "$_ws" ]; then
+            _ws=$(date +%s)
+            { mkdir -p "$STATE_DIR" && echo "$_ws" > "$WATCHED"; } 2>/dev/null || _ws=""
+        fi
+        if [ -z "$_ws" ]; then
+            echo "WARNING replica=$LABEL pool=$POOL -- no copy has ever been recorded for this medium (warn=$AGE_WARN crit=$AGE_CRIT)"
+            exit 1
+        fi
+        _age=$(( $(date +%s) - _ws ))
+        _when=$(date -d "@$_ws" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$_ws")
+        _d=$(( _age / 86400 )); _h=$(( (_age % 86400) / 3600 ))
+        if [ "$_age" -ge "$_c" ]; then _v=CRITICAL; _rc=2
+        elif [ "$_age" -ge "$_w" ]; then _v=WARNING; _rc=1
+        else _v=OK; _rc=0; fi
+        if [ "$_rc" -eq 0 ]; then
+            echo "OK replica=$LABEL pool=$POOL -- no copy yet; watched since $_when age=${_d}d${_h}h (warn=$AGE_WARN crit=$AGE_CRIT)"
+        else
+            echo "$_v replica=$LABEL pool=$POOL -- no copy has ever been recorded for this medium; watched since $_when age=${_d}d${_h}h (warn=$AGE_WARN crit=$AGE_CRIT)"
+        fi
+        exit "$_rc"
     fi
     _age=$(( $(date +%s) - _at ))
     _when=$(date -d "@$_at" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$_at")
@@ -898,7 +924,7 @@ forget)
     # (.running, .imported-by-us, the lock); an imported pool keeps the marker that
     # lets a later export call it ours.
     h=$(running_holder)
-    rm -f "$SEEN" "$SYNCED" "$CURRENT" 2>/dev/null
+    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" 2>/dev/null
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75

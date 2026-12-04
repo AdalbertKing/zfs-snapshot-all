@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Report noise (owner #103, #104, 2026-12-04)
+
+- The statistics page lists a state that repeats as **one row**: events of one job, one severity
+  and the same last line (digits aside) show the count, the first and the last time, and the last
+  line (`68× -- ostatnio: ...`). A new replica gave 68 identical rows in one report (#103).
+- A replica that has never been copied is no longer a WARNING from its first minute. The monitor
+  remembers when it first watched it (`<label>.watched-since` in the media state directory) and
+  applies the same `--warn`/`--crit` to that age: OK "no copy yet" until warn, then WARNING, then
+  CRITICAL. `remove-replica` deletes the record. If the state directory cannot be written, the old
+  answer stays: WARNING at once (#104).
+
 ### Audit 2026-12-04
 
 - **Second live GUI walk on the lab** (A-L8..A-L14, A-B68).

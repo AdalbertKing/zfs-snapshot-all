@@ -1463,6 +1463,30 @@ for p in m.walk():
                 bad "digest #2: Zdarzenia po polsku" "$(printf '%s' "$_pl2" | grep -iE 'DEGRADED|zamro' | head -5)" "stderr: $(head -5 "$hb_dir/pl2.err")"
             fi
 
+            # #103 (Site-X 2026-12-04, 68 identical rows): one monitor state queued every 15 min
+            # is ONE row with the count and the first/last time; a different line stays its own
+            # row. Discriminator: the old page printed 5 'no copy' rows.
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            _t0=$(( $(date +%s) - 7200 ))
+            for _i in 0 1 2 3 4; do
+                printf '%s	WARNING	h monitor replica (usb1)	WARNING replica=usb1 pool=usb1 -- no copy has ever been recorded for this medium; watched since 2026-12-03 13:00 age=2d%dh (warn=2d crit=4d)
+' "$(( _t0 + _i * 900 ))" "$_i" >> "$hb_dir/q"
+            done
+            printf '%s	ALERT	h replica copy (usb1)	something else broke
+' "$(( _t0 + 600 ))" >> "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/c103.err"
+            _c103=$(python3 -c 'import sys,email,email.policy,re
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.(?:warn|err).>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))' "$hb_dir/bin/sm.eml" 2>&1)
+            if [ "$(printf '%s
+' "$_c103" | grep -c 'no copy has ever been recorded\|nie zapisano')" -eq 1 ]                && printf '%s' "$_c103" | grep -qE '5× -- ostatnio: .*age=2d4h'                && printf '%s' "$_c103" | grep -qE '[0-9]{2}:[0-9]{2} – [0-9.]+ [0-9]{2}:[0-9]{2}'                && printf '%s' "$_c103" | grep -qF 'something else broke'; then
+                ok "digest #103: five identical monitor events are one row (5×, first – last, last line), another event keeps its own row"
+            else
+                bad "digest #103: powtorzenia sklejone" "$_c103" "stderr: $(head -5 "$hb_dir/c103.err")"
+            fi
+
             # #21: rc 75 from the media gate's other wording -- "holds '<pool>' -- this run leaves
             # it alone" -- is a skip with the cause in Polish: the medium, since when, the pool.
             # Discriminator: before, only "is already running since" was translated, and this line
