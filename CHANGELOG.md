@@ -15,6 +15,10 @@ when they change how the tool is used.
   Applying a template again ("Use template", `edit-relation --profile=`) names it again. Without a
   template, `edit-relation` asks for one (it rebuilds from it), and a new dataset with no dataset
   in the relationship to copy from is refused instead of taking the `default` template.
+- **"Save as template" saves what the relationship does now** (A-B4). In the relationship card
+  it copied the template the relationship was once created from, so after a tier change it saved
+  the old settings, and with no template recorded it refused. `save-profile --from-relation=NAME`
+  builds the template from the relationship's own settings; the card uses it.
 - **Templates: the first copy and the catch-up follow the relationship, not its template** (A-B3,
   A-B7). They took the snapshot family from the template file named in the relationship record,
   also after the relationship had been changed (or imported, with no such file on the host). They

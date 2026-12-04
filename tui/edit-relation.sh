@@ -936,9 +936,9 @@ while :; do
             [ -t 0 ] && read -r _
             exit "$RC" ;;
         zapisz)
-            # Z RELACJI SZABLON (właściciel 2026-10-09): kopia jej szablonu celu pod nową
-            # nazwą, zwykła (bez znaku "ukryty") -- pojawi się na F5 i w kreatorze.
-            [ -n "$CUR_P" ] || { wt --title "$(T 'Brak szablonu')" --msgbox "$(Tv 'Relacja '\''$NAME'\'' nie ma zapisanego szablonu -- nie ma czego skopiować.' '$NAME' "$NAME")" 8 "$W"; continue; }
+            # Z RELACJI SZABLON (właściciel 2026-10-09): nowy, zwykły szablon (pojawi się na
+            # F5 i w kreatorze). A-B4 (audyt 2026-12-04): z tego, co relacja robi TERAZ
+            # (jej blok w configu), nie z pliku szablonu, z którego kiedyś powstała.
             wt --title "$(T 'Zapisz jako szablon')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
                --inputbox "$(Tv 'Nazwa nowego szablonu (litery, cyfry, . _ -).\nTrzyma i robi migawki tak jak relacja $NAME teraz: $(cur_words).' '$NAME' "$NAME" '$(cur_words)' "$(cur_words)")" 10 "$W" "$NAME-$(T szablon)" || continue
             n="${WT_OUT// /}"
@@ -947,7 +947,7 @@ while :; do
                 wt --title "$(T 'Nazwa zajęta')" --msgbox "$(Tv 'Szablon '\''$n'\'' już jest. Podaj inną nazwę.' '$n' "$n")" 8 "$W"; continue
             fi
             info "$(T 'Zapisz jako szablon')" "$(Tv 'Zapisuję szablon $n...' '$n' "$n")"
-            if out=$("$ZB" save-profile "--from=$CUR_P" "--as=$n" "--description=$(Tv 'Ustawienia relacji $NAME' '$NAME' "$NAME")" 2>&1); then
+            if out=$("$ZB" save-profile "--from-relation=$NAME" "--as=$n" "--description=$(Tv 'Ustawienia relacji $NAME' '$NAME' "$NAME")" 2>&1); then
                 wt --title "$(T 'Szablon zapisany')" --msgbox "$(Tv 'Szablon '\''$n'\'' zapisany -- jest na F5 i w kreatorze nowej relacji.' '$n' "$n")" 8 "$W"
                 load_lists
             else

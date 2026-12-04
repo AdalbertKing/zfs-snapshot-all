@@ -7322,7 +7322,7 @@ fi
 EROUT=$(EDIT_DO=zapisz er_run "0${T}r1-szablon
 0${T}
 "); ERRC=$?
-if [ "$ERRC" -eq 0 ] && grep -q '^save-profile --from=d7h24 --as=r1-szablon --description=Ustawienia relacji r1$' "$ER/zb.log" && ! grep -q -- '--hidden' "$ER/zb.log" \
+if [ "$ERRC" -eq 0 ] && grep -q '^save-profile --from-relation=r1 --as=r1-szablon --description=Ustawienia relacji r1$' "$ER/zb.log" && ! grep -q -- '--hidden' "$ER/zb.log" \
    && ! grep -qF 'Co zmienić?' "$ER/wt.log"; then
     ok "edit-relation: EDIT_DO=zapisz -- zwykly szablon (bez --hidden), widoczny na F5; karta zmian sie nie pokazuje (U65, 's' na F3)"
 else
