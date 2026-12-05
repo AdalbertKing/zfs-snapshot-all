@@ -21305,13 +21305,6 @@ ARGV
     # add-client then takes and RECORDS `default`. Its own [relation:] block is restored
     # below, so the record must name no template here either.
     IMPORT_NO_PROFILE=0; [ -z "$im_p" ] && IMPORT_NO_PROFILE=1
-    # A-T3b (audit stage 5): no template AND no [relation:] block leaves nothing to build the
-    # relationship from -- add-client would silently take `default` (a pve1-on-pve2-shaped
-    # record: m3 instead of m12, no yearlies). Refused like an absent template, before anything.
-    if [ -z "$im_p" ]; then
-        im_rel=$(json_value_of "$doc" relation)
-        case "$im_rel" in ''|null|'{}') die "import-relation: '$name' has no template in '$file', and '$file' carries no relation block to build '$name' from. Without either, add-client would take the '$PROFILE_DEFAULT_NAME' template -- other tiers and retention than the relationship had. Nothing was imported." ;; esac
-    fi
     if [ -n "$im_p" ] && ! [ -f "$(profile_file "$(profile_name_of "$im_p").conf")" ]; then
         im_rel=$(json_value_of "$doc" relation)
         case "$im_rel" in ''|null|'{}') die "import-relation: profile '$im_p' is not on this host, and '$file' carries no relation block to build '$name' from. Copy the profile here (profiles/ or $PROFILE_USER_ROOT) and re-run." ;; esac
