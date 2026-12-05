@@ -4,8 +4,9 @@
 
 X6 (wlasciciel 2026-10-12): config jest zrodlem prawdy, a GUI generuje sekcje relacji od
 nowa z jej szablonu -- reczna zmiana (np. minuta sprzatania 31 -> 29) przepadala bez
-slowa. Wolajacy liczy plan zmiany relacji z jej OBECNYMI ustawieniami (nic nie zmienione
-w oknie); kazda roznica w configu takiego planu to reczna zmiana. Ten skrypt czyta plan
+slowa. Wolajacy podaje plan zmiany relacji z szablonem WYBRANYM w oknie (B5, audyt 2026-12-04:
+nie z szablonem z rekordu); kazda roznica w configu takiego planu to ustawienie, ktore
+Uruchom zastapi. Ten skrypt czyta plan
 i drukuje ostrzezenie (albo nic, gdy recznych zmian nie ma).
 
 Dwie postacie planu:
@@ -146,7 +147,7 @@ def main(argv):
                 if o[k] != n.get(k) and not (k.startswith("exclude_child") and o[k] in dropped):
                     rows.append(u"  %s, %s:  %s -> %s" % (label(sec), _(KEYS[re.sub(r"_[0-9]+$", "", k)]) if re.sub(r"_[0-9]+$", "", k) in KEYS else k, o[k], n.get(k, _(u"(brak)"))))
     if rows:
-        out = [_(u"UWAGA: relacja ma ustawienia inne niż jej szablon (tabela, ustawienia kopiowania albo ręcznie w configu)."),
+        out = [_(u"UWAGA: relacja ma ustawienia inne niż wybrany szablon (tabela, ustawienia kopiowania albo ręcznie w configu)."),
                _(u"Szablon zastąpi je swoimi:")] + rows + \
               [_(u"Chcesz zachować swoje wartości? Wróć (Wstecz) i popraw liczby w 'Harmonogram i retencja' zamiast zmieniać szablon."), u""]
         sys.stdout.write(u"\n".join(out) + u"\n")
