@@ -36,8 +36,8 @@ when they change how the tool is used.
   - A job that ends with exit 8 (snapshots taken without quiescing the guest) and has no executable
     warnings script writes `zfs-job: WARNING NOT SENT -- ...` to its log and to syslog
     (`user.warning`); before, only the END marker recorded it (A-W3b).
-  - The digest's events table: a row whose lines differ in more than a time, an age or a count
-    shows the first line too (`3× -- ostatnio: <last>; pierwszy: <first>`); before, two failures of
+  - The digest's events table: a row whose lines differ in more than a time, a date, a duration or an
+    `age=` / `since=` / `took=`-like value shows the first line too (`3× -- ostatnio: <last>; pierwszy: <first>`); before, two failures of
     one job on different disks showed only the last (S&M-1).
   - Reference: under `-r` there is no bookmark to fall back on, so after a long break `zfs recv -F`
     discards the target's newer snapshots; `--recursive=flat` keeps bookmarks (S3).

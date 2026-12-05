@@ -2315,7 +2315,7 @@ Fixed in A-B62..A-B66 (#1494-#1498).
 ### E168 — a 203-line response read whole by the session; a test fix not run before the push (2026-12-05, R3, repeat of E74)
 
 **Genesis.** Batch 2+3 of the audit (REV-20261204-B74). To apply the text checker's findings I read
-the whole response file (203 lines) into the session, although only five passages changed and the
+the whole response file (203 lines at the time) into the session, although only five passages changed and the
 delegation gate says a read over ~150 lines goes to a haiku reader or is cut to the excerpt being
 edited. The owner asked the same day whether the cheaper agents were being used. In the same batch
 the S&M-1 test was edited (`age=` on the disk-101 lines only) and pushed without a run of the edited
@@ -2324,7 +2324,8 @@ case; the pve10 run then failed it on the branch, because the disk-106 lines had
 **Cause.** The gate was known and not checked before the call; "I am about to edit it" was taken
 as leave to read all of it. The test edit was treated as wording, not as a change to run.
 
-**Rule.** R3. Before a `Read` without offset/limit, count the lines; over ~150, read only the
+**Rule.** R3 (the delegation gate was written and not applied) and R9 (the edited case runs).
+Before a `Read` without offset/limit, count the lines; over ~150, read only the
 passages to edit (`grep -n`, then offset/limit). An edited test case runs (cut out, or on pve10)
 before the push that carries it.
 
