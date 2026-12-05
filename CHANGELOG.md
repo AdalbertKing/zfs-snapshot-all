@@ -31,6 +31,18 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Section 5: the owner's decisions** (S7, M4, M5; A-B76).
+  - The guard that stops two accounts from installing the same jobs now treats the same job at
+    another time as the same job (relation, tier and kind from the job's label, the engine, and the
+    datasets). Before, a copy at :31 under root and at :45 under the delegated account were both
+    installed and ran twice an hour. The migration still compares whole lines (S7).
+  - `status <relation>` of a local relation lists `#tgt-` bookmarks on its sources that match no
+    snapshot of its copies, with a warning that they may belong to a copy made from another host.
+    Nothing is removed and no removal command is given (M4).
+  - A hand-made snapshot whose name has a space or a tab (`@przed aktualizacja`) is skipped by the engines,
+    with one warning per dataset per run: it is never a base, a point or a mirror deletion, and an
+    incremental still carries it. Before, when it was the newest point, the copy failed (M5).
+
 - **Section 5: what stages 2 and 3 left open** (D1-D4, D6, R3, R4, R5, R9, S7, S9, M3, W5; A-B75).
   - `activate-client` no longer runs each source's copy job at once: the first copy is the first
     cron run (the owner's decision of 2026-11-01). Until then the monitor says WAITING (D1).

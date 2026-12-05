@@ -1539,7 +1539,7 @@ mirror_target() {
     # M5 (owner 2026-12-05 "A"): a snapshot name with a space is left out of both GUID lists,
     # as get_sorted_snapshots leaves it out of the name lists -- the counts below compare like
     # with like, and such a snapshot on the target is never a mirror deletion.
-    src_gl=$(awk -F'	' '$1 !~ / /' <<< "$src_gl"); tgt_gl=$(awk -F'	' '$1 !~ / /' <<< "$tgt_gl")
+    src_gl=$(awk -F'\t' '$1 !~ /[ \t]/' <<< "$src_gl"); tgt_gl=$(awk -F'\t' '$1 !~ /[ \t]/' <<< "$tgt_gl")
     local -A src_by_guid=() tgt_guid=()
     while IFS=$'\t' read -r _n _g; do
         [ -n "$_n" ] || continue
