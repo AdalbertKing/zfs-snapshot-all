@@ -2890,7 +2890,7 @@ fi
 # it). restore_live_guard: a dataset mounted at / -> 3 (never in place); a running guest's
 # disk -> 1; anything else -> 0. restore_boot_env receives beside, never onto, the system.
 LG="$WORK/lg"; mkdir -p "$LG"
-lg_fns=$(sed -n '/^restore_live_guard() {/,/^}/p; /^restore_boot_env() {/,/^}/p' "$ZB")
+lg_fns=$(sed -n '/^restore_guest_proc_idle() {/,/^}/p; /^restore_live_guard() {/,/^}/p; /^restore_boot_env() {/,/^}/p' "$ZB")
 lg_run() {   # <dataset> <mountpoint> <mounted> <qm/pct answer> -> "rc|verdict"
     LG_MP="$2" LG_MO="$3" LG_ST="$4" bash -c "$lg_fns
 log() { :; }
@@ -2932,6 +2932,11 @@ for d in with without; do
     printf '#!/bin/sh\necho "$*" >> "%s/zfs-calls"\nprintf "%%s\\n%%s\\n" - -\n' "$GS" > "$GS/$d/zfs"
     chmod +x "$GS/$d/zfs"
 done
+# REV-20261204-B51: pgrep answers by GS_PROC (unset = no such process, rc 1).
+for d in with without; do
+    printf '#!/bin/sh\ncase "$GS_PROC" in running) exit 0 ;; error) exit 3 ;; *) exit 1 ;; esac\n' > "$GS/$d/pgrep"
+    chmod +x "$GS/$d/pgrep"
+done
 for k in qm pct; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/probe-calls"\n' "$k" "$GS" > "$GS/with/$k"
     cat >> "$GS/with/$k" <<'GST'
@@ -2949,7 +2954,7 @@ GST
 done
 gs_run() {   # <PATH dir> <dataset> <qm/pct behaviour> -> "rc|verdict"
     : > "$GS/zfs-calls"
-    GS_ST="$3" RESTORE_PVE_NODES_DIR="${GS_NODES:-$GS/no-cluster}" PATH="$GS/$1" "$BASH" -c "$lg_fns
+    GS_ST="$3" GS_PROC="${GS_PROC:-}" RESTORE_PVE_NODES_DIR="${GS_NODES:-$GS/no-cluster}" RESTORE_PVE_MARKERS="${GS_MARK:-$GS/no-pve}" PATH="$GS/$1" "$BASH" -c "$lg_fns
 log() { :; }
 RESTORE_ONE_VERDICT=''
 restore_live_guard \"$2\" rewind; echo \"\$?|\$RESTORE_ONE_VERDICT\"" 2>&1
@@ -2992,12 +2997,22 @@ fi
 gs_fail="" gs_n=0
 export RESTORE_GUARD_COPY_DEST=1
 gs_case without rpool/data/vm-106-disk-0 stopped 0 -
-gs_case with rpool/data/vm-106-disk-0 absent 0 -
+mkdir -p "$GS/nodes1/pve10"
+GS_NODES="$GS/nodes1" gs_case with rpool/data/vm-106-disk-0 absent 0 -
 gs_case with rpool/data/vm-106-disk-0 running 1 "guest 106 is RUNNING"
 GS_NODES="$GS/nodes" gs_case with rpool/data/vm-106-disk-0 absent 1 "guest 106 runs on node pveX, not here"
+# REV-20261204-B51: a failed inventory is not proof. qm missing from PATH on a Proxmox VE
+# host; pmxcfs not readable (no node directory); a running guest process with qm gone;
+# pgrep failing -- all refuse.
+: > "$GS/pve-mark"
+GS_MARK="$GS/pve-mark" gs_case without rpool/data/vm-106-disk-0 stopped 1 "this is a Proxmox VE host"
+gs_case with rpool/data/vm-106-disk-0 absent 1 "cannot tell whether guest 106 is defined"
+GS_PROC=running gs_case without rpool/data/vm-106-disk-0 stopped 1 "guest 106 is RUNNING on this host"
+GS_PROC=error gs_case without rpool/data/subvol-107-disk-0 stopped 1 "pgrep rc=3"
+GS_PROC=running GS_NODES="$GS/nodes1" gs_case with rpool/data/vm-106-disk-0 absent 1 "guest 106 is RUNNING on this host"
 unset RESTORE_GUARD_COPY_DEST
-if [ -z "$gs_fail" ] && [ "$gs_n" = 4 ]; then
-    ok "A-R6: a copy destination -- no qm here or a guest defined nowhere in the cluster passes; a running guest and a pvesr replica target refuse"
+if [ -z "$gs_fail" ] && [ "$gs_n" = 9 ]; then
+    ok "A-R6/B51: a copy destination -- a host with no Proxmox VE, or a guest defined nowhere in a READ cluster, passes when no guest process runs; a running guest, a pvesr replica target, qm missing on a PVE host, an unread pmxcfs and a failing pgrep refuse"
 else
     bad "A-R6: copy-destination guard" "cases=$gs_n" "$gs_fail"
 fi

@@ -3743,6 +3743,25 @@ restore_one_isolated() {   # <copy dataset> <destination> -> 0 | 1 untouched | 2
 # Read-only checks, run in the pre-flight before anything is touched.
 RESTORE_AS_BOOT_ENV="${RESTORE_AS_BOOT_ENV:-0}"
 RESTORE_IN_PLACE_LIVE_ROOT="${RESTORE_IN_PLACE_LIVE_ROOT:-0}"
+# REV-20261204-B51: is a process of guest <id> running on THIS host? The process list,
+# not qm/pct: kvm -id N for a VM, lxc-start -F -n N for a container (the same patterns as
+# the remote branch of restore_live_guard). rc 1 of pgrep = none; anything else refuses.
+restore_guest_proc_idle() {   # <qm|pct> <id> -> 0 none running | 1 refused (RESTORE_ONE_VERDICT)
+    local kind="$1" id="$2" pat prc=0
+    case "$kind" in qm) pat="kvm -id $id( |\$)" ;; *) pat="lxc-start -F -n $id( |\$)" ;; esac
+    if ! command -v pgrep >/dev/null 2>&1; then
+        RESTORE_ONE_VERDICT="cannot check whether guest $id is running here: pgrep is not available -- refused rather than assumed stopped"
+        return 1
+    fi
+    pgrep -f "$pat" >/dev/null 2>&1 || prc=$?
+    case "$prc" in
+        1) return 0 ;;
+        0) RESTORE_ONE_VERDICT="guest $id is RUNNING on this host (its process is there) -- stop it first, then run this again" ;;
+        *) RESTORE_ONE_VERDICT="could not check whether guest $id is running here (pgrep rc=$prc) -- refused rather than guessed" ;;
+    esac
+    return 1
+}
+
 restore_live_guard() {   # <destination> [mode] -> 0 fine | 1 refused (RESTORE_ONE_VERDICT) | 3 the mounted root
     local d="$1" mode="${2:-}" ds host="" q mp mo base id kind st pids
     case "$d" in *:*) host="${d%%:*}"; ds="${d#*:}" ;; *) ds="$d" ;; esac
@@ -3832,7 +3851,20 @@ restore_live_guard() {   # <destination> [mode] -> 0 fine | 1 refused (RESTORE_O
         local _qrc=0 _n _where=""
         if ! command -v "$kind" >/dev/null 2>&1; then
             # A-R6: a host without qm/pct runs no guest, so a copy destination there is idle.
-            [ "${RESTORE_GUARD_COPY_DEST:-0}" = 1 ] && return 0
+            # REV-20261204-B51: but a command missing from PATH is not that proof. Only a
+            # host with no Proxmox VE at all (no /etc/pve, no qm/pct/pveversion on disk) AND
+            # no process of guest $id passes; anything else is a failed inventory.
+            if [ "${RESTORE_GUARD_COPY_DEST:-0}" = 1 ]; then
+                local _mk
+                for _mk in ${RESTORE_PVE_MARKERS:-/etc/pve /usr/sbin/qm /usr/sbin/pct /usr/bin/pveversion}; do
+                    if [ -e "$_mk" ]; then
+                        RESTORE_ONE_VERDICT="cannot check whether guest $id is running: '$kind' is not in PATH, but this is a Proxmox VE host ($_mk exists) -- run this as root with a normal PATH; refused rather than assumed stopped"
+                        return 1
+                    fi
+                done
+                restore_guest_proc_idle "$kind" "$id" || return 1
+                return 0
+            fi
             RESTORE_ONE_VERDICT="cannot check whether guest $id is running: '$kind' is not available here -- run this as root on the Proxmox host that owns the guest; refused rather than assumed stopped"
             return 1
         fi
@@ -3847,7 +3879,19 @@ restore_live_guard() {   # <destination> [mode] -> 0 fine | 1 refused (RESTORE_O
                     done
                     # A-R6: a copy of a guest disk from ANOTHER host (no node of this
                     # cluster owns guest $id) is a backup, not a guest's disk.
-                    [ -z "$_where" ] && [ "${RESTORE_GUARD_COPY_DEST:-0}" = 1 ] && return 0
+                    # REV-20261204-B51: "no node owns it" only counts when the cluster file
+                    # system was read: this node's own directory (named in qm's answer) must be
+                    # there -- pmxcfs unmounted or unreadable shows no node at all. And no
+                    # process of guest $id may run here.
+                    if [ -z "$_where" ] && [ "${RESTORE_GUARD_COPY_DEST:-0}" = 1 ]; then
+                        local _me="${st#*nodes/}"; _me="${_me%%/*}"
+                        if [ -z "$_me" ] || [ "$_me" = "$st" ] || [ ! -d "${RESTORE_PVE_NODES_DIR:-/etc/pve/nodes}/$_me" ]; then
+                            RESTORE_ONE_VERDICT="cannot tell whether guest $id is defined in this cluster: the node directory ${RESTORE_PVE_NODES_DIR:-/etc/pve/nodes}/${_me:-?} cannot be read (pmxcfs?) -- refused rather than assumed unused"
+                            return 1
+                        fi
+                        restore_guest_proc_idle "$kind" "$id" || return 1
+                        return 0
+                    fi
                     if [ -n "$_where" ]; then
                         RESTORE_ONE_VERDICT="guest $id runs on node $_where, not here -- '$ds' here is its replication target (pvesr); restore it on $_where. Refused."
                     else
