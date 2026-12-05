@@ -1274,12 +1274,26 @@ mbox() {   # [extra lines...] -> 35 comments: 32 FYIs, the order (id 9033), 2 FY
 mbox; body="$("$LI" "$LED" "$sha2" "" "$MB" 35)"
 case "$body" in *"**Open process orders**"*"| [9033](https://x/issues/1383#issuecomment-9033) | **Claude** | 2026-12-05T20:57 | Owner: patch the / protocol hole |"*) ok "issue V6.3: an order at comment 33 of 35 is in the body, with its link" ;;
   *) bad "issue V6.3: an order at comment 33 of 35 is in the body, with its link" "$body" ;; esac
-mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}1${T}To: Reviewer -- FYI${T}Ack${T}9033${T}1"
-case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"No open process orders"*"36 comments read"*) ok "issue V6.3: a later note linking the order and a Pull Request acknowledges it" ;;
-  *) bad "issue V6.3: a later note linking the order and a Pull Request acknowledges it" "$("$LI" "$LED" "$sha2" "" "$MB" 36)" ;; esac
-mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}1${T}To: Reviewer -- FYI${T}seen${T}9033${T}0"
-case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"[9033]"*) ok "issue V6.3: a link to the order without a Pull Request does not acknowledge it" ;;
-  *) bad "issue V6.3: a link to the order without a Pull Request does not acknowledge it" "" ;; esac
+# The acknowledgement is an explicit `Ack ` line with the order's exact link and a Pull
+# Request link of the same repository (Reviewer, #1383 2026-12-05); column 7 holds a
+# comment's Ack lines, as the workflow's read selects them.
+export ACK_REPO=o/r
+OL=https://github.com/o/r/issues/1383#issuecomment-9033 PL=https://github.com/o/r/pull/77
+ackcase() {   # <label> <want: acked|open> <ack column>
+    mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}1${T}To: Reviewer -- FYI${T}x${T}$3"
+    local b; b="$("$LI" "$LED" "$sha2" "" "$MB" 36)"
+    case "$2:$b" in acked:*"No open process orders"*"36 comments read"*|open:*"[9033]"*) ok "issue V6.3: $1" ;;
+        *) bad "issue V6.3: $1" "$b" ;; esac
+}
+ackcase "an Ack line with the order link and a Pull Request link acknowledges it" acked "Ack $OL -> $PL (merged)"
+ackcase "a comment with no Ack line does not, whatever it mentions" open ""
+ackcase "an Ack line without a Pull Request link does not" open "Ack $OL, working on it"
+ackcase "an Ack line with another repository's Pull Request does not" open "Ack $OL -> https://github.com/x/y/pull/77"
+ackcase "an Ack line for another order whose id starts the same does not" open "Ack ${OL}5 -> $PL"
+ackcase "an Ack line for an order of another repository does not" open "Ack https://github.com/x/y/issues/1383#issuecomment-9033 -> $PL"
+mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}0${T}To: Owner -- FYI${T}x${T}Ack $OL -> $PL"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"[9033]"*) ok "issue V6.3: an Ack from an untrusted author does not acknowledge" ;;
+  *) bad "issue V6.3: an Ack from an untrusted author does not acknowledge" "" ;; esac
 mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}0${T}To: Claude -- ANSWER-NEEDED${T}a stranger's order${T}${T}0"
 case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"stranger"*) bad "issue V6.3: an order from an untrusted author is not listed" "" ;;
   *) ok "issue V6.3: an order from an untrusted author is not listed" ;; esac
@@ -1381,7 +1395,7 @@ rmfix 'echo c > docs/internal/reviews/closures/REV-20260730-003-ZFS-BACKUP-UX.md
 
 nomerge() {   # <label> <expected text> [the commit main must still be] [rc, default 0]
     local want="${3:-$RMMAIN}" wrc="${4:-0}"
-    if [ "$RMRC" -eq "$wrc" ] && [ "$(omain)" = "$want" ] && ! grep -q 'workflow run' "$RML" && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
+    if [ "$RMRC" -eq "$wrc" ] && [ "$(omain)" = "$want" ] && ! grep -qx 'gh workflow run ledger-issue.yml --repo o/r --ref main' "$RML" && printf '%s' "$RMOUT" | grep -q -- "$2"; then ok "$1"
     else bad "$1" "rc=$RMRC main=$(omain) want=$want :: $RMOUT"; fi
 }
 rmfix 'echo new > runtime.sh'; rmrun
@@ -1436,7 +1450,7 @@ if [ "$RMRC" -eq 1 ] && [ -e "$TMPD/rm.raced" ] && [ "$(omain ^1)" = "$RMMAIN" ]
    && ! git -C "$RMO" merge-base --is-ancestor "$RMHEAD" main && printf '%s' "$RMOUT" | grep -q 'PENDING-MERGE: #7 -- the push onto main .* was refused'; then
     ok "review-merge: main moves just before the push -> refused by the server, no untested merge on main"
 else bad "review-merge: main moves just before the push -> refused by the server, no untested merge on main" "rc=$RMRC raced=$([ -e "$TMPD/rm.raced" ] && echo y) :: $RMOUT"; fi
-grep -q 'workflow run' "$RML" && bad "review-merge: ...and nothing is dispatched for a merge that did not happen" "$(cat "$RML")" \
+grep -qx 'gh workflow run ledger-issue.yml --repo o/r --ref main' "$RML" && bad "review-merge: ...and nothing is dispatched for a merge that did not happen" "$(cat "$RML")" \
     || ok "review-merge: ...and nothing is dispatched for a merge that did not happen"
 # A main that does not accept this push at all (a branch rule): automatic landing is off.
 rmfix; printf '#!/bin/sh\necho "protected branch hook declined" >&2\nexit 1\n' > "$RMO/hooks/pre-receive"; chmod +x "$RMO/hooks/pre-receive"; rmrun
@@ -1476,14 +1490,19 @@ else bad "review-merge V6.1: landed but the issue writer not dispatched: rc 1, s
 # V6.3, the job always runs (owner, #1383 2026-12-05): run 47565116139 failed `graph` and
 # `ledger` on a verdict's SHA typo, review-merge was skipped, and nobody was told.
 rmfix; rmrun GATES="$RMRED"
-if [ "$RMRC" -eq 1 ] && [ "$(omain)" = "$RMMAIN" ] && ! grep -q 'workflow run' "$RML" \
+if [ "$RMRC" -eq 1 ] && [ "$(omain)" = "$RMMAIN" ] && ! grep -qx 'gh workflow run ledger-issue.yml --repo o/r --ref main' "$RML" \
    && [ "$(grep -c -- '-X POST' "$RML")" -eq 1 ] \
    && tr '\n' ' ' < "$RML" | grep -q "body=To: Reviewer -- ANSWER-NEEDED.*gates not green: graph=failure ledger=failure.*reviewctl.sh --verify.*review-merge-red #7 $RMHEAD"; then
     ok "review-merge V6.3: a reviewer-only head with red gates -> rc 1, nothing lands, one note To: Reviewer naming them"
 else bad "review-merge V6.3: a reviewer-only head with red gates -> rc 1, nothing lands, one note To: Reviewer naming them" "rc=$RMRC main=$(omain) :: $(cat "$RML") :: $RMOUT"; fi
+# A note posted with the workflow token starts no issue_comment run: the writer is
+# dispatched for it, marked reason=note (Reviewer, #1383 2026-12-05).
+[ "$(grep -c -- 'workflow run ledger-issue.yml --repo o/r --ref main -f reason=note' "$RML")" -eq 1 ] \
+    && ok "review-merge V6.3: ...and the issue writer is dispatched once for the note" \
+    || bad "review-merge V6.3: ...and the issue writer is dispatched once for the note" "$(cat "$RML")"
 printf '%s\n' "<!-- review-merge-red #7 $RMHEAD -->" > "$TMPD/rm.comments"; : > "$RML"
 rmrun GATES="$RMRED" RM_COMMENTS="$TMPD/rm.comments"
-if [ "$RMRC" -eq 1 ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.3: ...the same head red again gets no second note"
+if [ "$RMRC" -eq 1 ] && ! grep -q -- "-X POST" "$RML" && ! grep -q 'reason=note' "$RML"; then ok "review-merge V6.3: ...the same head red again gets no second note"
 else bad "review-merge V6.3: ...the same head red again gets no second note" "rc=$RMRC :: $(cat "$RML")"; fi
 rmfix; rmrun GATES="$RMGREEN"
 if [ "$RMRC" -eq 0 ] && [ "$(omain ^2)" = "$RMHEAD" ] && grep -q 'workflow run ledger-issue.yml' "$RML" && ! grep -q -- "-X POST" "$RML"; then
