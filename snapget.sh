@@ -767,17 +767,15 @@ get_sorted_snapshots() {
     # a warning. It is not a base, a point or a prune candidate; an incremental (-I) still
     # carries it to the copy.
     # Once per dataset per run: the callers read this list several times, in subshells, so
-    # what was already said is kept in a small file named after the run's PID ($$ is the same
-    # in every subshell); files of runs that are gone are removed the next time one is made.
+    # what was already said is kept in the run's own file M5_WARNED, made once by mktemp at
+    # the start of the run (exclusive creation, mode 0600, random name) and removed by the
+    # EXIT trap. REV-20261204-B76: it was a predictable /tmp name appended to as root, and
+    # stale files were removed by name pattern -- another account could plant a symlink
+    # there. No file (mktemp failed, or a caller before the start): the warning is repeated.
     if [ -n "$_sp" ]; then
-        local _wf="${TMPDIR:-/tmp}/zfs-snapshot-all-m5.$$" _of
-        if ! grep -qxF -- "$dataset" "$_wf" 2>/dev/null; then
+        if [ -z "${M5_WARNED:-}" ] || ! grep -qxF -- "$dataset" "$M5_WARNED" 2>/dev/null; then
             log 0 "WARNING: skipped snapshot(s) of '$dataset' with a space in the name: $_sp -- not used as a base or a point (an incremental still carries them)"
-            for _of in "${TMPDIR:-/tmp}"/zfs-snapshot-all-m5.*; do
-                [ -e "$_of" ] && ! kill -0 "${_of##*.}" 2>/dev/null && rm -f "$_of"
-            done
-            printf '%s
-' "$dataset" >> "$_wf" 2>/dev/null
+            [ -n "${M5_WARNED:-}" ] && printf '%s\n' "$dataset" >> "$M5_WARNED" 2>/dev/null
         fi
     fi
     # REV-20261104-186 round 3: the filter's own status counts too -- a failed awk used to
@@ -3423,7 +3421,10 @@ fi
 # Connection reuse for every ssh call below. No-ops for a local run, and
 # ControlMaster=auto falls back to an ordinary connection on failure.
 tune_ssh_enable "$REMOTE_HOST"
-trap 'tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
+# B76: the run's own warning file for get_sorted_snapshots (M5), made here, before any
+# subshell reads the snapshot lists, and removed with the run.
+M5_WARNED=$(mktemp "${TMPDIR:-/tmp}/zfs-snapshot-all-m5.XXXXXXXX" 2>/dev/null) || M5_WARNED=""
+trap 'rm -f -- "${M5_WARNED:-}"; tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
 # REV-20261111-B01 F1: killed as a whole, close this run's progress records as
 # "interrupted". The exit then runs the EXIT trap (thaw, ssh close) as before.
 # _pg_pid is the active transfer's watcher; bash resolves it in the function that is
@@ -3495,7 +3496,7 @@ if [ "$QUIESCE" != "no" ] && [ $DRY_RUN -ne 1 ] && [ $USE_EXISTING_SNAPSHOT -ne 
         log 0 "Quiesce: -q with -s needs a REMOTE source. For local snapshots only use snapsend.sh -q."
         exit 1
     fi
-    trap 'quiesce_thaw_all || :; tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
+    trap 'quiesce_thaw_all || :; rm -f -- "${M5_WARNED:-}"; tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
     quiesce_init "$QUIESCE" || :
 
     quiesce_snap_suffix="$RUN_SUFFIX"

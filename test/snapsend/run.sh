@@ -1920,15 +1920,26 @@ for engfile in "$SNAPSEND" "$SNAPGET"; do
     check "A21 $en: local zfs list fails on an EXISTING dataset -> rc 1, failure said" "1||1" "$(f5l "$POOL/f5bad" "$POOL/f5bad")"
     # M5: the space-named snapshot is not in the list (the callers word-split it: measured on
     # pve10, -e sent '@aktualizacja' and failed), and it is said once per dataset per run --
-    # a second read in the same run is silent. Own TMPDIR per engine: one run each.
+    # a second read in the same run is silent. The run's own file M5_WARNED (B76: made by
+    # mktemp at the start of the run); the old predictable name in TMPDIR is planted as a
+    # symlink to a file of "another account", which must stay untouched.
     m5d=$(mktemp -d)
+    : > "$m5d/victim"
     m5o=$( . "$R186D/fn-$en.sh"; log() { echo "LOG $*"; }; SSH_OPTS=(); RECURSIVE=0
-           export TMPDIR="$m5d"
+           export TMPDIR="$m5d"; ln -s "$m5d/victim" "$m5d/zfs-snapshot-all-m5.$$"
+           M5_WARNED=$(mktemp "$m5d/zfs-snapshot-all-m5.XXXXXXXX")
            get_sorted_snapshots "$POOL/f5sp"; get_sorted_snapshots "$POOL/f5sp" )
     check "M5 $en: a name with a space is not in the list" "auto_1 auto_2 auto_1 auto_2" \
           "$(printf '%s\n' "$m5o" | grep -v '^LOG' | tr '\n' ' ' | sed 's/ *$//')"
     check "M5 $en: ...and it is warned about once in the run" "1" \
           "$(printf '%s\n' "$m5o" | grep -c "WARNING: skipped snapshot(s) of '$POOL/f5sp' with a space in the name: 'przed aktualizacja'")"
+    check "B76 $en: a planted file at the old predictable name is not written" "0" "$(wc -c < "$m5d/victim" | tr -d ' ')"
+    # No run file (mktemp failed): the warning is repeated, nothing is written in TMPDIR.
+    m5o=$( . "$R186D/fn-$en.sh"; log() { echo "LOG $*"; }; SSH_OPTS=(); RECURSIVE=0
+           export TMPDIR="$m5d"; M5_WARNED=""
+           get_sorted_snapshots "$POOL/f5sp"; get_sorted_snapshots "$POOL/f5sp" )
+    check "B76 $en: no run file -> warned on every read, victim still untouched" "2|0" \
+          "$(printf '%s\n' "$m5o" | grep -c "WARNING: skipped snapshot(s) of '$POOL/f5sp'")|$(wc -c < "$m5d/victim" | tr -d ' ')"
     rm -rf "$m5d"
 done
 
