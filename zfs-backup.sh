@@ -11133,7 +11133,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     echo "  Target:           ${target:-(none -- snapshots stay on the source, nothing is copied)}"
     for r in "${roots[@]}"; do
         local_backup_same_pool "$r" "$target" \
-            && echo "  Warning:          source '$r' and target share pool '${target%%/*}' -- a pool failure hits both (a fact, not a ban)"
+            && echo "  Note:             target '$target' is in the same pool as source '$r'."
     done
     echo "  Preset:           $profile"
     # REV-102: the two independent retention policies, both from the same preset

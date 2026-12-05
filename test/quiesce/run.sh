@@ -1993,6 +1993,24 @@ esac
 # answer the local path gives for the same cause.
 check "pull-class: ...and it is DEGRADABLE (5), like its local twin" "5" "$rc_stat"
 
+# --- M3 (audit 2026-12-04): the loopback check with a failed ssh -------------
+# An ssh that fails gave an empty remote machine-id, which differs from the local one: the
+# check passed and was cached for the run. Now unread = rc 1 and nothing cached.
+m3() (   # <ssh rc> <remote id>  -> "<rc>|<cached>"
+    log() { :; }
+    ssh() { [ "$M3_RC" -eq 0 ] && printf '%s\n' "$M3_ID"; return "$M3_RC"; }
+    M3_RC="$1" M3_ID="$2"
+    VALIDATED_REMOTE_CACHE=()
+    validate_remote_host u h; rc=$?
+    printf '%s|%s' "$rc" "${VALIDATED_REMOTE_CACHE[u@h]:-none}"
+)
+if [ -r /etc/machine-id ]; then
+    check "M3: ssh fails -> rc 1, nothing cached" "1|none" "$(m3 255 '')"
+    check "M3: ssh answers nothing -> rc 1, nothing cached" "1|none" "$(m3 0 '')"
+    check "M3: another machine -> rc 0, cached (control)" "0|1" "$(m3 0 0123456789abcdef0123456789abcdef)"
+    check "M3: the same machine -> the run exits 1 (as before)" "1" "$(m3 0 "$(cat /etc/machine-id)" >/dev/null; echo $?)"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

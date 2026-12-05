@@ -456,6 +456,12 @@ DIGEST_SCRIPT="${DIGEST_SCRIPT:-/root/scripts/alert-digest.sh}"
 # [alerts] digest_time in the host settings file (F10 in the GUI) -- the env still wins.
 _st_dig="$(settings_time_to_cron "$(settings_get alerts.digest_time 07:00)" 2>/dev/null)" || _st_dig=""
 DIGEST_SCHEDULE="${DIGEST_SCHEDULE:-${_st_dig:-0 7 * * *}}"
+# D6 (audit 2026-12-04): root's log is the default only for root. Run as another account
+# (the delegated one, with no CRON_LOG= and no [defaults] cron_log), the jobs log to that
+# account's home -- /root/scripts is not writable there, and every job line would name it.
+if [ -z "${CRON_LOG:-}" ] && [ "$(id -u)" -ne 0 ] && [ -n "${HOME:-}" ]; then
+    CRON_LOG="$HOME/cron.log"
+fi
 CRON_LOG="${CRON_LOG:-/root/scripts/cron.log}"
 # The install lock lives in the project's SHARED lock directory, not /var/run.
 #
@@ -4966,11 +4972,11 @@ install_crontab() {
         local conflicts
         # Only lines that RUN: a commented-out line schedules nothing (A6, field
         # 2026-11-05: 25 '#...snapsend' lines of a retired schedule refused the install).
-        conflicts="$(grep -vE '^[[:space:]]*#' "$current" | grep -E 'snapsend\.sh|delsnaps\.sh|check-snap-age\.sh' || true)"
+        conflicts="$(grep -vE '^[[:space:]]*#' "$current" | grep -E 'snapsend\.sh|snapget\.sh|delsnaps\.sh|check-snap-age\.sh' || true)"
         if [ -n "$conflicts" ]; then
             {
                 echo "gen-cron.sh: error: crontab has no managed block yet, but already contains"
-                echo "lines calling snapsend.sh/delsnaps.sh/check-snap-age.sh (listed below)."
+                echo "lines calling snapsend.sh/snapget.sh/delsnaps.sh/check-snap-age.sh (listed below)."
                 echo "Appending blindly would run these jobs twice on overlapping schedules --"
                 echo "this is exactly what happened on pve1.11 (192.168.11.11) previously."
                 echo "Remove or migrate the old lines manually first, then re-run --install."

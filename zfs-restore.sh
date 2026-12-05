@@ -5557,7 +5557,7 @@ cmd_restore() {
     # read-only half of the same verb rather than a different one.
 
     if [ "$plan" -ne 1 ]; then
-        [ -n "$snapshot" ] || die "restore: give --plan to see what could be restored, or --snapshot=NAME (with --dataset=) to restore one safely into the restore namespace. Destructive recovery of the original path has no public grammar yet -- the owner is still deciding it."
+        [ -n "$snapshot" ] || die "restore: give --plan to see what could be restored, or --snapshot=NAME (with --dataset=) to restore one safely into the restore namespace. Recovery onto the original path is 'restore RELATION [--target DATASET,...] [--at=TIME] --yes' (COMMANDS, section 4)."
         cmd_restore_safe "$dataset" "$snapshot" "$config" "$yes"
         return
     fi

@@ -767,8 +767,11 @@ snaps_held_by_tag() {
     if [ -n "$rh" ]; then
         out=$(ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs holds -H $(printf "'%s' " $names)") || return 1
     else
-        # shellcheck disable=SC2086 # snapshot names carry no spaces (zfs naming rules)
-        out=$(zfs holds -H $names) || return 1
+        # M5 (audit): ZFS accepts a space in a dataset or snapshot name (measured, 2.2.10),
+        # so the list goes in as an array, one name per element, never word-split.
+        local -a _hn
+        mapfile -t _hn <<<"$names"
+        out=$(zfs holds -H "${_hn[@]}") || return 1
     fi
     printf '%s\n' "$out" | awk -F'\t' -v t="$HOLD_TAG" '$2 == t { print $1 }'
 }
@@ -1186,11 +1189,12 @@ adopt_legacy_state() {
 # equivalent per-child loop calling process_dataset(), these functions need
 # no changes to cover it -- confirmed by reading syncoid's source, 2026-07-22.
 #
-# NOT yet implemented: pruning of orphaned bookmarks (target retired, or
-# just stale). Each successful transfer replaces the one bookmark it keeps
-# per target, so these don't grow *per run* -- but a target dataset that
-# stops being used entirely leaves its bookmark behind forever. Flagged as a
-# follow-up, not silently forgotten.
+# Orphaned bookmarks (audit M4, 2026-12-05): each successful transfer replaces
+# the one bookmark it keeps per target, so they do not grow per run. A target
+# that stops being used leaves its `#tgt-<tag>` bookmark on the source. Pruning
+# exists -- `delsnaps.sh -B`, emitted for a `[prune-bookmarks:]` section -- but
+# no verb writes such a section by itself, and removing a relation does not
+# touch the source's bookmarks. Automatic removal is the owner's decision.
 
 # Emit the GUID of one dataset@snapshot. Mirrors get_timestamp's remote-vs-
 # local branching but reads the `guid` property instead of `creation`.
@@ -1714,9 +1718,16 @@ validate_remote_host() {
     local_machine_id=$(cat /etc/machine-id 2>/dev/null || echo "UNKNOWN")
 
     # Get remote machine ID through SSH
-    local remote_machine_id
+    local remote_machine_id _vrc=0
     remote_machine_id=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
-        "cat /etc/machine-id 2>/dev/null || echo 'UNKNOWN'" 2>/dev/null)
+        "cat /etc/machine-id 2>/dev/null || echo 'UNKNOWN'" 2>/dev/null) || _vrc=$?
+    # M3 (audit 2026-12-04): a failed ssh gave an empty id, which differs from the local
+    # one, so the check "passed" and was cached for the whole run. Unread is not proven:
+    # nothing is cached, and the caller does not transfer this dataset.
+    if [ "$_vrc" -ne 0 ] || [ -z "$remote_machine_id" ]; then
+        log 0 "ERROR: could not read the machine-id of $remote_host over ssh (rc=$_vrc) -- the loopback check is not proven, not transferring"
+        return 1
+    fi
 
     # Core safety check
     if [[ "$local_machine_id" != "UNKNOWN" && "$local_machine_id" == "$remote_machine_id" ]]; then
@@ -1730,7 +1741,11 @@ validate_remote_host() {
         local local_hostname
         local_hostname=$(hostname -f)
         local remote_hostname
-        remote_hostname=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "hostname -f")
+        remote_hostname=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" "hostname -f") || remote_hostname=""
+        if [ -z "$remote_hostname" ]; then
+            log 0 "ERROR: could not read the hostname of $remote_host over ssh -- the loopback check is not proven, not transferring"
+            return 1
+        fi
 
         if [[ "$local_hostname" == "$remote_hostname" ]]; then
             log 0 "CRITICAL: Remote hostname matches local ($local_hostname)"

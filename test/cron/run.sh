@@ -339,6 +339,13 @@ check "K5 ...still outside any block" "0"       "$(sed -n '/^# BEGIN zfs-backup-
 check "K6 the human's line survives" "1" "$(grep -c 'something-else' "$(tab)")"
 check "K7 the managed block survives" "1" "$(grep -c '^1 \* \* \* \* snapsend$' "$(tab)")"
 
+# S9 (audit 2026-12-04): the loose-copy match is a substring, so a COMMENT outside the
+# block that names the script (an owner's note) was dropped as if it were a copy.
+seed   '# do not touch: /root/scripts/check-pool-capacity.sh is ours'   '0 8 * * * /root/scripts/check-pool-capacity.sh 2>>/root/scripts/cron.log'
+cron_block_ensure_line "$ME" zfs-backup-host '/root/scripts/check-pool-capacity.sh'     '0 8 * * * /root/scripts/check-pool-capacity.sh 2>>/root/scripts/cron.log' '(host)'
+check "S9 a comment naming the script survives" "1" "$(grep -c '^# do not touch: /root/scripts/check-pool-capacity.sh is ours$' "$(tab)")"
+check "S9 ...the loose copy still goes (one live line, in the block)" "1" "$(grep -v '^#' "$(tab)" | grep -c 'check-pool-capacity')"
+
 # A line that merely LOOKS similar is not adopted: the match is the caller's own
 # identifying substring, so adoption can never reach further than the detection
 # deploy.sh already did before appending.
@@ -1012,6 +1019,15 @@ if [ "$rc6" -ne 0 ] && printf '%s' "$out" | grep -q 'tank/b' && ! printf '%s' "$
     ok "W6 a live snapsend line still refuses, and only it is named"
 else
     bad "W6 a live snapsend line still refuses" "rc=$rc6 $out"
+fi
+# S7 (audit 2026-12-04): copies have run on snapget.sh since 2026-10-20; a hand-built
+# crontab whose only job is a live snapget line installed next to it, so both ran.
+printf '%s\n' '0 * * * * /root/scripts/snapget.sh -m auto_ root@h:tank/c tank/backup' > "$W6T/$me6"
+out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
+if [ "$rc6" -ne 0 ] && printf '%s' "$out" | grep -q 'root@h:tank/c' && ! grep -q '^# BEGIN zfs-backup-managed' "$W6T/$me6"; then
+    ok "S7 a live snapget line refuses the install, and is named"
+else
+    bad "S7 a live snapget line refuses the install" "rc=$rc6 $out"
 fi
 
 # ---- X. the emitted job line witnesses its own run --------------------------
