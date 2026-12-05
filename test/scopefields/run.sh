@@ -365,7 +365,7 @@ fi
 # pasted bare, so `^tank/a/z.*` was a glob that sh expanded against the working directory.
 mkconf "$TMPD/b56.conf" "exclude_child_1 = -swap\$" "exclude_child_2 = ^tank/a/z.*"
 render "$GEN" "$TMPD/b56.conf"; line=$(sendline "$OUT")
-mkdir -p "$TMPD/g/^tank/a" && : > "$TMPD/g/^tank/a/zz"     # a file the bare glob would match
+mkdir -p "$TMPD/g/^tank/a" && : > "$TMPD/g/^tank/a/z.bait"  # a file the bare glob z.* would match
 argv=$(cd "$TMPD/g" && sh -c "set -- ${line#snapget.sh }; for a; do printf '%s\n' \"\$a\"; done")
 pats=$(printf '%s\n' "$argv" | awk 'p { print; p = 0 } $0 == "-X" { p = 1 }')
 if [ "$RC" -eq 0 ] && [ "$pats" = '-swap$
