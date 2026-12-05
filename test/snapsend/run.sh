@@ -2027,7 +2027,7 @@ exec "$R186_REAL" "$@"
 SHIM
 cat > "$R186D/f5cbin/awk" <<'SHIM'
 #!/bin/bash
-if [ -n "${F5C_AWK:-}" ] && [ "$1" = -F ] && [ "$2" = @ ] && [ "$3" = 'NF > 1 {print $2}' ]; then
+if [ -n "${F5C_AWK:-}" ] && [ "$1" = -F ] && [ "$2" = @ ] && [ "$3" = 'NF > 1 && $2 !~ /[ \t]/ {print $2}' ]; then
     exit 2
 fi
 exec "$R186_AWK" "$@"
