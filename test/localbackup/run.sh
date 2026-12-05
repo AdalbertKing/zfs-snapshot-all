@@ -738,6 +738,18 @@ out="$(CLIENTS_DIR="$LC" runi snapsend-ok "t" --install --yes --source=rpool/db 
 grep -q "relationship 'lok' already exists on this host" <<<"$out" \
     && ok "local relationship: a second --name=lok is refused while the first is live" \
     || bad "local relationship: name taken" "$(printf '%s' "$out" | tail -3)"
+# A-T1 (audit 2026-12-04, owner 2026-12-05 "Bez szablonu"): "Użyj szablonu" with set-tiers
+# words in the same edit (edit-relation's EDIT_TIER_OPS) leaves a table that is not the
+# template's -- the record names no template. The same edit without the words keeps the name.
+t1run() { ( EDIT_TIER_OPS=("$@"); CLIENTS_DIR="$LC" runi snapsend-ok "t" --install --yes --replace --source=rpool/data --target=hdd/backups --recursive=flat --exclude-child='^rpool/data/vm-9$' --name=lok --profile=d7h24 --config="$CFG" ); }
+t1rec() { ( PROFILE=x SOURCE_PROFILE=x; record_load client "$rec" && printf '%s|%s' "${PROFILE-unset}" "${SOURCE_PROFILE-unset}" ); }
+t1a="$(t1run --tier=daily --keep=3)"; t1arc=$?; t1av="$(t1rec)"
+t1b="$(t1run)"; t1brc=$?; t1bv="$(t1rec)"
+if [ "$t1arc" -eq 0 ] && [ "$t1av" = "|" ] && [ "$t1brc" -eq 0 ] && [ "${t1bv%%|*}" = d7h24 ]; then
+    ok "A-T1 local: a template with set-tiers words in the same edit leaves the record without a template (PROFILE empty); without the words the name d7h24 stays"
+else
+    bad "A-T1 local: template + set-tiers words" "with words rc=$t1arc [$t1av]" "without rc=$t1brc [$t1bv]" "$(printf '%s' "$t1a" | tail -4)" "$(printf '%s' "$t1b" | tail -4)"
+fi
 fi   # flock present
 # Each refusal below on a fresh config: the install above left lok's sections in
 # $CFG, and an overlap refusal would hide the one these cases are about.

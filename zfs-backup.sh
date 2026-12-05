@@ -11532,8 +11532,14 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             # --destroy-copies destroys exactly what this field names.
             write_client_field MANAGED_DATASETS    "$_lbm"
             write_client_field MANAGED_PRUNE_SCOPE "$_lbm"
-            write_client_field PROFILE            "$profile"
-            [ -n "${SRC_PROFILE_NAME:-}" ] && write_client_field SOURCE_PROFILE "$SRC_PROFILE_NAME"
+            # A-T1: set-tiers words in the same edit = a table of its own, no template name.
+            if [ "${#EDIT_TIER_OPS[@]}" -gt 0 ]; then
+                write_client_field PROFILE        ""
+                write_client_field SOURCE_PROFILE ""
+            else
+                write_client_field PROFILE            "$profile"
+                [ -n "${SRC_PROFILE_NAME:-}" ] && write_client_field SOURCE_PROFILE "$SRC_PROFILE_NAME"
+            fi
             [ -n "$lb_recursion" ] && write_client_field RECURSION "$lb_recursion"
             [ "$lb_passive" -eq 1 ] && write_client_field PASSIVE 1
             write_client_field LOCAL_USER         "${local_user:-}"
@@ -15266,8 +15272,14 @@ cmd_activate_client() {
     }
 
     if [ "$regen" -eq 1 ]; then
-        echo "Relation edit:       profile '${old_profile:-<none>}' -> '${PROFILE:-}'"
-        echo "                     source profile '${old_src_profile:-<same>}' -> '${SOURCE_PROFILE:-<same>}'"
+        if [ "${#EDIT_TIER_OPS[@]}" -gt 0 ]; then
+            # A-T1: the record will name no template (see the record write below).
+            echo "Relation edit:       profile '${old_profile:-<none>}' -> none (the tiers of '${PROFILE:-}' are changed in the same edit)"
+            echo "                     source profile '${old_src_profile:-<same>}' -> none"
+        else
+            echo "Relation edit:       profile '${old_profile:-<none>}' -> '${PROFILE:-}'"
+            echo "                     source profile '${old_src_profile:-<same>}' -> '${SOURCE_PROFILE:-<same>}'"
+        fi
         echo "                     the relation's sections are regenerated (retention, schedules);"
         echo "                     data is not moved, no seed is needed."
         if [ -n "$EDIT_DROPPED_FAMILIES" ]; then
@@ -15324,6 +15336,13 @@ cmd_activate_client() {
         # edit-relation: the record names what is installed now. An empty
         # SOURCE_PROFILE is the symmetric shape, and must be WRITTEN empty --
         # the record is read last-assignment-wins.
+        # A-T1 (audit 2026-12-04, owner 2026-12-05: "Bez szablonu"): a template applied
+        # together with set-tiers words leaves a table that is not the template's -- the
+        # record names no template, as after set-tiers (A-B62). Without the words the
+        # template's name stays.
+        if [ "$regen" -eq 1 ] && [ "${#EDIT_TIER_OPS[@]}" -gt 0 ]; then
+            PROFILE=""; SOURCE_PROFILE=""
+        fi
         if [ "$regen" -eq 1 ]; then
             write_client_field PROFILE        "${PROFILE:-}"
             write_client_field SOURCE_PROFILE "${SOURCE_PROFILE:-}"
