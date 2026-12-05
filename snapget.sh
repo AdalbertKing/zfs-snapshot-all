@@ -751,17 +751,38 @@ get_sorted_snapshots() {
     fi
     # The filter runs on a list whose status was already checked -- no pipe, no reliance
     # on the caller's pipefail. Every line must be a snapshot name.
-    local _l
+    local _l _sp=""
     while IFS= read -r _l; do
         [ -z "$_l" ] && continue
         case "$_l" in
             *@*) ;;
             *) log 0 "The snapshot list of '$dataset' contains a line that is not a snapshot ('$_l') -- treating this as a failure, not as a list."; return 1 ;;
         esac
+        case "${_l#*@}" in *[[:space:]]*) _sp="$_sp${_sp:+, }'${_l#*@}'" ;; esac
     done <<< "$_out"
+    # M5 (audit 2026-12-04; owner 2026-12-05 "A"): ZFS accepts a space in a snapshot name, and
+    # the callers word-split this list -- measured on pve10 (tmpfs pool, 2026-12-05): with
+    # 'przed aktualizacja' as the newest point, -e sent '@aktualizacja' and the copy failed
+    # rc 1. The package never makes such a name; a hand-made one is skipped here, once, with
+    # a warning. It is not a base, a point or a prune candidate; an incremental (-I) still
+    # carries it to the copy.
+    # Once per dataset per run: the callers read this list several times, in subshells, so
+    # what was already said is kept in a small file named after the run's PID ($$ is the same
+    # in every subshell); files of runs that are gone are removed the next time one is made.
+    if [ -n "$_sp" ]; then
+        local _wf="${TMPDIR:-/tmp}/zfs-snapshot-all-m5.$$" _of
+        if ! grep -qxF -- "$dataset" "$_wf" 2>/dev/null; then
+            log 0 "WARNING: skipped snapshot(s) of '$dataset' with a space in the name: $_sp -- not used as a base or a point (an incremental still carries them)"
+            for _of in "${TMPDIR:-/tmp}"/zfs-snapshot-all-m5.*; do
+                [ -e "$_of" ] && ! kill -0 "${_of##*.}" 2>/dev/null && rm -f "$_of"
+            done
+            printf '%s
+' "$dataset" >> "$_wf" 2>/dev/null
+        fi
+    fi
     # REV-20261104-186 round 3: the filter's own status counts too -- a failed awk used to
     # leave an empty or partial list behind a successful echo.
-    snaps=$(awk -F '@' 'NF > 1 {print $2}' <<< "$_out") || {
+    snaps=$(awk -F '@' 'NF > 1 && $2 !~ /[ \t]/ {print $2}' <<< "$_out") || {
         log 0 "Could not filter the snapshot list of '$dataset' (exit $?) -- treating this as a failure, not as a list."
         return 1
     }
@@ -1515,6 +1536,10 @@ mirror_target() {
         log 0 "Mirror (-M) on '$tgt': its own snapshot GUIDs could not be read -- NOTHING deleted"
         return 1
     }
+    # M5 (owner 2026-12-05 "A"): a snapshot name with a space is left out of both GUID lists,
+    # as get_sorted_snapshots leaves it out of the name lists -- the counts below compare like
+    # with like, and such a snapshot on the target is never a mirror deletion.
+    src_gl=$(awk -F'\t' '$1 !~ /[ \t]/' <<< "$src_gl"); tgt_gl=$(awk -F'\t' '$1 !~ /[ \t]/' <<< "$tgt_gl")
     local -A src_by_guid=() tgt_guid=()
     while IFS=$'\t' read -r _n _g; do
         [ -n "$_n" ] || continue

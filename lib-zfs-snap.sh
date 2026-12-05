@@ -762,7 +762,9 @@ snaps_held_by_tag() {
     else
         refs=$(zfs list -H -o name,userrefs -t snapshot -d 1 "$ds") || return 1
     fi
-    names=$(printf '%s\n' "$refs" | awk -F'\t' '$2 ~ /^[0-9]+$/ && $2 > 0 { print $1 }')
+    # M5 (owner 2026-12-05 "A"): a name with a space is never one of ours (the package holds
+    # only what it made), so it is skipped -- and the remote call below cannot split it.
+    names=$(printf '%s\n' "$refs" | awk -F'\t' '$2 ~ /^[0-9]+$/ && $2 > 0 && $1 !~ /[ \t]/ { print $1 }')
     [ -n "$names" ] || return 0
     if [ -n "$rh" ]; then
         out=$(ssh -n "${SSH_OPTS[@]}" "$ru@$rh" "zfs holds -H $(printf "'%s' " $names)") || return 1
