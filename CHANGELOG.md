@@ -16,6 +16,13 @@ when they change how the tool is used.
   applies the same `--warn`/`--crit` to that age: OK "no copy yet" until warn, then WARNING, then
   CRITICAL. `remove-replica` deletes the record. If the state directory cannot be written, the old
   answer stays: WARNING at once (#104).
+- "ostatni błąd" of a replica names the cause, not the media gate's `exported '<pool>' -- the disk
+  can be unplugged.` that follows a failed copy too; snapget's "No matching family" counts as a
+  cause (#102).
+- A host whose logs begin inside the report window (set up a few days ago) is judged by the history
+  it has: a weekly tier is not "bez biegu w oknie" before the host has a week of logs (#105), and
+  the footer reads `(41 h; logi od 03.12 13:00)` instead of the nominal `(7 dni)` (#106). The
+  limit is plain: on such a host a missed weekly run shows only once a week of logs exists.
 
 ### Audit 2026-12-04
 
