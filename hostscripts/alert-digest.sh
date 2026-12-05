@@ -1959,19 +1959,19 @@ if events:
             elif gap is not None:
                 g[5] = gap if g[5] is None else min(g[5], gap)
         if g is not None:
-            if g[6] is None and not same_but_volatile(g[3], last):
-                g[6] = g[3]     # S&M-1: a real difference -- keep the line the row began with
+            if not g[7] and not same_but_volatile(g[6], last):
+                g[7] = True     # S&M-1: a real difference from the line the row began with
             g[1] = ep; g[3] = last; g[4] += 1
         else:
             gidx[k] = len(groups)
-            groups.append([ep, ep, (sev, job), last, 1, None, None])
-    for first, lastep, (sev, job), last, n, _gap, firstline in groups:
+            groups.append([ep, ep, (sev, job), last, 1, None, last, False])
+    for first, lastep, (sev, job), last, n, _gap, firstline, differs in groups:
         t = ev_time(first) if n == 1 else u"%s – %s" % (ev_time(first), ev_time(lastep))
         relname, task, base, scope = parse_label(job)
         txt = pl_line(last) if last else ""
         if n > 1:
             txt = u"%d× -- ostatnio: %s" % (n, txt)
-            if firstline is not None:
+            if differs:
                 txt = u"%s; pierwszy: %s" % (txt, pl_line(firstline))
         rows.append(u"<tr class='%s'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
             "err" if sev == "ALERT" else "warn", h(t), "alarm" if sev == "ALERT" else u"ostrzeżenie",

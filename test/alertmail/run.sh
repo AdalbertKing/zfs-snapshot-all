@@ -1512,11 +1512,13 @@ for p in m.walk():
 
             # S&M-1 (audit 2026-12-04): the key masks every number, so two DIFFERENT failures of
             # one job (vm-101-disk-0 / vm-106-disk-0) were one row showing only the last. Now the
-            # row shows the first line too. The control is the S&M-2 case above: lines that differ
+            # row shows the first line too -- the row's FIRST (age=1d), not the one just before
+            # the difference (age=2d differs from it only in the age). The control is the S&M-2 case above: lines that differ
             # only in the age keep a single "ostatnio" (no "pierwszy").
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
             _t0=$(( $(date +%s) - 3600 ))
-            printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-101-disk-0@s: I/O error\n' "$_t0" >> "$hb_dir/q"
+            printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-101-disk-0@s: I/O error age=1d\n' "$_t0" >> "$hb_dir/q"
+            printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-101-disk-0@s: I/O error age=2d\n' "$(( _t0 + 450 ))" >> "$hb_dir/q"
             printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-106-disk-0@s: I/O error\n' "$(( _t0 + 900 ))" >> "$hb_dir/q"
             printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-106-disk-0@s: I/O error\n' "$(( _t0 + 1800 ))" >> "$hb_dir/q"
             PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
@@ -1526,7 +1528,7 @@ m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.defa
 for p in m.walk():
     if p.get_content_type()=="text/html":
         for r in re.findall(r"<tr class=.(?:warn|err).>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))' "$hb_dir/bin/sm.eml" 2>&1)
-            if printf '%s' "$_sm1" | grep -qE '3× -- ostatnio: .*vm-106-disk-0.*; pierwszy: .*vm-101-disk-0' \
+            if printf '%s' "$_sm1" | grep -qE '4× -- ostatnio: .*vm-106-disk-0.*; pierwszy: .*vm-101-disk-0.*age=1d' \
                && ! printf '%s' "$_sm2" | grep -q 'pierwszy:'; then
                 ok "digest S&M-1: two different failures of one job (disk 101, disk 106) -- the row shows both lines; a changing age alone shows one"
             else
