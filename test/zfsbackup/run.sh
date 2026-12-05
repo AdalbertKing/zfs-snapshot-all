@@ -11877,7 +11877,7 @@ dp_run() { ( export PROFILE_USER_ROOT="$PF/user" PROFILE_ROOT="$PF/pkg" CLIENTS_
              bash "$ZFSBACKUP" delete-profile "$@" ) 2>&1; }
 mkdir -p "$PF/clients"; printf 'CLIENT_NAME=r1\nSTATE=active\nPROFILE=d14h48\n' > "$PF/clients/r1.conf"
 o1=$(dp_run d7h24); o2=$(dp_run d14h48); o3=$(dp_run d14h48 --yes)
-if printf '%s' "$o1" | grep -q 'is a FACTORY template' && printf '%s' "$o2" | grep -q 'built from it: 1 relationship' \
+if printf '%s' "$o1" | grep -q 'is a FACTORY template' && printf '%s' "$o2" | grep -q 'created from it: 1 relationship' \
    && printf '%s' "$o2" | grep -q 'plan only' && printf '%s' "$o3" | grep -q 'deleted' && [ ! -f "$PF/user/d14h48.conf" ]; then
     ok "saveprof: delete-profile -- a factory one is refused, an own one is planned (with its 1 relationship) and deleted on --yes"
 else

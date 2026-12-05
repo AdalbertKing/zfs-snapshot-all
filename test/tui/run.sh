@@ -6459,7 +6459,7 @@ printf '%s\n' "$*" >> "${NR_DIR:?}/zb.log"
 case "$1" in
     list-profiles) echo '{"profiles":[{"name":"d7h24","source":"package","used_by":0,"description":"7 dobowych + 24 godzinowe","tiers":[{"name":"hourly","keep":"24","retain":"","quiesce":"","send_schedule":"1 * * * *","pattern":"automated_hourly"},{"name":"daily","keep":"7","retain":"","quiesce":"auto,degrade","send_schedule":"11 1 * * *","pattern":"automated_daily"}]},{"name":"moj","source":"user","used_by":2,"description":"","tiers":[{"name":"daily","keep":"14","retain":""}]},{"name":"drab","source":"package","used_by":0,"description":"drabina","tiers":[{"name":"standard_hourly","keep":"","retain":"","quiesce":"","send_schedule":"1 * * * *","pattern":""},{"name":"keep_hourly","keep":"24","retain":"","quiesce":"","send_schedule":"","pattern":"automated_hourly"},{"name":"keep_daily","keep":"7","retain":"","quiesce":"","send_schedule":"","pattern":"automated_hourly"}]}]}' ;;
     save-profile) echo ">>> atrapa: zapisano" ;;
-    delete-profile) case " $* " in *" --yes "*) echo ">>> atrapa: usunieto" ;; *) echo "PLAN (delete-profile):"; echo "  built from it: 2 relationship(s)" ;; esac ;;
+    delete-profile) case " $* " in *" --yes "*) echo ">>> atrapa: usunieto" ;; *) echo "PLAN (delete-profile):"; echo "  created from it: 2 relationship(s)" ;; esac ;;
     *) echo "atrapa zb: nieznany czasownik $1" >&2; exit 9 ;;
 esac
 EOF
