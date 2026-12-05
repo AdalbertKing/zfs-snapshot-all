@@ -12,12 +12,21 @@
 #
 # Starts on every push to main, and by dispatch from review-merge, because a merge made
 # with the workflow token starts no push workflow of its own.
+#
+# And on every new comment of #1383 (owner order, 2026-12-05): the body lists the open
+# ANSWER-NEEDED process orders, read from EVERY page of the mailbox and checked against the
+# issue's own comment count, so a note is in the body within a minute of being written.
+# The comment's text is never executed: it is read through the API, as data, and only
+# its first two lines reach the body (test/ledger-issue.sh). A note the workflow token
+# posts (review-merge) starts no run of its own; the next push or comment shows it.
 name: ledger issue
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -30,6 +39,7 @@ concurrency:
 jobs:
   write:
     name: write whose move into issue 1383
+    if: ${{ github.event_name != 'issue_comment' || github.event.issue.number == 1383 }}
     runs-on: ubuntu-latest
     steps:
       # Full history: reviewctl checks that every named commit is reachable.
@@ -47,8 +57,19 @@ jobs:
           git checkout -q --detach origin/main
           sha=$(git rev-parse HEAD)
           ./test/reviewctl.sh --derive "$sha" > "$RUNNER_TEMP/ledger.md"
+          # The mailbox, every page; the count is read FIRST, so a comment written during
+          # the read makes the two disagree (INCOMPLETE in the body), never a silent gap.
+          count=$(gh api "repos/$REPO/issues/1383" --jq '.comments') || count=""
+          gh api --paginate "repos/$REPO/issues/1383/comments" --jq '.[] | [
+              (.id | tostring), .created_at, .html_url,
+              (if ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]") then "1" else "0" end),
+              ((.body | split("\n"))[0] // "" | rtrimstr("\r")),
+              ((.body | split("\n"))[1] // "" | rtrimstr("\r")),
+              ([.body | scan("issuecomment-([0-9]+)")[]] | join(",")),
+              (if (.body | test("/pull/[0-9]+")) then "1" else "0" end)
+            ] | @tsv' > "$RUNNER_TEMP/comments.tsv" || : > "$RUNNER_TEMP/comments.tsv"
           ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$sha" \
-            "$(date -u '+%Y-%m-%d %H:%M UTC'), run $RUN" > "$RUNNER_TEMP/issue.md"
+            "$(date -u '+%Y-%m-%d %H:%M UTC'), run $RUN" "$RUNNER_TEMP/comments.tsv" "$count" > "$RUNNER_TEMP/issue.md"
           # An empty or cut-off body must never replace the table.
           grep -q '^<details><summary>Full ledger</summary>$' "$RUNNER_TEMP/issue.md"
           gh issue edit 1383 --repo "$REPO" --body-file "$RUNNER_TEMP/issue.md"

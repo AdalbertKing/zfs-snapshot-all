@@ -1257,6 +1257,39 @@ case "$("$LI" "$W/docs/internal/reviews/REVIEW_LEDGER.md" "$sha2")" in *"**Nobod
   *) bad "issue: no open row says so in words" "" ;; esac
 echo "not a ledger" > "$TMPD/x.md"
 "$LI" "$TMPD/x.md" "$sha2" >/dev/null 2>&1; [ $? -eq 2 ] && ok "issue: an input that is not a ledger is rc 2, no body" || bad "issue: an input that is not a ledger is rc 2, no body" ""
+# Open process orders (owner, #1383 2026-12-05): two orders sat on page 2 of a 55-comment
+# mailbox. A 35-comment mailbox, the order at comment 33: past any first page of 30.
+LED="$W/docs/internal/reviews/REVIEW_LEDGER.md"; MB="$TMPD/mbox.tsv"; T=$'\t'
+mbox() {   # [extra lines...] -> 35 comments: 32 FYIs, the order (id 9033), 2 FYIs, then extra
+    : > "$MB"
+    for i in $(seq 1 35); do
+        if [ "$i" -eq 33 ]; then
+            printf '9033%s2026-12-05T20:57:24Z%shttps://x/issues/1383#issuecomment-9033%s1%sTo: Claude -- ANSWER-NEEDED%sOwner: patch the | protocol hole%s%s0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" >> "$MB"
+        else
+            printf '%s%s2026-12-05T%02d:00:00Z%shttps://x/c%s%s1%sTo: Reviewer -- FYI%sa note%s%s0\n' "$((9000 + i))" "$T" "$((i % 20))" "$T" "$i" "$T" "$T" "$T" "$T" "$T" >> "$MB"
+        fi
+    done
+    for l in "$@"; do printf '%s\n' "$l" >> "$MB"; done
+}
+mbox; body="$("$LI" "$LED" "$sha2" "" "$MB" 35)"
+case "$body" in *"**Open process orders**"*"| [9033](https://x/issues/1383#issuecomment-9033) | **Claude** | 2026-12-05T20:57 | Owner: patch the / protocol hole |"*) ok "issue V6.3: an order at comment 33 of 35 is in the body, with its link" ;;
+  *) bad "issue V6.3: an order at comment 33 of 35 is in the body, with its link" "$body" ;; esac
+mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}1${T}To: Reviewer -- FYI${T}Ack${T}9033${T}1"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"No open process orders"*"36 comments read"*) ok "issue V6.3: a later note linking the order and a Pull Request acknowledges it" ;;
+  *) bad "issue V6.3: a later note linking the order and a Pull Request acknowledges it" "$("$LI" "$LED" "$sha2" "" "$MB" 36)" ;; esac
+mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}1${T}To: Reviewer -- FYI${T}seen${T}9033${T}0"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"[9033]"*) ok "issue V6.3: a link to the order without a Pull Request does not acknowledge it" ;;
+  *) bad "issue V6.3: a link to the order without a Pull Request does not acknowledge it" "" ;; esac
+mbox "9100${T}2026-12-05T22:00:00Z${T}https://x/c100${T}0${T}To: Claude -- ANSWER-NEEDED${T}a stranger's order${T}${T}0"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"stranger"*) bad "issue V6.3: an order from an untrusted author is not listed" "" ;;
+  *) ok "issue V6.3: an order from an untrusted author is not listed" ;; esac
+mbox
+case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"**Mailbox read INCOMPLETE** (35 of 36 comments)"*) ok "issue V6.3: a read with fewer comments than the issue has says INCOMPLETE" ;;
+  *) bad "issue V6.3: a read with fewer comments than the issue has says INCOMPLETE" "$("$LI" "$LED" "$sha2" "" "$MB" 36)" ;; esac
+case "$(ORDERS_SINCE=2026-12-06T00:00:00Z "$LI" "$LED" "$sha2" "" "$MB" 35)" in *"No open process orders"*) ok "issue V6.3: an order older than ORDERS_SINCE is not listed" ;;
+  *) bad "issue V6.3: an order older than ORDERS_SINCE is not listed" "" ;; esac
+case "$("$LI" "$LED" "$sha2" "" "$MB" 35)" in *"<details><summary>Full ledger</summary>"*) ok "issue V6.3: the orders section keeps the folded ledger after it" ;;
+  *) bad "issue V6.3: the orders section keeps the folded ledger after it" "" ;; esac
 
 # ---- test/review-merge.sh: a verdict reaches main without waiting (Workflow V6 S3) ----
 # Over a stand-in `gh` and a scratch origin. The controls the Reviewer asked for on PR
@@ -1268,6 +1301,8 @@ echo "not a ledger" > "$TMPD/x.md"
 #    the API, whose list is live, while pushing the older tested tree.
 RM="$(dirname "$CTL")/review-merge.sh"
 RV=REV-20260101-001
+RMGREEN="shellcheck-syntax=success graph=success ledger=success release=success awk-from-zero=success discover=success suites=success privileged-reminder=success"
+RMRED="shellcheck-syntax=success graph=failure ledger=failure release=success awk-from-zero=success discover=success suites=success privileged-reminder=success"
 REALGIT="$(command -v git)"
 rmfix() {   # [commands run in the reviewer's branch before its commit] -> origin + work clone on the test merge
     RMO="$TMPD/rm-origin.git"; RMW="$TMPD/rm-work"; RMB="$TMPD/rm-bin"; RML="$TMPD/rm.log"
@@ -1324,7 +1359,7 @@ movemain() {   # main gets a commit of its own, after the gates ran
 rmrun() {   # [VAR=value ...] [-- head]
     local envs=() h="$RMHEAD"
     while [ $# -gt 0 ]; do case "$1" in --) h="$2"; shift 2 ;; *) envs+=("$1"); shift ;; esac; done
-    RMOUT="$(cd "$RMW" && env PATH="$RMB:$PATH" RM_LOG="$RML" RM_ORIGIN="$RMO" "${envs[@]}" ./test/review-merge.sh o/r 7 "$h" 2>&1)"; RMRC=$?
+    RMOUT="$(cd "$RMW" && env PATH="$RMB:$PATH" RM_LOG="$RML" RM_ORIGIN="$RMO" GATES="$RMGREEN" "${envs[@]}" ./test/review-merge.sh o/r 7 "$h" 2>&1)"; RMRC=$?
 }
 omain() { git -C "$RMO" rev-parse -q --verify "main${1:-}" 2>/dev/null; }
 
@@ -1437,6 +1472,53 @@ rmfix; rmrun RM_DISPATCH_FAILS=1
 if [ "$RMRC" -eq 1 ] && [ "$(omain ^2)" = "$RMHEAD" ] && printf '%s' "$RMOUT" | grep -q 'ledger issue NOT refreshed'; then
     ok "review-merge V6.1: landed but the issue writer not dispatched: rc 1, said (the ledger issue is stale)"
 else bad "review-merge V6.1: landed but the issue writer not dispatched: rc 1, said (the ledger issue is stale)" "rc=$RMRC main^2=$(omain ^2) :: $RMOUT"; fi
+
+# V6.3, the job always runs (owner, #1383 2026-12-05): run 47565116139 failed `graph` and
+# `ledger` on a verdict's SHA typo, review-merge was skipped, and nobody was told.
+rmfix; rmrun GATES="$RMRED"
+if [ "$RMRC" -eq 1 ] && [ "$(omain)" = "$RMMAIN" ] && ! grep -q 'workflow run' "$RML" \
+   && [ "$(grep -c -- '-X POST' "$RML")" -eq 1 ] \
+   && tr '\n' ' ' < "$RML" | grep -q "body=To: Reviewer -- ANSWER-NEEDED.*gates not green: graph=failure ledger=failure.*reviewctl.sh --verify.*review-merge-red #7 $RMHEAD"; then
+    ok "review-merge V6.3: a reviewer-only head with red gates -> rc 1, nothing lands, one note To: Reviewer naming them"
+else bad "review-merge V6.3: a reviewer-only head with red gates -> rc 1, nothing lands, one note To: Reviewer naming them" "rc=$RMRC main=$(omain) :: $(cat "$RML") :: $RMOUT"; fi
+printf '%s\n' "<!-- review-merge-red #7 $RMHEAD -->" > "$TMPD/rm.comments"; : > "$RML"
+rmrun GATES="$RMRED" RM_COMMENTS="$TMPD/rm.comments"
+if [ "$RMRC" -eq 1 ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.3: ...the same head red again gets no second note"
+else bad "review-merge V6.3: ...the same head red again gets no second note" "rc=$RMRC :: $(cat "$RML")"; fi
+rmfix; rmrun GATES="$RMGREEN"
+if [ "$RMRC" -eq 0 ] && [ "$(omain ^2)" = "$RMHEAD" ] && grep -q 'workflow run ledger-issue.yml' "$RML" && ! grep -q -- "-X POST" "$RML"; then
+    ok "review-merge V6.3: the corrected head, green -> it lands, the issue writer is dispatched, no note"
+else bad "review-merge V6.3: the corrected head, green -> it lands, the issue writer is dispatched, no note" "rc=$RMRC :: $(cat "$RML") :: $RMOUT"; fi
+rmfix "echo new > runtime.sh"; rmrun GATES="$RMRED"
+if [ "$RMRC" -eq 0 ] && [ "$(omain)" = "$RMMAIN" ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.3: a red Pull Request that is not reviewer-only is untouched: rc 0, no note"
+else bad "review-merge V6.3: a red Pull Request that is not reviewer-only is untouched: rc 0, no note" "rc=$RMRC :: $(cat "$RML")"; fi
+rmfix
+git -C "$RMW" checkout -q review/v1; echo v4 > "$RMW/docs/internal/reviews/$RV.md"; git -C "$RMW" commit -qam "verdict, corrected"
+git -C "$RMW" push -q origin review/v1 "review/v1:refs/pull/7/head"; git -C "$RMW" checkout -q --detach "$RMTEST"; rmrun GATES="$RMRED"
+if [ "$RMRC" -eq 0 ] && ! grep -q -- "-X POST" "$RML"; then ok "review-merge V6.3: red gates on a head already replaced -> rc 0, no misleading note"
+else bad "review-merge V6.3: red gates on a head already replaced -> rc 0, no misleading note" "rc=$RMRC :: $(cat "$RML")"; fi
+rmfix; rmrun GATES="${RMGREEN/suites=success/suites=skipped}"
+[ "$RMRC" -eq 0 ] && [ "$(omain ^2)" = "$RMHEAD" ] && ok "review-merge V6.3: an empty selection (suites skipped, discover green) still lands" \
+    || bad "review-merge V6.3: an empty selection (suites skipped, discover green) still lands" "rc=$RMRC :: $RMOUT"
+rmfix; G="${RMGREEN/suites=success/suites=skipped}"; rmrun GATES="${G/discover=success/discover=failure}"
+nomerge "review-merge V6.3: suites skipped because discover failed -> red, nothing lands" "gates not green: discover=failure suites=skipped" "$RMMAIN" 1
+rmfix; rmrun GATES="${RMGREEN/release=success/release=cancelled}"
+nomerge "review-merge V6.3: a cancelled gate -> red, nothing lands" "gates not green: release=cancelled" "$RMMAIN" 1
+rmfix; rmrun GATES=
+nomerge "review-merge V6.3: no gate results at all -> nothing lands" "no gate results were passed" "$RMMAIN" 1
+rmfix; rmrun RM_DISPATCH_FAILS=1
+tr '\n' ' ' < "$RML" | grep -q "body=To: Claude -- ANSWER-NEEDED.*dispatch of ledger-issue.yml failed.*review-merge-refresh #7 $RMHEAD" \
+    && ok "review-merge V6.3: landed but the issue writer not dispatched -> one note To: Claude" \
+    || bad "review-merge V6.3: landed but the issue writer not dispatched -> one note To: Claude" "$(cat "$RML")"
+# discover's question: is a range reviewer-only? (the same allowlist, rename detection off)
+rmfix; ( cd "$RMW" && ./test/review-merge.sh --owned-only 'HEAD^1' HEAD ) && ok "review-merge V6.3: --owned-only: a verdict-only range is reviewer-only" \
+    || bad "review-merge V6.3: --owned-only: a verdict-only range is reviewer-only" ""
+rmfix "echo new > runtime.sh"; ( cd "$RMW" && ./test/review-merge.sh --owned-only 'HEAD^1' HEAD ) && bad "review-merge V6.3: --owned-only: a runtime file is not" "" \
+    || ok "review-merge V6.3: --owned-only: a runtime file is not"
+rmfix "echo r2 > docs/internal/reviews/responses/$RV.md"; ( cd "$RMW" && ./test/review-merge.sh --owned-only 'HEAD^1' HEAD ) && bad "review-merge V6.3: --owned-only: a response file is not" "" \
+    || ok "review-merge V6.3: --owned-only: a response file is not"
+( cd "$RMW" && ./test/review-merge.sh --owned-only nosuch HEAD ) 2>/dev/null && bad "review-merge V6.3: --owned-only: a range git cannot diff is not" "" \
+    || ok "review-merge V6.3: --owned-only: a range git cannot diff is not"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
