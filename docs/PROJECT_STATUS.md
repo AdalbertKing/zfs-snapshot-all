@@ -3578,6 +3578,8 @@
   - **Świeża relacja świeci „stare” (12):** `activate-client` kończy się jednym
     przebiegiem najczęstszego zadania kopiującego każdego źródła relacji
     (`activate_first_copies`, przez tę samą `add_source_first_copy` co add-source).
+    **Wycofane (audyt D1, 2026-12-05):** aktywacja niczego już nie kopiuje; pierwsza
+    kopia to pierwszy bieg crona, monitor do tego czasu mówi WAITING (`monitor_since`).
   - **Testy:** `probehistory` (filtr ostrzeżeń), `addsource` (pierwsze kopie po
     aktywacji), `delrel` (archiwizacja przy tożsamości źródła), `tui` (okno konfliktu,
     „Pasywnie”, nazwa usuniętej relacji bez pytania); kontrole negatywne na

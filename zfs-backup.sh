@@ -15359,19 +15359,13 @@ cmd_activate_client() {
         return 0
     fi
     log "client '$name' active (cron runs over endpoint '$(endpoint_display)')."
-    activate_first_copies "$name"
-}
-
-# activate_first_copies <name> (owner note 12, 2026-10-08) -- one run of every
-# source dataset's finest copy job, right after activation. The seed's base can be
-# an OLD source snapshot (pve11b: automated_hourly from 20 days before), so until
-# the first cron tick a fresh relationship read as CRITICAL on the age monitor and
-# would alert. The same run add-source makes for a dataset it adds.
-activate_first_copies() {
-    local name="$1" ds
-    while IFS= read -r ds; do
-        [ -n "$ds" ] && add_source_first_copy "$name" "$ds" activate-client
-    done < <(relation_copy_sources "$name")
+    # D1 (audit 2026-12-04; owner 2026-11-01, variant C point 5: the first copy "czeka na
+    # termin"). Activation no longer runs each source's copy job at once
+    # (activate_first_copies, owner note 12 of 2026-10-08, removed): the first copy is the
+    # first cron run. The reason it existed -- an old seed base reading CRITICAL until that
+    # run -- is gone with U137 C2: every tier's monitor counts from the relationship's start
+    # (monitor_since, -S) and says WAITING until its warn threshold.
+    log "client '$name': the first copy of each source runs at its cron time; nothing was copied now."
 }
 
 # ------------------------------------------------------------------------------
@@ -18504,20 +18498,6 @@ cmd_add_source() {
     log "add-source: '$ds' is now part of '$name'; its first copy / snapshot is the next cron run -- nothing was sent now."
 }
 
-# relation_copy_sources <name> -> one source dataset per line: what the copy
-# (snapget) jobs of this relationship in the installed managed cron block pull.
-relation_copy_sources() {
-    local tab
-    tab=$(crontab_for_target 2>/dev/null) || tab=""
-    printf '%s\n' "$tab" | sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
-        | grep -F -- " -L $1 " | grep -E 'snapget\.sh' \
-        | grep -oE '"[^" ]+@[^" ]+:[^" ]+"' | sed -E 's/^"[^:]*:(.*)"$/\1/' | sort -u
-}
-
-# add_source_first_copy <name> <dataset> [verb] -- runs that dataset's FINEST copy
-# job once, now: one whose hour field is `*` (it runs every hour) if there is one,
-# else the first -- not merely the first line found. [verb] only names the caller
-# in its messages (add-source, activate-client).
 # ---------------------------------------------------------------------------
 # settings -- THE HOST SETTINGS FILE (owner 2026-10-19: "nowy plik ustawień z
 # sekcjami", "ustawienia F10"). /etc/zfs-snapshot-all/settings.ini (SETTINGS_FILE)
@@ -18862,39 +18842,6 @@ cmd_run_relation() {
     [ "$fail_n" -eq 0 ]
 }
 
-add_source_first_copy() {
-    local name="$1" ds="$2" verb="${3:-add-source}" tab line cmd n=0
-    tab=$(crontab_for_target 2>/dev/null) || tab=""
-    line=$(printf '%s\n' "$tab" | sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
-        | grep -F -- " -L $name " | grep -F -- ":$ds\"" | grep -E 'snapget\.sh' \
-        | awk '$2 == "*" && !h { h = $0 } !f { f = $0 } END { print (h != "" ? h : f) }')
-    if [ -z "$line" ]; then
-        warn "$verb: no copy job for '$ds' found in the installed cron -- the dataset IS in the relationship, its first copy runs at the next tick"
-        return 0
-    fi
-    cmd=$(printf '%s' "$line" | sed -E 's/^([^ ]+ ){5}//')
-    # zfs-job.sh EXITS 0 WHATEVER THE ENGINE DID (it reports a failure itself,
-    # through the notify script) -- so the line's own status says nothing.
-    # The engine's rc is the job's END line in its log. Measured on pve10,
-    # 2026-10-08: a refused pull ran under zfs-job.sh with rc=0.
-    local label logf rc
-    label=$(printf '%s' "$cmd" | sed -nE 's/.*zfs-job\.sh "([^"]+)".*/\1/p')
-    logf=$(printf '%s' "$cmd" | sed -nE 's/.* --log=([^ ]+).*/\1/p')
-    if [ "$(cron_target_user)" = root ]; then
-        bash -c "$cmd" </dev/null
-    else
-        su -s /bin/bash "$(cron_target_user)" -c "$cmd" </dev/null
-    fi
-    if [ -n "$label" ] && [ -n "$logf" ]; then
-        rc=$(grep -aF -- "ZFS-JOB END $label rc=" "$logf" 2>/dev/null | tail -1 | sed -E 's/.* rc=//')
-        [ "$rc" = 0 ] && n=1
-    fi
-    if [ "$n" -eq 1 ]; then
-        log "$verb: first copy of '$ds' done"
-    else
-        warn "$verb: the first copy of '$ds' did not finish (see the job log) -- cron runs it again at the next tick"
-    fi
-}
 
 # edit-config [NAME] [--account=USER] [--yes] (2026-10-08, owner: "rob edit-config
 # z dowiazaniem zfs-backup") -- crontab -e for this package's config.
