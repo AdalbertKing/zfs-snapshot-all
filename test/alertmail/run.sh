@@ -1686,6 +1686,62 @@ for p in m.walk():
                 bad "digest #6: a copy running now" "$_r65" "stderr: $(head -5 "$hb_dir/r65.err")"
             fi
 
+            # #102, #105, #106 (owner, 2026-12-04, a firm's first report of a host set up the day
+            # before): "ostatni błąd" read "exported '<pool>' -- the disk can be unplugged." -- the
+            # media gate's report after the failed copy, not the cause above it; a weekly tier the
+            # host had no week for was "bez biegu w oknie"; the footer said "(7 dni)" over a day of
+            # logs. Controls: rep2 fails NOW the same way (the current error), daily1 ran.
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"; cp "$hb_dir/bin/zb" "$hb_dir/zb.keep"
+            cat > "$hb_dir/bin/crontab" <<'CT102'
+#!/bin/sh
+echo '4 22 * * * /x/zfs-job.sh "h replica copy (rep1)" -- /x/snapget.sh -e -R "hdd/data" "rep1/copy"'
+echo '4 23 * * * /x/zfs-job.sh "h replica copy (rep2)" -- /x/snapget.sh -e -R "hdd/data" "rep2/copy"'
+echo '30 1 * * * /x/zfs-job.sh "h daily snapshot (daily1)" -- /x/snapget.sh -s -m "h_automated_daily_" "hdd/data"'
+echo '30 2 * * 0 /x/zfs-job.sh "h weekly snapshot (daily1)" -- /x/snapget.sh -s -m "h_automated_weekly_" "hdd/data"'
+CT102
+            printf '#!/bin/sh\necho %s\n' "'{\"relations\":[],\"monitors\":[]}'" > "$hb_dir/bin/zb"
+            {   for _j in "replica copy (rep1)" "replica copy (rep2)"; do
+                    printf '%sT13:00:00+00:00 ZFS-JOB BEGIN h %s\n' "$_yd" "$_j"
+                    printf '%s 13:00:01 - No matching family anywhere under the requested root(s) -- nothing was adopted (-e -R found only scaffolding)\n' "$_yd"
+                    printf "%s 13:00:02 - exported 'rp' -- the disk can be unplugged.\n" "$_yd"
+                    printf '%sT13:00:03+00:00 ZFS-JOB END h %s rc=1\n' "$_yd" "$_j"
+                done
+                printf '%sT22:04:00+00:00 ZFS-JOB BEGIN h replica copy (rep1)\n%sT22:04:08+00:00 ZFS-JOB END h replica copy (rep1) rc=0\n' "$_yd" "$_yd"
+                printf '%sT01:30:00+00:00 ZFS-JOB BEGIN h daily snapshot (daily1)\n%sT01:30:01+00:00 ZFS-JOB END h daily snapshot (daily1) rc=0\n' "$_yd" "$_yd"
+            } > "$hb_dir/r102.log"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/r102.log" ZFS_STATS_LOGS="$hb_dir/s0.empty" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r102.err"
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
+            _r102=$(python3 -c 'import sys,email,email.policy,re,html
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        t=p.get_content()
+        for r in re.findall(r"<tr class=.*?</tr>",t): print("ROW:",html.unescape(re.sub(r"<[^>]+>","|",r)))
+        for r in re.findall(r"bez biegu w oknie[^<]*",t): print("IDLE:",r)
+        for r in re.findall(r"okno: [^<]*",t): print("FOOT:",html.unescape(r))' "$hb_dir/bin/sm.eml" 2>&1)
+            if printf '%s' "$_r102" | grep -E '^ROW: .*rep1/copy' | grep -q 'No matching family anywhere' \
+               && printf '%s' "$_r102" | grep -E '^ROW: .*rep2/copy' | grep -q 'No matching family anywhere' \
+               && ! printf '%s' "$_r102" | grep -q 'disk can be unplugged'; then
+                ok "digest #102: 'ostatni błąd' of a replica is the engine's cause, not the gate's 'exported ... can be unplugged' after it (a past and a current failure)"
+            else
+                bad "digest #102: the cause of a failed replica" "$(printf '%s' "$_r102" | grep -E '^ROW.*rep[12]/copy')" "stderr: $(head -5 "$hb_dir/r102.err")"
+            fi
+            if ! printf '%s' "$_r102" | grep -q '^IDLE:.*tygodniowa' \
+               && printf '%s' "$_r102" | grep -qE '^ROW: .*migawka dobowa'; then
+                ok "digest #105: a weekly tier of a host with less than a week of logs is not 'bez biegu w oknie'"
+            else
+                bad "digest #105: weekly tier on a young host" "$_r102" "stderr: $(head -5 "$hb_dir/r102.err")"
+            fi
+            _f102=$(printf '%s' "$_r102" | grep '^FOOT:')
+            if printf '%s' "$_f102" | grep -qE "\(([0-9]+ h|[0-9]+ dni); logi od $(date -d "$_yd" '+%d\.%m') 01:30\)" \
+               && ! printf '%s' "$_f102" | grep -q '(7 dni)'; then
+                ok "digest #106: the footer of a host with a day of logs says how long they are and where they begin, not '(7 dni)'"
+            else
+                bad "digest #106: the footer's span" "$_f102" "stderr: $(head -5 "$hb_dir/r102.err")"
+            fi
+
             # #66: a stale alert of a guest whose pvesr replica lands on this node says so, and that
             # the job is disabled. Controls: another target node, another guest, a remote dataset.
             printf 'local: 100-0\n\ttarget %s\n\tdisable 1\n\nlocal: 106-0\n\ttarget othernode\n\nlocal: 107-1\n\tschedule 21:00\n\ttarget %s\n' \
@@ -1739,6 +1795,8 @@ CTSO
                       "profile__relacja-pas__lsrc_daily snapshot (local-vm-1)"; do
                 printf '%sT10:00:00+00:00 ZFS-JOB BEGIN h %s\n%sT10:00:00+00:00 ZFS-JOB END h %s rc=0\n' "$_yd" "$_r" "$_yd" "$_r"
             done > "$_sl"
+            # a week of history (#105): without it a weekly tier is not owed a run
+            printf '%sT10:00:00+00:00 ZFS-JOB BEGIN h old job (gone)\n' "$(date -d '-10 days' '+%Y-%m-%d')" >> "$_sl"
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
             PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_sl" ZFS_DIGEST_LAYOUT=relacje \
             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/so.err"

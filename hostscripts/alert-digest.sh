@@ -533,6 +533,14 @@ if [ -n "$CRON_LOGS" ]; then
     }
     END { if (mn != "") { if (mn == mx) printf "%s\n", mn; else printf "%s - %s\n", mn, mx } }
     ')
+    # WHERE THE LOGS BEGIN (#105, #106, owner 2026-12-04): a host set up two days ago has
+    # two days of history, not the nominal window. The oldest job record of all the logs
+    # read; when it lies inside the window, the window is that long and no longer.
+    LOG_FROM=$(zcat -f $CRON_LOGS 2>/dev/null | awk '
+    / ZFS-JOB (BEGIN|END) / { t = substr($1,1,10) " " substr($1,12,5); if (mn == "" || t < mn) mn = t }
+    END { if (mn != "") print mn }
+    ')
+    [ -n "$LOG_FROM" ] && [ "$LOG_FROM" \> "$_DSTART 00:00" ] || LOG_FROM=""
 fi
 
 # The per-job half of the state block: what each job did on its LAST run. A job
@@ -1096,7 +1104,11 @@ jobs_body() {
     # its span in its own heading.
     if [ -n "$STATE_BODY" ]; then
         if [ -n "$RUN_WINDOW" ]; then
-            printf '  Liczby przebiegow z okresu %s (okno %s dni).\n' "$RUN_WINDOW" "$DIGEST_DAYS"
+            if [ -n "${LOG_FROM:-}" ]; then
+                printf '  Liczby przebiegow z okresu %s (logi od %s, krocej niz okno %s dni).\n' "$RUN_WINDOW" "$LOG_FROM" "$DIGEST_DAYS"
+            else
+                printf '  Liczby przebiegow z okresu %s (okno %s dni).\n' "$RUN_WINDOW" "$DIGEST_DAYS"
+            fi
             printf '  Przyrost = dane DOPISANE na celu (nie bajty na laczu), caly wiersz w jednostce zadania.
 '
             # THE DIVISOR HAS TO BE ON THE ROW, or the figure is one the reader must
@@ -1216,7 +1228,7 @@ relations_render() {
     DG_IP="$(hostname -I 2>/dev/null | awk '{print $1}')" \
     DG_HOST="$HOST" DG_SITE="${ZFS_ALERT_SITE:-}" DG_LABEL="$(zfs_mail_host)" DG_SENDER="$(zfs_mail_sender)" DG_DAYS="$DIGEST_DAYS" DG_QUEUE="$PROCESSING" DG_QUIET="${QUIET:-0}" \
     DG_QUIET_WHEN="$QUIET_WHEN" DG_TO="${ZFS_ALERT_EMAIL:-root}" DG_FROM="$(id -un 2>/dev/null || echo root)@$HOST" \
-    DG_LOGS="${CRON_LOGS# }" DG_WINDOW="${RUN_WINDOW:-}" DG_RD="$DG_RD" python3 - <<'PYEOF'
+    DG_LOGS="${CRON_LOGS# }" DG_WINDOW="${RUN_WINDOW:-}" DG_LOG_FROM="${LOG_FROM:-}" DG_RD="$DG_RD" python3 - <<'PYEOF'
 import os, re, json, html, time, gzip, textwrap
 from email.message import EmailMessage
 from email.utils import formatdate, formataddr
@@ -1229,6 +1241,19 @@ SHORT = HOST.split(".")[0]
 LABEL = E.get("DG_LABEL") or HOST
 DAYS = int(E.get("DG_DAYS") or 7)
 NOW = time.localtime()
+# #105, #106: the history the logs actually hold, when it begins inside the window
+LOG_FROM = E.get("DG_LOG_FROM") or ""
+try:
+    COVER_H = max(0, int((time.mktime(NOW) - time.mktime(time.strptime(LOG_FROM, "%Y-%m-%d %H:%M"))) // 3600)) if LOG_FROM else None
+except ValueError:
+    COVER_H = None
+COVER = DAYS if COVER_H is None else min(DAYS, COVER_H / 24.0)
+def span_said():
+    # #106: the footer said "(7 dni)" over 17 hours of logs
+    if COVER_H is None:
+        return u"%d dni" % DAYS
+    n = u"%d h" % COVER_H if COVER_H < 48 else u"%d dni" % (COVER_H // 24)
+    return u"%s; logi od %s" % (n, time.strftime("%d.%m %H:%M", time.strptime(LOG_FROM, "%Y-%m-%d %H:%M")))
 
 def rd(name):
     try:
@@ -1398,7 +1423,9 @@ for ln in rd("jobs.tsv").splitlines():
         # #5 (a firm's report 2026-11-25): "no run in the window: monthly/yearly snapshot" in
         # yellow, every week -- a job whose period is longer than the window had no run to
         # have. Its freshness is the monitors' question, not this list's.
-        if DAYS < {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0):
+        # #105 (owner 2026-12-04): the same holds for a host whose logs begin inside the
+        # window -- a weekly tier of a relation set up on Thursday has had no week yet.
+        if COVER < {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0):
             continue
         owner = relname or scope_rel.get(scope)
         x = rel(owner or scope or task)
@@ -1489,7 +1516,10 @@ for ln in qlines:
 # sent immediately). The queued detail above stays the fallback.
 STAMP = re.compile(r"^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d\S*\s+(-\s+)?")
 # A failure the job has recovered from (#68): the row said "1 error" and nothing about it.
-FAIL_LINE = re.compile(r"Refusing|ERROR|FATAL|[Ee]rror:|cannot ")
+FAIL_LINE = re.compile(r"Refusing|ERROR|FATAL|[Ee]rror:|cannot |No matching family")
+# #102 (owner 2026-12-04): the media gate exports the disk after a failed copy too, and its
+# "exported ... can be unplugged" is then the run's last line -- a report, never the cause.
+BENIGN = re.compile(r"^exported '[^']*' -- the disk can be unplugged\.$")
 def log_causes(keys):
     found, past = {}, {}
     files = [f for f in (E.get("DG_LOGS") or "").split() if os.path.isfile(f)]
@@ -1510,6 +1540,7 @@ def log_causes(keys):
                     continue
                 if m.group(1) == "END" and m.group(2) in keys and m.group(3) not in (None, "0"):
                     lines = [STAMP.sub("", x) for x in block if not x.startswith(("CRITICAL ", "WARNING ", "OK "))]
+                    lines = [x for x in lines if not BENIGN.match(x)]
                     if m.group(3) not in ("8", "75"):
                         hit = [x for x in lines if FAIL_LINE.search(x)] or lines[-1:]
                         past[m.group(2)] = max(past.get(m.group(2), ("", "")),
@@ -1949,9 +1980,9 @@ th{background:%(head)s;color:%(dim)s;font-weight:normal}td+td{text-align:right}t
 tr.err td{color:%(err)s;background:%(errbg)s}tr.skip td{color:%(dim)s}tr.warn td,p.warn{color:%(warn)s}tr.warn td{background:%(warnbg)s}
 tr.ds td{color:%(dim)s}td.o{text-align:left;white-space:normal}
 </style></head><body><h1>%(t)s<span class="sum">pule: %(p)s</span></h1>%(r)s
-<p class="dim">okno: %(win)s (%(d)d dni); logi: %(logs)s</p></body></html>""" % dict(
+<p class="dim">okno: %(win)s (%(d)s); logi: %(logs)s</p></body></html>""" % dict(
     C, t=h(u"%s -- statystyka biegów" % LABEL), p=h("   ".join("%s %s %s" % tuple(p) for p in pools)),
-    r="\n".join(rows), win=h(E.get("DG_WINDOW") or "-"), d=DAYS, logs=h(E.get("DG_LOGS") or "-"))
+    r="\n".join(rows), win=h(E.get("DG_WINDOW") or "-"), d=h(span_said()), logs=h(E.get("DG_LOGS") or "-"))
 
 msg = EmailMessage()
 msg["Subject"] = subj
