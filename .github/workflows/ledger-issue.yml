@@ -25,6 +25,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      reason:
+        description: why the writer runs (merge, or note -- a review-merge mailbox note)
+        required: false
+        default: merge
   issue_comment:
     types: [created]
 
@@ -65,10 +70,9 @@ jobs:
               (if ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]") then "1" else "0" end),
               ((.body | split("\n"))[0] // "" | rtrimstr("\r")),
               ((.body | split("\n"))[1] // "" | rtrimstr("\r")),
-              ([.body | scan("issuecomment-([0-9]+)")[]] | join(",")),
-              (if (.body | test("/pull/[0-9]+")) then "1" else "0" end)
+              ([.body | split("\n")[] | rtrimstr("\r") | select(startswith("Ack "))] | join(" "))
             ] | @tsv' > "$RUNNER_TEMP/comments.tsv" || : > "$RUNNER_TEMP/comments.tsv"
-          ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$sha" \
+          ACK_REPO="$REPO" ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$sha" \
             "$(date -u '+%Y-%m-%d %H:%M UTC'), run $RUN" "$RUNNER_TEMP/comments.tsv" "$count" > "$RUNNER_TEMP/issue.md"
           # An empty or cut-off body must never replace the table.
           grep -q '^<details><summary>Full ledger</summary>$' "$RUNNER_TEMP/issue.md"

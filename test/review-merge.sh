@@ -135,6 +135,11 @@ main() {
 $3
 $mark" >/dev/null; then
             echo "::warning title=mailbox note NOT posted::#$pr -- read this job's log"
+        # A comment posted with the workflow token starts no workflow, so issue_comment
+        # never brings it into the issue body (Reviewer, #1383 2026-12-05): dispatch the one
+        # serialized writer. reason=note tells it apart from the dispatch after a merge.
+        elif ! gh workflow run ledger-issue.yml --repo "$repo" --ref main -f reason=note >/dev/null; then
+            echo "::warning title=issue writer NOT dispatched::the note is in #$MAILBOX; the body shows it at the next push or comment"
         fi
     }
     stuck() {   # a PENDING that needs the implementer's merge: say it in the mailbox, rc 1
