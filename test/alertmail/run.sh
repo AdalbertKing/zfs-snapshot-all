@@ -1510,6 +1510,29 @@ for p in m.walk():
                 bad "digest S&M-2: przerwa dzieli wiersz" "$_sm2" "stderr: $(head -5 "$hb_dir/sm2.err")"
             fi
 
+            # S&M-1 (audit 2026-12-04): the key masks every number, so two DIFFERENT failures of
+            # one job (vm-101-disk-0 / vm-106-disk-0) were one row showing only the last. Now the
+            # row shows the first line too. The control is the S&M-2 case above: lines that differ
+            # only in the age keep a single "ostatnio" (no "pierwszy").
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            _t0=$(( $(date +%s) - 3600 ))
+            printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-101-disk-0@s: I/O error\n' "$_t0" >> "$hb_dir/q"
+            printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-106-disk-0@s: I/O error\n' "$(( _t0 + 900 ))" >> "$hb_dir/q"
+            printf '%s\tALERT\th profile__r__daily backup (r-vm)\tcannot send hdd/vm-106-disk-0@s: I/O error\n' "$(( _t0 + 1800 ))" >> "$hb_dir/q"
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/sm1.err"
+            _sm1=$(python3 -c 'import sys,email,email.policy,re
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.(?:warn|err).>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))' "$hb_dir/bin/sm.eml" 2>&1)
+            if printf '%s' "$_sm1" | grep -qE '3× -- ostatnio: .*vm-106-disk-0.*; pierwszy: .*vm-101-disk-0' \
+               && ! printf '%s' "$_sm2" | grep -q 'pierwszy:'; then
+                ok "digest S&M-1: two different failures of one job (disk 101, disk 106) -- the row shows both lines; a changing age alone shows one"
+            else
+                bad "digest S&M-1: rozne awarie jednego zadania" "$_sm1" "S&M-2 rows: $_sm2" "stderr: $(head -5 "$hb_dir/sm1.err")"
+            fi
+
             # #21: rc 75 from the media gate's other wording -- "holds '<pool>' -- this run leaves
             # it alone" -- is a skip with the cause in Polish: the medium, since when, the pool.
             # Discriminator: before, only "is already running since" was translated, and this line
