@@ -19,6 +19,10 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **A template applied together with changed numbers leaves no template name** (A-T1, A-B71).
+  "Use template" with different source numbers in the same window (`edit-relation --profile=P`
+  with set-tiers words) recorded `P`, although the tiers were no longer `P`'s. Now the record names
+  no template, as after `set-tiers`, and the plan says so. Without changed numbers the name stays.
 - **Audit stage 4 corrections** (A-R7b, A-R1b, A-R2b, A-T3; A-B70).
   - `restore --from-copy` with several pairs reports each pair's own result; after a failed pair,
     a later pair that succeeded was reported FAILED (A-R7b).
