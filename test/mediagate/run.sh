@@ -1559,9 +1559,11 @@ else
     [ ! -e "$STATE/rep.running" ] && ok "#107 a dead run's leftover record goes with the next detach" \
                                   || bad "#107 a dead run's leftover record goes with the next detach" "$out"
     # Control: a LIVE holder's record survives another run's detach.
-    printf '%s %s %s\n' "$RU_PID" "$RU_ST" "$(date +%s)" > "$STATE/rep.running"
+    sleep 60 & _lp=$!   # its own: RU_PID's sleep may have ended by now
+    printf '%s %s %s\n' "$_lp" "$(awk '{print $22}' "/proc/$_lp/stat")" "$(date +%s)" > "$STATE/rep.running"
     out="$(g detach rotpool rep)"
-    check "#107 control: a live run's record stays" "$RU_PID" "$(cut -d' ' -f1 "$STATE/rep.running" 2>/dev/null)"
+    check "#107 control: a live run's record stays" "$_lp" "$(cut -d' ' -f1 "$STATE/rep.running" 2>/dev/null)"
+    kill "$_lp" 2>/dev/null; wait "$_lp" 2>/dev/null
     rm -f "$STATE"/rep.running "$STATE"/rep.imported-by-us
 fi
 POOLS="hdd"; IMPORTABLE=""
