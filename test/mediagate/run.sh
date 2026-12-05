@@ -1542,6 +1542,29 @@ else
     out="$(g detach rotpool rep)"; rc=$?
     check "RU10: ...and with no record detach exports as before" "rotpool" "$(cat "$EXPORTED_LOG")"
     rm -f "$STATE"/rep.running "$STATE"/rep.imported-by-us
+
+    # #107: the cron bracket's own shape -- attach in the INNER subshell, detach in the OUTER
+    # one (gen-cron media_bracket). The run's record must be gone after its detach; it stayed
+    # after every run (a firm's replica 2026-12-04, the lab's too).
+    POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd rotpool/replica"; : > "$IMPORTED_LOG"
+    _br="( trap : TERM INT HUP; ( trap \"exit 143\" TERM INT HUP; bash \"\$GATE\" attach rotpool rep --dataset rotpool/replica; a=\$?; if [ \$a -eq 0 ]; then m=0; elif [ \$a -eq 1 ]; then m=0; else m=\$a; fi; exit \$m ); m=\$?; bash \"\$GATE\" detach rotpool rep --engine-rc \$m; d=\$?; [ \$m -ne 0 ] && exit \$m; exit \$d )"
+    out="$(PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" GATE="$GATE" sh -c "$_br" 2>&1)"; rc=$?
+    check "#107 bracket: attach imported" "rotpool" "$(cat "$IMPORTED_LOG")"
+    [ ! -e "$STATE/rep.running" ] && ok "#107 bracket: the run's record is gone after its detach" \
+                                  || bad "#107 bracket: the run's record is gone after its detach" "$(cat "$STATE/rep.running") | $out"
+    # A dead run's record left by an older package goes with the next detach.
+    printf '%s %s %s\n' 999999 1 "$(date +%s)" > "$STATE/rep.running"
+    POOLS="hdd"; IMPORTABLE=""
+    out="$(g detach rotpool rep)"
+    [ ! -e "$STATE/rep.running" ] && ok "#107 a dead run's leftover record goes with the next detach" \
+                                  || bad "#107 a dead run's leftover record goes with the next detach" "$out"
+    # Control: a LIVE holder's record survives another run's detach.
+    sleep 60 & _lp=$!   # its own: RU_PID's sleep may have ended by now
+    printf '%s %s %s\n' "$_lp" "$(awk '{print $22}' "/proc/$_lp/stat")" "$(date +%s)" > "$STATE/rep.running"
+    out="$(g detach rotpool rep)"
+    check "#107 control: a live run's record stays" "$_lp" "$(cut -d' ' -f1 "$STATE/rep.running" 2>/dev/null)"
+    kill "$_lp" 2>/dev/null; wait "$_lp" 2>/dev/null
+    rm -f "$STATE"/rep.running "$STATE"/rep.imported-by-us
 fi
 POOLS="hdd"; IMPORTABLE=""
 

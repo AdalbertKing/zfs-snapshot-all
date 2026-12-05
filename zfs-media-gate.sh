@@ -459,7 +459,7 @@ CURRENT="$STATE_DIR/$LABEL.current"
 # own and would have exported it in the middle of that copy.
 #
 # So attach records which run holds the medium: the pid of the bracket's subshell
-# (attach and detach are both its children, so $PPID names the run) and that
+# (attach's parent, $PPID; detach runs in the outer one, see clear_running) and that
 # process's start time, so a reused pid is not mistaken for it. Another run of the
 # same label meets a live holder and stops: attach exits 75 before it touches the
 # disk (zfs-job reports 75 as a skipped run, a WARN, not a failure), its detach
@@ -482,9 +482,19 @@ running_holder() {   # -> "pid since" of a LIVE run holding this medium, or noth
     return 0
 }
 running_since() { date -d "@${1#* }" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "${1#* }"; }
-clear_running() {   # only this run's record
+# #107 (a firm's replica, 2026-12-04; every replica on the lab too): the cron bracket runs
+# attach in an INNER subshell (the one that turns TERM into rc 143) and detach in the OUTER
+# one, so detach's $PPID is never the holder attach recorded -- by detach time that holder
+# has ended -- and the record stayed after every run. Harmless to the guard (a dead holder is
+# ignored), but it named a pid that is long gone. So detach removes the record when it is
+# this run's OR when its run is no longer alive, under attach's lock: a live holder's record
+# (another run that claimed the medium meanwhile) is never touched.
+clear_running() {   # this run's record, or one whose run has ended
+    [ -e "$RUNNING" ] || return 0
+    { exec 9>>"$RUNNING.lock" && flock -w 30 9; } 2>/dev/null || return 0
     local h; h=$(running_holder)
-    [ "${h%% *}" = "$PPID" ] && rm -f "$RUNNING" 2>/dev/null
+    { [ -z "$h" ] || [ "${h%% *}" = "$PPID" ]; } && rm -f "$RUNNING" 2>/dev/null
+    exec 9>&-
     return 0
 }
 # STOPPING A HUNG COPY (#46b, owner 2026-11-29: a GUI button, and the monitor by itself at

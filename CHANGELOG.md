@@ -28,6 +28,11 @@ when they change how the tool is used.
   the listing. `delsnaps.sh -A` skips an absent dataset (ZFS's own "dataset does not exist");
   gen-cron gives it to a replica's medium prune. Existing crontabs keep their lines until
   regenerated -- the case only arises before a replica's first copy (#99).
+- A replica run no longer leaves `<label>.running` behind with the pid of a process long gone. The
+  cron line runs attach and detach under different subshells, so detach never recognised the
+  record as its own; it now removes the record when it is its own or its run has ended, under
+  attach's lock. A live run's record stays. A leftover from an older package goes with the next
+  run's detach (#107).
 
 ### Audit 2026-12-04
 
