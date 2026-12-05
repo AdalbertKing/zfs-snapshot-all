@@ -190,9 +190,24 @@ jobs:
           EVENT: ${{ github.event_name }}
           SCOPE: ${{ inputs.scope }}
           REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = workflow_dispatch ] && [ "$SCOPE" != all ] \
+          # A reviewer-only Pull Request (only REV files, the review-merge allowlist) runs
+          # the impacted suites plus the suites branch protection requires, read from the
+          # ruleset at run time -- not the whole matrix (owner order, #1383 2026-12-05:
+          # run 47565116139 started 52 suite jobs for a verdict). Anything else, or a
+          # ruleset that cannot be read, takes the full list below.
+          required=""
+          if [ "$EVENT" = pull_request ] && ./test/review-merge.sh --owned-only 'HEAD^1' HEAD; then
+            required=$(gh api "repos/$REPO/rules/branches/main" \
+              --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | join(",")' 2>/dev/null) || required=""
+          fi
+          if [ -n "$required" ]; then
+            suites=$(./test/ci-suites.sh --json --impacted='HEAD^1...HEAD' --keep="$required")
+            echo "**Reviewer-only Pull Request:** impacted suites plus the required ones: \`$suites\` (required checks: $required)." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$EVENT" = workflow_dispatch ] && [ "$SCOPE" != all ] \
              && [ "$REF_NAME" != main ] && git rev-parse -q --verify origin/main >/dev/null; then
             range=origin/main...HEAD
             suites=$(./test/ci-suites.sh --json --impacted="$range")
@@ -310,10 +325,17 @@ jobs:
   # its push was refused ("2 of 10 required status checks have not succeeded") and it ended
   # green. So it needs every required job; a skipped suite matrix (an empty selection) still
   # lets it run, a failed or cancelled one does not.
+  #
+  # IT ALWAYS RUNS (owner order, #1383 2026-12-05). A red, skipped or cancelled gate used
+  # to skip this job in silence, and a verdict with a typo in its header waited for the
+  # owner to notice. Every gate's result goes to the script in GATES; the script merges
+  # only on green and, for a reviewer-only Pull Request whose head is still the tested one,
+  # posts one note per head naming the red gates. A Pull Request that is not reviewer-only
+  # is untouched, as before.
   review-merge:
     name: merge a reviewer-only pull request
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
-    needs: [shellcheck-syntax, graph, ledger, release, awk-from-zero, suites, privileged-reminder]
+    if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [shellcheck-syntax, graph, ledger, release, awk-from-zero, discover, suites, privileged-reminder]
     runs-on: ubuntu-latest
     # contents: the push of the tested merge. actions: the dispatch of the issue writer.
     # issues: the one mailbox note when the verdict cannot land (V6.1). Nothing else: the
@@ -331,6 +353,16 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GATES: >-
+            shellcheck-syntax=${{ needs.shellcheck-syntax.result }}
+            graph=${{ needs.graph.result }}
+            ledger=${{ needs.ledger.result }}
+            release=${{ needs.release.result }}
+            awk-from-zero=${{ needs.awk-from-zero.result }}
+            discover=${{ needs.discover.result }}
+            suites=${{ needs.suites.result }}
+            privileged-reminder=${{ needs.privileged-reminder.result }}
         run: ./test/review-merge.sh "$REPO" "$PR" "$HEAD_SHA"
 
   privileged-reminder:
