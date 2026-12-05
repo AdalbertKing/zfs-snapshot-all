@@ -42,6 +42,10 @@ when they change how the tool is used.
   - `import-relation` refuses a file whose relationship has no template and no `[relation:]`
     block, with nothing imported. Before, add-client took the `default` template: other tiers and
     retention than the relationship had (A-T3b).
+  - An import of a relationship without a template, created from `default` and then given the
+    file's table, failed when `default` had a tier the table did not: that tier's start stayed in
+    the block, gen-cron refused it, and the relationship was left on `default`'s numbers. Only the
+    starts of the file's tiers are kept now (A-T3b).
   - A test of the engine's own `--check` (an older common base, the snapshots that go, a dataset
     left alone), and of set-tiers -> export -> import keeping the tier table (A-R2e, A-T3b).
   - The new-relation wizard's "half created" window says, when the wizard still had to apply its
