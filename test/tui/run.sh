@@ -2663,7 +2663,7 @@ if has "$TO" 'Ctrl-R Odśwież  Ctrl-O Konsola' && ! has "$TO2" 'Ctrl-O' \
 else
     bad "listwa: Ctrl-O Konsola" "240: $TO" "190: $TO2"
 fi
-# F5 SZABLONY (uwaga 24): tabela Nazwa | Rodzaj | Sposob | Trzyma | Uzyty, panel ze
+# F5 SZABLONY (uwaga 24): tabela Nazwa | Rodzaj | Sposob | Trzyma | Utworzone z, panel ze
 # szczeblami; Ins = nowy NA PODSTAWIE zaznaczonego, Enter+'e' = zmiana, Del = usun --
 # kazde oddaje terminal oknom tui/template.sh przez czasownik --ask.
 SZ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --profiles "$P10/list-profiles.json" --screen szablony --width 160 --height 30 2>&1)"

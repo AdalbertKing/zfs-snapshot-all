@@ -5093,7 +5093,7 @@ TEMPLATE_KIND = {"package": u"wbudowany", "user": u"własny", "shadow": u"POMIJA
 
 
 def template_detail_pairs(p):
-    """Panel szablonu (F5), U21: Rodzaj, Sposob, Trzyma i Uzyty sa w liscie,
+    """Panel szablonu (F5), U21: Rodzaj, Sposob, Trzyma i Utworzone z sa w liscie,
     szczeble i relacje -- w zakladkach."""
     w = profile_words(p)
     pairs = []

@@ -29,8 +29,8 @@ when they change how the tool is used.
 - **Template counter and the events table** (B9, S&M-2; A-B72).
   - The number of relationships next to a template says "created from" ("Utworzone z" in the
     templates list, "Utworzono z niego relacji" when deleting, `created from it:` in
-    `delete-profile`). The record's template name now only says what a relationship was created
-    from (B9).
+    `delete-profile`). By the rule of A-B62 the record's template name says what a relationship
+    was created from (B9).
   - The digest's events table no longer joins a state that went away and came back into one row
     across the gap. A row continues while its events keep their rhythm; an event more than twice
     the row's shortest interval after the last one starts a new row (S&M-2).
