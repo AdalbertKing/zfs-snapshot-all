@@ -23,6 +23,11 @@ when they change how the tool is used.
   it has: a weekly tier is not "bez biegu w oknie" before the host has a week of logs (#105), and
   the footer reads `(41 h; logi od 03.12 13:00)` instead of the nominal `(7 dni)` (#106). The
   limit is plain: on such a host a missed weekly run shows only once a week of logs exists.
+- A new replica's first run no longer ends rc=1 when a source has no snapshot yet: the copy
+  had nothing to send, the medium dataset did not exist, and the keep/vacuum prune failed on
+  the listing. `delsnaps.sh -A` skips an absent dataset (ZFS's own "dataset does not exist");
+  gen-cron gives it to a replica's medium prune. Existing crontabs keep their lines until
+  regenerated -- the case only arises before a replica's first copy (#99).
 
 ### Audit 2026-12-04
 

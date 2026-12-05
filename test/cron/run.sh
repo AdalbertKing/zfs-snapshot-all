@@ -1950,12 +1950,12 @@ EOF
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (mies)')
 check "PRK1 keep = 12 renders rc=0: snapget with --source-keep=1 (W5), without -M and with -i (only its own snapshot travels), then delsnaps -R usb/rep/tank/a replica_ -M12 only after a good copy" "0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" --source-keep=1 -R -i "tank/a"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -R "usb/rep/tank/a" "replica_" -M12; m=\$?; }')"
+      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" --source-keep=1 -R -i "tank/a"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -A -R "usb/rep/tank/a" "replica_" -M12; m=\$?; }')"
 printf '\thistory  = all\n' >> "$FOR/c.conf"
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (mies)')
 check "PRK1b keep with history = all (no -i): no --source-keep (REV-20261112-197: it needs -i), no -M, delsnaps still prunes the medium" "0:0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c -- '--source-keep'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -R "tank/a"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s' "$_l" | grep -c 'delsnaps.sh -R "usb/rep/tank/a" "replica_" -M12')"
+      "$frc:$(printf '%s' "$_l" | grep -c -- '--source-keep'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -R "tank/a"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s' "$_l" | grep -c 'delsnaps.sh -A -R "usb/rep/tank/a" "replica_" -M12')"
 sed -i '/^\thistory  = all$/d' "$FOR/c.conf"
 sed -i 's/^\tkeep     = 12$//' "$FOR/c.conf"
 fo=$(for_run)
@@ -1971,7 +1971,7 @@ printf '[defaults]\n\thost_label = f\n[replica:vac]\n\tsource = tank/a\n\tdst = 
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vac)')
 check "PVAC1 vacuum renders rc=0: snapget -e -R without -M, then delsnaps per family on usb/rep/tank/a only after a good copy" "0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -R "usb/rep/tank/a" "automated_daily" -M30; m=\$?; }')"
+      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_daily" -M30; m=\$?; }')"
 check "PVAC1b the vacuum line parses as shell" "0" \
       "$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
 # Each case starts from the same good config and must be refused for ITS reason (the
@@ -2013,7 +2013,7 @@ printf '[defaults]\n\thost_label = f\n[replica:vm]\n\tsource = tank/a,tank/b\n\t
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vm)')
 check "PVAC3 vacuum with several sources: one loop, the prune per source (\$s), parses as shell" "0:1:0" \
-      "$frc:$(printf '%s' "$_l" | grep -c 'delsnaps.sh "disk/rep/\$s" "automated_hourly" -M24'):$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
+      "$frc:$(printf '%s' "$_l" | grep -c 'delsnaps.sh -A "disk/rep/\$s" "automated_hourly" -M24'):$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
 # A22 (field 2026-11-06): a passive replica's -E (add-replica --exclude-family, in flags)
 # reaches the engine, so the pickup skips pvesr's __replicate_ as a relationship does.
 printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tflags = -E __replicate_ -E vzdump\n' > "$FOR/c.conf"

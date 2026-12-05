@@ -4680,7 +4680,9 @@ emit_replicas() {
         # the rest of this run's pruning (pruning less is the safe side) and its rc folds
         # into the copy's; the next run prunes again.
         local _keepcmd="" _vt _vd
-        _vd="$REPO_DIR/delsnaps.sh$([ "$recursive" = 1 ] && printf ' -R')"
+        # -A (#99): before the first copy of a source that has no snapshot yet, <dst>/<source>
+        # does not exist -- nothing to prune, not a failed run.
+        _vd="$REPO_DIR/delsnaps.sh -A$([ "$recursive" = 1 ] && printf ' -R')"
         if [ -n "$keep" ]; then
             _keepcmd="$_vd \"$dst/%s\" \"$prefix\" -M$keep"
         elif [ -n "$vacuum" ]; then
