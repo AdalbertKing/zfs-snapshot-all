@@ -24,8 +24,19 @@ set -u
 REPO_SLUG="${GH_API_REPO:-AdalbertKing/zfs-snapshot-all}"
 die() { echo "gh-api: $*" >&2; exit 1; }
 
+#   ./test/gh-api.sh GET --all issues/1383/comments
+#
+# --all reads EVERY page of a list endpoint and prints one JSON array. A plain GET
+# of a list returns GitHub's first page only (30 items, oldest first for issue
+# comments), so on 2026-12-05 the 25 newest comments of the 55 in #1383 -- two
+# ANSWER-NEEDED orders among them -- were never seen. A page that is not a JSON
+# array (an error object, a rate-limit answer, an empty body) fails the whole read:
+# an incomplete list must not look like a complete one.
+all=0
+[ "${2:-}" = --all ] && { all=1; set -- "$1" "${@:3}"; }
 method="${1:-}"; path="${2:-}"; body="${3:-}"
-[ -n "$method" ] && [ -n "$path" ] || die "usage: $0 <GET|POST|PATCH|PUT> <path-under-repo> [body.json]"
+[ -n "$method" ] && [ -n "$path" ] || die "usage: $0 <GET|POST|PATCH|PUT> [--all] <path-under-repo> [body.json]"
+[ "$all" -eq 0 ] || [ "$method" = GET ] || die "--all is for GET only"
 
 case "$method" in
     GET|POST|PATCH|PUT) ;;
@@ -63,4 +74,32 @@ set -- -sS -X "$method" \
 # must not follow it anywhere.
 [ "$method" = GET ] && set -- "$@" -L
 
-curl "$@" "$url"
+[ "$all" -eq 1 ] || exec curl "$@" "$url"
+
+# --all: per_page=100, page 1.. until a short page. The arrays are joined by a
+# JSON parser, never by text surgery; no parser -> refuse rather than guess.
+PY=""
+for p in python3 python; do
+    "$p" -c 'import json' >/dev/null 2>&1 && { PY=$p; break; }
+done
+[ -n "$PY" ] || die "--all needs python3 (or python) to join the pages"
+case "$url" in *\?*) sep='&' ;; *) sep='?' ;; esac
+tmp="$(mktemp -d)" || die "mktemp failed"
+trap 'rm -rf "$tmp"' EXIT
+n=1
+while :; do
+    curl "$@" -o "$tmp/p$n" -w '%{http_code}' "${url}${sep}per_page=100&page=$n" > "$tmp/code" 2>"$tmp/err" \
+        || die "page $n: curl failed: $(head -c 300 "$tmp/err")"
+    [ "$(cat "$tmp/code")" = 200 ] || die "page $n: HTTP $(cat "$tmp/code"): $(head -c 300 "$tmp/p$n")"
+    c="$("$PY" -c 'import json,sys
+d=json.load(open(sys.argv[1],encoding="utf-8"))
+if not isinstance(d,list): sys.exit(3)
+sys.stdout.write(str(len(d)))' "$tmp/p$n")" || die "page $n is not a JSON array: $(head -c 300 "$tmp/p$n")"
+    [ "$c" -lt 100 ] && break
+    n=$((n + 1))
+    [ "$n" -le 100 ] || die "more than 100 pages -- refusing to guess where the list ends"
+done
+"$PY" -c 'import json,sys
+out=[]
+for f in sys.argv[1:]: out+=json.load(open(f,encoding="utf-8"))
+json.dump(out,sys.stdout)' $(i=1; while [ "$i" -le "$n" ]; do printf '%s ' "$tmp/p$i"; i=$((i + 1)); done)

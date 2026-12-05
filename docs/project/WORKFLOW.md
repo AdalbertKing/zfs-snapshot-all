@@ -1,4 +1,4 @@
-# Workflow V6.2 — one procedure for Owner, Implementer and Reviewer
+# Workflow V6.3 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, progress with the least Owner involvement, no
 needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15);
@@ -72,10 +72,10 @@ the measurements behind it and the map from the old numbers are in
   made when it is merged and #1383 shows the new row. Until then it is `PENDING-MERGE`.
 - **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A Pull
   Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`, `closures/`) is
-  landed by the CI job `review-merge` on green gates: exactly the tested tree, on the `main` the
-  gates ran on, or nothing; a verdict it cannot land turns it red with a note (`To: Claude`, once
-  per PR and head). The Reviewer opening one sends a mailbox `FYI` (PR, head, REVs). Nobody asks the Owner
-  to merge or relay. The job authenticates nobody (one account); release gates judge the ledger.
+  landed by the CI job `review-merge` (it runs on any gate result, V6.3): green lands the tested
+  tree on the tested `main` or nothing; a red head gets one note `To: Reviewer`, a failed landing or
+  issue refresh one `To: Claude` (once per PR and head). The Reviewer opening one sends a mailbox
+  `FYI`. Nobody asks the Owner to merge or relay. Release gates, not this job, judge the ledger.
 - **Everything else is a mailbox note:** a comment on issue #1383 whose first line is
   `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines in all. The addressee
   answers there in its next cycle. A note changes no state and blocks nothing. A comment on a
@@ -83,9 +83,9 @@ the measurements behind it and the map from the old numbers are in
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-1. Read issue #1383 (table, SHA check of S3, new comments), then the open Pull Requests. The
-   Implementer first merges each reviewer-only one whose required gates are green on that exact
-   head; only then are the ledger rows read. A verdict not yet merged authorises no release.
+1. Fetch `main`; read #1383 (table, SHA check of S3, open orders, **every page** of comments:
+   `./test/gh-api.sh GET --all`), then every open Pull Request: merge each reviewer-only one green
+   on that head, diagnose a red or skipped one. Then the rows. An unmerged verdict authorises no release.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** finish what the Owner ordered, then **stop: the code is frozen.** Work

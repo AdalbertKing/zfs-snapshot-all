@@ -285,6 +285,13 @@ check "V6: ci-suites --impacted: impact.sh fails -> every CI suite" "a b" "$(cis
 stub 'echo a'
 check "V6: ci-suites --impacted: a hub library in the range -> every CI suite" "a b" "$(cis --impacted=HEAD~1...HEAD)"
 check "V6: ci-suites --impacted: a range git cannot diff -> every CI suite" "a b" "$(cis --impacted=nosuch...HEAD)"
+# A reviewer-only Pull Request (owner, #1383 2026-12-05): the impacted suites plus the ones
+# branch protection requires, so every required check still posts; other names are ignored.
+stub 'echo z'
+check "V6.3: --keep: a review-only diff runs only the required CI suites" "b" "$(cis --impacted=HEAD~2...HEAD~1 --keep='bash -n on every tracked shell script,b,impact')"
+stub 'echo a'
+check "V6.3: --keep: impacted and required together, each once" "a b" "$(cis --impacted=HEAD~2...HEAD~1 --keep=a,b)"
+check "V6.3: --keep: a hub in the range still widens to every CI suite" "a b" "$(cis --impacted=HEAD~1...HEAD --keep=a)"
 check "V6: ci-suites: without a range the list is whole" "a b" "$(cis)"
 # A change to the graph itself runs every CI suite (Reviewer, PR #1391 B1: a union of the old
 # and the new graph's answers lost obligations -- impact.sh takes one file per -f, and a

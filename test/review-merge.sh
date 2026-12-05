@@ -50,15 +50,59 @@
 # landing, the one serialized writer of issue #1383 is dispatched
 # (.github/workflows/ledger-issue.yml): a push made with the workflow token starts no
 # workflow of its own, and the tree it carries has already passed every gate.
+#
+# THE JOB ALWAYS RUNS for a same-repository Pull Request that is not a draft (Owner order, #1383 2026-12-05, comment 7445246398). It used to run
+# only when every gate was green, so a reviewer-only Pull Request with a red gate -- a SHA
+# typo in a REV header made `ledger` and `graph` fail on #1517's verdict, run 47565116139
+# -- was skipped in silence: nothing in #1383 said a verdict was stuck, and the owner had
+# to carry it by hand. Now the workflow passes every gate's result in GATES
+# ("job=result ..."), and for a reviewer-only Pull Request whose head is still the tested
+# one, a gate that is not green is rc 1, nothing lands, and one note `To: Reviewer` in
+# #1383 names the red gates (a malformed REV or header is the Reviewer's to fix). A
+# Pull Request that is not reviewer-only, or whose head moved on, gets no note. `suites`
+# may be skipped only when `discover` succeeded (an empty selection). After a merge,
+# a failed dispatch of the issue writer is a note `To: Claude`. No GATES at all: nothing
+# lands (the wiring is broken, not the verdict).
+#
+#   ./test/review-merge.sh --owned-only <from> <to>
+# rc 0 when <from>..<to> changes at least one path and every path is reviewer-owned (the
+# same allowlist, rename detection off). tests.yml `discover` uses it to choose the
+# impacted suites for a reviewer-only Pull Request (owner order, same comment).
 set -euo pipefail
+OWNED='^docs/internal/reviews/(closures/)?REV-[0-9]{8}-[A-Za-z0-9-]+\.md$'
+owned_only() {   # <from> <to> -> rc 0 iff the range changes >=1 path and all are reviewer-owned
+    local p n=0
+    while IFS= read -r -d '' p; do
+        n=$((n + 1)); [[ "$p" =~ $OWNED ]] || return 1
+    done < <(git diff --no-renames --name-only -z "$1" "$2" || printf 'cannot-diff\0')
+    [ "$n" -gt 0 ]
+}
+if [ "${1:-}" = --owned-only ]; then
+    owned_only "${2:?usage: $0 --owned-only <from> <to>}" "${3:?usage: $0 --owned-only <from> <to>}"; exit
+fi
 repo="${1:?usage: $0 <owner/repo> <pr> <head sha>}"; pr="${2:?usage: $0 <owner/repo> <pr> <head sha>}"; head="${3:?usage: $0 <owner/repo> <pr> <head sha>}"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 sum="${GITHUB_STEP_SUMMARY:-/dev/null}"
-OWNED='^docs/internal/reviews/(closures/)?REV-[0-9]{8}-[A-Za-z0-9-]+\.md$'
 tmpfiles=""; trap '[ -z "$tmpfiles" ] || rm -f "$tmpfiles"' EXIT
 
+gates_red() {   # GATES="job=result ..." -> the gates that are not green; nothing = all green
+    local w j r disc="" out=""
+    [ -n "${GATES:-}" ] || { printf 'no gate results were passed (GATES is empty)'; return; }
+    for w in $GATES; do [ "${w%%=*}" = discover ] && disc=${w#*=}; done
+    for w in $GATES; do
+        j=${w%%=*}; r=${w#*=}
+        [[ "$w" =~ ^[a-z][a-z-]*=[a-z_]*$ ]] || { out="$out $(printf '%q' "$w")(unreadable)"; continue; }
+        case "$r" in
+            success) ;;
+            skipped) { [ "$j" = suites ] && [ "$disc" = success ]; } || out="$out $j=$r" ;;
+            *) out="$out $j=${r:-none}" ;;
+        esac
+    done
+    printf '%s' "${out# }"
+}
+
 main() {
-    local gated now land out live p n=0 list
+    local gated now land out live p n=0 list red
     if [ "$(git rev-parse -q --verify 'HEAD^2' 2>/dev/null || true)" != "$head" ]; then
         echo "review-merge: this checkout is not the tested merge of ${head:0:12} -> nothing lands"; return 0
     fi
@@ -77,9 +121,8 @@ main() {
         echo "review-merge: #$pr changes nothing -> nothing lands"; return 0
     fi
     pending() { echo "::warning title=verdict NOT merged::$1"; echo "PENDING-MERGE: #$pr -- $1" | tee -a "$sum"; }
-    stuck() {   # a PENDING that needs the implementer's merge: say it in the mailbox, rc 1
-        pending "$1"
-        local mark="<!-- review-merge-pending #$pr $head -->" bodies
+    note() {   # <to> <kind> <text>: one mailbox note per Pull Request, head and kind
+        local to="$1" kind="$2" mark="<!-- review-merge-$2 #$pr $head -->" bodies
         # The mailbox is read whole first (Reviewer, #1401): `| grep -q` under pipefail
         # made a long mailbox look like one without the note. An unreadable mailbox gets the
         # note: a duplicate is better than silence.
@@ -88,12 +131,16 @@ main() {
         fi
         if [[ "$bodies" == *"$mark"* ]]; then
             echo "review-merge: the mailbox already has the note for #$pr at ${head:0:12}"
-        elif ! gh api -X POST "repos/$repo/issues/$MAILBOX/comments" -f body="To: Claude -- ANSWER-NEEDED
-review-merge could not land #$pr (head ${head:0:12}): $1
-Merge it on green in the ordinary way (WORKFLOW S3, S4 step 1).
+        elif ! gh api -X POST "repos/$repo/issues/$MAILBOX/comments" -f body="To: $to -- ANSWER-NEEDED
+$3
 $mark" >/dev/null; then
             echo "::warning title=mailbox note NOT posted::#$pr -- read this job's log"
         fi
+    }
+    stuck() {   # a PENDING that needs the implementer's merge: say it in the mailbox, rc 1
+        pending "$1"
+        note Claude pending "review-merge could not land #$pr (head ${head:0:12}): $1
+Merge it on green in the ordinary way (WORKFLOW S3, S4 step 1)."
         return 1
     }
 
@@ -104,6 +151,20 @@ $mark" >/dev/null; then
     live=${live%%[[:space:]]*}
     if [ "$live" != "$head" ]; then
         pending "the Pull Request head is no longer the tested ${head:0:12} (now ${live:0:12}); the run of the new head decides"; return 0
+    fi
+    # Only now, for the tested head of a reviewer-only Pull Request: are the gates green?
+    if [ -z "${GATES:-}" ]; then   # the wiring, not the verdict: no note to the Reviewer
+        echo "::error title=review-merge has no gate results::GATES is empty -- tests.yml must pass them"
+        pending "no gate results were passed (GATES is empty)"; return 1
+    fi
+    red=$(gates_red)
+    if [ -n "$red" ]; then
+        pending "gates not green: $red"
+        note Reviewer red "review-merge did not land #$pr (head ${head:0:12}): gates not green: $red.
+A reviewer-only Pull Request lands only on green. Check the REV file and its header
+(./test/reviewctl.sh --verify) and push a corrected head; its green run lands it.${RUN_URL:+
+Run: $RUN_URL}"
+        return 1
     fi
     gated=$(git rev-parse 'HEAD^1')
     git fetch -q origin main
@@ -120,6 +181,9 @@ $mark" >/dev/null; then
     echo "review-merge: #$pr landed on main ${gated:0:12} as ${land:0:12}, the tree the gates ran on" | tee -a "$sum"
     if ! gh workflow run ledger-issue.yml --repo "$repo" --ref main; then
         echo "::error title=ledger issue NOT refreshed::#$pr landed, but issue #$MAILBOX still shows the state before it (the dispatch of ledger-issue.yml failed); the next push onto main refreshes it"
+        note Claude refresh "review-merge landed #$pr (head ${head:0:12}) on main as ${land:0:12}, but the dispatch
+of ledger-issue.yml failed: issue #$MAILBOX still shows whose move it was before.
+Dispatch ledger-issue.yml on main (or push to main) so the issue is current."
         return 1
     fi
 }

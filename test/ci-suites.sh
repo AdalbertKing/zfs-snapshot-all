@@ -30,12 +30,17 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
-json=0; range=""
+json=0; range=""; keep=""
 for a in "$@"; do
     case "$a" in
         --json)        json=1 ;;
         --impacted=?*) range="${a#--impacted=}" ;;
-        *) echo "usage: $0 [--json] [--impacted=<range>]" >&2; exit 2 ;;
+        # --keep=<a,b,...>: with --impacted, these CI suites stay in the list even when the
+        # range does not reach them -- the ones branch protection requires, so a narrowed
+        # Pull Request still posts every required check (their bodies skip in seconds).
+        # Names that are not CI suites (other required checks) are ignored.
+        --keep=*)      keep="${a#--keep=}" ;;
+        *) echo "usage: $0 [--json] [--impacted=<range> [--keep=<suite,...>]]" >&2; exit 2 ;;
     esac
 done
 
@@ -66,7 +71,10 @@ if [ -n "$range" ]; then
     if [ -n "$why" ]; then
         echo "ci-suites: $why -> every CI suite" >&2
     else
-        names=$(for n in $names; do printf '%s\n' "$hit" | grep -qx -- "$n" && echo "$n"; done)
+        kept=$(printf '%s\n' "$keep" | tr ',' '\n')
+        names=$(for n in $names; do
+            { printf '%s\n' "$hit"; printf '%s\n' "$kept"; } | grep -qxF -- "$n" && echo "$n"
+        done)
     fi
 fi
 
