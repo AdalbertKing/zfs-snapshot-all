@@ -3148,20 +3148,22 @@ else
 fi
 
 # A-R2d / A-R2e (audit stage 5): the ENGINE's --check, driven through the real restore_run_scope,
-# restore_one_isolated, restore_preflight_verdict, restore_remote_newer_snaps,
+# restore_one_isolated, restore_preflight_verdict, restore_remote_rewind_plan,
 # restore_absent_children and restore_copy_has. Only restore_one is a stub, and only to set
 # what its earlier steps would have decided (rewind, the common base p1 older than the point
 # p2) before it calls the real verdict; its real-run half writes a marker that must never
 # appear. ssh runs the remote script here against a stub zfs that logs every call.
-# The target root@h:tank/vm has a (on the copy) and x (not on the copy, and without p1); the
-# snapshots after p1 are tank/vm@q1, tank/vm@q2 and tank/vm/a@q1.
+# The target root@h:tank/vm has a (on the copy) and x (not on the copy, and without p1); what
+# goes after p1 (by createtxg, B77) is tank/vm@p1s (made in the SAME SECOND as p1: creation
+# 100 for both, a later txg), tank/vm@q1, the bookmark tank/vm#bq, tank/vm@q2 and tank/vm/a@q1.
+# CK_DIV=1: the copy's a@p1 is another snapshot than the target's (B69).
 ck_run() {   # <ssh: alive|dead> <scope expanded: 0|1> -> "rc=N" then the output
     local d="$WORK/ar2e"; rm -rf "$d"; mkdir -p "$d"
     ( set -u
       export CK_CALLS="$d/calls" CK_SSH="$1"
       log() { shift; printf '%s\n' "$*"; }
       for f in restore_run_scope restore_one_isolated restore_preflight_verdict \
-               restore_remote_newer_snaps restore_absent_children restore_copy_has; do
+               restore_remote_rewind_plan restore_absent_children restore_copy_has; do
           eval "$(product_fn "$ZB" "$f")"
       done
       restore_addr_machine() { return 1; }
@@ -3172,10 +3174,13 @@ ck_run() {   # <ssh: alive|dead> <scope expanded: 0|1> -> "rc=N" then the output
       zfs() { printf '%s\n' "$*" >> "$CK_CALLS"; case "$*" in
           "list -H -o name -r tank/vm") printf 'tank/vm\ntank/vm/a\ntank/vm/x\n' ;;
           "list -H -o name -d 0 -r tank/vm") echo tank/vm ;;
-          "get -H -p -o value creation tank/vm@p1"|"get -H -p -o value creation tank/vm/a@p1") echo 100 ;;
-          "get -H -p -o value creation tank/vm/x@p1") echo "cannot open 'tank/vm/x@p1': dataset does not exist" >&2; return 1 ;;
-          "list -H -p -t snapshot -o creation,name -s creation -d 1 tank/vm") printf '100\ttank/vm@p1\n200\ttank/vm@q1\n300\ttank/vm@q2\n' ;;
-          "list -H -p -t snapshot -o creation,name -s creation -d 1 tank/vm/a") printf '100\ttank/vm/a@p1\n250\ttank/vm/a@q1\n' ;;
+          "list -H -p -o guid,createtxg tank/vm@p1") printf '11\t1000\n' ;;
+          "list -H -p -o guid,createtxg tank/vm/a@p1") printf '22\t1000\n' ;;
+          "list -H -p -o guid,createtxg tank/vm/x@p1") echo "cannot open 'tank/vm/x@p1': dataset does not exist" >&2; return 1 ;;
+          "list -H -p -t snapshot,bookmark -o name,createtxg -d 1 tank/vm") printf 'tank/vm@p0\t900\ntank/vm@p1\t1000\ntank/vm#b1\t1000\ntank/vm@p1s\t1001\ntank/vm@q1\t2000\ntank/vm#bq\t2500\ntank/vm@q2\t3000\n' ;;
+          "list -H -p -t snapshot,bookmark -o name,createtxg -d 1 tank/vm/a") printf 'tank/vm/a@p1\t1000\ntank/vm/a@q1\t2500\n' ;;
+          "get -H -p -o value guid hdd/copy/vm@p1") echo 11 ;;
+          "get -H -p -o value guid hdd/copy/vm/a@p1") [ "${CK_DIV:-0}" = 1 ] && echo 99 || echo 22 ;;
           "list -H -o name hdd/copy/vm/a") echo hdd/copy/vm/a ;;
           "list -H -o name hdd/copy/vm/x") echo "cannot open 'hdd/copy/vm/x': dataset does not exist" >&2; return 1 ;;
           *) printf 'UNEXPECTED %s\n' "$*" >> "$CK_CALLS"; return 1 ;; esac; }
@@ -3195,9 +3200,9 @@ ck_writes() { [ ! -e "$WORK/ar2e/RAN" ] && ! grep -qvE '^(list|get) ' "$WORK/ar2
 ck="$(ck_run alive 0)"
 if grep -qx 'rc=0' <<<"$ck" \
    && grep -qF -- "--check: all 1 dataset(s) in scope can be restored; nothing was changed" <<<"$ck" \
-   && grep -qF -- "FIT      root@h:tank/vm   restorable by 'rewind' from p2 -- the target no longer has p2: rolled back to the common base p1, then the increment -- destroyed on the target: tank/vm@q1 tank/vm@q2 tank/vm/a@q1 -- left alone, not in the copy: tank/vm/x" <<<"$ck" \
+   && grep -qF -- "FIT      root@h:tank/vm   restorable by 'rewind' from p2 -- the target no longer has p2: rolled back to the common base p1, then the increment -- destroyed on the target: tank/vm@p1s tank/vm@q1 tank/vm#bq tank/vm@q2 tank/vm/a@q1 -- left alone, not in the copy: tank/vm/x" <<<"$ck" \
    && ck_writes; then
-    ok "A-R2e: engine --check -- older common base, the snapshots that go, the dataset left alone; rc 0, nothing run or written"
+    ok "A-R2e/B77: engine --check -- older common base; what goes by createtxg (a snapshot of the same second, a bookmark), not p0/b1; the dataset left alone; rc 0, nothing run or written"
 else
     bad "A-R2e: engine --check -- older common base, the snapshots that go, the dataset left alone; rc 0, nothing run or written" "$ck" "$(cat "$WORK/ar2e/calls" 2>/dev/null)"
 fi
@@ -3215,10 +3220,57 @@ else
 fi
 # A-R2d control: the same scope with ssh alive passes (the refusal is about the read).
 ck="$(ck_run alive 1)"
-if grep -qx 'rc=0' <<<"$ck" && grep -qF 'destroyed on the target: tank/vm@q1 tank/vm@q2' <<<"$ck" && ! grep -qF 'tank/vm/a@q1' <<<"$ck"; then
+if grep -qx 'rc=0' <<<"$ck" && grep -qF 'destroyed on the target: tank/vm@p1s tank/vm@q1 tank/vm#bq tank/vm@q2' <<<"$ck" && ! grep -qF 'tank/vm/a@q1' <<<"$ck"; then
     ok "A-R2d control: ssh answers -> rc 0, the root's snapshots only (-d 0, scope expanded)"
 else
     bad "A-R2d control: ssh answers -> rc 0, the root's snapshots only (-d 0, scope expanded)" "$ck"
+fi
+
+# B69: a child whose p1 on the target is not the copy's p1 (another GUID) -- the root's base
+# name is not proof for it. The pre-flight refuses and names it; nothing is run or written.
+ck="$(CK_DIV=1 ck_run alive 0)"
+if grep -qx 'rc=2' <<<"$ck" && grep -qF "'tank/vm/a@p1' on the target is not the copy's p1 (guid 22, the copy has 99)" <<<"$ck" && ck_writes; then
+    ok "B69: a child whose base has another GUID than the copy's refuses before anything is rolled back"
+else
+    bad "B69: a child whose base has another GUID than the copy's refuses before anything is rolled back" "$ck"
+fi
+# B69: the run follows the same plan -- restore_one asks restore_remote_rewind_plan and hands
+# restore_remote_rewind only its ROLL members.
+ro_body=$(sed -n '/^restore_one() {/,/^}/p' "$ZB")
+if grep -qF '_plan="$(restore_remote_rewind_plan "$_peer" "$_tgt" "$copy" "$RESTORE_ROLLBACK_TO" "$_rdepth")"' <<<"$ro_body" \
+   && grep -qF 'restore_remote_rewind "$src" "$_peer" "$_tgt" "$copy" "$_list"' <<<"$ro_body" \
+   && [ "$(grep -n 'restore_remote_rewind_plan' <<<"$ro_body" | head -1 | cut -d: -f1)" -lt "$(grep -n 'restore_remote_rewind "$src"' <<<"$ro_body" | cut -d: -f1)" ]; then
+    ok "B69: the run asks restore_remote_rewind_plan before restore_remote_rewind"
+else
+    bad "B69: the run asks restore_remote_rewind_plan before restore_remote_rewind"
+fi
+# B69: restore_remote_base and restore_remote_has_guid -- a failed or malformed read is rc 2
+# (unanswered), never 1 (no base / no point), which led to full-live. zfs stub by RB_MODE.
+rb_out="$(
+    for f in restore_remote_base restore_remote_has_guid; do eval "$(product_fn "$ZB" "$f")"; done
+    SSH_OPTS=()
+    ssh() { shift 2; eval "$*"; }
+    zfs() { case "$RB_MODE:$*" in
+        absent:"list -H -o name tank/vm") echo "cannot open 'tank/vm': dataset does not exist" >&2; return 1 ;;
+        perm:"list -H -o name tank/vm") echo "cannot open 'tank/vm': permission denied" >&2; return 1 ;;
+        *:"list -H -o name tank/vm") echo tank/vm ;;
+        snapfail:*"-t snapshot"*) echo "I/O error" >&2; return 1 ;;
+        bad:*"-o name,guid"*) printf 'tank/vm@p1\t11\ngarbage\n' ;;
+        bad:*"-o guid "*) printf '11\nx\n' ;;
+        *:*"-o name,guid"*) printf 'tank/vm@p1\t11\n' ;;
+        *:*"-o guid "*) printf '11\n' ;;
+        *) return 1 ;; esac; }
+    rows="$(printf 'hdd/c@p1\t100\t11\n')"
+    for m in ok absent perm snapfail bad; do
+        RB_MODE=$m restore_remote_base h tank/vm "$rows" >/dev/null; b=$?
+        RB_MODE=$m restore_remote_has_guid h tank/vm 11; g=$?
+        printf '%s:%s:%s' "$m" "$b" "$g" | tr -d "\n"; echo
+    done
+)"
+if [ "$(printf '%s' "$rb_out" | tr '\n' ' ')" = "ok:0:0 absent:1:1 perm:2:2 snapfail:2:2 bad:2:2" ]; then
+    ok "B69: restore_remote_base / has_guid -- only 'dataset does not exist' is absence; a permission or I/O error and a malformed list are unanswered (rc 2)"
+else
+    bad "B69: restore_remote_base / has_guid -- failed reads" "$rb_out"
 fi
 
 # BUSY, FAIL CLOSED (owner 2026-10-26; REV-20261027-176). The ACTUAL restore_live_guard, with

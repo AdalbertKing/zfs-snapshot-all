@@ -1921,14 +1921,15 @@ restore_remote_state() {   # <account@host:dataset> -> "absent" | "bare" | <guid
 restore_remote_has_guid() {   # <account@host> <dataset> <guid> -> 0 yes | 1 no | 2 unanswered
     local peer="$1" ds="$2" want="$3"
     [ -n "$peer" ] && [ -n "$ds" ] && [ -n "$want" ] || return 2
+    # REV-20261204-B69: only zfs's own "dataset does not exist" is NODS; any other failure of
+    # either read, or a snapshot line that is not a GUID, is ERR -- never "no".
     local out
     out="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
-        zfs list -H -o name '$ds' >/dev/null 2>&1 || { echo NODS; exit 0; }
-        if zfs list -H -p -t snapshot -o guid -d 1 '$ds' 2>/dev/null | grep -qxF -- '$want'; then
-            echo YES
-        else
-            echo NO
-        fi
+        e=\$(LC_ALL=C zfs list -H -o name '$ds' 2>&1 >/dev/null) || {
+            case \"\$e\" in *'dataset does not exist'*) echo NODS ;; *) echo ERR ;; esac; exit 0; }
+        l=\$(zfs list -H -p -t snapshot -o guid -d 1 '$ds' 2>/dev/null) || { echo ERR; exit 0; }
+        if printf '%s\n' \"\$l\" | grep -q '[^0-9]'; then echo ERR; exit 0; fi
+        if printf '%s\n' \"\$l\" | grep -qxF -- '$want'; then echo YES; else echo NO; fi
         exit 0" 2>/dev/null)" || return 2
     case "$out" in
         YES)  return 0 ;;
@@ -1954,17 +1955,25 @@ restore_remote_has_guid() {   # <account@host> <dataset> <guid> -> 0 yes | 1 no 
 restore_remote_base() {
     local peer="$1" ds="$2" rows="$3"
     [ -n "$peer" ] && [ -n "$ds" ] || return 2
+    # REV-20261204-B69: a failed read is not "no base". Only zfs's own "dataset does not
+    # exist" is NODS (rc 1); a failed dataset or snapshot read is ERR, and a LIST line that is
+    # not "<ds>@<name><TAB><guid>" is malformed -- both rc 2, so the caller refuses instead of
+    # taking the full-live (destroy and resend) road.
     local out
     out="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
-        zfs list -H -o name '$ds' >/dev/null 2>&1 || { echo NODS; exit 0; }
+        e=\$(LC_ALL=C zfs list -H -o name '$ds' 2>&1 >/dev/null) || {
+            case \"\$e\" in *'dataset does not exist'*) echo NODS ;; *) echo ERR ;; esac; exit 0; }
+        l=\$(zfs list -H -p -t snapshot -o name,guid -d 1 '$ds' 2>/dev/null) || { echo ERR; exit 0; }
         echo LIST
-        zfs list -H -p -t snapshot -o name,guid -d 1 '$ds' 2>/dev/null
+        [ -n \"\$l\" ] && printf '%s\n' \"\$l\"
         exit 0" 2>/dev/null)" || return 2
     case "$out" in
         NODS) return 1 ;;
-        LIST*) ;;
+        LIST|LIST$'\n'*) ;;
         *) return 2 ;;
     esac
+    printf '%s\n' "$out" | awk -F'\t' -v d="$ds" 'NR > 1 && !(NF == 2 && index($1, d "@") == 1 && length($1) > length(d) + 1 && $2 ~ /^[0-9]+$/) { bad = 1 } END { exit bad }' \
+        || return 2
     local _name
     _name="$(printf '%s\n' "$out" | awk -F'\t' '
         NR == FNR { if (NF >= 2) { n[$2 ""]++; s[$2 ""] = $1 }; next }
@@ -2067,22 +2076,94 @@ restore_absent_children() {   # <copy> <target: account@host:dataset or dataset>
     return 0
 }
 
-# rc 0 = the list (empty: nothing newer); rc != 0 = could not tell (A-R2d, audit stage 5: every
-# error used to be swallowed, and a dead ssh read as "destroyed on the target: no snapshot"). A
-# dataset without <point> is skipped -- only "dataset does not exist" means that; any other
-# failure of a read is "could not tell".
-restore_remote_newer_snaps() {   # <account@host> <target root> <point> [depth]
-    local peer="$1" root="$2" point="$3" depth="${4-}"
-    ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
-        dl=\$(zfs list -H -o name $depth -r '$root') || exit 3
-        for d in \$dl; do
-            c=\$(LC_ALL=C zfs get -H -p -o value creation \"\$d@$point\" 2>&1) || {
-                case \"\$c\" in *'does not exist'*) continue ;; esac; exit 3; }
-            [ -n \"\$c\" ] || continue
-            s=\$(zfs list -H -p -t snapshot -o creation,name -s creation -d 1 \"\$d\") || exit 3
-            printf '%s\n' \"\$s\" | awk -v c=\"\$c\" '\$1 > c {print \$2}'
-        done
-        exit 0" 2>/dev/null
+# WHAT A REMOTE REWIND TO <base> DOES, MEMBER BY MEMBER (REV-20261204-B69 + B77).
+#
+# Asked before anything is rolled back, and the same answer feeds the --check verdict and the
+# run. Per dataset of the target subtree (or the root alone, depth "-d 0"):
+#   SKIP  not in the copy (A-R1: not part of this recovery), or it has no <base> -- left alone,
+#         and nothing of it is in the loss set;
+#   ROLL  it has <base> AND that snapshot is the copy's <base> by GUID. B69: the root's base
+#         name was used for every child, so a child whose <base> was another snapshot would
+#         have been rolled back -- its newer state destroyed -- before any transfer checked it.
+#         A different GUID, or a copy without <base> for that member, refuses the whole run;
+#   LOSS  every snapshot AND bookmark of a ROLL member with a createtxg above its <base> --
+#         exactly what `zfs rollback -r` destroys. B77: the creation time (whole seconds) missed
+#         a snapshot made in the same second as the base, and bookmarks were not listed at all.
+# Any read that fails, a reply cut short (no END) or a line out of shape: rc 2, could not tell.
+#
+# <account@host> <target root> <copy> <base> [depth]
+# -> stdout: "SKIP<TAB>ds<TAB>why" / "ROLL<TAB>ds" / "LOSS<TAB>name" / on rc 1 "REFUSE<TAB>why"
+#    rc 0 the plan | 1 refused (identity) | 2 could not tell
+restore_remote_rewind_plan() {
+    local peer="$1" root="$2" copy="$3" base="$4" depth="${5-}"
+    [ -n "$peer" ] && [ -n "$root" ] && [ -n "$copy" ] && [ -n "$base" ] || return 2
+    local out
+    out="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
+        dl=\$(zfs list -H -o name $depth -r '$root' 2>/dev/null) || exit 3
+        printf '%s\n' \"\$dl\" | while IFS= read -r d; do
+            [ -n \"\$d\" ] || continue
+            printf 'D\t%s\n' \"\$d\"
+            z=\$(LC_ALL=C zfs list -H -p -o guid,createtxg \"\$d@$base\" 2>&1) || {
+                case \"\$z\" in *'does not exist'*) printf 'NOBASE\t%s\n' \"\$d\"; continue ;; esac
+                exit 3; }
+            printf 'B\t%s\t%s\n' \"\$d\" \"\$z\"
+            s=\$(zfs list -H -p -t snapshot,bookmark -o name,createtxg -d 1 \"\$d\" 2>/dev/null) || exit 3
+            [ -n \"\$s\" ] && printf '%s\n' \"\$s\" | sed 's/^/S\t/'
+        done || exit 3
+        echo END
+        exit 0" 2>/dev/null)" || return 2
+    case "$out" in *$'\n'END|END) ;; *) return 2 ;; esac
+    local line tag a b c d="" cur="" txg="" cds cg h
+    while IFS= read -r line; do
+        tag="${line%%$'\t'*}"; line="${line#*$'\t'}"
+        case "$tag" in
+            END) continue ;;
+            D)
+                d="$line"; cur=""; txg=""
+                [ "$d" = "$root" ] || [ "${d#"$root"/}" != "$d" ] || return 2
+                # The root's copy is $copy itself; each child is asked (A-R1).
+                h=0; [ "$d" = "$root" ] || { restore_copy_has "${copy}${d#"$root"}"; h=$?; }
+                case "$h" in
+                    0) cur="$d" ;;
+                    1) printf 'SKIP\t%s\tnot in the copy\n' "$d" ;;
+                    *) return 2 ;;
+                esac ;;
+            NOBASE)
+                [ "$line" = "$d" ] || return 2
+                [ -n "$cur" ] && printf 'SKIP\t%s\tno %s\n' "$d" "$base"
+                cur="" ;;
+            B)
+                a="${line%%$'\t'*}"; line="${line#*$'\t'}"
+                b="${line%%$'\t'*}"; c="${line#*$'\t'}"
+                [ "$a" = "$d" ] || return 2
+                case "$b" in ''|*[!0-9]*) return 2 ;; esac
+                case "$c" in ''|*[!0-9]*) return 2 ;; esac
+                [ -n "$cur" ] || continue
+                cds="${copy}${d#"$root"}@$base"
+                cg="$(LC_ALL=C zfs get -H -p -o value guid "$cds" 2>&1)" || {
+                    case "$cg" in
+                        *"does not exist"*)
+                            printf 'REFUSE\t%s\n' "'$d@$base' is on the target but the copy has no $cds -- its identity cannot be proved, so it is not rolled back"
+                            return 1 ;;
+                    esac
+                    return 2; }
+                case "$cg" in ''|*[!0-9]*) return 2 ;; esac
+                if [ "$cg" != "$b" ]; then
+                    printf 'REFUSE\t%s\n' "'$d@$base' on the target is not the copy's $base (guid $b, the copy has $cg) -- rolling it back by name would destroy state the copy does not hold"
+                    return 1
+                fi
+                printf 'ROLL\t%s\n' "$d"
+                txg="$c" ;;
+            S)
+                a="${line%%$'\t'*}"; c="${line#*$'\t'}"
+                [ -n "$d" ] || return 2
+                case "$a" in "$d@"?*|"$d#"?*) ;; *) return 2 ;; esac
+                case "$c" in ''|*[!0-9]*) return 2 ;; esac
+                [ -n "$cur" ] && [ -n "$txg" ] && [ "$c" -gt "$txg" ] && printf 'LOSS\t%s\n' "$a" ;;
+            *) return 2 ;;
+        esac
+    done <<< "$out"
+    return 0
 }
 
 # IS THE TARGET AT THE RECOVERY POINT? -- ASKED AS IDENTITY, PER DATASET.
@@ -2287,14 +2368,22 @@ restore_preflight_verdict() {   # <target: account@host:dataset or dataset> <cop
     # rollback destroys on the target -- before, only the run's own log said it.
     case "$src" in
         *:*) if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ -n "${RESTORE_ROLLBACK_TO:-}" ]; then
-                 local _gone _gdepth=""
+                 local _gone _gdepth="" _gplan _gprc
                  [ "${RESTORE_SCOPE_EXPANDED:-0}" -eq 1 ] && _gdepth="-d 0"
-                 _gone="$(restore_remote_newer_snaps "${src%%:*}" "${src#*:}" "$RESTORE_ROLLBACK_TO" "$_gdepth")" || {
+                 # B69/B77: the plan the run will follow -- members proved by GUID, the loss set
+                 # by createtxg with bookmarks, only members that are really rolled back.
+                 _gplan="$(restore_remote_rewind_plan "${src%%:*}" "${src#*:}" "$copy" "$RESTORE_ROLLBACK_TO" "$_gdepth")"; _gprc=$?
+                 if [ "$_gprc" -eq 1 ]; then
+                     RESTORE_ONE_VERDICT="$(printf '%s\n' "$_gplan" | awk -F'\t' '$1 == "REFUSE" { print $2; exit }')"
+                     log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing."
+                     return 1
+                 elif [ "$_gprc" -ne 0 ]; then
                      # A-R2d (audit stage 5): a failed read is "could not tell", never "no snapshot".
                      RESTORE_ONE_VERDICT="could not tell what the rollback to $RESTORE_ROLLBACK_TO destroys on the target"
                      log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing: a rollback whose losses cannot be named is not one to ask about."
                      return 1
-                 }
+                 fi
+                 _gone="$(printf '%s\n' "$_gplan" | awk -F'\t' '$1 == "LOSS" { print $2 }')"
                  [ "$RESTORE_ROLLBACK_TO" != "$point" ] \
                      && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- the target no longer has $point: rolled back to the common base $RESTORE_ROLLBACK_TO, then the increment"
                  RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- destroyed on the target: $( [ -n "$_gone" ] && printf '%s' "$_gone" | paste -sd' ' - || printf 'no snapshot (only writes since %s)' "$RESTORE_ROLLBACK_TO")"
@@ -2784,15 +2873,25 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         # so the substitution is gone rather than escaped more carefully.
         local _rdepth=""
         if [ "${RESTORE_SCOPE_EXPANDED:-0}" -eq 1 ]; then _rdepth="-d 0"; fi
-        local _newer _newer_n
-        _newer="$(restore_remote_newer_snaps "$_peer" "$_tgt" "$point" "$_rdepth")"
-        _newer_n="$(printf '%s' "$_newer" | grep -c . )"
-        _list="$(ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" "zfs list -H -o name $_rdepth -r '$_tgt'" 2>/dev/null)"
-        if [ -z "$_list" ]; then
-            RESTORE_ONE_VERDICT="could not list '$_tgt' on '$_peer' to roll it back"
+        # B69/B77: member by member, before anything is rolled back -- which members carry
+        # the copy's $RESTORE_ROLLBACK_TO (by GUID), which are left alone, what goes.
+        local _plan _prc _l
+        _plan="$(restore_remote_rewind_plan "$_peer" "$_tgt" "$copy" "$RESTORE_ROLLBACK_TO" "$_rdepth")"; _prc=$?
+        if [ "$_prc" -eq 1 ]; then
+            RESTORE_ONE_VERDICT="$(printf '%s\n' "$_plan" | awk -F'\t' '$1 == "REFUSE" { print $2; exit }')"
+        elif [ "$_prc" -ne 0 ]; then
+            RESTORE_ONE_VERDICT="could not tell, dataset by dataset, what rolling '$_tgt' back to $RESTORE_ROLLBACK_TO does on '$_peer'"
+        fi
+        _list="$(printf '%s\n' "$_plan" | awk -F'\t' '$1 == "ROLL" { print $2 }')"
+        if [ "$_prc" -eq 0 ] && [ -z "$_list" ]; then
+            _prc=1; RESTORE_ONE_VERDICT="no dataset of '$_tgt' on '$_peer' carries the copy's $RESTORE_ROLLBACK_TO"
+        fi
+        if [ "$_prc" -ne 0 ]; then
             log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing was changed."
             return $((RESTORE_ONE_CHANGED + 1))
         fi
+        while IFS= read -r _l; do log 0 "restore:   $_l, left alone"; done < <(printf '%s\n' "$_plan" | awk -F'\t' '$1 == "SKIP" { print $2 " -- " $3 }')
+        while IFS= read -r _l; do log 1 "restore:   destroyed by the rollback: $_l"; done < <(printf '%s\n' "$_plan" | awk -F'\t' '$1 == "LOSS" { print $2 }')
         # The loop is restore_remote_rewind (below, A-R1: a run test drives it with stubs).
         restore_remote_rewind "$src" "$_peer" "$_tgt" "$copy" "$_list" || return $((RESTORE_ONE_CHANGED + 1))
         # ONLY WHEN SNAPSHOTS ACTUALLY GO. A rollback that discards live
