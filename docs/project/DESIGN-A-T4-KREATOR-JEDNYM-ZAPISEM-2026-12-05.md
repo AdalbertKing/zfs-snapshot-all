@@ -45,13 +45,17 @@ To samo dla tworzenia:
 
 Czego to nie rusza: parowania i kont na źródle (krok 1 dziś też je robi), terminu pierwszej kopii
 (decyzja właściciela z 01.11, `DESIGN-EDYCJA-RELACJI-PIERWSZE-MIGAWKI-2026-11-01.md`: „czeka na
-termin”, w kodzie niewykonana; audyt nazywa tę pozycję D1).
+termin”, audyt nazywa tę pozycję D1; wykonana w PR #1511).
 
-## Do decyzji właściciela
+## Decyzja właściciela (2026-12-05)
 
-1. Czy robić A-T4 w 1.0 (zmiana silnika w ścieżce zakładania: zdalna kopia, kopia lokalna, migawki)
-   czy w 1.1.
-2. Czy razem z D1 (pierwsza kopia na swój termin), bo oba zmieniają moment pierwszej kopii.
+1. A-T4 (kreator jednym zapisem) idzie do **1.1**, nie do 1.0.
+2. Pytanie „razem z D1” odpada: D1 (pierwsza kopia na swój termin) jest już w 1.0, PR #1511
+   (REV-20261204-B75).
+3. Do 1.0 tylko jedno, zrobione w REV-20261204-B77: okno „założona do połowy” (`tui/new-relation.sh`,
+   stan pośredni) mówi, gdy kreator miał po utworzeniu nałożyć tabelę z okna („Ręcznie”, retencja
+   źródła, krótka retencja): „Relacja działa teraz na liczbach szablonu bazowego, nie na tabeli z
+   tego okna. Wybierz Wycofaj albo Ponów.” Test: `test/tui/run.sh`, przypadek „new-relation A-T4”.
 
-Przed kodem: na labie (pve10 -> pve9b) wywołać awarię kroku 3 dzisiejszego kreatora i sprawdzić
+Na 1.1: Przed kodem: na labie (pve10 -> pve9b) wywołać awarię kroku 3 dzisiejszego kreatora i sprawdzić
 punkt „Co jest wtedy na hostach” przebiegiem, nie z kodu.

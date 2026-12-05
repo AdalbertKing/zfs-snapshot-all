@@ -31,6 +31,24 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Audit stage 5: restore --check, and an import without a table** (A-R2c, A-R2d, A-R2e, A-T3b,
+  A-T4; A-B77).
+  - `restore --from-copy ... --check` and `restore --snapshot ... --check` refuse before anything.
+    `--check` is the pre-flight of a relationship-addressed restore; these two forms ignored it and
+    ran: an overwrite, a restore into the restore namespace (A-R2c).
+  - When the target cannot be read (ssh down, a failed `zfs list`), the pre-flight says it could
+    not tell what the rollback destroys, and refuses. It used to say "destroyed on the target: no
+    snapshot" in the verdict and in the GUI's question (A-R2d).
+  - `import-relation` refuses a file whose relationship has no template and no `[relation:]`
+    block, with nothing imported. Before, add-client took the `default` template: other tiers and
+    retention than the relationship had (A-T3b).
+  - A test of the engine's own `--check` (an older common base, the snapshots that go, a dataset
+    left alone), and of set-tiers -> export -> import keeping the tier table (A-R2e, A-T3b).
+  - The new-relation wizard's "half created" window says, when the wizard still had to apply its
+    tier table (Manual, source retention, short retention), that the relation now runs on the
+    base template's numbers, not on that table, and that Undo or Retry is the way on (A-T4; the
+    one-write wizard is for 1.1).
+
 - **Section 5: the owner's decisions** (S7, M4, M5; A-B76).
   - The guard that stops two accounts from installing the same jobs now treats the same job at
     another time as the same job (relation, tier and kind from the job's label, the engine, and the
