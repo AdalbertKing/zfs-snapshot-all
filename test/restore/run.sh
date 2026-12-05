@@ -386,10 +386,13 @@ b=$(restore_landing_path hdd/store/tank/data  tank/data)
 # ---- the verb refuses what it does not do -----------------------------------
 reset_ds
 out="$(runs --dataset=rpool/data)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--plan' && printf '%s' "$out" | grep -q -- '--snapshot' \
-  && printf '%s' "$out" | grep -q 'no public grammar yet'; } \
-    && ok "slice2: bare --dataset refuses, names the two real ways in, and does not invent a third" \
-    || bad "slice2: bare --dataset refuses, names the two real ways in, and does not invent a third" "rc=$rc" "$out"
+# R5 (audit 2026-12-04): the third way in is the recovery verb, named; the message said
+# "no public grammar yet -- the owner is still deciding" after the owner had decided.
+{ [ "$rc" -ne 0 ] && grep -q -- '--plan' <<<"$out" && grep -q -- '--snapshot' <<<"$out" \
+  && grep -qF -- "'restore RELATION [--target DATASET,...] [--at=TIME] --yes'" <<<"$out" \
+  && ! grep -q 'still deciding' <<<"$out"; } \
+    && ok "slice2: bare --dataset refuses and names --plan, --snapshot and the recovery command (R5)" \
+    || bad "slice2: bare --dataset refuses and names --plan, --snapshot and the recovery command (R5)" "rc=$rc" "$out"
 out="$(runs --snapshot=s1)"; rc=$?
 [ "$rc" -ne 0 ] && ok "slice2: --snapshot without --dataset refuses" \
                 || bad "slice2: --snapshot without --dataset refuses" "rc=$rc"

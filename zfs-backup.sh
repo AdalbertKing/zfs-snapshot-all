@@ -15361,7 +15361,7 @@ cmd_activate_client() {
     log "client '$name' active (cron runs over endpoint '$(endpoint_display)')."
     # D1 (audit 2026-12-04; owner 2026-11-01, variant C point 5: the first copy "czeka na
     # termin"). Activation no longer runs each source's copy job at once
-    # (activate_first_copies, owner note 12 of 2026-10-08, removed): the first copy is the
+    # (the immediate copy of owner note 12, 2026-10-08, is removed): the first copy is the
     # first cron run. The reason it existed -- an old seed base reading CRITICAL until that
     # run -- is gone with U137 C2: every tier's monitor counts from the relationship's start
     # (monitor_since, -S) and says WAITING until its warn threshold.
@@ -23637,7 +23637,7 @@ must ALREADY be on the new machine (zfs-backup.sh restore <from> <onto>)."
     # '$to' -- is reported and ends rc 0, changing nothing.
     if [ -z "$mds" ] && [ "$(record_get "$from_rec" MOVED_TO)" = "$to" ] \
        && [ "$(record_get "$to_rec" MOVED_FROM)" = "$from" ] \
-       && config_sections_of_client "$cronfile" "$to" | grep -q '^\[dataset:'; then
+       && config_sections_of_client "$cronfile" "$to" | grep_q '^\[dataset:'; then
         log "move-to-client: '$from' was already moved onto '$to' ($(record_get "$from_rec" MOVED_AT)) -- nothing to do."
         return 0
     fi

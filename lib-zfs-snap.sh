@@ -1718,16 +1718,22 @@ validate_remote_host() {
     local_machine_id=$(cat /etc/machine-id 2>/dev/null || echo "UNKNOWN")
 
     # Get remote machine ID through SSH
-    local remote_machine_id _vrc=0
+    local remote_machine_id _vrc=0 _verrf _verr=""
+    _verrf=$(mktemp 2>/dev/null) || _verrf=/dev/null
     remote_machine_id=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
-        "cat /etc/machine-id 2>/dev/null || echo 'UNKNOWN'" 2>/dev/null) || _vrc=$?
+        "cat /etc/machine-id 2>/dev/null || echo 'UNKNOWN'" 2>"$_verrf") || _vrc=$?
     # M3 (audit 2026-12-04): a failed ssh gave an empty id, which differs from the local
     # one, so the check "passed" and was cached for the whole run. Unread is not proven:
-    # nothing is cached, and the caller does not transfer this dataset.
+    # nothing is cached, and the caller does not transfer this dataset. What ssh said goes
+    # into the message: a peer whose gate refuses (PAIR_DISABLED) must read as that refusal,
+    # not as a bare rc (test/snaponly, "peer gate disabled").
     if [ "$_vrc" -ne 0 ] || [ -z "$remote_machine_id" ]; then
-        log 0 "ERROR: could not read the machine-id of $remote_host over ssh (rc=$_vrc) -- the loopback check is not proven, not transferring"
+        [ "$_verrf" != /dev/null ] && _verr=$(head -c 400 "$_verrf" 2>/dev/null | tr '\n' ' ')
+        [ "$_verrf" != /dev/null ] && rm -f "$_verrf"
+        log 0 "ERROR: could not read the machine-id of $remote_host over ssh (rc=$_vrc)${_verr:+: ${_verr% }} -- the loopback check is not proven, not transferring"
         return 1
     fi
+    [ "$_verrf" != /dev/null ] && rm -f "$_verrf"
 
     # Core safety check
     if [[ "$local_machine_id" != "UNKNOWN" && "$local_machine_id" == "$remote_machine_id" ]]; then
