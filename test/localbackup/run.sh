@@ -2722,8 +2722,15 @@ at_in "$AT/c1" cmd_export_relation at3 --json > "$AT/doc.json"; at_r2=$?
 rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 at_o3="$(at_in "$AT/c2" cmd_import_relation "$AT/doc.json" --yes)"; at_r3=$?
 at_after="$(at_in "$AT/c2" cmd_show_tiers at3)"
-if [ "$at_r0" -eq 0 ] && [ "$at_r1" -eq 0 ] && [ "$at_r2" -eq 0 ] && [ "$at_r3" -eq 0 ]    && grep -q weekly <<<"$at_before" && [ "$at_before" = "$at_after" ]    && ! grep -q '"relation":null' "$AT/doc.json"; then
-    ok "A-T3b: set-tiers -> export-relation -> import-relation on another host: the same tier table (weekly added, hourly 30)"
+# The table without the schedule minutes: a local relationship's copy and prune minutes are
+# this host's own stagger (per-section send_schedule_<tier>/prune_schedule_<tier>, owner
+# 2026-10-23), laid out when the relationship is created here -- measured on pve9: the import
+# host put weekly at :39/:59 where the export host kept the block's :21/:41. Tiers, counts,
+# retention, prefixes, quiesce and monitor thresholds must be the same.
+at_nosched() { sed -E 's/"(send|prune)_schedule":"[^"]*",?//g'; }
+at_before_t="$(printf '%s' "$at_before" | at_nosched)"; at_after_t="$(printf '%s' "$at_after" | at_nosched)"
+if [ "$at_r0" -eq 0 ] && [ "$at_r1" -eq 0 ] && [ "$at_r2" -eq 0 ] && [ "$at_r3" -eq 0 ]    && grep -q weekly <<<"$at_before" && grep -q '"keep":"30"' <<<"$at_before" && [ "$at_before_t" = "$at_after_t" ]    && ! grep -q '"relation":null' "$AT/doc.json"; then
+    ok "A-T3b: set-tiers -> export-relation -> import-relation on another host: the same tier table (weekly added, hourly 30; schedule minutes are the host's own)"
 else
     bad "A-T3b: set-tiers -> export-relation -> import-relation: the same tier table"         "rc create=$at_r0 set-tiers=$at_r1 export=$at_r2 import=$at_r3" "before: $at_before" "after:  $at_after"         "$(printf '%s' "$at_o0" | tail -3)" "$(printf '%s' "$at_o1" | tail -3)" "$(printf '%s' "$at_o3" | tail -5)"         "$(grep -o '"relation":[^}]*}*' "$AT/doc.json" | cut -c1-300)"
 fi
