@@ -1167,6 +1167,11 @@ check "X9 control: exit 1 still goes to notify-fail.sh only" "FAIL|lbl" "$(cat "
 bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/no-such-notify.sh" -- "$X_N/engine.sh" 1
 check "A-W3 a failure with no notify script says ALERT NOT SENT in the log" \
       "1" "$(grep -c 'ALERT NOT SENT -- lbl failed (rc=1)' "$X_N/log")"
+# A-W3b: the same for exit 8 (snapshots without quiescing the guest) with no warnings script.
+: > "$X_N/calls"; : > "$X_N/log"
+bash "$REPO/zfs-job.sh" "lbl" --log="$X_N/log" --notify="$X_N/notify-fail.sh" --warn="$X_N/no-such-warn.sh" -- "$X_N/engine.sh" 8
+check "A-W3b exit 8 with no warnings script says WARNING NOT SENT in the log, and no failure alert" \
+      "1|" "$(grep -c 'WARNING NOT SENT -- lbl ran without quiescing the guest (rc=8)' "$X_N/log")|$(cat "$X_N/calls")"
 # A-G1 (audit 2026-12-04): `gen-cron.sh -c` with no value spun forever (shift 2 with one argument).
 timeout 20 bash "$GEN" -c >/dev/null 2>&1; g1_rc=$?
 check "A-G1 gen-cron.sh -c with no value refuses (rc 1) instead of looping" "1" "$g1_rc"
