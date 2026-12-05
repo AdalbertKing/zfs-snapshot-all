@@ -1,8 +1,8 @@
 # A-T4: kreator nowej relacji jednym zapisem -- opis przed kodem
 
-Audyt 2026-12-04 (Fable), pozycja A-T4: „To zmiana projektu, nie łatka. Przed kodem: opis dla
-właściciela, co widzi operator po awarii drugiego kroku dziś i co ma widzieć.” Ten plik jest tym
-opisem. Kodu jeszcze nie ma.
+Audyt 2026-12-04 (Fable), pozycja A-T4: „To zmiana projektu, nie łatka […] Przed kodem: opis dla
+właściciela, co widzi operator po awarii drugiego kroku dziś i co ma widzieć.” „Drugi krok” to tu
+każdy krok po założeniu (2-5 niżej). Ten plik jest tym opisem. Kodu jeszcze nie ma.
 
 ## Dziś (z kodu, `tui/new-relation.sh`, 701420c3)
 
@@ -27,7 +27,7 @@ Co jest wtedy na hostach (z kodu, na żywo niesprawdzone):
 - rekord nazywa szablon bazowy (dopiero udany krok 3 zrobiłby z niej relację „bez szablonu”);
 - pierwsza kopia mogła już ruszyć na tabeli bazowej. Wyjątki z drzewa pierwsza kopia szanuje
   (komentarz przy kroku 2 w `new-relation.sh`), ale w configu relacji ich nie ma, dopóki krok 2 nie
-  przejdzie.
+  przejdzie. Wyjątek: migawki zdalne dostają pozycje drzewa już w `--source` przy kroku 1.
 
 ## Ma być
 
@@ -44,7 +44,8 @@ To samo dla tworzenia:
   nie ma.
 
 Czego to nie rusza: parowania i kont na źródle (krok 1 dziś też je robi), terminu pierwszej kopii
-(D1 to osobna decyzja z 01.11: „pierwsza pełna kopia czeka na swój termin”, w kodzie niewykonana).
+(decyzja właściciela z 01.11, `DESIGN-EDYCJA-RELACJI-PIERWSZE-MIGAWKI-2026-11-01.md`: „czeka na
+termin”, w kodzie niewykonana; audyt nazywa tę pozycję D1).
 
 ## Do decyzji właściciela
 
@@ -52,5 +53,5 @@ Czego to nie rusza: parowania i kont na źródle (krok 1 dziś też je robi), te
    czy w 1.1.
 2. Czy razem z D1 (pierwsza kopia na swój termin), bo oba zmieniają moment pierwszej kopii.
 
-Przed kodem: przejście na labie (pve10 -> pve9b) awarii kroku 3 dzisiejszego kreatora, żeby
-potwierdzić punkt „Co jest wtedy na hostach” przebiegiem, nie z kodu.
+Przed kodem: na labie (pve10 -> pve9b) wywołać awarię kroku 3 dzisiejszego kreatora i sprawdzić
+punkt „Co jest wtedy na hostach” przebiegiem, nie z kodu.

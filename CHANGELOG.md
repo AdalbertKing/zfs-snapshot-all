@@ -31,6 +31,19 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Warnings that went nowhere, rows that hid a difference, tests that ran** (A-W3b, S&M-1, S3;
+  R1, R7, R8, S1, W4, D5; A-B74).
+  - A job that ends with exit 8 (snapshots taken without quiescing the guest) and has no executable
+    warnings script writes `zfs-job: WARNING NOT SENT -- ...` to its log and to syslog
+    (`user.warning`); before, only the END marker recorded it (A-W3b).
+  - The digest's events table: a row whose lines differ in more than a time, an age or a count
+    shows the first line too (`3× -- ostatnio: <last>; pierwszy: <first>`); before, two failures of
+    one job on different disks showed only the last (S&M-1).
+  - Reference: under `-r` there is no bookmark to fall back on, so after a long break `zfs recv -F`
+    discards the target's newer snapshots; `--recursive=flat` keeps bookmarks (S3).
+  - `zfs-restore.sh`: the remote and local rewind loops of `restore_one` are functions of their own
+    (`restore_remote_rewind`, `restore_local_rewind`), so the tests run them instead of grepping
+    their text. No change in behaviour.
 - **A template is applied only when someone chooses it** (B6, A-T2, B4, B5, B10, B11, B12; A-B73;
   A-T5 and B8 still open).
   - `edit-relation NAME` needs `--profile=TEMPLATE` for every kind of relationship (copy, local,

@@ -311,7 +311,7 @@ na parę (cel, identyfikator) się kumuluje, aż cel zostanie wycofany; o ich sp
 [Prune bookmarków](#prune-bookmarków). Przy `-r` (jeden atomowy strumień) silniki nie trzymają
 żadnego bookmarka.
 
-**Ograniczenie `-r`, które z tego wynika** (audyt S3, 2026-12-04, z kodu, bez pomiaru): pobieranie
+**Ograniczenie `-r`, które z tego wynika** (z kodu, bez pomiaru): pobieranie
 lub wysyłanie rekurencyjne nie ma zakładki w zapasie. Po dłuższej przerwie, gdy najnowszych migawek
 celu nie ma już na źródle, bazą znów jest starsza wspólna migawka, a `zfs recv -F` usuwa z celu
 migawki nowsze od niej (bieg zapisuje to jako „discarding”). Kopia, która musi je zachować, powinna
