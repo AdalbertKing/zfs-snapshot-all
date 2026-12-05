@@ -1063,6 +1063,25 @@ check "A-L8 control: -L on an existing dataset prunes as before (keeps the newes
       "rc=0|auto_3" "$(printf '%s' "$r" | tail -1)|$(snaps_of al8ok)"
 rm -rf "$AL8_RD"
 
+# --- #99 (a firm's first replica run, 2026-12-03): -A, the replica medium's prune -----
+# A copy with nothing to send left <medium>/<source> uncreated; the prune's listing failed
+# and the whole replica run was rc=1. -A (what gen-cron gives a replica's prune) skips an
+# absent dataset like -L does, in the -M count mode the replica uses. Controls: an existing
+# dataset is pruned as before; without -A the absent dataset is still an error.
+r=$(al8 -A -R "$POOL/r99-nope" "replica_" -M12)
+check "#99 -A -R, medium dataset absent: rc 0, SKIPPED names it" \
+      "rc=0|1" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c "SKIPPED: $POOL/r99-nope does not exist")"
+r=$(al8 -A "$POOL/r99-nope" "replica_" -M12)
+check "#99 flat -A, medium dataset absent: rc 0, SKIPPED names it" \
+      "rc=0|1" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c "SKIPPED: $POOL/r99-nope does not exist")"
+mkds r99ok; mksnaps r99ok replica_1 replica_2 replica_3
+r=$(al8 -A -R "$POOL/r99ok" "replica_" -M1)
+check "#99 control: -A on an existing dataset prunes as before (keeps the newest)" \
+      "rc=0|replica_3" "$(printf '%s' "$r" | tail -1)|$(snaps_of r99ok)"
+r=$(al8 -R "$POOL/r99-nope" "replica_" -M12)
+check "#99 control: the same prune without -A is still an error" \
+      "rc=1|0" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c SKIPPED)"
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"

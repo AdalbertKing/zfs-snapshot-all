@@ -404,15 +404,25 @@ run_zfs() {
 # relationship's job (-L) skips it -- but ONLY on ZFS's own word "dataset does not exist" (LC_ALL=C),
 # probed after the failure. Any other failure (ssh, permission, pool) stays an error. A target that
 # never appears is reported by the monitor; a run without -L (by hand) stays loud.
+#
+# #99 (a firm's first replica run, 2026-12-03): a replica's prune of its MEDIUM runs right after
+# a copy that had nothing to send (the source had no snapshot yet), so <medium>/<source> did not
+# exist, the listing failed and the whole run was rc=1 -- the medium was never recorded current.
+# gen-cron gives a replica's prune -A ("an absent dataset is nothing to prune"): the same skip,
+# on the same ZFS word, for a job that is not a relationship's.
 absent_for_relation() {   # <dataset> <ruser> <rhost> -> 0 = skip it
-    [ -n "${PAIR_LABEL:-}" ] || return 1
+    [ -n "${PAIR_LABEL:-}" ] || [ "$ABSENT_OK" = true ] || return 1
     local out
     out=$(LC_ALL=C run_zfs "$2" "$3" list -H -o name "$1" 2>&1) && return 1
     case "$out" in *"dataset does not exist"*) return 0 ;; esac
     return 1
 }
 skip_absent() {   # <dataset> <ruser> <rhost>
-    echo "SKIPPED: ${3:+$2@$3:}$1 does not exist -- nothing to prune (relationship $PAIR_LABEL: its first copy creates it; if it never appears, the monitor reports it)" >&2
+    if [ -n "${PAIR_LABEL:-}" ]; then
+        echo "SKIPPED: ${3:+$2@$3:}$1 does not exist -- nothing to prune (relationship $PAIR_LABEL: its first copy creates it; if it never appears, the monitor reports it)" >&2
+    else
+        echo "SKIPPED: ${3:+$2@$3:}$1 does not exist -- nothing to prune (-A: a copy creates it once its source has a snapshot to send)" >&2
+    fi
 }
 
 # Destroy exactly one snapshot (local or remote), returning zfs's exit status.
@@ -566,6 +576,7 @@ usage() {
     echo "   or: $0 -G [-R] [-n] [-F] [-p PORT] [-k known_hosts] [-c CIPHER] [-K KEYFILE] [-O ssh_opt]... [-P prefix:keep]... [-L LABEL] <comma-separated list of datasets> <pattern> -H<N> -D<N> -W<N> -M<N> -Y<N>  (cascading GFS ladder, see header)"
     echo "   dataset entries may be remote: [user@]host:dataset (user defaults to root)"
     echo "   -F clear-cut: zfs destroy -R (also removes descendant snapshots and dependent clones)"
+    echo "   -A a dataset that does not exist is nothing to prune: SKIPPED, not an error (a replica medium before its first copy)"
     echo "   -B bookmark mode: prune snapsend.sh/snapget.sh's per-target bookmarks instead of snapshots"
     echo "   -G GFS ladder: -H/-D/-W/-M/-Y become cascading tiers instead of a flat summed count"
     echo "   -c/-K/-O: SSH cipher / private key / extra -o option, same as snapsend.sh/snapget.sh"
@@ -1219,6 +1230,9 @@ fi
 recurse=false
 # -L, the relationship this invocation belongs to. Empty means ungated.
 PAIR_LABEL=""
+# -A (#99): a dataset that does not exist is nothing to prune (a replica's medium before
+# its first copy of that source). Same probe as -L's, see absent_for_relation.
+ABSENT_OK=false
 
 # Consume leading option flags, in any order. -p/-k take an argument and accept
 # both the split (-p 2222) and attached (-p2222) forms. Anything that is not a
@@ -1231,6 +1245,7 @@ while [ "$#" -gt 0 ]; do
         # =atomic/=flat distinction to make.
         -R|--recursive) recurse=true; shift ;;
         -n) DRY_RUN=true; shift ;;
+        -A) ABSENT_OK=true; shift ;;
         -F) CLEARCUT=true; shift ;;
         -B) BOOKMARK_MODE=true; shift ;;
         -G) GFS_MODE=true; shift ;;
