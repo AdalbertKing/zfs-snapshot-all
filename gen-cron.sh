@@ -1210,6 +1210,86 @@ ssh_cfg_opt_ok() {   # <NAME=VALUE> -> 0, or the reason on stdout and rc 1
     return 1
 }
 
+# THE CHECKED WORDS ARE THE EXECUTED WORDS (REV-20261204-B56, design 64ffdbc3 accepted
+# with change). A flags string is kept as the engine's argv, one word per blank-separated
+# token: everything in this file -- flags_opt_pairs, the -O allowlist, the -E family
+# check, --reconcile -- reads it with read -a. The cron line is read by /bin/sh, which
+# also removes quotes, expands $ and backslashes, and globs. Round 2's reproducer:
+# flags="'-O' StrictHostKeyChecking=no" -- read -a sees no -O, sh hands the engine one.
+# So, two halves:
+#   flags_words_ok  every word outside an -X pattern uses only letters, digits and
+#                   . _ / @ : = , + - (the ssh_flags set), so sh changes nothing in it
+#                   and splits where read -a splits; anything else is refused by name.
+#                   An -X pattern is a regular expression (`-swap$`, `^rpool/z.*`,
+#                   `x{2,3}`) and keeps its characters, except a single quote (it could
+#                   not be carried inside the replica's sh -c '...') and % (cron turns
+#                   it into a newline).
+#   flags_sh        when the string reaches a cron line, a word outside that set (by now
+#                   only an -X pattern) is double-quoted with \ " $ ` escaped, so sh
+#                   gives the engine exactly that word. It works one level down too,
+#                   inside the single-quoted sh -c of a replica, which has no ' to break.
+# A string made only of plain words is pasted unchanged: no line on the estate moves.
+flags_plain_word() {   # <word> <ctx> -> die unless sh leaves the word as it is
+    case "$1" in
+        *[!A-Za-z0-9._/@:=,+-]*)
+            die "$2: flags word '$1' -- outside an -X pattern a word may use letters, digits and . _ / @ : = , + - only. A quote, backslash, \$, \`, * ? [, ~, #, % or blank there is read by the shell that runs the cron line, so the engine would get other words than the ones checked here." ;;
+    esac
+}
+flags_xpat_ok() {   # <pattern> <ctx>
+    case "$1" in
+        *"'"*) die "$2: -X pattern '$1' has a single quote -- it cannot be carried into the cron line (a replica runs inside sh -c '...'). Write the pattern without it." ;;
+        *%*)   die "$2: -X pattern '$1' has a % -- cron turns % into a newline. Write the pattern without it." ;;
+    esac
+}
+flags_words_ok() {   # <flags> <ctx> -> die on a word the cron line's shell would change
+    local t rest c pre i=0 n want="" opts=1
+    local -a toks=()
+    read -r -d '' -a toks <<< "$1" || true
+    n=${#toks[@]}
+    while [ "$i" -lt "$n" ]; do
+        t="${toks[$i]}"; i=$((i + 1))
+        if [ -n "$want" ]; then
+            if [ "$want" = X ]; then flags_xpat_ok "$t" "$2"; else flags_plain_word "$t" "$2"; fi
+            want=""; continue
+        fi
+        if [ "$opts" -eq 0 ]; then flags_plain_word "$t" "$2"; continue; fi
+        case "$t" in
+            --) opts=0; continue ;;
+            -?*) ;;
+            *) flags_plain_word "$t" "$2"; continue ;;
+        esac
+        # An option cluster, walked as flags_opt_pairs walks it: the word up to an
+        # argument letter is plain; an argument attached to X is a pattern.
+        rest="${t#-}"; pre="-"
+        while [ -n "$rest" ]; do
+            c="${rest%"${rest#?}"}"; rest="${rest#?}"; pre="$pre$c"
+            case "$FLAGS_ARG_LETTERS" in
+                *"$c"*)
+                    if [ -z "$rest" ]; then want="$c"
+                    elif [ "$c" = X ]; then flags_plain_word "$pre" "$2"; flags_xpat_ok "$rest" "$2"; pre=""
+                    fi
+                    break ;;
+            esac
+        done
+        [ -z "$pre" ] || flags_plain_word "$t" "$2"
+    done
+}
+flags_sh() {   # <flags, argv words> -> the same words as /bin/sh text
+    case "$1" in *[!A-Za-z0-9._/@:=,+\ -]*) ;; *) printf '%s' "$1"; return 0 ;; esac
+    local t q out=""
+    local -a toks=()
+    read -r -d '' -a toks <<< "$1" || true
+    for t in "${toks[@]}"; do
+        case "$t" in
+            *[!A-Za-z0-9._/@:=,+-]*)
+                q="${t//\\/\\\\}"; q="${q//\"/\\\"}"; q="${q//\$/\\\$}"; q="${q//\`/\\\`}"
+                t="\"$q\"" ;;
+        esac
+        out="${out:+$out }$t"
+    done
+    printf '%s' "$out"
+}
+
 lint_flags() {
     local flags="$1" ctx="$2" dst="${3:-}" tok letters _l _a
     # REV-20261106-190: 'flags' is pasted into a root crontab line as it stands.
@@ -1229,6 +1309,9 @@ lint_flags() {
         [ "$_l" = O ] || continue
         _a=$(ssh_cfg_opt_ok "$_a") || die "$ctx: flags -O $_a"
     done < <(flags_opt_pairs "$flags")
+    # After the -E and -O checks, so their own messages stay what they were; a word the
+    # cron line's shell would change is refused here whatever those walks saw in it.
+    flags_words_ok "$flags" "$ctx"
     letters="$(flags_opt_letters "$flags")"
     for tok in $letters; do
         case "$tok" in
@@ -2949,6 +3032,7 @@ build_snaponly_section() {
             flags="$(maybe_add_quiesce "$flags" "$quiesce")"
             [ -n "$ssh_flags" ] && flags="${flags:+$flags }$ssh_flags"
             flags="${flags:+$flags }-L $pair_label"
+            flags_words_ok "$flags" "$tctx"
             local label raw_notify word notify
             label="$(notify_label "$sec")" || label=""
             raw_notify="$(resolve_field notify_raw "$sec" "$tmpl" "")" || raw_notify=""
@@ -3994,7 +4078,7 @@ emit_send() {
             local_base="$PULL_LOCAL_BASE"
             local cmd
             cmd="$REPO_DIR/snapget.sh -m \"$prefix\""
-            [ -n "$flags" ] && cmd="$cmd $flags"
+            [ -n "$flags" ] && cmd="$cmd $(flags_sh "$flags")"
             cmd="$cmd \"$dst\""
             [ -n "$local_base" ] && cmd="$cmd \"$local_base\""
             cmd="$(media_bracket "$media" "$local_base" "${plabel:-$label}" "$cmd")"
@@ -4062,7 +4146,7 @@ emit_send() {
         local cmd engine=snapsend.sh
         [ -n "$dst" ] && [[ "$dst" != *:* ]] && [[ "$dst" != *@* ]] && engine=snapget.sh
         cmd="$REPO_DIR/$engine -m \"$prefix\""
-        [ -n "$flags" ] && cmd="$cmd $flags"
+        [ -n "$flags" ] && cmd="$cmd $(flags_sh "$flags")"
         cmd="$cmd \"$src\""
         [ -n "$dst" ] && cmd="$cmd \"$dst\""
         # The LANDING dataset, not just the pool: snapsend composes dst/src, and
@@ -4274,7 +4358,7 @@ emit_snaponly() {
     for e in "${SNAPONLY_ENTITIES[@]+"${SNAPONLY_ENTITIES[@]}"}"; do
         IFS="$SEP" read -r scope tier schedule prefix flags notify <<< "$e"
         cmd="$REPO_DIR/snapget.sh -s -m \"$prefix\""
-        [ -n "$flags" ] && cmd="$cmd $flags"
+        [ -n "$flags" ] && cmd="$cmd $(flags_sh "$flags")"
         cmd="$cmd \"$scope\""
         JOB_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(pve_guard_spec "${scope%%:*}" "${scope#*:}")")")
     done
@@ -4854,7 +4938,7 @@ replica_engine_cmd() {   # <prefix> <recursive> <hist> <flags> <source> <dst> [p
     else c="$REPO_DIR/snapget.sh -m \"$prefix\" -M"; fi
     [ "$recursive" = "1" ] && c="$c -R"
     [ -n "$hist" ] && c="$c $hist"
-    [ -n "$flags" ] && c="$c $flags"
+    [ -n "$flags" ] && c="$c $(flags_sh "$flags")"
     printf '%s "%s" "%s"' "$c" "$src" "$dst"
 }
 
