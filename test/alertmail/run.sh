@@ -3764,6 +3764,26 @@ else
 fi
 rm -rf "$E55D"
 
+# D2 (audit 2026-12-04): the legacy /etc/zfs-alert.conf is read as DATA. It was sourced
+# with `.`, so any line in it ran as root in every alert script. A command in it must not
+# run; the ZFS_*=value lines still apply (quotes, export, a trailing comment, last wins).
+d2_dir=$(mktemp -d)
+printf '%s\n' '# comment' 'ZFS_ALERT_MODE=daily' 'export ZFS_WARN_MODE="weekly"   # c' \
+    "ZFS_X=\$(touch $d2_dir/m1)" "touch $d2_dir/m2" 'ZFS_ALERT_COOLDOWN=60 # cool' 'ZFS_ALERT_MODE=immediate' > "$d2_dir/c"
+d2_out=$( env -u ZFS_ALERT_MODE -u ZFS_WARN_MODE -u ZFS_ALERT_COOLDOWN ZFS_ALERT_CONF="$d2_dir/c" SETTINGS_FILE="$d2_dir/none" \
+          bash -c '. "$1"; printf "%s|%s|%s|%s" "$ZFS_ALERT_MODE" "$ZFS_WARN_MODE" "$ZFS_ALERT_COOLDOWN" "$ZFS_X"' _ "$HS/alert-env.sh" 2>&1 )
+if [ ! -e "$d2_dir/m1" ] && [ ! -e "$d2_dir/m2" ]; then
+    ok "D2: a command in zfs-alert.conf does not run"
+else
+    bad "D2: a command in zfs-alert.conf does not run" "marker created: $(ls "$d2_dir")"
+fi
+if [ "${d2_out%%|\$(touch*}" = "immediate|weekly|60" ]; then
+    ok "D2: ZFS_*=value lines still apply (last wins, quotes, export, comment)"
+else
+    bad "D2: ZFS_*=value lines still apply" "$d2_out"
+fi
+rm -rf "$d2_dir"
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

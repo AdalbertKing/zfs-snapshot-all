@@ -128,6 +128,8 @@ d6dir="$(mktemp -d)"; mkdir -p "$d6dir/bin"
 printf '#!/bin/sh\nif [ "$1" = -u ]; then echo "$D6_UID"; else exec /usr/bin/id "$@"; fi\n' > "$d6dir/bin/id"
 chmod +x "$d6dir/bin/id"
 cat > "$d6dir/c.conf" <<'EOF'
+[defaults]
+	host_label = d6
 [template:hourly]
 	send_schedule = 0 * * * *
 	prefix        = a_

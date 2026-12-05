@@ -18582,6 +18582,24 @@ settings_row() {   # <key> -> "default|kind|applies|help" or rc 1
     return 1
 }
 
+# D2 (audit 2026-12-04): /etc/zfs-alert.conf is read as data, the same reader as
+# hostscripts/alert-env.sh (_alert_conf_read): plain ZFS_*=value lines, the last wins.
+settings_alert_conf_value() {   # <file> <VAR> -> value (empty when absent)
+    _settings_alert_conf_read "$1" | awk -F'\t' -v n="$2" '$1 == n { v = $2 } END { printf "%s", v }'
+}
+_settings_alert_conf_read() {
+    awk '
+        { line = $0; sub(/^[ \t]+/, "", line); ex = 0
+          if (line ~ /^export[ \t]+/) { ex = 1; sub(/^export[ \t]+/, "", line) }
+          if (line !~ /^ZFS_[A-Z0-9_]*=/) next
+          n = line; sub(/=.*/, "", n); v = line; sub(/^[^=]*=/, "", v)
+          if (v ~ /^"[^"]*"[ \t]*(#.*)?$/)            { sub(/^"/, "", v); sub(/"[ \t]*(#.*)?$/, "", v) }
+          else if (v ~ /^\047[^\047]*\047[ \t]*(#.*)?$/) { sub(/^\047/, "", v); sub(/\047[ \t]*(#.*)?$/, "", v) }
+          else { sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v) }
+          gsub(/\t/, " ", v)
+          print n "\t" v "\t" ex }' "$1"
+}
+
 # -> "<value>\t<source>" ; source: file | zfs-alert.conf | default
 settings_effective() {
     local k="$1" row def v cv
@@ -18590,8 +18608,9 @@ settings_effective() {
     v=$(settings_get "$k" "")
     if [ -n "$v" ]; then printf '%s\tfile\n' "$v"; return 0; fi
     cv=$(settings_alert_conf_var "$k")
-    if [ -n "$cv" ] && [ -r /etc/zfs-alert.conf ]; then
-        v=$( ( . /etc/zfs-alert.conf >/dev/null 2>&1; eval "printf '%s' \"\${$cv:-}\"" ) )
+    local _ac="${ZFS_ALERT_CONF:-/etc/zfs-alert.conf}"
+    if [ -n "$cv" ] && [ -r "$_ac" ]; then
+        v=$(settings_alert_conf_value "$_ac" "$cv")
         if [ -n "$v" ]; then
             [ "$k" = alerts.repeat_after ] && case "$v" in *[!0-9]*) ;; *) v="$((v / 60))m" ;; esac
             printf '%s\tzfs-alert.conf\n' "$v"; return 0

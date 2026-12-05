@@ -14711,6 +14711,16 @@ st_run() {   # <args...> -> output (+ APPLY lines from the stubs)
       settings_rewrite_host_line() { echo "APPLY host $1 $2"; }
       cmd_settings "$@" ) 2>&1
 }
+# D2 (audit 2026-12-04): the setting not in settings.ini comes from zfs-alert.conf, read as
+# data -- a command in that file does not run.
+printf '%s\n' 'ZFS_ALERT_MODE=immediate' "ZFS_ALERT_EMAIL=\$(touch $ST/d2m)" "touch $ST/d2m2" > "$ST/ac"
+printf '[alerts]\ndigest_time = 07:00\n' > "$ST/settings.ini"
+SPD2=$(ZFS_ALERT_CONF="$ST/ac" st_run)
+if printf '%s' "$SPD2" | grep -qE 'alerts\.errors +immediate +\(zfs-alert\.conf\)' && [ ! -e "$ST/d2m" ] && [ ! -e "$ST/d2m2" ]; then
+    ok "D2: settings read zfs-alert.conf as data (the value shows, no command runs)"
+else
+    bad "D2: settings read zfs-alert.conf as data" "$(printf '%s' "$SPD2" | grep -E 'errors|email') markers: $(ls "$ST")"
+fi
 printf '[alerts]\nemail = a@b.pl\n' > "$ST/settings.ini"
 SP1=$(st_run); SP2=$(st_run set alerts.digest_time=06:30 monitor.interval=10m); SP3=$(st_run set alerts.digest_time=25:00)
 SP4=$(st_run set alerts.digest_time=06:30 monitor.interval=10m capacity.threshold=85 --yes)
