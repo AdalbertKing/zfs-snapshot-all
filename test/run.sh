@@ -120,6 +120,30 @@ env_out="$(gen "$pathcfg")"
 check "env out-ranks config"      "$env_out" "/REPO/snapsend.sh"
 rm -f "$pathcfg"
 
+# D6 (audit 2026-12-04): with no CRON_LOG= and no [defaults] cron_log, root's log is the
+# default for root only. Another account (the delegated one) gets its own home -- a run of the
+# generator as that account wrote /root/scripts/cron.log into every job line. `id` is stubbed so
+# the case does not depend on who runs the suite.
+d6dir="$(mktemp -d)"; mkdir -p "$d6dir/bin"
+printf '#!/bin/sh\nif [ "$1" = -u ]; then echo "$D6_UID"; else exec /usr/bin/id "$@"; fi\n' > "$d6dir/bin/id"
+chmod +x "$d6dir/bin/id"
+cat > "$d6dir/c.conf" <<'EOF'
+[defaults]
+	host_label = d6
+[template:hourly]
+	send_schedule = 0 * * * *
+	prefix        = a_
+[dataset:tank/x]
+	use_template = hourly
+EOF
+d6_out="$(env -u REPO_DIR -u NOTIFY_SCRIPT -u WARN_SCRIPT -u DIGEST_SCRIPT -u CRON_LOG \
+    D6_UID=1000 HOME=/home/zfsbackup PATH="$d6dir/bin:$PATH" bash "$GEN" -c "$d6dir/c.conf" 2>&1)"
+check "D6: another account, no cron_log -> its home" "$d6_out" "/home/zfsbackup/cron.log"
+d6_root="$(env -u REPO_DIR -u NOTIFY_SCRIPT -u WARN_SCRIPT -u DIGEST_SCRIPT -u CRON_LOG \
+    D6_UID=0 HOME=/root PATH="$d6dir/bin:$PATH" bash "$GEN" -c "$d6dir/c.conf" 2>&1)"
+check "D6: root, no cron_log -> root's log" "$d6_root" "/root/scripts/cron.log"
+rm -rf "$d6dir"
+
 # ---- the host settings file is a fallback, never a widening ----------------
 #
 # Reviewer contract, 2026-08-26: `settings.ini` supplies `quiesce` ONLY when the

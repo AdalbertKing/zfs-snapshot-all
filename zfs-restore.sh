@@ -1355,29 +1355,21 @@ restore_resolve_token() {   # <config> <token>
     local config="$1" tok="$2"
     case "$tok" in
         *@*)
-            die "restore: '$tok' looks like user@host:dataset -- transport addressing is not part of the public restore surface (R-025). Address the backup by its relation: 'restore <label>' or 'restore <label>:<dataset>'; labels come from 'restore --plan'." ;;
+            die "restore: '$tok' looks like user@host:dataset -- transport addressing is not part of the public restore surface (R-025). Address the backup by its relation: 'restore <label>' or 'restore <label> --target <dataset>'; labels come from 'restore --plan'." ;;
     esac
-    # ZFS dataset names legally contain ':' (pc_is_dataset accepts it), so a
-    # token with a colon is AMBIGUOUS between label:dataset and a verbatim
-    # managed path -- the reviewer's discriminator on #132: a legal copy
-    # location `.../pool/data:archive` was split at the first colon and refused
-    # while sitting right there in CONFIG. The rule stays "never guess":
-    #   1. an EXACT verbatim match against the managed locations wins -- it is
-    #      deterministic and local;
-    #   2. otherwise the label:dataset reading applies;
-    #   3. if BOTH readings resolve, that is a genuine ambiguity and it
-    #      REFUSES, naming the two readings -- a guess here aims a recovery.
+    # ZFS dataset names legally contain ':' (pc_is_dataset accepts it). The
+    # `label:dataset` reading split such a name at the first colon (#132), which
+    # is why the owner retired it (2026-08-30: accepted for one release, then
+    # removed). D3 (audit 2026-12-04) removes it: a token with a colon is a
+    # managed location VERBATIM, or it is refused naming the flag form.
     local label="" want=""
     case "$tok" in
         *:*)
             if restore_resolve_try "$config" "" "$tok" >/dev/null; then
-                if restore_resolve_try "$config" "${tok%%:*}" "${tok#*:}" >/dev/null; then
-                    die "restore: '$tok' is ambiguous -- it matches a managed location verbatim AND parses as relation '${tok%%:*}' + dataset '${tok#*:}', which also resolves. Refusing to choose: use 'restore --plan' to see both and address the one you mean unambiguously."
-                fi
                 restore_resolve_try "$config" "" "$tok"
                 return 0
             fi
-            label="${tok%%:*}"; want="${tok#*:}" ;;
+            die "restore: '$tok' -- 'label:dataset' is a retired spelling (owner decision 2026-08-30) and is no longer read. Give the relationship on its own and the dataset with a flag: restore ${tok%%:*} --target ${tok#*:}" ;;
         */*) want="$tok" ;;
         *)   label="$tok" ;;
     esac
@@ -2310,7 +2302,21 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         esac
     else
         point="${RESTORE_POINT_NAME:-}"
-        [ -n "$point" ] || point="$(printf '%s\n' "$snaps" | tail -1)"
+        if [ -z "$point" ]; then
+            # R9 (audit 2026-12-04): the newest point by the same picker as --at, with the
+            # ceiling raised -- `tail -1` resolved a shared newest creation by list order.
+            local _nrow
+            _nrow="$(restore_at_pick 99999999999 "$rows")"; local _nrc=$?
+            case "$_nrc" in
+                0) point="$(printf '%s' "$_nrow" | awk -F'\t' '{print $1}' | awk -F'@' '{print $2}')" ;;
+                2) RESTORE_ONE_VERDICT="two snapshots share the newest creation time on '$copy', so the newest recovery point is a tie -- the NAME is not a tie-breaker"
+                   log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Name one with --snapshot. Nothing was changed."
+                   return 1 ;;
+                *) RESTORE_ONE_VERDICT="no snapshot of '$copy' has a readable creation time"
+                   log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing was changed."
+                   return 1 ;;
+            esac
+        fi
     fi
 
     # ---- 2. unambiguous under the engine's rule ----------------------------
@@ -5327,27 +5333,12 @@ cmd_restore() {
         esac
         [ "$plan" -eq 0 ] || die "restore: --plan and a destination. The planner reads; it has nothing to say about a machine it would not write to. Drop one."
         [ -z "$snapshot" ] || die "restore: --snapshot names one exact snapshot on one copy; with a destination the recovery point is still resolved on the SOURCE relation's copy, so say --at instead, or drop the destination."
-        # THE COLON IS RETIRED (owner decision 2026-08-30). It is still read for
-        # one release, because it is a public spelling that appears in this
-        # project's own documents and in the 2026-08-28 two-host transcript --
-        # but it warns, because ':' is legal inside a ZFS dataset name and the
-        # ambiguity that made the owner replace it was not theoretical: it split
-        # a legal copy location `.../pool/data:archive` at the first colon and
-        # refused it while it sat in CONFIG (#132).
+        # THE COLON IS RETIRED (owner decision 2026-08-30: read for one release
+        # with a warning, then removed). Removed by D3 (audit 2026-12-04): ':' is
+        # legal inside a ZFS dataset name, and the reading split a legal copy
+        # location `.../pool/data:archive` at the first colon (#132).
         case "$addr$dest_addr" in
-            *:*) warn "restore: 'label:dataset' is the retired spelling and will be removed. Say the datasets with flags instead: restore ${addr%%:*} ${dest_addr%%:*} --target <dataset>[,<dataset>...] [--onto <dataset>[,<dataset>...]]" ;;
-        esac
-        case "$addr" in
-            *:*) case "$dest_addr" in
-                     *:*) ;;
-                     *) die "restore: '$addr' names a dataset and '$dest_addr' does not. Name both sides, or neither -- a half-specified pair is the shape that lands data on a path nobody chose." ;;
-                 esac ;;
-            *)  case "$dest_addr" in
-                    *:*) die "restore: '$dest_addr' names a dataset and '$addr' does not. Either name both sides, or give two bare relations -- which recovers every dataset of '$addr' onto '${dest_addr}' at the SAME paths." ;;
-                esac ;;
-        esac
-        [ -z "$onto_list" ] || case "$addr$dest_addr" in
-            *:*) die "restore: --onto and the retired 'label:dataset' spelling both say where the recovery lands. Give one -- and --onto is the one that stays." ;;
+            *:*) die "restore: 'label:dataset' is a retired spelling (owner decision 2026-08-30) and is no longer read. Say the datasets with flags: restore ${addr%%:*} ${dest_addr%%:*} --target <dataset>[,<dataset>...] [--onto <dataset>[,<dataset>...]]" ;;
         esac
     fi
 
@@ -5452,7 +5443,7 @@ cmd_restore() {
             # A destructive-capable form needs exactly one dataset: restoring a
             # WHOLE relation to one snapshot name would revive the false idea
             # that equal names are one atomic event (measured otherwise on pve2).
-            [ "$_rc_n" -eq 1 ] || die "restore: '$addr' selects $_rc_n datasets -- with --snapshot give one dataset (label:dataset), not a whole relation"
+            [ "$_rc_n" -eq 1 ] || die "restore: '$addr' selects $_rc_n datasets -- with --snapshot give one dataset (--target DATASET), not a whole relation"
             dataset=$(printf '%s' "$_rc_sel" | cut -f1)
         elif [ "$plan" -eq 1 ]; then
             if [ "$_rc_n" -eq 1 ]; then
@@ -5557,7 +5548,7 @@ cmd_restore() {
     # read-only half of the same verb rather than a different one.
 
     if [ "$plan" -ne 1 ]; then
-        [ -n "$snapshot" ] || die "restore: give --plan to see what could be restored, or --snapshot=NAME (with --dataset=) to restore one safely into the restore namespace. Destructive recovery of the original path has no public grammar yet -- the owner is still deciding it."
+        [ -n "$snapshot" ] || die "restore: give --plan to see what could be restored, or --snapshot=NAME (with --dataset=) to restore one safely into the restore namespace. Recovery onto the original path is 'restore RELATION [--target DATASET,...] [--at=TIME] --yes' (COMMANDS, section 4)."
         cmd_restore_safe "$dataset" "$snapshot" "$config" "$yes"
         return
     fi

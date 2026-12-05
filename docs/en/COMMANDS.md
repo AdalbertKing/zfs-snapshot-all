@@ -105,7 +105,7 @@ can differ by a time zone between hosts.
 
 ```bash
 zfs-backup.sh restore RELATION --yes                      # the whole relation, the latest point
-zfs-backup.sh restore RELATION:DATASET --yes              # one dataset
+zfs-backup.sh restore RELATION --target DATASET --yes     # one dataset
 zfs-backup.sh restore RELATION --target ds1,ds2 --yes     # selected ones
 zfs-backup.sh restore RELATION --at="2026-08-10 12:00" --yes
 ```
@@ -122,8 +122,11 @@ the same list goes to the run's log. The GUI shows it in the window before "Run"
 
 ```bash
 zfs-backup.sh restore FROM TO --yes                   # the same paths
-zfs-backup.sh restore FROM:ds TO:ds2 --yes            # a different path
+zfs-backup.sh restore FROM TO --target ds --onto ds2 --yes   # a different path
 ```
+
+The colon spelling (`RELATION:DATASET`, `FROM:ds TO:ds2`) is no longer read: a ZFS dataset name
+may contain `:`, so it was retired (2026-08-30) and is now refused with the flag form above.
 
 `TO` is a **pairing label** (the name under which the collector knows a paired machine), never an arbitrary host. That is, a machine the
 collector is already paired with, has a pinned key for, and can ask for consent. You

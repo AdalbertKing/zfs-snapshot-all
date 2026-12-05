@@ -1111,7 +1111,7 @@ create_snapshot() {
 # so nothing is created twice.
 snapshot_only_dataset() {
     local src_dataset="$1" remote_user="$2" remote_host="$3" snapshot
-    validate_remote_host "$remote_user" "$remote_host"
+    validate_remote_host "$remote_user" "$remote_host" || return 1
     check_pool_health "$src_dataset" "$remote_user" "$remote_host"
     probe_dataset "$src_dataset" "$remote_user" "$remote_host" "source dataset"
     case $? in
@@ -1653,7 +1653,7 @@ process_dataset() {
     # Local shadow: -T's auto-check below may flip THIS dataset to
     # skip-intermediates without touching the global. Mirrors snapsend.sh.
     local SKIP_INTERMEDIATES=$SKIP_INTERMEDIATES
-    validate_remote_host "$remote_user" "$remote_host"
+    validate_remote_host "$remote_user" "$remote_host" || return 1
     [ -n "$remote_host" ] && check_pool_health "$src_dataset" "$remote_user" "$remote_host"
     check_pool_health "$tgt_dataset" "" ""
     log 3 "================================================"

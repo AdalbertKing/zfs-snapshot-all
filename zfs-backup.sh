@@ -11133,7 +11133,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     echo "  Target:           ${target:-(none -- snapshots stay on the source, nothing is copied)}"
     for r in "${roots[@]}"; do
         local_backup_same_pool "$r" "$target" \
-            && echo "  Warning:          source '$r' and target share pool '${target%%/*}' -- a pool failure hits both (a fact, not a ban)"
+            && echo "  Note:             target '$target' is in the same pool as source '$r'."
     done
     echo "  Preset:           $profile"
     # REV-102: the two independent retention policies, both from the same preset
@@ -15359,19 +15359,13 @@ cmd_activate_client() {
         return 0
     fi
     log "client '$name' active (cron runs over endpoint '$(endpoint_display)')."
-    activate_first_copies "$name"
-}
-
-# activate_first_copies <name> (owner note 12, 2026-10-08) -- one run of every
-# source dataset's finest copy job, right after activation. The seed's base can be
-# an OLD source snapshot (pve11b: automated_hourly from 20 days before), so until
-# the first cron tick a fresh relationship read as CRITICAL on the age monitor and
-# would alert. The same run add-source makes for a dataset it adds.
-activate_first_copies() {
-    local name="$1" ds
-    while IFS= read -r ds; do
-        [ -n "$ds" ] && add_source_first_copy "$name" "$ds" activate-client
-    done < <(relation_copy_sources "$name")
+    # D1 (audit 2026-12-04; owner 2026-11-01, variant C point 5: the first copy "czeka na
+    # termin"). Activation no longer runs each source's copy job at once
+    # (the immediate copy of owner note 12, 2026-10-08, is removed): the first copy is the
+    # first cron run. The reason it existed -- an old seed base reading CRITICAL until that
+    # run -- is gone with U137 C2: every tier's monitor counts from the relationship's start
+    # (monitor_since, -S) and says WAITING until its warn threshold.
+    log "client '$name': the first copy of each source runs at its cron time; nothing was copied now."
 }
 
 # ------------------------------------------------------------------------------
@@ -18504,20 +18498,6 @@ cmd_add_source() {
     log "add-source: '$ds' is now part of '$name'; its first copy / snapshot is the next cron run -- nothing was sent now."
 }
 
-# relation_copy_sources <name> -> one source dataset per line: what the copy
-# (snapget) jobs of this relationship in the installed managed cron block pull.
-relation_copy_sources() {
-    local tab
-    tab=$(crontab_for_target 2>/dev/null) || tab=""
-    printf '%s\n' "$tab" | sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
-        | grep -F -- " -L $1 " | grep -E 'snapget\.sh' \
-        | grep -oE '"[^" ]+@[^" ]+:[^" ]+"' | sed -E 's/^"[^:]*:(.*)"$/\1/' | sort -u
-}
-
-# add_source_first_copy <name> <dataset> [verb] -- runs that dataset's FINEST copy
-# job once, now: one whose hour field is `*` (it runs every hour) if there is one,
-# else the first -- not merely the first line found. [verb] only names the caller
-# in its messages (add-source, activate-client).
 # ---------------------------------------------------------------------------
 # settings -- THE HOST SETTINGS FILE (owner 2026-10-19: "nowy plik ustawień z
 # sekcjami", "ustawienia F10"). /etc/zfs-snapshot-all/settings.ini (SETTINGS_FILE)
@@ -18582,6 +18562,24 @@ settings_row() {   # <key> -> "default|kind|applies|help" or rc 1
     return 1
 }
 
+# D2 (audit 2026-12-04): /etc/zfs-alert.conf is read as data, the same reader as
+# hostscripts/alert-env.sh (_alert_conf_read): plain ZFS_*=value lines, the last wins.
+settings_alert_conf_value() {   # <file> <VAR> -> value (empty when absent)
+    _settings_alert_conf_read "$1" | awk -F'\t' -v n="$2" '$1 == n { v = $2 } END { printf "%s", v }'
+}
+_settings_alert_conf_read() {
+    awk '
+        { line = $0; sub(/^[ \t]+/, "", line); ex = 0
+          if (line ~ /^export[ \t]+/) { ex = 1; sub(/^export[ \t]+/, "", line) }
+          if (line !~ /^ZFS_[A-Z0-9_]*=/) next
+          n = line; sub(/=.*/, "", n); v = line; sub(/^[^=]*=/, "", v)
+          if (v ~ /^"[^"]*"[ \t]*(#.*)?$/)            { sub(/^"/, "", v); sub(/"[ \t]*(#.*)?$/, "", v) }
+          else if (v ~ /^\047[^\047]*\047[ \t]*(#.*)?$/) { sub(/^\047/, "", v); sub(/\047[ \t]*(#.*)?$/, "", v) }
+          else { sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v) }
+          gsub(/\t/, " ", v)
+          print n "\t" v "\t" ex }' "$1"
+}
+
 # -> "<value>\t<source>" ; source: file | zfs-alert.conf | default
 settings_effective() {
     local k="$1" row def v cv
@@ -18590,8 +18588,9 @@ settings_effective() {
     v=$(settings_get "$k" "")
     if [ -n "$v" ]; then printf '%s\tfile\n' "$v"; return 0; fi
     cv=$(settings_alert_conf_var "$k")
-    if [ -n "$cv" ] && [ -r /etc/zfs-alert.conf ]; then
-        v=$( ( . /etc/zfs-alert.conf >/dev/null 2>&1; eval "printf '%s' \"\${$cv:-}\"" ) )
+    local _ac="${ZFS_ALERT_CONF:-/etc/zfs-alert.conf}"
+    if [ -n "$cv" ] && [ -r "$_ac" ]; then
+        v=$(settings_alert_conf_value "$_ac" "$cv")
         if [ -n "$v" ]; then
             [ "$k" = alerts.repeat_after ] && case "$v" in *[!0-9]*) ;; *) v="$((v / 60))m" ;; esac
             printf '%s\tzfs-alert.conf\n' "$v"; return 0
@@ -18843,39 +18842,6 @@ cmd_run_relation() {
     [ "$fail_n" -eq 0 ]
 }
 
-add_source_first_copy() {
-    local name="$1" ds="$2" verb="${3:-add-source}" tab line cmd n=0
-    tab=$(crontab_for_target 2>/dev/null) || tab=""
-    line=$(printf '%s\n' "$tab" | sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
-        | grep -F -- " -L $name " | grep -F -- ":$ds\"" | grep -E 'snapget\.sh' \
-        | awk '$2 == "*" && !h { h = $0 } !f { f = $0 } END { print (h != "" ? h : f) }')
-    if [ -z "$line" ]; then
-        warn "$verb: no copy job for '$ds' found in the installed cron -- the dataset IS in the relationship, its first copy runs at the next tick"
-        return 0
-    fi
-    cmd=$(printf '%s' "$line" | sed -E 's/^([^ ]+ ){5}//')
-    # zfs-job.sh EXITS 0 WHATEVER THE ENGINE DID (it reports a failure itself,
-    # through the notify script) -- so the line's own status says nothing.
-    # The engine's rc is the job's END line in its log. Measured on pve10,
-    # 2026-10-08: a refused pull ran under zfs-job.sh with rc=0.
-    local label logf rc
-    label=$(printf '%s' "$cmd" | sed -nE 's/.*zfs-job\.sh "([^"]+)".*/\1/p')
-    logf=$(printf '%s' "$cmd" | sed -nE 's/.* --log=([^ ]+).*/\1/p')
-    if [ "$(cron_target_user)" = root ]; then
-        bash -c "$cmd" </dev/null
-    else
-        su -s /bin/bash "$(cron_target_user)" -c "$cmd" </dev/null
-    fi
-    if [ -n "$label" ] && [ -n "$logf" ]; then
-        rc=$(grep -aF -- "ZFS-JOB END $label rc=" "$logf" 2>/dev/null | tail -1 | sed -E 's/.* rc=//')
-        [ "$rc" = 0 ] && n=1
-    fi
-    if [ "$n" -eq 1 ]; then
-        log "$verb: first copy of '$ds' done"
-    else
-        warn "$verb: the first copy of '$ds' did not finish (see the job log) -- cron runs it again at the next tick"
-    fi
-}
 
 # edit-config [NAME] [--account=USER] [--yes] (2026-10-08, owner: "rob edit-config
 # z dowiazaniem zfs-backup") -- crontab -e for this package's config.
@@ -23001,6 +22967,26 @@ cmd_status_json() {   # [client name]
     fi
 }
 
+# R3 (audit 2026-12-04; decision 2026-08-26: "status must show an outstanding grant
+# loudly"). A restore grant is published on the machine a collector may restore ONTO
+# (`deploy.sh --allow-restore=LABEL`, one file per relationship label). It does not expire,
+# and `status` said nothing about it: only `deploy.sh --show-restore=LABEL`, for a label
+# one already had to know. Read only; the same files and fields deploy.sh reads.
+status_restore_grants() {
+    local dir="${RESTORE_GRANT_DIR:-/var/lib/zfs-snapshot-all/restore-grants}" f label modes at by
+    [ -d "$dir" ] || return 0
+    for f in "$dir"/*; do
+        [ -f "$f" ] || continue
+        label="${f##*/}"
+        modes="$(sed -n 's/^RESTORE_GRANT_MODES="\(.*\)"$/\1/p' "$f" 2>/dev/null | head -1)"
+        at="$(sed -n 's/^RESTORE_GRANT_AT="\(.*\)"$/\1/p' "$f" 2>/dev/null | head -1)"
+        by="$(sed -n 's/^RESTORE_GRANT_BY="\(.*\)"$/\1/p' "$f" 2>/dev/null | head -1)"
+        printf 'RESTORE GRANT OUTSTANDING: %s may restore onto this machine -- permits: %s; granted %s by %s. Take it back: deploy.sh --deny-restore=%s\n' \
+            "$label" "${modes:-<unreadable>}" "${at:-unknown}" "${by:-unknown}" "$label"
+    done
+    return 0
+}
+
 cmd_status() {
     local name="" as_json=0 a
     for a in "$@"; do
@@ -23013,6 +22999,7 @@ cmd_status() {
     done
     [ "$as_json" -eq 1 ] && { cmd_status_json "$name"; return 0; }
     if [ -z "$name" ]; then
+        status_restore_grants
         [ -d "$CLIENTS_DIR" ] || { log "no clients yet"; return 0; }
         local f _st_skip=0 _st_uid
         _st_uid=$(id -u)
@@ -23644,6 +23631,16 @@ must ALREADY be on the new machine (zfs-backup.sh restore <from> <onto>)."
             "[prune:"*)   _h="${_h#[prune:}";   mps="$mps ${_h%]}" ;;
         esac
     done < <(config_sections_of_client "$cronfile" "$from")
+    # R4 (audit 2026-12-04; decision 2026-08-28: "Both verbs are idempotent"). The same
+    # move run again after it completed found no section of '$from' and died. A move
+    # that is already done -- both records say so and the config's sections carry
+    # '$to' -- is reported and ends rc 0, changing nothing.
+    if [ -z "$mds" ] && [ "$(record_get "$from_rec" MOVED_TO)" = "$to" ] \
+       && [ "$(record_get "$to_rec" MOVED_FROM)" = "$from" ] \
+       && config_sections_of_client "$cronfile" "$to" | grep_q '^\[dataset:'; then
+        log "move-to-client: '$from' was already moved onto '$to' ($(record_get "$from_rec" MOVED_AT)) -- nothing to do."
+        return 0
+    fi
     [ -n "$mds" ] || die "move-to-client: $cronfile marks no [dataset:] section as managed by '$from', so there is nothing to hand over."
 
     # The DESTINATION's connection: its key, its pinned host key, its port. Every

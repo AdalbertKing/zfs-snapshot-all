@@ -730,8 +730,14 @@ r1() {   # <strategy> <grant answer> <point> <src> [engine rc] -> "<rc>|<verdict
     : > "$RONE/ran"
     ( set -u
       log(){ shift; printf '%s\n' "$*" >&2; }
-      for _fn in restore_point_unique restore_engine_argv restore_grant_parse restore_grant_require restore_scope_is_root restore_scope_root_repair restore_live_guard restore_local_remount restore_local_rewind restore_remote_rewind restore_copy_has restore_one; do eval "$(product_fn "$RESTORE" "$_fn")"; done
+      for _fn in restore_point_unique restore_at_pick restore_engine_argv restore_grant_parse restore_grant_require restore_scope_is_root restore_scope_root_repair restore_live_guard restore_local_remount restore_local_rewind restore_remote_rewind restore_copy_has restore_one; do eval "$(product_fn "$RESTORE" "$_fn")"; done
       zfs(){ case "$*" in
+               # R9: the default point is picked by creation (restore_at_pick), so the
+               # listing restore_one reads carries the creation and guid columns.
+               *"name,creation,guid"*) [ "${NOSNAP:-0}" -eq 1 ] && return 0
+                                printf 'hdd/copy@automated_daily_2026-08-20_18-00-04\t100\t1\n'
+                                printf 'hdd/copy@automated_daily_2026-08-22_18-00-04\t200\t2\n'
+                                printf 'hdd/copy@automated_daily_2026-08-23_18-00-01\t300\t3\n' ;;
                *"-t snapshot"*) [ "${NOSNAP:-0}" -eq 1 ] && return 0
                                 printf 'hdd/copy@automated_daily_2026-08-20_18-00-04\n'
                                 printf 'hdd/copy@automated_daily_2026-08-22_18-00-04\n'
@@ -866,11 +872,13 @@ r1local() {   # <strategy> [local newest snapshot] [base on the source] -> "<rc>
     : > "$RONE/ran"
     ( set -u
       log(){ shift; printf '%s\n' "$*" >&2; }
-      for _fn in restore_point_unique restore_engine_argv restore_grant_parse restore_grant_require restore_scope_is_root restore_scope_root_repair restore_live_guard restore_local_remount restore_local_rewind restore_remote_rewind restore_copy_has restore_one; do eval "$(product_fn "$RESTORE" "$_fn")"; done
+      for _fn in restore_point_unique restore_at_pick restore_engine_argv restore_grant_parse restore_grant_require restore_scope_is_root restore_scope_root_repair restore_live_guard restore_local_remount restore_local_rewind restore_remote_rewind restore_copy_has restore_one; do eval "$(product_fn "$RESTORE" "$_fn")"; done
       P=automated_daily_2026-08-23_18-00-01
       zfs(){ case "$*" in
                "rollback -r "*)       printf 'ROLLBACK %s\n' "$3" >> "$RONE/ran" ;;
                *"-s createtxg"*)      printf '%s\n' "${LOCAL_NEWEST:-hdd/local/target@$P}" ;;
+               *"name,creation,guid"*) printf 'hdd/copy@automated_daily_2026-08-22_18-00-04\t200\t2\n'
+                                      printf 'hdd/copy@%s\t%s\t3\n' "$P" "${NEWEST_CREATION:-300}" ;;
                *"-t snapshot"*)       printf 'hdd/copy@automated_daily_2026-08-22_18-00-04\n'
                                       printf 'hdd/copy@%s\n' "$P" ;;
                "list -H -o name "*)   printf '%s\n' "${@: -1}" ;;
@@ -887,6 +895,16 @@ r1local() {   # <strategy> [local newest snapshot] [base on the source] -> "<rc>
 }
 r="$(r1local increment)"
 check "one: a local target needs no grant" "0" "$(rc_of "$r")"
+# R9 (audit 2026-12-04): with no point named, the newest by creation -- and two snapshots
+# sharing the newest creation is a tie that refuses, as under --at; `tail -1` took the
+# last row zfs printed.
+r="$(NEWEST_CREATION=200 r1local increment)"
+check "R9: a tie on the newest creation refuses (no point named)" "1" "$(rc_of "$r")"
+case "$(verd_of "$r")" in *"tie"*) ok "R9: ...and the verdict names the tie" ;;
+                          *) bad "R9: ...and the verdict names the tie" "$(verd_of "$r")" ;; esac
+case "$(argv_of "$r")" in "") ok "R9: ...and neither a rollback nor the engine ran" ;;
+                          *) bad "R9: ...and neither a rollback nor the engine ran" "$(argv_of "$r")" ;; esac
+r="$(r1local increment)"   # the checks below read the ordinary run again
 case "$(argv_of "$r")" in *hdd/local/target*) ok "one: ...and still reaches the engine" ;;
                           *) bad "one: ...and still reaches the engine" "$(argv_of "$r")" ;; esac
 case "$(argv_of "$r")" in *"ROLLBACK hdd/local/target@automated_daily_2026-08-22_18-00-04"*) ok "one: a local target is rolled back to the base before the engine" ;;
@@ -907,7 +925,7 @@ case "$(argv_of "$r")" in "") ok "one: ...and neither a rollback nor the engine 
 r="$( : > "$RONE/ran"
       ( set -u
         log(){ shift; printf '%s\n' "$*" >&2; }
-        for _fn in restore_point_unique restore_engine_argv restore_grant_parse restore_grant_require restore_scope_is_root restore_scope_root_repair restore_live_guard restore_local_remount restore_local_rewind restore_remote_rewind restore_copy_has restore_one; do eval "$(product_fn "$RESTORE" "$_fn")"; done
+        for _fn in restore_point_unique restore_at_pick restore_engine_argv restore_grant_parse restore_grant_require restore_scope_is_root restore_scope_root_repair restore_live_guard restore_local_remount restore_local_rewind restore_remote_rewind restore_copy_has restore_one; do eval "$(product_fn "$RESTORE" "$_fn")"; done
         zfs(){ :; }
         restore_grant_ask(){ printf '%s' "$GOODG"; }
         RESTORE_ENGINE="$RONE/eng" RESTORE_STRATEGY=increment \

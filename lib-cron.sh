@@ -726,6 +726,7 @@ cron_block_ensure_line_impl() {
     if ! awk -v b="$CRON_B" -v e="$CRON_E" -v mf="$matches" '
         BEGIN { while ((getline ln < mf) > 0) if (ln != "") pat[++n] = ln; if (n == 0) exit 3 }
         NR>=b && NR<=e { print; next }
+        /^[ \t]*#/ { print; next }    # S9: a comment is the operator text, not a loose copy
         { for (i=1; i<=n; i++) if (index($0, pat[i]) > 0) next; print }' "$staged" > "$new"; then
         _ensure_fail "could not drop the loose copies of '$name' (awk failed) -- nothing written"; return 1
     fi

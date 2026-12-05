@@ -386,10 +386,13 @@ b=$(restore_landing_path hdd/store/tank/data  tank/data)
 # ---- the verb refuses what it does not do -----------------------------------
 reset_ds
 out="$(runs --dataset=rpool/data)"; rc=$?
-{ [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--plan' && printf '%s' "$out" | grep -q -- '--snapshot' \
-  && printf '%s' "$out" | grep -q 'no public grammar yet'; } \
-    && ok "slice2: bare --dataset refuses, names the two real ways in, and does not invent a third" \
-    || bad "slice2: bare --dataset refuses, names the two real ways in, and does not invent a third" "rc=$rc" "$out"
+# R5 (audit 2026-12-04): the third way in is the recovery verb, named; the message said
+# "no public grammar yet -- the owner is still deciding" after the owner had decided.
+{ [ "$rc" -ne 0 ] && grep -q -- '--plan' <<<"$out" && grep -q -- '--snapshot' <<<"$out" \
+  && grep -qF -- "'restore RELATION [--target DATASET,...] [--at=TIME] --yes'" <<<"$out" \
+  && ! grep -q 'still deciding' <<<"$out"; } \
+    && ok "slice2: bare --dataset refuses and names --plan, --snapshot and the recovery command (R5)" \
+    || bad "slice2: bare --dataset refuses and names --plan, --snapshot and the recovery command (R5)" "rc=$rc" "$out"
 out="$(runs --snapshot=s1)"; rc=$?
 [ "$rc" -ne 0 ] && ok "slice2: --snapshot without --dataset refuses" \
                 || bad "slice2: --snapshot without --dataset refuses" "rc=$rc"
@@ -972,8 +975,11 @@ reset_src
 for name in rpool/data hdd/store/rpool/data; do
     reset_src
     out="$(runrepl "$stcfg" "$name")"; rc=$?
-    { [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'INCREMENT' \
-      && printf '%s' "$out" | grep -q 'RESTORE COMPLETE'; } \
+    # here-strings, not `printf | grep -q`: this suite runs under the product's pipefail, and
+    # grep -q closing the pipe early fails the printf with SIGPIPE (pve10, 2026-12-05: rc=0,
+    # both lines in the output, the check red).
+    { [ "$rc" -eq 0 ] && grep -q 'INCREMENT' <<<"$out" \
+      && grep -q 'RESTORE COMPLETE' <<<"$out"; } \
         && ok "replace: '$name' resolves to the relationship, previews and executes" \
         || bad "replace: '$name' resolves to the relationship, previews and executes" "rc=$rc" "$out"
 done
@@ -1817,12 +1823,14 @@ else
     bad "resolver: a bare label selects the WHOLE relation, identity printed AS RECORDED" "rc=$rc out=$out"
 fi
 
+# D3 (audit 2026-12-04): `label:dataset` was retired by the owner on 2026-08-30 ("accepted
+# for one release, then removed"). It is refused now, naming the flag form.
 out=$(rsv pve2:tank/vm); rc=$?
-if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] \
-   && printf '%s\n' "$out" | grep -q "^acct@192.168.28.8:tank/vm	"; then
-    ok "resolver: label:dataset selects exactly that dataset of that relation"
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "retired spelling" \
+   && printf '%s' "$out" | grep -qF -- "restore pve2 --target tank/vm"; then
+    ok "D3: label:dataset is refused and names the flag form"
 else
-    bad "resolver: label:dataset selects exactly that dataset of that relation" "rc=$rc out=$out"
+    bad "D3: label:dataset is refused and names the flag form" "rc=$rc out=$out"
 fi
 
 out=$(rsv hdd/localcopy/rpool/data2); rc=$?
@@ -1858,10 +1866,10 @@ fi
 
 # And the near-miss inside a real relation: right label, wrong dataset.
 out=$(rsv pve2:rpool/ROOT); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "does not cover dataset"; then
-    ok "resolver: right label + unknown dataset refuses and says which half failed"
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "retired spelling"; then
+    ok "D3: label:dataset with an unknown dataset is refused as the retired spelling"
 else
-    bad "resolver: right label + unknown dataset refuses and says which half failed" "rc=$rc out=$out"
+    bad "D3: label:dataset with an unknown dataset is refused as the retired spelling" "rc=$rc out=$out"
 fi
 
 
@@ -1890,11 +1898,12 @@ CONF
 rsc() { ( set +u; VERBOSE=0; source "$ZB" 2>/dev/null; restore_resolve_token "$RSC" "$1" 2>&1 ); }
 
 out=$(rsc "hdd/backups/client/pool/data:archive"); rc=$?
-# the second section's pair_label makes BOTH readings resolve -> must refuse
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "ambiguous"; then
-    ok "resolver: a token matching BOTH a managed path and label:dataset refuses as ambiguous"
+# D3: with label:dataset gone there is one reading -- the verbatim managed path --
+# even where the second section's pair_label would have made the old reading resolve too.
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "pool/data:archive"; then
+    ok "D3: a colon-bearing managed path resolves verbatim, no second reading"
 else
-    bad "resolver: a token matching BOTH a managed path and label:dataset refuses as ambiguous" "rc=$rc out=$out"
+    bad "D3: a colon-bearing managed path resolves verbatim, no second reading" "rc=$rc out=$out"
 fi
 
 # with the contrived label removed, the verbatim path must win
@@ -1906,12 +1915,12 @@ else
     bad "resolver: a legal colon-bearing managed copy resolves verbatim" "rc=$rc out=$out"
 fi
 
-# and the ordinary label:dataset reading still works on the same config
+# ...and a token that is NOT a managed path is the retired reading, refused (D3)
 out=$(rsc "pve2:pool/data:archive"); rc=$?
-if [ "$rc" -eq 0 ]; then
-    ok "resolver: label:dataset still resolves when the dataset half itself carries a colon"
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "retired spelling"; then
+    ok "D3: label:dataset is refused even when the dataset half carries a colon"
 else
-    bad "resolver: label:dataset still resolves when the dataset half itself carries a colon" "rc=$rc out=$out"
+    bad "D3: label:dataset is refused even when the dataset half carries a colon" "rc=$rc out=$out"
 fi
 
 # ============================================================================
@@ -2144,22 +2153,18 @@ case "$out" in
 esac
 xh_refuses "xhost: --onto without a destination is refused" \
     "no destination relationship was given" pve2 --onto hdd/data
-xh_refuses "xhost: --onto and the retired colon spelling are refused together" \
-    "--onto is the one that stays" pve2:rpool/data pve1:hdd/data --onto hdd/data
-# The colon still WORKS for one release, and says so. Deprecating in silence is
-# how two spellings stay alive; deleting outright breaks a spelling that is in
-# this project's own documents and in the 2026-08-28 campaign transcript.
-out="$(xh pve2:rpool/data pve1:rpool/data)"
-case "$out" in
-    *"retired spelling"*) ok "xhost: the colon spelling warns and names what replaces it" ;;
-    *) bad "xhost: the colon spelling warns and names what replaces it" "$(printf '%s' "$out" | head -3)" ;;
-esac
+xh_refuses "xhost: --onto and the retired colon spelling: refused as the retired spelling" \
+    "retired spelling" pve2:rpool/data pve1:hdd/data --onto hdd/data
+# D3 (audit 2026-12-04): the release of grace is long over (owner, 2026-08-30) -- the colon
+# is refused now, naming the flag form that replaces it.
+xh_refuses "D3: the colon spelling of a pair is refused and names the flags" \
+    "--target <dataset>" pve2:rpool/data pve1:rpool/data
 xh_refuses "xhost: --snapshot and a destination are refused together" \
     "resolved on the SOURCE relation's copy" pve2 pve1 --snapshot=x
-xh_refuses "xhost: a half-specified pair is refused (source names a dataset, destination does not)" \
-    "a half-specified pair" pve2:rpool/data/vm-101-disk-0 pve1
-xh_refuses "xhost: ...and the other way round" \
-    "Either name both sides" pve2 pve1:rpool/other
+xh_refuses "xhost: a colon on the source side alone: the retired spelling" \
+    "retired spelling" pve2:rpool/data/vm-101-disk-0 pve1
+xh_refuses "xhost: ...and on the destination side alone" \
+    "retired spelling" pve2 pve1:rpool/other
 xh_refuses "xhost: three addresses are refused" \
     "one relation to read, at most one to write" pve2 pve1 pve0
 
@@ -2189,7 +2194,7 @@ case "$out" in
     *) ok "xhost: ...and nothing was aimed at the source machine" ;;
 esac
 
-out="$(PATH="$WORK/bin:$PATH" RELATIONSHIPS_DIR="$SC/rel" bash "$ZB" pve2:rpool/data/vm-101-disk-0 pve1:rpool/elsewhere --config="$SC/cfg" 2>&1)"
+out="$(PATH="$WORK/bin:$PATH" RELATIONSHIPS_DIR="$SC/rel" bash "$ZB" pve2 pve1 --target rpool/data/vm-101-disk-0 --onto rpool/elsewhere --config="$SC/cfg" 2>&1)"
 case "$out" in
     *"root@pve1:rpool/elsewhere"*) ok "xhost: a named pair lands on the named destination path" ;;
     *) bad "xhost: a named pair lands on the named destination path" "got: $(printf '%s' "$out" | grep -E 'OK|NOT DONE' | head -2)" ;;

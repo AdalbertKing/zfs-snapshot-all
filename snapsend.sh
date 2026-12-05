@@ -1309,7 +1309,7 @@ process_dataset() {
     # multi-dataset invocation gets its own fresh copy of whatever the user
     # actually passed on the command line, and its own independent measurement.
     local SKIP_INTERMEDIATES=$SKIP_INTERMEDIATES
-    validate_remote_host "$remote_user" "$remote_host"
+    validate_remote_host "$remote_user" "$remote_host" || return 1
     check_pool_health "$src_dataset" "" ""
     [ -n "$remote_host" ] && check_pool_health "$tgt_dataset" "$remote_user" "$remote_host"
     log 3 "================================================"

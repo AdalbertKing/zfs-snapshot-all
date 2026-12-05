@@ -37,8 +37,30 @@ _E_G="${ZFS_GUARD:-}"; _E_GA="${ZFS_GUARD_AT:-}"; _E_GT="${ZFS_GUARD_TARGET:-}";
 _E_WA="${ZFS_GROWTH_ALERT:-}"; _E_WF="${ZFS_GROWTH_FACTOR:-}"; _E_WM="${ZFS_GROWTH_MIN_MIB:-}"
 _E_WR="${ZFS_GROWTH_MAX_RATIO_PCT:-}"; _E_WD="${ZFS_GROWTH_DAYS:-}"
 _E_COOL="${ZFS_ALERT_COOLDOWN:-}"; _E_CAP="${ZFS_CAPACITY_THRESHOLD:-}"
-# shellcheck disable=SC1090
-[ -n "$CONF" ] && . "$CONF"
+# D2 (audit 2026-12-04): the legacy conf is DATA, not code (CLAUDE.md, implementation
+# constraints: no `source`/`eval` of config). It was read with `.`, so any line in it ran
+# as root in every alert script. deploy.sh writes it as plain ZFS_*=value lines; that is
+# what is read now -- `export` allowed, one pair of quotes stripped, a trailing comment
+# dropped, the last assignment wins. Anything else in the file is ignored, and `$...` in a
+# value stays literal. The same reader is in zfs-backup.sh (settings_alert_conf_value).
+_alert_conf_read() {   # <file> -> NAME<TAB>VALUE<TAB>exported(0|1), one per assignment
+    awk '
+        { line = $0; sub(/^[ \t]+/, "", line); ex = 0
+          if (line ~ /^export[ \t]+/) { ex = 1; sub(/^export[ \t]+/, "", line) }
+          if (line !~ /^ZFS_[A-Z0-9_]*=/) next
+          n = line; sub(/=.*/, "", n); v = line; sub(/^[^=]*=/, "", v)
+          if (v ~ /^"[^"]*"[ \t]*(#.*)?$/)            { sub(/^"/, "", v); sub(/"[ \t]*(#.*)?$/, "", v) }
+          else if (v ~ /^\047[^\047]*\047[ \t]*(#.*)?$/) { sub(/^\047/, "", v); sub(/\047[ \t]*(#.*)?$/, "", v) }
+          else { sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v) }
+          gsub(/\t/, " ", v)
+          print n "\t" v "\t" ex }' "$1"
+}
+if [ -n "$CONF" ]; then
+    while IFS=$'\t' read -r _acn _acv _acx; do
+        printf -v "$_acn" '%s' "$_acv"
+        [ "$_acx" = 1 ] && export "$_acn"
+    done < <(_alert_conf_read "$CONF" 2>/dev/null)
+fi
 # THE HOST SETTINGS FILE (2026-10-19, owner: "nowy plik ustawień z sekcjami", edited
 # with F10 in the GUI). Its [alerts] and [capacity] keys win over zfs-alert.conf --
 # the GUI writes only this file, so what the admin set there must be what runs --

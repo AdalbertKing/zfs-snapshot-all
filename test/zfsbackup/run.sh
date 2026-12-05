@@ -3681,6 +3681,26 @@ else
     bad "status list shows PAUSED_LOCAL for alpha and not for beta" "$stat_out"
 fi
 
+# R3 (audit 2026-12-04): an outstanding restore grant on this machine is printed by the
+# status list, loudly -- also on a machine with no relationship records at all. Control:
+# an empty grant directory prints no such line.
+R3G="$(mktemp -d)"
+printf 'RESTORE_GRANT_AT="2026-12-05 10:00"\nRESTORE_GRANT_BY="root"\nRESTORE_GRANT_MODES="increment replace"\n' > "$R3G/lab1"
+stat_out="$( ( CLIENTS_DIR="$R3G/none"; RESTORE_GRANT_DIR="$R3G"; cmd_status ) 2>&1 )"
+if printf '%s\n' "$stat_out" | grep -q '^RESTORE GRANT OUTSTANDING: lab1 may restore onto this machine -- permits: increment replace; granted 2026-12-05 10:00 by root'; then
+    ok "R3: status names an outstanding restore grant, with no relationship records"
+else
+    bad "R3: status names an outstanding restore grant" "$stat_out"
+fi
+rm -f "$R3G/lab1"
+stat_out="$( ( CLIENTS_DIR="$R3G/none"; RESTORE_GRANT_DIR="$R3G"; cmd_status ) 2>&1 )"
+if printf '%s\n' "$stat_out" | grep -q 'RESTORE GRANT'; then
+    bad "R3: no grant file -> no grant line (control)" "$stat_out"
+else
+    ok "R3: no grant file -> no grant line (control)"
+fi
+rm -rf "$R3G"
+
 # 5. invalid / path-traversal labels refuse without filesystem mutation.
 snap_before="$(find "$PAUSE_REL" | sort)"
 for evil in "../alpha" "a/b" "" "x;rm"; do
@@ -14691,6 +14711,16 @@ st_run() {   # <args...> -> output (+ APPLY lines from the stubs)
       settings_rewrite_host_line() { echo "APPLY host $1 $2"; }
       cmd_settings "$@" ) 2>&1
 }
+# D2 (audit 2026-12-04): the setting not in settings.ini comes from zfs-alert.conf, read as
+# data -- a command in that file does not run.
+printf '%s\n' 'ZFS_ALERT_MODE=immediate' "ZFS_ALERT_EMAIL=\$(touch $ST/d2m)" "touch $ST/d2m2" > "$ST/ac"
+printf '[alerts]\ndigest_time = 07:00\n' > "$ST/settings.ini"
+SPD2=$(ZFS_ALERT_CONF="$ST/ac" st_run)
+if printf '%s' "$SPD2" | grep -qE 'alerts\.errors +immediate +\(zfs-alert\.conf\)' && [ ! -e "$ST/d2m" ] && [ ! -e "$ST/d2m2" ]; then
+    ok "D2: settings read zfs-alert.conf as data (the value shows, no command runs)"
+else
+    bad "D2: settings read zfs-alert.conf as data" "$(printf '%s' "$SPD2" | grep -E 'errors|email') markers: $(ls "$ST")"
+fi
 printf '[alerts]\nemail = a@b.pl\n' > "$ST/settings.ini"
 SP1=$(st_run); SP2=$(st_run set alerts.digest_time=06:30 monitor.interval=10m); SP3=$(st_run set alerts.digest_time=25:00)
 SP4=$(st_run set alerts.digest_time=06:30 monitor.interval=10m capacity.threshold=85 --yes)
@@ -14731,7 +14761,6 @@ as_mirror() {   # <dataset> -> RUX_SOURCE the stubbed activate-client saw
       rux_root_ssh() { case "$*" in *awk*) echo ALREADY-IN-SCOPE ;; esac; return 0; }
       bash() { [ "${2:-}" = activate-client ] && echo "ACTIVATE saw $(record_get "$(client_conf_path m)" RUX_SOURCE)"; return 0; }
       crontab_for_target() { :; }
-      add_source_first_copy() { :; }
       cmd_add_source m "$1" --yes ) 2>&1
 }
 AM1=$(as_mirror p/data); AM2=$(as_mirror p/data/docs)
@@ -16198,28 +16227,6 @@ if want addsource; then
 AS="$WORK/addsource"; rm -rf "$AS"; mkdir -p "$AS"
 as_awk=$(sed -n "/^      function flush() {/,/^    '/p" "$ZFSBACKUP" | sed '$d')
 [ -n "$as_awk" ] || bad "addsource: could not lift the awk program from zfs-backup.sh -- anchors changed"
-# add-source seeds EVERY source that got its copy job only now (2026-10-08):
-# adding hdd/lab/ct-201/p0cli brought its sibling p0gui in too, uncopied, and
-# the relationship's monitor reported it missing until the next cron tick.
-as_fn=$(sed -n '/^relation_copy_sources() {/,/^}/p; /^add_source_first_copy() {/,/^}/p' "$ZFSBACKUP")
-[ -n "$as_fn" ] || bad "addsource: could not lift relation_copy_sources/add_source_first_copy -- anchors changed"
-cat > "$AS/tab" <<'TAB'
-5 * * * * root-cmd
-# BEGIN zfs-backup-managed
-31 * * * * /x/zfs-job.sh "h hourly backup (r-a)" --log=LOGF -- /x/snapget.sh -m "" -M -L rel "u@10.0.0.1:hdd/lab/a" ""
-31 * * * * /x/zfs-job.sh "h hourly backup (r-b)" --log=LOGF -- /x/snapget.sh -m "" -M -L rel "u@10.0.0.1:hdd/lab/a/b" ""
-45 * * * * /x/zfs-job.sh "h prune (r-a)" --log=LOGF -- /x/delsnaps.sh -L rel "hdd/lab/a" "automated_"
-31 * * * * /x/zfs-job.sh "h hourly backup (o-c)" --log=LOGF -- /x/snapget.sh -m "" -L other "u@10.0.0.2:hdd/lab/c" ""
-# END zfs-backup-managed
-TAB
-got=$(bash -c "crontab_for_target() { cat '$AS/tab'; }; $as_fn
-relation_copy_sources rel" 2>&1)
-if [ "$got" = "hdd/lab/a
-hdd/lab/a/b" ]; then
-    ok "addsource: relation_copy_sources lists what THIS relationship's copy jobs pull -- not its prune lines, not another relationship's"
-else
-    bad "addsource: relation_copy_sources" "$got"
-fi
 # THE RELATION IS ITS CONFIG (owner 2026-10-22): a dataset joining an existing
 # relationship clones a sibling of the SAME relationship (not another one's) -- new
 # header, src and notify; the sibling's own child exclusions dropped; minutes, flags,
@@ -16275,45 +16282,13 @@ if [ "$got" = "$want" ]; then
 else
     bad "addsource: relation_sibling / clone_relation_section" "got: $got" "want: $want"
 fi
-# zfs-job.sh EXITS 0 WHATEVER THE ENGINE DID; the first copy is judged by the
-# job's END line in its log. A stub job that fails the engine but exits 0 must
-# not be reported as done.
+# D1 (audit 2026-12-04; owner 2026-11-01 variant C, point 5): activation no longer runs a
+# first copy -- activate_first_copies and add_source_first_copy are gone; the case is the
+# U137 C1 check below (cmd_activate_client runs no first copy and says so).
+# The stub job below is what run-relation's case runs: it records its END line with the
+# engine rc it was given, and exits 0 as zfs-job.sh does whatever the engine did.
 printf '#!/bin/sh\nprintf "%%s ZFS-JOB END %%s rc=%%s\\n" now "$1" "$ZJ_RC" >> "%s"\nexit 0\n' "$AS/job.log" > "$AS/zfs-job.sh"
 chmod +x "$AS/zfs-job.sh"
-sed "s#/x/zfs-job.sh#$AS/zfs-job.sh#; s#LOGF#$AS/job.log#" "$AS/tab" > "$AS/tab2"
-as_seed() {   # <engine rc the stub records> -> the verb's messages
-    : > "$AS/job.log"
-    ZJ_RC="$1" bash -c "crontab_for_target() { cat '$AS/tab2'; }; cron_target_user() { echo root; }
-log() { echo \"LOG \$*\"; }; warn() { echo \"WARN \$*\"; }; $as_fn
-add_source_first_copy rel hdd/lab/a" 2>&1
-}
-out1=$(as_seed 1); out0=$(as_seed 0)
-if printf '%s' "$out1" | grep -q 'WARN add-source: the first copy of .hdd/lab/a. did not finish' \
-   && ! printf '%s' "$out1" | grep -q 'first copy of .hdd/lab/a. done' \
-   && printf '%s' "$out0" | grep -q 'LOG add-source: first copy of .hdd/lab/a. done'; then
-    ok "addsource: the first copy is judged by the job's END rc in its log, not by zfs-job.sh's own exit (always 0)"
-else
-    bad "addsource: first copy verdict" "rc=1: $out1" "rc=0: $out0"
-fi
-# Owner note 12 (2026-10-08): activation ends with the same first copy for EVERY
-# source of the relationship -- a fresh relationship whose seed base was an old
-# source snapshot read CRITICAL until the first cron tick. Only this relationship's
-# copy jobs run (not 'other', not the prune line), each source once.
-af_fn=$(sed -n '/^activate_first_copies() {/,/^}/p' "$ZFSBACKUP")
-[ -n "$af_fn" ] || bad "addsource: could not lift activate_first_copies -- anchor changed"
-: > "$AS/job.log"
-out=$(ZJ_RC=0 bash -c "crontab_for_target() { cat '$AS/tab2'; }; cron_target_user() { echo root; }
-log() { echo \"LOG \$*\"; }; warn() { echo \"WARN \$*\"; }; $as_fn
-$af_fn
-activate_first_copies rel" 2>&1)
-if [ "$(grep -c 'ZFS-JOB END' "$AS/job.log")" = 2 ] \
-   && printf '%s' "$out" | grep -q "LOG activate-client: first copy of .hdd/lab/a. done" \
-   && printf '%s' "$out" | grep -q "LOG activate-client: first copy of .hdd/lab/a/b. done" \
-   && ! printf '%s' "$out" | grep -q 'hdd/lab/c'; then
-    ok "addsource: activate-client runs the first copy of each of the relationship's sources once, and only theirs"
-else
-    bad "addsource: activation first copies" "$out" "$(cat "$AS/job.log")"
-fi
 # run-relation (owner 2026-10-17, F7 "Uruchom teraz" on F3): every dataset of the
 # relationship once, by its FINEST installed job (hour '*'); a dataset with only a
 # daily job runs that one; never a prune line, never another relationship's job,
@@ -16901,21 +16876,23 @@ fi
 # and sends NO copy -- each tier's first snapshot is its first cron run. Read off the code,
 # because the point is an ABSENCE: snaponly_first_snapshots is gone, and none of the verbs
 # that used to run a first snapshot / copy calls one (activate_snaponly, set-tiers,
-# set-datasets, add-source, edit-config); each says so in its log instead. The control: the
-# same reader still finds activate_first_copies in cmd_activate_client (a COPY relationship's
-# activation, U137 step 4 -- not this step), so an empty extraction cannot pass as "absent".
+# set-datasets, add-source, edit-config, and since D1 (audit 2026-12-04) the activation of a
+# COPY relationship too); each says so in its log instead. The control: each body is found
+# and carries its own "nothing ... now" sentence, so an empty extraction cannot pass as "absent".
 # In a subshell: its loop variables must not leak into the suite's shell (they did, and a
 # later section's client_section_plan read them -- gfsshape failed only in the full run).
 c_bad=$( fn_body() { sed -n "/^$1() {/,/^}/p" "$ZFSBACKUP"; }
          [ -z "$(fn_body snaponly_first_snapshots)" ] || printf ' snaponly_first_snapshots-still-defined'
-         for fn in activate_snaponly cmd_set_tiers cmd_set_datasets cmd_add_source cmd_edit_config cmd_local_backup; do
+         [ -z "$(fn_body activate_first_copies)" ] || printf ' activate_first_copies-still-defined'
+         [ -z "$(fn_body add_source_first_copy)" ] || printf ' add_source_first_copy-still-defined'
+         for fn in activate_snaponly cmd_set_tiers cmd_set_datasets cmd_add_source cmd_edit_config cmd_local_backup cmd_activate_client; do
              body=$(fn_body "$fn")
              [ -n "$body" ] || { printf ' %s-not-found' "$fn"; continue; }
-             printf '%s' "$body" | grep -qE 'snaponly_first_snapshots|add_source_first_copy|FIRST_RUN_ANY|SNAPONLY_FIRST_(ONLY|TIER)' && printf ' %s-runs-a-first-snapshot' "$fn"
+             printf '%s' "$body" | grep -qE 'snaponly_first_snapshots|activate_first_copies|add_source_first_copy|FIRST_RUN_ANY|SNAPONLY_FIRST_(ONLY|TIER)' && printf ' %s-runs-a-first-snapshot' "$fn"
          done
          fn_body activate_snaponly | grep -q 'nothing was taken now' || printf ' activate_snaponly-silent'
          fn_body cmd_set_tiers | grep -q 'nothing was taken now' || printf ' set-tiers-silent'
-         fn_body cmd_activate_client | grep -q 'activate_first_copies "\$name"' || printf ' control:activate_first_copies-not-found' )
+         fn_body cmd_activate_client | grep -q 'nothing was copied now' || printf ' activate-client-silent' )
 if [ -z "$c_bad" ]; then
     ok "U137 C1: no first snapshot / copy when a snaponly or local relationship is created, a tier or dataset is added, a source added, or the config edited -- each verb says so; control: the copy relationship's activation still has its first copy (step 4)"
 else
