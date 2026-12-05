@@ -16100,8 +16100,8 @@ remove_templates_orphaned_by() {   # <file> <templates referenced before, newlin
 }
 
 # W7 (owner's GUI test, 2026-10-11): a relationship's OWN template -- the hidden
-# relacja-<NAME> written by the GUI's "Harmonogram kopii i retencja", and its
-# source companions relacja-<NAME>-src-<numbers> -- keeps ONE name across edits
+# relacja-<NAME> written by the GUI's "Harmonogram kopii i retencja" -- keeps ONE
+# name across edits
 # while its content changes. ensure_cron_config compares a present name against
 # the profile and refuses a difference (the create-time collision guard), so the
 # second edit of the same relationship was always refused: measured on pve9b
@@ -16112,7 +16112,7 @@ drop_own_relation_templates() {   # <file> <relationship name>
     local file="$1" rel="$2" t
     for t in $(sed -n 's/^\[template:\(profile__relacja-[^]]*\)\]$/\1/p' "$file"); do
         case "$t" in
-            "profile__relacja-${rel}__"*|"profile__relacja-${rel}-src-"*) remove_template_section "$file" "$t" ;;
+            "profile__relacja-${rel}__"*) remove_template_section "$file" "$t" ;;
         esac
     done
 }
@@ -21220,6 +21220,13 @@ import_restore_relblock() {   # <name> <export document> [--check: rc 1 = differ
       _since=$(printf '%s\n' "$_cur" | grep "$_nos" || :)
       [ "$(printf '%s\n' "$_cur" | grep -v "$_nos" || :)" = "$want" ] && { [ -n "$check" ] || log "import-relation: [relation:$name] already as in the file"; exit 0; }
       [ -z "$check" ] || exit 1
+      # A-T3b (audit stage 5, measured by the localbackup run): only the starts of tiers the FILE
+      # names. The relationship was just created from a template (`default` when the file names
+      # none), and that template's other tiers left their starts here -- gen-cron refused the
+      # block ("monthly.monitor_since names the tier monthly, which is not in tiers").
+      local _wt
+      _wt=$(printf '%s\n' "$want" | awk -F'\t' '$1 == "tiers" { gsub(/,/, " ", $2); print $2; exit }')
+      _since=$(printf '%s\n' "$_since" | awk -F'\t' -v t=" $_wt " 'NF { k = $1; sub(/[.]monitor_since$/, "", k); if (index(t, " " k " ")) print }')
       [ -n "$_since" ] && want="$want"$'\n'"$_since"
       workfile=$(mktemp "$(dirname "$cronfile")/.zfsbackup-work.XXXXXX") || die "mktemp failed next to $cronfile"
       workfile_track "$workfile"
@@ -21305,6 +21312,13 @@ ARGV
     # add-client then takes and RECORDS `default`. Its own [relation:] block is restored
     # below, so the record must name no template here either.
     IMPORT_NO_PROFILE=0; [ -z "$im_p" ] && IMPORT_NO_PROFILE=1
+    # A-T3b (audit stage 5): no template AND no [relation:] block leaves nothing to build the
+    # relationship from -- add-client would silently take `default` (a pve1-on-pve2-shaped
+    # record: m3 instead of m12, no yearlies). Refused like an absent template, before anything.
+    if [ -z "$im_p" ]; then
+        im_rel=$(json_value_of "$doc" relation)
+        case "$im_rel" in ''|null|'{}') die "import-relation: '$name' has no template in '$file', and '$file' carries no relation block to build '$name' from. Without either, add-client would take the '$PROFILE_DEFAULT_NAME' template -- other tiers and retention than the relationship had. Nothing was imported." ;; esac
+    fi
     if [ -n "$im_p" ] && ! [ -f "$(profile_file "$(profile_name_of "$im_p").conf")" ]; then
         im_rel=$(json_value_of "$doc" relation)
         case "$im_rel" in ''|null|'{}') die "import-relation: profile '$im_p' is not on this host, and '$file' carries no relation block to build '$name' from. Copy the profile here (profiles/ or $PROFILE_USER_ROOT) and re-run." ;; esac

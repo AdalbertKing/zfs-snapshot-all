@@ -190,7 +190,7 @@ cost data rather than an argument:
   `bash -n` and the new cases cut out and run alone; the edited suite runs on pve9 or in CI. A whole
   `reviewctl --derive` took 11.5 minutes here and 31 s on pve9 (E130); `--generate` and `--verify`
   run the same generator, so all three go to pve9 (`remote-suite.sh derive`) or CI. A battery's base is
-  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook), on any host: a session without a lab runs one named suite and asks for the CI dispatch. *(E120, E130, E139, E148, E149, E153)*
+  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook), on any host: a session without a lab runs one named suite and asks for the CI dispatch. *(E120, E130, E139, E148, E149, E153, E169)*
 - **R10** — verify a suite's targeted mode works before paying for the full run.
 - **R11** — never edit a suite that is running, or run one you are still editing. *(E11, E61, E81)*
 
@@ -2311,6 +2311,24 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E169 — B75 and B76 suites run by hand on pve10: a script sent with pscp, run over plink (2026-12-05, R9, repeat of E148)
+
+**Genesis.** For REV-20261204-B75 and B76 I copied the tree to `/dev/shm` on pve10 and ran
+`snapsend`, `zfsbackup` and `twins` from a script sent with pscp (`p7run.sh`), branch and
+negative control in parallel. The two `snapsend` runs filled `/dev/shm`, the test pools were
+suspended, and the run ended at its timeout with no `zfsbackup` result. The auditor's next order
+named it: suites only through `remote-suite.sh`, the negative control on a `-negctl` branch.
+
+**Cause.** The rule was read as "not on the Windows box", and pve10 was taken for the place a
+hand-written run is allowed. The hook checks a script that pscp sends, but it did not refuse this
+one; the script's path was given through a shell variable, which the hook reads as text (not
+re-measured).
+
+**Rule.** R9, with CLAUDE.md's negative-control rule: on ANY host a suite is
+`./test/remote-suite.sh <suite> <ref>`, and a negative control is the same command on
+`origin/<branch>-negctl`. A script that runs suites,
+copied to a host, is the forbidden hand-written loop even when the hook lets it through.
 
 ### E168 — a 203-line response read whole by the session; a test fix not run before the push (2026-12-05, R3, repeat of E74)
 

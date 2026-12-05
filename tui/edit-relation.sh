@@ -46,7 +46,7 @@ DONE=0
 trap 'rm -rf "$TMPD"' EXIT
 
 # st.tsv: stan, profil, profil źródła, peer, datasety, lustro, cel; prof.tsv: nazwa <TAB> opis (bez
-# ukrytych i pochodnych -src-); prof.json.tiers: szczeble do okna retencji źródła;
+# ukrytych); prof.json.tiers: szczeble do okna retencji źródła;
 # hfile.txt: plik ukrytego szablonu tej relacji (jeśli jest).
 load_lists() {
     # --no-render (W1, 2026-10-12): z renderowaniem list-profiles trwal na pve9b 16,6 s,
@@ -85,7 +85,7 @@ with open(tmpd + "/prof.json.tiers", "w", encoding="utf-8", newline="\n") as tf,
                     tf.write("%s\t%s\t%s\t%s\tretain:%s\n" % (n, t.get("name", "-"), t.get("pattern") or "-", m.group(2), m.group(1)))
         if n == hname:
             hf.write((p.get("file") or "") + "\n")
-        if not n or "-src-" in n or p.get("hidden"):
+        if not n or p.get("hidden"):
             continue
         w = tui.profile_words(p)
         rows.append((n, w["retention"], w["mech"]))

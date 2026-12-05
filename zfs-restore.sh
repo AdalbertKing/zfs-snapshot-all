@@ -2067,14 +2067,20 @@ restore_absent_children() {   # <copy> <target: account@host:dataset or dataset>
     return 0
 }
 
+# rc 0 = the list (empty: nothing newer); rc != 0 = could not tell (A-R2d, audit stage 5: every
+# error used to be swallowed, and a dead ssh read as "destroyed on the target: no snapshot"). A
+# dataset without <point> is skipped -- only "dataset does not exist" means that; any other
+# failure of a read is "could not tell".
 restore_remote_newer_snaps() {   # <account@host> <target root> <point> [depth]
     local peer="$1" root="$2" point="$3" depth="${4-}"
     ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
-        for d in \$(zfs list -H -o name $depth -r '$root' 2>/dev/null); do
-            c=\$(zfs get -H -p -o value creation \"\$d@$point\" 2>/dev/null) || continue
+        dl=\$(zfs list -H -o name $depth -r '$root') || exit 3
+        for d in \$dl; do
+            c=\$(LC_ALL=C zfs get -H -p -o value creation \"\$d@$point\" 2>&1) || {
+                case \"\$c\" in *'does not exist'*) continue ;; esac; exit 3; }
             [ -n \"\$c\" ] || continue
-            zfs list -H -p -t snapshot -o creation,name -s creation -d 1 \"\$d\" 2>/dev/null |
-                awk -v c=\"\$c\" '\$1 > c {print \$2}'
+            s=\$(zfs list -H -p -t snapshot -o creation,name -s creation -d 1 \"\$d\") || exit 3
+            printf '%s\n' \"\$s\" | awk -v c=\"\$c\" '\$1 > c {print \$2}'
         done
         exit 0" 2>/dev/null
 }
@@ -2253,6 +2259,49 @@ restore_guid_map() {
                 if (rel != "" && substr(rel, 1, 1) != "/") next
                 printf "%s\t%s\n", rel, $2
             }'
+}
+
+# THE PRE-FLIGHT VERDICT of one dataset (restore_one, RESTORE_PREFLIGHT_ONLY=1): what --check and
+# the refusal list print. Its own function since A-R2e (audit stage 5), so a test drives this
+# code itself rather than a copy of its text; restore_one calls it unchanged.
+restore_preflight_verdict() {   # <target: account@host:dataset or dataset> <copy> <mode> <point>
+    local src="$1" copy="$2" mode="$3" point="$4"
+    RESTORE_ONE_VERDICT="restorable by '$mode' from $point"
+    # A-R1 (owner 2026-12-04, "Zostawiamy"): a dataset under the target
+    # that the copy does not have is LEFT ALONE by the rewind -- named
+    # here, so the question before the overwrite shows it.
+    local _absent="" _arc=0 _ask=0
+    case "$src" in
+        *:*) [ "${RESTORE_STRATEGY:-}" = rollback ] && [ "${RESTORE_SCOPE_EXPANDED:-0}" -ne 1 ] && _ask=1 ;;
+        *)   [ -n "${RESTORE_LOCAL_ROLLBACK_TO:-}" ] && _ask=1 ;;
+    esac
+    if [ "$_ask" -eq 1 ]; then
+        _absent="$(restore_absent_children "$copy" "$src")"; _arc=$?
+        if [ "$_arc" -ne 0 ]; then
+            RESTORE_ONE_VERDICT="could not tell which datasets under '$src' the copy has"
+            log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing: a dataset the copy may have is not one to leave alone unnamed."
+            return 1
+        fi
+    fi
+    # A-R2b (audit stage 4): an OLDER common base is named here, with what the
+    # rollback destroys on the target -- before, only the run's own log said it.
+    case "$src" in
+        *:*) if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ -n "${RESTORE_ROLLBACK_TO:-}" ]; then
+                 local _gone _gdepth=""
+                 [ "${RESTORE_SCOPE_EXPANDED:-0}" -eq 1 ] && _gdepth="-d 0"
+                 _gone="$(restore_remote_newer_snaps "${src%%:*}" "${src#*:}" "$RESTORE_ROLLBACK_TO" "$_gdepth")" || {
+                     # A-R2d (audit stage 5): a failed read is "could not tell", never "no snapshot".
+                     RESTORE_ONE_VERDICT="could not tell what the rollback to $RESTORE_ROLLBACK_TO destroys on the target"
+                     log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing: a rollback whose losses cannot be named is not one to ask about."
+                     return 1
+                 }
+                 [ "$RESTORE_ROLLBACK_TO" != "$point" ] \
+                     && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- the target no longer has $point: rolled back to the common base $RESTORE_ROLLBACK_TO, then the increment"
+                 RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- destroyed on the target: $( [ -n "$_gone" ] && printf '%s' "$_gone" | paste -sd' ' - || printf 'no snapshot (only writes since %s)' "$RESTORE_ROLLBACK_TO")"
+             fi ;;
+    esac
+    [ -n "$_absent" ] && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- left alone, not in the copy: $(printf '%s' "$_absent" | paste -sd' ' -)"
+    return 0
 }
 
 restore_one() {   # <copy dataset> <original source, account@host:dataset or local>
@@ -2698,37 +2747,8 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
         return 1
     fi
     if [ "${RESTORE_PREFLIGHT_ONLY:-0}" = 1 ]; then
-        RESTORE_ONE_VERDICT="restorable by '$mode' from $point"
-        # A-R1 (owner 2026-12-04, "Zostawiamy"): a dataset under the target
-        # that the copy does not have is LEFT ALONE by the rewind -- named
-        # here, so the question before the overwrite shows it.
-        local _absent="" _arc=0 _ask=0
-        case "$src" in
-            *:*) [ "${RESTORE_STRATEGY:-}" = rollback ] && [ "${RESTORE_SCOPE_EXPANDED:-0}" -ne 1 ] && _ask=1 ;;
-            *)   [ -n "${RESTORE_LOCAL_ROLLBACK_TO:-}" ] && _ask=1 ;;
-        esac
-        if [ "$_ask" -eq 1 ]; then
-            _absent="$(restore_absent_children "$copy" "$src")"; _arc=$?
-            if [ "$_arc" -ne 0 ]; then
-                RESTORE_ONE_VERDICT="could not tell which datasets under '$src' the copy has"
-                log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Refusing: a dataset the copy may have is not one to leave alone unnamed."
-                return 1
-            fi
-        fi
-        # A-R2b (audit stage 4): an OLDER common base is named here, with what the
-        # rollback destroys on the target -- before, only the run's own log said it.
-        case "$src" in
-            *:*) if [ "${RESTORE_STRATEGY:-}" = rollback ] && [ -n "${RESTORE_ROLLBACK_TO:-}" ]; then
-                     local _gone _gdepth=""
-                     [ "${RESTORE_SCOPE_EXPANDED:-0}" -eq 1 ] && _gdepth="-d 0"
-                     _gone="$(restore_remote_newer_snaps "${src%%:*}" "${src#*:}" "$RESTORE_ROLLBACK_TO" "$_gdepth")"
-                     [ "$RESTORE_ROLLBACK_TO" != "$point" ] \
-                         && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- the target no longer has $point: rolled back to the common base $RESTORE_ROLLBACK_TO, then the increment"
-                     RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- destroyed on the target: $( [ -n "$_gone" ] && printf '%s' "$_gone" | paste -sd' ' - || printf 'no snapshot (only writes since %s)' "$RESTORE_ROLLBACK_TO")"
-                 fi ;;
-        esac
-        [ -n "$_absent" ] && RESTORE_ONE_VERDICT="$RESTORE_ONE_VERDICT -- left alone, not in the copy: $(printf '%s' "$_absent" | paste -sd' ' -)"
-        return 0
+        restore_preflight_verdict "$src" "$copy" "$mode" "$point"
+        return $?
     fi
 
     # ---- 6a. going backwards, if that is what was asked --------------------
@@ -5354,6 +5374,7 @@ cmd_restore() {
     if [ -n "$from_copy" ]; then
         [ -z "$addr" ] && [ -z "$dest_addr" ]             || die "restore: --from-copy names a copy location directly, and '$addr${dest_addr:+ $dest_addr}' names a relationship. Give one. If the relationship still resolves, use it -- it knows where the data came from and can ask the far side for a grant; --from-copy is for when it does not."
         { [ -z "$scope_src" ] && [ -z "$scope_tgt" ]; }             || die "restore: --source/--target select datasets WITHIN a relationship, and --from-copy is the form that has no relationship. The copy locations are the list: restore --from-copy <copy>[,<copy>...] --onto <dataset>[,<dataset>...]"
+        [ "${RESTORE_CHECK_ONLY:-0}" != 1 ] || die "restore: --check is the pre-flight of a restore of a relationship's datasets, and --from-copy does not run it. Without --yes this form previews every pair and asks before it creates anything: run it without --yes and answer no."
         [ "$plan" -eq 0 ]             || die "restore: --plan reads a relationship's records, and --from-copy is the form for when those are gone. This form previews every pair and asks before it creates anything, so run it without --yes to see the same thing and answer no."
         cmd_restore_from_copy "$from_copy" "$onto_list" "$snapshot" "$at_epoch" "$yes" "$overwrite" "$config"
         return $?
@@ -5548,6 +5569,8 @@ cmd_restore() {
     # read-only half of the same verb rather than a different one.
 
     if [ "$plan" -ne 1 ]; then
+        # A-R2c (audit stage 5): --check used to be ignored here, and the run went ahead.
+        [ "${RESTORE_CHECK_ONLY:-0}" != 1 ] || die "restore: --check is the pre-flight of a restore of a relationship's datasets (restore RELATION [--target DATASET,...] --check); --snapshot restores into the restore namespace and does not run it. Use --plan to see what could be restored."
         [ -n "$snapshot" ] || die "restore: give --plan to see what could be restored, or --snapshot=NAME (with --dataset=) to restore one safely into the restore namespace. Recovery onto the original path is 'restore RELATION [--target DATASET,...] [--at=TIME] --yes' (COMMANDS, section 4)."
         cmd_restore_safe "$dataset" "$snapshot" "$config" "$yes"
         return

@@ -728,8 +728,6 @@ with open(sys.argv[1] + ".tiers", "w", encoding="utf-8", newline="\n") as tf:   
                 if m:
                     tf.write("%s\t%s\t%s\t%s\tretain:%s\n" % (p.get("name", "-"), t.get("name", "-"), t.get("pattern") or "-", m.group(2), m.group(1)))
 for p in d.get("profiles", []):
-    if "-src-" in (p.get("name") or ""):
-        continue    # profil POCHODNY retencji źródła -- nie jest szablonem do wyboru w kroku 6
     # UKRYTY szablon relacji (relacja-<NAZWA>, P4): w pliku jest (zamrażanie, kształt
     # dla kroku 8), na liście kroku 6 -- nie (7. kolumna = 1).
     w = tui.profile_words(p)
@@ -1327,10 +1325,10 @@ step_srcret() {
 # ('prunes a different snapshot FAMILY' -- odmowa dopiero na końcu). Teraz: szczeble
 # profilu CELU z jego liczbami jako podpowiedzią; operator zmienia liczby, a profil
 # źródła powstaje z profilu celu czasownikiem save-profile (te same rodziny z
-# konstrukcji; jego trzy bramki sprawdzają wynik). 0 = brak szczebla (--drop-tier),
+# konstrukcji; jego trzy bramki sprawdzają wynik) -- od A-B65 zamiast tego opcje
+# --src-tier dla set-tiers, bez szablonu. 0 = brak szczebla (--drop-tier),
 # dozwolone tylko, gdy rodzinę sprząta inny szczebel -- inaczej źródło trzymałoby ją
-# w nieskończoność. Nazwa deterministyczna: <cel>-src-<litery i liczby>; te same liczby
-# = ten sam profil, nadpisywany identyczną treścią.
+# w nieskończoność.
 # EDYTOR POMIJANYCH MIGAWEK (właściciel, uwagi 10+13; wzór okna: decyzja 2026-10-11,
 # W3). Wcześniej jedno pole tekstowe (łatwo zgubić przecinek), potem checklista;
 # teraz wspólny list_editor z wt-lib.sh: lista widoczna w tekście, "Dodaj prefiks…",
@@ -1677,6 +1675,11 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
         # Ponów (stan pośredni, niżej) wraca tutaj: ta sama komenda, bez nowego planu.
         while :; do
             : >"$TMPD/run.log"
+            # A-T4 (właściciel 2026-12-05, do 1.0 tylko to zdanie): czy po utworzeniu idzie tabela z okna
+            # ("Ręcznie", retencja źródła, krótka retencja). Porażka przed jej końcem = relacja chodzi
+            # na liczbach szablonu bazowego -- mówi to okno stanu pośredniego.
+            TBL_PENDING=0
+            if { manual_on && [ "${#MANUAL_OPS[@]}" -gt 0 ]; } || [ "${#SRC_OPS[@]}" -gt 0 ] || fp_on; then TBL_PENDING=1; fi
             RC_RUN=0; run_progress "$(Tv 'Nowa relacja '\''$RNAME'\'': zakładam' '$RNAME' "$RNAME")" "$TMPD/run.log" "${ARGV[@]}" || RC_RUN=$?
             # JEDNA REGUŁA DRZEWA TAKŻE PRZY TWORZENIU (relacja = config, 2026-10-26): przy jakimkolwiek
             # [-] zakres zapisany od razu jako pozycje relacji -- to samo set-datasets co w oknie zmiany,
@@ -1747,8 +1750,10 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
                 fi
                 result_box "$(T 'Nowa relacja: BŁĄD')" "$RC_RUN" "$TMPD/run.log" "" "$(Tv 'Relacja '\''$RNAME'\'' założona do połowy (stan: $ST).' '$RNAME' "$RNAME" '$ST' "$_st")"
                 cmd_oneline >"$HOME/new-relation-$RNAME.cmd" 2>/dev/null; echo >>"$HOME/new-relation-$RNAME.cmd"
+                local _tbl=""
+                [ "${TBL_PENDING:-0}" = 1 ] && _tbl="\n\n$(T 'Relacja działa teraz na liczbach szablonu bazowego, nie na tabeli z tego okna. Wybierz Wycofaj albo Ponów.')"
                 wt --title "$(Tv 'Relacja $RNAME: stan pośredni' '$RNAME' "$RNAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Zostaw)" --notags --default-item wycofaj \
-                   --menu "$(Tv 'Na tym hoście jest definicja relacji (stan: $ST), na źródle mogły zostać konto i zgody.\nKomenda zapisana w $HOME/new-relation-$RNAME.cmd.' '$ST' "$_st" '$HOME' "$HOME" '$RNAME' "$RNAME")" 12 "$W" 2 \
+                   --menu "$(Tv 'Na tym hoście jest definicja relacji (stan: $ST), na źródle mogły zostać konto i zgody.\nKomenda zapisana w $HOME/new-relation-$RNAME.cmd.' '$ST' "$_st" '$HOME' "$HOME" '$RNAME' "$RNAME")$_tbl" 15 "$W" 2 \
                    wycofaj "$(T 'Wycofaj -- usuń relację tu i na źródle (delete-relation)')" \
                    ponow "$(T 'Ponów -- ta sama komenda wznawia od miejsca porażki')" || return 0
                 case "$WT_OUT" in

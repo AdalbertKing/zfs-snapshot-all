@@ -6,7 +6,7 @@
 # Wołający ustawia: ZB, PY, HERE, TMPD, W (wt-lib.sh), PROFILE (szablon celu),
 # HOST (słowo do tytułu), SRC_TITLE (tytuł okna), oraz plik $TMPD/prof.json.tiers:
 #   profil <TAB> szczebel <TAB> rodzina <TAB> liczba <TAB> keep|retain:<litera>
-# Wynik: SRCPROF (pochodny szablon "<PROFILE>-src-<litery>" albo pusty = jak cel),
+# Wynik: SRCPROF (od A-B65 zawsze pusty = jak cel; różnice źródła idą w SRC_ARGS_OUT),
 # SRCKEEP (pamięć liczb przy powrocie do okna).
 
 tier_word() {   # <nazwa szczebla> -> słowo
