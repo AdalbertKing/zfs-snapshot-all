@@ -7434,6 +7434,17 @@ if [ "$ERRC" -eq 0 ] && grep -q '^save-profile --from-relation=r1 --as=r1-szablo
 else
     bad "edit-relation: zapisz jako szablon" "rc=$ERRC" "$(cat "$ER/zb.log")"
 fi
+# B4 (audyt 2026-12-04): relacja samych migawek nie ma z czego zrobic szablonu (silnik odmawia) --
+# 's' mowi to od razu (msgbox), nie pyta o nazwe i nie wola save-profile.
+EROUT=$(ER_MODE=snaponly EDIT_DO=zapisz er_run "0${T}r1-szablon
+0${T}
+"); ERRC=$?
+if [ "$ERRC" -eq 0 ] && grep -qF 'szablonu z jej ustawień nie da się zapisać' "$ER/wt.log" \
+   && ! grep -q '^save-profile' "$ER/zb.log"; then
+    ok "edit-relation: B4 -- 's' na relacji samych migawek: od razu odmowa slowami, bez pytania o nazwe i bez save-profile"
+else
+    bad "edit-relation: B4 zapisz dla samych migawek" "rc=$ERRC" "$(cat "$ER/zb.log")" "$(grep -o -e '--title ~ [^~]*' "$ER/wt.log" | tr '\n' ';')"
+fi
 # Kampania 2026-10-22: szablon z inna rodzina migawek (czasownik: "is a NEW relationship") --
 # po odmowie z powrotem LISTA szablonow, nie ostrzezenie/tabela (petla bez wyjscia).
 EROUT=$(ER_NEWREL=1 er_run "0${T}harmon
@@ -7459,6 +7470,7 @@ EROUT=$(ER_HAND=1 er_run "0${T}harmon
 1${T}
 " "enter"); ERRC=$?
 ERP=$(cat "$ER/wt.log")
+ERZ=$(cat "$ER/zb.log")
 EROUT=$(er_run "0${T}harmon
 0${T}d30h24
 0${T}
@@ -7466,9 +7478,10 @@ EROUT=$(er_run "0${T}harmon
 1${T}
 " "enter")
 ERP0=$(cat "$ER/wt.log")
-if has "$ERP" 'UWAGA: relacja ma ustawienia inne niż jej szablon' && has "$ERP" 'dobowe, godzina czyszczenia:  29 1 * * * -> 31 1 * * *' \
-   && has "$ERP" 'zamiast zmieniać szablon' && ! has "$ERP0" 'inne niż jej szablon'; then
-    ok "edit-relation: X6 -- reczna zmiana configu (29 -> 31) na gorze planu przed Uruchom; bez recznych zmian -- bez ostrzezenia"
+if has "$ERP" 'UWAGA: relacja ma ustawienia inne niż wybrany szablon' && has "$ERP" 'dobowe, godzina czyszczenia:  29 1 * * * -> 31 1 * * *' \
+   && has "$ERP" 'zamiast zmieniać szablon' && ! has "$ERP0" 'inne niż wybrany szablon' \
+   && ! grep -q -- '^edit-relation r1 --profile=d7h24 ' <<<"$ERZ" && grep -q -- '^edit-relation r1 --profile=d30h24 .*--plan$' <<<"$ERZ"; then
+    ok "edit-relation: X6 -- reczna zmiana configu (29 -> 31) na gorze planu przed Uruchom; bez recznych zmian -- bez ostrzezenia; B5: wzorcem plan WYBRANEGO szablonu (d30h24), planu z szablonem z rekordu (d7h24) nie ma"
 else
     bad "edit-relation: X6 ostrzezenie o recznej zmianie" "$(printf '%s' "$ERP" | cut -c1-400)" "$(printf '%s' "$ERP0" | cut -c1-200)"
 fi

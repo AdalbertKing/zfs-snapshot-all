@@ -309,7 +309,7 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 
 | czasownik | po co | przykład |
 |---|---|---|
-| `edit-relation` | zmień zainstalowaną relację na miejscu (sekcje generowane od nowa z profilu); bez parowania i bez ruchu danych | `zfs-backup.sh edit-relation NAZWA --profile=P --plan` |
+| `edit-relation` | zmień zainstalowaną relację na miejscu (sekcje generowane od nowa z szablonu podanego w `--profile=`, zawsze wymagany); bez parowania i bez ruchu danych | `zfs-backup.sh edit-relation NAZWA --profile=P --plan` |
 | `delete-relation` | usuń relację w całości: zadania tutaj, konto na źródle (`deploy.sh --leave`, pomijane, gdy z tego hosta korzysta inna relacja) i rekord, co zwalnia nazwę; kopie na dysku zostają, chyba że `--destroy-copies`; bez `--yes` tylko plan. Plan wymienia migawki, które zostają i których po zmianie nie czyści żadna linia konfiguracji (źródło na innym hoście jest liczone z `--check-source`). Gdy połowa źródła się nie uda (źródło nie odpowiada albo jego `--leave` zawodzi), rekord zostaje do ponowienia, a `deploy.sh --uninstall` odmawia, dopóki to polecenie nie przejdzie (`--keep-source`, gdy źródła już nie ma). Tak samo blokuje usunięty rekord bez tej informacji (starsze wydanie, samo `remove-client`) | `zfs-backup.sh delete-relation NAZWA --yes` |
 | `add-source` | dołóż jeden dataset do zainstalowanej relacji, po obu stronach | `zfs-backup.sh add-source NAZWA hdd/db --yes` |
 | `remove-source` | wyjmij jeden dataset z relacji, po obu stronach; odebrane kopie zostają | `zfs-backup.sh remove-source NAZWA hdd/db --yes` |
@@ -351,7 +351,8 @@ załaduj klucz. Kreator GUI dodaje `--raw` sam.
 | czasownik | po co | przykład |
 |---|---|---|
 | `show-tiers` | szczeble retencji jednej relacji, z jej bloku w configu | `zfs-backup.sh show-tiers NAZWA` |
-| `set-tiers` | zmień szczeble w configu jedną atomową podmianą | `zfs-backup.sh set-tiers NAZWA --tier=SZCZEBEL --keep=N --plan` |
+| `set-tiers` | zmień szczeble w configu jedną atomową podmianą; relacja jest potem bez szablonu | `zfs-backup.sh set-tiers NAZWA --tier=SZCZEBEL --keep=N --plan` |
+| `save-profile --from-relation` | zapisz jako nowy szablon to, co relacja trzyma teraz (jej config) | `zfs-backup.sh save-profile --from-relation=NAZWA --as=NOWY` |
 | `audit-source-retention` | audyt: które źródła pull nie mają ograniczonej retencji; `--apply` dopisuje brakujące | `zfs-backup.sh audit-source-retention` |
 
 ### Odzysk

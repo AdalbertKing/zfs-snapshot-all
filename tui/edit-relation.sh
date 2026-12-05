@@ -434,7 +434,7 @@ harm_flow() {
         fi
         { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo
           # A-L6 (lab pve10, 2026-12-04): zmiana tabeli odpina relację od szablonu (A-B62) -- mówimy to.
-          no_template || { echo "$(Tv 'Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P). Szablon z jej ustawień zapisze klawisz s w oknie relacji.' '$CUR_P' "$CUR_P")"; echo; }
+          no_template || { echo "$(Tv 'Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P).' '$CUR_P' "$CUR_P")$([ "$SNAPONLY" -eq 1 ] || echo " $(T 'Szablon z jej ustawień zapisze klawisz s w oknie relacji.')")"; echo; }
           sed -n '/^Relation .* -- tiers:/,/^plan only/p' "$TMPD/plan.txt" | grep -v '^plan only'
           echo
           grep -E '^ +[-+][0-9*]' "$TMPD/plan.txt" | grep -v 'check-snap-age' | sed -E 's/profile__[^ ]*__//; s|/[^ ]*/zfs-job\.sh "([^"]*)".* (-[HDWMY][0-9]+) *$|\1  \2|; t; s|/[^ ]*/zfs-job\.sh "([^"]*)".*|\1|' | head -40
@@ -998,6 +998,12 @@ while :; do
             [ -t 0 ] && read -r _
             exit "$RC" ;;
         zapisz)
+            # B4 (audyt 2026-12-04): relacja samych migawek nie ma bloku [relation:] -- silnik
+            # (save-profile --from-relation) nie zbuduje z niej szablonu. Mówimy to od razu.
+            if [ "$SNAPONLY" -eq 1 ]; then
+                wt --title "$(T 'Zapisz jako szablon')" --msgbox "$(Tv 'Relacja $NAME robi same migawki zdalne -- szablonu z jej ustawień nie da się zapisać. Szablony dotyczą kopii.' '$NAME' "$NAME")" 8 "$W"
+                [ "$DIRECT" = 1 ] && exit 0; continue
+            fi
             # Z RELACJI SZABLON (właściciel 2026-10-09): nowy, zwykły szablon (pojawi się na
             # F5 i w kreatorze). A-B4 (audyt 2026-12-04): z tego, co relacja robi TERAZ
             # (jej blok w configu), nie z pliku szablonu, z którego kiedyś powstała.
@@ -1119,7 +1125,7 @@ while :; do
         fi
         { echo "$(T 'PLAN -- nic jeszcze nie zostało zmienione:')"; echo
           # A-L6 (lab pve10, 2026-12-04): zmiana tabeli odpina relację od szablonu (A-B62) -- mówimy to.
-          no_template || { echo "$(Tv 'Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P). Szablon z jej ustawień zapisze klawisz s w oknie relacji.' '$CUR_P' "$CUR_P")"; echo; }
+          no_template || { echo "$(Tv 'Po tej zmianie relacja nie ma szablonu (dotąd: $CUR_P).' '$CUR_P' "$CUR_P")$([ "$SNAPONLY" -eq 1 ] || echo " $(T 'Szablon z jej ustawień zapisze klawisz s w oknie relacji.')")"; echo; }
           sed -n '/^Relation .* -- tiers:/,/^plan only/p' "$TMPD/plan.txt" | grep -v '^plan only'
           echo
           grep -E '^ +[-+][0-9*]' "$TMPD/plan.txt" | grep -v 'check-snap-age' | head -40
@@ -1239,16 +1245,11 @@ PYEOF
         { echo; echo "$(T 'Zmiany w tabeli szczebli:')"; cat "$TMPD/rargs.plan"; } >>"$TMPD/plan2.txt"
     fi
     # X6 (właściciel 2026-10-12): RĘCZNA ZMIANA CONFIGU przepadała bez słowa -- sekcje
-    # relacji powstają od nowa z jej szablonu. Plan z OBECNYMI ustawieniami relacji (nic
-    # nie zmienione w oknie) powinien nie zmieniać crona; to, co zmienia, to ręczne zmiany
-    # w configu, które Uruchom nadpisze. Mówimy to na górze planu, przed Uruchom.
-    # (2.0: GUI czyta config i aktualizuje szablon relacji -- w obie strony.)
+    # relacji powstają od nowa z szablonu. Mówimy na górze planu, co Uruchom zmieni.
+    # B5 (audyt 2026-12-04): wzorcem jest szablon WYBRANY w tym oknie (plan.txt), nie ten
+    # z rekordu -- nazwa w rekordzie mówi tylko, z czego relacja powstała.
     : >"$TMPD/hand.txt"
-    # U136: szablon fastprune przepisany pod ten plan -- porównanie z nim pokazałoby naszą własną
-    # zmianę jako "ręczną"; ręczne zmiany configu sprawdza wtedy zwykła zmiana szablonu.
-    if "$ZB" edit-relation "$NAME" "--profile=$CUR_P" "--source-profile=${CUR_S#-}" --plan >"$TMPD/base.txt" 2>&1; then
-        "$PY" "$HERE/tui/hand-edits.py" "$TMPD/base.txt" "$NAME" >"$TMPD/hand.txt" 2>/dev/null || : >"$TMPD/hand.txt"
-    fi
+    "$PY" "$HERE/tui/hand-edits.py" "$TMPD/plan.txt" "$NAME" >"$TMPD/hand.txt" 2>/dev/null || : >"$TMPD/hand.txt"
     if [ -s "$TMPD/hand.txt" ]; then
         { head -1 "$TMPD/plan2.txt"; echo; cat "$TMPD/hand.txt"; tail -n +2 "$TMPD/plan2.txt"; } >"$TMPD/plan3.txt" && mv "$TMPD/plan3.txt" "$TMPD/plan2.txt"
     fi

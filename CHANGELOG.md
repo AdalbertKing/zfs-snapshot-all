@@ -31,6 +31,25 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **A template is applied only when someone chooses it** (B6, A-T2, B4, B5, B10, B11, B12; A-B73;
+  A-T5 and B8 still open).
+  - `edit-relation NAME` needs `--profile=TEMPLATE` for every kind of relationship (copy, local,
+    snapshots only). Before, without it, the relationship was rebuilt from the template named in
+    its record, which only says what the relationship was created from. The record's source
+    template is not passed on either: without `--source-profile` the source side gets no template of
+    its own, which means the chosen one on both sides (B6).
+  - A dataset added to a relationship that has no dataset whose sections it could take is refused
+    with the way out (`edit-relation NAME --profile=...`); before, its sections were rendered from
+    the template named in the record (A-T2).
+  - The edit window's warning about settings that differ compares with the template chosen in the
+    window, not with the one in the record (B5). "Save as template" on a snapshot-only relationship
+    says at once that there is nothing to save, and the hint to press `s` is not shown for it (B4).
+  - Plans print `Profile: none (its own tier table)` for a relationship without a template; before,
+    the name of the profile the engine had loaded, usually `default` (B11).
+  - `import-relation` removes its helper template directory on every normal exit, a refusal included
+    (an EXIT trap; a killed process still leaves it) (B10).
+  - Commands reference: `edit-relation` needs `--profile=`, `set-tiers` leaves the relationship without
+    a template, and `save-profile --from-relation` is listed (B12).
 - **Template counter and the events table** (B9, S&M-2; A-B72).
   - The number of relationships next to a template says "created from" ("Utworzone z" in the
     templates list, "Utworzono z niego relacji" when deleting, `created from it:` in
