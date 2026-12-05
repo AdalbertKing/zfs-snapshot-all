@@ -972,8 +972,11 @@ reset_src
 for name in rpool/data hdd/store/rpool/data; do
     reset_src
     out="$(runrepl "$stcfg" "$name")"; rc=$?
-    { [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'INCREMENT' \
-      && printf '%s' "$out" | grep -q 'RESTORE COMPLETE'; } \
+    # here-strings, not `printf | grep -q`: this suite runs under the product's pipefail, and
+    # grep -q closing the pipe early fails the printf with SIGPIPE (pve10, 2026-12-05: rc=0,
+    # both lines in the output, the check red).
+    { [ "$rc" -eq 0 ] && grep -q 'INCREMENT' <<<"$out" \
+      && grep -q 'RESTORE COMPLETE' <<<"$out"; } \
         && ok "replace: '$name' resolves to the relationship, previews and executes" \
         || bad "replace: '$name' resolves to the relationship, previews and executes" "rc=$rc" "$out"
 done
