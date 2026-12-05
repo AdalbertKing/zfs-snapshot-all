@@ -31,6 +31,32 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Section 5: what stages 2 and 3 left open** (D1-D4, D6, R3, R4, R5, R9, S7, S9, M3, W5; A-B75).
+  - `activate-client` no longer runs each source's copy job at once: the first copy is the first
+    cron run (the owner's decision of 2026-11-01). Until then the monitor says WAITING (D1).
+  - `/etc/zfs-alert.conf` is read as data: `ZFS_*=value` lines only (quotes, `export` and a trailing
+    comment allowed). It was sourced, so any line in it ran as root in every alert script (D2).
+  - `restore` refuses the colon spelling (`RELATION:DATASET`, `FROM:ds TO:ds2`), retired on
+    2026-08-30, and names `--target` / `--onto` (D3). A restore with no point named picks the newest
+    by creation time; two snapshots sharing it is a tie that refuses, as under `--at` (R9). A
+    `restore` with no relation, `--plan` or `--snapshot` names the recovery command (R5).
+  - A delegated account's cron lines log to `$HOME/cron.log` when no `cron_log` is set; root keeps
+    `/root/scripts/cron.log` (D6). The local-backup preview says "target X is in the same pool as
+    source Y" (D4).
+  - `status` with no argument lists every restore grant still outstanding on this machine, with the
+    command that takes it back (R3). `move-to-client` run again after a completed move ends with
+    "nothing to do" and rc 0 (R4).
+  - gen-cron's loose-lines check sees `snapget.sh` lines too (S7). A comment inside the managed
+    block is kept, not removed as a loose copy (S9).
+  - A failed or empty ssh read in the loopback check stops that dataset's transfer; before, it
+    passed as "another machine" and was cached (M3).
+  - A guest frozen on this host is thawed by a detached watcher when the run dies with `kill -9`
+    or by the OOM killer, or after `QUIESCE_LOCAL_DEADMAN` seconds (default 120). Before, only the
+    exit trap thawed it (W5).
+  - Not changed, waiting for the owner: S8 (WAITING without the date of the first run), M4
+    (pruning orphaned bookmarks), M5 (what to do with a snapshot name containing a space), and the
+    second half of S7 (the install guard comparing job identity instead of line text).
+
 - **Warnings that went nowhere, rows that hid a difference, tests that ran** (A-W3b, S&M-1, S3;
   R1, R7, R8, S1, W4, D5; A-B74).
   - A job that ends with exit 8 (snapshots taken without quiescing the guest) and has no executable

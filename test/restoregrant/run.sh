@@ -904,6 +904,7 @@ case "$(verd_of "$r")" in *"tie"*) ok "R9: ...and the verdict names the tie" ;;
                           *) bad "R9: ...and the verdict names the tie" "$(verd_of "$r")" ;; esac
 case "$(argv_of "$r")" in "") ok "R9: ...and neither a rollback nor the engine ran" ;;
                           *) bad "R9: ...and neither a rollback nor the engine ran" "$(argv_of "$r")" ;; esac
+r="$(r1local increment)"   # the checks below read the ordinary run again
 case "$(argv_of "$r")" in *hdd/local/target*) ok "one: ...and still reaches the engine" ;;
                           *) bad "one: ...and still reaches the engine" "$(argv_of "$r")" ;; esac
 case "$(argv_of "$r")" in *"ROLLBACK hdd/local/target@automated_daily_2026-08-22_18-00-04"*) ok "one: a local target is rolled back to the base before the engine" ;;
