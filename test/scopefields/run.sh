@@ -103,7 +103,7 @@ fi
 # --- 1. each field renders its own token ------------------------------------
 for spec in "passive      = yes|-e" \
             "exclude_family = __replicate_|-E __replicate_" \
-            "exclude_child_1 = drop\$|-X drop\$"; do
+            "exclude_child_1 = drop\$|-X \"drop\\\$\""; do
     field="${spec%%|*}"; want="${spec##*|}"
     mkconf "$TMPD/r.conf" "$field"
     render "$GEN" "$TMPD/r.conf"; line=$(sendline "$OUT")
@@ -157,7 +157,7 @@ fi
 # the same here would make the field unable to express what --exclude-child accepts.
 mkconf "$TMPD/dashpat.conf" "exclude_child_1 = -swap\$"
 render "$GEN" "$TMPD/dashpat.conf"; line=$(sendline "$OUT")
-if [ "$RC" -eq 0 ] && case "$line" in *"-X -swap\$"*) true ;; *) false ;; esac; then
+if [ "$RC" -eq 0 ] && case "$line" in *'-X "-swap\$"'*) true ;; *) false ;; esac; then
     ok "a pattern that legitimately begins with a dash is rendered, not refused"
 else
     bad "a pattern that legitimately begins with a dash is rendered, not refused" "exit $RC line: $line"
@@ -168,7 +168,7 @@ fi
 # used. `x{2,3}` must arrive at the engine whole.
 mkconf "$TMPD/commapat.conf" "exclude_child_1 = x{2,3}"
 render "$GEN" "$TMPD/commapat.conf"; line=$(sendline "$OUT")
-if [ "$RC" -eq 0 ] && case "$line" in *"-X x{2,3}"*) true ;; *) false ;; esac; then
+if [ "$RC" -eq 0 ] && case "$line" in *'-X "x{2,3}"'*) true ;; *) false ;; esac; then
     ok "a pattern containing a comma survives whole (why exclude_child_<n> is numbered)"
 else
     bad "a pattern containing a comma survives whole (why exclude_child_<n> is numbered)" "exit $RC line: $line"
@@ -358,6 +358,62 @@ if [ "$HAVE_OLD" -eq 1 ]; then
 else
     bad "negative control: could not extract HEAD:gen-cron.sh" "the control did not run"
 fi
+
+# --- B56 round 3 (REV-20261204-B56, design 64ffdbc3 accepted with change) -------------
+# The words the cron line's shell hands the engine are the words gen-cron checked. An
+# -X pattern keeps its regex characters and arrives as ONE literal word; before, it was
+# pasted bare, so `^tank/a/z.*` was a glob that sh expanded against the working directory.
+mkconf "$TMPD/b56.conf" "exclude_child_1 = -swap\$" "exclude_child_2 = ^tank/a/z.*"
+render "$GEN" "$TMPD/b56.conf"; line=$(sendline "$OUT")
+mkdir -p "$TMPD/g/^tank/a" && : > "$TMPD/g/^tank/a/z.bait"  # a file the bare glob z.* would match
+argv=$(cd "$TMPD/g" && sh -c "set -- ${line#snapget.sh }; for a; do printf '%s\n' \"\$a\"; done")
+pats=$(printf '%s\n' "$argv" | awk 'p { print; p = 0 } $0 == "-X" { p = 1 }')
+if [ "$RC" -eq 0 ] && [ "$pats" = '-swap$
+^tank/a/z.*' ]; then
+    ok "B56 r3: each -X pattern reaches the engine as one literal word (no glob, no expansion)"
+else
+    bad "B56 r3: each -X pattern reaches the engine as one literal word (no glob, no expansion)" "exit $RC line: $line
+argv: $argv"
+fi
+p1=$(printf '%s\n' "$pats" | head -1)
+if printf 'tank/a/vm-100-swap\n' | grep -Eq -- "$p1" && ! printf 'tank/a/vm-100-disk\n' | grep -Eq -- "$p1"; then
+    ok "B56 r3: ...and -swap\$ matches the swap dataset, not the disk"
+else
+    bad "B56 r3: ...and -swap\$ matches the swap dataset, not the disk" "pattern: $p1"
+fi
+# A replica runs inside sh -c '...' (media_bracket, sh_subshell): no single quote may be
+# generated, and the same pattern must render.
+{
+    printf '[defaults]\n\thost_label = lab\n\n[replica:usb]\n\tsource   = tank/a\n\tdst      = usb/rep\n'
+    printf '\tschedule = 30 2 * * *\n\tprefix   = kopia_\n\tmedia    = removable\n\tflags    = -X -swap$\n'
+} > "$TMPD/b56r.conf"
+render "$GEN" "$TMPD/b56r.conf"
+if [ "$RC" -eq 0 ] && case "$OUT" in *'-X "-swap\$"'*) true ;; *) false ;; esac; then
+    ok "B56 r3: a replica's -X pattern renders inside its sh -c, double-quoted"
+else
+    bad "B56 r3: a replica's -X pattern renders inside its sh -c, double-quoted" "exit $RC: $OUT"
+fi
+# Refused by name: a quote or a backslash outside a pattern (the Reviewer's reproducer and
+# its siblings are test/negative/flags-o-*-letter), and what cron or the replica's sh -c
+# cannot carry inside a pattern.
+for spec in "flags        = -m a\$b|outside an -X pattern" \
+            "flags        = -X -swap\$ x*|outside an -X pattern" \
+            "exclude_child_1 = a%b|cron turns % into a newline" \
+            "exclude_child_1 = it's|has a single quote"; do
+    field="${spec%%|*}"; want="${spec##*|}"
+    mkconf "$TMPD/b56n.conf" "$field"
+    render "$GEN" "$TMPD/b56n.conf"
+    if [ "$RC" -ne 0 ] && case "$OUT" in *"$want"*) true ;; *) false ;; esac; then
+        ok "B56 r3: refused -- $field"
+    else
+        bad "B56 r3: refused -- $field" "exit $RC: $OUT"
+    fi
+done
+# A plain string is pasted as it was: no line on the estate changes.
+mkconf "$TMPD/b56p.conf" "flags        = -K /key -p 2222 -O HostKeyAlias=h -X drop -E vzdump"
+render "$GEN" "$TMPD/b56p.conf"; line=$(sendline "$OUT")
+case "$line" in *"-K /key -p 2222 -O HostKeyAlias=h -X drop -E vzdump "*) ok "B56 r3: a string of plain words renders byte for byte as written" ;;
+    *) bad "B56 r3: a string of plain words renders byte for byte as written" "exit $RC line: $line" ;; esac
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

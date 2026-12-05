@@ -43,6 +43,12 @@ when they change how the tool is used.
     `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`). The engines put `-O` first
     and ssh keeps the first value, so `-O StrictHostKeyChecking=no` switched off the pinned host
     key, and `ProxyCommand` ran a command. Installing such a config is now refused by name.
+  - The engine options in a cron line reach the engine as the words gen-cron checked. Outside an
+    `-X` pattern a word may use only letters, digits and `. _ / @ : = , + -`, so a quoted or escaped
+    option letter (`'-O' StrictHostKeyChecking=no`) is refused. An `-X` pattern keeps its regular
+    expression (`-swap$`); one with a character the shell would read is written into the line
+    double-quoted, so the shell no longer expands a glob in it. A pattern with `'` or `%` is refused.
+    A line whose words are all plain is unchanged.
   - A remote restore that rolls the target back checks every dataset first: its base snapshot must
     be the copy's (same GUID), otherwise nothing is rolled back. What the rollback destroys
     (`--check` and the run) now includes bookmarks and a snapshot made in the same second as the
