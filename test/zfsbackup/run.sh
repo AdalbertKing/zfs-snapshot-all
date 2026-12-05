@@ -15077,7 +15077,9 @@ grep -q '2\. source    : skipped -- --keep-source' <<<"$DR92K" || why92="$why92 
 grep -q "3/4 purge the record of 'e92'" <<<"$DR92K" || why92="$why92 no-3/4;"
 n92b=$(wc -l < "$DR/ssh92.calls")
 [ "$n92b" -eq "$n92a" ] || why92="$why92 ssh $n92a->$n92b;"
-[ ! -s "$DR/zfs.calls" ] || why92="$why92 zfs-called;"
+# "Nothing destroyed" = no zfs call but a read. Run as root (pve9, 2026-12-05) the run reads the
+# kept copy (`list -H -o name -- tank/b/10.0.0.5/p/x`); CI, not root, records no zfs call at all.
+! grep -qvE '^(list|get) ' "$DR/zfs.calls" || why92="$why92 zfs-changed: $(grep -vE '^(list|get) ' "$DR/zfs.calls" | head -1);"
 if [ -z "$why92" ]; then
     # The purge itself needs root (clean-relationships.sh refuses otherwise, as in CI); whether it
     # succeeds is pinned by the purge cases above. Here: the way out skips the source and reaches it.
