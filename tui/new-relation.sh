@@ -1325,10 +1325,10 @@ step_srcret() {
 # ('prunes a different snapshot FAMILY' -- odmowa dopiero na końcu). Teraz: szczeble
 # profilu CELU z jego liczbami jako podpowiedzią; operator zmienia liczby, a profil
 # źródła powstaje z profilu celu czasownikiem save-profile (te same rodziny z
-# konstrukcji; jego trzy bramki sprawdzają wynik). 0 = brak szczebla (--drop-tier),
+# konstrukcji; jego trzy bramki sprawdzają wynik) -- od A-B65 zamiast tego opcje
+# --src-tier dla set-tiers, bez szablonu. 0 = brak szczebla (--drop-tier),
 # dozwolone tylko, gdy rodzinę sprząta inny szczebel -- inaczej źródło trzymałoby ją
-# w nieskończoność. Nazwa deterministyczna: <cel>-src-<litery i liczby>; te same liczby
-# = ten sam profil, nadpisywany identyczną treścią.
+# w nieskończoność.
 # EDYTOR POMIJANYCH MIGAWEK (właściciel, uwagi 10+13; wzór okna: decyzja 2026-10-11,
 # W3). Wcześniej jedno pole tekstowe (łatwo zgubić przecinek), potem checklista;
 # teraz wspólny list_editor z wt-lib.sh: lista widoczna w tekście, "Dodaj prefiks…",

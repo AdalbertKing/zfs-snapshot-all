@@ -32,7 +32,7 @@ when they change how the tool is used.
 ### Audit 2026-12-04
 
 - **Audit stage 5: restore --check, and an import without a table** (A-R2c, A-R2d, A-R2e, A-T3b,
-  A-T4; A-B77).
+  A-T4, A-T5; A-B77).
   - `restore --from-copy ... --check` and `restore --snapshot ... --check` refuse before anything.
     `--check` is the pre-flight of a relationship-addressed restore; these two forms ignored it and
     ran: an overwrite, a restore into the restore namespace (A-R2c).
@@ -52,6 +52,10 @@ when they change how the tool is used.
     tier table (Manual, source retention, short retention), that the relation now runs on the
     base template's numbers, not on that table, and that Undo or Retry is the way on (A-T4; the
     one-write wizard is for 1.1).
+  - The template lists in the GUI no longer hide names with `-src-` in them, and a relationship's
+    edit no longer removes `relacja-<NAME>-src-...` templates. Nothing has written such a
+    template since A-B65 (the source-retention window passes `--src-tier` options instead), and
+    none was found on the production hosts read (A-T5).
 
 - **Section 5: the owner's decisions** (S7, M4, M5; A-B76).
   - The guard that stops two accounts from installing the same jobs now treats the same job at

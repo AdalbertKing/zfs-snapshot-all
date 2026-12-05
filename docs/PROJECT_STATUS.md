@@ -3164,7 +3164,7 @@
     `relacja-<NAZWA>` ma stałą nazwę i nową treść, a strażnik kolizji przy tworzeniu
     odmawiał każdej drugiej edycji (zmierzone: pve9b lokalna, pve10 zdalna). Edycja
     (`edit-relation`, lokalna `--replace`) zdejmuje teraz z kopii roboczej sekcje
-    `[template:profile__relacja-<NAZWA>__*]` i `[template:profile__relacja-<NAZWA>-src-*]`, a edycja lokalna
+    `[template:profile__relacja-<NAZWA>__*]` (sekcji `-src-` nic już nie zapisuje, A-T5), a edycja lokalna
     sprząta też szablony, do których nic już się nie odwołuje (jak zdalna). Na pve9b:
     dwie kolejne edycje `-H20`, `-H16` przechodzą, powrót na zwykły szablon zostawia
     zero sekcji `relacja-*`. Test `localbackup` W7 (kontrola: szablon innej relacji
