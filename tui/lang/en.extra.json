@@ -914,6 +914,7 @@
 "  [-] git     brak; Zainstaluj doinstaluje go przed klonem (apt-get install git)": "  [-] git     missing; Install puts it there first (apt-get install git)",
 "  (na źródle nie ma sudo: przed pierwszą zmianą zostanie doinstalowane, apt-get install sudo)": "  (the source has no sudo: it will be installed before the first change, apt-get install sudo)",
 "Relacja '$RNAME' założona do połowy (stan: $ST).": "Relation '$RNAME' half created (state: $ST).",
+"Relacja działa teraz na liczbach szablonu bazowego, nie na tabeli z tego okna. Wybierz Wycofaj albo Ponów.": "The relation now runs on the numbers of the base template, not on the table from this window. Choose Undo or Retry.",
 "Relacja $RNAME: stan pośredni": "Relation $RNAME: half created",
 "Zostaw": "Leave it",
 "Na tym hoście jest definicja relacji (stan: $ST), na źródle mogły zostać konto i zgody.\\nKomenda zapisana w $HOME/new-relation-$RNAME.cmd.": "This host has the relation definition (state: $ST); the account and grants may be left on the source.\\nCommand saved in $HOME/new-relation-$RNAME.cmd.",

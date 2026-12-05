@@ -1233,6 +1233,7 @@
 "Relacja '$RNAME' założona (rc=0).": "Relation '$RNAME' created (rc=0).",
 "Relacja '$RNAME' założona (rc=0).${ZFS_TUI_LOG:+\\n\\nDziennik: $ZFS_TUI_LOG}": "Relation '$RNAME' created (rc=0).${ZFS_TUI_LOG:+\\n\\nLog: $ZFS_TUI_LOG}",
 "Relacja '$RNAME' założona do połowy (stan: $ST).": "Relation '$RNAME' half created (state: $ST).",
+"Relacja działa teraz na liczbach szablonu bazowego, nie na tabeli z tego okna. Wybierz Wycofaj albo Ponów.": "The relation now runs on the numbers of the base template, not on the table from this window. Choose Undo or Retry.",
 "Relacja jest WYŁĄCZONA: pauza tutaj i zamek na źródle.": "The relation is DISABLED: pause here and a lock on the source.",
 "Relacja lokalna: kopia i cel są na tym hoście, zgoda nie jest potrzebna.": "Local relation: the copy and the target are on this host, no consent needed.",
 "Relacja nazywa się jak host po drugiej stronie: $n.\n\nRelacja to para hostów -- jedna nazwa na F3, w cronie i w mailach.": "The relationship is named after the host on the other side: $n.\n\nA relationship is a pair of hosts -- one name on F3, in cron and in mail.",
