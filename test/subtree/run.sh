@@ -66,19 +66,29 @@ STUB
     if [ "$rc" = "$want_rc" ]; then ok "$engine: $label"; else bad "$engine: $label" "wanted rc=$want_rc, got: $out"; fi
 }
 
-FULL_SRC='pool/src@s3
-pool/src/a@s3
-pool/src/b@s3'
-FULL_TGT='pool/tgt@s3
-pool/tgt/a@s3
-pool/tgt/b@s3'
-MISSING_TGT='pool/tgt@s3
-pool/tgt/b@s3'
+# Lines are "name<TAB>guid" (zfs list -H -p -o name,guid) -- B54: the proof is the GUID.
+T=$'\t'
+FULL_SRC="pool/src@s3${T}1
+pool/src/a@s3${T}111
+pool/src/b@s3${T}333"
+FULL_TGT="pool/tgt@s3${T}1
+pool/tgt/a@s3${T}111
+pool/tgt/b@s3${T}333"
+MISSING_TGT="pool/tgt@s3${T}1
+pool/tgt/b@s3${T}333"
 # The discriminator for substring membership: the child carries a snapshot whose
-# name STARTS WITH the one being proven. Only an exact-line test refuses this.
-PREFIX_TGT='pool/tgt@s3
-pool/tgt/a@s3-extra
-pool/tgt/b@s3'
+# name STARTS WITH the one being proven. Only an exact-name test refuses this.
+PREFIX_TGT="pool/tgt@s3${T}1
+pool/tgt/a@s3-extra${T}111
+pool/tgt/b@s3${T}333"
+# REV-20261204-B54: same names on both sides, the child's target snapshot is another one.
+DIVERGED_TGT="pool/tgt@s3${T}1
+pool/tgt/a@s3${T}222
+pool/tgt/b@s3${T}333"
+# A source line without a readable GUID proves nothing.
+NOGUID_SRC="pool/src@s3${T}1
+pool/src/a@s3${T}-
+pool/src/b@s3${T}333"
 
 for e in snapget.sh snapsend.sh; do
     probe "$e" "a complete subtree passes"                       0 "$FULL_SRC"    "$FULL_TGT"
@@ -86,6 +96,8 @@ for e in snapget.sh snapsend.sh; do
     probe "$e" "'@s3-extra' does not satisfy '@s3'"              1 "$FULL_SRC"    "$PREFIX_TGT"
     probe "$e" "a source inventory failure fails CLOSED"         1 "$FULL_SRC"    "$FULL_TGT"   src_fail
     probe "$e" "a target inventory failure fails CLOSED"         1 "$FULL_SRC"    "$FULL_TGT"   tgt_fail
+    probe "$e" "B54: same name, different GUID on a child is refused" 1 "$FULL_SRC" "$DIVERGED_TGT"
+    probe "$e" "B54: a source child without a readable GUID is refused" 1 "$NOGUID_SRC" "$FULL_TGT"
 done
 
 echo "--------------------------------------------"

@@ -991,33 +991,45 @@ validate_subtree() {   # <src> <tgt> <snapshot> [ruser] [rhost] -> 0 ok, 1 somet
     # a verification that disappears exactly when the link is broken is not a
     # verification. Review finding, reproduced with a mocked ssh 255.
     if [ -n "$rhost" ]; then
-        src_have=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost"             "zfs list -H -o name -t snapshot -r '$src' 2>/dev/null") || {
+        src_have=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost"             "zfs list -H -p -o name,guid -t snapshot -r '$src' 2>/dev/null") || {
             log 0 "VERIFY FAILED (subtree): could not list the source's snapshots on $rhost to prove every descendant landed. Refusing to report success on an unasked question."
             return 1; }
     else
-        src_have=$(zfs list -H -o name -t snapshot -r "$src" 2>/dev/null) || {
+        src_have=$(zfs list -H -p -o name,guid -t snapshot -r "$src" 2>/dev/null) || {
             log 0 "VERIFY FAILED (subtree): could not list the source's snapshots to prove every descendant landed. Refusing to report success on an unasked question."
             return 1; }
     fi
-    tgt_have=$(zfs list -H -o name -t snapshot -r "$tgt" 2>/dev/null) || {
+    tgt_have=$(zfs list -H -p -o name,guid -t snapshot -r "$tgt" 2>/dev/null) || {
         log 0 "VERIFY FAILED (subtree): could not list the target's snapshots to prove every descendant landed. Refusing to report success on an unasked question."
         return 1; }
 
-    local line ds rel missing=""
+    # REV-20261204-B54: proof by GUID, not by name. Each list line is "name<TAB>guid"; a
+    # descendant whose target snapshot has the same name and a different GUID is a different
+    # snapshot (the skip of an already-present point called that green), and a source line
+    # with no readable GUID proves nothing -- both fail, like a missing one.
+    local line ds rel guid tguid missing="" diverged=""
     while IFS= read -r line; do
-        case "$line" in *"@$snap") ;; *) continue ;; esac
-        ds="${line%@*}"
+        [ -z "$line" ] && continue
+        ds="${line%%$'\t'*}"; guid="${line#*$'\t'}"
+        case "$ds" in *"@$snap") ;; *) continue ;; esac
+        ds="${ds%@*}"
         [ "$ds" = "$src" ] && continue          # the root is proven by GUID above
         rel="${ds#$src/}"
         dataset_excluded "$ds" && continue      # -X: never travelled, cannot lag
-        # EXACT LINE, not substring: `pool/t/a@s3-extra` contains
-        # `pool/t/a@s3` and was being accepted as proof that @s3 exists.
-        # Review finding, reproduced. -F literal, -x whole line.
-        printf '%s
-' "$tgt_have" | grep_q -Fx "$tgt/$rel@$snap"             || missing="$missing $tgt/$rel"
+        case "$guid" in
+            ""|*[!0-9]*) log 0 "VERIFY FAILED (subtree): no readable GUID for ${ds}@${snap} on the source ('$line')"; return 1 ;;
+        esac
+        # EXACT NAME, not substring: `pool/t/a@s3-extra` is not `pool/t/a@s3`. awk compares
+        # the whole first field.
+        tguid=$(printf '%s\n' "$tgt_have" | awk -F '\t' -v n="$tgt/$rel@$snap" '$1 == n { print $2; exit }')
+        if [ -z "$tguid" ]; then missing="$missing $tgt/$rel"
+        elif [ "$tguid" != "$guid" ]; then diverged="$diverged $tgt/$rel@$snap (guid $tguid, source $guid)"
+        fi
     done <<< "$src_have"
 
-    [ -z "$missing" ] && return 0
+    [ -z "$missing" ] && [ -z "$diverged" ] && return 0
+    [ -n "$diverged" ] && log 0 "VERIFY FAILED (subtree): these descendants have @${snap} on the target, but a DIFFERENT snapshot (GUID):$diverged"
+    [ -z "$missing" ] && return 1
     log 0 "VERIFY FAILED (subtree): these descendants do not have @${snap} on the target:$missing"
     log 0 "A recursive receive skips a descendant whose local state cannot accept the increment and still exits 0. Treating this run as FAILED rather than reporting a backup that is missing part of the tree. Reconcile the target (-F) or re-pull it (-f) once you know why it diverged."
     return 1
