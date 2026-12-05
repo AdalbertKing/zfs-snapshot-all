@@ -2767,47 +2767,8 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
             log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing was changed."
             return $((RESTORE_ONE_CHANGED + 1))
         fi
-        # Every dataset of the subtree, by name, one command. `zfs rollback` is
-        # not recursive over children -- -r there means "destroy the snapshots
-        # newer than this one", not "descend" -- so each needs its own.
-        while IFS= read -r _ds; do
-            [ -n "$_ds" ] || continue
-            # A-R1 (audit 2026-12-04): a child of the target with no counterpart
-            # on the copy is not part of this recovery -- left alone, as the
-            # local rewind below already does. It used to be rolled back too
-            # whenever it carried a snapshot of the same name, under
-            # --source/--target the whole subtree.
-            local _ch; restore_copy_has "${copy}${_ds#"$_tgt"}"; _ch=$?
-            if [ "$_ch" -eq 1 ]; then
-                log 0 "restore:   $_ds has no counterpart on the copy -- not part of this recovery, left alone"
-                continue
-            elif [ "$_ch" -ne 0 ]; then
-                log 0 "restore:   $_ds -- could not read whether the copy has ${copy}${_ds#"$_tgt"} -- NOT rolled back"
-                _failed=1
-                continue
-            fi
-            if ! ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
-                 "zfs rollback -r '${_ds}@${RESTORE_ROLLBACK_TO}'" 2>/dev/null; then
-                # A dataset that never had this snapshot is not a failure: a
-                # child added after the recovery point legitimately has no such
-                # point to return to. One that HAS it and refuses is.
-                if ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
-                   "zfs list -H -o name '${_ds}@${RESTORE_ROLLBACK_TO}'" >/dev/null 2>&1; then
-                    log 0 "restore:   $_ds -- rollback to $RESTORE_ROLLBACK_TO REFUSED"
-                    _failed=1
-                else
-                    log 1 "restore:   $_ds has no $RESTORE_ROLLBACK_TO -- nothing to roll back to, left alone"
-                fi
-            else
-                log 1 "restore:   $_ds rolled back to $RESTORE_ROLLBACK_TO"
-                RESTORE_ONE_CHANGED=1
-            fi
-        done <<< "$_list"
-        if [ "$_failed" -eq 1 ]; then
-            RESTORE_ONE_VERDICT="the target could not be rolled back to $point (the datasets are named above)"
-            log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing further was attempted."
-            return $((RESTORE_ONE_CHANGED + 1))
-        fi
+        # The loop is restore_remote_rewind (below, A-R1: a run test drives it with stubs).
+        restore_remote_rewind "$src" "$_peer" "$_tgt" "$copy" "$_list" || return $((RESTORE_ONE_CHANGED + 1))
         # ONLY WHEN SNAPSHOTS ACTUALLY GO. A rollback that discards live
         # writes destroys nothing the copy has, so the relationship stays in
         # sync and the next backup runs -- measured on the lab, where the run
@@ -2866,50 +2827,9 @@ restore_one() {   # <copy dataset> <original source, account@host:dataset or loc
             log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing was changed."
             return $((RESTORE_ONE_CHANGED + 1))
         fi
-        # UNMOUNTED FOR THE RUN (owner 2026-10-26, pve2, urbackup): a mounted file system
-        # takes writes the moment it is rolled back (200 KB here, with the container
-        # stopped), and the engine then refuses the rewind -- "differs from the common
-        # snapshot ... resolve it by hand" -- with the dataset already rolled back. Every
-        # mounted file system of the recovery is unmounted before the rollback and
-        # mounted again after the engine (restore_local_remount).
-        RESTORE_LOCAL_UNMOUNTED=()
-        while IFS= read -r _lds; do
-            [ -n "$_lds" ] || continue
-            case "$(zfs get -H -o value mounted,type -- "$_lds" 2>/dev/null | paste -sd' ' -)" in
-                "yes filesystem")
-                    if zfs unmount -- "$_lds" 2>/dev/null; then RESTORE_LOCAL_UNMOUNTED+=("$_lds")
-                    else log 0 "restore:   $_lds could not be unmounted (busy?) -- it stays mounted, and a write on it can make the engine refuse"; fi ;;
-            esac
-        done <<<"$_llist"
-        while IFS= read -r _lds; do
-            [ -n "$_lds" ] || continue
-            local _lch; restore_copy_has "${copy}${_lds#"$src"}"; _lch=$?
-            if [ "$_lch" -eq 1 ]; then
-                log 0 "restore:   $_lds has no counterpart on the copy -- not part of this recovery, left alone"
-                continue
-            elif [ "$_lch" -ne 0 ]; then
-                log 0 "restore:   $_lds -- could not read whether the copy has ${copy}${_lds#"$src"} -- NOT rolled back"
-                _lfailed=1
-                continue
-            fi
-            if _lerr="$(zfs rollback -r "${_lds}@${RESTORE_LOCAL_ROLLBACK_TO}" 2>&1)"; then
-                log 1 "restore:   $_lds rolled back to $RESTORE_LOCAL_ROLLBACK_TO"
-                RESTORE_ONE_CHANGED=1
-            elif zfs list -H -o name "${_lds}@${RESTORE_LOCAL_ROLLBACK_TO}" >/dev/null 2>&1; then
-                log 0 "restore:   $_lds -- rollback to $RESTORE_LOCAL_ROLLBACK_TO REFUSED: $_lerr"
-                _lfailed=1
-            else
-                log 1 "restore:   $_lds has no $RESTORE_LOCAL_ROLLBACK_TO -- nothing to roll back to, left alone"
-            fi
-        done <<< "$_llist"
-        if [ "$_lfailed" -eq 1 ]; then
-            RESTORE_ONE_VERDICT="the source could not be rolled back to $RESTORE_LOCAL_ROLLBACK_TO (the datasets are named above)"
-            log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing further was attempted."
-            # A-R8 (audit 2026-12-04): the file systems unmounted above went back up only
-            # after the engine; a refused rollback returned here and left them unmounted.
-            restore_local_remount
-            return $((RESTORE_ONE_CHANGED + 1))
-        fi
+        # The unmount and the rollback loop are restore_local_rewind (below, A-R8: a run
+        # test drives it with stubs).
+        restore_local_rewind "$src" "$copy" "$_llist" || return $((RESTORE_ONE_CHANGED + 1))
         # What it costs the BACKUP, said now: the copy keeps its snapshots newer
         # than the point, and the next run of a local relationship discards them
         # there (the copy follows its source -- P-0, snapsend `recv -F`, logged).
@@ -3944,6 +3864,112 @@ restore_boot_env() {   # <copy dataset> <point snapshot> <system dataset>
     log 0 "restore:   GRUB (no proxmox-boot-tool):     zpool set bootfs=$new ${ds%%/*}"
     log 0 "restore:   systemd-boot/proxmox-boot-tool:  in /etc/kernel/cmdline root=ZFS=$new, then: proxmox-boot-tool refresh"
     log 0 "restore:   reboot -- and $ds stays beside it as the way back."
+    return 0
+}
+
+# restore_remote_rewind <src> <peer> <target dataset> <copy> <list of the target's datasets>
+# -- restore_one's remote rewind (A-R1, audit 2026-12-04: lifted out of restore_one unchanged
+# so a test RUNS it). Each dataset of the list is rolled back to $RESTORE_ROLLBACK_TO on the
+# peer; one with no counterpart on the copy is left alone. Sets RESTORE_ONE_CHANGED; returns 1
+# with RESTORE_ONE_VERDICT set when a dataset refused or could not be judged.
+restore_remote_rewind() {
+    local src="$1" _peer="$2" _tgt="$3" copy="$4" _list="$5" _ds _failed=0
+    # Every dataset of the subtree, by name, one command. `zfs rollback` is
+    # not recursive over children -- -r there means "destroy the snapshots
+    # newer than this one", not "descend" -- so each needs its own.
+    while IFS= read -r _ds; do
+        [ -n "$_ds" ] || continue
+        # A-R1 (audit 2026-12-04): a child of the target with no counterpart
+        # on the copy is not part of this recovery -- left alone, as the
+        # local rewind below already does. It used to be rolled back too
+        # whenever it carried a snapshot of the same name, under
+        # --source/--target the whole subtree.
+        local _ch; restore_copy_has "${copy}${_ds#"$_tgt"}"; _ch=$?
+        if [ "$_ch" -eq 1 ]; then
+            log 0 "restore:   $_ds has no counterpart on the copy -- not part of this recovery, left alone"
+            continue
+        elif [ "$_ch" -ne 0 ]; then
+            log 0 "restore:   $_ds -- could not read whether the copy has ${copy}${_ds#"$_tgt"} -- NOT rolled back"
+            _failed=1
+            continue
+        fi
+        if ! ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
+             "zfs rollback -r '${_ds}@${RESTORE_ROLLBACK_TO}'" 2>/dev/null; then
+            # A dataset that never had this snapshot is not a failure: a
+            # child added after the recovery point legitimately has no such
+            # point to return to. One that HAS it and refuses is.
+            if ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$_peer" \
+               "zfs list -H -o name '${_ds}@${RESTORE_ROLLBACK_TO}'" >/dev/null 2>&1; then
+                log 0 "restore:   $_ds -- rollback to $RESTORE_ROLLBACK_TO REFUSED"
+                _failed=1
+            else
+                log 1 "restore:   $_ds has no $RESTORE_ROLLBACK_TO -- nothing to roll back to, left alone"
+            fi
+        else
+            log 1 "restore:   $_ds rolled back to $RESTORE_ROLLBACK_TO"
+            RESTORE_ONE_CHANGED=1
+        fi
+    done <<< "$_list"
+    if [ "$_failed" -eq 1 ]; then
+        RESTORE_ONE_VERDICT="the target could not be rolled back to $point (the datasets are named above)"
+        log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing further was attempted."
+        return 1
+    fi
+    return 0
+}
+
+# restore_local_rewind <src> <copy> <list of the source's datasets> -- restore_one's local
+# rewind (A-R8, audit 2026-12-04: lifted out of restore_one unchanged so a test RUNS it). The
+# mounted file systems of the list are unmounted (RESTORE_LOCAL_UNMOUNTED), each dataset with
+# a counterpart on the copy is rolled back to $RESTORE_LOCAL_ROLLBACK_TO. On a refusal: the
+# verdict, the file systems mounted again, return 1. On success they stay unmounted for the
+# engine; restore_one mounts them after it.
+restore_local_rewind() {
+    local src="$1" copy="$2" _llist="$3" _lds _lfailed=0 _lerr
+    # UNMOUNTED FOR THE RUN (owner 2026-10-26, pve2, urbackup): a mounted file system
+    # takes writes the moment it is rolled back (200 KB here, with the container
+    # stopped), and the engine then refuses the rewind -- "differs from the common
+    # snapshot ... resolve it by hand" -- with the dataset already rolled back. Every
+    # mounted file system of the recovery is unmounted before the rollback and
+    # mounted again after the engine (restore_local_remount).
+    RESTORE_LOCAL_UNMOUNTED=()
+    while IFS= read -r _lds; do
+        [ -n "$_lds" ] || continue
+        case "$(zfs get -H -o value mounted,type -- "$_lds" 2>/dev/null | paste -sd' ' -)" in
+            "yes filesystem")
+                if zfs unmount -- "$_lds" 2>/dev/null; then RESTORE_LOCAL_UNMOUNTED+=("$_lds")
+                else log 0 "restore:   $_lds could not be unmounted (busy?) -- it stays mounted, and a write on it can make the engine refuse"; fi ;;
+        esac
+    done <<<"$_llist"
+    while IFS= read -r _lds; do
+        [ -n "$_lds" ] || continue
+        local _lch; restore_copy_has "${copy}${_lds#"$src"}"; _lch=$?
+        if [ "$_lch" -eq 1 ]; then
+            log 0 "restore:   $_lds has no counterpart on the copy -- not part of this recovery, left alone"
+            continue
+        elif [ "$_lch" -ne 0 ]; then
+            log 0 "restore:   $_lds -- could not read whether the copy has ${copy}${_lds#"$src"} -- NOT rolled back"
+            _lfailed=1
+            continue
+        fi
+        if _lerr="$(zfs rollback -r "${_lds}@${RESTORE_LOCAL_ROLLBACK_TO}" 2>&1)"; then
+            log 1 "restore:   $_lds rolled back to $RESTORE_LOCAL_ROLLBACK_TO"
+            RESTORE_ONE_CHANGED=1
+        elif zfs list -H -o name "${_lds}@${RESTORE_LOCAL_ROLLBACK_TO}" >/dev/null 2>&1; then
+            log 0 "restore:   $_lds -- rollback to $RESTORE_LOCAL_ROLLBACK_TO REFUSED: $_lerr"
+            _lfailed=1
+        else
+            log 1 "restore:   $_lds has no $RESTORE_LOCAL_ROLLBACK_TO -- nothing to roll back to, left alone"
+        fi
+    done <<< "$_llist"
+    if [ "$_lfailed" -eq 1 ]; then
+        RESTORE_ONE_VERDICT="the source could not be rolled back to $RESTORE_LOCAL_ROLLBACK_TO (the datasets are named above)"
+        log 0 "restore: $src -- ${RESTORE_ONE_VERDICT}. Nothing further was attempted."
+        # A-R8 (audit 2026-12-04): the file systems unmounted above went back up only
+        # after the engine; a refused rollback returned here and left them unmounted.
+        restore_local_remount
+        return 1
+    fi
     return 0
 }
 
