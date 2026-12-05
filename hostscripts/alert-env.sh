@@ -56,7 +56,11 @@ _alert_conf_read() {   # <file> -> NAME<TAB>VALUE<TAB>exported(0|1), one per ass
           print n "\t" v "\t" ex }' "$1"
 }
 if [ -n "$CONF" ]; then
-    while IFS=$'\t' read -r _acn _acv _acx; do
+    # One whole line, split by hand: `read` with IFS=$'\t' collapses the two tabs around
+    # an empty value, so `ZFS_X=` came out as the value 0 (REV-20261204-B75).
+    while IFS= read -r _acl; do
+        _acn=${_acl%%$'\t'*}; _acl=${_acl#*$'\t'}
+        _acx=${_acl##*$'\t'}; _acv=${_acl%$'\t'*}
         printf -v "$_acn" '%s' "$_acv"
         [ "$_acx" = 1 ] && export "$_acn"
     done < <(_alert_conf_read "$CONF" 2>/dev/null)
