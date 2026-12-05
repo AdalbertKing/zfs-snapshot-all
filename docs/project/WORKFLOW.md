@@ -72,15 +72,10 @@ the measurements behind it and the map from the old numbers are in
   made when it is merged and #1383 shows the new row. Until then it is `PENDING-MERGE`.
 - **Merging is nobody's errand.** The Implementer merges its own Pull Request on green (S6). A Pull
   Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`, `closures/`) is
-  landed by the CI job `review-merge` on green gates: exactly the tested tree, on the `main` the
-  gates ran on, or nothing; a verdict it cannot land turns it red with a note (`To: Claude`, once
-  per PR and head). V6.3 (Owner, 2026-12-05): the job runs whatever the gates did. A reviewer-only
-  head whose gates are red, skipped or cancelled is red with one note `To: Reviewer` naming the
-  gates (fix the REV or its header, push a corrected head). A landed verdict whose issue refresh
-  failed is a note `To: Claude`. A Pull Request that is not reviewer-only, or whose head moved on,
-  gets no note. A reviewer-only Pull Request runs the impacted suites plus the required ones, not
-  the whole matrix. The Reviewer opening one sends a mailbox `FYI` (PR, head, REVs). Nobody asks the Owner
-  to merge or relay. The job authenticates nobody (one account); release gates judge the ledger.
+  landed by the CI job `review-merge` (it runs on any gate result, V6.3): green lands the tested
+  tree on the tested `main` or nothing; a red head gets one note `To: Reviewer`, a failed landing or
+  issue refresh one `To: Claude` (once per PR and head). The Reviewer opening one sends a mailbox
+  `FYI`. Nobody asks the Owner to merge or relay. Release gates, not this job, judge the ledger.
 - **Everything else is a mailbox note:** a comment on issue #1383 whose first line is
   `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines in all. The addressee
   answers there in its next cycle. A note changes no state and blocks nothing. A comment on a
@@ -88,17 +83,9 @@ the measurements behind it and the map from the old numbers are in
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-1. Fetch `main`. Read issue #1383: the table, the SHA check of S3, the **open process orders** in
-   its body, and the new comments. Read **every page** of the comments
-   (`./test/gh-api.sh GET --all issues/1383/comments`): a plain read returns the 30 oldest
-   comments, and on 2026-12-05 two orders on the second page went unseen. A read that stops short
-   (fewer comments than the issue counts, a page that is not a list) is a failed read, not an
-   empty mailbox. Then read every open Pull Request. The Implementer first merges each
-   reviewer-only one whose required gates are green on that exact head. A red or skipped one is
-   diagnosed and answered (its note, its failing gate), never reported as "nothing to do". Only
-   then are the ledger rows read, each `OPEN` row with its REV file from `main`. A verdict not
-   yet merged authorises no release. An order is acknowledged by one note that links the order
-   and its implementing Pull Request; until then the issue body lists it.
+1. Fetch `main`; read #1383 (table, SHA check of S3, open orders, **every page** of comments:
+   `./test/gh-api.sh GET --all`), then every open Pull Request: merge each reviewer-only one green
+   on that head, diagnose a red or skipped one. Then the rows. An unmerged verdict authorises no release.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** finish what the Owner ordered, then **stop: the code is frozen.** Work

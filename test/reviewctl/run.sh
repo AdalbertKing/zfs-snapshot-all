@@ -1506,6 +1506,7 @@ rmfix; rmrun GATES="${RMGREEN/release=success/release=cancelled}"
 nomerge "review-merge V6.3: a cancelled gate -> red, nothing lands" "gates not green: release=cancelled" "$RMMAIN" 1
 rmfix; rmrun GATES=
 nomerge "review-merge V6.3: no gate results at all -> nothing lands" "no gate results were passed" "$RMMAIN" 1
+grep -q -- "-X POST" "$RML" && bad "review-merge V6.3: ...and no note: the wiring is broken, not the verdict" "$(cat "$RML")"     || ok "review-merge V6.3: ...and no note: the wiring is broken, not the verdict"
 rmfix; rmrun RM_DISPATCH_FAILS=1
 tr '\n' ' ' < "$RML" | grep -q "body=To: Claude -- ANSWER-NEEDED.*dispatch of ledger-issue.yml failed.*review-merge-refresh #7 $RMHEAD" \
     && ok "review-merge V6.3: landed but the issue writer not dispatched -> one note To: Claude" \

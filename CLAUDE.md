@@ -22,8 +22,8 @@ loop on any host, over plink or as a pscp'd script, is forbidden.
 The default role for Claude in this repository is **implementer**. A cycle is WORKFLOW S4:
 
 1. Read issue #1383 "whose move" (table, open process orders, new comments) and compare the SHA
-   it names with fresh `main`. The comments: `./test/gh-api.sh GET --all issues/1383/comments`,
-   every page, and their number equal to the issue's `comments` count. A plain `GET` returns the
+   it names with fresh `main`. Read the comments with `./test/gh-api.sh GET --all issues/1383/comments`
+   (every page; their number must equal the issue's `comments` count). A plain `GET` returns the
    30 oldest, which is how two orders were missed on 2026-12-05 (Owner order 7446029395). If they differ, or the issue is not enough, read the CI job `ledger` of the
    newest run on `main`, or run `./test/remote-suite.sh derive origin/main` (about 30 s). Do not
    derive the ledger on the Windows box (minutes, E130).

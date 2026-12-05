@@ -1,7 +1,7 @@
 #!/bin/bash
 # ledger-issue.sh -- the body of issue #1383 "whose move", from a derived ledger.
 #
-#   ./test/ledger-issue.sh <ledger.md> <main sha> [note]  > body.md
+#   ./test/ledger-issue.sh <ledger.md> <main sha> [note] [comments.tsv <comment count>]  > body.md
 #
 # Workflow V6 S3/S4: issue #1383 is the one place both agents and the Owner read at the
 # start of a work cycle. Until 2026-11-28 the ledger lived in a CI job summary, the

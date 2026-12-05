@@ -51,7 +51,7 @@
 # (.github/workflows/ledger-issue.yml): a push made with the workflow token starts no
 # workflow of its own, and the tree it carries has already passed every gate.
 #
-# THE JOB ALWAYS RUNS (Owner order, #1383 2026-12-05, comment 7445246398). It used to run
+# THE JOB ALWAYS RUNS for a same-repository Pull Request that is not a draft (Owner order, #1383 2026-12-05, comment 7445246398). It used to run
 # only when every gate was green, so a reviewer-only Pull Request with a red gate -- a SHA
 # typo in a REV header made `ledger` and `graph` fail on #1517's verdict, run 47565116139
 # -- was skipped in silence: nothing in #1383 said a verdict was stuck, and the owner had
@@ -153,6 +153,10 @@ Merge it on green in the ordinary way (WORKFLOW S3, S4 step 1)."
         pending "the Pull Request head is no longer the tested ${head:0:12} (now ${live:0:12}); the run of the new head decides"; return 0
     fi
     # Only now, for the tested head of a reviewer-only Pull Request: are the gates green?
+    if [ -z "${GATES:-}" ]; then   # the wiring, not the verdict: no note to the Reviewer
+        echo "::error title=review-merge has no gate results::GATES is empty -- tests.yml must pass them"
+        pending "no gate results were passed (GATES is empty)"; return 1
+    fi
     red=$(gates_red)
     if [ -n "$red" ]; then
         pending "gates not green: $red"

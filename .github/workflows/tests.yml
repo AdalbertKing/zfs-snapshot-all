@@ -194,7 +194,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # A reviewer-only Pull Request (only REV files, the review-merge allowlist) runs
+          # A reviewer-only Pull Request (only verdict and closure files: the review-merge allowlist) runs
           # the impacted suites plus the suites branch protection requires, read from the
           # ruleset at run time -- not the whole matrix (owner order, #1383 2026-12-05:
           # run 47565116139 started 52 suite jobs for a verdict). Anything else, or a
@@ -323,10 +323,11 @@ jobs:
   # IT RUNS LAST (V6.1, 2026-11-29). Its push must satisfy branch protection, which requires
   # the suite jobs and "what this workflow did NOT run" too. #1400: the job ran before them,
   # its push was refused ("2 of 10 required status checks have not succeeded") and it ended
-  # green. So it needs every required job; a skipped suite matrix (an empty selection) still
-  # lets it run, a failed or cancelled one does not.
+  # green. So it needs every required job and merges only when all of them are green (a
+  # skipped suite matrix after a green `discover` is an empty selection, and counts as green).
   #
-  # IT ALWAYS RUNS (owner order, #1383 2026-12-05). A red, skipped or cancelled gate used
+  # IT ALWAYS RUNS, for a same-repository Pull Request that is not a draft (owner order, #1383
+  # 2026-12-05). A red, skipped or cancelled gate used
   # to skip this job in silence, and a verdict with a typo in its header waited for the
   # owner to notice. Every gate's result goes to the script in GATES; the script merges
   # only on green and, for a reviewer-only Pull Request whose head is still the tested one,

@@ -15,7 +15,7 @@
 #
 # And on every new comment of #1383 (owner order, 2026-12-05): the body lists the open
 # ANSWER-NEEDED process orders, read from EVERY page of the mailbox and checked against the
-# issue's own comment count, so a note is in the body within a minute of being written.
+# issue's own comment count, so a new note reaches the body in the run its comment starts.
 # The comment's text is never executed: it is read through the API, as data, and only
 # its first two lines reach the body (test/ledger-issue.sh). A note the workflow token
 # posts (review-merge) starts no run of its own; the next push or comment shows it.
