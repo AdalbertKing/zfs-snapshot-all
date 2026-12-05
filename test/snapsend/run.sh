@@ -1875,6 +1875,9 @@ zfs create -p "$POOL/f5ok" || exit 1
 zfs create -p "$POOL/f5bad" || exit 1
 zfs snapshot "$POOL/f5ok@auto_1"; zfs snapshot "$POOL/f5bad@auto_1"
 tick; zfs snapshot "$POOL/f5ok@auto_2"
+# M5 (audit 2026-12-04; owner 2026-12-05 "A"): a hand-made name with a space.
+zfs create -p "$POOL/f5sp" || exit 1
+zfs snapshot "$POOL/f5sp@auto_1"; tick; zfs snapshot "$POOL/f5sp@przed aktualizacja"; tick; zfs snapshot "$POOL/f5sp@auto_2"
 for engfile in "$SNAPSEND" "$SNAPGET"; do
     en="$(basename "$engfile" .sh)"
     { r186_fn "$engfile" get_sorted_snapshots; r186_fn "$REPO/lib-zfs-snap.sh" probe_dataset; r186_fn "$REPO/lib-zfs-snap.sh" dataset_presence; } > "$R186D/fn-$en.sh"
@@ -1915,6 +1918,18 @@ for engfile in "$SNAPSEND" "$SNAPGET"; do
     }
     check "A21 $en: local dataset that does not exist -> rc 0, empty list, no failure line" "0||0" "$(f5l "$POOL/f5nope" "")"
     check "A21 $en: local zfs list fails on an EXISTING dataset -> rc 1, failure said" "1||1" "$(f5l "$POOL/f5bad" "$POOL/f5bad")"
+    # M5: the space-named snapshot is not in the list (the callers word-split it: measured on
+    # pve10, -e sent '@aktualizacja' and failed), and it is said once per dataset per run --
+    # a second read in the same run is silent. Own TMPDIR per engine: one run each.
+    m5d=$(mktemp -d)
+    m5o=$( . "$R186D/fn-$en.sh"; log() { echo "LOG $*"; }; SSH_OPTS=(); RECURSIVE=0
+           export TMPDIR="$m5d"
+           get_sorted_snapshots "$POOL/f5sp"; get_sorted_snapshots "$POOL/f5sp" )
+    check "M5 $en: a name with a space is not in the list" "auto_1 auto_2 auto_1 auto_2" \
+          "$(printf '%s\n' "$m5o" | grep -v '^LOG' | tr '\n' ' ' | sed 's/ *$//')"
+    check "M5 $en: ...and it is warned about once in the run" "1" \
+          "$(printf '%s\n' "$m5o" | grep -c "WARNING: skipped snapshot(s) of '$POOL/f5sp' with a space in the name: 'przed aktualizacja'")"
+    rm -rf "$m5d"
 done
 
 # A20 (field 2026-11-06): a pvesr source is never held, and Proxmox VE rotates its __replicate_
