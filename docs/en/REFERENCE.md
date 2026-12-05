@@ -1145,7 +1145,11 @@ scope `delsnaps.sh`'s ssh options (port, known_hosts, cipher, private key, extra
 deliberately narrow: `-R`/`-F`/`-B`/`-n` are rejected because they have their own field
 (`recursive=`/`clear_cut=`) or section type (`-B` is what `[prune-bookmarks:]` is). Each option takes
 exactly one value: a port is a number, any other value only letters, digits and `. _ / @ : = , + -`
-(the value is written into the cron line). On a scope with
+(the value is written into the cron line). An `-O` in a config -- here and in `flags` -- may set only
+these ssh options (any letter case): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/null`, `CheckHostIP`, `ConnectTimeout`, `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`, `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`. The engines put `-O` first, and ssh keeps
+the first value, so anything else could switch off the pinned host-key check or run a command
+(`StrictHostKeyChecking`, `ProxyCommand`, ...); the engines' own `-O` on the command line is not
+limited. On a scope with
 no `:` it is a warning, not a rejection. The use for `[prune-bookmarks:]`: a `snapget.sh` pull's
 bookmarks accumulate on the *remote* source, so cleaning one up needs to reach that host. Two
 remote scopes that share schedule, pattern, age and recursion but have different `ssh_flags` do

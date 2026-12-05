@@ -1186,6 +1186,30 @@ split_recursion_flags() {   # <flags>  -> 0 ok / 1 refused (SR_ERR set)
 # something untrue about the job. Deliberately NOT fatal: it is harmless at
 # runtime, and a regeneration that suddenly refuses to produce a crontab is worse
 # than one that produces a correct crontab and tells you to tidy the config.
+# REV-20261204-B56: a config may pass ssh options with -O (in 'flags' and in 'ssh_flags'),
+# and the engines put them FIRST on the ssh line -- OpenSSH keeps the first value of a key.
+# So -O StrictHostKeyChecking=no in a config switched off the pinned host-key check (S1),
+# and ProxyCommand/LocalCommand ran a command. The character check (A-S5) does not see
+# that. A config may set only these keys (any letter case, as ssh reads them): the ones
+# the package writes itself (HostKeyAlias, GlobalKnownHostsFile=/dev/null, CheckHostIP)
+# and connection tuning that cannot touch host keys or run anything. The engines' own -O
+# on the command line is unchanged (an admin tool, documented there).
+ssh_cfg_opt_ok() {   # <NAME=VALUE> -> 0, or the reason on stdout and rc 1
+    local o="$1" k v
+    case "$o" in '"'*'"') o="${o#'"'}"; o="${o%'"'}" ;; "'"*"'") o="${o#"'"}"; o="${o%"'"}" ;; esac
+    case "$o" in ?*=*) ;; *) echo "'$o' -- write NAME=VALUE"; return 1 ;; esac
+    k="${o%%=*}"; v="${o#*=}"
+    case "${k,,}" in
+        hostkeyalias|checkhostip|connecttimeout|connectionattempts|serveraliveinterval|serveralivecountmax|controlmaster|controlpersist|ipqos|addressfamily|port|compression)
+            return 0 ;;
+        globalknownhostsfile)
+            [ "$v" = /dev/null ] && return 0
+            echo "'$o' -- GlobalKnownHostsFile may only be /dev/null here (the package pins host keys with -k)"; return 1 ;;
+    esac
+    echo "'$k' is not an ssh option a config may set -- allowed: HostKeyAlias, GlobalKnownHostsFile=/dev/null, CheckHostIP, ConnectTimeout, ConnectionAttempts, ServerAliveInterval, ServerAliveCountMax, ControlMaster, ControlPersist, IPQoS, AddressFamily, Port, Compression. Others could switch off the host-key check or run a command."
+    return 1
+}
+
 lint_flags() {
     local flags="$1" ctx="$2" dst="${3:-}" tok letters _l _a
     # REV-20261106-190: 'flags' is pasted into a root crontab line as it stands.
@@ -1200,6 +1224,10 @@ lint_flags() {
     while IFS=$'\t' read -r _l _a; do
         [ "$_l" = E ] || continue
         family_name_ok "$_a" || die "$ctx: flags carries -E '$_a' -- not a snapshot family name (letters, digits, _ . : -, not starting with -)"
+    done < <(flags_opt_pairs "$flags")
+    while IFS=$'\t' read -r _l _a; do
+        [ "$_l" = O ] || continue
+        _a=$(ssh_cfg_opt_ok "$_a") || die "$ctx: flags -O $_a"
     done < <(flags_opt_pairs "$flags")
     letters="$(flags_opt_letters "$flags")"
     for tok in $letters; do
@@ -1278,6 +1306,10 @@ lint_ssh_flags() {
                 case "$tok" in
                     -*|*[!A-Za-z0-9._/@:=,+-]*) die "$ctx: ssh_flags $_want '$tok' -- the value may use letters, digits and . _ / @ : = , + - only, and must not start with '-' (it is written into a cron line)" ;;
                 esac
+                if [ "$_want" = -O ]; then
+                    local _why
+                    _why=$(ssh_cfg_opt_ok "$tok") || die "$ctx: ssh_flags -O $_why"
+                fi
             fi
             _want=""; continue
         fi
