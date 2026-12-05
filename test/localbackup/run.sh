@@ -2718,7 +2718,8 @@ at_o0="$(at_in "$AT/c1" cmd_local_backup --name=at3 --source=rpool/data --target
 at_o1="$(at_in "$AT/c1" cmd_set_tiers at3 --tier=hourly --keep=30 --add-tier=weekly --keep=5 --yes)"; at_r1=$?
 at_before="$(at_in "$AT/c1" cmd_show_tiers at3)"
 at_in "$AT/c1" cmd_export_relation at3 --json > "$AT/doc.json"; at_r2=$?
-seed_cfg
+# Another host: its own config AND its own crontab (the stub keeps what was installed above).
+rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
 at_o3="$(at_in "$AT/c2" cmd_import_relation "$AT/doc.json" --yes)"; at_r3=$?
 at_after="$(at_in "$AT/c2" cmd_show_tiers at3)"
 if [ "$at_r0" -eq 0 ] && [ "$at_r1" -eq 0 ] && [ "$at_r2" -eq 0 ] && [ "$at_r3" -eq 0 ]    && grep -q weekly <<<"$at_before" && [ "$at_before" = "$at_after" ]    && ! grep -q '"relation":null' "$AT/doc.json"; then
