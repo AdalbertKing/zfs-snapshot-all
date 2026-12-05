@@ -311,6 +311,12 @@ na parę (cel, identyfikator) się kumuluje, aż cel zostanie wycofany; o ich sp
 [Prune bookmarków](#prune-bookmarków). Przy `-r` (jeden atomowy strumień) silniki nie trzymają
 żadnego bookmarka.
 
+**Ograniczenie `-r`, które z tego wynika** (audyt S3, 2026-12-04, z kodu, bez pomiaru): pobieranie
+lub wysyłanie rekurencyjne nie ma zakładki w zapasie. Po dłuższej przerwie, gdy najnowszych migawek
+celu nie ma już na źródle, bazą znów jest starsza wspólna migawka, a `zfs recv -F` usuwa z celu
+migawki nowsze od niej (bieg zapisuje to jako „discarding”). Kopia, która musi je zachować, powinna
+iść bez `-r` (`--recursive=flat`, zadanie na każdy dataset).
+
 To samo ratuje aktywną replikę na węźle, który jest celem replikacji Proxmox VE (`pvesr`). Odbiór
 pvesr (`zfs recv -F`) kasuje na tym węźle własną migawkę repliki, ale bookmark zostawia, więc
 następna kopia idzie przyrostem z bookmarka (zmierzone 2026-11-07 na prawdziwym pvesr, PVE 7.4).

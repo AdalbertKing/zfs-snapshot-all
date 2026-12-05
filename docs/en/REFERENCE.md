@@ -310,6 +310,12 @@ identifier, if any). Nothing else on the source touches them, so exactly one boo
 [Bookmark pruning](#bookmark-pruning) for cleaning those up. Under `-r` (one atomic stream) the
 engines keep no bookmark.
 
+**A limit of `-r` that follows from this** (audit S3, 2026-12-04, from the code, not measured): a
+recursive pull or push has no bookmark to fall back on, so after a long break, when the target's
+newest snapshots are gone from the source, the older common snapshot is the base again, and
+`zfs recv -F` discards the target's snapshots newer than it (the run logs "discarding"). A copy that
+must keep those snapshots should run without `-r` (`--recursive=flat`, a job per dataset).
+
 The same mechanism saves an active replica on a node that is a Proxmox VE replication (`pvesr`) target.
 pvesr's receive (`zfs recv -F`) destroys the replica's own snapshot on that node but leaves the
 bookmark, so the next copy continues from the bookmark as one increment (measured 2026-11-07 with
