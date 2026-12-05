@@ -21220,6 +21220,13 @@ import_restore_relblock() {   # <name> <export document> [--check: rc 1 = differ
       _since=$(printf '%s\n' "$_cur" | grep "$_nos" || :)
       [ "$(printf '%s\n' "$_cur" | grep -v "$_nos" || :)" = "$want" ] && { [ -n "$check" ] || log "import-relation: [relation:$name] already as in the file"; exit 0; }
       [ -z "$check" ] || exit 1
+      # A-T3b (audit stage 5, measured by the localbackup run): only the starts of tiers the FILE
+      # names. The relationship was just created from a template (`default` when the file names
+      # none), and that template's other tiers left their starts here -- gen-cron refused the
+      # block ("monthly.monitor_since names the tier monthly, which is not in tiers").
+      local _wt
+      _wt=$(printf '%s\n' "$want" | awk -F'\t' '$1 == "tiers" { gsub(/,/, " ", $2); print $2; exit }')
+      _since=$(printf '%s\n' "$_since" | awk -F'\t' -v t=" $_wt " 'NF { k = $1; sub(/[.]monitor_since$/, "", k); if (index(t, " " k " ")) print }')
       [ -n "$_since" ] && want="$want"$'\n'"$_since"
       workfile=$(mktemp "$(dirname "$cronfile")/.zfsbackup-work.XXXXXX") || die "mktemp failed next to $cronfile"
       workfile_track "$workfile"
