@@ -2973,9 +2973,6 @@ if grep -qF 'RESTORE_GUARD_COPY_DEST=1 restore_live_guard "${to[$_lgi]}" replace
 else
     bad "A-R6: --from-copy --overwrite does not call restore_live_guard"
 fi
-# A-R7 / A-R8, STRUCTURAL (the shape of the code, not a run): each --from-copy pair runs in a
-# subshell, so a `die` in one pair ends that pair only and the per-pair report and the key
-# unload are reached; a refused local rollback and a dry run mount again what the run unmounted.
 # A-R7b (audit stage 4, 2026-12-04): a RUN, not the shape. Three pairs, the second fails --
 # the report says OK, FAILED, OK and the run returns 1. The subshell used to inherit the run's
 # rc, so the third (successful) pair was reported FAILED too.
@@ -2993,25 +2990,80 @@ if grep -qE '^restore:   OK +c/a -> t/a$' <<<"$fc_out" && grep -qE '^restore:   
 else
     bad "A-R7b: per-pair report after a failed pair" "$fc_out"
 fi
-r1_body=$(sed -n '/^restore_one() {/,/^}/p' "$ZB")
-r8_after="$(grep -A5 'Nothing further was attempted' <<<"$r1_body")"
-if [ "$(grep -c 'restore_local_remount' <<<"$r1_body")" -ge 3 ] \
-   && grep -q '^ *restore_local_remount$' <<<"$r8_after"; then
-    ok "A-R8 (structural): a refused local rollback mounts again what the run unmounted"
+# The same with the landing DYING (`die` = exit 1, the real failure path of the landing
+# functions), not returning: the pair's subshell ends, the next pair still runs and reports.
+fc_out2="$(
+    eval "$(product_fn "$ZB" restore_fc_pairs)"
+    log() { shift; printf '%s\n' "$*"; }
+    die() { echo "FATAL: $*" >&2; exit 1; }
+    restore_safe_land() { case "$1" in */b) die "landing $1 failed" ;; *) return 0 ;; esac; }
+    restore_replace_pair() { return 0; }
+    from=(c/a c/b c/c); to=(t/a t/b t/c); snaps=(s s s); overwrite=0; yes=1
+    restore_fc_pairs 2>/dev/null; echo "rc=$?"
+)"
+if grep -qE '^restore:   OK +c/a -> t/a$' <<<"$fc_out2" && grep -qE '^restore:   FAILED +c/b -> t/b ' <<<"$fc_out2" \
+   && grep -qE '^restore:   OK +c/c -> t/c$' <<<"$fc_out2" && grep -qx 'rc=1' <<<"$fc_out2"; then
+    ok "A-R7 (run): the second pair's landing DIES -> OK / FAILED / OK, run rc 1 (the die ends that pair only)"
 else
-    bad "A-R8: a refused local rollback leaves the file systems unmounted"
+    bad "A-R7: a pair that dies" "$fc_out2"
 fi
-# A-R1, STRUCTURAL: the REMOTE rewind loop skips a child with no counterpart on the copy before
-# its `zfs rollback` (the local loop always did). The counterpart test must come first in the
-# loop body, and the loop must still roll back.
-r1_rloop="$(sed -n "/while IFS= read -r _ds; do/,/done <<< \"\$_list\"/p" <<<"$r1_body")"
-r1_cp=$(grep -n 'restore_copy_has "${copy}${_ds#"$_tgt"}"' <<<"$r1_rloop" | head -1 | cut -d: -f1)
-r1_rb=$(grep -n "zfs rollback -r '\${_ds}@" <<<"$r1_rloop" | head -1 | cut -d: -f1)
-if [ -n "$r1_cp" ] && [ -n "$r1_rb" ] && [ "$r1_cp" -lt "$r1_rb" ] \
-   && grep -qF 'not part of this recovery, left alone' <<<"$r1_rloop"; then
-    ok "A-R1 (structural): the remote rewind leaves a child absent from the copy alone"
+# A-R8 (audit 2026-12-04; a RUN since the audit's test review): restore_local_rewind with zfs
+# stubbed. Every file system of the list is mounted; tank/s/a refuses its rollback (and has the
+# snapshot) -> rc 1, and what was unmounted is mounted again, the list emptied. The control:
+# no refusal -> rc 0 and nothing mounted yet (that is restore_one's after the engine).
+r8_run() {   # <dataset that refuses, or ""> -> lines: rc=, U:<unmounted>, M:<mounted>, left=<n>
+    (
+        eval "$(product_fn "$ZB" restore_local_remount)"
+        eval "$(product_fn "$ZB" restore_local_rewind)"
+        log() { shift; printf 'L:%s\n' "$*"; }
+        restore_copy_has() { return 0; }
+        R8_BAD="$1"
+        zfs() { case "$1" in
+            get) printf 'yes\nfilesystem\n' ;;
+            unmount) echo "U:${*: -1}" ;;
+            mount) echo "M:${*: -1}" ;;
+            rollback) [ "${*: -1}" = "${R8_BAD}@base" ] && { echo "dataset is busy" >&2; return 1; }; return 0 ;;
+            list) return 0 ;;
+            *) return 1 ;; esac; }
+        RESTORE_LOCAL_ROLLBACK_TO=base; RESTORE_ONE_CHANGED=0; point=p
+        restore_local_rewind tank/s hdd/c/tank/s "$(printf 'tank/s\ntank/s/a\n')"; echo "rc=$?"
+        echo "left=${#RESTORE_LOCAL_UNMOUNTED[@]}"
+    ) 2>&1
+}
+r8_out="$(r8_run tank/s/a)"; r8_ok="$(r8_run "")"
+if grep -qx 'rc=1' <<<"$r8_out" && grep -qx 'U:tank/s' <<<"$r8_out" && grep -qx 'U:tank/s/a' <<<"$r8_out" \
+   && grep -qx 'M:tank/s' <<<"$r8_out" && grep -qx 'M:tank/s/a' <<<"$r8_out" && grep -qx 'left=0' <<<"$r8_out" \
+   && grep -q 'REFUSED' <<<"$r8_out" \
+   && grep -qx 'rc=0' <<<"$r8_ok" && ! grep -q '^M:' <<<"$r8_ok" && grep -qx 'left=2' <<<"$r8_ok"; then
+    ok "A-R8 (run): a refused local rollback mounts again both file systems it unmounted (rc 1); without a refusal they stay unmounted for the engine (rc 0)"
 else
-    bad "A-R1: the remote rewind rolls back children absent from the copy" "counterpart line: ${r1_cp:-none}  rollback line: ${r1_rb:-none}"
+    bad "A-R8: refused local rollback and the mounts" "$r8_out" "control: $r8_ok"
+fi
+# A-R1 (a RUN since the audit's test review): restore_remote_rewind with ssh stubbed. The
+# target tank/vm has children a and b; the copy has a only. a and the parent are rolled back,
+# b is left alone (named), rc 0. The control: a refusing child -> rc 1 and the verdict.
+r1_run() {   # <child that refuses, or ""> -> rollback lines R:<dataset>, the log, rc=
+    (
+        eval "$(product_fn "$ZB" restore_remote_rewind)"
+        log() { shift; printf 'L:%s\n' "$*"; }
+        restore_copy_has() { case "$1" in hdd/copy/vm|hdd/copy/vm/a) return 0 ;; *) return 1 ;; esac; }
+        R1_BAD="$1"; SSH_OPTS=()
+        ssh() { shift; shift; case "$1" in
+            "zfs rollback -r "*) local d="${1#zfs rollback -r }"; d="${d#\'}"; d="${d%%@*}"
+                                 [ "$d" = "$R1_BAD" ] && return 1; echo "R:$d" ;;
+            "zfs list -H -o name "*) return 0 ;;
+            *) return 1 ;; esac; }
+        RESTORE_ROLLBACK_TO=base; RESTORE_ONE_CHANGED=0; point=p
+        restore_remote_rewind acct@h:tank/vm acct@h tank/vm hdd/copy/vm "$(printf 'tank/vm\ntank/vm/a\ntank/vm/b\n')"; echo "rc=$?"
+    ) 2>&1
+}
+r1_out="$(r1_run "")"; r1_bad="$(r1_run tank/vm/a)"
+if grep -qx 'R:tank/vm' <<<"$r1_out" && grep -qx 'R:tank/vm/a' <<<"$r1_out" && ! grep -q '^R:tank/vm/b' <<<"$r1_out" \
+   && grep -qF 'tank/vm/b has no counterpart on the copy -- not part of this recovery, left alone' <<<"$r1_out" \
+   && grep -qx 'rc=0' <<<"$r1_out" && grep -qx 'rc=1' <<<"$r1_bad" && grep -qF 'tank/vm/a -- rollback to base REFUSED' <<<"$r1_bad"; then
+    ok "A-R1 (run): the remote rewind rolls back the target and the child the copy has, leaves the child absent from the copy alone (rc 0); a refusing child -> rc 1"
+else
+    bad "A-R1: remote rewind" "$r1_out" "refusing child: $r1_bad"
 fi
 # A-R1 (owner 2026-12-04, "Zostawiamy"): the pre-flight names what the rewind leaves alone.
 # restore_absent_children with stubs: target tank/vm has children a, b, c; the copy has a only.

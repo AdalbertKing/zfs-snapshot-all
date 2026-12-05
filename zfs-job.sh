@@ -310,8 +310,16 @@ elif [ "$rc" -eq 8 ]; then
     # U159 (pve11 2026-11-04): exit 8 is a run that took its snapshots WITHOUT quiescing
     # the guest (snapsend/snapget "continuing WITHOUT quiesce ... exit 8"). The snapshot
     # exists, crash-consistent: a warning, not an alert -- it was mailed as a failure.
-    [ -x "$WARN" ] && "$WARN" "$LABEL -- without quiescing the guest (rc=8)" \
-        "$(tail -n "$DETAIL" "$e" 2>/dev/null)" 2>>"$LOG"
+    if [ -x "$WARN" ]; then
+        "$WARN" "$LABEL -- without quiescing the guest (rc=8)" \
+            "$(tail -n "$DETAIL" "$e" 2>/dev/null)" 2>>"$LOG"
+    else
+        # A-W3b (audit 2026-12-04): as A-W3 below for a failure -- with no warnings script the
+        # warning went nowhere and nothing said so. The log and syslog say it now.
+        _u="zfs-job: WARNING NOT SENT -- $LABEL ran without quiescing the guest (rc=8), and the warnings script $WARN is missing or not executable"
+        printf '%s\n' "$_u" >>"$LOG" 2>/dev/null
+        command -v logger >/dev/null 2>&1 && logger -p user.warning -t zfs-job -- "$_u" 2>/dev/null
+    fi
 elif [ "$rc" -ne 0 ] && [ -x "$NOTIFY" ]; then
     "$NOTIFY" "$LABEL" "$(tail -n "$DETAIL" "$e" 2>/dev/null)" 2>>"$LOG"
 elif [ "$rc" -ne 0 ]; then

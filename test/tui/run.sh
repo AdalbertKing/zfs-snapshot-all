@@ -7485,6 +7485,31 @@ if has "$ERP" 'UWAGA: relacja ma ustawienia inne niż wybrany szablon' && has "$
 else
     bad "edit-relation: X6 ostrzezenie o recznej zmianie" "$(printf '%s' "$ERP" | cut -c1-400)" "$(printf '%s' "$ERP0" | cut -c1-200)"
 fi
+# D5 (owner 2026-12-03, "Oczywiście"; audit 2026-12-04 D5): every window of the change card,
+# opened and left as it is, then "Zapisz zmiany" -- nothing is written. No verb gets --yes, no
+# set-* / add-source / edit-relation is even planned, and the card says there is nothing to save.
+# Windows: Datasety (tree, Enter), Harmonogram (Ręcznie…, table Enter), Retencja źródła (table
+# Enter), Silnik (Gotowe). The same answers run against the REAL engine on the lab (config,
+# records and crontab compared by md5 before and after) -- see the B74 response.
+EROUT=$(ER_TREE='enter' er_run "0${T}dane
+0${T}harmon
+0${T}__manual__
+0${T}
+0${T}srcret
+0${T}
+0${T}silnik
+0${T}__done__
+0${T}wykonaj
+0${T}
+" "enter\nenter"); ERRC=$?
+ERD5="$(grep -o -e '--title ~ [^~]*' "$ER/wt.log" | tr '\n' ';')"
+if ! grep -qE -- '--yes( |$)' "$ER/zb.log" \
+   && ! grep -qE '^(set-tiers|set-datasets|set-transfer|add-source|remove-source|edit-relation|save-profile|activate)' "$ER/zb.log" \
+   && grep -qF 'Nic nie zmieniono -- nie ma czego zapisać.' "$ER/wt.log"; then
+    ok "edit-relation: D5 -- Datasety, Harmonogram, Retencja źródła, Silnik otwarte i zostawione, Zapisz zmiany = nic do zapisania; żadne polecenie zmiany (ani plan)"
+else
+    bad "edit-relation: D5 okna bez zmian" "rc=$ERRC" "$(cat "$ER/zb.log")" "$ERD5"
+fi
 # hand-edits.py wprost, postac LOKALNA (pelny kandydat + plik configu): zmienione pole
 # zgloszone; wyjatek, ktory czasownik sam zdjal (">>> exception ... dropped"), nie jest
 # reczna zmiana; sekcja spoza planu (inna relacja) pominieta; brak roznic = pusto.
