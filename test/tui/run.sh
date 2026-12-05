@@ -5314,6 +5314,32 @@ if [ "$H_A" -eq 1 ] && [ "$H_AD" -eq 1 ] && [ "$H_AC" -eq 0 ] && has "$H_AW" "za
 else
     bad "new-relation: skucha 11 stan posredni" "wycofaj: installs=$H_A delete=$H_AD cmdfile=$H_AC" "ponow: installs=$H_B delete=$H_BD" "$(printf '%s' "$H_AW" | grep -E 'połowy|pośredni|wycofana|nie została' | cut -c1-160)" "$(printf '%s' "$H_CW" | grep -E 'pośredni|nie została' | cut -c1-160)"
 fi
+# A-T4 (wlasciciel 2026-12-05, do 1.0 tylko zdanie): "Recznie" z tabela + porazka po zapisie
+# rekordu -> okno stanu posredniego mowi, ze relacja chodzi na liczbach szablonu bazowego, nie na
+# tabeli z okna, i ze trzeba wybrac Wycofaj albo Ponow. Kontrola: ta sama porazka bez tabeli
+# (skucha 11 wyzej, H_AW) -- bez tego zdania.
+NROUT=$(nr_run "0${T}backup
+0${T}192.168.28.98
+0${T}
+0${T}__manual__
+0${T}pve9b
+0${T}root
+0${T}adv
+0${T}extra
+0${T}grant
+0${T}__done__
+1${T}
+0${T}create
+0${T}wycofaj
+0${T}
+" NR_HALF=1 NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter' NR_GRID_KEYS=down,down,down,down,space,enter); NRRC=$?
+H_TW="$(cat "$NR/wt.log")"
+if has "$H_TW" "stan pośredni" && has "$H_TW" "Relacja działa teraz na liczbach szablonu bazowego, nie na tabeli z tego okna. Wybierz Wycofaj albo Ponów." \
+   && ! grep -q '^set-tiers' "$NR/zb.log" && ! has "$H_AW" "na liczbach szablonu bazowego"; then
+    ok "new-relation A-T4: porazka przed tabela z okna -- okno stanu posredniego mowi o liczbach szablonu bazowego i Wycofaj/Ponow; bez tabeli (skucha 11) tego zdania nie ma"
+else
+    bad "new-relation A-T4: zdanie o szablonie bazowym w stanie posrednim" "rc=$NRRC" "$(cat "$NR/zb.log")" "$(printf '%s' "$H_TW" | grep -E 'pośredni|bazowego' | cut -c1-300)" "$(tail -3 "$NR/err")"
+fi
 # 3f. 'Zatwierdze sam na zrodle': instalacja MA stanac -- to nie awaria, tylko dwa kroki do zrobienia
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
