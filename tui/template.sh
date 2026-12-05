@@ -342,7 +342,7 @@ PYEOF
         if [ "$ACTION" = edit ]; then Tv 'Zmiana szablonu: $NAME' '$NAME' "$NAME"; echo; else Tv 'Nowy szablon: $NEW (na podstawie $NAME)' '$NEW' "$NEW" '$NAME' "$NAME"; echo; fi
         cat "$TMPD/plan.lines"
         T 'Opis: %s' "${DESC:-$(T '(brak)')}"; echo
-        if [ "$ACTION" = edit ]; then Tv 'Zbudowano z niego relacji: $USED -- one zostają, jak są.' '$USED' "$USED"; echo; fi
+        if [ "$ACTION" = edit ]; then Tv 'Utworzono z niego relacji: $USED -- one zostają, jak są.' '$USED' "$USED"; echo; fi
         echo
         T 'Zbudowane relacje na podstawie szablonu pozostają niezmienione; szablon jest dla nowych relacji (i dla '\''Zmień relację -> Szablon'\'').'; echo
         echo

@@ -623,7 +623,7 @@ Inspection / teardown:
   zfs-backup.sh list-profiles [--json]
   zfs-backup.sh delete-profile NAME [--yes|--ask]
                                     Delete an OWN template (factory ones are not
-                                    deleted). Relationships built from it keep running;
+                                    deleted). Relationships created from it keep running;
                                     the plan says how many there are. Plans without --yes.
   zfs-backup.sh list-jobs [--json]
   zfs-backup.sh job-stats --json [--days=N]
@@ -22046,7 +22046,8 @@ profile_meta_field() {   # <profile file> <field> -> the [profile] section's val
         | sed -n -E "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" | head -1
 }
 
-# profile_usage_load -> PROFILE_USED_BY[name] = relationships built from it
+# profile_usage_load -> PROFILE_USED_BY[name] = relationships created from it (B9, owner
+# 2026-12-05: the record's name says what a relationship was created from, nothing more)
 declare -gA PROFILE_USED_BY=()
 profile_usage_load() {
     PROFILE_USED_BY=()
@@ -22096,10 +22097,10 @@ cmd_delete_profile() {
     echo "PLAN (delete-profile):"
     echo "  delete: $f"
     if [ "$n" -gt 0 ]; then
-        echo "  built from it: $n relationship(s) on this host -- they keep running as built;"
-        echo "                 a later change of their template will have to pick another one"
+        echo "  created from it: $n relationship(s) on this host -- they keep running as they are;"
+        echo "                   a later change of their template will have to pick another one"
     else
-        echo "  built from it: no relationship on this host"
+        echo "  created from it: no relationship on this host"
     fi
     if [ "$yes" -ne 1 ]; then echo ">>> plan only. Re-run with --yes to do it."; return 0; fi
     rm -f "$f" || die "delete-profile: could not delete $f"

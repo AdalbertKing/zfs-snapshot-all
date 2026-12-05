@@ -5093,7 +5093,7 @@ TEMPLATE_KIND = {"package": u"wbudowany", "user": u"własny", "shadow": u"POMIJA
 
 
 def template_detail_pairs(p):
-    """Panel szablonu (F5), U21: Rodzaj, Sposob, Trzyma i Uzyty sa w liscie,
+    """Panel szablonu (F5), U21: Rodzaj, Sposob, Trzyma i Utworzone z sa w liscie,
     szczeble i relacje -- w zakladkach."""
     w = profile_words(p)
     pairs = []
@@ -5133,7 +5133,7 @@ def render_szablony(data, cursor, width, height, now, ch, message="", rows=None,
         child = tpl_children(tabs[ti][0], p, rows, now, ch)
         child.update({"name": p.get("name"), "tabs": tabs, "ti": ti})
     return render_tabbed(data, width, height, now, ch, "szablony", _(u"Szablony retencji (%d)") % len(profs),
-                         [_(u"Nazwa"), _(u"Rodzaj"), _(u"Sposób"), _(u"Trzyma"), _(u"Użyty")], cells, cursor,
+                         [_(u"Nazwa"), _(u"Rodzaj"), _(u"Sposób"), _(u"Trzyma"), _(u"Utworzone z")], cells, cursor,
                          _(u"Enter szczegóły   Ins nowy z zaznaczonego   Del usuń własny   Tab niżej"),
                          det_title, det, child, focus, pair_cursor, screen_actions("szablony"),
                          [_(u"Brak szablonów.")], prio=[0, 3, 2, 4, 1], flex=3)

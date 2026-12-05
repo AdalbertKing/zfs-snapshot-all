@@ -1487,6 +1487,29 @@ for p in m.walk():
                 bad "digest #103: powtorzenia sklejone" "$_c103" "stderr: $(head -5 "$hb_dir/c103.err")"
             fi
 
+            # S&M-2 (audit 2026-12-04, owner 2026-12-05 "Tak, dzielić"): a state that went away
+            # and came back is TWO rows. Three warnings 15 min apart, a 4 h gap, three more:
+            # two rows of 3x. A steady stream stays one row (the #103 case above).
+            # Discriminator: before, one row "6x" spanned the gap.
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            _t0=$(( $(date +%s) - 6 * 3600 ))
+            for _o in 0 900 1800 16200 17100 18000; do
+                printf '%s	WARNING	h monitor replica (usb1)	WARNING replica=usb1 pool=usb1 -- no copy has ever been recorded for this medium; age=%ds (warn=2d crit=4d)
+' "$(( _t0 + _o ))" "$_o" >> "$hb_dir/q"
+            done
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=relacje             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/sm2.err"
+            _sm2=$(python3 -c 'import sys,email,email.policy,re
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.(?:warn|err).>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))' "$hb_dir/bin/sm.eml" 2>&1)
+            if [ "$(printf '%s
+' "$_sm2" | grep -c '3× -- ostatnio:')" -eq 2 ] && ! printf '%s' "$_sm2" | grep -q '6×'; then
+                ok "digest S&M-2: a warning that stopped for 4 h and came back is two rows (3× and 3×), not one 6× row across the gap"
+            else
+                bad "digest S&M-2: przerwa dzieli wiersz" "$_sm2" "stderr: $(head -5 "$hb_dir/sm2.err")"
+            fi
+
             # #21: rc 75 from the media gate's other wording -- "holds '<pool>' -- this run leaves
             # it alone" -- is a skip with the cause in Polish: the medium, since when, the pool.
             # Discriminator: before, only "is already running since" was translated, and this line

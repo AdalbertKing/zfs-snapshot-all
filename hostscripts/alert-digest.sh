@@ -1922,18 +1922,37 @@ if events:
             return time.strftime("%d.%m %H:%M", time.localtime(int(ep)))
         except ValueError:
             return ep
+    # S&M-2 (audit 2026-12-04, owner 2026-12-05 "Tak, dzielić"): a state that went away
+    # and came back is TWO rows, not one spanning the gap. The queue holds no "cleared"
+    # event, so the gap is read from the row's own rhythm: an event more than twice the
+    # row's shortest interval after its last one starts a new row. A row of one event
+    # has no rhythm yet and takes the next one.
+    def ep_int(ep):
+        try:
+            return int(ep)
+        except ValueError:
+            return None
     groups = []
     gidx = {}
     for ep, sev, job, det in events:
         last = det[-1] if det else ""
         k = (sev, job, re.sub(r"[0-9]+", "#", last))
-        if k in gidx:
-            g = groups[gidx[k]]
+        g = groups[gidx[k]] if k in gidx else None
+        if g is not None:
+            _pa, _pb = ep_int(g[1]), ep_int(ep)
+            gap = (_pb - _pa) if _pa is not None and _pb is not None else None
+            if gap is not None and gap <= 0:
+                gap = None      # same second or out of order: no rhythm to read
+            if gap is not None and g[5] is not None and gap > 2 * g[5]:
+                g = None
+            elif gap is not None:
+                g[5] = gap if g[5] is None else min(g[5], gap)
+        if g is not None:
             g[1] = ep; g[3] = last; g[4] += 1
         else:
             gidx[k] = len(groups)
-            groups.append([ep, ep, (sev, job), last, 1])
-    for first, lastep, (sev, job), last, n in groups:
+            groups.append([ep, ep, (sev, job), last, 1, None])
+    for first, lastep, (sev, job), last, n, _gap in groups:
         t = ev_time(first) if n == 1 else u"%s – %s" % (ev_time(first), ev_time(lastep))
         relname, task, base, scope = parse_label(job)
         txt = pl_line(last) if last else ""
