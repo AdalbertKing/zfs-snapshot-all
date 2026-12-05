@@ -1219,6 +1219,19 @@ if grep -qx -- '--profile=d30' <<<"$got" && grep -qx -- '--replace' <<<"$got" \
 else
     bad "local relationship: edit-relation on a local one" "$got"
 fi
+# B6 (audit 2026-12-04): the record's SOURCE template is not applied again by itself either --
+# an edit naming only --profile hands local-backup an empty --source-profile as the last word.
+{ grep -v '^SOURCE_PROFILE=' "$RL/clients/l2.conf"; echo 'SOURCE_PROFILE=d7h24-src'; } > "$RL/clients/l2s.conf"
+sed -i 's/^CLIENT_NAME=.*/CLIENT_NAME=l2s/' "$RL/clients/l2s.conf"
+gotS=$(lb_spy cmd_edit_relation l2s --profile=d30 --plan)
+gotT=$(lb_spy cmd_edit_relation l2s --profile=d30 --source-profile=d30 --plan)
+if [ "$(printf '%s' "$gotS" | grep -- '^--source-profile=' | tail -1)" = "--source-profile=" ] \
+   && [ "$(printf '%s' "$gotT" | grep -- '^--source-profile=' | tail -1)" = "--source-profile=d30" ]; then
+    ok "B6 local: edit-relation --profile=P without --source-profile ends with an empty --source-profile (the record's d7h24-src is not applied again); a named one wins"
+else
+    bad "B6 local: source template in an edit" "only --profile: $(printf '%s' "$gotS" | grep -- '--source-profile' | tr '\n' ' ')" "named: $(printf '%s' "$gotT" | grep -- '--source-profile' | tr '\n' ' ')"
+fi
+rm -f "$RL/clients/l2s.conf"
 # A-L5 (lab pve10, 2026-12-04): the --replace plan (an edit) also prints the crontab diff the
 # edit window reads ("what will change in the crontab"); a new relationship's plan does not.
 lbr_body=$(sed -n '/^cmd_local_backup() {/,/^}/p' "$REPO/zfs-backup.sh")
