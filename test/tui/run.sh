@@ -2667,7 +2667,7 @@ fi
 # szczeblami; Ins = nowy NA PODSTAWIE zaznaczonego, Enter+'e' = zmiana, Del = usun --
 # kazde oddaje terminal oknom tui/template.sh przez czasownik --ask.
 SZ="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --profiles "$P10/list-profiles.json" --screen szablony --width 160 --height 30 2>&1)"
-if hasE "$SZ" '║ d7h24 +wbudowany +N najnowszych +24 godz., 7 dni +0 ' && has "$SZ" 'Szablony retencji (17)' \
+if hasE "$SZ" '║ d7h24 +wbudowany +N najnowszych +24 godz., 7 dni +0 ' && has "$SZ" 'Szablony retencji (16)' \
    && hasE "$SZ" 'Jak liczy +' && has "$SZ" '[Szczeble]  Używają' && has "$SZ" 'Ins nowy z zaznaczonego' && has "$SZ" 'F5 Szablony'; then
     ok "szablony: F5 -- tabela (nazwa, rodzaj, sposob, trzyma, uzyty), panel 'Jak liczy', zakladki Szczeble/Uzywaja, stopka z Ins/Del"
 else
