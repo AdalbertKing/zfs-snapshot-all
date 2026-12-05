@@ -191,6 +191,17 @@ check "count: -H08 is eight, not octal -- keeps all 3 (rc 0)" \
 run_del "$POOL/keepoct" "auto_" -D02
 check "count: -D02 keeps 2" \
       "0|auto_2 auto_3" "$RC|$(snaps_of keepoct)"
+# The audit's two more: -H010 is TEN (as octal it is eight) -- nine snapshots, all stay;
+# -H00 is zero -- every match goes, rc 0, as -H0 above.
+mkds keepoct10
+mksnaps keepoct10 auto_1 auto_2 auto_3 auto_4 auto_5 auto_6 auto_7 auto_8 auto_9
+run_del "$POOL/keepoct10" "auto_" -H010
+check "count: -H010 is ten, not octal eight -- keeps all 9 (rc 0)" \
+      "0|9" "$RC|$(snaps_of keepoct10 | wc -w)"
+mkds keepzz
+mksnaps keepzz auto_1 auto_2
+run_del "$POOL/keepzz" "auto_" -H00
+check "count: -H00 is zero -- deletes every match (rc 0)" "0|" "$RC|$(snaps_of keepzz)"
 
 # Retention flags are slots that SUM into one keep-count -- -D1 -H2 means keep
 # 3, not "1 daily and 2 hourly". Worth pinning: reading them as independent

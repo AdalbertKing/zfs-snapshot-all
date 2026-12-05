@@ -2773,6 +2773,16 @@ run_get_out -r -e "$SRCBASE/$POOL/as2g" "$LOCALPULL"
 check "A-S2 pull, child behind: the run fails" "1" "$RC"
 check "A-S2 pull, child behind: says why" "1" "$(printf '%s\n' "$OUT" | grep -c 'Not skipping')"
 
+# A-W4 (audit 2026-12-04): the local base given with a leading and a trailing slash
+# ("/pool/lp/") is the same dataset path. In basic sed '+' is a literal, so the old
+# `sed 's:^/+::; s:/+$::'` left both slashes and the pull failed on an invalid name.
+# A RUN of the pull engine; the push engine's remote "host:/base/" form needs a second host.
+zfs create -p "$SRCBASE/$POOL/aw4" || exit 1
+zfs snapshot "$SRCBASE/$POOL/aw4@s1"
+run_get_out -e "$SRCBASE/$POOL/aw4" "/$LOCALPULL/"
+check "A-W4 pull: local base '/$LOCALPULL/' -- rc 0" "0" "$RC"
+check "A-W4 pull: local base '/$LOCALPULL/' -- the copy lands under $LOCALPULL" "s1" "$(snaps_of "$PULLED/$POOL/aw4")"
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"
