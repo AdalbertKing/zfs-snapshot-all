@@ -677,16 +677,16 @@ Inspection / teardown:
                                     frees the name. Copies on disk are kept unless
                                     --destroy-copies. Plans without --yes. Del on the
                                     GUI's F3 asks these same questions in windows.
-  zfs-backup.sh edit-relation NAME [--profile=P] [--source-profile=S] [--plan|--yes|--ask]
+  zfs-backup.sh edit-relation NAME --profile=P [--source-profile=S] [--plan|--yes|--ask]
                                     Change an INSTALLED relationship in place: its
-                                    sections are generated again from the profile
+                                    sections are generated again from the template P
                                     (target retention, schedules, source retention),
                                     exactly as at creation, and installed through the
                                     same preview, dry-run and guards as activate-client.
-                                    No pairing, no seed, no data moved. Without
-                                    --profile the recorded profile is used again (so an
-                                    old relationship picks up today's schedule spread);
-                                    --source-profile= (empty) drops the asymmetry. The
+                                    No pairing, no seed, no data moved. --profile is
+                                    required: the template in the record only says what
+                                    the relationship was created from (B6). Without
+                                    --source-profile the source follows P too. The
                                     snapshot FAMILY may not change -- that is a new
                                     relationship. Asks without --yes; --plan only
                                     shows; --ask = the GUI's windows ('e' on F3).
@@ -1682,7 +1682,11 @@ workfile_release_tmp() {
 
 # The EXIT trap preserves the status the shell was already exiting with: the
 # leak is a scratch-file problem, not a verdict on the run.
-_profile_release_on_exit() { local rc=$?; workfile_release_tmp; profile_release_tmp; return "$rc"; }
+# B10 (audit 2026-12-04): import-relation's helper template directory goes on EVERY way
+# out, not only after a completed import (it stayed behind on each refusal before).
+IMPORT_HELPER_DIR=""
+import_helper_release() { [ -n "${IMPORT_HELPER_DIR:-}" ] && rm -rf -- "$IMPORT_HELPER_DIR"; IMPORT_HELPER_DIR=""; return 0; }
+_profile_release_on_exit() { local rc=$?; workfile_release_tmp; profile_release_tmp; import_helper_release; return "$rc"; }
 
 # Arm the trap in THIS shell, at load time -- not at file scope.
 #
@@ -8203,7 +8207,7 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
                     [ "$v" = gfs ] && rb_set "$t" "" gfs yes
                 done
                 TIERS_CHANGES+=("method: $v") ;;
-            --monitor-warn=*|--monitor-crit=*) fail "${op%%=*} is a snaponly change; a copy relationship takes its monitor thresholds from its tiers' template" ;;
+            --monitor-warn=*|--monitor-crit=*) fail "${op%%=*} is a snaponly change; a copy relationship keeps its monitor thresholds in its tiers' monitor fields in the config (edit-config)" ;;
             *) fail "unknown change '$op'" ;;
         esac
     done
@@ -14739,7 +14743,7 @@ $PROBE_DETAIL"
     else
         echo "Family:              <tier prefix> (e.g. automated_hourly_) -- plain; a second creator of it on the source is refused"
     fi
-    echo "Profile:             ${PROFILE:-${PROFILE_ACTIVE:-?}}${SOURCE_PROFILE:+, source retention: $SOURCE_PROFILE}"
+    echo "Profile:             ${PROFILE:-none (its own tier table)}${SOURCE_PROFILE:+, source retention: $SOURCE_PROFILE}"   # B11: empty = no template
     echo "Warning:             when this collector is down, no snapshots are created on the source"
     echo "                     or pruned; the age monitor alarms from this host."
     echo
@@ -14888,7 +14892,9 @@ cmd_activate_client() {
 
     if [ "$regen" -eq 1 ]; then
         [ "$edit_profile_given" -eq 1 ] && PROFILE="$edit_profile"
-        [ "$edit_src_given" -eq 1 ] && SOURCE_PROFILE="$edit_src"
+        # B6: the source side too -- the record's SOURCE_PROFILE says what the relationship
+        # was created from; without --source-profile= the source follows the chosen template.
+        if [ "$edit_src_given" -eq 1 ]; then SOURCE_PROFILE="$edit_src"; else SOURCE_PROFILE=""; fi
         [ -n "${PROFILE:-}" ] \
             || die "edit-relation: '$name' follows no template (its tier table was changed, or the record predates the field) -- edit-relation rebuilds the relationship FROM a template, so name one with --profile=NAME. To change its tiers without a template: set-tiers $name. Nothing was changed."
         profile_validate_file "$(profile_file "$PROFILE")" "$GENCRON" \
@@ -15014,15 +15020,14 @@ cmd_activate_client() {
         local _ps; _ps=$(relation_sibling "$workfile" "$name" prune target) || _ps=""
         [ "$_ps" = "$PLAN_CLONE_SIB" ] && PLAN_CLONE_PSIB="$_ps"
         log "activate-client: new dataset(s) of '$name' take the sections of '$PLAN_CLONE_SIB' (the relationship's own config) -- no profile file is read"
-    elif [ "$is_new_relationship" -eq 0 ] && [ "${#PLAN_REGEN_DS[@]}" -gt 0 ] && [ -n "${PROFILE:-}" ]; then
-        apply_client_profile_choice 1 "$PROFILE"
-        PROFILE_LOADED=""
-        client_section_plan "$workfile" "$name" "$is_new_relationship"
     elif [ "$is_new_relationship" -eq 0 ] && [ "${#PLAN_REGEN_DS[@]}" -gt 0 ]; then
         # A-B62: no sibling to clone and no template recorded. This rendered the new
         # dataset(s) from the global default before (the 2026-10-08 failure above, by
         # another road) -- a template is used only when someone chooses it.
-        die "activate-client: '$name' follows no template and has no dataset whose sections the new one(s) (${PLAN_REGEN_DS[*]}) could take -- name the template to build them from: zfs-backup.sh edit-relation $name --profile=<template>. Nothing was changed."
+        # A-T2 (audit 2026-12-04): the same with a template NAMED in the record -- the
+        # name says what the relationship was created from, and its file is not read
+        # again by itself (it rendered the new datasets from it before).
+        die "activate-client: '$name' has no dataset whose sections the new one(s) (${PLAN_REGEN_DS[*]}) could take${PROFILE:+ (the template '$PROFILE' in its record only says what it was created from)} -- name the template to build them from: zfs-backup.sh edit-relation $name --profile=<template>. Nothing was changed."
     fi
     [ "$regen" -eq 1 ] && drop_own_relation_templates "$workfile" "$name"
     # X27 S2: the relationship is its [relation:] block -- an existing one must already
@@ -15226,9 +15231,9 @@ cmd_activate_client() {
     # -W4 -M12 whatever the profile said -- seen re-activating pve11 on pve10
     # next to a flat sync relationship, 2026-10-07.
     if [ -n "${prune_scope:-}" ]; then
-        echo "Profile:             ${PROFILE:-${PROFILE_ACTIVE:-?}} -- GFS ladder in a separate prune section"
+        echo "Profile:             ${PROFILE:-none (its own tier table)} -- GFS ladder in a separate prune section"
     else
-        echo "Profile:             ${PROFILE:-${PROFILE_ACTIVE:-?}} -- retention in the send tiers"
+        echo "Profile:             ${PROFILE:-none (its own tier table)} -- retention in the send tiers"
     fi
     # F7: name the passive shape out loud BEFORE consent -- a silent non-passive
     # choice on a chained middle dataset is exactly what the lab watched destroy
@@ -17224,7 +17229,7 @@ cmd_gui() {
 # grant checks and install guards, with nothing moved on disk.
 cmd_edit_relation() {
     local name="${1:-}"; shift || true
-    [ -n "$name" ] && [ "${name#-}" = "$name" ] || die "usage: edit-relation NAME [--profile=P] [--source-profile=S] [--plan|--yes|--ask]"
+    [ -n "$name" ] && [ "${name#-}" = "$name" ] || die "usage: edit-relation NAME --profile=P [--source-profile=S] [--plan|--yes|--ask]"
     local a ask=0
     local -a pass=()
     EDIT_TIER_OPS=()
@@ -17254,21 +17259,27 @@ cmd_edit_relation() {
         ZFS_BACKUP="${ZFS_BACKUP:-$SCRIPT_DIR/zfs-backup.sh}" bash "$dlg" "$name"
         return $?
     fi
+    # B6 (audit 2026-12-04): a template is read only when someone chooses it. The name in
+    # the record says what the relationship was created from; edit-relation without
+    # --profile used to rebuild the relationship from that file -- a template nobody chose
+    # now, whose numbers may no longer be the relationship's. Every kind (copy, local,
+    # snapshot-only) needs the template named on the command line.
+    local _gp=0 b
+    for b in "$@"; do case "$b" in --profile=?*) _gp=1 ;; esac; done
+    [ "$_gp" -eq 1 ] \
+        || die "edit-relation: name the template to rebuild '$name' from: --profile=NAME (the template in its record only says what it was created from, and is not applied again by itself). To change its tiers without a template: set-tiers $name. Nothing was changed."
     if [ "$(record_get "$(client_conf_path "$name")" RUX_MODE 2>/dev/null)" = local ]; then
         # A LOCAL relationship: the same local-backup that made it, re-described with
         # the new profile (L2, 2026-10-09). --plan shows, --yes installs.
-        local how=0 b _gp=0; local_relation_argv "$name"
-        # A-B62: the rebuild below is local-backup --replace, which takes the default template
-        # when none is named -- the same refusal as activate-client's regeneration.
-        for b in "$@"; do case "$b" in --profile=?*) _gp=1 ;; esac; done
-        [ "$_gp" -eq 1 ] || [ -n "$(record_get "$(client_conf_path "$name")" PROFILE 2>/dev/null)" ] \
-            || die "edit-relation: '$name' follows no template (its tier table was changed) -- edit-relation rebuilds the relationship FROM a template, so name one with --profile=NAME. To change its tiers without a template: set-tiers $name. Nothing was changed."
+        local how=0; local_relation_argv "$name"
         for b in "$@"; do
             case "$b" in
                 --plan) how=plan ;; --yes|-y) [ "$how" = plan ] || how=1 ;;
                 --profile=*|--source-profile=*) LRA+=("$b") ;;
             esac
         done
+        # B6: the record's source template is not applied again by itself (see above).
+        case " $* " in *" --source-profile="*) ;; *) LRA+=(--source-profile=) ;; esac
         run_local_relation_change edit-relation "$how" "${LRA[@]}"
         return $?
     fi
@@ -21284,6 +21295,7 @@ ARGV
         im_rel=$(json_value_of "$doc" relation)
         case "$im_rel" in ''|null|'{}') die "import-relation: profile '$im_p' is not on this host, and '$file' carries no relation block to build '$name' from. Copy the profile here (profiles/ or $PROFILE_USER_ROOT) and re-run." ;; esac
         im_dir=$(mktemp -d) || die "import-relation: mktemp -d failed"
+        IMPORT_HELPER_DIR="$im_dir"; _profile_arm_release
         im_hp="import-$name"
         import_helper_profile "$im_rel" "$name" > "$im_dir/$im_hp.conf" \
             || die "import-relation: profile '$im_p' is not on this host, and the relation block in '$file' names no tiers -- nothing to build '$name' from"
@@ -21658,7 +21670,7 @@ UNREP
     done
     import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
     # A-B66: the helper template lived only for this import -- nothing of it stays on the host.
-    [ -n "$im_dir" ] && rm -rf -- "$im_dir"
+    import_helper_release
     log "import-relation: '$name' reproduced from $file"
 }
 

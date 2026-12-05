@@ -11031,10 +11031,25 @@ fi
 # names NO template (the exported one is not on this host), and the helper's directory is removed.
 irr_body=$(sed -n '/^import_restore_relblock() {/,/^}/p' "$ZFSBACKUP")
 imr_body=$(sed -n '/^cmd_import_relation() {/,/^}/p' "$ZFSBACKUP")
+# B10 (audit 2026-12-04): the helper's directory goes on EVERY way out, a refusal after
+# it was made included (a relation block with no tiers dies after mktemp -d). A RUN: the
+# helper templates left in a private TMPDIR are counted after a refusal and after a success.
+B10T="$IM/b10tmp"; rm -rf "$B10T"; mkdir -p "$B10T"
+sed 's/"replay":/"relation":{"compress":"lz4"},"replay":/' "$IM/ksiegowosc.json" > "$IM/notiers.json"
+TMPDIR="$B10T" PROFILE_ROOT="$IM/noprof" PROFILE_USER_ROOT="$IM/noprof" im_run "$IM/notiers.json" --yes; b10rc=$?
+b10left=$(find "$B10T" -mindepth 2 -maxdepth 2 -name 'import-*.conf' | wc -l)
+b10err=$(tail -2 "$WORK/im.err")
+TMPDIR="$B10T" PROFILE_ROOT="$IM/noprof" PROFILE_USER_ROOT="$IM/noprof" im_run "$IM/withblock.json" --yes; b10rc2=$?
+b10left2=$(find "$B10T" -mindepth 2 -maxdepth 2 -name 'import-*.conf' | wc -l)
+if [ "$b10rc" -ne 0 ] && printf '%s' "$b10err" | grep -q 'names no tiers' && [ "$b10left" -eq 0 ] \
+   && [ "$b10rc2" -eq 0 ] && [ "$b10left2" -eq 0 ]; then
+    ok "importrel (B10): the helper template directory is removed after a refusal (no tiers in the block) and after a completed import"
+else
+    bad "importrel (B10): helper directory left behind" "refusal rc=$b10rc left=$b10left [$b10err]" "success rc=$b10rc2 left=$b10left2"
+fi
 if printf '%s\n' "$irr_body" | grep -qF 'record_replace_fields "$cpath" PROFILE "" SOURCE_PROFILE ""' \
-   && ! printf '%s\n' "$irr_body" | grep -qF 'PROFILE "$IMPORT_LABEL_PROFILE"' \
-   && printf '%s\n' "$imr_body" | grep -qF '[ -n "$im_dir" ] && rm -rf -- "$im_dir"'; then
-    ok "importrel (A-B66): through the helper -> the record names no template; the helper's directory does not stay"
+   && ! printf '%s\n' "$irr_body" | grep -qF 'PROFILE "$IMPORT_LABEL_PROFILE"'; then
+    ok "importrel (A-B66): through the helper -> the record names no template"
 else
     bad "importrel (A-B66): record label / helper cleanup" "$(printf '%s\n' "$irr_body" | grep -n 'record_replace_fields')"
 fi
@@ -15193,6 +15208,25 @@ if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'edit-relation: unknown optio
     ok "editrel: edit-relation refuses an option it does not edit"
 else
     bad "editrel: edit-relation accepted --target" "rc=$rc" "$out"
+fi
+# B6 (audit 2026-12-04): a template is read only when someone chooses it. edit-relation
+# without --profile (or with an empty one) is refused for every kind of relationship --
+# copy, local, snapshot-only -- before the record's template is touched; the record stays.
+B6D="$WORK/b6"; rm -rf "$B6D"; mkdir -p "$B6D/clients"
+printf 'CLIENT_NAME=b6r\nSTATE=active\nPROFILE=d7h24\nSOURCE_PROFILE=d7h24-src\n' > "$B6D/clients/b6r.conf"
+printf 'CLIENT_NAME=b6l\nRUX_MODE=local\nSTATE=active\nREQUESTED_DATASETS=rpool/x\nCLIENT_TARGET=hdd/b\nPROFILE=d7h24\n' > "$B6D/clients/b6l.conf"
+printf 'CLIENT_NAME=b6s\nRUX_MODE=snaponly\nSTATE=active\nPROFILE=d7h24\n' > "$B6D/clients/b6s.conf"
+b6ck0=$(cat "$B6D"/clients/*.conf | cksum); b6bad=""
+for b6c in "b6r --plan" "b6l --plan" "b6s --plan" "b6r --profile= --plan" "b6l --yes"; do
+    # shellcheck disable=SC2086
+    b6o=$(CLIENTS_DIR="$B6D/clients" bash "$ZFSBACKUP" edit-relation $b6c 2>&1); b6rc=$?
+    { [ "$b6rc" -ne 0 ] && printf '%s' "$b6o" | grep -q 'name the template to rebuild' \
+      && printf '%s' "$b6o" | grep -q 'Nothing was changed'; } || b6bad="$b6bad [$b6c rc=$b6rc: $(printf '%s' "$b6o" | tail -2)]"
+done
+if [ -z "$b6bad" ] && [ "$(cat "$B6D"/clients/*.conf | cksum)" = "$b6ck0" ]; then
+    ok "B6: edit-relation without --profile (or with an empty one) is refused for a copy, a local and a snapshot-only relationship; the records stay"
+else
+    bad "B6: edit-relation without a chosen template" "$b6bad" "records changed: $([ "$(cat "$B6D"/clients/*.conf | cksum)" = "$b6ck0" ] && echo no || echo yes)"
 fi
 # W16: set-transfer refuses a value it does not know and a call that sets nothing,
 # before anything is read.
