@@ -11138,9 +11138,9 @@ T3="$WORK/t3"; rm -rf "$T3"; mkdir -p "$T3"; cp -a "$EX" "$T3/ex"
 sed -i "s/^PROFILE=.*/PROFILE=''/; s/^SOURCE_PROFILE=.*/SOURCE_PROFILE=''/" "$T3/ex/clients/ksiegowosc.conf"
 ( export CLIENTS_DIR="$T3/ex/clients" SERVER_CONF="$T3/no-server-conf"
   bash "$ZFSBACKUP" export-relation ksiegowosc --json ) >"$T3/doc.json" 2>"$T3/ex.err"; t3_exrc=$?
-# The fixture's config has no [relation:] block (old shape); a relationship without a template
-# always has one -- its table lives there. Put one in, as the other importrel cases do. (Without
-# a block the import really builds from `default`, and naming it is then true.)
+# The fixture's config has no [relation:] block (old shape). A relationship that set-tiers left
+# without a template has one -- its table lives there -- so this case puts one in, as the other
+# importrel cases do. A record with neither (pve1 on pve2) is refused: A-T3b below.
 if grep -qE '"relation":(null|\{\})' "$T3/doc.json"; then
     sed -i -E 's/"relation":(null|\{\})/"relation":{"tiers":"hourly","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H12"}/' "$T3/doc.json"
 else
@@ -11166,6 +11166,31 @@ if [ "$t3_exrc" -eq 0 ] && ! grep -q -- '--profile=' "$T3/doc.json" && grep -q '
 else
     bad "importrel (A-T3): import of a relationship without a template" "export rc=$t3_exrc import rc=$t3_imrc" "record: $t3_rec" \
         "profile in doc: $(grep -o -- '--profile=[^"]*' "$T3/doc.json" | head -1)" "$(tail -3 "$T3/im.err")"
+fi
+# A-T3b (a) (audit stage 5): the same record WITHOUT a [relation:] block -- the shape of pve1 on
+# pve2 (remote snapshots only, PROFILE='', no block). Exported as it is, the file has no
+# template and "relation":null; the import used to replay add-client without --profile, and
+# add-client took `default`. Now refused like an absent template, before add-client runs.
+T3B="$WORK/t3b"; rm -rf "$T3B"; mkdir -p "$T3B/clients"; cp -a "$T3/ex" "$T3B/ex"
+( export CLIENTS_DIR="$T3B/ex/clients" SERVER_CONF="$T3B/no-server-conf"
+  bash "$ZFSBACKUP" export-relation ksiegowosc --json ) >"$T3B/doc.json" 2>"$T3B/ex.err"; t3b_exrc=$?
+( export CLIENTS_DIR="$T3B/clients" SERVER_CONF="$T3B/no-server-conf"
+  bash -c '
+    source "$1"; shift
+    cmd_add_client() { printf "CLIENT_NAME=%s\nSTATE=pending\n" "$1" > "$CLIENTS_DIR/$1.conf"; }
+    cmd_activate() { :; }
+    cmd_seed() { :; }
+    rux_root_ssh() { return 255; }
+    rux_entry() { :; }
+    zfs() { return 1; }
+    cmd_import_relation "$@"' im "$ZFSBACKUP" "$T3B/doc.json" --yes ) >"$T3B/im.out" 2>"$T3B/im.err"; t3b_imrc=$?
+if [ "$t3b_exrc" -eq 0 ] && grep -qE '"relation":null' "$T3B/doc.json" && ! grep -q -- '--profile=' "$T3B/doc.json" \
+   && [ "$t3b_imrc" -ne 0 ] && [ ! -e "$T3B/clients/ksiegowosc.conf" ] \
+   && grep -qF "carries no relation block to build 'ksiegowosc' from" "$T3B/im.err"; then
+    ok "importrel (A-T3b): no template and no [relation:] block -> import refused, no record, said like an absent template"
+else
+    bad "importrel (A-T3b): no template and no [relation:] block" "export rc=$t3b_exrc import rc=$t3b_imrc" \
+        "record: $(cat "$T3B/clients/ksiegowosc.conf" 2>/dev/null | paste -sd' ' -)" "$(grep -o '"relation":[^,]*' "$T3B/doc.json" | head -1)" "$(tail -3 "$T3B/im.err")"
 fi
 im_run "$IM/ksiegowosc.json"; im_rc=$?
 if [ "$im_rc" -eq 0 ] && grep -q 'zfs-backup.sh add-client ksiegowosc' "$WORK/im.out" \

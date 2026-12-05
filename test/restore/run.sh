@@ -401,6 +401,38 @@ out="$(runs --dataset=rpool/data --snapshot=nosuch --yes)"; rc=$?
     && ok "slice2: a snapshot that is not on the copy refuses" \
     || bad "slice2: a snapshot that is not on the copy refuses" "rc=$rc"
 
+# A-R2c (audit stage 5): --check is read only by restore_run_scope. The two forms that do not
+# go through it refuse it before anything, instead of ignoring it: --from-copy --overwrite
+# --check --yes used to overwrite, --snapshot --check --yes used to restore. The restore
+# steps are replaced by markers; neither may be reached.
+ar2c() {   # argv -> "rc|ran|output"
+    rm -f "$WORK/ar2c-ran"
+    local o r
+    o="$( cmd_restore_from_copy() { : > "$WORK/ar2c-ran"; }
+          cmd_restore_safe()      { : > "$WORK/ar2c-ran"; }
+          runs "$@" )"; r=$?
+    printf '%s|%s|%s' "$r" "$([ -e "$WORK/ar2c-ran" ] && echo ran || echo none)" "$o"
+}
+reset_ds
+c="$(ar2c --from-copy hdd/store/rpool/data --onto rpool/data --overwrite --check --yes)"
+case "$c" in
+    [1-9]*"|none|"*"--check is the pre-flight"*) ok "A-R2c: --from-copy --overwrite --check --yes refuses before anything, and names --check" ;;
+    *) bad "A-R2c: --from-copy --overwrite --check --yes refuses before anything, and names --check" "$c" ;;
+esac
+reset_ds
+c="$(ar2c --dataset=rpool/data --snapshot=s1 --check --yes)"
+case "$c" in
+    [1-9]*"|none|"*"--check is the pre-flight"*) ok "A-R2c: --snapshot --check --yes refuses before anything, and names --check" ;;
+    *) bad "A-R2c: --snapshot --check --yes refuses before anything, and names --check" "$c" ;;
+esac
+# Control: without --check the same --snapshot form reaches the restore step.
+reset_ds
+c="$(ar2c --dataset=rpool/data --snapshot=s1 --yes)"
+case "$c" in
+    *"|ran|"*) ok "A-R2c control: the same --snapshot form without --check reaches the restore step" ;;
+    *) bad "A-R2c control: the same --snapshot form without --check reaches the restore step" "$c" ;;
+esac
+
 # ---- the early collision check still short-circuits -------------------------
 reset_ds
 echo "$LAND" >> "$WORK/ds"
@@ -3098,6 +3130,80 @@ if grep -qx 'L:tank/vm/b tank/vm/b/c rc=0' <<<"$ra_out" && grep -qx 'R:tank/vm/b
     ok "A-R1/A-R1b: absent datasets named (local, remote); a failed copy listing or an unanswered ssh is 'could not tell' (rc 2), not 'absent'"
 else
     bad "A-R1/A-R1b: absent datasets / could not tell" "$ra_out"
+fi
+
+# A-R2d / A-R2e (audit stage 5): the ENGINE's --check, driven through the real restore_run_scope,
+# restore_one_isolated, restore_preflight_verdict, restore_remote_newer_snaps,
+# restore_absent_children and restore_copy_has. Only restore_one is a stub, and only to set
+# what its earlier steps would have decided (rewind, the common base p1 older than the point
+# p2) before it calls the real verdict; its real-run half writes a marker that must never
+# appear. ssh runs the remote script here against a stub zfs that logs every call.
+# The target root@h:tank/vm has a (on the copy) and x (not on the copy, and without p1); the
+# snapshots after p1 are tank/vm@q1, tank/vm@q2 and tank/vm/a@q1.
+ck_run() {   # <ssh: alive|dead> <scope expanded: 0|1> -> "rc=N" then the output
+    local d="$WORK/ar2e"; rm -rf "$d"; mkdir -p "$d"
+    ( set -u
+      export CK_CALLS="$d/calls" CK_SSH="$1"
+      log() { shift; printf '%s\n' "$*"; }
+      for f in restore_run_scope restore_one_isolated restore_preflight_verdict \
+               restore_remote_newer_snaps restore_absent_children restore_copy_has; do
+          eval "$(product_fn "$ZB" "$f")"
+      done
+      restore_addr_machine() { return 1; }
+      restore_pause_take() { return 0; }
+      restore_pause_release() { :; }
+      restore_report_mount_state() { :; }; restore_report_handover() { :; }
+      restore_report_backup_cost() { :; }; restore_report_rebase() { :; }
+      zfs() { printf '%s\n' "$*" >> "$CK_CALLS"; case "$*" in
+          "list -H -o name -r tank/vm") printf 'tank/vm\ntank/vm/a\ntank/vm/x\n' ;;
+          "list -H -o name -d 0 -r tank/vm") echo tank/vm ;;
+          "get -H -p -o value creation tank/vm@p1"|"get -H -p -o value creation tank/vm/a@p1") echo 100 ;;
+          "get -H -p -o value creation tank/vm/x@p1") echo "cannot open 'tank/vm/x@p1': dataset does not exist" >&2; return 1 ;;
+          "list -H -p -t snapshot -o creation,name -s creation -d 1 tank/vm") printf '100\ttank/vm@p1\n200\ttank/vm@q1\n300\ttank/vm@q2\n' ;;
+          "list -H -p -t snapshot -o creation,name -s creation -d 1 tank/vm/a") printf '100\ttank/vm/a@p1\n250\ttank/vm/a@q1\n' ;;
+          "list -H -o name hdd/copy/vm/a") echo hdd/copy/vm/a ;;
+          "list -H -o name hdd/copy/vm/x") echo "cannot open 'hdd/copy/vm/x': dataset does not exist" >&2; return 1 ;;
+          *) printf 'UNEXPECTED %s\n' "$*" >> "$CK_CALLS"; return 1 ;; esac; }
+      ssh() { [ "$CK_SSH" = alive ] || return 255; shift 2; eval "$*"; }
+      restore_one() {
+          if [ "${RESTORE_PREFLIGHT_ONLY:-0}" = 1 ]; then
+              RESTORE_STRATEGY=rollback RESTORE_ROLLBACK_TO=p1
+              restore_preflight_verdict "$2" "$1" rewind p2; return $?
+          fi
+          : > "$WORK/ar2e/RAN"; RESTORE_ONE_VERDICT=ran; return 0; }
+      SSH_OPTS=(); RESTORE_CHECK_ONLY=1 RESTORE_SCOPE_EXPANDED=$2
+      RESTORE_SCOPE_SRC=(root@h:tank/vm); RESTORE_SCOPE_COPY=(hdd/copy/vm)
+      out="$(restore_run_scope)"; printf 'rc=%s\n%s\n' "$?" "$out" )
+}
+ck_writes() { [ ! -e "$WORK/ar2e/RAN" ] && ! grep -qvE '^(list|get) ' "$WORK/ar2e/calls" 2>/dev/null; }
+
+ck="$(ck_run alive 0)"
+if grep -qx 'rc=0' <<<"$ck" \
+   && grep -qF -- "--check: all 1 dataset(s) in scope can be restored; nothing was changed" <<<"$ck" \
+   && grep -qF -- "FIT      root@h:tank/vm   restorable by 'rewind' from p2 -- the target no longer has p2: rolled back to the common base p1, then the increment -- destroyed on the target: tank/vm@q1 tank/vm@q2 tank/vm/a@q1 -- left alone, not in the copy: tank/vm/x" <<<"$ck" \
+   && ck_writes; then
+    ok "A-R2e: engine --check -- older common base, the snapshots that go, the dataset left alone; rc 0, nothing run or written"
+else
+    bad "A-R2e: engine --check -- older common base, the snapshots that go, the dataset left alone; rc 0, nothing run or written" "$ck" "$(cat "$WORK/ar2e/calls" 2>/dev/null)"
+fi
+
+# A-R2d: ssh answers nothing (rc 255). Scope expanded, so the absent-children question (A-R1b,
+# its own refusal) is not asked and this measures the destroyed-snapshots read alone. Before:
+# "destroyed on the target: no snapshot", rc 0.
+ck="$(ck_run dead 1)"
+if grep -qx 'rc=2' <<<"$ck" && grep -qF 'REFUSED before anything was touched' <<<"$ck" \
+   && grep -qF 'could not tell what the rollback to p1 destroys on the target' <<<"$ck" \
+   && ! grep -q 'no snapshot' <<<"$ck" && ck_writes; then
+    ok "A-R2d: an unanswered ssh is 'could not tell' and the pre-flight refuses, never 'destroyed on the target: no snapshot'"
+else
+    bad "A-R2d: an unanswered ssh is 'could not tell' and the pre-flight refuses, never 'destroyed on the target: no snapshot'" "$ck"
+fi
+# A-R2d control: the same scope with ssh alive passes (the refusal is about the read).
+ck="$(ck_run alive 1)"
+if grep -qx 'rc=0' <<<"$ck" && grep -qF 'destroyed on the target: tank/vm@q1 tank/vm@q2' <<<"$ck" && ! grep -qF 'tank/vm/a@q1' <<<"$ck"; then
+    ok "A-R2d control: ssh answers -> rc 0, the root's snapshots only (-d 0, scope expanded)"
+else
+    bad "A-R2d control: ssh answers -> rc 0, the root's snapshots only (-d 0, scope expanded)" "$ck"
 fi
 
 # BUSY, FAIL CLOSED (owner 2026-10-26; REV-20261027-176). The ACTUAL restore_live_guard, with
