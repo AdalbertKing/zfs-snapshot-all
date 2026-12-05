@@ -3539,6 +3539,41 @@ managed_block_fingerprint() {   # crontab text on stdin -> sorted job identities
     | sort -u
 }
 
+# S7 (audit 2026-12-04; owner 2026-11-03 point 4, chosen 2026-12-05 "A"): WHICH job a line
+# is, without WHEN it runs. job_identity keeps the schedule, so the same copy installed
+# at :31 under root and at :45 under the delegated account read as two different jobs, and
+# the guard below let both run. The key is the zfs-job label (host, relation, tier and kind:
+# "pve10 profile__relacja-X__lsrc_hourly snapshot (local-lab)"), the engine script, and the
+# dataset arguments after `--` (those with a '/'), with any "account@" dropped and sorted.
+# A line with no zfs-job wrapper (a monitor) has no key; it is compared by its text alone.
+# Used ONLY by the guard between two accounts: the migration keeps comparing whole lines,
+# so a schedule it changes is still caught (owner, 2026-12-05).
+job_key() {   # identity-stripped job lines on stdin -> "label|script|datasets", one per job
+    awk '{
+        if (!match($0, /zfs-job\.sh "[^"]*"/)) next
+        lab = substr($0, RSTART + 12, RLENGTH - 13)
+        i = index($0, " -- "); if (!i) next
+        rest = substr($0, i + 4)
+        scr = rest; sub(/ .*/, "", scr); sub(/.*\//, "", scr)
+        n = 0
+        while (match(rest, /"[^"]*\/[^"]*"/)) {
+            a[++n] = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+            sub(/^[^@:\/]*@/, "", a[n])
+        }
+        for (x = 1; x <= n; x++) for (y = x + 1; y <= n; y++) if (a[y] < a[x]) { t = a[x]; a[x] = a[y]; a[y] = t }
+        ds = ""; for (x = 1; x <= n; x++) ds = ds (x > 1 ? "," : "") a[x]
+        delete a
+        print lab "|" scr "|" ds
+    }'
+}
+managed_block_keys() {   # crontab text on stdin -> sorted job keys (job_key)
+    sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
+    | grep -E '^[0-9*]' \
+    | job_identity \
+    | job_key \
+    | sort -u
+}
+
 # "Could not read it" is not "there is nothing there" -- same rule as the
 # preview (REV-20260801-016 F1), and REV-20260801-019 point 5 asks for it here
 # too. A crontab this cannot read must abort the run, not read as empty and let
@@ -4208,15 +4243,28 @@ assert_no_foreign_managed_block() {   # <config whose render is about to be inst
 
     local rootcron; rootcron=$(mktemp) || die "mktemp failed"
     crontab_of_or_die root "$rootcron"
-    local theirs; theirs=$(managed_block_fingerprint < "$rootcron"); rm -f "$rootcron"
+    local theirs theirs_k
+    theirs=$(managed_block_fingerprint < "$rootcron"); theirs_k=$(managed_block_keys < "$rootcron"); rm -f "$rootcron"
     [ -n "$theirs" ] || return 0
 
     # Rendered the same way the install renders it, so the comparison is
     # against what would actually land in the account's crontab.
-    local mine; mine=$(gencron_as_target -c "$file" 2>/dev/null | managed_block_fingerprint)
+    local render; render=$(gencron_as_target -c "$file" 2>/dev/null)
+    local mine mine_k
+    mine=$(printf '%s\n' "$render" | managed_block_fingerprint); mine_k=$(printf '%s\n' "$render" | managed_block_keys)
     [ -n "$mine" ] || die "root already runs a managed block, and the block this run would install into '$u' could not be rendered -- so whether they overlap is unknown. Refusing rather than guessing; nothing has been changed."
 
     local overlap; overlap=$(comm -12 <(printf '%s\n' "$theirs") <(printf '%s\n' "$mine"))
+    # S7: the same job at another time is the same job (job_key above).
+    if [ -z "$overlap" ] && [ -n "$theirs_k" ] && [ -n "$mine_k" ]; then
+        local koverlap; koverlap=$(comm -12 <(printf '%s\n' "$theirs_k") <(printf '%s\n' "$mine_k"))
+        if [ -n "$koverlap" ]; then
+            local nk; nk=$(printf '%s\n' "$koverlap" | grep -c .)
+            warn "these job(s) already run from root's crontab and would run again as '$u', at another time (job | engine | datasets):"
+            printf '%s\n' "$koverlap" | sed 's/^/    /' >&2
+            die "$nk job(s) would run twice: the same relation, tier, kind and datasets are in root's managed block and in the block this run would install into '$u' -- only the schedule differs. Take these jobs off root before installing them under '$u': clear root's managed block for this config (or remove the root-side relationship), then re-run this install. Nothing has been changed."
+        fi
+    fi
     [ -n "$overlap" ] || return 0
 
     local n; n=$(printf '%s\n' "$overlap" | grep -c .)
@@ -23174,6 +23222,35 @@ status_snaponly_view() {
     return 0
 }
 
+# M4 (audit 2026-12-04; owner 2026-12-05 "C2"): bookmarks the engines left on a source that
+# no copy of THIS relation explains. Each transfer keeps one `#tgt-<tag>` bookmark per target
+# on the source (lib-zfs-snap.sh, record_send_bookmark); a target that stops being used leaves
+# its bookmark behind for good. The tag is a hash of the target path, so the name does not say
+# whose it is -- instead a bookmark is this relation's when its GUID is a snapshot GUID on one
+# of the relation's copies (the bookmark marks the last point sent there). The rest are listed,
+# never removed and with no command to remove them: another host may copy the same source,
+# and its bookmark is its next increment's base. Local relations only (both sides here).
+status_orphan_bookmarks() {   # <sources> <copies>  (comma- or space-separated)
+    local srcs copies guids marks orphans x n
+    srcs=$(printf '%s' "$1" | tr ', ' '\n\n' | grep .)
+    copies=$(printf '%s' "$2" | tr ', ' '\n\n' | grep .)
+    [ -n "$srcs" ] && [ -n "$copies" ] || return 0
+    guids=$(while IFS= read -r x; do zfs list -H -r -t snapshot -o guid "$x" 2>/dev/null; done <<< "$copies" | sort -u)
+    if [ -z "$guids" ]; then
+        echo "Bookmarks:         not checked -- no snapshot could be read from the copies"
+        return 0
+    fi
+    marks=$(while IFS= read -r x; do zfs list -H -r -t bookmark -o name,guid "$x" 2>/dev/null; done <<< "$srcs")
+    orphans=$(awk -F'\t' 'NR == FNR { g[$1] = 1; next } $1 ~ /#tgt-/ && !($2 in g) { print $1 }' \
+        <(printf '%s\n' "$guids") <(printf '%s\n' "$marks"))
+    [ -n "$orphans" ] || return 0
+    n=$(printf '%s\n' "$orphans" | grep -c .)
+    echo "Bookmarks:         $n '#tgt-' bookmark(s) on the sources match no snapshot of this relation's copies."
+    echo "                   They may belong to a copy made from ANOTHER host (its next increment starts"
+    echo "                   from it) -- check before removing any:"
+    printf '%s\n' "$orphans" | sed 's/^/                     /'
+}
+
 # status_local_view <name> -- the text view of a LOCAL relationship (record
 # already loaded by cmd_status). Everything here is on this host: the record, the
 # config it names, the account's crontab. Nothing is asked of a peer.
@@ -23226,6 +23303,7 @@ status_local_view() {
     echo "Created:           ${CREATED_AT:-?}"
     [ -n "${ACTIVATED_AT:-}" ] && echo "Activated:         $ACTIVATED_AT"
     [ -n "${REMOVED_AT:-}" ]   && echo "Removed:           $REMOVED_AT"
+    [ -n "${CLIENT_TARGET:-}" ] && status_orphan_bookmarks "${REQUESTED_DATASETS:-}" "${MANAGED_DATASETS:-}"
     _st_prefix="${MANAGED_DATASETS:-${REQUESTED_DATASETS:-}}"
     _st_prefix=${_st_prefix%% *}; _st_prefix=${_st_prefix%%,*}
     echo

@@ -2032,6 +2032,61 @@ out=$( PATH="$DUP/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
 [ "$rc" -eq 0 ] && ok "dup-guard: disjoint jobs are not a DUPLICATE (says nothing about clobbering)" \
                 || bad "dup-guard: disjoint jobs are not a DUPLICATE (says nothing about clobbering)" "rc=$rc out=$out"
 
+# M4 (audit 2026-12-04; owner 2026-12-05 "C2"): status of a local relation lists the `#tgt-`
+# bookmarks on its sources that match no snapshot of its copies, and offers no command to
+# remove them. Control: the bookmark whose GUID is on the copy is not listed; a copy that
+# cannot be read says "not checked" rather than calling every bookmark an orphan.
+m4fn=$(sed -n '/^status_orphan_bookmarks() {/,/^}/p' "$ZFSBACKUP")
+m4() {   # <copy guids, space-separated> -> the function's output
+    bash -c "$m4fn"'
+        zfs() { case "$*" in
+            *"-t snapshot -o guid hdd/backups/hdd/lab") for g in $M4_GUIDS; do echo "$g"; done ;;
+            *"-t bookmark -o name,guid hdd/lab") printf "hdd/lab#tgt-11111111\t500\nhdd/lab/x#tgt-22222222\t900\nhdd/lab#other\t901\n" ;;
+          esac; }
+        status_orphan_bookmarks "hdd/lab" "hdd/backups/hdd/lab"' 2>&1
+}
+m4out=$(M4_GUIDS="499 500" m4)
+if grep -qF 'hdd/lab/x#tgt-22222222' <<<"$m4out" && ! grep -qF 'hdd/lab#tgt-11111111' <<<"$m4out" \
+   && ! grep -qF 'hdd/lab#other' <<<"$m4out" && grep -q 'ANOTHER host' <<<"$m4out" && ! grep -q 'zfs destroy' <<<"$m4out"; then
+    ok "M4: status lists the #tgt- bookmark no copy explains, warns, and gives no destroy command"
+else
+    bad "M4: status lists the #tgt- bookmark no copy explains, warns, and gives no destroy command" "$m4out"
+fi
+m4out=$(M4_GUIDS="" m4)
+grep -q 'not checked' <<<"$m4out" && ! grep -q '#tgt-' <<<"$m4out" \
+    && ok "M4: unreadable copies -> 'not checked', no bookmark called an orphan (control)" \
+    || bad "M4: unreadable copies -> 'not checked', no bookmark called an orphan (control)" "$m4out"
+export -n M4_GUIDS 2>/dev/null
+
+# S7 (audit 2026-12-04; owner 2026-12-05 "A"): the same job at ANOTHER minute is the same job.
+# root copies hdd/lab/a at :31; the account's render does it at :45 (its own account in the
+# source address). Line text differs, so the old comparison installed both and the copy ran
+# twice an hour. Control: another dataset at :45 is a different job and passes.
+cat > "$DUP/s7root.cron" <<'EOF'
+# BEGIN zfs-backup-managed
+31 * * * * /root/scripts/zfs-snapshot-all/zfs-job.sh "pve10 hourly backup (lab-a)" --log=/root/scripts/cron.log -- /root/scripts/zfs-snapshot-all/snapget.sh -m "" -L lab "root@10.0.0.1:hdd/lab/a" ""
+# END zfs-backup-managed
+EOF
+cat > "$DUP/s7same.txt" <<'EOF'
+# BEGIN zfs-backup-managed
+45 * * * * /home/zfsbackup/zfs-snapshot-all/zfs-job.sh "pve10 hourly backup (lab-a)" --log=/home/zfsbackup/cron.log -- /home/zfsbackup/zfs-snapshot-all/snapget.sh -m "" -L lab "zfsbackup@10.0.0.1:hdd/lab/a" ""
+# END zfs-backup-managed
+EOF
+sed 's#hdd/lab/a#hdd/lab/b#; s#(lab-a)#(lab-b)#' "$DUP/s7same.txt" > "$DUP/s7other.txt"
+_dup_crontab_from "$DUP/s7root.cron"
+out=$( PATH="$DUP/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
+       "source '$ZFSBACKUP'; gencron_as_target() { cat '$DUP/s7same.txt'; }; assert_no_foreign_managed_block '$DUP/etc-jobs.conf'" 2>&1 ); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'would run twice' <<<"$out" && grep -qF 'pve10 hourly backup (lab-a)|snapget.sh|10.0.0.1:hdd/lab/a' <<<"$out"; then
+    ok "S7: the same job at another minute under another account is refused, and named"
+else
+    bad "S7: the same job at another minute under another account is refused, and named" "rc=$rc out=$out"
+fi
+out=$( PATH="$DUP/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
+       "source '$ZFSBACKUP'; gencron_as_target() { cat '$DUP/s7other.txt'; }; assert_no_foreign_managed_block '$DUP/etc-jobs.conf'" 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && ok "S7: another dataset at another minute is another job (control)" \
+                || bad "S7: another dataset at another minute is another job (control)" "rc=$rc out=$out"
+_dup_crontab_from "$DUP/root.cron"
+
 # The same path with the same jobs was always caught and must stay caught.
 out=$( PATH="$DUP/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
        "source '$ZFSBACKUP'; gencron_as_target() { cat '$DUP/proposal.txt'; }; assert_no_foreign_managed_block '/root/scripts/jobs.conf'" 2>&1 ); rc=$?
