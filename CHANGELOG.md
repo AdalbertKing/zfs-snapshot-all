@@ -36,6 +36,28 @@ when they change how the tool is used.
 
 ### Audit 2026-12-04
 
+- **Reviewer's round on the audit packages** (A-B51, A-B54, A-B56, A-B69, A-B75, A-B76, A-B77).
+  - A config's `-O` (in `flags` and in `ssh_flags`) may set only `HostKeyAlias`,
+    `GlobalKnownHostsFile=/dev/null`, `CheckHostIP` and connection tuning (`ConnectTimeout`,
+    `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`,
+    `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`). The engines put `-O` first
+    and ssh keeps the first value, so `-O StrictHostKeyChecking=no` switched off the pinned host
+    key, and `ProxyCommand` ran a command. Installing such a config is now refused by name.
+  - A remote restore that rolls the target back checks every dataset first: its base snapshot must
+    be the copy's (same GUID), otherwise nothing is rolled back. What the rollback destroys
+    (`--check` and the run) now includes bookmarks and a snapshot made in the same second as the
+    base, and only datasets that are really rolled back. A failed read of the target is a refusal,
+    never "no common base" (which led to a full replace).
+  - `restore --from-copy --overwrite` onto a guest-disk name (`vm-N-disk-M`, `subvol-N-disk-M`):
+    `qm`/`pct` missing from PATH passes only on a host with no Proxmox VE on disk; a guest that no
+    node defines passes only when this node's own directory in `/etc/pve/nodes` is there. Both also
+    need no process of that guest on this host. Otherwise the restore is refused.
+  - A recursive copy proves each child by GUID: a child whose snapshot has the right name and
+    another GUID fails the run instead of passing.
+  - `/etc/zfs-alert.conf`: an empty value (`ZFS_X=`) stays empty; it was read as `0`.
+  - The engines' once-per-run warning about a snapshot name with a space uses the run's own
+    private temporary file.
+
 - **Audit stage 5: restore --check, and an import without a table** (A-R2c, A-R2d, A-R2e, A-T3b,
   A-T4, A-T5; A-B77).
   - `restore --from-copy ... --check` and `restore --snapshot ... --check` refuse before anything.

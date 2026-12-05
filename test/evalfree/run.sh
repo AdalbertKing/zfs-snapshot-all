@@ -155,12 +155,13 @@ fi
 #   deploy.sh 4: one origin URL (x2), one group list (x2)
 #   gen-cron.sh 2: one name, one line
 #   zfs-backup.sh 7: one awk word (x3), one command line (x2), one value (x2)
-#   zfs-restore.sh 1: inside the ssh command string (remote shell, no pipefail)
+#   zfs-restore.sh 2: inside the ssh command strings of restore_remote_has_guid (remote shell,
+#     no pipefail; B69 added the GUID-shape check)
 #   lib-zfs-snap.sh 2: 400 bytes of stderr, one snapshot name
 U149_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 u149_bad=""
 for _e in check-snap-age.sh:0 clean-relationships.sh:0 delsnaps.sh:0 deploy.sh:4 gen-cron.sh:2 snapget.sh:0 snapsend.sh:0 \
-          update-control.sh:0 zfs-backup.sh:7 zfs-media-gate.sh:0 zfs-restore.sh:1 lib-zfs-snap.sh:2; do
+          update-control.sh:0 zfs-backup.sh:7 zfs-media-gate.sh:0 zfs-restore.sh:2 lib-zfs-snap.sh:2; do
     _f=${_e%%:*}; _want=${_e#*:}
     _got=$(grep -nE '\|[[:space:]]*grep -[A-Za-z]*q' "$U149_ROOT/$_f" | grep -cvE '^[0-9]+:[[:space:]]*#')
     [ "$_got" -le "$_want" ] || u149_bad="$u149_bad $_f:$_got>$_want"

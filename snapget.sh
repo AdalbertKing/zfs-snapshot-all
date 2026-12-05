@@ -767,17 +767,15 @@ get_sorted_snapshots() {
     # a warning. It is not a base, a point or a prune candidate; an incremental (-I) still
     # carries it to the copy.
     # Once per dataset per run: the callers read this list several times, in subshells, so
-    # what was already said is kept in a small file named after the run's PID ($$ is the same
-    # in every subshell); files of runs that are gone are removed the next time one is made.
+    # what was already said is kept in the run's own file M5_WARNED, made once by mktemp at
+    # the start of the run (exclusive creation, mode 0600, random name) and removed by the
+    # EXIT trap. REV-20261204-B76: it was a predictable /tmp name appended to as root, and
+    # stale files were removed by name pattern -- another account could plant a symlink
+    # there. No file (mktemp failed, or a caller before the start): the warning is repeated.
     if [ -n "$_sp" ]; then
-        local _wf="${TMPDIR:-/tmp}/zfs-snapshot-all-m5.$$" _of
-        if ! grep -qxF -- "$dataset" "$_wf" 2>/dev/null; then
+        if [ -z "${M5_WARNED:-}" ] || ! grep -qxF -- "$dataset" "$M5_WARNED" 2>/dev/null; then
             log 0 "WARNING: skipped snapshot(s) of '$dataset' with a space in the name: $_sp -- not used as a base or a point (an incremental still carries them)"
-            for _of in "${TMPDIR:-/tmp}"/zfs-snapshot-all-m5.*; do
-                [ -e "$_of" ] && ! kill -0 "${_of##*.}" 2>/dev/null && rm -f "$_of"
-            done
-            printf '%s
-' "$dataset" >> "$_wf" 2>/dev/null
+            [ -n "${M5_WARNED:-}" ] && printf '%s\n' "$dataset" >> "$M5_WARNED" 2>/dev/null
         fi
     fi
     # REV-20261104-186 round 3: the filter's own status counts too -- a failed awk used to
@@ -993,33 +991,45 @@ validate_subtree() {   # <src> <tgt> <snapshot> [ruser] [rhost] -> 0 ok, 1 somet
     # a verification that disappears exactly when the link is broken is not a
     # verification. Review finding, reproduced with a mocked ssh 255.
     if [ -n "$rhost" ]; then
-        src_have=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost"             "zfs list -H -o name -t snapshot -r '$src' 2>/dev/null") || {
+        src_have=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost"             "zfs list -H -p -o name,guid -t snapshot -r '$src' 2>/dev/null") || {
             log 0 "VERIFY FAILED (subtree): could not list the source's snapshots on $rhost to prove every descendant landed. Refusing to report success on an unasked question."
             return 1; }
     else
-        src_have=$(zfs list -H -o name -t snapshot -r "$src" 2>/dev/null) || {
+        src_have=$(zfs list -H -p -o name,guid -t snapshot -r "$src" 2>/dev/null) || {
             log 0 "VERIFY FAILED (subtree): could not list the source's snapshots to prove every descendant landed. Refusing to report success on an unasked question."
             return 1; }
     fi
-    tgt_have=$(zfs list -H -o name -t snapshot -r "$tgt" 2>/dev/null) || {
+    tgt_have=$(zfs list -H -p -o name,guid -t snapshot -r "$tgt" 2>/dev/null) || {
         log 0 "VERIFY FAILED (subtree): could not list the target's snapshots to prove every descendant landed. Refusing to report success on an unasked question."
         return 1; }
 
-    local line ds rel missing=""
+    # REV-20261204-B54: proof by GUID, not by name. Each list line is "name<TAB>guid"; a
+    # descendant whose target snapshot has the same name and a different GUID is a different
+    # snapshot (the skip of an already-present point called that green), and a source line
+    # with no readable GUID proves nothing -- both fail, like a missing one.
+    local line ds rel guid tguid missing="" diverged=""
     while IFS= read -r line; do
-        case "$line" in *"@$snap") ;; *) continue ;; esac
-        ds="${line%@*}"
+        [ -z "$line" ] && continue
+        ds="${line%%$'\t'*}"; guid="${line#*$'\t'}"
+        case "$ds" in *"@$snap") ;; *) continue ;; esac
+        ds="${ds%@*}"
         [ "$ds" = "$src" ] && continue          # the root is proven by GUID above
         rel="${ds#$src/}"
         dataset_excluded "$ds" && continue      # -X: never travelled, cannot lag
-        # EXACT LINE, not substring: `pool/t/a@s3-extra` contains
-        # `pool/t/a@s3` and was being accepted as proof that @s3 exists.
-        # Review finding, reproduced. -F literal, -x whole line.
-        printf '%s
-' "$tgt_have" | grep_q -Fx "$tgt/$rel@$snap"             || missing="$missing $tgt/$rel"
+        case "$guid" in
+            ""|*[!0-9]*) log 0 "VERIFY FAILED (subtree): no readable GUID for ${ds}@${snap} on the source ('$line')"; return 1 ;;
+        esac
+        # EXACT NAME, not substring: `pool/t/a@s3-extra` is not `pool/t/a@s3`. awk compares
+        # the whole first field.
+        tguid=$(printf '%s\n' "$tgt_have" | awk -F '\t' -v n="$tgt/$rel@$snap" '$1 == n { print $2; exit }')
+        if [ -z "$tguid" ]; then missing="$missing $tgt/$rel"
+        elif [ "$tguid" != "$guid" ]; then diverged="$diverged $tgt/$rel@$snap (guid $tguid, source $guid)"
+        fi
     done <<< "$src_have"
 
-    [ -z "$missing" ] && return 0
+    [ -z "$missing" ] && [ -z "$diverged" ] && return 0
+    [ -n "$diverged" ] && log 0 "VERIFY FAILED (subtree): these descendants have @${snap} on the target, but a DIFFERENT snapshot (GUID):$diverged"
+    [ -z "$missing" ] && return 1
     log 0 "VERIFY FAILED (subtree): these descendants do not have @${snap} on the target:$missing"
     log 0 "A recursive receive skips a descendant whose local state cannot accept the increment and still exits 0. Treating this run as FAILED rather than reporting a backup that is missing part of the tree. Reconcile the target (-F) or re-pull it (-f) once you know why it diverged."
     return 1
@@ -3423,7 +3433,10 @@ fi
 # Connection reuse for every ssh call below. No-ops for a local run, and
 # ControlMaster=auto falls back to an ordinary connection on failure.
 tune_ssh_enable "$REMOTE_HOST"
-trap 'tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
+# B76: the run's own warning file for get_sorted_snapshots (M5), made here, before any
+# subshell reads the snapshot lists, and removed with the run.
+M5_WARNED=$(mktemp "${TMPDIR:-/tmp}/zfs-snapshot-all-m5.XXXXXXXX" 2>/dev/null) || M5_WARNED=""
+trap 'rm -f -- "${M5_WARNED:-}"; tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
 # REV-20261111-B01 F1: killed as a whole, close this run's progress records as
 # "interrupted". The exit then runs the EXIT trap (thaw, ssh close) as before.
 # _pg_pid is the active transfer's watcher; bash resolves it in the function that is
@@ -3495,7 +3508,7 @@ if [ "$QUIESCE" != "no" ] && [ $DRY_RUN -ne 1 ] && [ $USE_EXISTING_SNAPSHOT -ne 
         log 0 "Quiesce: -q with -s needs a REMOTE source. For local snapshots only use snapsend.sh -q."
         exit 1
     fi
-    trap 'quiesce_thaw_all || :; tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
+    trap 'quiesce_thaw_all || :; rm -f -- "${M5_WARNED:-}"; tune_ssh_close "$REMOTE_USER@$REMOTE_HOST"' EXIT
     quiesce_init "$QUIESCE" || :
 
     quiesce_snap_suffix="$RUN_SUFFIX"

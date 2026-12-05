@@ -3783,6 +3783,19 @@ else
     bad "D2: ZFS_*=value lines still apply" "$d2_out"
 fi
 rm -rf "$d2_dir"
+# REV-20261204-B75: an EMPTY value survives -- unquoted, "", exported '', and an empty
+# last assignment over an earlier value -- and only `export` lines are exported. The
+# tab-split `read` turned `ZFS_X=` into the value 0 (the export flag shifted left).
+d2_dir=$(mktemp -d)
+printf '%s\n' 'ZFS_T_E1=' 'ZFS_T_E2=""' "export ZFS_T_E3=''" 'ZFS_T_E4=x' 'ZFS_T_E4=' 'export ZFS_T_E5=v' > "$d2_dir/c"
+d2_out=$( env ZFS_ALERT_CONF="$d2_dir/c" SETTINGS_FILE="$d2_dir/none" \
+          bash -c '. "$1"; printf "<%s>|<%s>|<%s>|<%s>|<%s>|" "$ZFS_T_E1" "$ZFS_T_E2" "$ZFS_T_E3" "$ZFS_T_E4" "$ZFS_T_E5"; env | grep "^ZFS_T_" | sort | tr "\n" " "' _ "$HS/alert-env.sh" 2>&1 )
+if [ "$d2_out" = "<>|<>|<>|<>|<v>|ZFS_T_E3= ZFS_T_E5=v " ]; then
+    ok "D2/B75: empty values stay empty (unquoted, quoted, exported, last wins); only export lines exported"
+else
+    bad "D2/B75: empty values stay empty" "$d2_out"
+fi
+rm -rf "$d2_dir"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

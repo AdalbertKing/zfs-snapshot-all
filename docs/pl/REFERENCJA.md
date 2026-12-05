@@ -1162,7 +1162,11 @@ cyklu i jest odrzucany.
 `-o`). Jest celowo wąskie: `-R`/`-F`/`-B`/`-n` są odrzucane, bo mają własne pole
 (`recursive=`/`clear_cut=`) albo własny typ sekcji (`-B` to właśnie `[prune-bookmarks:]`). Każda opcja
 ma dokładnie jedną wartość: port to liczba, pozostałe wartości tylko litery, cyfry i `. _ / @ : = , + -`
-(wartość trafia do linii crona). Na zakresie
+(wartość trafia do linii crona). `-O` w configu -- tu i w `flags` -- może ustawić tylko te opcje ssh
+(wielkość liter dowolna): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/null`, `CheckHostIP`, `ConnectTimeout`, `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`, `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`. Silniki dają `-O` na początek, a ssh bierze pierwszą
+wartość, więc każda inna mogłaby wyłączyć przypięty klucz hosta albo uruchomić polecenie
+(`StrictHostKeyChecking`, `ProxyCommand`, ...); własne `-O` silników w linii poleceń nie jest
+ograniczone. Na zakresie
 bez `:` jest to ostrzeżenie, a nie odrzucenie. Zastosowanie dla `[prune-bookmarks:]`: bookmarki
 pobrania `snapget.sh` gromadzą się na *zdalnym* źródle, więc ich wyczyszczenie wymaga dotarcia do
 tego hosta. Dwa zdalne zakresy, które mają ten sam harmonogram, wzorzec, wiek i rekursję, ale różne
