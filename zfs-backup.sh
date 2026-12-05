@@ -23001,6 +23001,26 @@ cmd_status_json() {   # [client name]
     fi
 }
 
+# R3 (audit 2026-12-04; decision 2026-08-26: "status must show an outstanding grant
+# loudly"). A restore grant is published on the machine a collector may restore ONTO
+# (`deploy.sh --allow-restore=LABEL`, one file per relationship label). It does not expire,
+# and `status` said nothing about it: only `deploy.sh --show-restore=LABEL`, for a label
+# one already had to know. Read only; the same files and fields deploy.sh reads.
+status_restore_grants() {
+    local dir="${RESTORE_GRANT_DIR:-/var/lib/zfs-snapshot-all/restore-grants}" f label modes at by
+    [ -d "$dir" ] || return 0
+    for f in "$dir"/*; do
+        [ -f "$f" ] || continue
+        label="${f##*/}"
+        modes="$(sed -n 's/^RESTORE_GRANT_MODES="\(.*\)"$/\1/p' "$f" 2>/dev/null | head -1)"
+        at="$(sed -n 's/^RESTORE_GRANT_AT="\(.*\)"$/\1/p' "$f" 2>/dev/null | head -1)"
+        by="$(sed -n 's/^RESTORE_GRANT_BY="\(.*\)"$/\1/p' "$f" 2>/dev/null | head -1)"
+        printf 'RESTORE GRANT OUTSTANDING: %s may restore onto this machine -- permits: %s; granted %s by %s. Take it back: deploy.sh --deny-restore=%s\n' \
+            "$label" "${modes:-<unreadable>}" "${at:-unknown}" "${by:-unknown}" "$label"
+    done
+    return 0
+}
+
 cmd_status() {
     local name="" as_json=0 a
     for a in "$@"; do
@@ -23013,6 +23033,7 @@ cmd_status() {
     done
     [ "$as_json" -eq 1 ] && { cmd_status_json "$name"; return 0; }
     if [ -z "$name" ]; then
+        status_restore_grants
         [ -d "$CLIENTS_DIR" ] || { log "no clients yet"; return 0; }
         local f _st_skip=0 _st_uid
         _st_uid=$(id -u)
@@ -23644,6 +23665,16 @@ must ALREADY be on the new machine (zfs-backup.sh restore <from> <onto>)."
             "[prune:"*)   _h="${_h#[prune:}";   mps="$mps ${_h%]}" ;;
         esac
     done < <(config_sections_of_client "$cronfile" "$from")
+    # R4 (audit 2026-12-04; decision 2026-08-28: "Both verbs are idempotent"). The same
+    # move run again after it completed found no section of '$from' and died. A move
+    # that is already done -- both records say so and the config's sections carry
+    # '$to' -- is reported and ends rc 0, changing nothing.
+    if [ -z "$mds" ] && [ "$(record_get "$from_rec" MOVED_TO)" = "$to" ] \
+       && [ "$(record_get "$to_rec" MOVED_FROM)" = "$from" ] \
+       && config_sections_of_client "$cronfile" "$to" | grep -q '^\[dataset:'; then
+        log "move-to-client: '$from' was already moved onto '$to' ($(record_get "$from_rec" MOVED_AT)) -- nothing to do."
+        return 0
+    fi
     [ -n "$mds" ] || die "move-to-client: $cronfile marks no [dataset:] section as managed by '$from', so there is nothing to hand over."
 
     # The DESTINATION's connection: its key, its pinned host key, its port. Every

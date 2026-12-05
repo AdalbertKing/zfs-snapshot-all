@@ -3681,6 +3681,26 @@ else
     bad "status list shows PAUSED_LOCAL for alpha and not for beta" "$stat_out"
 fi
 
+# R3 (audit 2026-12-04): an outstanding restore grant on this machine is printed by the
+# status list, loudly -- also on a machine with no relationship records at all. Control:
+# an empty grant directory prints no such line.
+R3G="$(mktemp -d)"
+printf 'RESTORE_GRANT_AT="2026-12-05 10:00"\nRESTORE_GRANT_BY="root"\nRESTORE_GRANT_MODES="increment replace"\n' > "$R3G/lab1"
+stat_out="$( ( CLIENTS_DIR="$R3G/none"; RESTORE_GRANT_DIR="$R3G"; cmd_status ) 2>&1 )"
+if printf '%s\n' "$stat_out" | grep -q '^RESTORE GRANT OUTSTANDING: lab1 may restore onto this machine -- permits: increment replace; granted 2026-12-05 10:00 by root'; then
+    ok "R3: status names an outstanding restore grant, with no relationship records"
+else
+    bad "R3: status names an outstanding restore grant" "$stat_out"
+fi
+rm -f "$R3G/lab1"
+stat_out="$( ( CLIENTS_DIR="$R3G/none"; RESTORE_GRANT_DIR="$R3G"; cmd_status ) 2>&1 )"
+if printf '%s\n' "$stat_out" | grep -q 'RESTORE GRANT'; then
+    bad "R3: no grant file -> no grant line (control)" "$stat_out"
+else
+    ok "R3: no grant file -> no grant line (control)"
+fi
+rm -rf "$R3G"
+
 # 5. invalid / path-traversal labels refuse without filesystem mutation.
 snap_before="$(find "$PAUSE_REL" | sort)"
 for evil in "../alpha" "a/b" "" "x;rm"; do

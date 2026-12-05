@@ -106,7 +106,7 @@ mogą się rozjeżdżać o strefę czasową między hostami.
 
 ```bash
 zfs-backup.sh restore RELACJA --yes                      # cała relacja, najnowszy punkt
-zfs-backup.sh restore RELACJA:DATASET --yes              # jeden dataset
+zfs-backup.sh restore RELACJA --target DATASET --yes     # jeden dataset
 zfs-backup.sh restore RELACJA --target ds1,ds2 --yes     # wybrane
 zfs-backup.sh restore RELACJA --at="2026-08-10 12:00" --yes
 ```
@@ -123,8 +123,12 @@ w oknie przed „Uruchom”.
 
 ```bash
 zfs-backup.sh restore SKAD DOKAD --yes                   # te same ścieżki
-zfs-backup.sh restore SKAD:ds DOKAD:ds2 --yes            # inna ścieżka
+zfs-backup.sh restore SKAD DOKAD --target ds --onto ds2 --yes   # inna ścieżka
 ```
+
+Zapis z dwukropkiem (`RELACJA:DATASET`, `SKAD:ds DOKAD:ds2`) nie jest już czytany: nazwa datasetu
+ZFS może zawierać `:`, więc został wycofany (2026-08-30) i teraz kończy się odmową z formą flag
+jak wyżej.
 
 `DOKAD` to **etykieta parowania** (nazwa, pod którą kolektor zna sparowaną maszynę), nigdy dowolny host — czyli maszyna, z którą
 kolektor jest już sparowany, ma przypięty klucz i może poprosić o zgodę. Nie da

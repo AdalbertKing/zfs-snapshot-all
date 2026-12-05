@@ -347,6 +347,30 @@ case "$out" in
     *) ok "unpaused destination: NOT refused for a pause" ;;
 esac
 
+# R4 (audit 2026-12-04; decision 2026-08-28: "Both verbs are idempotent"). A move that is
+# already done -- the records say aaa went onto bbb, the config's sections carry bbb --
+# run again is "nothing to do", rc 0, and changes neither record nor config. Control: the
+# same records with the config still marking aaa's sections as nobody's -> the old refusal.
+R4="$TMPD/r4"; mkdir -p "$R4/cli" "$R4/rels"
+printf '[dataset:tank/a]\n\t# managed-by: zfs-backup.sh client=bbb\n\tuse_template = hourly\n' > "$R4/jobs.conf"
+printf 'CLIENT_NAME=aaa\nCRON_CONFIG=%s\nLOCAL_USER=%s\nMOVED_TO="bbb"\nMOVED_AT="2026-12-05 10:00:00"\n' "$R4/jobs.conf" "$(id -un)" > "$R4/cli/aaa.conf"
+printf 'CLIENT_NAME=bbb\nCRON_CONFIG=%s\nLOCAL_USER=%s\nMOVED_FROM="aaa"\n' "$R4/jobs.conf" "$(id -un)" > "$R4/cli/bbb.conf"
+r4sum() { cat "$R4/jobs.conf" "$R4/cli/aaa.conf" "$R4/cli/bbb.conf" | cksum; }
+r4before="$(r4sum)"
+out="$(CLIENTS_DIR="$R4/cli" RELATIONSHIPS_DIR="$R4/rels" zb aaa bbb --yes)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "already moved onto 'bbb'" && [ "$(r4sum)" = "$r4before" ]; then
+    ok "R4: a completed move run again is 'nothing to do', rc 0, nothing changed"
+else
+    bad "R4: a completed move run again is 'nothing to do'" "rc=$rc $(printf '%s' "$out" | tail -2)"
+fi
+sed -i 's/client=bbb/client=ccc/' "$R4/jobs.conf"
+out="$(CLIENTS_DIR="$R4/cli" RELATIONSHIPS_DIR="$R4/rels" zb aaa bbb --yes)"; rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "nothing to hand over"; then
+    ok "R4: records say moved but the config does not -> still refused (control)"
+else
+    bad "R4: records say moved but the config does not -> still refused (control)" "rc=$rc $(printf '%s' "$out" | tail -2)"
+fi
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
