@@ -16100,8 +16100,8 @@ remove_templates_orphaned_by() {   # <file> <templates referenced before, newlin
 }
 
 # W7 (owner's GUI test, 2026-10-11): a relationship's OWN template -- the hidden
-# relacja-<NAME> written by the GUI's "Harmonogram kopii i retencja", and its
-# source companions relacja-<NAME>-src-<numbers> -- keeps ONE name across edits
+# relacja-<NAME> written by the GUI's "Harmonogram kopii i retencja" -- keeps ONE
+# name across edits
 # while its content changes. ensure_cron_config compares a present name against
 # the profile and refuses a difference (the create-time collision guard), so the
 # second edit of the same relationship was always refused: measured on pve9b
@@ -16112,7 +16112,7 @@ drop_own_relation_templates() {   # <file> <relationship name>
     local file="$1" rel="$2" t
     for t in $(sed -n 's/^\[template:\(profile__relacja-[^]]*\)\]$/\1/p' "$file"); do
         case "$t" in
-            "profile__relacja-${rel}__"*|"profile__relacja-${rel}-src-"*) remove_template_section "$file" "$t" ;;
+            "profile__relacja-${rel}__"*) remove_template_section "$file" "$t" ;;
         esac
     done
 }

@@ -4553,12 +4553,6 @@ if printf '%s' "$NROUT" | grep -qE '\[X\] godzinowe +24 godz\.' && printf '%s' "
 else
     bad "new-relation: retencja zrodla, T1-age (K1)" "$(grep -F 'zrodle\|źródle' "$NR/wt.log" | tail -2)" "$(cat "$NR/zb.log")"
 fi
-# profile pochodne (-src-) w fiksturze nie sa szablonami do wyboru w kroku 6
-if [ -n "$NRL6SRC" ] && ! has "$NRL6SRC" 'default-src-X ~'; then
-    ok "new-relation: profile pochodne (-src-) nie sa szablonami w kroku 6"
-else
-    bad "new-relation: profil pochodny w liscie kroku 6" "$NRL6SRC"
-fi
 # T2: szczebla, ktory jako jedyny sprzata rodzine, nie da sie wylaczyc (d30h24:
 #     godzinowe i dobowe to DWIE ROZNE rodziny, kazda z jednym szczeblem).
 NROUT=$(nr_run "0${T}backup
@@ -5163,12 +5157,12 @@ else
 fi
 
 # U53 + U54 (wlasciciel, A.4 2026-10-21): sekcje oddzielone pusta linia, opis klucza jako trzecia
-# kolumna; szablon nowej relacji (rodzaj "profile") = wybor z LISTY szablonow, bez ukrytych i
-# pochodnych (-src-), kursor na obecnym -- nie pole do wpisania.
+# kolumna; szablon nowej relacji (rodzaj "profile") = wybor z LISTY szablonow, bez ukrytych,
+# kursor na obecnym -- nie pole do wpisania.
 cat > "$NR/bin/zb-set2" <<'EOF'
 #!/bin/bash
 if [ "$1" = list-profiles ]; then
-    echo '{"profiles":[{"name":"d7h24","source":"package","description":"7 dobowych + 24 godzinowe"},{"name":"default","source":"package","description":"fabryczny: 12 miesiecy"},{"name":"relacja-x","source":"user","hidden":true,"description":"ukryty"},{"name":"d7h24-src-H24D3","source":"user","description":"pochodny"},{"name":"moj","source":"user","description":"moj szablon"}]}'
+    echo '{"profiles":[{"name":"d7h24","source":"package","description":"7 dobowych + 24 godzinowe"},{"name":"default","source":"package","description":"fabryczny: 12 miesiecy"},{"name":"relacja-x","source":"user","hidden":true,"description":"ukryty"},{"name":"moj","source":"user","description":"moj szablon"}]}'
     exit 0
 fi
 [ "$1" = settings ] || exit 9
@@ -5191,9 +5185,9 @@ SPROF="$(grep -F -- '--title ~ new_relation.template ~' "$SD/wt.log" | head -1)"
 if has "$SMENU" ' ~ #_new_relation ~   ~ ' && hasE "$SMENU" 'EMAIL +root  \(zfs-alert.conf\) +kto dostaje maile' \
    && has "$SMENU" ' ~ alerts.email ~ ' \
    && has "$SPROF" '--menu' && has "$SPROF" '--default-item ~ default ~' && has "$SPROF" ' ~ d7h24 ~ ' && has "$SPROF" ' ~ moj ~ ' \
-   && ! has "$SPROF" 'relacja-x' && ! has "$SPROF" 'src-H24D3' && ! has "$SPROF" '--inputbox' \
+   && ! has "$SPROF" 'relacja-x' && ! has "$SPROF" '--inputbox' \
    && grep -qx 'settings set new_relation.template=d7h24 --yes' "$SD/argv"; then
-    ok "F10 U53/U54: sekcje oddzielone, kolumna opisu; szablon nowej relacji z listy (bez ukrytych i -src-), kursor na obecnym, zapis settings set"
+    ok "F10 U53/U54: sekcje oddzielone, kolumna opisu; szablon nowej relacji z listy (bez ukrytych), kursor na obecnym, zapis settings set"
 else
     bad "F10 U53/U54" "menu: $(printf '%s' "$SMENU" | cut -c1-400)" "prof: $(printf '%s' "$SPROF" | cut -c1-400)" "argv: $(cat "$SD/argv" 2>/dev/null)" "$(cut -c1-200 "$SD/err")"
 fi

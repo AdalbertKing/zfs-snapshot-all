@@ -728,8 +728,6 @@ with open(sys.argv[1] + ".tiers", "w", encoding="utf-8", newline="\n") as tf:   
                 if m:
                     tf.write("%s\t%s\t%s\t%s\tretain:%s\n" % (p.get("name", "-"), t.get("name", "-"), t.get("pattern") or "-", m.group(2), m.group(1)))
 for p in d.get("profiles", []):
-    if "-src-" in (p.get("name") or ""):
-        continue    # profil POCHODNY retencji źródła -- nie jest szablonem do wyboru w kroku 6
     # UKRYTY szablon relacji (relacja-<NAZWA>, P4): w pliku jest (zamrażanie, kształt
     # dla kroku 8), na liście kroku 6 -- nie (7. kolumna = 1).
     w = tui.profile_words(p)

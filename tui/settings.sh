@@ -48,13 +48,13 @@ edit_key() {   # <key> -> NEW[key] ustawione albo bez zmian
                --menu "${HELP[$k]}" "$(fit $((${#opts[@]} / 2 + 6)))" "$W" "$(lhfit $((${#opts[@]} / 2)) 2)" "${opts[@]}" || return 0 ;;
         profile)
             # U54 (właściciel, A.4 2026-10-21: "pole wpisywane -- łatwo o błąd; wybór z listy
-            # szablonów poproszę"): lista z list-profiles, bez ukrytych i pochodnych (-src-).
+            # szablonów poproszę"): lista z list-profiles, bez ukrytych.
             "$ZB" list-profiles --json --no-render 2>/dev/null | "$PY" -c '
 import json, sys, os
 _C = json.load(open(os.environ["ZFS_TUI_CAT"], encoding="utf-8")) if os.environ.get("ZFS_TUI_CAT") else {}
 def _(s): return _C.get(s, s)
 d = json.load(sys.stdin)
-rows = [p for p in d.get("profiles") or [] if not p.get("hidden") and "-src-" not in (p.get("name") or "")]
+rows = [p for p in d.get("profiles") or [] if not p.get("hidden")]
 rows.sort(key=lambda p: (p.get("source") != "package", p.get("name") != "default", p.get("name") or ""))
 for p in rows:
     own = "" if p.get("source") == "package" else _("  [własny]")
