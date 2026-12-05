@@ -1,4 +1,4 @@
-# Workflow V6.2 — one procedure for Owner, Implementer and Reviewer
+# Workflow V6.3 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, progress with the least Owner involvement, no
 needless test runs, "ale najważniejsze jest przywrócenie komunikacji". V6 replaces V5.4 (W1-W15);
@@ -74,7 +74,12 @@ the measurements behind it and the map from the old numbers are in
   Request that changes only reviewer-owned files (`docs/internal/reviews/REV-*.md`, `closures/`) is
   landed by the CI job `review-merge` on green gates: exactly the tested tree, on the `main` the
   gates ran on, or nothing; a verdict it cannot land turns it red with a note (`To: Claude`, once
-  per PR and head). The Reviewer opening one sends a mailbox `FYI` (PR, head, REVs). Nobody asks the Owner
+  per PR and head). V6.3 (Owner, 2026-12-05): the job runs whatever the gates did. A reviewer-only
+  head whose gates are red, skipped or cancelled is red with one note `To: Reviewer` naming the
+  gates (fix the REV or its header, push a corrected head). A landed verdict whose issue refresh
+  failed is a note `To: Claude`. A Pull Request that is not reviewer-only, or whose head moved on,
+  gets no note. A reviewer-only Pull Request runs the impacted suites plus the required ones, not
+  the whole matrix. The Reviewer opening one sends a mailbox `FYI` (PR, head, REVs). Nobody asks the Owner
   to merge or relay. The job authenticates nobody (one account); release gates judge the ledger.
 - **Everything else is a mailbox note:** a comment on issue #1383 whose first line is
   `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines in all. The addressee
@@ -83,9 +88,17 @@ the measurements behind it and the map from the old numbers are in
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
-1. Read issue #1383 (table, SHA check of S3, new comments), then the open Pull Requests. The
-   Implementer first merges each reviewer-only one whose required gates are green on that exact
-   head; only then are the ledger rows read. A verdict not yet merged authorises no release.
+1. Fetch `main`. Read issue #1383: the table, the SHA check of S3, the **open process orders** in
+   its body, and the new comments. Read **every page** of the comments
+   (`./test/gh-api.sh GET --all issues/1383/comments`): a plain read returns the 30 oldest
+   comments, and on 2026-12-05 two orders on the second page went unseen. A read that stops short
+   (fewer comments than the issue counts, a page that is not a list) is a failed read, not an
+   empty mailbox. Then read every open Pull Request. The Implementer first merges each
+   reviewer-only one whose required gates are green on that exact head. A red or skipped one is
+   diagnosed and answered (its note, its failing gate), never reported as "nothing to do". Only
+   then are the ledger rows read, each `OPEN` row with its REV file from `main`. A verdict not
+   yet merged authorises no release. An order is acknowledged by one note that links the order
+   and its implementing Pull Request; until then the issue body lists it.
 2. Do every row that is yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** finish what the Owner ordered, then **stop: the code is frozen.** Work
