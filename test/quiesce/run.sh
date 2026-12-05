@@ -40,6 +40,8 @@ LIB="${LIB:-$REPO/lib-zfs-snap.sh}"
 
 VERBOSE=0
 SSH_OPTS=()
+# W5: the local deadman is off for every case but its own (see the W5 block at the end).
+QUIESCE_LOCAL_DEADMAN=0
 # shellcheck disable=SC1090
 source "$LIB"
 
@@ -2010,6 +2012,30 @@ if [ -r /etc/machine-id ]; then
     check "M3: another machine -> rc 0, cached (control)" "0|1" "$(m3 0 0123456789abcdef0123456789abcdef)"
     check "M3: the same machine -> the run exits 1 (as before)" "1" "$(m3 0 "$(cat /etc/machine-id)" >/dev/null; echo $?)"
 fi
+
+# --- W5 (audit 2026-12-04): a run killed with -9 inside the freeze window ----
+# The EXIT trap is all that thawed a guest frozen on THIS host; `kill -9` (or the OOM
+# killer) skips it, and the guest stayed frozen. The local deadman thaws what the run
+# froze once the run is gone -- and does nothing after a run that thawed by itself.
+w5() (   # <kill9|thaw-then-kill9> -> the VMs thawed after the run died, sorted
+    d=$(mktemp -d); mkdir "$d/bin"
+    printf '#!/bin/sh\n[ "$1" = guest ] && [ "$4" = fsfreeze-thaw ] && echo "$3" >> "%s/thawed"\nexit 0\n' "$d" > "$d/bin/qm"
+    printf '#!/bin/sh\nexit 0\n' > "$d/bin/logger"
+    chmod +x "$d/bin/qm" "$d/bin/logger"
+    PATH="$d/bin:$PATH" TMPDIR="$d" QUIESCE_LOCAL_DEADMAN=60 bash -c '
+        VERBOSE=0; SSH_OPTS=(); . "$1" >/dev/null 2>&1
+        QUIESCE_VIA=direct; QUIESCE_PENDING_VMS=(107 108)
+        quiesce_freeze_pending >/dev/null 2>&1
+        [ "$2" = thaw-then-kill9 ] && { quiesce_thaw_all >/dev/null 2>&1; : > "$3/thawed"; }
+        kill -9 $$' _ "$LIB" "$1" "$d" 2>/dev/null
+    i=0
+    while [ "$i" -lt 10 ] && ls "$d"/zfs-quiesce-frozen.* >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done
+    sleep 1
+    [ -f "$d/thawed" ] && sort "$d/thawed" | tr '\n' ' '
+    rm -rf "$d"
+)
+check "W5: run killed -9 while frozen -> the deadman thaws both VMs" "107 108 " "$(w5 kill9)"
+check "W5: run thawed, then killed -9 -> the deadman thaws nothing (control)" "" "$(w5 thaw-then-kill9)"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

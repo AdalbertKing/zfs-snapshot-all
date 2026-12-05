@@ -2910,10 +2910,68 @@ QUIESCE_FREEZE_EPOCH=0
 # Pass 2. Freezes every VM quiesce_prepare deferred. Refusals leave whatever is
 # already frozen to the caller's EXIT trap, which is why the trap is installed
 # before any of this runs.
+# W5 (audit 2026-12-04): THE LOCAL DEADMAN. The EXIT trap thaws on every exit bash
+# itself sees -- not on `kill -9`, not on the OOM killer. The pull path has a detached
+# deadman on the source host (REMOTE QUIESCE below); this is the same idea for a freeze on
+# THIS host. Armed before the first freeze, it watches this run's process and thaws every
+# VM the state file lists when the process is gone, or after QUIESCE_LOCAL_DEADMAN seconds
+# (a run stopped, not killed). The state file is written BEFORE each freeze (a thaw of a
+# guest that is not frozen changes nothing) and rewritten by quiesce_thaw_all; once nothing
+# is left frozen the file is removed and the deadman stopped. setsid when available, so a
+# process-group kill does not take the deadman with the run. QUIESCE_LOCAL_DEADMAN=0 turns
+# it off (test/quiesce does, outside its own W5 case, so a stray deadman cannot thaw
+# through a later case's stub).
+QUIESCE_LOCAL_DEADMAN="${QUIESCE_LOCAL_DEADMAN:-120}"
+QUIESCE_LOCAL_STATE=""
+QUIESCE_LOCAL_DEADMAN_PID=""
+quiesce_local_deadman_arm() {
+    case "$QUIESCE_LOCAL_DEADMAN" in ''|*[!0-9]*|0) return 0 ;; esac
+    [ -n "$QUIESCE_LOCAL_DEADMAN_PID" ] && kill -0 "$QUIESCE_LOCAL_DEADMAN_PID" 2>/dev/null && return 0
+    QUIESCE_LOCAL_STATE=$(mktemp "${TMPDIR:-/tmp}/zfs-quiesce-frozen.XXXXXX" 2>/dev/null) || {
+        QUIESCE_LOCAL_STATE=""
+        log 0 "Quiesce: could not create the deadman's state file -- a run killed with -9 inside the freeze window would leave the guest frozen (the EXIT trap still thaws on every ordinary exit)"
+        return 1
+    }
+    local launch=()
+    command -v setsid >/dev/null 2>&1 && launch=(setsid)
+    "${launch[@]}" bash -c '
+        p=$1 f=$2 max=$3 via=$4 helper=$5 t=0
+        while kill -0 "$p" 2>/dev/null && [ -e "$f" ] && [ "$t" -lt "$max" ]; do sleep 1; t=$((t + 1)); done
+        [ -e "$f" ] || exit 0
+        why="the backup run (pid $p) vanished inside the freeze window"
+        kill -0 "$p" 2>/dev/null && why="the freeze outlived ${max}s"
+        while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            if [ "$via" = helper ]; then sudo -n "$helper" thaw "$id"; else qm guest cmd "$id" fsfreeze-thaw; fi >/dev/null 2>&1 \
+                && logger -t zfs-quiesce "DEADMAN: thawed VM $id -- $why" \
+                || logger -t zfs-quiesce "DEADMAN: thaw of VM $id FAILED -- $why; thaw it by hand: qm guest cmd $id fsfreeze-thaw"
+        done < "$f"
+        rm -f "$f"
+    ' _ "$$" "$QUIESCE_LOCAL_STATE" "$QUIESCE_LOCAL_DEADMAN" "$QUIESCE_VIA" "$QUIESCE_HELPER" >/dev/null 2>&1 </dev/null &
+    QUIESCE_LOCAL_DEADMAN_PID=$!
+    return 0
+}
+# Rewrites the state file to the VMs still frozen; with none left, removes it and stops
+# the deadman. Called by quiesce_thaw_all.
+quiesce_local_deadman_sync() {
+    [ -n "$QUIESCE_LOCAL_STATE" ] || return 0
+    local entry
+    if [ "${#QUIESCE_FROZEN[@]}" -eq 0 ]; then
+        rm -f "$QUIESCE_LOCAL_STATE"
+        [ -n "$QUIESCE_LOCAL_DEADMAN_PID" ] && kill "$QUIESCE_LOCAL_DEADMAN_PID" 2>/dev/null
+        QUIESCE_LOCAL_STATE="" QUIESCE_LOCAL_DEADMAN_PID=""
+        return 0
+    fi
+    for entry in "${QUIESCE_FROZEN[@]}"; do printf '%s\n' "${entry#qemu:}"; done > "$QUIESCE_LOCAL_STATE.new" \
+        && mv -f "$QUIESCE_LOCAL_STATE.new" "$QUIESCE_LOCAL_STATE"
+}
+
 quiesce_freeze_pending() {
     local id
     [ "${#QUIESCE_PENDING_VMS[@]}" -eq 0 ] && return 0
+    quiesce_local_deadman_arm || :
     for id in "${QUIESCE_PENDING_VMS[@]}"; do
+        [ -n "$QUIESCE_LOCAL_STATE" ] && printf '%s\n' "$id" >> "$QUIESCE_LOCAL_STATE"
         if quiesce_do_freeze "$id" qemu; then
             # The clock starts when the FIRST guest is actually frozen, not when
             # we start asking. Measured on pve1: `fsfreeze-freeze` on a Windows
@@ -3268,6 +3326,7 @@ quiesce_thaw_all() {
         esac
     done
     QUIESCE_FROZEN=("${left[@]}")
+    quiesce_local_deadman_sync
     QUIESCE_HANDLED=()
     QUIESCE_PENDING_VMS=()
     QUIESCE_FREEZE_EPOCH=0
