@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files).*
+*Evidence: E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files), E168 (the delegation gate known and a 203-line file read whole).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -2311,6 +2311,22 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E168 — a 203-line response read whole by the session; a test fix not run before the push (2026-12-05, R3, repeat of E74)
+
+**Genesis.** Batch 2+3 of the audit (REV-20261204-B74). To apply the text checker's findings I read
+the whole response file (203 lines) into the session, although only five passages changed and the
+delegation gate says a read over ~150 lines goes to a haiku reader or is cut to the excerpt being
+edited. The owner asked the same day whether the cheaper agents were being used. In the same batch
+the S&M-1 test was edited (`age=` on the disk-101 lines only) and pushed without a run of the edited
+case; the pve10 run then failed it on the branch, because the disk-106 lines had another masked key.
+
+**Cause.** The gate was known and not checked before the call; "I am about to edit it" was taken
+as leave to read all of it. The test edit was treated as wording, not as a change to run.
+
+**Rule.** R3. Before a `Read` without offset/limit, count the lines; over ~150, read only the
+passages to edit (`grep -n`, then offset/limit). An edited test case runs (cut out, or on pve10)
+before the push that carries it.
 
 ### E167 — the backup before the pve2 cleanup took a media key with it (2026-12-04, R17)
 
