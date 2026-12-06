@@ -11106,8 +11106,9 @@ ipa_run() {   # <record's FAMILY_BORN_AT> <file's FAMILY_BORN_AT> -> "<applied|n
         import_pending_apply cb '$IPA/cb.conf'" >/dev/null 2>&1
     printf '%s|%s' "$([ -s "$IPA/applied" ] && echo applied || echo 'not applied')" "$([ -e "$IPA/cb.import-pending.json" ] && echo 'file kept' || echo 'file gone')"
 }
-check "importrel: a pending import file of THIS relationship (same FAMILY_BORN_AT) is applied by the activation, then removed" "applied|file gone" "$(ipa_run 1700000000 1700000000)"
-check "importrel: ...one of ANOTHER import of the same name (other FAMILY_BORN_AT) is removed WITHOUT being applied" "not applied|file gone" "$(ipa_run 1700000000 1600000000)"
+ipa_check() { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1" "expected: $2  got: $3"; fi; }
+ipa_check "importrel: a pending import file of THIS relationship (same FAMILY_BORN_AT) is applied by the activation, then removed" "applied|file gone" "$(ipa_run 1700000000 1700000000)"
+ipa_check "importrel: ...one of ANOTHER import of the same name (other FAMILY_BORN_AT) is removed WITHOUT being applied" "not applied|file gone" "$(ipa_run 1700000000 1600000000)"
 mkdir -p "$IM/noprof"
 sed 's/"replay":/"relation":{"tiers":"hourly","hourly.target_send_schedule":"1 * * * *","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H24"},"replay":/' "$IM/ksiegowosc.json" > "$IM/withblock.json"
 PROFILE_ROOT="$IM/noprof" PROFILE_USER_ROOT="$IM/noprof" im_run "$IM/withblock.json" --yes; im_rc=$?
