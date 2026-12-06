@@ -37,7 +37,9 @@ when they change how the tool is used.
   account cannot take it while it is paused; `deploy.sh --resume` and the restore of an old
   crontab after a failed install refuse a job another account runs, and keep the pause or the
   saved copy. Root publishes every account's list (on every `deploy.sh` that installs), so accounts
-  installed by an older version are counted. Nothing is written when refused. Editing a
+  installed by an older version are counted; an account whose list cannot be refreshed loses its
+  old one, so installs refuse instead of trusting it. `deploy.sh` leaves root's lock as it is (its
+  usual lock repair skips it). Nothing is written when refused. Editing a
   crontab by hand bypasses all of this.
 - **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert
   scripts (`~/notify-fail.sh`, `~/notify-warn.sh`, no digest), as `zfs-backup.sh` does; it wrote

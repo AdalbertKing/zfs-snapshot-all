@@ -1398,6 +1398,66 @@ if [ -s "$CA/rtc.fn" ] && [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'al
 else
     bad "CC10 the failed-install restore refuses a job another account took, and restores when none did (control)" "rc=$ca_rc $out | control rc=$ca_rc2 $out2"
 fi
+
+# CC11: round 4 (reviewer, round 3) -- deploy.sh's generic lock repair made every *.lock 0664, the
+# inventory lock included; that made the valid lock invalid, and root's provisioning then replaced
+# the inode an installer was holding, so a second contender got the lock at once. Now: a held,
+# valid lock goes through cron_lock_files_repair and a root publication with mode, owner and inode
+# unchanged, and that publication waits for the holder (times out). The audit accepts the valid lock
+# under its own rule and names a group-writable one. Needs real flock(2), as CC5.
+sed -n '/^cron_lock_files_repair() {/,/^}/p; /^cron_lock_files_audit() {/,/^}/p' "$REPO/deploy.sh" > "$CA/lockfns.fn"
+if [ -e "$TMPD/bin/flock" ]; then
+    echo "NOT RUN CC11: no real flock(1) here (the suite's path-keyed shim is in use)"
+else
+    chmod 0644 "$CAL/cron-inventory.lock"
+    ca_st="$(stat -c '%i %a %u %h' "$CAL/cron-inventory.lock")"
+    rm -f "$CA/held" "$CA/released"
+    (   exec {ca_h}<"$CAL/cron-inventory.lock"; flock "$ca_h"; : > "$CA/held"
+        for _w in $(seq 1 300); do [ -e "$CA/released" ] && break; sleep 0.1; done
+    ) &
+    ca_holder=$!
+    for _w in $(seq 1 100); do [ -e "$CA/held" ] && break; sleep 0.1; done
+    ( warn() { :; }; source "$CA/lockfns.fn"; cron_lock_files_repair "$CAL" "$(id -gn)" ) >/dev/null 2>&1
+    ca_st2="$(stat -c '%i %a %u %h' "$CAL/cron-inventory.lock")"
+    out=$(CRON_INVENTORY_LOCK_WAIT=2 ca_as_root --publish-inventory); ca_rc=$?
+    ca_st3="$(stat -c '%i %a %u %h' "$CAL/cron-inventory.lock")"
+    out2=$( warn() { echo "$*"; }; source "$CA/lockfns.fn"; cron_lock_files_audit "$CAL" "$(id -gn)" 2>&1 )
+    : > "$CA/released"; wait "$ca_holder"
+    chmod 0664 "$CAL/cron-inventory.lock"
+    out3=$( warn() { echo "$*"; }; source "$CA/lockfns.fn"; cron_lock_files_audit "$CAL" "$(id -gn)" 2>&1 ); ca_rc3=$?
+    chmod 0644 "$CAL/cron-inventory.lock"
+    if [ -s "$CA/lockfns.fn" ] && [ -e "$CA/held" ] && [ "$ca_st2" = "$ca_st" ] && [ "$ca_st3" = "$ca_st" ] \
+       && [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'retry once it finishes' \
+       && ! printf '%s' "$out2" | grep -q 'cron-inventory.lock' \
+       && [ "$ca_rc3" -ne 0 ] && printf '%s' "$out3" | grep -q "inventory lock is NOT root's own"; then
+        ok "CC11 a held valid inventory lock keeps mode, owner and inode through deploy's lock repair and a root publication, which waits for it"
+    else
+        bad "CC11 a held valid inventory lock keeps mode, owner and inode through deploy's lock repair and a root publication, which waits for it" "before=$ca_st repair=$ca_st2 publish=$ca_st3 rc=$ca_rc $out | audit: $out2 | 0664 audit rc=$ca_rc3 $out3"
+    fi
+fi
+
+# CC12: round 4 (reviewer note, round 3) -- a root publication that fails for an account removes
+# that account's OLD list: a stale list is still the account's own and was still believed. Here
+# root's list is stale (it omits the job) and root's saved pause is unreadable: the install of
+# that job must refuse ("cannot be seen"), not pass on the stale list. Control: once the
+# publication succeeds the list exists again.
+printf '%s\n' '# zfs-snapshot-all: PAUSED by deploy.sh --pause at 2020-01-01 -- run: deploy.sh --resume' > "$CAT2/root"
+rm -rf "$CA/pause"; mkdir -p "$CA/pause/root.saved"
+: > "$CAL/jobs.root.names"; chmod 0644 "$CAL/jobs.root.names"
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
+out=$(PAUSE_STATE_DIR="$CA/pause" ca_as_root --publish-inventory); ca_rc=$?
+ca_gone=1; [ -e "$CAL/jobs.root.names" ] && ca_gone=0
+out2=$(ca_install_user "$CA/a.conf"); ca_rc2=$?
+ca_after="$(cksum < "$CAT2/causer")"
+rm -rf "$CA/pause"; : > "$CAT2/root"
+out3=$(ca_as_root --publish-inventory); ca_rc3=$?
+if [ "$ca_rc" -ne 0 ] && [ "$ca_gone" -eq 1 ] \
+   && [ "$ca_rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'cannot be seen' && [ "$ca_after" = "$ca_b" ] \
+   && [ "$ca_rc3" -eq 0 ] && [ -e "$CAL/jobs.root.names" ]; then
+    ok "CC12 a failed publication removes the account's stale list, so an install refuses instead of trusting it"
+else
+    bad "CC12 a failed publication removes the account's stale list, so an install refuses instead of trusting it" "publish rc=$ca_rc gone=$ca_gone $out | install rc=$ca_rc2 $out2 | control rc=$ca_rc3 $out3"
+fi
 : > "$CAL/jobs.root.names"; chmod 0644 "$CAL/jobs.root.names"
 
 # CB1-CB4 (B02 F2 round 2): REAL permissions -- root and a second real account (nobody), a lock

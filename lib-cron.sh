@@ -703,14 +703,18 @@ cron_publish_account() {   # <account> [extra names file] -> 1 (CRON_ERR) when n
 # Root: every account's list, then the index of accounts -- the migration of a host whose
 # accounts installed before the lists existed, and the refresh after a hand edit. An account
 # whose list cannot be written is reported and stays named in the index, so other accounts'
-# installs refuse until it is published (no silent absence).
-cron_publish_all() {   # -> 1 when root's own list or the index was not written
-    local u accts idx tmp rc=0
+# installs refuse until it is published (no silent absence). Its OLD list is removed first
+# (REV-20261206-B02 round 3 note): a stale list is still its own and would still be believed.
+cron_publish_all() {   # -> 1 when root's own list, a stale list's removal or the index failed
+    local u accts idx tmp rc=0 old
     accts=$( { echo root; cron_other_accounts root; cron_saved_accounts root; } | LC_ALL=C sort -u)
     for u in $accts; do
         if ! cron_publish_account "$u"; then
-            if [ "$u" = root ]; then rc=1
-            else echo "cron inventory: warning: ${CRON_ERR:-could not publish the job names of $u} -- other accounts' installs refuse until it is" >&2; fi
+            old=$(cron_inventory_path "$u")
+            if ! rm -f -- "$old" || [ -e "$old" ] || [ -L "$old" ]; then
+                CRON_ERR="could not publish the job names of $u, and its stale list $old could not be removed"; rc=1
+            elif [ "$u" = root ]; then rc=1
+            else echo "cron inventory: warning: ${CRON_ERR:-could not publish the job names of $u} -- its stale list was removed; other accounts' installs refuse until it is published" >&2; fi
         fi
     done
     idx=$(cron_inventory_index_path)
