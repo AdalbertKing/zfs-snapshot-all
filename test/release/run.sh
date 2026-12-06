@@ -411,6 +411,17 @@ if [ "$r1" -eq 2 ] && [ "$r2" -eq 2 ] && [ "$r3" -eq 2 ]; then
 else
     bad "coverage preflight: an unreadable, malformed or unknown RELEASE-OF fails closed (rc 2)" "r1=$r1 r2=$r2 r3=$r3"
 fi
+# A fetch that fails AFTER printing a valid, known id (a cut transfer) is a failed read, not the
+# published release (Reviewer, #1383 2026-12-06: no pipefail on curl | head). The stand-in curl
+# prints the real RELEASE-OF and exits 18 (partial file); the same ledger alone gives rc 0 above.
+mkdir -p "$WORK/cutbin"
+printf '#!/bin/bash\necho %s\nexit 18\n' "$P" > "$WORK/cutbin/curl"; chmod +x "$WORK/cutbin/curl"
+printf '%s\n' "$LH" "$(row REV-20990101-011 "$A")" > "$WORK/pre-ledger.md"
+PATH="$WORK/cutbin:$PATH" COVERAGE_RELEASE_URL="https://example.invalid/RELEASE-OF" \
+    COVERAGE_LEDGER="$WORK/pre-ledger.md" bash "$PRE" "$CR" "$RA" > "$WORK/pre.out" 2>&1; rc=$?
+[ "$rc" -eq 2 ] && grep -q 'cannot read the published RELEASE-OF' "$WORK/pre.out" \
+    && ok "coverage preflight: a fetch that fails after printing a valid id fails closed (rc 2)" \
+    || bad "coverage preflight: a fetch that fails after printing a valid id fails closed (rc 2)" "rc=$rc" "$(cat "$WORK/pre.out")"
 
 # Round 3, F4e: the executable bit is part of what hosts receive. The setup is asserted: the
 # same blob, only the mode differs.
