@@ -6,6 +6,32 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Lab walk of 1.0.44 (2026-12-06): restore, import, cron identity
+
+- **Restore of a source with a snapshot taken in the same second as the recovery point.** The
+  check for "is the source ahead of the point" compared creation seconds, so such a snapshot
+  (with nothing written after it) was not seen: `--check` showed no loss, no rollback ran, and
+  the run ended NOT recovered. It now compares `createtxg`, the order `zfs rollback` uses:
+  `--check` names the snapshot and its bookmark as destroyed, and the run restores.
+- **`import-relation` that stops half-way keeps the file's own settings.** When the import
+  stopped after creating the relationship (for example refused by the guard against a second
+  collector pruning the same source) and the operator re-ran `activate NAME --yes` as told,
+  the relationship was built with the template's tiers and the source retention from the file
+  was lost. The file's relation block now waits in `clients/NAME.import-pending.json`, and the
+  activation that completes applies it. It is applied only to the relationship that import
+  created (same `FAMILY_BORN_AT`); `remove-client` removes it.
+- **`gen-cron.sh --install` as root refuses a job that another account already runs.** A job is
+  the same when relation, tier, kind and label are the same; the minute does not matter. Before,
+  a copy of the delegated account's config installed into root's crontab ran every job twice.
+  Nothing is written when refused.
+- **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert
+  scripts (`~/notify-fail.sh`, `~/notify-warn.sh`, no digest), as `zfs-backup.sh` does; it wrote
+  `/root/scripts/notify-fail.sh`.
+- `restore`: the explanation of a missing restore grant is printed once per machine, not once per
+  dataset; `restore --from-copy` names the positions as you gave them when a source repeats.
+- `run-replicas`: when another run wrote to the same log meanwhile, the excerpt says the lines are
+  interleaved instead of calling them all "this run".
+
 ## [1.0.44] — 2026-12-06
 
 ### Report noise (owner #103, #104, 2026-12-04)
