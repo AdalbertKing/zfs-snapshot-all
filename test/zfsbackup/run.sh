@@ -1764,7 +1764,7 @@ lu_calls
 # suite's own, as deploy.sh leaves it, and a real file to restore.
 mkdir -p "$LU/locks"; chmod +t "$LU/locks"; : > "$LU/locks/cron-inventory.lock"; chmod 0644 "$LU/locks/cron-inventory.lock"
 echo '# the saved crontab' > "$LU/restore.tab"
-( LOCAL_USER="zfsbackup"; PATH="$LU/bin:$PATH"; CRON_LOCK_DIR="$LU/locks"; ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"
+( LOCAL_USER="zfsbackup"; PATH="$LU/bin:$PATH"; CRON_LOCK_DIR="$LU/locks"; CRON_INVENTORY_DIR="$LU/locks"; ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"
   _restore_target_crontab "$LU/restore.tab" >/dev/null 2>&1 )
 if grep -qx "crontab -u zfsbackup $LU/restore.tab" "$LU/calls"; then
     ok "local-user: a rollback restores the dedicated account's crontab, not root's"

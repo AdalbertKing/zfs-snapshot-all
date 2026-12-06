@@ -115,7 +115,7 @@ inv_fixture() {   # <lock dir> -- root's lock, root's (empty) list and the index
     printf 'root\n' > "$1/inventory.accounts"; chmod 0644 "$1/cron-inventory.lock" "$1/jobs.root.names" "$1/inventory.accounts"
 }
 inv_fixture "$TMPD/locks"
-export PATH="$TMPD/bin:$PATH" CRONTAB_DIR="$TMPD/tabs" CRONTAB_MODE=ok CRON_LOCK_DIR="$TMPD/locks"
+export PATH="$TMPD/bin:$PATH" CRONTAB_DIR="$TMPD/tabs" CRONTAB_MODE=ok CRON_LOCK_DIR="$TMPD/locks" CRON_INVENTORY_DIR="$TMPD/locks"
 # The host's own cron spool is never read: as root (pve9) the cross-account check (B02 F2) would
 # otherwise meet the host's real accounts. A directory that does not exist = no other account.
 export ZFS_CRON_SPOOL_DIRS="$TMPD/no-spool"
@@ -574,7 +574,7 @@ rm -f "$BARRIER_HELD" "$BARRIER_GO"
 cat > "$TMPD/writer_a.sh" <<WRITERA
 #!/bin/bash
 PATH="$TMPD/bin:\$PATH"
-CRONTAB_DIR="$TMPD/tabs" CRON_LOCK_DIR="$TMPD/locks"
+CRONTAB_DIR="$TMPD/tabs" CRON_LOCK_DIR="$TMPD/locks" CRON_INVENTORY_DIR="$TMPD/locks"
 export PATH CRONTAB_DIR CRON_LOCK_DIR
 source "$REPO/lib-cron.sh"
 cron_lock_acquire "$ME" || { echo "A-ACQUIRE-FAILED" > "$TMPD/a-result"; exit 1; }
@@ -595,7 +595,7 @@ chmod +x "$TMPD/writer_a.sh"
 cat > "$TMPD/writer_b.sh" <<WRITERB
 #!/bin/bash
 PATH="$TMPD/bin:\$PATH"
-CRONTAB_DIR="$TMPD/tabs" CRON_LOCK_DIR="$TMPD/locks"
+CRONTAB_DIR="$TMPD/tabs" CRON_LOCK_DIR="$TMPD/locks" CRON_INVENTORY_DIR="$TMPD/locks"
 export PATH CRONTAB_DIR CRON_LOCK_DIR
 source "$REPO/lib-cron.sh"
 start=\$(date +%s)
@@ -635,7 +635,7 @@ rm -f "$BARRIER_HELD" "$BARRIER_GO"
 cat > "$TMPD/holder.sh" <<HOLDER
 #!/bin/bash
 PATH="$TMPD/bin:\$PATH"
-CRON_LOCK_DIR="$TMPD/locks"
+CRON_LOCK_DIR="$TMPD/locks" CRON_INVENTORY_DIR="$TMPD/locks"
 export PATH CRON_LOCK_DIR
 source "$REPO/lib-cron.sh"
 cron_lock_acquire heldsvc || exit 1
@@ -818,7 +818,7 @@ if [ -w "$UNWRITABLE_LOCKS" ]; then
     echo "SKIP U3 this filesystem ignores 0555 for the owner -- verify on Linux"
 else
     fallback_tmpdir="$TMPD/would-be-fallback"; mkdir -p "$fallback_tmpdir"
-    out=$(CRON_LOCK_DIR="$UNWRITABLE_LOCKS" TMPDIR="$fallback_tmpdir" bash -c "
+    out=$(CRON_LOCK_DIR="$UNWRITABLE_LOCKS" CRON_INVENTORY_DIR="$UNWRITABLE_LOCKS" TMPDIR="$fallback_tmpdir" bash -c "
         source '$REPO/lib-cron.sh'
         cron_lock_acquire someuser
         echo \"rc=\$? err=\$CRON_ERR\"
@@ -847,7 +847,7 @@ if [ ! -L "$SYMLINK_LOCKS/lib-cron.symuser.lock" ]; then
     echo "SKIP U5b (same reason)"
     echo "SKIP U5c (same reason)"
 else
-    out=$(CRON_LOCK_DIR="$SYMLINK_LOCKS" bash -c "
+    out=$(CRON_LOCK_DIR="$SYMLINK_LOCKS" CRON_INVENTORY_DIR="$SYMLINK_LOCKS" bash -c "
         source '$REPO/lib-cron.sh'
         cron_lock_acquire symuser
         echo \"rc=\$? err=\$CRON_ERR\"
@@ -877,9 +877,9 @@ if [ "$probe_perms" != "664" ]; then
     echo "SKIP V1 this filesystem cannot represent 664 (probe shows $probe_perms) -- verify on Linux"
 else
 ( umask 022
-  CRON_LOCK_DIR="$V_LOCKS" bash -c "
+  CRON_LOCK_DIR="$V_LOCKS" CRON_INVENTORY_DIR="$V_LOCKS" bash -c "
     source '$REPO/lib-cron.sh'
-    CRON_LOCK_DIR='$V_LOCKS'
+    CRON_LOCK_DIR='$V_LOCKS' CRON_INVENTORY_DIR='$V_LOCKS'
     cron_lock_acquire vuser && cron_lock_release vuser" )
 perms=$(stat -c '%a' "$V_LOCKS/lib-cron.vuser.lock" 2>/dev/null || stat -f '%Lp' "$V_LOCKS/lib-cron.vuser.lock" 2>/dev/null)
 check "V1 the lock file ends group-writable under a 022 umask" "664" "$perms"
@@ -892,9 +892,9 @@ V2F="$V_LOCKS/lib-cron.v2user.lock"
 if [ -w "$V2F" ]; then
     echo "SKIP V2 this filesystem ignores 0444 for the owner -- verify on Linux"
 else
-    out=$(CRON_LOCK_DIR="$V_LOCKS" bash -c "
+    out=$(CRON_LOCK_DIR="$V_LOCKS" CRON_INVENTORY_DIR="$V_LOCKS" bash -c "
         source '$REPO/lib-cron.sh'
-        CRON_LOCK_DIR='$V_LOCKS'
+        CRON_LOCK_DIR='$V_LOCKS' CRON_INVENTORY_DIR='$V_LOCKS'
         if cron_lock_acquire v2user; then echo ACQUIRED; else printf '%s' \"\$CRON_ERR\"; fi")
     case "$out" in
         ACQUIRED) bad "V2 an unwritable existing lock file refuses" "acquired through a file this identity cannot write" ;;
@@ -930,7 +930,7 @@ EOF
 
 # W1: with no override, the lock is created in the SHARED directory -- not in
 # /var/run, and not in some per-caller path another writer would never look at.
-out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1)
+out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1)
 if [ -e "$W_LOCKS/gen-cron.install.lock" ]; then
     ok "W1 the install lock is created in the shared lock directory"
 else
@@ -945,7 +945,7 @@ W2F="$W_LOCKS/gen-cron.install.lock"
 if [ -w "$W2F" ]; then
     echo "SKIP W2 this filesystem ignores 0444 for the owner -- verify on Linux"
 else
-    out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS"           REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L           "$GEN" -c "$TMPD/w.conf" --install 2>&1)
+    out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS"           REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L           "$GEN" -c "$TMPD/w.conf" --install 2>&1)
     case "$out" in
         *"already running"*) bad "W2 an unwritable lock does not claim a run is in progress" "$out" ;;
         *"chmod 664"*)       ok  "W2 an unwritable lock refuses and names the chmod 664 fix" ;;
@@ -960,7 +960,7 @@ fi
 W4H="$TMPD/w4.holder"
 ( exec 9>"$W_LOCKS/gen-cron.install.lock"; flock -n 9 && sleep 6 ) & W4PID=$!
 sleep 1
-out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc=$?
+out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc=$?
 wait $W4PID 2>/dev/null
 if [ "$rc" -eq 0 ]; then
     bad "W4 a genuinely held lock refuses" "the second --install succeeded while the lock was held"
@@ -975,13 +975,13 @@ fi
 # thing normal delegated operation depends on -- W1 already proved the default
 # is usable, so this only pins that the hatch did not rot shut.
 W5F="$TMPD/w5-elsewhere.lock"
-out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS" GEN_CRON_LOCKFILE="$W5F"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1)
+out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS" GEN_CRON_LOCKFILE="$W5F"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1)
 if [ -e "$W5F" ]; then ok "W5 GEN_CRON_LOCKFILE still overrides the default"
 else bad "W5 GEN_CRON_LOCKFILE still overrides the default" "$out"; fi
 
 # W3: a missing shared directory refuses and points at deploy.sh, rather than
 # silently locking somewhere else.
-out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$TMPD/w-absent"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1)
+out=$(CRONTAB_DIR="$TMPD/w-tabs" CRON_LOCK_DIR="$TMPD/w-absent" CRON_INVENTORY_DIR="$TMPD/w-absent"       REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L       "$GEN" -c "$TMPD/w.conf" --install 2>&1)
 case "$out" in
     *"missing or not writable"*) ok "W3 a missing lock directory refuses and names deploy.sh" ;;
     *) bad "W3 a missing lock directory refuses and names deploy.sh" "$out" ;;
@@ -1020,14 +1020,14 @@ esac
 # commented out installs; one live line still refuses (the control).
 W6T="$TMPD/w6-tabs"; mkdir -p "$W6T"; me6=$(id -un)
 printf '%s\n' '# old schedule, retired' '#0 * * * * /root/scripts/snapsend.sh -i tank/a x' '  # 5 0 * * * /root/scripts/delsnaps.sh tank/a automated_ -M3' > "$W6T/$me6"
-out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
+out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
 if [ "$rc6" -eq 0 ] && grep -q '^# BEGIN zfs-backup-managed' "$W6T/$me6" && grep -q '^#0 \* \* \* \* /root/scripts/snapsend.sh' "$W6T/$me6"; then
     ok "W6 commented-out snapsend/delsnaps lines do not block the install, and stay as they were"
 else
     bad "W6 commented-out snapsend/delsnaps lines do not block the install" "rc=$rc6 $out"
 fi
 printf '%s\n' '#0 * * * * /root/scripts/snapsend.sh -i tank/a x' '0 * * * * /root/scripts/snapsend.sh -i tank/b x' > "$W6T/$me6"
-out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
+out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
 if [ "$rc6" -ne 0 ] && printf '%s' "$out" | grep -q 'tank/b' && ! printf '%s' "$out" | grep -q 'tank/a'; then
     ok "W6 a live snapsend line still refuses, and only it is named"
 else
@@ -1036,7 +1036,7 @@ fi
 # S7 (audit 2026-12-04): copies have run on snapget.sh since 2026-10-20; a hand-built
 # crontab whose only job is a live snapget line installed next to it, so both ran.
 printf '%s\n' '0 * * * * /root/scripts/snapget.sh -m auto_ root@h:tank/c tank/backup' > "$W6T/$me6"
-out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
+out=$(CRONTAB_DIR="$W6T" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$TMPD/w.conf" --install 2>&1); rc6=$?
 if [ "$rc6" -ne 0 ] && printf '%s' "$out" | grep -q 'root@h:tank/c' && ! grep -q '^# BEGIN zfs-backup-managed' "$W6T/$me6"; then
     ok "S7 a live snapget line refuses the install, and is named"
 else
@@ -1098,7 +1098,7 @@ $(REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$G
 # END zfs-backup-managed
 EOF
     ca_install() {   # <config> -> output; rc in $ca_rc
-        PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=0 CRONTAB_DIR="$CAT" CRON_LOCK_DIR="$W_LOCKS" ZFS_CRON_SPOOL_DIRS="$CA/spool" \
+        PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=0 CRONTAB_DIR="$CAT" CRON_LOCK_DIR="$W_LOCKS" CRON_INVENTORY_DIR="$W_LOCKS" ZFS_CRON_SPOOL_DIRS="$CA/spool" \
             REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" --install 2>&1
     }
     ca_before="$(cksum < "$CAT/$(id -un)")"
@@ -1128,7 +1128,7 @@ ca_names() {   # <config> -> the job names gen-cron renders for it
         | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
 }
 ca_install_user() {   # <config> -> output, as uid 1000
-    PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+    PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" \
         REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" --install 2>&1
 }
 printf '%s\n' '# a human wrote this' > "$CAT2/causer"
@@ -1183,7 +1183,7 @@ fi
 # CA10: an EMPTY crontab publishes an empty list, rc 0 (pipefail turned grep's "nothing found"
 # into a failed publication -- every uninstall to an empty crontab then exited 1).
 : > "$CAT2/causer"; rm -f "$CAL/jobs.causer.names"
-out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" \
       "$GEN" --publish-inventory 2>&1); ca_rc=$?
 if [ "$ca_rc" -eq 0 ] && [ -f "$CAL/jobs.causer.names" ] && [ ! -s "$CAL/jobs.causer.names" ]; then
     ok "CA10 an empty crontab publishes an empty job list (rc 0)"
@@ -1209,7 +1209,7 @@ fi
 # exist, so a root run of this suite never reads the host's real saved pauses.
 ca_as_root() {
     PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=0 FAKE_UNAME=root PAUSE_STATE_DIR="${PAUSE_STATE_DIR:-$CA/no-pause}" \
-        CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" "$@" 2>&1
+        CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" "$@" 2>&1
 }
 ca_job_lines() {   # the zfs-job.sh lines gen-cron renders for a.conf
     REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$CA/a.conf" 2>/dev/null | grep 'zfs-job\.sh'
@@ -1368,10 +1368,10 @@ fi
 ca_job_lines > "$CA/cc9.jobs"
 printf '%s\n' '# a comment' '1 * * * * true' > "$CA/cc9.ctl"
 printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
-out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" \
       bash -c 'source "$1"; cron_write causer "$2"; rc=$?; echo "$CRON_ERR"; exit "$rc"' _ "$LIB" "$CA/cc9.jobs" 2>&1); ca_rc=$?
 ca_after="$(cksum < "$CAT2/causer")"
-out2=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+out2=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" \
        bash -c 'source "$1"; cron_write causer "$2"; rc=$?; echo "$CRON_ERR"; exit "$rc"' _ "$LIB" "$CA/cc9.ctl" 2>&1); ca_rc2=$?
 if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'without holding the cross-account inventory lock' && [ "$ca_after" = "$ca_b" ] \
    && [ "$ca_rc2" -eq 0 ] && cmp -s "$CA/cc9.ctl" "$CAT2/causer"; then
@@ -1386,11 +1386,11 @@ fi
 sed -n '/^_restore_target_crontab() {/,/^}/p' "$REPO/zfs-backup.sh" > "$CA/rtc.fn"
 printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
 ca_names "$CA/a.conf" > "$CAL/jobs.root.names"; chmod 0644 "$CAL/jobs.root.names"
-out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" \
       bash -c 'source "$1"; source "$2"; cron_target_user() { echo causer; }; _restore_target_crontab "$3"; rc=$?; echo "$CRON_ERR"; exit "$rc"' _ "$LIB" "$CA/rtc.fn" "$CA/cc9.jobs" 2>&1); ca_rc=$?
 ca_after="$(cksum < "$CAT2/causer")"
 : > "$CAL/jobs.root.names"; chmod 0644 "$CAL/jobs.root.names"
-out2=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+out2=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" CRON_INVENTORY_DIR="$CAL" \
        bash -c 'source "$1"; source "$2"; cron_target_user() { echo causer; }; _restore_target_crontab "$3"; rc=$?; echo "$CRON_ERR"; exit "$rc"' _ "$LIB" "$CA/rtc.fn" "$CA/cc9.jobs" 2>&1); ca_rc2=$?
 if [ -s "$CA/rtc.fn" ] && [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'already run from another account' && [ "$ca_after" = "$ca_b" ] \
    && [ "$ca_rc2" -eq 0 ] && cmp -s "$CA/cc9.jobs" "$CAT2/causer"; then
@@ -1458,6 +1458,39 @@ if [ "$ca_rc" -ne 0 ] && [ "$ca_gone" -eq 1 ] \
 else
     bad "CC12 a failed publication removes the account's stale list, so an install refuses instead of trusting it" "publish rc=$ca_rc gone=$ca_gone $out | install rc=$ca_rc2 $out2 | control rc=$ca_rc3 $out3"
 fi
+
+# CC13: REV-20261206-B03 -- the host layout. The lock directory sits in the shared alert directory,
+# which is 2775 (group-writable, no sticky bit) on every real host; an inventory under it was
+# refused, so root could not publish and every delegated install of a new job refused (lab,
+# 2026-12-06). The inventory has its own directory now: root publishes, and the account's install
+# of a new job is written. Control: an inventory placed under that alert directory still refuses.
+cc13() {   # <inventory dir> <uid> <uname> <gen-cron args...>
+    local inv="$1" uid="$2" un="$3"; shift 3
+    PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID="$uid" FAKE_UNAME="$un" PAUSE_STATE_DIR="$CA/no-pause" \
+        CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CC13/alert/locks" CRON_INVENTORY_DIR="$inv" \
+        REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" "$@" 2>&1
+}
+CC13="$CA/cc13"; rm -rf "$CC13"; mkdir -p "$CC13/alert/locks" "$CC13/inv"
+chmod 2775 "$CC13/alert" "$CC13/alert/locks"; chmod 3775 "$CC13/inv"
+: > "$CAT2/root"
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"
+out=$(cc13 "$CC13/inv" 0 root --publish-inventory); ca_rc=$?
+out2=$(cc13 "$CC13/inv" 1000 causer -c "$CA/a.conf" --install); ca_rc2=$?
+ca_written=0; grep -qF "$ca_first_job" "$CAT2/causer" && ca_written=1
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
+chmod 3775 "$CC13/alert/locks"
+out3=$(cc13 "$CC13/alert/locks" 0 root --publish-inventory); ca_rc3=$?
+out4=$(cc13 "$CC13/alert/locks" 1000 causer -c "$CA/a.conf" --install); ca_rc4=$?
+if [ "$ca_rc" -eq 0 ] && [ -f "$CC13/inv/cron-inventory.lock" ] && [ -f "$CC13/inv/jobs.root.names" ] \
+   && [ "$ca_rc2" -eq 0 ] && [ "$ca_written" -eq 1 ] && [ -f "$CC13/inv/jobs.causer.names" ] \
+   && [ ! -e "$CC13/alert/locks/jobs.causer.names" ] \
+   && [ "$ca_rc3" -ne 0 ] && printf '%s' "$out3" | grep -q 'without the sticky bit' \
+   && [ "$ca_rc4" -ne 0 ] && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
+    ok "CC13 with the lock directory in a group-writable alert directory, the inventory's own directory lets root publish and the account install; under that directory it still refuses"
+else
+    bad "CC13 with the lock directory in a group-writable alert directory, the inventory's own directory lets root publish and the account install; under that directory it still refuses" "publish rc=$ca_rc $out | install rc=$ca_rc2 written=$ca_written $out2 | control publish rc=$ca_rc3 $out3 | control install rc=$ca_rc4 $out4"
+fi
+rm -rf "$CC13"; : > "$CAT2/root"; printf '%s\n' '# a human wrote this' > "$CAT2/causer"
 : > "$CAL/jobs.root.names"; chmod 0644 "$CAL/jobs.root.names"
 
 # CB1-CB4 (B02 F2 round 2): REAL permissions -- root and a second real account (nobody), a lock
@@ -1478,7 +1511,7 @@ else
     cb_names() { ca_names "$CB/a.conf"; }
     cb_as() {   # <root|user> <gen-cron args...> -- no stand-in uid, no inherited environment
         local who="$1"; shift
-        local envv=(PATH="$CB/bin:/usr/sbin:/usr/bin:/sbin:/bin" HOME="$CB" CRONTAB_DIR="$CB/tabs" CRON_LOCK_DIR="$CB/locks"
+        local envv=(PATH="$CB/bin:/usr/sbin:/usr/bin:/sbin:/bin" HOME="$CB" CRONTAB_DIR="$CB/tabs" CRON_LOCK_DIR="$CB/locks" CRON_INVENTORY_DIR="$CB/locks"
                     ZFS_CRON_SPOOL_DIRS="$CB/spool" PAUSE_STATE_DIR="$CB/pause" GEN_CRON_LOCKFILE="$CB/locks/gen.$who.lock" CRON_INVENTORY_LOCK_WAIT=20
                     REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L)
         if [ "$who" = root ]; then env -i "${envv[@]}" bash "$CB/repo/gen-cron.sh" "$@"

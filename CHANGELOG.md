@@ -27,7 +27,8 @@ when they change how the tool is used.
   same when host, tier, kind and label are the same; the minute does not matter.
   Before, a copy of the delegated account's config installed into root's crontab ran every job
   twice. Root reads the other crontabs itself; a delegated account compares against the job
-  lists every install publishes in the lock directory (`jobs.<account>.names`), and without
+  lists every install publishes in `/var/lib/zfs-snapshot-all-inventory` (`jobs.<account>.names`;
+  a root-owned directory of its own, made by `deploy.sh`), and without
   root's list it refuses (`gen-cron.sh --publish-inventory` as root writes it; `deploy.sh` does
   that on every deploy, `zfs-backup.sh` before every install it runs for an account). A list
   counts only when it is that account's own file (owner, mode, one link); a list replaced by
@@ -39,7 +40,9 @@ when they change how the tool is used.
   saved copy. Root publishes every account's list (on every `deploy.sh` that installs), so accounts
   installed by an older version are counted; an account whose list cannot be refreshed loses its
   old one, so installs refuse instead of trusting it. `deploy.sh` leaves root's lock as it is (its
-  usual lock repair skips it). Nothing is written when refused. Editing a
+  usual lock repair skips it). The lock directory `/var/lib/zfs-snapshot-all/locks` stays 2775:
+  with the sticky bit, root could not open a lock file an account had created on Debian 13
+  (`fs.protected_regular=2`). Nothing is written when refused. Editing a
   crontab by hand bypasses all of this.
 - **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert
   scripts (`~/notify-fail.sh`, `~/notify-warn.sh`, no digest), as `zfs-backup.sh` does; it wrote
