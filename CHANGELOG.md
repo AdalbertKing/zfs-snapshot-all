@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.44] — 2026-12-06
+
 ### Report noise (owner #103, #104, 2026-12-04)
 
 - The statistics page lists a state that repeats as **one row**: events of one job, one severity
