@@ -5060,7 +5060,7 @@ install_crontab() {
     # process that does not exist.
     local lockdir; lockdir="$(dirname "$LOCKFILE")"
     [ -d "$lockdir" ] && [ -w "$lockdir" ] \
-        || die "the lock directory $lockdir is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to install rather than locking somewhere another writer would not look. Run deploy.sh to (re)create it (2775 root:zfsalert)."
+        || die "the lock directory $lockdir is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to install rather than locking somewhere another writer would not look. Run deploy.sh to (re)create it (3775 root:zfsalert)."
     # A predictable path in a directory writable by more than one identity is
     # where a symlink can be pre-planted to redirect the open below.
     [ -L "$LOCKFILE" ] && die "$LOCKFILE is a symlink -- refusing to lock through it"
@@ -5144,15 +5144,19 @@ install_crontab() {
     local body
     body=$(mktemp) || die "mktemp failed"
     generate_block_body > "$body" || { rm -f "$body"; die "could not render the block"; }
+    cron_inventory_lock || { rm -f "$body"; die "$CRON_ERR"; }
     cron_cross_account_duplicates "$me" "$body" || { rm -f "$body"; exit 1; }
+    cron_prepublish_inventory "$me" "$body" \
+        || { rm -f "$body"; die "could not publish this crontab's job names to $(cron_inventory_path "$me") before installing -- another account could not see them, so nothing was installed"; }
     local rc=0
     cron_block_install "$me" zfs-backup-managed "$body" "$MARKER_TAIL" || rc=$?
     rm -f "$body"
     if [ "$rc" -ne 0 ]; then
+        cron_publish_inventory "$me" || :
         die "$CRON_ERR"
     fi
     cron_publish_inventory "$me" \
-        || echo "gen-cron.sh: WARNING: could not publish this crontab's job names to $(cron_inventory_path "$me") -- an install from another account cannot see them" >&2
+        || die "the crontab was installed, but its job names could not be published to $(cron_inventory_path "$me"); the list there still names every job installed (and the replaced ones), so other accounts refuse rather than duplicate. Run 'gen-cron.sh --publish-inventory' as $me once the directory is writable."
     if [ "${CRON_CHANGED:-1}" -eq 0 ]; then
         echo "gen-cron.sh: no changes -- crontab already up to date" >&2
         return 0
@@ -5162,14 +5166,16 @@ install_crontab() {
 # The same job installed from two accounts (lab 2026-12-06, 1.0.44): root's --install of a copy
 # of the delegated account's config, the hourly minute changed, went in next to that account's
 # block -- one relation, one tier, one kind, run twice an hour by two identities, rc 0. A job's
-# identity is the name zfs-job.sh is given ("<host> <template> <tier> <kind> (<label>)"): the
+# identity is the name zfs-job.sh is given ("<host> <tier> <kind> (<label>)", the tier as the config labels it): the
 # minute is not part of it, which is the point. Every OTHER account's crontab that can be read
 # is compared; a name in both refuses the install before anything is written. Unreadable is
 # not a match: an account cannot read root's crontab, so this guard is root's, the identity
 # that can see the others (owner's order: compare identity, not line text).
 cron_job_names() {   # <crontab or block file> -> the zfs-job.sh names of the lines that RUN
-    grep -vE '^[[:space:]]*#' "$1" 2>/dev/null \
-        | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
+    # pipefail is on: grep finding nothing (rc 1) is an empty list, not a failure -- an empty
+    # crontab's list could not be published (localbackup on CI, B02 round 2); rc 2 still fails.
+    { grep -vE '^[[:space:]]*#' "$1" || [ $? -eq 1 ]; } \
+        | { grep -oE 'zfs-job\.sh "[^"]+"' || [ $? -eq 1 ]; } | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
 }
 cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
     local d u
@@ -5187,22 +5193,75 @@ cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
 # THE OTHER DIRECTION (REV-20261206-B02 F2): an account cannot read root's crontab, and cannot
 # list the cron spool. So every install publishes the job names of the crontab it leaves behind
 # in the shared lock directory (cron_publish_inventory: jobs.<account>.names, written by that
-# account, 2775 root:zfsalert), and a non-root install compares against what the others
+# account, 3775 root:zfsalert), and a non-root install compares against what the others
 # published. Root's list is the one that matters there; without it root's jobs cannot be seen,
 # and that is a refusal, not a pass -- zfs-backup.sh publishes it (as root) before every install
 # it runs for an account, and `gen-cron.sh --publish-inventory` as root does it by hand.
 cron_inventory_path() { printf '%s/jobs.%s.names' "$CRON_LOCK_DIR" "$1"; }   # <account>
+cron_publish_names() {   # <me> <file of names> -- atomic replace of my list; 1 when not written
+    local tmp
+    tmp=$(mktemp "$CRON_LOCK_DIR/.jobs.$1.XXXXXX" 2>/dev/null) || return 1
+    LC_ALL=C sort -u "$2" > "$tmp" && chmod 0644 "$tmp" && mv -fT "$tmp" "$(cron_inventory_path "$1")" \
+        || { rm -f "$tmp"; return 1; }
+}
 cron_publish_inventory() {   # <me> -- the job names of my crontab as it is now; 1 when not written
-    local me="$1" tab tmp
+    local me="$1" tab names rc=0
     tab=$(mktemp) || return 1
-    cron_read "$me" "$tab" || { rm -f "$tab"; return 1; }
-    tmp=$(mktemp "$CRON_LOCK_DIR/.jobs.$me.XXXXXX" 2>/dev/null) || { rm -f "$tab"; return 1; }
-    cron_job_names "$tab" > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$(cron_inventory_path "$me")" \
-        || { rm -f "$tab" "$tmp"; return 1; }
-    rm -f "$tab"
+    names=$(mktemp) || { rm -f "$tab"; return 1; }
+    { cron_read "$me" "$tab" && cron_job_names "$tab" > "$names" && cron_publish_names "$me" "$names"; } || rc=1
+    rm -f "$tab" "$names"
+    return "$rc"
+}
+# Before the write (round 2 of B02 F2): my list becomes what I run now PLUS what I am about to
+# install, so a crash or a failed publication after the write leaves a list that names too
+# much (another account's install refuses), never too little (it would pass a duplicate).
+cron_prepublish_inventory() {   # <me> <rendered block> -> 1 when not written (then nothing is installed)
+    local me="$1" tab names rc=0
+    tab=$(mktemp) || return 1
+    names=$(mktemp) || { rm -f "$tab"; return 1; }
+    { cron_read "$me" "$tab" && { cron_job_names "$tab"; cron_job_names "$2"; } > "$names" \
+      && cron_publish_names "$me" "$names"; } || rc=1
+    rm -f "$tab" "$names"
+    return "$rc"
+}
+# A published list counts only if it is that account's own: a regular file, one link, owned by
+# that account's uid, writable by nobody else. Without the sticky bit (deploy.sh sets 3775),
+# so any member of the group can delete or rename files in it -- but it cannot make a file owned
+# by root (or by another account), and a list it deleted is missing, which refuses.
+# ZFS_CRON_INVENTORY_ROOT_UID: the suites' stand-in for root's uid (a CI runner cannot create a
+# root-owned file); it only changes what the CALLER itself accepts.
+cron_inventory_trusted() {   # <list file> <account> -> 0 trusted
+    local f="$1" acct="$2" st uid mode links want
+    [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || return 1
+    st=$(stat -c '%u %a %h' -- "$f" 2>/dev/null) || return 1
+    read -r uid mode links <<< "$st"
+    if [ "$acct" = root ]; then want="${ZFS_CRON_INVENTORY_ROOT_UID:-0}"
+    else want=$(id -u "$acct" 2>/dev/null) || return 1; fi
+    [ "$uid" = "$want" ] && [ "$links" = 1 ] || return 1
+    [ $(( 8#$mode & 8#022 )) -eq 0 ]
+}
+# One lock for every account's check + write + publication (round 2 of B02 F2): the per-account
+# crontab lock (lib-cron) serializes writers of ONE crontab; two accounts installing the same job
+# at once each held their own and both passed the check. Opened read-only (flock needs no write),
+# created group-writable in the setgid directory if absent. Taken before the per-account lock,
+# everywhere, so the order cannot invert.
+cron_inventory_lock() {   # -> 0 held on CRON_INV_FD; 1 with CRON_ERR
+    local f="$CRON_LOCK_DIR/cron-inventory.lock"
+    # The sticky bit (3775): without it any member of the group may delete or rename ANOTHER
+    # account's list, or this lock file, in the shared directory -- and a deleted list of a
+    # delegated account is simply absent. Root sets it here (and deploy.sh on every run); an
+    # account's duplicate check refuses without it (cron_cross_account_duplicates).
+    if [ "$(id -u)" -eq 0 ] && [ ! -k "$CRON_LOCK_DIR" ]; then
+        chmod +t "$CRON_LOCK_DIR" 2>/dev/null || { CRON_ERR="cannot set the sticky bit on $CRON_LOCK_DIR"; return 1; }
+    fi
+    [ -e "$f" ] || ( umask 002; : >> "$f" ) 2>/dev/null
+    { exec {CRON_INV_FD}<"$f"; } 2>/dev/null \
+        || { CRON_ERR="cannot open the cross-account install lock $f -- refusing rather than checking for duplicates unlocked"; return 1; }
+    flock -w "${CRON_INVENTORY_LOCK_WAIT:-60}" "$CRON_INV_FD" \
+        || { CRON_ERR="another account's cron install has held $f for ${CRON_INVENTORY_LOCK_WAIT:-60}s -- retry once it finishes"; return 1; }
 }
 cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason on stderr) on a duplicate or no proof
-    local me="$1" body="$2" names u other dup found="" blind="" f
+    local me="$1" body="$2" names u other dup found="" blind="" untrusted="" f
     names=$(cron_job_names "$body")
     [ -n "$names" ] || return 0
     other=$(mktemp) || return 1
@@ -5217,11 +5276,16 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason
             fi
         done
     else
-        [ -r "$(cron_inventory_path root)" ] || blind=" root"
+        if [ ! -k "$CRON_LOCK_DIR" ]; then
+            echo "gen-cron.sh: error: $CRON_LOCK_DIR has no sticky bit, so another account could delete or replace the job lists this install relies on -- nothing was installed. As root: chmod +t $CRON_LOCK_DIR (deploy.sh and 'gen-cron.sh --publish-inventory' as root do it)." >&2
+            rm -f "$other"; return 1
+        fi
+        [ -e "$(cron_inventory_path root)" ] || blind=" root"
         for f in "$CRON_LOCK_DIR"/jobs.*.names; do
-            [ -r "$f" ] || continue
+            [ -e "$f" ] || [ -L "$f" ] || continue
             u=${f##*/jobs.}; u=${u%.names}
             [ "$u" = "$me" ] && continue
+            cron_inventory_trusted "$f" "$u" || { untrusted="$untrusted $f"; continue; }
             dup=$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(LC_ALL=C sort -u "$f"))
             [ -n "$dup" ] && found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
         done
@@ -5230,9 +5294,20 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason
     if [ -n "$found" ]; then
         {
             echo "gen-cron.sh: error: $CONFIG schedules jobs that already run from another account's crontab"
-            echo "(the same host, template, tier, kind and label -- installed twice, they run twice, whatever the minute):"
+            echo "(the same host, tier, kind and label -- installed twice, they run twice, whatever the minute):"
             printf '%s' "$found"
             echo "Nothing was installed; every crontab is as it was. Remove the relation from one account first."
+        } >&2
+        return 1
+    fi
+    if [ -n "$untrusted" ]; then
+        {
+            echo "gen-cron.sh: error: these published job lists are not their account's own (owner, mode or"
+            echo "links wrong -- replaced or tampered with), so this install cannot prove it duplicates nothing:"
+            printf '    %s\n' $untrusted
+            echo "Nothing was installed. The account a list names publishes it again with"
+            echo "    gen-cron.sh --publish-inventory   (run as that account; root's as root)"
+            echo "A list naming an account that no longer exists: remove it (as root)."
         } >&2
         return 1
     fi
@@ -5545,6 +5620,7 @@ while [ $# -gt 0 ]; do
         # The job names of this account's crontab, into the shared lock directory, and exit:
         # what a delegated account's install compares against (cron_cross_account_duplicates).
         --publish-inventory)
+            cron_inventory_lock || { echo "gen-cron.sh: error: $CRON_ERR" >&2; exit 1; }
             cron_publish_inventory "$(id -un)" \
                 || { echo "gen-cron.sh: error: could not publish to $(cron_inventory_path "$(id -un)")" >&2; exit 1; }
             exit 0 ;;
@@ -5951,10 +6027,12 @@ if [ "$UNINSTALL" -eq 1 ]; then
     # missing tool and a contended lock are different problems.
     command -v flock >/dev/null || die "flock command not found"
     _me=$(id -un)
+    cron_inventory_lock || die "$CRON_ERR"
     if ! cron_block_remove "$_me" zfs-backup-managed; then
         die "$CRON_ERR"
     fi
-    cron_publish_inventory "$_me" || :
+    cron_publish_inventory "$_me" \
+        || die "the managed block was removed, but $(cron_inventory_path "$_me") could not be rewritten -- it still names the removed jobs (other accounts refuse them). Run 'gen-cron.sh --publish-inventory' as $_me once the directory is writable."
     if [ "${CRON_CHANGED:-1}" -eq 0 ]; then
         echo "gen-cron.sh: no managed block in ${_me}'s crontab -- nothing to remove" >&2
         exit 0

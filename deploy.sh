@@ -6072,8 +6072,10 @@ else
     # write that user's crontab, not one namespace per caller.
     mkdir -p "$CRON_LOCK_DIR"
     chgrp "$ALERT_GROUP" "$CRON_LOCK_DIR"
-    chmod 2775 "$CRON_LOCK_DIR"
-    log "shared cron lock dir $CRON_LOCK_DIR (2775 root:$ALERT_GROUP)"
+    # 3775: setgid as before, plus sticky (REV-20261206-B02 F2): a member of the group may create
+    # its own files here but not delete or rename another account's job list or root's lock.
+    chmod 3775 "$CRON_LOCK_DIR"
+    log "shared cron lock dir $CRON_LOCK_DIR (3775 root:$ALERT_GROUP)"
     cron_lock_files_repair "$CRON_LOCK_DIR" "$ALERT_GROUP"
     # REV-20261206-B02 F2: a delegated account cannot read root's crontab, so its install
     # compares against the job names root published here -- and refuses without them.
