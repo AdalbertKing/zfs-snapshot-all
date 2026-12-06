@@ -1170,6 +1170,17 @@ if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'not their account' && [ "
 else
     bad "CA8 a root list not owned by root refuses the install, and nothing is written" "rc=$ca_rc $out"
 fi
+# CA10: an EMPTY crontab publishes an empty list, rc 0 (pipefail turned grep's "nothing found"
+# into a failed publication -- every uninstall to an empty crontab then exited 1).
+: > "$CAT2/causer"; rm -f "$CAL/jobs.causer.names"
+out=$(PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+      "$GEN" --publish-inventory 2>&1); ca_rc=$?
+if [ "$ca_rc" -eq 0 ] && [ -f "$CAL/jobs.causer.names" ] && [ ! -s "$CAL/jobs.causer.names" ]; then
+    ok "CA10 an empty crontab publishes an empty job list (rc 0)"
+else
+    bad "CA10 an empty crontab publishes an empty job list (rc 0)" "rc=$ca_rc $out"
+fi
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
 # CA9: a lock directory without the sticky bit refuses an account's install (any member could
 # delete another account's list there).
 chmod -t "$CAL"

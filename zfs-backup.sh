@@ -21362,6 +21362,9 @@ import_pending_helper() {   # <name> <record path> -- before an activation: the 
 }
 import_pending_apply() {   # <name> <record path> -- after an activation completed
     local p; p=$(import_pending_path "$2")
+    # Inside the import that wrote it, the import restores the block itself once its lifecycle
+    # is through (import_pending_drop after that): an activation it runs must not do it twice.
+    [ -n "${IMPORT_PENDING_KEEP:-}" ] && [ "$IMPORT_PENDING_KEEP" = "$1" ] && return 0
     import_pending_verify "$1" "$2"
     [ -f "$p" ] || return 0
     local doc nop t0 lab
@@ -21373,6 +21376,11 @@ import_pending_apply() {   # <name> <record path> -- after an activation complet
         || die "activate: '$1' is active with its template's numbers -- the settings of its import ($p) were not applied (above); re-run exactly: ./zfs-backup.sh activate $1 --yes"
     rm -f "$p" "${p%.json}.flags"
     import_helper_release
+}
+
+import_pending_drop() {   # <name> -- the import restored its block itself: the file is spent
+    local p; p=$(import_pending_path "$(client_conf_path "$1")")
+    rm -f "$p" "${p%.json}.flags"
 }
 
 import_relblock_note() {   # <export document> -- one line for the preview
@@ -21665,8 +21673,8 @@ SCOPE
         export RUX_EXACT_SCOPE
         import_pending_write "$name" "$doc"
         rux_entry "${rux_args[@]}"
-        import_pending_apply "$name" "$(client_conf_path "$name")"
         import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
+        import_pending_drop "$name"
         log "import-relation: '$name' reproduced from $file on a new collector, scope granted on $peer_host as exported"
         return 0
     fi
@@ -21751,8 +21759,8 @@ SCOPE
         echo
         import_pending_write "$name" "$doc"
         rux_entry "${rux_args[@]}"
-        import_pending_apply "$name" "$(client_conf_path "$name")"
         import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
+        import_pending_drop "$name"
         log "import-relation: '$name' reproduced from $file; the source was joined again and granted the file's datasets"
         return 0
     fi
@@ -21829,10 +21837,10 @@ UNREP
         fi
         die "import-relation: '$x $name' did not complete -- the record exists and the lifecycle is resumable: fix what it named, then re-run 'zfs-backup.sh $x $name' (a NEW peer first needs deploy.sh --join there, as add-client printed). The file's own settings wait in $(import_pending_path "$(client_conf_path "$name")"): the activation that completes applies them."
     done
-    # The activation above normally applied them already (import_pending_apply); a relationship
-    # that was active before this run is applied here.
-    import_pending_apply "$name" "$(client_conf_path "$name")"
+    # The import restores the file's block itself, once, after its lifecycle (an activation it
+    # ran skipped import_pending_apply); the pending file is spent after that.
     import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
+    import_pending_drop "$name"
     # A-B66: the helper template lived only for this import -- nothing of it stays on the host.
     import_helper_release
     log "import-relation: '$name' reproduced from $file"

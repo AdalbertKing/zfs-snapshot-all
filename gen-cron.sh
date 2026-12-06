@@ -5172,8 +5172,10 @@ install_crontab() {
 # not a match: an account cannot read root's crontab, so this guard is root's, the identity
 # that can see the others (owner's order: compare identity, not line text).
 cron_job_names() {   # <crontab or block file> -> the zfs-job.sh names of the lines that RUN
-    grep -vE '^[[:space:]]*#' "$1" 2>/dev/null \
-        | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
+    # pipefail is on: grep finding nothing (rc 1) is an empty list, not a failure -- an empty
+    # crontab's list could not be published (localbackup on CI, B02 round 2); rc 2 still fails.
+    { grep -vE '^[[:space:]]*#' "$1" || [ $? -eq 1 ]; } \
+        | { grep -oE 'zfs-job\.sh "[^"]+"' || [ $? -eq 1 ]; } | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
 }
 cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
     local d u
