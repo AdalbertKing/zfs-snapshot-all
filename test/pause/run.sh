@@ -110,6 +110,8 @@ EOF
 chmod +x "$TMPD/bin/mktemp"
 
 mkdir -p "$TMPD/locks"
+chmod +t "$TMPD/locks"; : > "$TMPD/locks/cron-inventory.lock"; printf 'root\n' > "$TMPD/locks/inventory.accounts"; chmod 0644 "$TMPD/locks/cron-inventory.lock" "$TMPD/locks/inventory.accounts"   # root's lock and index of accounts, as deploy.sh leaves them (B02 F2 round 3)
+export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"   # ...made by this suite, not by root
 export PATH="$TMPD/bin:$PATH"
 export CRONTAB_DIR="$TMPD/tabs"
 export CRON_LOCK_DIR="$TMPD/locks"

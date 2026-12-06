@@ -149,6 +149,21 @@ names_dir() { [ "$(repoint "$1" "$DIR" "$DIR.x")" != "$1" ]; }   # LINE names $D
 # returns 1 with cron's message in CRONTAB_ERR -- never read as "no crontab" (#1313): the caller
 # would otherwise move the directory, repoint nothing and clone new scripts under old paths.
 CRONTAB_ERR=""
+# The job identities in a crontab file (REV-20261206-B02 F2): the zfs-job.sh names of the lines
+# that run (<what>=run) or of those plus the ones deploy.sh --pause commented out (<what>=held).
+# install.sh writes root's crontab without lib-cron (the package is not in place yet), so it
+# proves here what lib-cron's cron_write proves: no write starts or reserves a name it did not
+# hold. A path rewrite never changes a name; a crontab that changed meanwhile is refused.
+job_ids() {   # <file> <run|held>
+    local f="$1"
+    { if [ "$2" = held ]; then sed 's/^#ZSA-PAUSED#//' "$f"; else cat "$f"; fi; } \
+        | { grep -vE '^[[:space:]]*#' || :; } | { grep -oE 'zfs-job\.sh "[^"]+"' || :; } | LC_ALL=C sort -u
+}
+ids_subset() {   # <new file> <current file> -> 0 when new starts and holds nothing current does not
+    [ -z "$(LC_ALL=C comm -23 <(job_ids "$1" run) <(job_ids "$2" run))" ] \
+        && [ -z "$(LC_ALL=C comm -23 <(job_ids "$1" held) <(job_ids "$2" held))" ]
+}
+
 read_root_crontab() {
     local err rc
     err="$(crontab -u root -l 2>&1 >"$1")"; rc=$?
@@ -192,6 +207,8 @@ move_old() {
     say "old scripts moved: $DIR -> $old"
     if [ "$n" -gt 0 ]; then
         cur="$(mktemp)" || { rm -f "$new"; undo_move "$old" "$bak" "$had" "mktemp failed"; }
+        ids_subset "$new" "$bak" \
+            || { rm -f "$new" "$cur"; undo_move "$old" "$bak" "$had" "repointing changed the job names in root's crontab (a bug)"; }
         if ! crontab -u root "$new"; then
             rm -f "$new" "$cur"; undo_move "$old" "$bak" "$had" "crontab could not be installed"
         fi
@@ -211,7 +228,9 @@ undo_move() {
     f="$(mktemp)" || f=/dev/null
     if ! read_root_crontab "$f" || ! cmp -s "$f" "$bak"; then
         cr=ok
-        if [ "$had" = 1 ]; then
+        if [ "$had" = 1 ] && [ "$f" != /dev/null ] && ! ids_subset "$bak" "$f"; then
+            cr="NOT RESTORED -- root's crontab changed meanwhile and the saved one would start jobs it does not run now (another account may run them); compare, then restore by hand: crontab $bak"
+        elif [ "$had" = 1 ]; then
             crontab -u root "$bak" 2>/dev/null || cr="FAILED -- restore it by hand: crontab $bak"
         else
             crontab -u root -r 2>/dev/null || cr="FAILED -- remove it by hand: crontab -r"

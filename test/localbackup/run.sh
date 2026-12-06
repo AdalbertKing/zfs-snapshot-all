@@ -41,6 +41,7 @@ export CRON_LOCK_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"; chmod +t "$CRON_L
 # (B02 F2: without it a non-root install, here the CI runner, refuses).
 : > "$CRON_LOCK_DIR/jobs.root.names"
 export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"   # ...made by this suite, not by root
+chmod +t "$CRON_LOCK_DIR"; : > "$CRON_LOCK_DIR/cron-inventory.lock"; printf 'root\n' > "$CRON_LOCK_DIR/inventory.accounts"; chmod 0644 "$CRON_LOCK_DIR/cron-inventory.lock" "$CRON_LOCK_DIR/inventory.accounts"   # root's lock and index of accounts, as deploy.sh leaves them (B02 F2 round 3)
 PASS=0; FAIL=0
 ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }

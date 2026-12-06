@@ -110,6 +110,11 @@ fi
 # process dies) would poison every run after it. $TMPD is fresh every time and
 # is removed on exit regardless of how the run ends.
 mkdir -p "$TMPD/locks"; chmod +t "$TMPD/locks"  # sticky, as deploy.sh makes it (B02 F2)
+inv_fixture() {   # <lock dir> -- root's lock, root's (empty) list and the index of accounts, as deploy.sh leaves them (B02 F2 round 3)
+    chmod +t "$1"; : > "$1/cron-inventory.lock"; [ -e "$1/jobs.root.names" ] || : > "$1/jobs.root.names"
+    printf 'root\n' > "$1/inventory.accounts"; chmod 0644 "$1/cron-inventory.lock" "$1/jobs.root.names" "$1/inventory.accounts"
+}
+inv_fixture "$TMPD/locks"
 export PATH="$TMPD/bin:$PATH" CRONTAB_DIR="$TMPD/tabs" CRONTAB_MODE=ok CRON_LOCK_DIR="$TMPD/locks"
 # The host's own cron spool is never read: as root (pve9) the cross-account check (B02 F2) would
 # otherwise meet the host's real accounts. A directory that does not exist = no other account.
@@ -912,7 +917,7 @@ echo "--------------------------------------------"
 # gen-cron's own, which V does not touch.
 W_LOCKS="$TMPD/w-locks"; mkdir -p "$W_LOCKS" "$TMPD/w-tabs"; chmod +t "$W_LOCKS"  # sticky, as deploy.sh makes it (B02 F2)
 # Root's published job list (B02 F2), empty: a non-root runner (CI) may install here.
-: > "$W_LOCKS/jobs.root.names"
+: > "$W_LOCKS/jobs.root.names"; inv_fixture "$W_LOCKS"
 cat > "$TMPD/w.conf" <<'EOF'
 [defaults]
 	host_label = w
@@ -1117,6 +1122,7 @@ fi
 # crontab, so it compares against the job names root PUBLISHED in the shared lock directory --
 # and without that list it refuses, because it cannot prove there is no duplicate.
 CAL="$TMPD/ca-locks"; CAT2="$CA/tabs2"; mkdir -p "$CAL" "$CAT2"; chmod +t "$CAL"  # sticky, as deploy.sh makes it (B02 F2)
+inv_fixture "$CAL"; rm -f "$CAL/jobs.root.names"   # the index names root; its list is what CA4 lacks
 ca_names() {   # <config> -> the job names gen-cron renders for it
     REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" 2>/dev/null \
         | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
@@ -1162,9 +1168,13 @@ else
     bad "CA7 a job list that cannot be published refuses the install, and nothing is written" "rc=$ca_rc $out"
 fi
 rmdir "$CAL/jobs.causer.names"
-# CA8: a root list whose owner is not root's uid (replaced by an account, on a directory that was
-# not yet sticky) is not root's list: refused, and the message says so.
-out=$(ZFS_CRON_INVENTORY_ROOT_UID=99999 ca_install_user "$CA/a.conf"); ca_rc=$?
+# CA8: a root list that is not root's own file (here a second hard link to it: a list an account
+# could have linked in before the directory was sticky) is not root's list: refused, and the
+# message says so. (Round 3: the lock itself is checked against root's uid, so the uid stand-in
+# can no longer be moved for the list alone.)
+ln "$CAL/jobs.root.names" "$CAL/.root-list-link"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+rm -f "$CAL/.root-list-link"
 if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'not their account' && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
     ok "CA8 a root list not owned by root refuses the install, and nothing is written"
 else
@@ -1258,7 +1268,7 @@ else
     cb_as root --uninstall >/dev/null 2>&1; rm -f "$CB/locks/jobs.root.names" "$CB/locks/jobs.root.names".*
     cb_as root --publish-inventory >/dev/null 2>&1
     cb_names > "$CB/j.names"; chmod 0644 "$CB/j.names"
-    [ -e "$CB/locks/cron-inventory.lock" ] || install -m 0664 -o root /dev/null "$CB/locks/cron-inventory.lock"   # old code never creates it
+    [ -e "$CB/locks/cron-inventory.lock" ] || install -m 0644 -o root /dev/null "$CB/locks/cron-inventory.lock"   # old code never creates it
     (   exec {hold}<"$CB/locks/cron-inventory.lock"; flock "$hold"
         : > "$CB/held"; sleep 3
         install -m 0644 -o root "$CB/j.names" "$CB/locks/jobs.root.names"   # root's write lands
