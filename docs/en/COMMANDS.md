@@ -254,6 +254,7 @@ given number of hours/days/weeks/months/years are deleted. `-G` turns on the GFS
 gen-cron.sh -c CONFIG              # print the block, install nothing
 gen-cron.sh -c CONFIG --install    # install/replace the managed block
 gen-cron.sh --uninstall            # remove the block (the config stays)
+gen-cron.sh --publish-inventory    # as root: publish root's job names for delegated installs
 ```
 
 Run **as the relation's account**, not as root: `REPO_DIR` comes from

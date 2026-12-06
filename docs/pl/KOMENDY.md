@@ -256,6 +256,7 @@ podana liczba godzin/dni/tygodni/miesięcy/lat. `-G` włącza drabinę GFS.
 gen-cron.sh -c CONFIG              # wypisz blok, nic nie instaluj
 gen-cron.sh -c CONFIG --install    # zainstaluj/zamień zarządzany blok
 gen-cron.sh --uninstall            # zdejmij blok (config zostaje)
+gen-cron.sh --publish-inventory    # jako root: opublikuj nazwy zadań roota dla kont delegowanych
 ```
 
 Uruchamiaj **jako konto relacji**, nie jako root — `REPO_DIR` bierze się z tego,

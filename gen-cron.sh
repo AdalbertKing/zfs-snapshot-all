@@ -5230,7 +5230,7 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason
     if [ -n "$found" ]; then
         {
             echo "gen-cron.sh: error: $CONFIG schedules jobs that already run from another account's crontab"
-            echo "(the same relation, tier and kind -- installed twice, they run twice, whatever the minute):"
+            echo "(the same host, template, tier, kind and label -- installed twice, they run twice, whatever the minute):"
             printf '%s' "$found"
             echo "Nothing was installed; every crontab is as it was. Remove the relation from one account first."
         } >&2
