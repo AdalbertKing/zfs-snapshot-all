@@ -949,3 +949,7 @@ PENDING-MERGE, INCOMPLETE albo pytaniem S8; budżet wywołań; punkt wznowienia)
 Po teście 1.0.44 na labie (usterki #169-#176 w UWAGACH) wykonawca zapytał: „Wydać paczkę z
 poprawkami #169–#176 czy najpierw robimy wariant 2 GUI do końca?”. Właściciel: „Wydać”. Słowo
 wydania (WORKFLOW S7.2) dla zakresu REV-20261206-B02; publikacja po werdykcie APPROVED tego REV.
+
+Rozszerzenie zakresu (2026-12-06, wieczór): lab przed wydaniem znalazł usterki układu blokad B02
+(REV-20261206-B03, PR #1541). Wykonawca: „Wydaję 1.0.45 z B03 zaraz po zatwierdzeniu przez
+recenzenta?”. Właściciel: „tak”. Słowo wydania obejmuje B02 + B03; publikacja po APPROVED B03.
