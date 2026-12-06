@@ -215,6 +215,18 @@ out="$(fc_run 'hdd/copyA,hdd/copyB' 'hdd/w1,hdd/w1' '' '')" && \
         *) bad "fromcopy: two copies may not land on one destination" "$out" ;;
     esac
 
+# ---- a duplicate is named in the operator's own numbering (lab 2026-12-06) --
+# A parent (position 1) and its child given again (position 2): the child is
+# already brought along by the parent. The old message quoted indexes of the
+# EXPANDED list ("positions 2 and 4"), numbers nobody typed.
+printf 'hdd/rodzic\nhdd/rodzic/d0\nhdd/rodzic/d1\n' > "$FC/exists"
+out="$(fc_run 'hdd/rodzic,hdd/rodzic/d0' 'hdd/w1,hdd/x' '' '')" && \
+    bad "fromcopy: a child given again under its parent is named by the operator's positions" "it accepted the duplicate" || \
+    case "$out" in
+        *"under position 1"*"position 2"*) ok "fromcopy: a child given again under its parent is named by the operator's positions" ;;
+        *) bad "fromcopy: a child given again under its parent is named by the operator's positions" "$out" ;;
+    esac
+
 # ---- CHILDREN COME ALONG ---------------------------------------------------
 # Found on the LAB, on this function the hour it shipped: naming a parent
 # restored the parent alone and printed "Odtworzenie OK" while the two disks
