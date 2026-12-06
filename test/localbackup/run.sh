@@ -1618,6 +1618,9 @@ if ! command -v flock >/dev/null 2>&1; then
     echo "SKIP uninstall cases (no flock on this machine -- the crontab writer needs it)"
 else
 UWORK="$WORK/uninstall"; mkdir -p "$UWORK/bin" "$UWORK/locks"
+# root's lock and index, as deploy.sh leaves them: uninstall takes the inventory lock (B02 F2 round 3)
+chmod +t "$UWORK/locks"; : > "$UWORK/locks/cron-inventory.lock"; : > "$UWORK/locks/jobs.root.names"; echo root > "$UWORK/locks/inventory.accounts"
+chmod 0644 "$UWORK/locks/cron-inventory.lock" "$UWORK/locks/jobs.root.names" "$UWORK/locks/inventory.accounts"
 printf '# BEGIN zfs-backup-managed\n# Source: /etc/x.conf -- do not edit\n1 * * * * /bin/true\n# END zfs-backup-managed\n7 7 * * * /root/mine.sh\n' > "$UWORK/tab"
 # lib-cron writes with `crontab <file>` -- a FILENAME argument, not stdin. A
 # stub that reads stdin instead silently stores an empty crontab, the writer's
