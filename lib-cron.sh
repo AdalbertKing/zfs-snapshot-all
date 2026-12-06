@@ -135,13 +135,6 @@ cron_is_self() {   # <user>
 # already used for ALERT_SHARED_DIR -- see deploy.sh's Phase 4. If it is ever
 # missing or unwritable, that is refused, not silently redirected elsewhere.
 CRON_LOCK_DIR="${CRON_LOCK_DIR:-/var/lib/zfs-snapshot-all/locks}"
-# The cross-account job inventory (REV-20261206-B03) has its OWN root-owned 3775 directory, directly
-# under /var/lib: the lock directory sits in the shared alert directory, which is 2775 and must stay
-# so (the digest moves the queue away and an account may create the next one), and a group-writable
-# parent without the sticky bit would let a member rename the inventory's directory away. Sticky on
-# the lock directory itself (round 2 of B02) stopped root opening a lock file an account created
-# first wherever fs.protected_regular=2 (Debian 13), so the lock directory is 2775 again.
-CRON_INVENTORY_DIR="${CRON_INVENTORY_DIR:-/var/lib/zfs-snapshot-all-inventory}"
 CRON_LOCK_TIMEOUT="${CRON_LOCK_TIMEOUT:-10}"
 declare -gA CRON_LOCK_FD=()
 
@@ -219,7 +212,7 @@ cron_lock_acquire() {   # <user>  -> 0 held, 1 refused (CRON_ERR set)
         return 1
     fi
     if [ ! -d "$CRON_LOCK_DIR" ] || [ ! -w "$CRON_LOCK_DIR" ]; then
-        CRON_ERR="the shared lock directory $CRON_LOCK_DIR is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to write rather than silently choosing a different lock namespace another writer would not share. Run deploy.sh to (re)create it (2775 root:zfsalert)."
+        CRON_ERR="the shared lock directory $CRON_LOCK_DIR is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to write rather than silently choosing a different lock namespace another writer would not share. Run deploy.sh to (re)create it (3775 root:zfsalert)."
         return 1
     fi
     path=$(cron_lock_path "$user")
@@ -379,8 +372,7 @@ cron_write() {   # <user> <infile>  -> 0 ok, 1 failed
 # library write ends in cron_write, and cron_write enforces it (cron_write_guard): a writer
 # that does not take the lock is refused, never let through.
 #
-# The lock: cron-inventory.lock in CRON_INVENTORY_DIR (its own directory, not the lock directory),
-# root:root 0644, created only by root
+# The lock: cron-inventory.lock in CRON_LOCK_DIR, root:root 0644, created only by root
 # (cron_inventory_provision). The directory is root-owned 3775: the sticky bit keeps a member
 # from deleting or renaming another account's file there, root's lock and lists included.
 # Every opener checks the descriptor it LOCKED is the root-owned file at the path, after
@@ -398,9 +390,9 @@ CRON_INV_DEPTH=0
 cron_inv_root_uid() { printf '%s' "${ZFS_CRON_INVENTORY_ROOT_UID:-0}"; }
 cron_inv_acting_root() { [ "$(id -u)" -eq 0 ]; }
 cron_pause_state_dir() { printf '%s' "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}"; }
-cron_inventory_path() { printf '%s/jobs.%s.names' "$CRON_INVENTORY_DIR" "$1"; }   # <account>
-cron_inventory_index_path() { printf '%s/inventory.accounts' "$CRON_INVENTORY_DIR"; }
-cron_inventory_lock_path() { printf '%s/cron-inventory.lock' "$CRON_INVENTORY_DIR"; }
+cron_inventory_path() { printf '%s/jobs.%s.names' "$CRON_LOCK_DIR" "$1"; }   # <account>
+cron_inventory_index_path() { printf '%s/inventory.accounts' "$CRON_LOCK_DIR"; }
+cron_inventory_lock_path() { printf '%s/cron-inventory.lock' "$CRON_LOCK_DIR"; }
 
 # The zfs-job.sh names of the lines that RUN. pipefail may be on: grep finding nothing (rc 1)
 # is an empty list, not a failure; rc 2 still fails.
@@ -485,14 +477,14 @@ cron_inventory_trusted() {   # <list file> <account> -> 0 when it is that accoun
     cron_inv_file_trusted "$1" "$want"
 }
 
-# The inventory directory and every directory above it: changeable only by root -- or, sticky, only
+# The lock directory and every directory above it: changeable only by root -- or, sticky, only
 # by each entry's own owner. Otherwise whoever can write there can replace the lock or a list.
 cron_inv_dir_safe() {   # -> 0; 1 with CRON_ERR
-    local d="$CRON_INVENTORY_DIR" st uid mode root
+    local d="$CRON_LOCK_DIR" st uid mode root
     root=$(cron_inv_root_uid)
-    case "$d" in /*) ;; *) CRON_ERR="the cron inventory directory '$d' is not an absolute path"; return 1 ;; esac
+    case "$d" in /*) ;; *) CRON_ERR="the cron lock directory '$d' is not an absolute path"; return 1 ;; esac
     if [ ! -d "$d" ] || [ -L "$d" ]; then
-        CRON_ERR="the cron inventory directory $d is missing or a symlink -- run deploy.sh"; return 1
+        CRON_ERR="the cron lock directory $d is missing or a symlink -- run deploy.sh"; return 1
     fi
     if [ ! -k "$d" ]; then
         CRON_ERR="$d has no sticky bit, so another account could delete or replace the job lists or the lock this install relies on -- nothing was installed. As root: chmod +t $d (deploy.sh and 'gen-cron.sh --publish-inventory' as root do it)."
@@ -509,7 +501,7 @@ cron_inv_dir_safe() {   # -> 0; 1 with CRON_ERR
         fi
         [ "$d" = / ] && break
         d=$(dirname -- "$d")
-        [ ! -L "$d" ] || { CRON_ERR="$d (above the cron inventory directory) is a symlink; refusing"; return 1; }
+        [ ! -L "$d" ] || { CRON_ERR="$d (above the cron lock directory) is a symlink; refusing"; return 1; }
     done
     return 0
 }
@@ -521,21 +513,21 @@ cron_inv_dir_safe() {   # -> 0; 1 with CRON_ERR
 cron_inventory_provision() {   # -> 0; 1 with CRON_ERR
     local f tmp dfd rc=0
     f=$(cron_inventory_lock_path)
-    if [ ! -d "$CRON_INVENTORY_DIR" ] || [ -L "$CRON_INVENTORY_DIR" ]; then
-        CRON_ERR="the cron inventory directory $CRON_INVENTORY_DIR is missing or a symlink -- run deploy.sh"; return 1
+    if [ ! -d "$CRON_LOCK_DIR" ] || [ -L "$CRON_LOCK_DIR" ]; then
+        CRON_ERR="the cron lock directory $CRON_LOCK_DIR is missing or a symlink -- run deploy.sh"; return 1
     fi
-    [ -k "$CRON_INVENTORY_DIR" ] || chmod +t "$CRON_INVENTORY_DIR" 2>/dev/null \
-        || { CRON_ERR="cannot set the sticky bit on $CRON_INVENTORY_DIR"; return 1; }
+    [ -k "$CRON_LOCK_DIR" ] || chmod +t "$CRON_LOCK_DIR" 2>/dev/null \
+        || { CRON_ERR="cannot set the sticky bit on $CRON_LOCK_DIR"; return 1; }
     cron_inv_lock_valid "$f" && return 0
-    { exec {dfd}<"$CRON_INVENTORY_DIR"; } 2>/dev/null || { CRON_ERR="cannot open $CRON_INVENTORY_DIR"; return 1; }
+    { exec {dfd}<"$CRON_LOCK_DIR"; } 2>/dev/null || { CRON_ERR="cannot open $CRON_LOCK_DIR"; return 1; }
     if ! flock -w "${CRON_INVENTORY_LOCK_WAIT:-60}" "$dfd"; then
-        exec {dfd}<&-; CRON_ERR="could not lock $CRON_INVENTORY_DIR to provision $f"; return 1
+        exec {dfd}<&-; CRON_ERR="could not lock $CRON_LOCK_DIR to provision $f"; return 1
     fi
     if ! cron_inv_lock_valid "$f"; then
         if [ -d "$f" ] && [ ! -L "$f" ]; then
             CRON_ERR="$f is a directory -- remove it by hand; refusing to guess what it is"; rc=1
-        elif ! tmp=$(mktemp "$CRON_INVENTORY_DIR/.cron-inventory.XXXXXX" 2>/dev/null) || ! chmod 0644 "$tmp"; then
-            CRON_ERR="cannot create the cron inventory lock in $CRON_INVENTORY_DIR"; rc=1; rm -f "${tmp:-}"
+        elif ! tmp=$(mktemp "$CRON_LOCK_DIR/.cron-inventory.XXXXXX" 2>/dev/null) || ! chmod 0644 "$tmp"; then
+            CRON_ERR="cannot create the cron inventory lock in $CRON_LOCK_DIR"; rc=1; rm -f "${tmp:-}"
         elif [ -e "$f" ] || [ -L "$f" ]; then
             mv -fT -- "$tmp" "$f" 2>/dev/null || { rm -f "$tmp"; CRON_ERR="cannot replace $f (not root's own)"; rc=1; }
             [ "$rc" -ne 0 ] || echo "cron inventory: replaced $f -- it was not a root-owned 0644 file" >&2
@@ -646,7 +638,7 @@ cron_inventory_conflicts() {   # <me> <names file>
                 [ -e "$(cron_inventory_path "$u")" ] || missing="$missing $u"
             done < "$idx"
         fi
-        for f in "$CRON_INVENTORY_DIR"/jobs.*.names; do
+        for f in "$CRON_LOCK_DIR"/jobs.*.names; do
             [ -e "$f" ] || [ -L "$f" ] || continue
             u=${f##*/jobs.}; u=${u%.names}
             [ "$u" = "$me" ] && continue
@@ -683,7 +675,7 @@ A list naming an account that no longer exists: remove it (as root)."
 # account, since only an account's own list is believed.
 cron_publish_names() {   # <account> <file of names> -> 1 when not written
     local tmp want
-    tmp=$(mktemp "$CRON_INVENTORY_DIR/.jobs.$1.XXXXXX" 2>/dev/null) || return 1
+    tmp=$(mktemp "$CRON_LOCK_DIR/.jobs.$1.XXXXXX" 2>/dev/null) || return 1
     if LC_ALL=C sort -u "$2" | sed '/^$/d' > "$tmp" && chmod 0644 "$tmp"; then
         if cron_inv_acting_root && [ "$1" != root ]; then
             want=$(cron_account_uid "$1") || { rm -f "$tmp"; return 1; }
@@ -726,7 +718,7 @@ cron_publish_all() {   # -> 1 when root's own list, a stale list's removal or th
         fi
     done
     idx=$(cron_inventory_index_path)
-    tmp=$(mktemp "$CRON_INVENTORY_DIR/.inventory.XXXXXX" 2>/dev/null) \
+    tmp=$(mktemp "$CRON_LOCK_DIR/.inventory.XXXXXX" 2>/dev/null) \
         && printf '%s\n' $accts > "$tmp" && chmod 0644 "$tmp" && mv -fT -- "$tmp" "$idx" \
         || { rm -f "${tmp:-}"; CRON_ERR="could not publish the index of accounts $idx"; rc=1; }
     return "$rc"
