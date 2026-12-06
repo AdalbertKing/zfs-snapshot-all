@@ -1304,6 +1304,20 @@ case "$(ORDERS_SINCE=2026-12-06T00:00:00Z "$LI" "$LED" "$sha2" "" "$MB" 35)" in 
   *) bad "issue V6.3: an order older than ORDERS_SINCE is not listed" "" ;; esac
 case "$("$LI" "$LED" "$sha2" "" "$MB" 35)" in *"<details><summary>Full ledger</summary>"*) ok "issue V6.3: the orders section keeps the folded ledger after it" ;;
   *) bad "issue V6.3: the orders section keeps the folded ledger after it" "" ;; esac
+# V6.4 (Reviewer and Owner, #1383 2026-12-06): a cycle that stops before its move is done
+# leaves an INCOMPLETE checkpoint to itself. It is listed like an order, marked "resume
+# first", until the usual Ack line names it with the Pull Request that finished the move.
+IL=https://github.com/o/r/issues/1383#issuecomment-9100
+inc="9100${T}2026-12-06T10:00:00Z${T}${IL}${T}1${T}To: Reviewer -- INCOMPLETE${T}call budget: REV-20990101-001 @abc, next: write the verdict${T}"
+mbox "$inc"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 36)" in *"| [9100](${IL}) | **Reviewer** (INCOMPLETE: resume first) | 2026-12-06T10:00 | call budget: REV-20990101-001 @abc, next: write the verdict |"*) ok "issue V6.4: an INCOMPLETE checkpoint is listed, marked resume first" ;;
+  *) bad "issue V6.4: an INCOMPLETE checkpoint is listed, marked resume first" "$("$LI" "$LED" "$sha2" "" "$MB" 36)" ;; esac
+mbox "$inc" "9101${T}2026-12-06T10:40:00Z${T}https://x/c101${T}1${T}To: Claude -- FYI${T}verdict PR${T}Ack $IL $PL"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 37)" in *"[9100]"*) bad "issue V6.4: the Ack with the finishing Pull Request clears the checkpoint" "" ;;
+  *) ok "issue V6.4: the Ack with the finishing Pull Request clears the checkpoint" ;; esac
+mbox "$inc" "9101${T}2026-12-06T10:40:00Z${T}https://x/c101${T}1${T}To: Claude -- FYI${T}resumed, still working${T}"
+case "$("$LI" "$LED" "$sha2" "" "$MB" 37)" in *"[9100]"*) ok "issue V6.4: a later note without the Ack line leaves the checkpoint listed" ;;
+  *) bad "issue V6.4: a later note without the Ack line leaves the checkpoint listed" "" ;; esac
 
 # ---- test/review-merge.sh: a verdict reaches main without waiting (Workflow V6 S3) ----
 # Over a stand-in `gh` and a scratch origin. The controls the Reviewer asked for on PR

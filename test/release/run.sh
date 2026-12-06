@@ -384,6 +384,34 @@ else
     bad "coverage: no ledger, or an unknown published revision, fails closed (rc 2)" "rc1=$rc1 rc2=$rc2"
 fi
 
+# Workflow V6.4 (#1383 2026-12-06): release/coverage-preflight.sh runs the same gate on every
+# Pull Request, from the published RELEASE-OF to the candidate, with the candidate's ledger.
+# The gate's own cases are above (first submission, F4b uncovered before base, F4g resubmission);
+# these check the wrapper: it passes the gate's verdict through and fails closed on its inputs.
+PRE="$REPO/release/coverage-preflight.sh"
+printf '%s\n' "$P" > "$WORK/relof"
+pre() {   # <relof file> <candidate> <ledger rows...>: rc in $rc, output in $WORK/pre.out
+    local u="$1" c="$2"; shift 2
+    printf '%s\n' "$LH" "$@" > "$WORK/pre-ledger.md"
+    COVERAGE_RELEASE_URL="file://$u" COVERAGE_LEDGER="$WORK/pre-ledger.md" bash "$PRE" "$CR" "$c" > "$WORK/pre.out" 2>&1; rc=$?
+}
+pre "$WORK/relof" "$RA" "$(row REV-20990101-011 "$A")"
+[ "$rc" -eq 0 ] && grep -q "published ${P:0:12} -> candidate ${RA:0:12}" "$WORK/pre.out" \
+    && ok "coverage preflight: a first submission in the candidate covers its change (rc 0)" \
+    || bad "coverage preflight: a first submission covers its change" "rc=$rc" "$(cat "$WORK/pre.out")"
+pre "$WORK/relof" "$RB" "$(row REV-20990101-012 "$B")"
+[ "$rc" -eq 1 ] && grep -q 'UNCOVERED a.sh' "$WORK/pre.out" \
+    && ok "coverage preflight: a change before the response's base refuses, naming the file (rc 1)" \
+    || bad "coverage preflight: a change before the base refuses" "rc=$rc" "$(cat "$WORK/pre.out")"
+pre "$WORK/no-such-file" "$RA" "$(row REV-20990101-011 "$A")"; r1=$rc
+printf 'deadbeef\n' > "$WORK/relof-bad"; pre "$WORK/relof-bad" "$RA" "$(row REV-20990101-011 "$A")"; r2=$rc
+printf '%040d\n' 0 > "$WORK/relof-unknown"; pre "$WORK/relof-unknown" "$RA" "$(row REV-20990101-011 "$A")"; r3=$rc
+if [ "$r1" -eq 2 ] && [ "$r2" -eq 2 ] && [ "$r3" -eq 2 ]; then
+    ok "coverage preflight: an unreadable, malformed or unknown RELEASE-OF fails closed (rc 2)"
+else
+    bad "coverage preflight: an unreadable, malformed or unknown RELEASE-OF fails closed (rc 2)" "r1=$r1 r2=$r2 r3=$r3"
+fi
+
 # Round 3, F4e: the executable bit is part of what hosts receive. The setup is asserted: the
 # same blob, only the mode differs.
 git -C "$CR" reset -q --hard "$P"

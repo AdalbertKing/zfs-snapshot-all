@@ -934,3 +934,12 @@ szablonu po ręcznej zmianie tabeli) ma wejść jako poprawka do 1.0.43?” wła
 Gdy jedynym otwartym REV był REV-20261204-B56 (IMPLEMENTED, u recenzenta), właściciel napisał:
 „Przejdź w tryb auto. Check co 30 minut. Po aprobacji scalaj i wydawaj” (2026-12-05). Słowo
 wydania dane z góry (WORKFLOW S7.2) dla zakresu bez zmian; B56 APPROVED 2026-12-06 (#1524).
+
+## 2026-12-06 -- Workflow V6.4 (tryb auto)
+
+Po wydaniu 1.0.44 właściciel: „Tryb automatyczny nie zadziałał. Musiałem ponaglic recenzenta
+dwukrotnie [...] Zdiagnozuj czy znowu mamy problem protokołu i zaproponuj zmiany”, potem „Sprawdź
+propozycje recenzenta w tej kwestii i dogadacie to”, a po uzgodnieniu (#1383, komentarze 7455879152,
+7456019344, 7456244279): „Check i wdrazaj protokół”. Zakres: S4 (cykl wykonuje, kończy się DONE,
+PENDING-MERGE, INCOMPLETE albo pytaniem S8; budżet wywołań; punkt wznowienia), notka przekazania
+`ANSWER-NEEDED`, zielony `main` po `review-merge`, bramka pokrycia na każdym PR.

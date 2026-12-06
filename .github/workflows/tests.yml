@@ -113,6 +113,20 @@ jobs:
           grep -E '^\| REV-[^|]*\| (OPEN|IMPLEMENTED|DESIGN-[A-Z-]+) ' "$RUNNER_TEMP/ledger.md" || echo "(none)"
           cat "$RUNNER_TEMP/ledger.md" >> "$GITHUB_STEP_SUMMARY"
 
+  coverage:
+    name: review coverage since the published release
+    runs-on: ubuntu-latest
+    # Workflow V6.4 (#1383 2026-12-06): 1.0.44 was refused by the coverage gate only at
+    # publication, and a batch had to be reviewed first. The same gate, on this head with the
+    # ledger derived here (a Pull Request's new response counts), names an uncovered shipped
+    # file while its package is still open. Not a need of review-merge: an implementer's gap
+    # must not hold up a verdict. Fails closed (release/coverage-preflight.sh).
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: bash release/coverage-preflight.sh . "$(git rev-parse HEAD)"
+
   release:
     name: release package builds (manifest, scrub)
     runs-on: ubuntu-latest
