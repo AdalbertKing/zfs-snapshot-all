@@ -5151,6 +5151,8 @@ install_crontab() {
     if [ "$rc" -ne 0 ]; then
         die "$CRON_ERR"
     fi
+    cron_publish_inventory "$me" \
+        || echo "gen-cron.sh: WARNING: could not publish this crontab's job names to $(cron_inventory_path "$me") -- an install from another account cannot see them" >&2
     if [ "${CRON_CHANGED:-1}" -eq 0 ]; then
         echo "gen-cron.sh: no changes -- crontab already up to date" >&2
         return 0
@@ -5182,27 +5184,68 @@ cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
         break
     done | LC_ALL=C sort -u
 }
-cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the list on stderr) on a duplicate
-    local me="$1" body="$2" names u other dup found=""
-    [ "$(id -u)" -eq 0 ] || return 0
+# THE OTHER DIRECTION (REV-20261206-B02 F2): an account cannot read root's crontab, and cannot
+# list the cron spool. So every install publishes the job names of the crontab it leaves behind
+# in the shared lock directory (cron_publish_inventory: jobs.<account>.names, written by that
+# account, 2775 root:zfsalert), and a non-root install compares against what the others
+# published. Root's list is the one that matters there; without it root's jobs cannot be seen,
+# and that is a refusal, not a pass -- zfs-backup.sh publishes it (as root) before every install
+# it runs for an account, and `gen-cron.sh --publish-inventory` as root does it by hand.
+cron_inventory_path() { printf '%s/jobs.%s.names' "$CRON_LOCK_DIR" "$1"; }   # <account>
+cron_publish_inventory() {   # <me> -- the job names of my crontab as it is now; 1 when not written
+    local me="$1" tab tmp
+    tab=$(mktemp) || return 1
+    cron_read "$me" "$tab" || { rm -f "$tab"; return 1; }
+    tmp=$(mktemp "$CRON_LOCK_DIR/.jobs.$me.XXXXXX" 2>/dev/null) || { rm -f "$tab"; return 1; }
+    cron_job_names "$tab" > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$(cron_inventory_path "$me")" \
+        || { rm -f "$tab" "$tmp"; return 1; }
+    rm -f "$tab"
+}
+cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason on stderr) on a duplicate or no proof
+    local me="$1" body="$2" names u other dup found="" blind="" f
     names=$(cron_job_names "$body")
     [ -n "$names" ] || return 0
-    for u in $(cron_other_accounts "$me"); do
-        other=$(mktemp) || return 0
-        if crontab -u "$u" -l > "$other" 2>/dev/null; then
-            dup=$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(cron_job_names "$other"))
+    other=$(mktemp) || return 1
+    if [ "$(id -u)" -eq 0 ]; then
+        # Root reads every account's crontab itself; one it cannot read is not proof of absence.
+        for u in $(cron_other_accounts "$me"); do
+            if crontab -u "$u" -l > "$other" 2>/dev/null; then
+                dup=$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(cron_job_names "$other"))
+                [ -n "$dup" ] && found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
+            else
+                blind="$blind $u"
+            fi
+        done
+    else
+        [ -r "$(cron_inventory_path root)" ] || blind=" root"
+        for f in "$CRON_LOCK_DIR"/jobs.*.names; do
+            [ -r "$f" ] || continue
+            u=${f##*/jobs.}; u=${u%.names}
+            [ "$u" = "$me" ] && continue
+            dup=$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(LC_ALL=C sort -u "$f"))
             [ -n "$dup" ] && found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
-        fi
-        rm -f "$other"
-    done
-    [ -z "$found" ] && return 0
-    {
-        echo "gen-cron.sh: error: $CONFIG schedules jobs that already run from another account's crontab"
-        echo "(the same relation, tier and kind -- installed twice, they run twice, whatever the minute):"
-        printf '%s' "$found"
-        echo "Nothing was installed; every crontab is as it was. Remove the relation from one account first."
-    } >&2
-    return 1
+        done
+    fi
+    rm -f "$other"
+    if [ -n "$found" ]; then
+        {
+            echo "gen-cron.sh: error: $CONFIG schedules jobs that already run from another account's crontab"
+            echo "(the same relation, tier and kind -- installed twice, they run twice, whatever the minute):"
+            printf '%s' "$found"
+            echo "Nothing was installed; every crontab is as it was. Remove the relation from one account first."
+        } >&2
+        return 1
+    fi
+    if [ -n "$blind" ]; then
+        {
+            echo "gen-cron.sh: error: the jobs of${blind} cannot be seen from '$me', so this install cannot prove"
+            echo "it does not duplicate them. Nothing was installed. As root, run once:"
+            echo "    $SCRIPT_DIR/gen-cron.sh --publish-inventory"
+            echo "(zfs-backup.sh does that itself before every install it runs for an account), then retry."
+        } >&2
+        return 1
+    fi
+    return 0
 }
 ###############################################################################
 #END 5
@@ -5499,6 +5542,12 @@ while [ $# -gt 0 ]; do
             CONFIG="$2"; shift 2 ;;
         --install) INSTALL=1; shift ;;
         --uninstall) UNINSTALL=1; shift ;;
+        # The job names of this account's crontab, into the shared lock directory, and exit:
+        # what a delegated account's install compares against (cron_cross_account_duplicates).
+        --publish-inventory)
+            cron_publish_inventory "$(id -un)" \
+                || { echo "gen-cron.sh: error: could not publish to $(cron_inventory_path "$(id -un)")" >&2; exit 1; }
+            exit 0 ;;
         --migrate-recursion) MIGRATE=1; shift ;;
         --reconcile) RECONCILE=1; shift ;;
         # The full replica commands even when a line is over cron's limit --
@@ -5905,6 +5954,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     if ! cron_block_remove "$_me" zfs-backup-managed; then
         die "$CRON_ERR"
     fi
+    cron_publish_inventory "$_me" || :
     if [ "${CRON_CHANGED:-1}" -eq 0 ]; then
         echo "gen-cron.sh: no managed block in ${_me}'s crontab -- nothing to remove" >&2
         exit 0

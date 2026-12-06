@@ -6351,6 +6351,12 @@ gencron_as_target() {   # <args...>
         bash "$GENCRON" "$@"
         return $?
     fi
+    # The account cannot read root's crontab: root's job names go to the shared inventory first,
+    # or the account's install refuses for want of proof (REV-20261206-B02 F2, gen-cron.sh).
+    if [ "$(id -u)" -eq 0 ]; then
+        bash "$GENCRON" --publish-inventory \
+            || warn "could not publish root's cron job names -- '$u''s install will refuse until root's are published (gen-cron.sh --publish-inventory as root)"
+    fi
     local home; home=$(getent passwd "$u" | cut -d: -f6)
     [ -n "$home" ] || { warn "no home directory for '$u' -- cannot resolve its alert paths"; return 1; }
 

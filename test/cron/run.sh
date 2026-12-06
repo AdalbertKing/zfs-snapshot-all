@@ -1104,6 +1104,43 @@ EOF
     fi
 fi
 
+# CA4-CA6 (REV-20261206-B02 F2, the other direction): a delegated account cannot read root's
+# crontab, so it compares against the job names root PUBLISHED in the shared lock directory --
+# and without that list it refuses, because it cannot prove there is no duplicate.
+CAL="$TMPD/ca-locks"; CAT2="$CA/tabs2"; mkdir -p "$CAL" "$CAT2"
+ca_names() {   # <config> -> the job names gen-cron renders for it
+    REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" 2>/dev/null \
+        | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
+}
+ca_install_user() {   # <config> -> output, as uid 1000
+    PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+        REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" --install 2>&1
+}
+printf '%s\n' '# a human wrote this' > "$CAT2/$(id -un)"
+ca_b="$(cksum < "$CAT2/$(id -un)")"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'cannot be seen' && [ "$(cksum < "$CAT2/$(id -un)")" = "$ca_b" ]; then
+    ok "CA4 a delegated install with no list of root's jobs refuses, and nothing is written"
+else
+    bad "CA4 a delegated install with no list of root's jobs refuses, and nothing is written" "rc=$ca_rc $out"
+fi
+ca_names "$CA/a.conf" > "$CAL/jobs.root.names"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'already run from another account' \
+   && printf '%s' "$out" | grep -q '  root: ' && [ "$(cksum < "$CAT2/$(id -un)")" = "$ca_b" ]; then
+    ok "CA5 a delegated install of a job root's list already names refuses, whatever the minute, and nothing is written"
+else
+    bad "CA5 a delegated install of a job root's list already names refuses, whatever the minute, and nothing is written" "rc=$ca_rc $out"
+fi
+ca_names "$CA/b.conf" > "$CAL/jobs.root.names"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+if [ "$ca_rc" -eq 0 ] && grep -q '^# BEGIN zfs-backup-managed' "$CAT2/$(id -un)" \
+   && [ -s "$CAL/jobs.$(id -un).names" ] && grep -qxF "$(ca_names "$CA/a.conf" | head -1)" "$CAL/jobs.$(id -un).names"; then
+    ok "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)"
+else
+    bad "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)" "rc=$ca_rc $out"
+fi
+
 # ---- X. the emitted job line witnesses its own run --------------------------
 #
 # Found live 2026-08-17. On 2026-08-09 pve2's weekly job for CT 103 fired and
