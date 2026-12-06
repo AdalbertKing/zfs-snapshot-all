@@ -212,7 +212,7 @@ cron_lock_acquire() {   # <user>  -> 0 held, 1 refused (CRON_ERR set)
         return 1
     fi
     if [ ! -d "$CRON_LOCK_DIR" ] || [ ! -w "$CRON_LOCK_DIR" ]; then
-        CRON_ERR="the shared lock directory $CRON_LOCK_DIR is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to write rather than silently choosing a different lock namespace another writer would not share. Run deploy.sh to (re)create it (2775 root:zfsalert)."
+        CRON_ERR="the shared lock directory $CRON_LOCK_DIR is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to write rather than silently choosing a different lock namespace another writer would not share. Run deploy.sh to (re)create it (3775 root:zfsalert)."
         return 1
     fi
     path=$(cron_lock_path "$user")
@@ -312,6 +312,8 @@ cron_read() {   # <user> <outfile>  -> 0 ok, 1 unreadable
 # honest confirmation is to look.
 cron_write() {   # <user> <infile>  -> 0 ok, 1 failed
     local who="$1" in="$2" back rc
+    # REV-20261206-B02 F2: no job name becomes active here unless no other account holds it.
+    cron_write_guard "$who" "$in" || return 1
     if cron_is_self "$who"; then
         crontab "$in" 2>/dev/null; rc=$?
     else
@@ -353,6 +355,411 @@ cron_write() {   # <user> <infile>  -> 0 ok, 1 failed
         return 1
     fi
     rm -f "$back"
+    # The exact list after the write. Failing here is safe: the list published before the write
+    # names everything written plus what it replaced, so other accounts refuse, not duplicate.
+    if [ "${CRON_INV_PUBLISH:-0}" = 1 ]; then
+        cron_publish_account "$who" \
+            || echo "cron inventory: warning: ${CRON_ERR:-could not publish} after writing ${who}'s crontab; the list still names every job written, so other accounts refuse rather than duplicate. Run 'gen-cron.sh --publish-inventory'." >&2
+        CRON_INV_PUBLISH=0
+    fi
+    return 0
+}
+
+# ---- cross-account job inventory (REV-20261206-B02 F2, design 2d75c732) ------
+# INVARIANT: a job name (`zfs-job.sh "<host> <tier> <kind> (<label>)"`) becomes ACTIVE in a
+# crontab only while its writer holds the ONE root-owned inventory lock and has proved that no
+# other account holds the name -- running, paused in a block, or saved by a full pause. Every
+# library write ends in cron_write, and cron_write enforces it (cron_write_guard): a writer
+# that does not take the lock is refused, never let through.
+#
+# The lock: cron-inventory.lock in CRON_LOCK_DIR, root:root 0644, created only by root
+# (cron_inventory_provision). The directory is root-owned 3775: the sticky bit keeps a member
+# from deleting or renaming another account's file there, root's lock and lists included.
+# Every opener checks the descriptor it LOCKED is the root-owned file at the path, after
+# flock -- an inode swapped while it waited is a refusal.
+#
+# The lists: jobs.<account>.names, each that account's own file (owner = its uid), naming
+# every job the account holds. inventory.accounts (root's) names the accounts root found the
+# last time it published them all; an account named there without a list of its own is a
+# refusal for every other account's install, not an empty one.
+#
+# ZFS_CRON_INVENTORY_ROOT_UID: the suites' stand-in for root's uid (a CI runner cannot create a
+# root-owned file); it only changes what the CALLER accepts as root's.
+CRON_INV_FD=""
+CRON_INV_DEPTH=0
+cron_inv_root_uid() { printf '%s' "${ZFS_CRON_INVENTORY_ROOT_UID:-0}"; }
+cron_inv_acting_root() { [ "$(id -u)" -eq 0 ]; }
+cron_pause_state_dir() { printf '%s' "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}"; }
+cron_inventory_path() { printf '%s/jobs.%s.names' "$CRON_LOCK_DIR" "$1"; }   # <account>
+cron_inventory_index_path() { printf '%s/inventory.accounts' "$CRON_LOCK_DIR"; }
+cron_inventory_lock_path() { printf '%s/cron-inventory.lock' "$CRON_LOCK_DIR"; }
+
+# The zfs-job.sh names of the lines that RUN. pipefail may be on: grep finding nothing (rc 1)
+# is an empty list, not a failure; rc 2 still fails.
+# A subshell with its own pipefail: a failed read or parse is a failure here whatever the
+# caller's options -- "no names" from a broken pipeline would be an empty proof (round 3 ruling).
+cron_job_names() (   # <crontab or block file>
+    set -o pipefail
+    { grep -vE '^[[:space:]]*#' "$1" || [ $? -eq 1 ]; } \
+        | { grep -oE 'zfs-job\.sh "[^"]+"' || [ $? -eq 1 ]; } | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
+)
+# ...plus the lines a block pause commented out (deploy.sh --pause): a paused job still holds
+# its name, or a pause, a publication and another account's install would run it twice on
+# resume (round 2 verdict).
+cron_reserved_names() (   # <crontab or block file>
+    # No temporary file: every cron_write calls this, and a suite counts mktemp calls.
+    set -o pipefail
+    [ -r "$1" ] || exit 1
+    a=$(cron_job_names "$1") || exit 1
+    b=$( { grep -E "^${CRON_PAUSE_LINE_PREFIX}" "$1" || [ $? -eq 1 ]; } \
+         | sed "s/^${CRON_PAUSE_LINE_PREFIX}//" | cron_job_names /dev/stdin ) || exit 1
+    printf '%s\n' "$a" "$b" | sed '/^$/d' | LC_ALL=C sort -u
+)
+# Every name <user> holds: its crontab (<tab>, as read) running and block-paused, plus the
+# crontab a FULL pause saved (<pause dir>/<user>.saved). That file is root's; an account whose
+# crontab is the full-pause placeholder cannot see it and gets a refusal, not an empty list.
+cron_account_names() {   # <user> <tab> -> names; 1 (CRON_ERR) when they cannot be proved
+    local user="$1" tab="$2" saved
+    saved="$(cron_pause_state_dir)/$user.saved"
+    if [ -e "$saved" ] || [ -L "$saved" ]; then
+        if [ ! -f "$saved" ] || [ -L "$saved" ] || [ ! -r "$saved" ]; then
+            CRON_ERR="the saved pause state $saved is not a readable file -- the jobs it holds cannot be counted"
+            return 1
+        fi
+        local a b
+        a=$(cron_reserved_names "$tab") && b=$(cron_reserved_names "$saved") \
+            || { CRON_ERR="could not read the job names of ${user}'s crontab or of $saved"; return 1; }
+        printf '%s\n' "$a" "$b" | sed '/^$/d' | LC_ALL=C sort -u
+        return 0
+    fi
+    if cron_fullcron_paused "$tab" && ! cron_inv_acting_root; then
+        CRON_ERR="${user}'s crontab is paused by deploy.sh --pause --fullcron and the saved copy is root's -- its jobs cannot be counted from here; root resumes it"
+        return 1
+    fi
+    cron_reserved_names "$tab" || { CRON_ERR="could not read the job names of ${user}'s crontab"; return 1; }
+}
+# Set operations on name lists, through files (a process substitution's failure is invisible).
+# -> the names in <a> and not in <b> (minus) / in both (common); 1 when the comparison failed.
+cron_inv_names_cmp() (   # <-23|-12> <names a> <names b>
+    set -o pipefail
+    fa=$(mktemp) && fb=$(mktemp) || exit 1
+    trap 'rm -f "$fa" "$fb"' EXIT
+    printf '%s\n' "$2" | sed '/^$/d' | LC_ALL=C sort -u > "$fa" \
+        && printf '%s\n' "$3" | sed '/^$/d' | LC_ALL=C sort -u > "$fb" \
+        && LC_ALL=C comm "$1" "$fa" "$fb"
+)
+cron_inv_names_minus() { cron_inv_names_cmp -23 "$1" "$2"; }
+
+# A file counts only when it is <uid>'s own: regular, not a link, one link, writable by nobody else.
+cron_inv_file_trusted() {   # <file> <uid>
+    local st uid mode links
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    st=$(stat -c '%u %a %h' -- "$1" 2>/dev/null) || return 1
+    read -r uid mode links <<< "$st"
+    [ "$uid" = "$2" ] && [ "$links" = 1 ] && [ $(( 8#$mode & 8#022 )) -eq 0 ]
+}
+# The lock: root's own file, and readable by every account (they open it read-only). A 0600 one
+# would refuse every account forever, so it is not valid and root replaces it.
+cron_inv_lock_valid() {   # <file>
+    local mode
+    cron_inv_file_trusted "$1" "$(cron_inv_root_uid)" || return 1
+    mode=$(stat -c '%a' -- "$1" 2>/dev/null) || return 1
+    [ $(( 8#$mode & 8#444 )) -eq $(( 8#444 )) ]
+}
+cron_account_uid() {   # <account> -> its uid (root: the stand-in when set)
+    if [ "$1" = root ]; then cron_inv_root_uid; return 0; fi
+    getent passwd "$1" 2>/dev/null | cut -d: -f3 | grep -E '^[0-9]+$'
+}
+cron_inventory_trusted() {   # <list file> <account> -> 0 when it is that account's own
+    local want
+    [ -r "$1" ] || return 1
+    want=$(cron_account_uid "$2") || return 1
+    cron_inv_file_trusted "$1" "$want"
+}
+
+# The lock directory and every directory above it: changeable only by root -- or, sticky, only
+# by each entry's own owner. Otherwise whoever can write there can replace the lock or a list.
+cron_inv_dir_safe() {   # -> 0; 1 with CRON_ERR
+    local d="$CRON_LOCK_DIR" st uid mode root
+    root=$(cron_inv_root_uid)
+    case "$d" in /*) ;; *) CRON_ERR="the cron lock directory '$d' is not an absolute path"; return 1 ;; esac
+    if [ ! -d "$d" ] || [ -L "$d" ]; then
+        CRON_ERR="the cron lock directory $d is missing or a symlink -- run deploy.sh"; return 1
+    fi
+    if [ ! -k "$d" ]; then
+        CRON_ERR="$d has no sticky bit, so another account could delete or replace the job lists or the lock this install relies on -- nothing was installed. As root: chmod +t $d (deploy.sh and 'gen-cron.sh --publish-inventory' as root do it)."
+        return 1
+    fi
+    while :; do
+        st=$(stat -c '%u %a' -- "$d" 2>/dev/null) || { CRON_ERR="cannot stat $d"; return 1; }
+        read -r uid mode <<< "$st"
+        if [ "$uid" != 0 ] && [ "$uid" != "$root" ]; then
+            CRON_ERR="$d is owned by uid $uid, not root -- its owner could replace the cron inventory lock; refusing"; return 1
+        fi
+        if [ $(( 8#$mode & 8#022 )) -ne 0 ] && [ $(( 8#$mode & 8#1000 )) -eq 0 ]; then
+            CRON_ERR="$d is writable by others without the sticky bit -- the cron inventory under it could be replaced; refusing"; return 1
+        fi
+        [ "$d" = / ] && break
+        d=$(dirname -- "$d")
+        [ ! -L "$d" ] || { CRON_ERR="$d (above the cron lock directory) is a symlink; refusing"; return 1; }
+    done
+    return 0
+}
+
+# Root only. Makes the directory sticky and the lock root's own. NEVER replaces a valid lock:
+# another root process may hold it. An invalid one (an account's file from before this
+# version, a link) is replaced -- by rename, which never follows a link -- under a lock on the
+# directory, so two root processes cannot both replace it and end up holding different files.
+cron_inventory_provision() {   # -> 0; 1 with CRON_ERR
+    local f tmp dfd rc=0
+    f=$(cron_inventory_lock_path)
+    if [ ! -d "$CRON_LOCK_DIR" ] || [ -L "$CRON_LOCK_DIR" ]; then
+        CRON_ERR="the cron lock directory $CRON_LOCK_DIR is missing or a symlink -- run deploy.sh"; return 1
+    fi
+    [ -k "$CRON_LOCK_DIR" ] || chmod +t "$CRON_LOCK_DIR" 2>/dev/null \
+        || { CRON_ERR="cannot set the sticky bit on $CRON_LOCK_DIR"; return 1; }
+    cron_inv_lock_valid "$f" && return 0
+    { exec {dfd}<"$CRON_LOCK_DIR"; } 2>/dev/null || { CRON_ERR="cannot open $CRON_LOCK_DIR"; return 1; }
+    if ! flock -w "${CRON_INVENTORY_LOCK_WAIT:-60}" "$dfd"; then
+        exec {dfd}<&-; CRON_ERR="could not lock $CRON_LOCK_DIR to provision $f"; return 1
+    fi
+    if ! cron_inv_lock_valid "$f"; then
+        if [ -d "$f" ] && [ ! -L "$f" ]; then
+            CRON_ERR="$f is a directory -- remove it by hand; refusing to guess what it is"; rc=1
+        elif ! tmp=$(mktemp "$CRON_LOCK_DIR/.cron-inventory.XXXXXX" 2>/dev/null) || ! chmod 0644 "$tmp"; then
+            CRON_ERR="cannot create the cron inventory lock in $CRON_LOCK_DIR"; rc=1; rm -f "${tmp:-}"
+        elif [ -e "$f" ] || [ -L "$f" ]; then
+            mv -fT -- "$tmp" "$f" 2>/dev/null || { rm -f "$tmp"; CRON_ERR="cannot replace $f (not root's own)"; rc=1; }
+            [ "$rc" -ne 0 ] || echo "cron inventory: replaced $f -- it was not a root-owned 0644 file" >&2
+        else
+            ln -T -- "$tmp" "$f" 2>/dev/null || :; rm -f "$tmp"
+        fi
+        [ "$rc" -ne 0 ] || cron_inv_lock_valid "$f" \
+            || { CRON_ERR="$f is still not root's own after provisioning"; rc=1; }
+    fi
+    flock -u "$dfd" 2>/dev/null; exec {dfd}<&-
+    return "$rc"
+}
+
+cron_inv_close() {
+    local fd="$CRON_INV_FD"
+    CRON_INV_FD=""; CRON_INV_DEPTH=0
+    [ -z "$fd" ] || exec {fd}<&-
+}
+# Held, and the descriptor is still the root-owned file at the path.
+cron_inventory_held() {
+    local f a b
+    [ -n "$CRON_INV_FD" ] || return 1
+    f=$(cron_inventory_lock_path)
+    a=$(stat -L -c '%d:%i' "/proc/self/fd/$CRON_INV_FD" 2>/dev/null) || return 1
+    b=$(stat -c '%d:%i' -- "$f" 2>/dev/null) || return 1
+    [ "$a" = "$b" ] && cron_inv_lock_valid "$f"
+}
+# Taken before any per-account crontab lock, everywhere, so the order cannot invert.
+# Re-entrant within one process (gen-cron install -> cron_write).
+cron_inventory_lock() {   # -> 0 held (CRON_INV_FD); 1 with CRON_ERR
+    local f
+    if [ -n "$CRON_INV_FD" ]; then CRON_INV_DEPTH=$((CRON_INV_DEPTH + 1)); return 0; fi
+    f=$(cron_inventory_lock_path)
+    if cron_inv_acting_root; then cron_inventory_provision || return 1; fi
+    cron_inv_dir_safe || return 1
+    if ! cron_inv_lock_valid "$f"; then
+        CRON_ERR="$f is missing or not root's own (a root-owned 0644 file, one link) -- a lock any account could have made proves nothing, so nothing was installed. As root: deploy.sh, or gen-cron.sh --publish-inventory"
+        return 1
+    fi
+    { exec {CRON_INV_FD}<"$f"; } 2>/dev/null \
+        || { CRON_INV_FD=""; CRON_ERR="cannot open the cross-account install lock $f -- refusing rather than checking for duplicates unlocked"; return 1; }
+    if ! flock -w "${CRON_INVENTORY_LOCK_WAIT:-60}" "$CRON_INV_FD"; then
+        cron_inv_close
+        CRON_ERR="another cron install has held $f for ${CRON_INVENTORY_LOCK_WAIT:-60}s -- retry once it finishes"
+        return 1
+    fi
+    if ! cron_inventory_held; then
+        cron_inv_close
+        CRON_ERR="$f was replaced while this process waited for it -- the lock it holds is not the one at the path, so two installs could each hold one; refusing"
+        return 1
+    fi
+    CRON_INV_DEPTH=1
+}
+cron_inventory_unlock() {
+    [ -n "$CRON_INV_FD" ] || return 0
+    CRON_INV_DEPTH=$((CRON_INV_DEPTH - 1))
+    [ "$CRON_INV_DEPTH" -gt 0 ] || cron_inv_close
+    return 0
+}
+
+cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
+    local d u
+    # ZFS_CRON_SPOOL_DIRS: the tests' spool; the first directory that exists is the one cron reads.
+    for d in ${ZFS_CRON_SPOOL_DIRS:-/var/spool/cron/crontabs /var/spool/cron}; do
+        [ -d "$d" ] || continue
+        for u in "$d"/*; do
+            [ -f "$u" ] || continue
+            u=${u##*/}
+            [ "$u" != "$1" ] && getent passwd "$u" >/dev/null 2>&1 && printf '%s\n' "$u"
+        done
+        break
+    done | LC_ALL=C sort -u
+}
+# Accounts a full pause saved a crontab for (root reads the pause directory).
+cron_saved_accounts() {   # <me>
+    local s u
+    for s in "$(cron_pause_state_dir)"/*.saved; do
+        [ -e "$s" ] || [ -L "$s" ] || continue
+        u=${s##*/}; u=${u%.saved}
+        [ "$u" != "$1" ] && printf '%s\n' "$u"
+    done | LC_ALL=C sort -u
+}
+
+# Does any other account hold one of <names file>? -> 0 proved not; 1 with CRON_ERR (a
+# duplicate, or no proof). Root reads the crontabs and saved pauses itself; an account reads
+# the lists, and needs root's index of accounts and a list of its own for each one in it.
+cron_inventory_conflicts() {   # <me> <names file>
+    local me="$1" want="$2" u tab held dup found="" blind="" untrusted="" missing="" f idx wantn listn
+    [ -s "$want" ] || return 0
+    wantn=$(cat -- "$want") || { CRON_ERR="cannot read the names to check ($want)"; return 1; }
+    tab=$(mktemp) || { CRON_ERR="mktemp failed"; return 1; }
+    if cron_inv_acting_root; then
+        for u in $( { cron_other_accounts "$me"; cron_saved_accounts "$me"; } | LC_ALL=C sort -u); do
+            if cron_read "$u" "$tab" && held=$(cron_account_names "$u" "$tab"); then
+                dup=$(cron_inv_names_cmp -12 "$wantn" "$held") || { blind="$blind $u"; continue; }
+                [ -z "$dup" ] || found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
+            else
+                blind="$blind $u"
+            fi
+        done
+    else
+        idx=$(cron_inventory_index_path)
+        if ! cron_inventory_trusted "$idx" root; then
+            blind=" (every account: root has not published $idx)"
+        else
+            while IFS= read -r u; do
+                [ -n "$u" ] && [ "$u" != "$me" ] || continue
+                [ -e "$(cron_inventory_path "$u")" ] || missing="$missing $u"
+            done < "$idx"
+        fi
+        for f in "$CRON_LOCK_DIR"/jobs.*.names; do
+            [ -e "$f" ] || [ -L "$f" ] || continue
+            u=${f##*/jobs.}; u=${u%.names}
+            [ "$u" = "$me" ] && continue
+            cron_inventory_trusted "$f" "$u" || { untrusted="$untrusted $f"; continue; }
+            listn=$(cat -- "$f") && dup=$(cron_inv_names_cmp -12 "$wantn" "$listn") \
+                || { untrusted="$untrusted $f"; continue; }
+            [ -z "$dup" ] || found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
+        done
+    fi
+    rm -f "$tab"
+    if [ -n "$found" ]; then
+        CRON_ERR="jobs that already run from another account's crontab (the same host, tier, kind and label -- installed twice, they run twice, whatever the minute):
+${found}Nothing was written; every crontab is as it was. Remove the relation from one account first."
+        return 1
+    fi
+    if [ -n "$untrusted" ]; then
+        CRON_ERR="these published job lists are not their account's own (owner, mode or links wrong -- replaced or tampered with), so this write cannot prove it duplicates nothing:
+$(printf '    %s\n' $untrusted)
+Nothing was written. The account a list names publishes it again with
+    gen-cron.sh --publish-inventory   (run as that account; root's, and a migration of all, as root)
+A list naming an account that no longer exists: remove it (as root)."
+        return 1
+    fi
+    if [ -n "$blind$missing" ]; then
+        CRON_ERR="the jobs of${blind}${missing} cannot be seen from '$me', so this write cannot prove it does not duplicate them. Nothing was written. As root, run once:
+    gen-cron.sh --publish-inventory
+(deploy.sh does it on every run, zfs-backup.sh before every install it runs for an account), then retry."
+        return 1
+    fi
+    return 0
+}
+
+# Atomic replace of <account>'s list; root writing another account's list gives it to that
+# account, since only an account's own list is believed.
+cron_publish_names() {   # <account> <file of names> -> 1 when not written
+    local tmp want
+    tmp=$(mktemp "$CRON_LOCK_DIR/.jobs.$1.XXXXXX" 2>/dev/null) || return 1
+    if LC_ALL=C sort -u "$2" | sed '/^$/d' > "$tmp" && chmod 0644 "$tmp"; then
+        if cron_inv_acting_root && [ "$1" != root ]; then
+            want=$(cron_account_uid "$1") || { rm -f "$tmp"; return 1; }
+            chown "$want" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+        fi
+        mv -fT -- "$tmp" "$(cron_inventory_path "$1")" && return 0
+    fi
+    rm -f "$tmp"; return 1
+}
+# Everything <account> holds now, plus [extra names file] (what is about to be written).
+cron_publish_account() {   # <account> [extra names file] -> 1 (CRON_ERR) when not written
+    local acct="$1" tab names rc=0
+    tab=$(mktemp) || return 1
+    names=$(mktemp) || { rm -f "$tab"; return 1; }
+    if cron_read "$acct" "$tab" && cron_account_names "$acct" "$tab" > "$names"; then
+        [ -z "${2:-}" ] || cat "$2" >> "$names"
+        cron_publish_names "$acct" "$names" \
+            || { CRON_ERR="could not publish ${acct}'s job names to $(cron_inventory_path "$acct")"; rc=1; }
+    else
+        rc=1
+    fi
+    rm -f "$tab" "$names"
+    return "$rc"
+}
+# Root: every account's list, then the index of accounts -- the migration of a host whose
+# accounts installed before the lists existed, and the refresh after a hand edit. An account
+# whose list cannot be written is reported and stays named in the index, so other accounts'
+# installs refuse until it is published (no silent absence).
+cron_publish_all() {   # -> 1 when root's own list or the index was not written
+    local u accts idx tmp rc=0
+    accts=$( { echo root; cron_other_accounts root; cron_saved_accounts root; } | LC_ALL=C sort -u)
+    for u in $accts; do
+        if ! cron_publish_account "$u"; then
+            if [ "$u" = root ]; then rc=1
+            else echo "cron inventory: warning: ${CRON_ERR:-could not publish the job names of $u} -- other accounts' installs refuse until it is" >&2; fi
+        fi
+    done
+    idx=$(cron_inventory_index_path)
+    tmp=$(mktemp "$CRON_LOCK_DIR/.inventory.XXXXXX" 2>/dev/null) \
+        && printf '%s\n' $accts > "$tmp" && chmod 0644 "$tmp" && mv -fT -- "$tmp" "$idx" \
+        || { rm -f "${tmp:-}"; CRON_ERR="could not publish the index of accounts $idx"; rc=1; }
+    return "$rc"
+}
+
+# THE CHOKE POINT, called by cron_write before it writes. A write that starts (or newly reserves)
+# no name holds a subset of what the account held -- proved here on the content, never assumed
+# from which command writes -- and passes. Otherwise the inventory lock must be held, no other
+# account may hold the names, and the account's list is extended BEFORE the write, so a crash
+# leaves it naming too much, never too little. CRON_INV_PUBLISH tells cron_write to publish the
+# exact list after the write.
+cron_write_guard() {   # <user> <infile> -> 0 may write; 1 with CRON_ERR
+    local who="$1" in="$2" newr cur held act grow need
+    CRON_INV_PUBLISH=0
+    newr=$(cron_reserved_names "$in") || { CRON_ERR="cannot read the job names of the new crontab for '$who'"; return 1; }
+    [ -n "$newr" ] || return 0
+    cur=$(mktemp) || { CRON_ERR="mktemp failed"; return 1; }
+    if ! cron_read "$who" "$cur"; then rm -f "$cur"; return 1; fi
+    if ! held=$(cron_account_names "$who" "$cur"); then rm -f "$cur"; return 1; fi
+    local newa cura
+    if ! { newa=$(cron_job_names "$in") && cura=$(cron_job_names "$cur") \
+           && act=$(cron_inv_names_minus "$newa" "$cura") && grow=$(cron_inv_names_minus "$newr" "$held"); }; then
+        rm -f "$cur"
+        CRON_ERR="could not compare the job names of ${who}'s crontab with the new content -- refusing rather than assuming nothing changes"
+        return 1
+    fi
+    rm -f "$cur"
+    # A subset: no check, no publication -- the list keeps naming what is gone, which only makes
+    # other accounts refuse (safe) until the next publication.
+    [ -n "$act$grow" ] || return 0
+    if ! cron_inventory_held; then
+        CRON_ERR="writing ${who}'s crontab would start or reserve job(s) without holding the cross-account inventory lock ($(cron_inventory_lock_path)) -- refusing: no other account's copy of them has been ruled out. Job(s): $(printf '%s\n' "$act" "$grow" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
+        return 1
+    fi
+    need=$(mktemp) || { CRON_ERR="mktemp failed"; return 1; }
+    printf '%s\n' "$act" "$grow" | sed '/^$/d' | LC_ALL=C sort -u > "$need"
+    if ! cron_inventory_conflicts "$who" "$need"; then rm -f "$need"; return 1; fi
+    printf '%s\n' "$newr" > "$need"
+    if ! cron_publish_account "$who" "$need"; then
+        rm -f "$need"
+        CRON_ERR="${CRON_ERR:-could not publish} -- before writing ${who}'s crontab; another account could not see these jobs, so nothing was written"
+        return 1
+    fi
+    rm -f "$need"
+    CRON_INV_PUBLISH=1
     return 0
 }
 

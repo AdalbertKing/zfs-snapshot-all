@@ -4417,7 +4417,17 @@ do_pause() {
 # silently discarded that line by installing the saved pre-pause crontab over
 # it. The check is now byte-exact against the placeholder text saved
 # alongside the state at pause time (F1's ph_state), not a substring search.
-do_resume_one() {   # <user>  -> 0 resumed, 1 nothing to resume or failed
+# REV-20261206-B02 F2 (design 2d75c732): a resume makes paused jobs run again, so it takes the
+# cross-account inventory lock BEFORE the per-account lock, and lib-cron's cron_write refuses a
+# job another account holds. A refusal writes nothing: the paused lines and the saved state stay.
+do_resume_one() {   # <user>
+    cron_inventory_lock || { warn "$1: $CRON_ERR -- nothing resumed, the saved pause state is kept"; return 1; }
+    local _rc=0
+    do_resume_one_locked "$@" || _rc=$?
+    cron_inventory_unlock
+    return "$_rc"
+}
+do_resume_one_locked() {   # <user>  -> 0 resumed, 1 nothing to resume or failed
     local user="$1" state; state=$(pause_state_path "$user")
     local ph_state; ph_state=$(pause_placeholder_path "$user")
     [ -e "$state" ] || { warn "$user: nothing paused (no saved state at $state)"; return 1; }
@@ -4464,6 +4474,21 @@ do_resume_one() {   # <user>  -> 0 resumed, 1 nothing to resume or failed
 # leave an earlier one resumed and the live crontab in a mixed state.
 # -> 0 at least one block resumed, 1 nothing to resume/error
 do_resume_blocks_one() {   # <user>
+    # Nothing paused in blocks = nothing to resume, and no lock to take (a host whose lock is not
+    # usable must not report "nothing resumed" for every account that was never paused).
+    # (No mktemp here: the pause suite counts mktemp calls. An unreadable crontab falls through to
+    # the locked path, which reports it.)
+    local _c _rc=0
+    if cron_is_self "$1"; then _c=$(crontab -l 2>/dev/null) || _rc=$?
+    else _c=$(crontab -u "$1" -l 2>/dev/null) || _rc=$?; fi
+    if [ "$_rc" -eq 0 ] && ! grep -q "^${PAUSE_BLOCK_MARKER}" <<< "$_c"; then return 1; fi
+    cron_inventory_lock || { warn "$1: $CRON_ERR -- nothing resumed, the paused blocks are kept"; return 1; }
+    local _rc=0
+    do_resume_blocks_one_locked "$@" || _rc=$?
+    cron_inventory_unlock
+    return "$_rc"
+}
+do_resume_blocks_one_locked() {   # <user>
     local user="$1"
     cron_lock_acquire "$user" || { warn "$user: $CRON_ERR"; return 1; }
     local cur; cur=$(mktemp) || { warn "$user: mktemp failed"; cron_lock_release "$user"; return 1; }
@@ -6080,7 +6105,10 @@ else
     # REV-20261206-B02 F2: a delegated account cannot read root's crontab, so its install
     # compares against the job names root published here -- and refuses without them.
     # Publish them on every deploy (an empty list when root has no crontab).
-    CRON_LOCK_DIR="$CRON_LOCK_DIR" bash ./gen-cron.sh --publish-inventory \n        || warn "could not publish root's cron job names to $CRON_LOCK_DIR -- an install by a delegated account will refuse until 'gen-cron.sh --publish-inventory' runs as root"
+    # As root that is every account's list and the index of accounts (round 3): the migration of
+    # accounts that installed before the lists existed, and the root-owned inventory lock.
+    CRON_LOCK_DIR="$CRON_LOCK_DIR" bash ./gen-cron.sh --publish-inventory \
+        || warn "could not publish the cron job lists to $CRON_LOCK_DIR -- an install by a delegated account will refuse until 'gen-cron.sh --publish-inventory' runs as root"
 fi
 
 # ------------------------------------------------------------------------------

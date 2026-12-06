@@ -1760,8 +1760,13 @@ else
 fi
 
 lu_calls
-( LOCAL_USER="zfsbackup"; PATH="$LU/bin:$PATH"; _restore_target_crontab /tmp/whatever >/dev/null 2>&1 )
-if grep -qx "crontab -u zfsbackup /tmp/whatever" "$LU/calls"; then
+# The restore takes the cross-account inventory lock (B02 F2 round 3): a lock directory of this
+# suite's own, as deploy.sh leaves it, and a real file to restore.
+mkdir -p "$LU/locks"; chmod +t "$LU/locks"; : > "$LU/locks/cron-inventory.lock"; chmod 0644 "$LU/locks/cron-inventory.lock"
+echo '# the saved crontab' > "$LU/restore.tab"
+( LOCAL_USER="zfsbackup"; PATH="$LU/bin:$PATH"; CRON_LOCK_DIR="$LU/locks"; ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"
+  _restore_target_crontab "$LU/restore.tab" >/dev/null 2>&1 )
+if grep -qx "crontab -u zfsbackup $LU/restore.tab" "$LU/calls"; then
     ok "local-user: a rollback restores the dedicated account's crontab, not root's"
 else
     bad "local-user: a rollback restores the dedicated account's crontab, not root's" "$(cat "$LU/calls")"

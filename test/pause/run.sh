@@ -110,6 +110,8 @@ EOF
 chmod +x "$TMPD/bin/mktemp"
 
 mkdir -p "$TMPD/locks"
+chmod +t "$TMPD/locks"; : > "$TMPD/locks/cron-inventory.lock"; printf 'root\n' > "$TMPD/locks/inventory.accounts"; chmod 0644 "$TMPD/locks/cron-inventory.lock" "$TMPD/locks/inventory.accounts"   # root's lock and index of accounts, as deploy.sh leaves them (B02 F2 round 3)
+export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"   # ...made by this suite, not by root
 export PATH="$TMPD/bin:$PATH"
 export CRONTAB_DIR="$TMPD/tabs"
 export CRON_LOCK_DIR="$TMPD/locks"
@@ -620,6 +622,90 @@ case "$(cat "$REPO/gen-cron.sh")" in
         bad "generator comment: the 'never gated' claim is gone" "still present" ;;
     *)  ok "generator comment: the 'never gated' claim is gone" ;;
 esac
+
+# ---- Z. REV-20261206-B02 F2 round 3: a resume never starts a job another account took, and a
+# pause frees no name. (Labelled Z1-Z4: R1-R4 above is the foreign-block section.)
+# The OTHER holder of the job differs by who runs the suite -- both are the product's paths:
+# root reads the other account's crontab (spool + tabs), an account reads root's published list.
+if [ "$(id -u)" -eq 0 ] && ! getent passwd nobody >/dev/null 2>&1; then
+    echo "NOT RUN Z1-Z4: suite run as root but no 'nobody' account"
+else
+    Z_J='7 * * * * /R/zfs-job.sh "pz hourly send (pz)" --x'
+    Z_NAME='pz hourly send (pz)'
+    other_holds_J() {
+        if [ "$(id -u)" -eq 0 ]; then
+            mkdir -p "$TMPD/spool"; : > "$TMPD/spool/nobody"; printf '%s\n' "$Z_J" > "$TMPD/tabs/nobody"
+            export ZFS_CRON_SPOOL_DIRS="$TMPD/spool"
+        else
+            printf '%s\n' "$Z_NAME" > "$TMPD/locks/jobs.root.names"; chmod 0644 "$TMPD/locks/jobs.root.names"
+        fi
+    }
+    other_free() {
+        rm -f "$TMPD/tabs/nobody" "$TMPD/spool/nobody"
+        : > "$TMPD/locks/jobs.root.names" 2>/dev/null; chmod 0644 "$TMPD/locks/jobs.root.names" 2>/dev/null
+    }
+    printf 'root\n' > "$TMPD/locks/inventory.accounts"; chmod 0644 "$TMPD/locks/inventory.accounts"
+    : > "$TMPD/locks/jobs.root.names"; chmod 0644 "$TMPD/locks/jobs.root.names"
+
+    # Z1: a block resume refuses a job another account took while the block was paused; the
+    # crontab stays paused, byte for byte. Control: with the job free the same resume runs.
+    seed "$ME" '# BEGIN zfs-backup-managed' "$Z_J" '# END zfs-backup-managed'
+    do_pause_blocks_one "$ME" >/dev/null 2>&1; z_prc=$?
+    cp "$(tab "$ME")" "$TMPD/z1.paused"
+    other_holds_J
+    out=$(do_resume_blocks_one "$ME" 2>&1); z_rc=$?
+    z_same=0; cmp -s "$TMPD/z1.paused" "$(tab "$ME")" && z_same=1
+    other_free
+    out2=$(do_resume_blocks_one "$ME" 2>&1); z_rc2=$?
+    if [ "$z_prc" -eq 0 ] && [ "$z_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'already run from another account' && [ "$z_same" -eq 1 ] \
+       && [ "$z_rc2" -eq 0 ] && grep -qxF "$Z_J" "$(tab "$ME")"; then
+        ok "Z1 a block resume refuses a job another account took (still paused, unchanged); with the job free it resumes (control)"
+    else
+        bad "Z1 a block resume refuses a job another account took (still paused, unchanged); with the job free it resumes (control)" "pause rc=$z_prc | rc=$z_rc same=$z_same $out | control rc=$z_rc2 $out2"
+    fi
+
+    # Z2: a full resume refuses the same, and the saved state stays; the crontab is still the
+    # placeholder. Control: with the job free the resume restores the crontab and drops the state.
+    seed "$ME" "$Z_J"
+    do_pause_one "$ME" >/dev/null 2>&1; z_prc=$?
+    other_holds_J
+    out=$(do_resume_one "$ME" 2>&1); z_rc=$?
+    z_kept=0; [ -e "$(pause_state_path "$ME")" ] && z_kept=1
+    z_ph=0; [ "$(wc -l < "$(tab "$ME")" | tr -d ' ')" = 1 ] && case "$(head -1 "$(tab "$ME")")" in "$PAUSE_MARKER"*) z_ph=1 ;; esac
+    other_free
+    out2=$(do_resume_one "$ME" 2>&1); z_rc2=$?
+    if [ "$z_prc" -eq 0 ] && [ "$z_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'already run from another account' && [ "$z_kept" -eq 1 ] && [ "$z_ph" -eq 1 ] \
+       && [ "$z_rc2" -eq 0 ] && printf '%s\n' "$Z_J" | cmp -s - "$(tab "$ME")" && [ ! -e "$(pause_state_path "$ME")" ]; then
+        ok "Z2 a full resume refuses a job another account took (saved state kept, placeholder stays); with the job free it resumes (control)"
+    else
+        bad "Z2 a full resume refuses a job another account took (saved state kept, placeholder stays); with the job free it resumes (control)" "pause rc=$z_prc | rc=$z_rc kept=$z_kept placeholder=$z_ph $out | control rc=$z_rc2 $out2"
+    fi
+
+    # Z3: a block pause frees no name -- the list published while paused still names the job.
+    seed "$ME" '# BEGIN zfs-backup-managed' "$Z_J" '# END zfs-backup-managed'
+    do_pause_blocks_one "$ME" >/dev/null 2>&1; z_prc=$?
+    out=$(cron_publish_account "$ME" 2>&1); z_rc=$?
+    if [ "$z_prc" -eq 0 ] && [ "$z_rc" -eq 0 ] && grep -qxF "$Z_NAME" "$TMPD/locks/jobs.$ME.names"; then
+        ok "Z3 after a block pause the account's published list still names the job"
+    else
+        bad "Z3 after a block pause the account's published list still names the job" "pause rc=$z_prc publish rc=$z_rc $out | list: $(cat "$TMPD/locks/jobs.$ME.names" 2>&1)"
+    fi
+    other_free
+    do_resume_blocks_one "$ME" >/dev/null 2>&1
+
+    # Z4: the same for a full pause (the names come from the saved crontab).
+    seed "$ME" "$Z_J"
+    do_pause_one "$ME" >/dev/null 2>&1; z_prc=$?
+    out=$(cron_publish_account "$ME" 2>&1); z_rc=$?
+    if [ "$z_prc" -eq 0 ] && [ "$z_rc" -eq 0 ] && grep -qxF "$Z_NAME" "$TMPD/locks/jobs.$ME.names"; then
+        ok "Z4 after a full pause the account's published list still names the job"
+    else
+        bad "Z4 after a full pause the account's published list still names the job" "pause rc=$z_prc publish rc=$z_rc $out | list: $(cat "$TMPD/locks/jobs.$ME.names" 2>&1)"
+    fi
+    do_resume_one "$ME" >/dev/null 2>&1
+
+    other_free; unset ZFS_CRON_SPOOL_DIRS; rm -f "$TMPD/locks/jobs.$ME.names"
+fi
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

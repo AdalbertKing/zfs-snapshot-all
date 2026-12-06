@@ -6826,7 +6826,15 @@ _restore_target_crontab() {   # <file>
     # without looking is the worst lie this code can tell, because it is told on
     # the path where something has ALREADY gone wrong. The library writes and
     # then reads back.
-    cron_write "$(cron_target_user)" "$1"
+    #
+    # REV-20261206-B02 F2: putting the old crontab back makes its jobs run again, so it is done
+    # under the cross-account inventory lock and cron_write refuses one another account took
+    # meanwhile. On refusal the caller keeps the pre-image file and names it.
+    local rc=0
+    cron_inventory_lock || return 1
+    cron_write "$(cron_target_user)" "$1" || rc=1
+    cron_inventory_unlock
+    return "$rc"
 }
 
 atomic_replace_and_install() {
@@ -6896,9 +6904,14 @@ atomic_replace_and_install() {
             rm -f "$realfile"
         fi
         if [ -s "$crontab_backup" ]; then
-            _restore_target_crontab "$crontab_backup" || warn "CRITICAL: could not restore the crontab from $crontab_backup either -- restore manually as $(cron_target_user): crontab $crontab_backup"
+            if _restore_target_crontab "$crontab_backup"; then
+                rm -f "$crontab_backup"
+            else
+                warn "CRITICAL: could not restore the crontab from $crontab_backup either ($CRON_ERR) -- the file is kept; restore manually as $(cron_target_user): crontab $crontab_backup"
+            fi
+        else
+            rm -f "$crontab_backup"
         fi
-        rm -f "$crontab_backup"
         die "gen-cron.sh --install failed -- see above; $realfile and the crontab have been restored to their prior state"
     fi
     [ -n "$backup" ] && rm -f "$backup"
@@ -24040,8 +24053,12 @@ then run this again."
         cp -p "$rec_to_bak" "$to_rec"     || warn "CRITICAL: could not restore $to_rec -- fix manually"
         cp -p "$rec_from_bak" "$from_rec" || warn "CRITICAL: could not restore $from_rec -- fix manually"
         record_protect "$to_rec"; record_protect "$from_rec"
-        [ -s "$cron_bak" ] && { _restore_target_crontab "$cron_bak" || warn "CRITICAL: could not restore the crontab from $cron_bak -- restore manually as $(cron_target_user): crontab $cron_bak"; }
-        _mv_cleanup; rm -f "$cfg_bak" "$rec_to_bak" "$rec_from_bak" "$cron_bak"
+        if [ -s "$cron_bak" ] && ! _restore_target_crontab "$cron_bak"; then
+            warn "CRITICAL: could not restore the crontab from $cron_bak ($CRON_ERR) -- the file is kept; restore manually as $(cron_target_user): crontab $cron_bak"
+        else
+            rm -f "$cron_bak"
+        fi
+        _mv_cleanup; rm -f "$cfg_bak" "$rec_to_bak" "$rec_from_bak"
         die "move-to-client: NOTHING was moved. '$from' has NOT been paused and still owns its sections."
     fi
     rm -f "$cfg_bak" "$rec_to_bak" "$rec_from_bak" "$cron_bak" 2>/dev/null || :

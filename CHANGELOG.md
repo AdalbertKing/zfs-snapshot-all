@@ -32,8 +32,13 @@ when they change how the tool is used.
   that on every deploy, `zfs-backup.sh` before every install it runs for an account). A list
   counts only when it is that account's own file (owner, mode, one link); a list replaced by
   another account refuses. The check, the write and the publication run under one lock shared
-  by all accounts (`cron-inventory.lock`), and a list that cannot be published refuses the
-  install. Nothing is written when refused. Editing a crontab by hand bypasses all of this.
+  by all accounts (`cron-inventory.lock`, created only by root, checked after locking), and a
+  list that cannot be published refuses the install. A paused job keeps its name, so another
+  account cannot take it while it is paused; `deploy.sh --resume` and the restore of an old
+  crontab after a failed install refuse a job another account runs, and keep the pause or the
+  saved copy. Root publishes every account's list (on every `deploy.sh` that installs), so accounts
+  installed by an older version are counted. Nothing is written when refused. Editing a
+  crontab by hand bypasses all of this.
 - **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert
   scripts (`~/notify-fail.sh`, `~/notify-warn.sh`, no digest), as `zfs-backup.sh` does; it wrote
   `/root/scripts/notify-fail.sh`.
