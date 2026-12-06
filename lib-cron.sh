@@ -730,10 +730,7 @@ cron_write_guard() {   # <user> <infile> -> 0 may write; 1 with CRON_ERR
     local who="$1" in="$2" newr cur held act grow need
     CRON_INV_PUBLISH=0
     newr=$(cron_reserved_names "$in") || { CRON_ERR="cannot read the job names of the new crontab for '$who'"; return 1; }
-    if [ -z "$newr" ]; then
-        [ -z "$CRON_INV_FD" ] || CRON_INV_PUBLISH=1
-        return 0
-    fi
+    [ -n "$newr" ] || return 0
     cur=$(mktemp) || { CRON_ERR="mktemp failed"; return 1; }
     if ! cron_read "$who" "$cur"; then rm -f "$cur"; return 1; fi
     if ! held=$(cron_account_names "$who" "$cur"); then rm -f "$cur"; return 1; fi
@@ -745,12 +742,9 @@ cron_write_guard() {   # <user> <infile> -> 0 may write; 1 with CRON_ERR
         return 1
     fi
     rm -f "$cur"
-    # A subset: no check needed. A writer that holds the lock anyway (a rollback, an uninstall)
-    # still gets its list republished exactly, so it does not keep naming what is gone.
-    if [ -z "$act$grow" ]; then
-        [ -z "$CRON_INV_FD" ] || CRON_INV_PUBLISH=1
-        return 0
-    fi
+    # A subset: no check, no publication -- the list keeps naming what is gone, which only makes
+    # other accounts refuse (safe) until the next publication.
+    [ -n "$act$grow" ] || return 0
     if ! cron_inventory_held; then
         CRON_ERR="writing ${who}'s crontab would start or reserve job(s) without holding the cross-account inventory lock ($(cron_inventory_lock_path)) -- refusing: no other account's copy of them has been ruled out. Job(s): $(printf '%s\n' "$act" "$grow" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
         return 1
