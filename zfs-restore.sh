@@ -606,7 +606,7 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
             [ "${to[$i]}" != "${to[$j]}" ] \
                 || die "restore --from-copy: --onto names '${to[$i]}' twice ($(_fc_pos "${xp[$j]}"), and $(_fc_pos "${xp[$i]}")). Two recoveries cannot land on one dataset."
             [ "${from[$i]}" != "${from[$j]}" ] \
-                || die "restore --from-copy: '${from[$i]}' is given twice as a source ($(_fc_pos "${xp[$j]}"), and $(_fc_pos "${xp[$i]}")). A parent brings its children along: drop the child from the list."
+                || die "restore --from-copy: '${from[$i]}' is given twice as a source ($(_fc_pos "${xp[$j]}"), and $(_fc_pos "${xp[$i]}")).$(case "${xp[$j]}${xp[$i]}" in *+*) printf ' A parent brings its children along: drop the child from the list.' ;; esac)"
         done
     done
 

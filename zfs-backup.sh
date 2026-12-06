@@ -21310,8 +21310,13 @@ import_pending_apply() {   # <name> <record path> -- after an activation complet
     # path dies inside) must not dress a later relationship of the same name in its settings.
     born=$(record_get "$2" FAMILY_BORN_AT 2>/dev/null || :)
     want=$(json_unquote "$(json_value_of "$(json_value_of "$doc" declarations)" FAMILY_BORN_AT)" 2>/dev/null || :)
-    if [ -z "$want" ] || [ "$born" != "$want" ]; then
-        warn "activate: $p belongs to an import of another '$1' (born '${want:-?}', this record '${born:-?}') -- not applied, removed"
+    if [ -z "$want" ]; then
+        warn "activate: $p names no FAMILY_BORN_AT (an export older than that field), so it cannot be proved to be this '$1' -- not applied, removed. Set the file's tiers with set-tiers."
+        rm -f "$p" "${p%.json}.flags"
+        return 0
+    fi
+    if [ "$born" != "$want" ]; then
+        warn "activate: $p belongs to an import of another '$1' (born '$want', this record '${born:-?}') -- not applied, removed"
         rm -f "$p" "${p%.json}.flags"
         return 0
     fi
