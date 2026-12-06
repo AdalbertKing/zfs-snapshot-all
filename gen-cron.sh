@@ -5060,7 +5060,7 @@ install_crontab() {
     # process that does not exist.
     local lockdir; lockdir="$(dirname "$LOCKFILE")"
     [ -d "$lockdir" ] && [ -w "$lockdir" ] \
-        || die "the lock directory $lockdir is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to install rather than locking somewhere another writer would not look. Run deploy.sh to (re)create it (2775 root:zfsalert)."
+        || die "the lock directory $lockdir is missing or not writable by $(id -un 2>/dev/null || echo '?') -- refusing to install rather than locking somewhere another writer would not look. Run deploy.sh to (re)create it (3775 root:zfsalert)."
     # A predictable path in a directory writable by more than one identity is
     # where a symlink can be pre-planted to redirect the open below.
     [ -L "$LOCKFILE" ] && die "$LOCKFILE is a symlink -- refusing to lock through it"
@@ -5166,7 +5166,7 @@ install_crontab() {
 # The same job installed from two accounts (lab 2026-12-06, 1.0.44): root's --install of a copy
 # of the delegated account's config, the hourly minute changed, went in next to that account's
 # block -- one relation, one tier, one kind, run twice an hour by two identities, rc 0. A job's
-# identity is the name zfs-job.sh is given ("<host> <template> <tier> <kind> (<label>)"): the
+# identity is the name zfs-job.sh is given ("<host> <tier> <kind> (<label>)", the tier as the config labels it): the
 # minute is not part of it, which is the point. Every OTHER account's crontab that can be read
 # is compared; a name in both refuses the install before anything is written. Unreadable is
 # not a match: an account cannot read root's crontab, so this guard is root's, the identity
@@ -5193,7 +5193,7 @@ cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
 # THE OTHER DIRECTION (REV-20261206-B02 F2): an account cannot read root's crontab, and cannot
 # list the cron spool. So every install publishes the job names of the crontab it leaves behind
 # in the shared lock directory (cron_publish_inventory: jobs.<account>.names, written by that
-# account, 2775 root:zfsalert), and a non-root install compares against what the others
+# account, 3775 root:zfsalert), and a non-root install compares against what the others
 # published. Root's list is the one that matters there; without it root's jobs cannot be seen,
 # and that is a refusal, not a pass -- zfs-backup.sh publishes it (as root) before every install
 # it runs for an account, and `gen-cron.sh --publish-inventory` as root does it by hand.
@@ -5225,7 +5225,7 @@ cron_prepublish_inventory() {   # <me> <rendered block> -> 1 when not written (t
     return "$rc"
 }
 # A published list counts only if it is that account's own: a regular file, one link, owned by
-# that account's uid, writable by nobody else. The lock directory is 2775 without the sticky bit,
+# that account's uid, writable by nobody else. Without the sticky bit (deploy.sh sets 3775),
 # so any member of the group can delete or rename files in it -- but it cannot make a file owned
 # by root (or by another account), and a list it deleted is missing, which refuses.
 # ZFS_CRON_INVENTORY_ROOT_UID: the suites' stand-in for root's uid (a CI runner cannot create a
@@ -5294,7 +5294,7 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason
     if [ -n "$found" ]; then
         {
             echo "gen-cron.sh: error: $CONFIG schedules jobs that already run from another account's crontab"
-            echo "(the same host, template, tier, kind and label -- installed twice, they run twice, whatever the minute):"
+            echo "(the same host, tier, kind and label -- installed twice, they run twice, whatever the minute):"
             printf '%s' "$found"
             echo "Nothing was installed; every crontab is as it was. Remove the relation from one account first."
         } >&2

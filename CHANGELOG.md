@@ -24,7 +24,7 @@ when they change how the tool is used.
   refuses before changing anything and keeps the file, saying how to remove it. `remove-client`
   removes it.
 - **`gen-cron.sh --install` refuses a job that another account already runs.** A job is the
-  same when host, template, tier, kind and label are the same; the minute does not matter.
+  same when host, tier, kind and label are the same; the minute does not matter.
   Before, a copy of the delegated account's config installed into root's crontab ran every job
   twice. Root reads the other crontabs itself; a delegated account compares against the job
   lists every install publishes in the lock directory (`jobs.<account>.names`), and without
