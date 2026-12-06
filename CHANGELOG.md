@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.45] — 2026-12-06
+
 ### Lab walk of 1.0.44 (2026-12-06): restore, import, cron identity
 
 - **Restore of a source with a snapshot taken in the same second as the recovery point.** The
