@@ -4,7 +4,7 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-06, przed publikacją 1.0.44 (audyt Fable 2026-12-04: wszystkie REV zakresu APPROVED, ostatni REV-20261204-B56, #1524). Tabela „Hosty”: lab z wyniku publikacji 1.0.43; produkcja z odczytów sprzed 1.0.41 -- 1.0.41 i 1.0.42 przychodzą z crona aktualizacji, po wydaniu nieodczytane.
+Stan na: 2026-12-06, przed publikacją 1.0.45 (REV-20261206-B02 APPROVED #1540, REV-20261206-B03 APPROVED #1543). Tabela „Hosty”: lab z wyniku publikacji 1.0.43; produkcja z odczytów sprzed 1.0.41 -- 1.0.41 i 1.0.42 przychodzą z crona aktualizacji, po wydaniu nieodczytane.
 
 ## Wydanie
 
