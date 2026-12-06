@@ -6006,11 +6006,20 @@ ALERT_GROUP="zfsalert"
 #
 # Nothing is created on spec here; locks appear when something takes one. This
 # only repairs what already exists, and is cheap enough to run every time.
+#
+# EXCEPT the cross-account inventory lock (REV-20261206-B02 F2b, round 4): it is
+# root's own 0644 file by design (lib-cron.sh cron_inv_lock_valid), every account
+# opens it read-only, and lib-cron.sh never replaces a valid one because another
+# process may hold it. Making it 0664 here made it invalid, and the provisioning
+# that followed replaced the inode an installer could be holding. It is left as
+# it is; lib-cron.sh's provisioning is the only thing that repairs it. The name
+# is cron_inventory_lock_path's (lib-cron.sh), literal so the function stands alone.
 cron_lock_files_repair() {   # <lock dir> <group>
     local dir="$1" grp="$2" lk
     [ -d "$dir" ] || return 0
     for lk in "$dir"/*.lock; do
         [ -f "$lk" ] || continue
+        [ "${lk##*/}" != cron-inventory.lock ] || continue
         chgrp "$grp" "$lk" 2>/dev/null
         chmod 0664 "$lk" 2>/dev/null
     done
@@ -6026,9 +6035,17 @@ cron_lock_files_repair() {   # <lock dir> <group>
 # in 2,3,6,7. REV-20260806-050 caught this exact confusion (owner digit vs
 # group digit) once already.
 cron_lock_files_audit() {   # <lock dir> <expected group>  -> 0 all usable, 1 not
-    local dir="$1" grp="$2" lk m g og bad_grp="" bad_mode=""
+    local dir="$1" grp="$2" lk m g og bad_grp="" bad_mode="" bad_inv=""
     [ -d "$dir" ] || return 0
     for lk in "$dir"/*.lock; do
+        [ -f "$lk" ] || [ -L "$lk" ] || continue
+        # The inventory lock has its own rule (root's own, one link, readable by all, writable
+        # by nobody else) -- the group-write this audit wants elsewhere is what makes it invalid.
+        if [ "${lk##*/}" = cron-inventory.lock ]; then
+            cron_inv_lock_valid "$lk" \
+                || bad_inv=" $(basename "$lk")($(stat -c '%a %U:%G links=%h' "$lk" 2>/dev/null))"
+            continue
+        fi
         [ -f "$lk" ] || continue
         # BOTH properties, because either one alone is worthless: a 0664 file
         # owned by group root is group-writable to a group the delegated
@@ -6045,7 +6062,8 @@ cron_lock_files_audit() {   # <lock dir> <expected group>  -> 0 all usable, 1 no
             *) bad_mode="$bad_mode $(basename "$lk")($m)" ;;
         esac
     done
-    [ -n "$bad_grp$bad_mode" ] || return 0
+    [ -n "$bad_grp$bad_mode$bad_inv" ] || return 0
+    [ -n "$bad_inv" ] && warn "  the cross-account inventory lock is NOT root's own 0644 single-link file:$bad_inv -- every delegated install refuses until root replaces it."
     # Named separately: "wrong group" and "not group-writable" have different
     # causes and the operator reads this to decide whether something else is
     # also misconfigured.
