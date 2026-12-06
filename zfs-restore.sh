@@ -578,10 +578,14 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
     # untouched, with the engine exiting 0 over it. One entry per dataset makes
     # each its own question -- its own recovery point, its own collision check,
     # its own line in the preview.
-    local -a xf=() xt=() kids=()
+    # xp: where each entry came from, in the operator's own numbering -- "3" for the third
+    # pair given, "1+" for a child that position 1 brought along (lab 2026-12-06: a parent and
+    # its child given as positions 1 and 2 were reported as "positions 3 and 4", indexes of
+    # the expanded list nobody typed).
+    local -a xf=() xt=() xp=() kids=()
     local k rel
     for (( i=0; i<${#from[@]}; i++ )); do
-        xf+=("${from[$i]}"); xt+=("${to[$i]}")
+        xf+=("${from[$i]}"); xt+=("${to[$i]}"); xp+=("$((i + 1))")
         kids=()
         while IFS= read -r k; do
             [ -n "$k" ] || continue
@@ -590,18 +594,19 @@ cmd_restore_from_copy() {   # <copy list> <onto list> <snapshot> <at epoch> <yes
         done < <(zfs list -H -o name -r "${from[$i]}" 2>/dev/null)
         for k in ${kids[@]+"${kids[@]}"}; do
             rel="${k#"${from[$i]}"}"
-            xf+=("$k"); xt+=("${to[$i]}${rel}")
+            xf+=("$k"); xt+=("${to[$i]}${rel}"); xp+=("$((i + 1))+")
         done
     done
     from=("${xf[@]}"); to=("${xt[@]}")
 
+    _fc_pos() { case "$1" in *+) printf 'under position %s (a child it brings along)' "${1%+}" ;; *) printf 'position %s' "$1" ;; esac; }
     local i j
     for (( i=0; i<${#to[@]}; i++ )); do
         for (( j=0; j<i; j++ )); do
             [ "${to[$i]}" != "${to[$j]}" ] \
-                || die "restore --from-copy: --onto names '${to[$i]}' twice (positions $((j + 1)) and $((i + 1))). Two recoveries cannot land on one dataset."
+                || die "restore --from-copy: --onto names '${to[$i]}' twice ($(_fc_pos "${xp[$j]}"), and $(_fc_pos "${xp[$i]}")). Two recoveries cannot land on one dataset."
             [ "${from[$i]}" != "${from[$j]}" ] \
-                || die "restore --from-copy: '${from[$i]}' is given twice as a source (positions $((j + 1)) and $((i + 1)))."
+                || die "restore --from-copy: '${from[$i]}' is given twice as a source ($(_fc_pos "${xp[$j]}"), and $(_fc_pos "${xp[$i]}")).$(case "${xp[$j]}${xp[$i]}" in *+*) printf ' A parent brings its children along: drop the child from the list.' ;; esac)"
         done
     done
 
@@ -2008,6 +2013,12 @@ restore_remote_base() {
 # So the question is the UNION, because both are reasons a rollback is needed:
 # bytes written since the point, OR any snapshot newer than it. Asked in that
 # order -- the cheap property first, the listing only when it says zero.
+#
+# "Newer" is createtxg, the order `zfs rollback` itself uses, never the creation
+# SECOND (lab 2026-12-06, 1.0.44): a snapshot taken in the same second as the
+# point, with nothing written between, compared equal, no rollback ran, and only
+# the final verification found it "sitting on top" -- NOT recovered on a source
+# that the plan had called restorable.
 restore_remote_ahead() {   # <account@host> <target root> <recovery point name> [depth: "" = subtree, "-d 0" = itself]
     local peer="$1" root="$2" point="$3" depth="${4-}"
     ssh -n ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$peer" "
@@ -2018,9 +2029,9 @@ restore_remote_ahead() {   # <account@host> <target root> <recovery point name> 
                 0)    ;;
                 *)    echo \"\$d\"; continue ;;
             esac
-            c=\$(zfs get -Hp -o value creation \"\$d@$point\" 2>/dev/null)
+            c=\$(zfs get -Hp -o value createtxg \"\$d@$point\" 2>/dev/null)
             case \"\$c\" in ''|-) continue ;; esac
-            n=\$(zfs list -H -p -t snapshot -o creation -s creation -d 1 \"\$d\" 2>/dev/null |
+            n=\$(zfs list -H -p -t snapshot -o createtxg -s createtxg -d 1 \"\$d\" 2>/dev/null |
                  awk -v c=\"\$c\" '\$1 > c {print; exit}')
             [ -n \"\$n\" ] && echo \"\$d\"
         done
@@ -3383,7 +3394,7 @@ restore_pause_release() {
 # otherwise install an EXIT trap into ITS shell, and the explicit release in
 # restore_run_scope already covers every ordinary path.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    trap 'restore_pause_release' EXIT
+    trap 'restore_pause_release; [ -z "${RESTORE_GRANT_SEEN:-}" ] || rm -f "$RESTORE_GRANT_SEEN"' EXIT
 fi
 
 # WHERE DOES A DESTINATION RELATION LIVE?
@@ -3790,6 +3801,7 @@ restore_report_rebase() {
 
 restore_one_isolated() {   # <copy dataset> <destination> -> 0 | 1 untouched | 2 changed
     local state
+    [ -n "${RESTORE_GRANT_SEEN:-}" ] || RESTORE_GRANT_SEEN="$(mktemp 2>/dev/null)" || RESTORE_GRANT_SEEN=""
     state="$(mktemp)" || {
         RESTORE_ONE_VERDICT="could not create the temporary file this run needs to isolate the dataset step"
         return 1
@@ -4776,6 +4788,14 @@ restore_grant_require() {   # <label> <peer answer> <needed mode> <target host, 
     # a second opinion here would be two answers to one question.
     RESTORE_GRANT_SCOPE=$(printf '%s\n' "$answer" | sed -n 's/^RESTORE_GRANT_DATASETS=//p' | head -1)
     if ! modes="$(restore_grant_parse "$label" "$answer")"; then
+        # Once per machine and mode in a run (lab 2026-12-06: a relationship of three datasets
+        # printed the same four-line explanation three times). Each dataset step runs in its
+        # own subshell, so the memory is a file the run owns (RESTORE_GRANT_SEEN).
+        if [ -n "${RESTORE_GRANT_SEEN:-}" ] && grep -qxF "$host $need" "$RESTORE_GRANT_SEEN" 2>/dev/null; then
+            log 0 "restore: '$host' -- no usable restore grant for '$shown' (as above). Nothing was changed."
+            return 1
+        fi
+        [ -n "${RESTORE_GRANT_SEEN:-}" ] && printf '%s %s\n' "$host" "$need" >> "$RESTORE_GRANT_SEEN" 2>/dev/null
         log 0 "restore: '$host' did not publish a usable restore grant for relationship '$shown', so it has NOT agreed to be written to. Nothing was changed."
         log 0 "restore: if that machine really is the one to recover, grant it THERE, as root:"
         if [ "$need" = replace ]; then

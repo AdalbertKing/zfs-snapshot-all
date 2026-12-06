@@ -11089,6 +11089,26 @@ if printf '%s\n' "$ihp" | grep -qxF "${IM_TAB}hidden      = yes" \
 else
     bad "importrel: import_helper_profile" "$ihp"
 fi
+# import_pending_apply (lab 2026-12-06, 1.0.44): the settings an interrupted import left next to
+# the record are applied by the activation that completes it -- and only for the relationship
+# that import created (FAMILY_BORN_AT of the file == of the record). Real functions; the record
+# reader, the relation-block replay and the log lines are stubs that say what they were asked.
+IPA="$WORK/ipa"; rm -rf "$IPA"; mkdir -p "$IPA"
+ipa_fn=$(sed -n '/^json_value_of() {/,/^}/p; /^json_unquote() {/,/^}/p; /^import_pending_path() /p; /^import_pending_flags() {/,/^}/p; /^import_pending_apply() {/,/^}/p' "$ZFSBACKUP")
+ipa_run() {   # <record's FAMILY_BORN_AT> <file's FAMILY_BORN_AT> -> "<applied|not applied>|<file gone|file kept>"
+    printf '%s\n' '{"relation":{"tiers":"hourly"},"declarations":{"FAMILY_BORN_AT":"'"$2"'"}}' > "$IPA/cb.import-pending.json"
+    printf '0\n\n' > "$IPA/cb.import-pending.flags"; : > "$IPA/applied"
+    bash -c "$ipa_fn
+        record_get() { printf '%s' '$1'; }
+        warn() { :; }; log() { :; }; die() { echo DIED >> '$IPA/applied'; exit 1; }
+        import_restore_relblock() { echo applied >> '$IPA/applied'; }
+        import_helper_release() { :; }
+        import_pending_apply cb '$IPA/cb.conf'" >/dev/null 2>&1
+    printf '%s|%s' "$([ -s "$IPA/applied" ] && echo applied || echo 'not applied')" "$([ -e "$IPA/cb.import-pending.json" ] && echo 'file kept' || echo 'file gone')"
+}
+ipa_check() { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1" "expected: $2  got: $3"; fi; }
+ipa_check "importrel: a pending import file of THIS relationship (same FAMILY_BORN_AT) is applied by the activation, then removed" "applied|file gone" "$(ipa_run 1700000000 1700000000)"
+ipa_check "importrel: ...one of ANOTHER import of the same name (other FAMILY_BORN_AT) is removed WITHOUT being applied" "not applied|file gone" "$(ipa_run 1700000000 1600000000)"
 mkdir -p "$IM/noprof"
 sed 's/"replay":/"relation":{"tiers":"hourly","hourly.target_send_schedule":"1 * * * *","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H24"},"replay":/' "$IM/ksiegowosc.json" > "$IM/withblock.json"
 PROFILE_ROOT="$IM/noprof" PROFILE_USER_ROOT="$IM/noprof" im_run "$IM/withblock.json" --yes; im_rc=$?
@@ -15442,6 +15462,36 @@ if [ "$rr_manual" = "a-sched b-insert c-sched " ] && [ "$rr_insert" = "a-insert 
 else
     bad "runreplicas: --on-insert" "manual=[$rr_manual] (want a-sched b-insert c-sched)" "insert=[$rr_insert] (want a-insert b-insert)"
 fi
+
+# The excerpt header (lab 2026-12-06, 1.0.44): what the log grew by while the job ran is
+# printed under the run, and a second "ZFS-JOB BEGIN" in it means another run wrote there
+# too -- the header says "interleaved" instead of claiming every line for this run.
+for rr_n in 1 2; do
+    : > "$RR/job.log"
+    {
+        echo '# BEGIN zfs-backup-managed'
+        if [ "$rr_n" = 2 ]; then
+            echo "30 3 * * * echo x ZFS-JOB BEGIN a >> $RR/job.log; echo x ZFS-JOB BEGIN b >> $RR/job.log # zfs-job.sh \"h replica copy (iv)\" --log=$RR/job.log"
+        else
+            echo "30 3 * * * echo x ZFS-JOB BEGIN a >> $RR/job.log # zfs-job.sh \"h replica copy (iv)\" --log=$RR/job.log"
+        fi
+        echo '# END zfs-backup-managed'
+    } > "$RR/block3"
+    rr_out=$(bash -c "source '$ZFSBACKUP'; cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE='$RR/c.conf'; }; gencron_as_target() { cat '$RR/block3'; }; cmd_run_replicas --config='$RR/c.conf'" 2>&1)
+    if [ "$rr_n" = 2 ]; then
+        if printf '%s\n' "$rr_out" | grep -q '>>> run-replicas: .*interleaved: 2 runs began there'; then
+            ok "runreplicas: two runs that began in the log meanwhile -> the header says interleaved"
+        else
+            bad "runreplicas: interleaved header" "$rr_out"
+        fi
+    else
+        if printf '%s\n' "$rr_out" | grep -q '>>> run-replicas: .*this run in ' && ! printf '%s\n' "$rr_out" | grep -q 'interleaved'; then
+            ok "runreplicas: ...and a log with only this run's BEGIN keeps the plain header (control)"
+        else
+            bad "runreplicas: plain header" "$rr_out"
+        fi
+    fi
+done
 if grep -q 'run-replicas --on-insert --device=%k --config=' "$ZFSBACKUP"; then
     ok "runreplicas: the udev rule written by install-media-trigger calls run-replicas --on-insert --device=%k"
 else

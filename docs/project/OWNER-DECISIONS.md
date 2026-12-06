@@ -943,3 +943,9 @@ propozycje recenzenta w tej kwestii i dogadacie to”, a po uzgodnieniu (#1383, 
 7456019344, 7456244279): „Check i wdrazaj protokół”. Zakres: S4 (cykl wykonuje, kończy się DONE,
 PENDING-MERGE, INCOMPLETE albo pytaniem S8; budżet wywołań; punkt wznowienia), notka przekazania
 `ANSWER-NEEDED`, zielony `main` po `review-merge`, bramka pokrycia na każdym PR.
+
+## 2026-12-06 -- wydanie 1.0.45 (poprawki z labu marudnego admina, REV-20261206-B02)
+
+Po teście 1.0.44 na labie (usterki #169-#176 w UWAGACH) wykonawca zapytał: „Wydać paczkę z
+poprawkami #169–#176 czy najpierw robimy wariant 2 GUI do końca?”. Właściciel: „Wydać”. Słowo
+wydania (WORKFLOW S7.2) dla zakresu REV-20261206-B02; publikacja po werdykcie APPROVED tego REV.

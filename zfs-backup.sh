@@ -6351,6 +6351,12 @@ gencron_as_target() {   # <args...>
         bash "$GENCRON" "$@"
         return $?
     fi
+    # The account cannot read root's crontab: root's job names go to the shared inventory first,
+    # or the account's install refuses for want of proof (REV-20261206-B02 F2, gen-cron.sh).
+    if [ "$(id -u)" -eq 0 ]; then
+        bash "$GENCRON" --publish-inventory \
+            || warn "could not publish root's cron job names -- '$u''s install will refuse until root's are published (gen-cron.sh --publish-inventory as root)"
+    fi
     local home; home=$(getent passwd "$u" | cut -d: -f6)
     [ -n "$home" ] || { warn "no home directory for '$u' -- cannot resolve its alert paths"; return 1; }
 
@@ -7448,8 +7454,19 @@ EOF
             *)              ZFS_JOB_PROPAGATE_RC=1 bash -c "$(printf '%s' "$line" | sed -E 's/^([^ ]+ ){5}//')" || rc=1 ;;
         esac
         if [ -n "$_logf" ] && [ -f "$_logf" ]; then
-            echo ">>> run-replicas: ${_lbl:-replica} -- this run in $_logf:"
-            tail -c +$((_pos + 1)) "$_logf" | sed 's/^/    /'
+            # The excerpt is what the log GREW by while this run ran. Another job writing to
+            # the same log meanwhile lands in it too (lab 2026-12-06: a concurrent run's
+            # "this run is skipped ... rc=75" printed under a run that copied, rc 0). Its
+            # lines carry no run id to filter on, so the header says so instead of claiming them.
+            local _exc _nb
+            _exc=$(tail -c +$((_pos + 1)) "$_logf")
+            _nb=$(printf '%s\n' "$_exc" | grep -c ' ZFS-JOB BEGIN ' || :)
+            if [ "${_nb:-0}" -gt 1 ]; then
+                echo ">>> run-replicas: ${_lbl:-replica} -- $_logf meanwhile, interleaved: $_nb runs began there, this one among them (its own result is the rc this command returns):"
+            else
+                echo ">>> run-replicas: ${_lbl:-replica} -- this run in $_logf:"
+            fi
+            printf '%s\n' "$_exc" | sed 's/^/    /'
         fi
     done <<EOF
 $lines
@@ -15465,6 +15482,7 @@ cmd_activate() {
     local STATE="" ACTIVE_ENDPOINT="" INSTALLED_ENDPOINT="" ENDPOINT_VERIFIED_FOR=""
     local FINAL_CATCHUP_ENDPOINT="" FINAL_CATCHUP_EPOCH="" PEER_HOST=""
     record_load client "$cpath"
+    import_pending_helper "$name" "$cpath"
     # snaponly has no seed: from pending_enroll it goes straight to the
     # snapshot-only verification and activation (REV-20261017-152 F1).
     if [ "${RUX_MODE:-}" = snaponly ] && [ "${STATE:-}" = pending_enroll ]; then
@@ -15496,6 +15514,7 @@ cmd_activate() {
             && [ "$requested_endpoint" = "$current_endpoint" ] \
             && [ "${INSTALLED_ENDPOINT:-}" = "${ACTIVE_ENDPOINT:-}" ]; then
         log "client '$name' is already active on '$current_endpoint' -- nothing to do."
+        import_pending_apply "$name" "$cpath"
         return 0
     fi
 
@@ -15573,6 +15592,7 @@ cmd_activate() {
     [ "${STATE:-}" = active ] && [ "${INSTALLED_ENDPOINT:-}" = "${ACTIVE_ENDPOINT:-}" ] \
         || die "activation returned without a matching active/install record. Re-run exactly: $resume"
     log "client '$name' is active; endpoint and installed cron both use '${ACTIVE_ENDPOINT}'."
+    import_pending_apply "$name" "$cpath"
 }
 
 # ------------------------------------------------------------------------------
@@ -21098,6 +21118,7 @@ import_relation_undo_record() {   # <name>
         fi
     fi
     rm -f "$cpath" && log "import-relation: removed the record $cpath"
+    rm -f "$(import_pending_path "$cpath")" "$(import_pending_path "$cpath" | sed 's/[.]json$//').flags" 2>/dev/null || :
 }
 
 # IMPORT KEEPS THE RELATIONSHIP'S OWN NUMBERS (owner campaign, pve10 2026-10-19:
@@ -21247,6 +21268,71 @@ import_restore_relblock() {   # <name> <export document> [--check: rc 1 = differ
       fi
       EDIT_RELATION_NAME="$name"
       atomic_replace_and_install "$cronfile" "$workfile" )
+}
+
+# An import that stops between add-client and its own settings (lab 2026-12-06, 1.0.44): the
+# failure said "re-run 'zfs-backup.sh activate NAME'", and that command finished the activation
+# with the TEMPLATE's tiers -- the file's tiers and source retention were gone, rc 0. So the
+# file's relation block waits next to the record until an activation completes: every
+# successful activate applies it (import_pending_apply) and removes it. The record directory
+# holds it because the record is what the resume names; it is not a *.conf, so nothing that
+# lists relationships reads it. Data only: the document is parsed, never sourced.
+import_pending_path() { printf '%s.import-pending.json' "${1%.conf}"; }   # <record path>
+import_pending_write() {   # <name> <export document>
+    case "$(json_value_of "$2" relation)" in ''|null|'{}') return 0 ;; esac
+    local p; p=$(import_pending_path "$(client_conf_path "$1")")
+    { printf '%s\n' "$2" > "$p.tmp" \
+      && printf '%s\n%s\n' "${IMPORT_NO_PROFILE:-0}" "${IMPORT_LABEL_PROFILE:-}" > "${p%.json}.flags" \
+      && mv -f "$p.tmp" "$p"; } 2>/dev/null \
+        || { rm -f "$p.tmp" "${p%.json}.flags" 2>/dev/null
+             die "import-relation: cannot write $p -- the relationship's own settings could not be kept for a resumed activation; nothing past add-client was run"; }
+}
+import_pending_flags() {   # <pending path> -> "NO_PROFILE LABEL_PROFILE", validated
+    local nop="" lab=""
+    { read -r nop; read -r lab; } < "${1%.json}.flags" 2>/dev/null || :
+    case "$nop" in 0|1) ;; *) nop=0 ;; esac
+    case "$lab" in *[!A-Za-z0-9._-]*) lab="" ;; esac
+    printf '%s %s\n' "$nop" "$lab"
+}
+import_pending_helper() {   # <name> <record path> -- before an activation: the import's helper template again
+    local p; p=$(import_pending_path "$2")
+    [ -f "$p" ] && [ -z "${IMPORT_HELPER_DIR:-}" ] || return 0
+    local nop lab d
+    read -r nop lab <<< "$(import_pending_flags "$p")"
+    [ -n "$lab" ] || return 0
+    d=$(mktemp -d) || die "activate: mktemp -d failed"
+    IMPORT_HELPER_DIR="$d"; _profile_arm_release
+    import_helper_profile "$(json_value_of "$(cat "$p")" relation)" "$1" > "$d/import-$1.conf" \
+        || die "activate: '$1' waits for the settings of its import ($p), and their relation block names no tiers"
+    export PROFILE_USER_ROOT="$d"
+}
+import_pending_apply() {   # <name> <record path> -- after an activation completed
+    local p; p=$(import_pending_path "$2")
+    [ -f "$p" ] || return 0
+    local doc nop lab born want
+    doc=$(cat "$p") || die "activate: cannot read $p"
+    # Only the relationship that import created: the record carries the file's --family-born.
+    # A pending file left by an import that never got as far as a record (the one-command
+    # path dies inside) must not dress a later relationship of the same name in its settings.
+    born=$(record_get "$2" FAMILY_BORN_AT 2>/dev/null || :)
+    want=$(json_unquote "$(json_value_of "$(json_value_of "$doc" declarations)" FAMILY_BORN_AT)" 2>/dev/null || :)
+    if [ -z "$want" ]; then
+        warn "activate: $p names no FAMILY_BORN_AT (an export older than that field), so it cannot be proved to be this '$1' -- not applied, removed. Set the file's tiers with set-tiers."
+        rm -f "$p" "${p%.json}.flags"
+        return 0
+    fi
+    if [ "$born" != "$want" ]; then
+        warn "activate: $p belongs to an import of another '$1' (born '$want', this record '${born:-?}') -- not applied, removed"
+        rm -f "$p" "${p%.json}.flags"
+        return 0
+    fi
+    read -r nop lab <<< "$(import_pending_flags "$p")"
+    IMPORT_NO_PROFILE="$nop"; IMPORT_LABEL_PROFILE="$lab"
+    log "activate: '$1' comes from an import that had not yet applied its own settings -- applying them from $p"
+    import_restore_relblock "$1" "$doc" \
+        || die "activate: '$1' is active with its template's numbers -- the settings of its import ($p) were not applied (above); re-run exactly: ./zfs-backup.sh activate $1 --yes"
+    rm -f "$p" "${p%.json}.flags"
+    import_helper_release
 }
 
 import_relblock_note() {   # <export document> -- one line for the preview
@@ -21535,7 +21621,9 @@ SCOPE
         echo
         RUX_EXACT_SCOPE=$(printf '%s\n' "${scope_arr[@]}")
         export RUX_EXACT_SCOPE
+        import_pending_write "$name" "$doc"
         rux_entry "${rux_args[@]}"
+        import_pending_apply "$name" "$(client_conf_path "$name")"
         import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
         log "import-relation: '$name' reproduced from $file on a new collector, scope granted on $peer_host as exported"
         return 0
@@ -21619,7 +21707,9 @@ SCOPE
             return 0
         fi
         echo
+        import_pending_write "$name" "$doc"
         rux_entry "${rux_args[@]}"
+        import_pending_apply "$name" "$(client_conf_path "$name")"
         import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
         log "import-relation: '$name' reproduced from $file; the source was joined again and granted the file's datasets"
         return 0
@@ -21677,6 +21767,7 @@ UNREP
     [ -n "$peer_ep_host" ] && [ -r "$(peer_manifest_path "$(peer_label "$peer_ep_host")")" ] && prepaired=1
 
     cmd_add_client "$name" "${argv[@]}" ${jr_args[@]+"${jr_args[@]}"} || die "import-relation: add-client refused -- see above. The record was not created; nothing to undo."
+    import_pending_write "$name" "$doc"
     for x in ${then_verbs[@]+"${then_verbs[@]}"}; do
         echo
         echo ">>> import-relation: $x $name"
@@ -21694,8 +21785,11 @@ UNREP
             import_relation_undo_record "$name"
             die "import-relation: seed of '$name' was refused on a peer that was already paired -- the record this import created and its host-key alias line were removed. Keys, the pairing package and the peer are untouched; nothing to undo. The refusal above says why."
         fi
-        die "import-relation: '$x $name' did not complete -- the record exists and the lifecycle is resumable: fix what it named, then re-run 'zfs-backup.sh $x $name' (a NEW peer first needs deploy.sh --join there, as add-client printed)."
+        die "import-relation: '$x $name' did not complete -- the record exists and the lifecycle is resumable: fix what it named, then re-run 'zfs-backup.sh $x $name' (a NEW peer first needs deploy.sh --join there, as add-client printed). The file's own settings wait in $(import_pending_path "$(client_conf_path "$name")"): the activation that completes applies them."
     done
+    # The activation above normally applied them already (import_pending_apply); a relationship
+    # that was active before this run is applied here.
+    import_pending_apply "$name" "$(client_conf_path "$name")"
     import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
     # A-B66: the helper template lived only for this import -- nothing of it stays on the host.
     import_helper_release
@@ -24280,6 +24374,9 @@ cmd_remove_client() {
             && log "cleared this client's PAUSED_LOCAL marker" \
             || warn "could not remove $(pause_marker_path "$name") -- remove it manually, or the next client named '$name' will report (and clear) it at add-client"
     fi
+    # The settings an unfinished import kept for its activation: a relationship that is gone
+    # has none to apply, and a later one of the same name must not inherit them.
+    rm -f "$(import_pending_path "$cpath")" "$(import_pending_path "$cpath" | sed 's/[.]json$//').flags" 2>/dev/null || :
     relationship_dir_rmdir "$name"
 
     if [ "${#peer_shared_with[@]}" -gt 0 ]; then

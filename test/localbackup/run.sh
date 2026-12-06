@@ -37,6 +37,9 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 # the fixture makes the claim true instead of relaxing the guard: the install
 # still takes a real lock, in a directory this suite owns and cleans up.
 export CRON_LOCK_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"
+# Root's published job list, empty -- what deploy.sh leaves on a host whose root runs no job
+# (B02 F2: without it a non-root install, here the CI runner, refuses).
+: > "$CRON_LOCK_DIR/jobs.root.names"
 PASS=0; FAIL=0
 ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }

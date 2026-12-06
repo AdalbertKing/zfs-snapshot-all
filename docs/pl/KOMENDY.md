@@ -256,6 +256,7 @@ podana liczba godzin/dni/tygodni/miesięcy/lat. `-G` włącza drabinę GFS.
 gen-cron.sh -c CONFIG              # wypisz blok, nic nie instaluj
 gen-cron.sh -c CONFIG --install    # zainstaluj/zamień zarządzany blok
 gen-cron.sh --uninstall            # zdejmij blok (config zostaje)
+gen-cron.sh --publish-inventory    # jako root: opublikuj nazwy zadań roota dla kont delegowanych
 ```
 
 Uruchamiaj **jako konto relacji**, nie jako root — `REPO_DIR` bierze się z tego,
@@ -318,7 +319,7 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 | `add-source` | dołóż jeden dataset do zainstalowanej relacji, po obu stronach | `zfs-backup.sh add-source NAZWA hdd/db --yes` |
 | `remove-source` | wyjmij jeden dataset z relacji, po obu stronach; odebrane kopie zostają | `zfs-backup.sh remove-source NAZWA hdd/db --yes` |
 | `export-relation` | zapisz deklaracje relacji jako dokument (z `--json`) | `zfs-backup.sh export-relation NAZWA --json` |
-| `import-relation` | odtwórz relację z takiego pliku; bez `--yes` tylko wypisuje polecenia | `zfs-backup.sh import-relation plik.json --name=NOWA --yes` |
+| `import-relation` | odtwórz relację z takiego pliku; bez `--yes` tylko wypisuje polecenia. Przerwany w połowie mówi, które polecenie ponowić; własne poziomy i retencja z pliku czekają w `clients/NAZWA.import-pending.json`, aż ta aktywacja się zakończy | `zfs-backup.sh import-relation plik.json --name=NOWA --yes` |
 | `test NAZWA` | próbny pull (dry-run) każdego datasetu relacji | `zfs-backup.sh test NAZWA` |
 
 ### Repliki (kopie na wymiennych dyskach)

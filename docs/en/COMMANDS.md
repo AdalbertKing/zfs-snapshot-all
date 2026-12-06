@@ -254,6 +254,7 @@ given number of hours/days/weeks/months/years are deleted. `-G` turns on the GFS
 gen-cron.sh -c CONFIG              # print the block, install nothing
 gen-cron.sh -c CONFIG --install    # install/replace the managed block
 gen-cron.sh --uninstall            # remove the block (the config stays)
+gen-cron.sh --publish-inventory    # as root: publish root's job names for delegated installs
 ```
 
 Run **as the relation's account**, not as root: `REPO_DIR` comes from
@@ -316,7 +317,7 @@ Full flags: `zfs-backup.sh --help`. Verbs without `--yes` only plan.
 | `add-source` | add one dataset to an installed relation, on both sides | `zfs-backup.sh add-source NAME hdd/db --yes` |
 | `remove-source` | take one dataset out of a relation, on both sides; copies already taken stay | `zfs-backup.sh remove-source NAME hdd/db --yes` |
 | `export-relation` | write the relation's declarations out as a document (with `--json`) | `zfs-backup.sh export-relation NAME --json` |
-| `import-relation` | recreate a relation from such a file; without `--yes` it only prints the commands | `zfs-backup.sh import-relation plik.json --name=NOWA --yes` |
+| `import-relation` | recreate a relation from such a file; without `--yes` it only prints the commands. Stopped half-way, it says which command to re-run; the file's own tiers and retention wait in `clients/NAME.import-pending.json` until that activation completes | `zfs-backup.sh import-relation plik.json --name=NOWA --yes` |
 | `test NAME` | trial pull (dry-run) of every dataset of the relation | `zfs-backup.sh test NAME` |
 
 ### Replicas (copies on removable disks)

@@ -458,6 +458,18 @@ else bad "peer: ...and the exact flag it needs" "$out"; fi
 out="$(require lab1 "$GOOD" obliterate)"
 if has "is not a restore mode" "$out"; then ok "peer: an undefined mode is refused"
 else bad "peer: an undefined mode is refused" "$out"; fi
+# Three datasets of one relationship, one machine with no grant (lab 2026-12-06): the long
+# explanation ONCE, then the short line for the rest. RESTORE_GRANT_SEEN is the run's memory.
+out="$( set -u
+      log(){ shift; printf '%s\n' "$*"; }
+      eval "$(product_fn "$RESTORE" restore_grant_parse)"
+      eval "$(product_fn "$RESTORE" restore_grant_require)"
+      RESTORE_GRANT_SEEN="$(mktemp)"
+      for _i in 1 2 3; do restore_grant_require lab1 "" replace pve1 || true; done
+      rm -f "$RESTORE_GRANT_SEEN" )"
+n_long=$(printf '%s\n' "$out" | grep -c "did not publish a usable restore grant")
+n_short=$(printf '%s\n' "$out" | grep -c "no usable restore grant for")
+check "peer: a refusal for several datasets explains once, then one short line each" "1/2" "$n_long/$n_short"
 
 
 # ---------------------------------------------------------------------------
