@@ -21303,8 +21303,18 @@ import_pending_helper() {   # <name> <record path> -- before an activation: the 
 import_pending_apply() {   # <name> <record path> -- after an activation completed
     local p; p=$(import_pending_path "$2")
     [ -f "$p" ] || return 0
-    local doc nop lab
+    local doc nop lab born want
     doc=$(cat "$p") || die "activate: cannot read $p"
+    # Only the relationship that import created: the record carries the file's --family-born.
+    # A pending file left by an import that never got as far as a record (the one-command
+    # path dies inside) must not dress a later relationship of the same name in its settings.
+    born=$(record_get "$2" FAMILY_BORN_AT 2>/dev/null || :)
+    want=$(json_unquote "$(json_value_of "$(json_value_of "$doc" declarations)" FAMILY_BORN_AT)" 2>/dev/null || :)
+    if [ -z "$want" ] || [ "$born" != "$want" ]; then
+        warn "activate: $p belongs to an import of another '$1' (born '${want:-?}', this record '${born:-?}') -- not applied, removed"
+        rm -f "$p" "${p%.json}.flags"
+        return 0
+    fi
     read -r nop lab <<< "$(import_pending_flags "$p")"
     IMPORT_NO_PROFILE="$nop"; IMPORT_LABEL_PROFILE="$lab"
     log "activate: '$1' comes from an import that had not yet applied its own settings -- applying them from $p"
@@ -21600,7 +21610,9 @@ SCOPE
         echo
         RUX_EXACT_SCOPE=$(printf '%s\n' "${scope_arr[@]}")
         export RUX_EXACT_SCOPE
+        import_pending_write "$name" "$doc"
         rux_entry "${rux_args[@]}"
+        import_pending_apply "$name" "$(client_conf_path "$name")"
         import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
         log "import-relation: '$name' reproduced from $file on a new collector, scope granted on $peer_host as exported"
         return 0
@@ -21684,7 +21696,9 @@ SCOPE
             return 0
         fi
         echo
+        import_pending_write "$name" "$doc"
         rux_entry "${rux_args[@]}"
+        import_pending_apply "$name" "$(client_conf_path "$name")"
         import_restore_relblock "$name" "$doc" || die "import-relation: '$name' was created, but its own settings from the file were not restored (above)"
         log "import-relation: '$name' reproduced from $file; the source was joined again and granted the file's datasets"
         return 0
