@@ -928,3 +928,9 @@ A potem test na labach marudnego admina mający sprawdzić wszystkie dzisiejsze 
 #94 (po zmianie tabeli szczebli relacja nosi samą nazwę szablonu): na pytanie „Czy #94 (etykieta
 szablonu po ręcznej zmianie tabeli) ma wejść jako poprawka do 1.0.43?” właściciel napisał: „Tak”
 (2026-12-03, po wydaniu 1.0.43 -- więc w następnym wydaniu).
+
+## 2026-12-05 -- wydanie 1.0.44
+
+Gdy jedynym otwartym REV był REV-20261204-B56 (IMPLEMENTED, u recenzenta), właściciel napisał:
+„Przejdź w tryb auto. Check co 30 minut. Po aprobacji scalaj i wydawaj” (2026-12-05). Słowo
+wydania dane z góry (WORKFLOW S7.2) dla zakresu bez zmian; B56 APPROVED 2026-12-06 (#1524).
