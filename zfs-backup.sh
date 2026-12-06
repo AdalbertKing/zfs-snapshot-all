@@ -6347,8 +6347,11 @@ Nothing was read and nothing was changed."
 # writes to "this user's" crontab by design.
 gencron_as_target() {   # <args...>
     local u; u=$(cron_target_user)
+    # gen-cron.sh's cross-account check (REV-20261206-B02 F2) reads the SAME spool directories
+    # this script's own guards read -- one list, never two that can disagree.
+    local spool="${CRON_SPOOL_DIRS[*]}"
     if [ "$u" = root ]; then
-        bash "$GENCRON" "$@"
+        ZFS_CRON_SPOOL_DIRS="$spool" bash "$GENCRON" "$@"
         return $?
     fi
     # The account cannot read root's crontab: root's job names go to the shared inventory first,
@@ -6400,6 +6403,7 @@ gencron_as_target() {   # <args...>
         "DIGEST_SCRIPT=none"
         "CRON_LOG=$home/cron.log"
         "GEN_CRON_LOCKFILE=$home/.gen-cron.install.lock"
+        "ZFS_CRON_SPOOL_DIRS=$spool"
     )
     # The foreign-protection report (REV-20261024-174) travels to the account's gen-cron.
     [ -n "${GEN_CRON_FOREIGN_REPORT:-}" ] && envv+=("GEN_CRON_FOREIGN_REPORT=$GEN_CRON_FOREIGN_REPORT")
