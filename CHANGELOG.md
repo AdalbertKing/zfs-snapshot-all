@@ -36,7 +36,7 @@ when they change how the tool is used.
   list that cannot be published refuses the install. A paused job keeps its name, so another
   account cannot take it while it is paused; `deploy.sh --resume` and the restore of an old
   crontab after a failed install refuse a job another account runs, and keep the pause or the
-  saved copy. Root publishes every account's list (`deploy.sh` on every run), so accounts
+  saved copy. Root publishes every account's list (on every `deploy.sh` that installs), so accounts
   installed by an older version are counted. Nothing is written when refused. Editing a
   crontab by hand bypasses all of this.
 - **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert

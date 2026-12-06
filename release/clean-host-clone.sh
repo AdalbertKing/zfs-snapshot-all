@@ -271,13 +271,15 @@ done
 trap - ERR
 # The saved crontabs start their jobs again: the cross-account inventory lock first, then the
 # account's own (REV-20261206-B02 F2); lib-cron's cron_write refuses a job another account took.
-cron_inventory_lock || fail "cross-account cron inventory lock: $CRON_ERR"
-for o in "${!CRON_SAVED[@]}"; do
-    cron_lock_acquire "$o" || fail "crontab lock of $o: $CRON_ERR"
-    cron_write "$o" "${CRON_SAVED[$o]}" || fail "restoring the crontab of $o: $CRON_ERR"
-    cron_lock_release "$o"
-done
-cron_inventory_unlock
+if [ "${#CRON_SAVED[@]}" -gt 0 ]; then
+    cron_inventory_lock || fail "cross-account cron inventory lock: $CRON_ERR (saved crontabs kept: ${CRON_SAVED[*]})"
+    for o in "${!CRON_SAVED[@]}"; do
+        cron_lock_acquire "$o" || fail "crontab lock of $o: $CRON_ERR"
+        cron_write "$o" "${CRON_SAVED[$o]}" || fail "restoring the crontab of $o: $CRON_ERR"
+        cron_lock_release "$o"
+    done
+    cron_inventory_unlock
+fi
 [ "$CREATED_HOLD" = 0 ] || rm -f "$HOLD"
 # every record: a run that adopted and then failed left one that says the same
 rm -f "$STATE"/clean-host-clone.*/barrier

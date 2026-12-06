@@ -4474,6 +4474,14 @@ do_resume_one_locked() {   # <user>  -> 0 resumed, 1 nothing to resume or failed
 # leave an earlier one resumed and the live crontab in a mixed state.
 # -> 0 at least one block resumed, 1 nothing to resume/error
 do_resume_blocks_one() {   # <user>
+    # Nothing paused in blocks = nothing to resume, and no lock to take (a host whose lock is not
+    # usable must not report "nothing resumed" for every account that was never paused).
+    # (No mktemp here: the pause suite counts mktemp calls. An unreadable crontab falls through to
+    # the locked path, which reports it.)
+    local _c _rc=0
+    if cron_is_self "$1"; then _c=$(crontab -l 2>/dev/null) || _rc=$?
+    else _c=$(crontab -u "$1" -l 2>/dev/null) || _rc=$?; fi
+    if [ "$_rc" -eq 0 ] && ! grep -q "^${PAUSE_BLOCK_MARKER}" <<< "$_c"; then return 1; fi
     cron_inventory_lock || { warn "$1: $CRON_ERR -- nothing resumed, the paused blocks are kept"; return 1; }
     local _rc=0
     do_resume_blocks_one_locked "$@" || _rc=$?

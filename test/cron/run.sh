@@ -1255,6 +1255,19 @@ else
     bad "CC3 a valid lock keeps its inode across two root publications" "rc=$ca_rc/$ca_rc2 before=$ca_ino after=$(stat -c %i "$CAL/cron-inventory.lock") $out $out2"
 fi
 
+# CC3b: round 3 (counterexample pass) -- a root-owned 0600 lock no account can open is not a valid
+# lock (it would refuse every account forever): the account refuses, root's publication replaces it.
+chmod 0600 "$CAL/cron-inventory.lock"
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+out2=$(ca_as_root --publish-inventory); ca_rc2=$?
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q "not root's own" && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ] \
+   && [ "$ca_rc2" -eq 0 ] && [ "$(stat -c %a "$CAL/cron-inventory.lock")" = 644 ]; then
+    ok "CC3b a 0600 lock refuses an account's install; root's publication replaces it with a 0644 one"
+else
+    bad "CC3b a 0600 lock refuses an account's install; root's publication replaces it with a 0644 one" "rc=$ca_rc $out | root rc=$ca_rc2 $out2 mode=$(stat -c %a "$CAL/cron-inventory.lock")"
+fi
+
 # CC4: round 3 -- a SYMLINK where the lock goes is not a lock: the account refuses; root replaces
 # the link itself (rename never follows it) and the target is left alone.
 cp -p "$CAL/cron-inventory.lock" "$CAL/.real-lock"; rm -f "$CAL/cron-inventory.lock"; ln -s "$CAL/.real-lock" "$CAL/cron-inventory.lock"

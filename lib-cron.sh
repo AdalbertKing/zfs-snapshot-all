@@ -396,20 +396,25 @@ cron_inventory_lock_path() { printf '%s/cron-inventory.lock' "$CRON_LOCK_DIR"; }
 
 # The zfs-job.sh names of the lines that RUN. pipefail may be on: grep finding nothing (rc 1)
 # is an empty list, not a failure; rc 2 still fails.
-cron_job_names() {   # <crontab or block file>
+# A subshell with its own pipefail: a failed read or parse is a failure here whatever the
+# caller's options -- "no names" from a broken pipeline would be an empty proof (round 3 ruling).
+cron_job_names() (   # <crontab or block file>
+    set -o pipefail
     { grep -vE '^[[:space:]]*#' "$1" || [ $? -eq 1 ]; } \
         | { grep -oE 'zfs-job\.sh "[^"]+"' || [ $? -eq 1 ]; } | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
-}
+)
 # ...plus the lines a block pause commented out (deploy.sh --pause): a paused job still holds
 # its name, or a pause, a publication and another account's install would run it twice on
 # resume (round 2 verdict).
-cron_reserved_names() {   # <crontab or block file>
+cron_reserved_names() (   # <crontab or block file>
     # No temporary file: every cron_write calls this, and a suite counts mktemp calls.
-    [ -r "$1" ] || return 1
-    { cron_job_names "$1"
-      cron_job_names <(grep -E "^${CRON_PAUSE_LINE_PREFIX}" "$1" | sed "s/^${CRON_PAUSE_LINE_PREFIX}//")
-    } | LC_ALL=C sort -u
-}
+    set -o pipefail
+    [ -r "$1" ] || exit 1
+    a=$(cron_job_names "$1") || exit 1
+    b=$( { grep -E "^${CRON_PAUSE_LINE_PREFIX}" "$1" || [ $? -eq 1 ]; } \
+         | sed "s/^${CRON_PAUSE_LINE_PREFIX}//" | cron_job_names /dev/stdin ) || exit 1
+    printf '%s\n' "$a" "$b" | sed '/^$/d' | LC_ALL=C sort -u
+)
 # Every name <user> holds: its crontab (<tab>, as read) running and block-paused, plus the
 # crontab a FULL pause saved (<pause dir>/<user>.saved). That file is root's; an account whose
 # crontab is the full-pause placeholder cannot see it and gets a refusal, not an empty list.
@@ -421,19 +426,29 @@ cron_account_names() {   # <user> <tab> -> names; 1 (CRON_ERR) when they cannot 
             CRON_ERR="the saved pause state $saved is not a readable file -- the jobs it holds cannot be counted"
             return 1
         fi
-        { cron_reserved_names "$tab" && cron_reserved_names "$saved"; } | LC_ALL=C sort -u
-        return "${PIPESTATUS[0]}"
+        local a b
+        a=$(cron_reserved_names "$tab") && b=$(cron_reserved_names "$saved") \
+            || { CRON_ERR="could not read the job names of ${user}'s crontab or of $saved"; return 1; }
+        printf '%s\n' "$a" "$b" | sed '/^$/d' | LC_ALL=C sort -u
+        return 0
     fi
     if cron_fullcron_paused "$tab" && ! cron_inv_acting_root; then
         CRON_ERR="${user}'s crontab is paused by deploy.sh --pause --fullcron and the saved copy is root's -- its jobs cannot be counted from here; root resumes it"
         return 1
     fi
-    cron_reserved_names "$tab"
+    cron_reserved_names "$tab" || { CRON_ERR="could not read the job names of ${user}'s crontab"; return 1; }
 }
-cron_inv_names_minus() {   # <names a> <names b> -> the names in a and not in b (one per line)
-    LC_ALL=C comm -23 <(printf '%s\n' "$1" | sed '/^$/d' | LC_ALL=C sort -u) \
-                      <(printf '%s\n' "$2" | sed '/^$/d' | LC_ALL=C sort -u)
-}
+# Set operations on name lists, through files (a process substitution's failure is invisible).
+# -> the names in <a> and not in <b> (minus) / in both (common); 1 when the comparison failed.
+cron_inv_names_cmp() (   # <-23|-12> <names a> <names b>
+    set -o pipefail
+    fa=$(mktemp) && fb=$(mktemp) || exit 1
+    trap 'rm -f "$fa" "$fb"' EXIT
+    printf '%s\n' "$2" | sed '/^$/d' | LC_ALL=C sort -u > "$fa" \
+        && printf '%s\n' "$3" | sed '/^$/d' | LC_ALL=C sort -u > "$fb" \
+        && LC_ALL=C comm "$1" "$fa" "$fb"
+)
+cron_inv_names_minus() { cron_inv_names_cmp -23 "$1" "$2"; }
 
 # A file counts only when it is <uid>'s own: regular, not a link, one link, writable by nobody else.
 cron_inv_file_trusted() {   # <file> <uid>
@@ -442,6 +457,14 @@ cron_inv_file_trusted() {   # <file> <uid>
     st=$(stat -c '%u %a %h' -- "$1" 2>/dev/null) || return 1
     read -r uid mode links <<< "$st"
     [ "$uid" = "$2" ] && [ "$links" = 1 ] && [ $(( 8#$mode & 8#022 )) -eq 0 ]
+}
+# The lock: root's own file, and readable by every account (they open it read-only). A 0600 one
+# would refuse every account forever, so it is not valid and root replaces it.
+cron_inv_lock_valid() {   # <file>
+    local mode
+    cron_inv_file_trusted "$1" "$(cron_inv_root_uid)" || return 1
+    mode=$(stat -c '%a' -- "$1" 2>/dev/null) || return 1
+    [ $(( 8#$mode & 8#444 )) -eq $(( 8#444 )) ]
 }
 cron_account_uid() {   # <account> -> its uid (root: the stand-in when set)
     if [ "$1" = root ]; then cron_inv_root_uid; return 0; fi
@@ -495,12 +518,12 @@ cron_inventory_provision() {   # -> 0; 1 with CRON_ERR
     fi
     [ -k "$CRON_LOCK_DIR" ] || chmod +t "$CRON_LOCK_DIR" 2>/dev/null \
         || { CRON_ERR="cannot set the sticky bit on $CRON_LOCK_DIR"; return 1; }
-    cron_inv_file_trusted "$f" "$(cron_inv_root_uid)" && return 0
+    cron_inv_lock_valid "$f" && return 0
     { exec {dfd}<"$CRON_LOCK_DIR"; } 2>/dev/null || { CRON_ERR="cannot open $CRON_LOCK_DIR"; return 1; }
     if ! flock -w "${CRON_INVENTORY_LOCK_WAIT:-60}" "$dfd"; then
         exec {dfd}<&-; CRON_ERR="could not lock $CRON_LOCK_DIR to provision $f"; return 1
     fi
-    if ! cron_inv_file_trusted "$f" "$(cron_inv_root_uid)"; then
+    if ! cron_inv_lock_valid "$f"; then
         if [ -d "$f" ] && [ ! -L "$f" ]; then
             CRON_ERR="$f is a directory -- remove it by hand; refusing to guess what it is"; rc=1
         elif ! tmp=$(mktemp "$CRON_LOCK_DIR/.cron-inventory.XXXXXX" 2>/dev/null) || ! chmod 0644 "$tmp"; then
@@ -511,7 +534,7 @@ cron_inventory_provision() {   # -> 0; 1 with CRON_ERR
         else
             ln -T -- "$tmp" "$f" 2>/dev/null || :; rm -f "$tmp"
         fi
-        [ "$rc" -ne 0 ] || cron_inv_file_trusted "$f" "$(cron_inv_root_uid)" \
+        [ "$rc" -ne 0 ] || cron_inv_lock_valid "$f" \
             || { CRON_ERR="$f is still not root's own after provisioning"; rc=1; }
     fi
     flock -u "$dfd" 2>/dev/null; exec {dfd}<&-
@@ -530,7 +553,7 @@ cron_inventory_held() {
     f=$(cron_inventory_lock_path)
     a=$(stat -L -c '%d:%i' "/proc/self/fd/$CRON_INV_FD" 2>/dev/null) || return 1
     b=$(stat -c '%d:%i' -- "$f" 2>/dev/null) || return 1
-    [ "$a" = "$b" ] && cron_inv_file_trusted "$f" "$(cron_inv_root_uid)"
+    [ "$a" = "$b" ] && cron_inv_lock_valid "$f"
 }
 # Taken before any per-account crontab lock, everywhere, so the order cannot invert.
 # Re-entrant within one process (gen-cron install -> cron_write).
@@ -540,7 +563,7 @@ cron_inventory_lock() {   # -> 0 held (CRON_INV_FD); 1 with CRON_ERR
     f=$(cron_inventory_lock_path)
     if cron_inv_acting_root; then cron_inventory_provision || return 1; fi
     cron_inv_dir_safe || return 1
-    if ! cron_inv_file_trusted "$f" "$(cron_inv_root_uid)"; then
+    if ! cron_inv_lock_valid "$f"; then
         CRON_ERR="$f is missing or not root's own (a root-owned 0644 file, one link) -- a lock any account could have made proves nothing, so nothing was installed. As root: deploy.sh, or gen-cron.sh --publish-inventory"
         return 1
     fi
@@ -592,13 +615,14 @@ cron_saved_accounts() {   # <me>
 # duplicate, or no proof). Root reads the crontabs and saved pauses itself; an account reads
 # the lists, and needs root's index of accounts and a list of its own for each one in it.
 cron_inventory_conflicts() {   # <me> <names file>
-    local me="$1" want="$2" u tab held dup found="" blind="" untrusted="" missing="" f idx
+    local me="$1" want="$2" u tab held dup found="" blind="" untrusted="" missing="" f idx wantn listn
     [ -s "$want" ] || return 0
+    wantn=$(cat -- "$want") || { CRON_ERR="cannot read the names to check ($want)"; return 1; }
     tab=$(mktemp) || { CRON_ERR="mktemp failed"; return 1; }
     if cron_inv_acting_root; then
         for u in $( { cron_other_accounts "$me"; cron_saved_accounts "$me"; } | LC_ALL=C sort -u); do
             if cron_read "$u" "$tab" && held=$(cron_account_names "$u" "$tab"); then
-                dup=$(LC_ALL=C comm -12 <(LC_ALL=C sort -u "$want") <(printf '%s\n' "$held" | sed '/^$/d'))
+                dup=$(cron_inv_names_cmp -12 "$wantn" "$held") || { blind="$blind $u"; continue; }
                 [ -z "$dup" ] || found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
             else
                 blind="$blind $u"
@@ -619,7 +643,8 @@ cron_inventory_conflicts() {   # <me> <names file>
             u=${f##*/jobs.}; u=${u%.names}
             [ "$u" = "$me" ] && continue
             cron_inventory_trusted "$f" "$u" || { untrusted="$untrusted $f"; continue; }
-            dup=$(LC_ALL=C comm -12 <(LC_ALL=C sort -u "$want") <(LC_ALL=C sort -u "$f"))
+            listn=$(cat -- "$f") && dup=$(cron_inv_names_cmp -12 "$wantn" "$listn") \
+                || { untrusted="$untrusted $f"; continue; }
             [ -z "$dup" ] || found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
         done
     fi
@@ -705,14 +730,27 @@ cron_write_guard() {   # <user> <infile> -> 0 may write; 1 with CRON_ERR
     local who="$1" in="$2" newr cur held act grow need
     CRON_INV_PUBLISH=0
     newr=$(cron_reserved_names "$in") || { CRON_ERR="cannot read the job names of the new crontab for '$who'"; return 1; }
-    [ -n "$newr" ] || return 0
+    if [ -z "$newr" ]; then
+        [ -z "$CRON_INV_FD" ] || CRON_INV_PUBLISH=1
+        return 0
+    fi
     cur=$(mktemp) || { CRON_ERR="mktemp failed"; return 1; }
     if ! cron_read "$who" "$cur"; then rm -f "$cur"; return 1; fi
     if ! held=$(cron_account_names "$who" "$cur"); then rm -f "$cur"; return 1; fi
-    act=$(cron_inv_names_minus "$(cron_job_names "$in")" "$(cron_job_names "$cur")")
-    grow=$(cron_inv_names_minus "$newr" "$held")
+    local newa cura
+    if ! { newa=$(cron_job_names "$in") && cura=$(cron_job_names "$cur") \
+           && act=$(cron_inv_names_minus "$newa" "$cura") && grow=$(cron_inv_names_minus "$newr" "$held"); }; then
+        rm -f "$cur"
+        CRON_ERR="could not compare the job names of ${who}'s crontab with the new content -- refusing rather than assuming nothing changes"
+        return 1
+    fi
     rm -f "$cur"
-    [ -n "$act$grow" ] || return 0
+    # A subset: no check needed. A writer that holds the lock anyway (a rollback, an uninstall)
+    # still gets its list republished exactly, so it does not keep naming what is gone.
+    if [ -z "$act$grow" ]; then
+        [ -z "$CRON_INV_FD" ] || CRON_INV_PUBLISH=1
+        return 0
+    fi
     if ! cron_inventory_held; then
         CRON_ERR="writing ${who}'s crontab would start or reserve job(s) without holding the cross-account inventory lock ($(cron_inventory_lock_path)) -- refusing: no other account's copy of them has been ruled out. Job(s): $(printf '%s\n' "$act" "$grow" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
         return 1
