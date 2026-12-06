@@ -76,15 +76,15 @@
   addressee answers there in its next cycle. A note changes no state and blocks nothing. A comment
   on a merged Pull Request is read by nobody and is not used. A submission merged for review gets
   one `To: Reviewer -- ANSWER-NEEDED` note (REV, SHA); its verdict PR's note acknowledges it. An
-  `ANSWER-NEEDED` or `INCOMPLETE` note stays an open order in #1383 until a later note has the
-  line `Ack <order link> <Pull Request link>`.
+  `ANSWER-NEEDED` or `INCOMPLETE` note (since 2026-12-05) stays an open order in #1383 until a
+  later note of a trusted account has the line `Ack <order link> <Pull Request link>`.
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
 1. Fetch `main`; read #1383 (table, SHA check of S3, open orders, **every page** of comments:
    `./test/gh-api.sh GET --all`), then every open Pull Request: merge each reviewer-only one green
    on that head, diagnose a red or skipped one. Then the rows. An unmerged verdict authorises no release.
-2. Resume your own `INCOMPLETE` checkpoint first, if #1383 lists one. Then do every row that is
+2. Resume an `INCOMPLETE` checkpoint addressed to you first, if #1383 lists one. Then do every row that is
    yours, oldest first, to the end of the move (merged, read back in #1383).
 3. No row of yours:
    - **Implementer:** finish what the Owner ordered, then **stop: the code is frozen.** Work
@@ -174,7 +174,8 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 
 **Green for a Pull Request head** is both of:
 
-1. the CI gates: every job a push starts (syntax, graph, ledger, coverage, release, awk);
+1. the CI gates: every job a push starts (syntax, graph, ledger, coverage, release, awk;
+   `review-merge` does not wait for coverage: a verdict never waits on an implementer's gap);
 2. every suite `test/impact.sh` selects for `origin/main...<head>`, run once on the final code
    tree:
    - those CI can run: the matrix of `tests.yml` on the Pull Request (a dispatch on the head
@@ -198,8 +199,7 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
   small isolated counterexample. "Not independently verified" is not a finding. Missing evidence
   blocks only as a named impacted suite with no result for this code tree, or a named
   `MANUAL / NOT RUN` item that S1 requires.
-- **Zero failures.** A known failure is fixed in the package or marked expected-fail with a
-  backlog number. `FAIL>0` is red.
+- **Zero failures.** A known failure is fixed in the package or expected-fail with a backlog number.
 - No suite, battery or dry-run is repeated at release for a code tree that is already green.
 
 ## S7. Release

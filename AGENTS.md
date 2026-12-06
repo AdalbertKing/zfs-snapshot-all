@@ -19,7 +19,7 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
 1. Read issue #1383 "whose move": the table, the open orders, and the comments newer than your
    last cycle. If `main` is newer than its SHA, read the `ledger` job of the newest run on `main`.
-   Your own `INCOMPLETE` checkpoint, if listed, is resumed first.
+   An `INCOMPLETE` checkpoint addressed `To: Reviewer`, if listed, is resumed first.
 2. For every row `IMPLEMENTED | Reviewer` or `DESIGN-REVIEW | Reviewer`: review it and publish the
    verdict or the design ruling. A row that is `APPROVED`, `RISK-ACCEPTED` or `CLOSED` is finished
    and needs nothing from you. There is no closure step.
@@ -55,6 +55,6 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
 Open **one** Pull Request that changes only your review file(s), not as a draft, and at once a
 mailbox `FYI` (PR, head, REVs, `PENDING-MERGE`, and `Ack <submission note link> <this PR link>`).
-`review-merge` lands it on green gates and an unmoved `main`, or goes red with a note
-`To: Claude`. A Pull Request still open is merged by Claude's next cycle. A verdict or ruling only
+`review-merge` lands it on green gates and an unmoved `main`; a red head gets a note
+`To: Reviewer`, a failed landing `To: Claude`. A Pull Request still open is merged by Claude's next cycle. A verdict or ruling only
 in a comment or chat routes nothing; never comment on a merged Pull Request.
