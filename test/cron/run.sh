@@ -1258,12 +1258,13 @@ else
     cb_as root --uninstall >/dev/null 2>&1; rm -f "$CB/locks/jobs.root.names" "$CB/locks/jobs.root.names".*
     cb_as root --publish-inventory >/dev/null 2>&1
     cb_names > "$CB/j.names"; chmod 0644 "$CB/j.names"
+    [ -e "$CB/locks/cron-inventory.lock" ] || install -m 0664 -o root /dev/null "$CB/locks/cron-inventory.lock"   # old code never creates it
     (   exec {hold}<"$CB/locks/cron-inventory.lock"; flock "$hold"
         : > "$CB/held"; sleep 3
         install -m 0644 -o root "$CB/j.names" "$CB/locks/jobs.root.names"   # root's write lands
     ) &
     holder=$!
-    while [ ! -e "$CB/held" ]; do sleep 0.1; done
+    for _w in $(seq 1 100); do [ -e "$CB/held" ] && break; sleep 0.1; done   # bounded: on code without the lock nothing waits
     cb_as "$CB_USER" -c "$CB/a.conf" --install > "$CB/acct.out" 2>&1 &
     acct=$!
     sleep 1; waited=0; kill -0 "$acct" 2>/dev/null && waited=1
