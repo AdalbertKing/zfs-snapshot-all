@@ -111,6 +111,9 @@ fi
 # is removed on exit regardless of how the run ends.
 mkdir -p "$TMPD/locks"
 export PATH="$TMPD/bin:$PATH" CRONTAB_DIR="$TMPD/tabs" CRONTAB_MODE=ok CRON_LOCK_DIR="$TMPD/locks"
+# The host's own cron spool is never read: as root (pve9) the cross-account check (B02 F2) would
+# otherwise meet the host's real accounts. A directory that does not exist = no other account.
+export ZFS_CRON_SPOOL_DIRS="$TMPD/no-spool"
 
 # shellcheck disable=SC1090
 source "$LIB"
@@ -905,6 +908,8 @@ echo "--------------------------------------------"
 # Section V fixed the same shape for lib-cron's per-user lock. This is
 # gen-cron's own, which V does not touch.
 W_LOCKS="$TMPD/w-locks"; mkdir -p "$W_LOCKS" "$TMPD/w-tabs"
+# Root's published job list (B02 F2), empty: a non-root runner (CI) may install here.
+: > "$W_LOCKS/jobs.root.names"
 cat > "$TMPD/w.conf" <<'EOF'
 [defaults]
 	host_label = w
@@ -1038,6 +1043,7 @@ CA_REAL_ID="$(command -v id)"
 cat > "$CA/bin/id" <<EOF
 #!/bin/bash
 [ "\${1:-}" = "-u" ] && { echo "\${FAKE_UID:-1000}"; exit 0; }
+[ "\${1:-}" = "-un" ] && [ -n "\${FAKE_UNAME:-}" ] && { echo "\$FAKE_UNAME"; exit 0; }
 exec "$CA_REAL_ID" "\$@"
 EOF
 chmod +x "$CA/bin/id"
@@ -1113,13 +1119,13 @@ ca_names() {   # <config> -> the job names gen-cron renders for it
         | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
 }
 ca_install_user() {   # <config> -> output, as uid 1000
-    PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
+    PATH="$CA/bin:$TMPD/bin:$PATH" FAKE_UID=1000 FAKE_UNAME=causer CRONTAB_DIR="$CAT2" CRON_LOCK_DIR="$CAL" \
         REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" --install 2>&1
 }
-printf '%s\n' '# a human wrote this' > "$CAT2/$(id -un)"
-ca_b="$(cksum < "$CAT2/$(id -un)")"
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"
+ca_b="$(cksum < "$CAT2/causer")"
 out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
-if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'cannot be seen' && [ "$(cksum < "$CAT2/$(id -un)")" = "$ca_b" ]; then
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'cannot be seen' && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
     ok "CA4 a delegated install with no list of root's jobs refuses, and nothing is written"
 else
     bad "CA4 a delegated install with no list of root's jobs refuses, and nothing is written" "rc=$ca_rc $out"
@@ -1127,14 +1133,14 @@ fi
 ca_names "$CA/a.conf" > "$CAL/jobs.root.names"
 out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
 if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'already run from another account' \
-   && printf '%s' "$out" | grep -q '  root: ' && [ "$(cksum < "$CAT2/$(id -un)")" = "$ca_b" ]; then
+   && printf '%s' "$out" | grep -q '  root: ' && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
     ok "CA5 a delegated install of a job root's list already names refuses, whatever the minute, and nothing is written"
 else
     bad "CA5 a delegated install of a job root's list already names refuses, whatever the minute, and nothing is written" "rc=$ca_rc $out"
 fi
 ca_names "$CA/b.conf" > "$CAL/jobs.root.names"
 out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
-if [ "$ca_rc" -eq 0 ] && grep -q '^# BEGIN zfs-backup-managed' "$CAT2/$(id -un)" \
+if [ "$ca_rc" -eq 0 ] && grep -q '^# BEGIN zfs-backup-managed' "$CAT2/causer" \
    && [ -s "$CAL/jobs.$(id -un).names" ] && grep -qxF "$(ca_names "$CA/a.conf" | head -1)" "$CAL/jobs.$(id -un).names"; then
     ok "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)"
 else
