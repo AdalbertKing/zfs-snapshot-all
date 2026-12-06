@@ -462,6 +462,14 @@ DIGEST_SCHEDULE="${DIGEST_SCHEDULE:-${_st_dig:-0 7 * * *}}"
 if [ -z "${CRON_LOG:-}" ] && [ "$(id -u)" -ne 0 ] && [ -n "${HOME:-}" ]; then
     CRON_LOG="$HOME/cron.log"
 fi
+# The same for the alert scripts (lab 2026-12-06): a manual --install as the delegated
+# account wrote --notify=/root/scripts/notify-fail.sh into its own crontab. These are the
+# values zfs-backup.sh passes for that account (its home's scripts, no digest of its own).
+if [ "$(id -u)" -ne 0 ] && [ -n "${HOME:-}" ]; then
+    [ -n "$NOTIFY_SCRIPT_ENV" ] || NOTIFY_SCRIPT="$HOME/notify-fail.sh"
+    [ -n "$WARN_SCRIPT_ENV" ]   || WARN_SCRIPT="$HOME/notify-warn.sh"
+    [ -n "$DIGEST_SCRIPT_ENV" ] || DIGEST_SCRIPT=none
+fi
 CRON_LOG="${CRON_LOG:-/root/scripts/cron.log}"
 # The install lock lives in the project's SHARED lock directory, not /var/run.
 #
@@ -5136,6 +5144,7 @@ install_crontab() {
     local body
     body=$(mktemp) || die "mktemp failed"
     generate_block_body > "$body" || { rm -f "$body"; die "could not render the block"; }
+    cron_cross_account_duplicates "$me" "$body" || { rm -f "$body"; exit 1; }
     local rc=0
     cron_block_install "$me" zfs-backup-managed "$body" "$MARKER_TAIL" || rc=$?
     rm -f "$body"
@@ -5147,6 +5156,52 @@ install_crontab() {
         return 0
     fi
     echo "gen-cron.sh: crontab updated from $CONFIG" >&2
+}
+# The same job installed from two accounts (lab 2026-12-06, 1.0.44): root's --install of a copy
+# of the delegated account's config, the hourly minute changed, went in next to that account's
+# block -- one relation, one tier, one kind, run twice an hour by two identities, rc 0. A job's
+# identity is the name zfs-job.sh is given ("<host> <template> <tier> <kind> (<label>)"): the
+# minute is not part of it, which is the point. Every OTHER account's crontab that can be read
+# is compared; a name in both refuses the install before anything is written. Unreadable is
+# not a match: an account cannot read root's crontab, so this guard is root's, the identity
+# that can see the others (owner's order: compare identity, not line text).
+cron_job_names() {   # <crontab or block file> -> the zfs-job.sh names of the lines that RUN
+    grep -vE '^[[:space:]]*#' "$1" 2>/dev/null \
+        | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
+}
+cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
+    local d u
+    for d in /var/spool/cron/crontabs /var/spool/cron; do
+        [ -d "$d" ] || continue
+        for u in "$d"/*; do
+            [ -f "$u" ] || continue
+            u=${u##*/}
+            [ "$u" != "$1" ] && getent passwd "$u" >/dev/null 2>&1 && printf '%s\n' "$u"
+        done
+        break
+    done | LC_ALL=C sort -u
+}
+cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the list on stderr) on a duplicate
+    local me="$1" body="$2" names u other dup found=""
+    [ "$(id -u)" -eq 0 ] || return 0
+    names=$(cron_job_names "$body")
+    [ -n "$names" ] || return 0
+    for u in $(cron_other_accounts "$me"); do
+        other=$(mktemp) || return 0
+        if crontab -l -u "$u" > "$other" 2>/dev/null; then
+            dup=$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(cron_job_names "$other"))
+            [ -n "$dup" ] && found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
+        fi
+        rm -f "$other"
+    done
+    [ -z "$found" ] && return 0
+    {
+        echo "gen-cron.sh: error: $CONFIG schedules jobs that already run from another account's crontab"
+        echo "(the same relation, tier and kind -- installed twice, they run twice, whatever the minute):"
+        printf '%s' "$found"
+        echo "Nothing was installed; every crontab is as it was. Remove the relation from one account first."
+    } >&2
+    return 1
 }
 ###############################################################################
 #END 5
