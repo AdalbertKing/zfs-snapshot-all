@@ -5189,7 +5189,7 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the list o
     [ -n "$names" ] || return 0
     for u in $(cron_other_accounts "$me"); do
         other=$(mktemp) || return 0
-        if crontab -l -u "$u" > "$other" 2>/dev/null; then
+        if crontab -u "$u" -l > "$other" 2>/dev/null; then
             dup=$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(cron_job_names "$other"))
             [ -n "$dup" ] && found="$found$(printf '%s\n' "$dup" | sed "s/^/  $u: /")"$'\n'
         fi
