@@ -25,8 +25,8 @@ when they change how the tool is used.
   Before, a copy of the delegated account's config installed into root's crontab ran every job
   twice. Root reads the other crontabs itself; a delegated account compares against the job
   lists every install publishes in the lock directory (`jobs.<account>.names`), and without
-  root's list it refuses (`gen-cron.sh --publish-inventory` as root writes it; `zfs-backup.sh`
-  does that before every install it runs for an account). Nothing is written when refused.
+  root's list it refuses (`gen-cron.sh --publish-inventory` as root writes it; `deploy.sh` does
+  that on every deploy, `zfs-backup.sh` before every install it runs for an account). Nothing is written when refused.
 - **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert
   scripts (`~/notify-fail.sh`, `~/notify-warn.sh`, no digest), as `zfs-backup.sh` does; it wrote
   `/root/scripts/notify-fail.sh`.

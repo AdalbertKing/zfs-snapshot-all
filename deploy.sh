@@ -6075,6 +6075,10 @@ else
     chmod 2775 "$CRON_LOCK_DIR"
     log "shared cron lock dir $CRON_LOCK_DIR (2775 root:$ALERT_GROUP)"
     cron_lock_files_repair "$CRON_LOCK_DIR" "$ALERT_GROUP"
+    # REV-20261206-B02 F2: a delegated account cannot read root's crontab, so its install
+    # compares against the job names root published here -- and refuses without them.
+    # Publish them on every deploy (an empty list when root has no crontab).
+    CRON_LOCK_DIR="$CRON_LOCK_DIR" bash ./gen-cron.sh --publish-inventory \n        || warn "could not publish root's cron job names to $CRON_LOCK_DIR -- an install by a delegated account will refuse until 'gen-cron.sh --publish-inventory' runs as root"
 fi
 
 # ------------------------------------------------------------------------------
