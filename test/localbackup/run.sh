@@ -40,6 +40,7 @@ export CRON_LOCK_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"
 # Root's published job list, empty -- what deploy.sh leaves on a host whose root runs no job
 # (B02 F2: without it a non-root install, here the CI runner, refuses).
 : > "$CRON_LOCK_DIR/jobs.root.names"
+export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"   # ...made by this suite, not by root
 PASS=0; FAIL=0
 ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }

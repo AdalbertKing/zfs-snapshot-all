@@ -11089,26 +11089,67 @@ if printf '%s\n' "$ihp" | grep -qxF "${IM_TAB}hidden      = yes" \
 else
     bad "importrel: import_helper_profile" "$ihp"
 fi
-# import_pending_apply (lab 2026-12-06, 1.0.44): the settings an interrupted import left next to
-# the record are applied by the activation that completes it -- and only for the relationship
-# that import created (FAMILY_BORN_AT of the file == of the record). Real functions; the record
-# reader, the relation-block replay and the log lines are stubs that say what they were asked.
+# import_pending_* (lab 2026-12-06, 1.0.44; B02 round 2): the settings an interrupted import left
+# next to the record are applied by the activation that completes it -- only when the file is
+# PROVED to be that record's import (flags as written, record no older than the import's start,
+# same FAMILY_BORN_AT when the file has one), and BEFORE any effect: otherwise the activation
+# refuses and the file stays. Real functions; the record reader, the relation-block replay, the
+# helper builder and die/warn/log are stubs that say what they were asked.
 IPA="$WORK/ipa"; rm -rf "$IPA"; mkdir -p "$IPA"
-ipa_fn=$(sed -n '/^json_value_of() {/,/^}/p; /^json_unquote() {/,/^}/p; /^import_pending_path() /p; /^import_pending_flags() {/,/^}/p; /^import_pending_apply() {/,/^}/p' "$ZFSBACKUP")
-ipa_run() {   # <record's FAMILY_BORN_AT> <file's FAMILY_BORN_AT> -> "<applied|not applied>|<file gone|file kept>"
-    printf '%s\n' '{"relation":{"tiers":"hourly"},"declarations":{"FAMILY_BORN_AT":"'"$2"'"}}' > "$IPA/cb.import-pending.json"
-    printf '0\n\n' > "$IPA/cb.import-pending.flags"; : > "$IPA/applied"
+ipa_fn=$(sed -n '/^json_value_of() {/,/^}/p; /^json_unquote() {/,/^}/p; /^import_pending_path() /p; /^import_pending_flags() {/,/^}/p; /^import_pending_verify() {/,/^}/p; /^import_pending_apply() {/,/^}/p; /^import_pending_helper() {/,/^}/p; /^import_pending_discard_foreign() {/,/^}/p' "$ZFSBACKUP")
+IPA_T0=1765000000
+ipa_run() {   # <verb apply|helper> <record born> <file born or -> <record CREATED_AT epoch> [flags text]
+              # -> "<applied|not applied>|<file gone|file kept>|<died|ok>|<helper built|no helper>"
+    local verb="$1" rborn="$2" fborn="$3" cep="$4" flags="${5-}"
+    local decl='"FAMILY_BORN_AT":"'"$fborn"'"'; [ "$fborn" = - ] && decl='"OTHER":"x"'
+    printf '%s\n' '{"relation":{"tiers":"hourly"},"declarations":{'"$decl"'}}' > "$IPA/cb.import-pending.json"
+    if [ "$flags" = NONE ]; then rm -f "$IPA/cb.import-pending.flags"
+    elif [ -n "$flags" ]; then printf '%b' "$flags" > "$IPA/cb.import-pending.flags"
+    else printf '0\nimport-cb\n%s\n' "$IPA_T0" > "$IPA/cb.import-pending.flags"; fi
+    : > "$IPA/applied"; rm -f "$IPA/helper" "$IPA/died"
     bash -c "$ipa_fn
-        record_get() { printf '%s' '$1'; }
-        warn() { :; }; log() { :; }; die() { echo DIED >> '$IPA/applied'; exit 1; }
+        record_get() { case \"\$2\" in FAMILY_BORN_AT) printf '%s' '$rborn' ;; CREATED_AT) date -d @$cep '+%Y-%m-%d %H:%M:%S' ;; esac; }
+        warn() { :; }; log() { :; }; die() { : > '$IPA/died'; exit 1; }
+        _profile_arm_release() { :; }
+        import_helper_profile() { : > '$IPA/helper'; echo x; }
         import_restore_relblock() { echo applied >> '$IPA/applied'; }
         import_helper_release() { :; }
-        import_pending_apply cb '$IPA/cb.conf'" >/dev/null 2>&1
-    printf '%s|%s' "$([ -s "$IPA/applied" ] && echo applied || echo 'not applied')" "$([ -e "$IPA/cb.import-pending.json" ] && echo 'file kept' || echo 'file gone')"
+        import_pending_$verb cb '$IPA/cb.conf'" >/dev/null 2>&1
+    printf '%s|%s|%s|%s' "$([ -s "$IPA/applied" ] && echo applied || echo 'not applied')" \
+        "$([ -e "$IPA/cb.import-pending.json" ] && echo 'file kept' || echo 'file gone')" \
+        "$([ -e "$IPA/died" ] && echo died || echo ok)" "$([ -e "$IPA/helper" ] && echo 'helper built' || echo 'no helper')"
 }
 ipa_check() { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1" "expected: $2  got: $3"; fi; }
-ipa_check "importrel: a pending import file of THIS relationship (same FAMILY_BORN_AT) is applied by the activation, then removed" "applied|file gone" "$(ipa_run 1700000000 1700000000)"
-ipa_check "importrel: ...one of ANOTHER import of the same name (other FAMILY_BORN_AT) is removed WITHOUT being applied" "not applied|file gone" "$(ipa_run 1700000000 1600000000)"
+A=$((IPA_T0 + 5)); B=$((IPA_T0 - 5))
+ipa_check "importrel: a pending import file of THIS relationship (same FAMILY_BORN_AT, record no older than the import) is applied by the activation, then removed" \
+    "applied|file gone|ok|no helper" "$(ipa_run apply 1700000000 1700000000 $A)"
+ipa_check "importrel: ...one of ANOTHER relationship of the same name (other FAMILY_BORN_AT): refused before any change, NOT applied, the file stays" \
+    "not applied|file kept|died|no helper" "$(ipa_run apply 1700000000 1600000000 $A)"
+ipa_check "importrel: an OLDER export (no FAMILY_BORN_AT) is applied to the record that import created (no older than its start)" \
+    "applied|file gone|ok|no helper" "$(ipa_run apply '' - $A)"
+ipa_check "importrel: ...but a record OLDER than the import that wrote the file is not its: refused, the file stays" \
+    "not applied|file kept|died|no helper" "$(ipa_run apply '' - $B)"
+ipa_check "importrel: a damaged flags file (two lines, no import start): refused, the file stays" \
+    "not applied|file kept|died|no helper" "$(ipa_run apply 1700000000 1700000000 $A '0\nimport-cb\n')"
+ipa_check "importrel: a missing flags file: refused, the file stays" \
+    "not applied|file kept|died|no helper" "$(ipa_run apply 1700000000 1700000000 $A NONE)"
+ipa_check "importrel: the helper template is built only for a proved file (same born)" \
+    "not applied|file kept|ok|helper built" "$(ipa_run helper 1700000000 1700000000 $A)"
+ipa_check "importrel: ...and NOT built for an unproved one (other born): refused first" \
+    "not applied|file kept|died|no helper" "$(ipa_run helper 1700000000 1600000000 $A)"
+# A record created OUTSIDE an import drops a pending file of its name; inside one it stays.
+printf '{}\n' > "$IPA/cb.import-pending.json"; printf '0\n\n1\n' > "$IPA/cb.import-pending.flags"
+bash -c "$ipa_fn
+    warn() { :; }; die() { exit 1; }
+    import_pending_discard_foreign '$IPA/cb.conf'" >/dev/null 2>&1
+ipd_out=$([ -e "$IPA/cb.import-pending.json" ] || [ -e "$IPA/cb.import-pending.flags" ] && echo kept || echo gone)
+printf '{}\n' > "$IPA/cb.import-pending.json"; printf '0\n\n1\n' > "$IPA/cb.import-pending.flags"
+IMPORT_PENDING_KEEP=1 bash -c "$ipa_fn
+    warn() { :; }; die() { exit 1; }
+    import_pending_discard_foreign '$IPA/cb.conf'" >/dev/null 2>&1
+ipd_out="$ipd_out|$([ -e "$IPA/cb.import-pending.json" ] && echo kept || echo gone)"
+ipa_check "importrel: a record created outside an import removes a pending file of its name; the import's own add-client keeps it" \
+    "gone|kept" "$ipd_out"
 mkdir -p "$IM/noprof"
 sed 's/"replay":/"relation":{"tiers":"hourly","hourly.target_send_schedule":"1 * * * *","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H24"},"replay":/' "$IM/ksiegowosc.json" > "$IM/withblock.json"
 PROFILE_ROOT="$IM/noprof" PROFILE_USER_ROOT="$IM/noprof" im_run "$IM/withblock.json" --yes; im_rc=$?
