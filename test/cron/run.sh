@@ -109,7 +109,7 @@ fi
 # shim above, which -- unlike real flock(2) -- does not auto-release when a
 # process dies) would poison every run after it. $TMPD is fresh every time and
 # is removed on exit regardless of how the run ends.
-mkdir -p "$TMPD/locks"
+mkdir -p "$TMPD/locks"; chmod +t "$TMPD/locks"  # sticky, as deploy.sh makes it (B02 F2)
 export PATH="$TMPD/bin:$PATH" CRONTAB_DIR="$TMPD/tabs" CRONTAB_MODE=ok CRON_LOCK_DIR="$TMPD/locks"
 # The host's own cron spool is never read: as root (pve9) the cross-account check (B02 F2) would
 # otherwise meet the host's real accounts. A directory that does not exist = no other account.
@@ -910,7 +910,7 @@ echo "--------------------------------------------"
 #
 # Section V fixed the same shape for lib-cron's per-user lock. This is
 # gen-cron's own, which V does not touch.
-W_LOCKS="$TMPD/w-locks"; mkdir -p "$W_LOCKS" "$TMPD/w-tabs"
+W_LOCKS="$TMPD/w-locks"; mkdir -p "$W_LOCKS" "$TMPD/w-tabs"; chmod +t "$W_LOCKS"  # sticky, as deploy.sh makes it (B02 F2)
 # Root's published job list (B02 F2), empty: a non-root runner (CI) may install here.
 : > "$W_LOCKS/jobs.root.names"
 cat > "$TMPD/w.conf" <<'EOF'
@@ -1116,7 +1116,7 @@ fi
 # CA4-CA6 (REV-20261206-B02 F2, the other direction): a delegated account cannot read root's
 # crontab, so it compares against the job names root PUBLISHED in the shared lock directory --
 # and without that list it refuses, because it cannot prove there is no duplicate.
-CAL="$TMPD/ca-locks"; CAT2="$CA/tabs2"; mkdir -p "$CAL" "$CAT2"
+CAL="$TMPD/ca-locks"; CAT2="$CA/tabs2"; mkdir -p "$CAL" "$CAT2"; chmod +t "$CAL"  # sticky, as deploy.sh makes it (B02 F2)
 ca_names() {   # <config> -> the job names gen-cron renders for it
     REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$1" 2>/dev/null \
         | grep -oE 'zfs-job\.sh "[^"]+"' | sed 's/^zfs-job\.sh "//; s/"$//' | LC_ALL=C sort -u
@@ -1162,6 +1162,24 @@ else
     bad "CA7 a job list that cannot be published refuses the install, and nothing is written" "rc=$ca_rc $out"
 fi
 rmdir "$CAL/jobs.causer.names"
+# CA8: a root list whose owner is not root's uid (replaced by an account, on a directory that was
+# not yet sticky) is not root's list: refused, and the message says so.
+out=$(ZFS_CRON_INVENTORY_ROOT_UID=99999 ca_install_user "$CA/a.conf"); ca_rc=$?
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'not their account' && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
+    ok "CA8 a root list not owned by root refuses the install, and nothing is written"
+else
+    bad "CA8 a root list not owned by root refuses the install, and nothing is written" "rc=$ca_rc $out"
+fi
+# CA9: a lock directory without the sticky bit refuses an account's install (any member could
+# delete another account's list there).
+chmod -t "$CAL"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+chmod +t "$CAL"
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'no sticky bit' && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
+    ok "CA9 a lock directory without the sticky bit refuses an account's install, and nothing is written"
+else
+    bad "CA9 a lock directory without the sticky bit refuses an account's install" "rc=$ca_rc $out"
+fi
 
 # CB1-CB4 (B02 F2 round 2): REAL permissions -- root and a second real account (nobody), a lock
 # directory any of them may write (2777, as the 2775 group directory is for its members), no
@@ -1173,7 +1191,7 @@ if [ "$(id -u)" -ne 0 ] || ! command -v runuser >/dev/null 2>&1 || ! id -u "$CB_
 else
     CB=$(mktemp -d /tmp/cb.XXXXXX); chmod 0755 "$CB"
     mkdir -p "$CB/locks" "$CB/tabs" "$CB/bin" "$CB/repo" "$CB/spool"
-    chmod 2777 "$CB/locks"; chmod 1777 "$CB/tabs"; : > "$CB/spool/$CB_USER"
+    chmod 2777 "$CB/locks"; chmod 1777 "$CB/tabs"   # sticky comes from root's first lock; : > "$CB/spool/$CB_USER"
     runuser -u "$CB_USER" -- sh -c ": > '$CB/tabs/$CB_USER'"   # its (empty) crontab, its own file
     tar -C "$REPO" --exclude=.git -cf - . | tar -C "$CB/repo" -xf -; chmod -R a+rX "$CB/repo"
     cp "$TMPD/bin/crontab" "$CB/bin/crontab"; chmod 0755 "$CB/bin" "$CB/bin/crontab"
@@ -1200,24 +1218,27 @@ else
         bad "CB1 real accounts: root runs J, the account's install of J refuses" "root rc=$r1 $out" "acct rc=$r2 $out2"
     fi
 
-    # CB2: the account replaces root's list with an empty file of its own; its install still refuses.
-    runuser -u "$CB_USER" -- sh -c "rm -f '$CB/locks/jobs.root.names'; : > '$CB/locks/jobs.root.names'"
+    # CB2: root's install made the directory sticky; the account can neither delete root's list nor
+    # rename root's lock over it, and its install of J still refuses.
+    runuser -u "$CB_USER" -- sh -c "rm -f '$CB/locks/jobs.root.names'" 2>/dev/null; rm_rc=$?
+    runuser -u "$CB_USER" -- sh -c "mv -f '$CB/locks/cron-inventory.lock' '$CB/locks/jobs.root.names'" 2>/dev/null; mv_rc=$?
     out2=$(cb_as "$CB_USER" -c "$CB/a.conf" --install 2>&1); r2=$?
-    if [ "$(stat -c %U "$CB/locks/jobs.root.names")" = "$CB_USER" ] && [ "$r2" -ne 0 ] \
-       && printf '%s' "$out2" | grep -q 'not their account' && ! cb_block "$CB_USER"; then
-        ok "CB2 a root list replaced by the account (an empty file it owns) refuses its install of J"
+    if [ -k "$CB/locks" ] && [ "$rm_rc" -ne 0 ] && [ "$mv_rc" -ne 0 ] && [ "$(stat -c %u "$CB/locks/jobs.root.names")" = 0 ] \
+       && [ "$r2" -ne 0 ] && ! cb_block "$CB_USER"; then
+        ok "CB2 sticky lock directory: the account cannot delete or replace root's list, and its install of J refuses"
     else
-        bad "CB2 a root list replaced by the account refuses its install of J" "rc=$r2 $out2" "$(ls -l "$CB/locks")"
+        bad "CB2 sticky lock directory: the account cannot delete or replace root's list" "sticky=$([ -k "$CB/locks" ] && echo y) rm=$rm_rc mv=$mv_rc rc=$r2 $out2" "$(ls -l "$CB/locks")"
     fi
 
-    # CB3: ...and a ROOT-owned file it can rename onto that name (the lock, 0664) does not pass either.
-    cb_as root --publish-inventory >/dev/null 2>&1
-    runuser -u "$CB_USER" -- sh -c "rm -f '$CB/locks/jobs.root.names'; mv '$CB/locks/cron-inventory.lock' '$CB/locks/jobs.root.names'"
+    # CB3: on a directory that is NOT sticky (a host deploy.sh has not touched since) the account's
+    # install refuses; root's next lock sets the bit.
+    chmod -t "$CB/locks"
     out2=$(cb_as "$CB_USER" -c "$CB/a.conf" --install 2>&1); r2=$?
-    if [ "$(stat -c %u "$CB/locks/jobs.root.names")" = 0 ] && [ "$r2" -ne 0 ] && ! cb_block "$CB_USER"; then
-        ok "CB3 a root-owned but group-writable file renamed onto root's list is not root's list: refused"
+    cb_as root --publish-inventory >/dev/null 2>&1
+    if [ "$r2" -ne 0 ] && printf '%s' "$out2" | grep -q 'no sticky bit' && ! cb_block "$CB_USER" && [ -k "$CB/locks" ]; then
+        ok "CB3 a lock directory without the sticky bit refuses the account's install; root's publication sets it"
     else
-        bad "CB3 a root-owned group-writable file renamed onto root's list is refused" "rc=$r2 $out2" "$(ls -l "$CB/locks")"
+        bad "CB3 a lock directory without the sticky bit refuses the account's install" "rc=$r2 $out2" "$(ls -ld "$CB/locks")"
     fi
 
     # CB4: two installs of J at once, root's and the account's. Root's is held in the middle of its

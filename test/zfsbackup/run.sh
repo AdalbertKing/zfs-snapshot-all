@@ -11096,7 +11096,7 @@ fi
 # refuses and the file stays. Real functions; the record reader, the relation-block replay, the
 # helper builder and die/warn/log are stubs that say what they were asked.
 IPA="$WORK/ipa"; rm -rf "$IPA"; mkdir -p "$IPA"
-ipa_fn=$(sed -n '/^json_value_of() {/,/^}/p; /^json_unquote() {/,/^}/p; /^import_pending_path() /p; /^import_pending_flags() {/,/^}/p; /^import_pending_verify() {/,/^}/p; /^import_pending_apply() {/,/^}/p; /^import_pending_helper() {/,/^}/p; /^import_pending_discard_foreign() {/,/^}/p' "$ZFSBACKUP")
+ipa_fn=$(sed -n '/^json_value_of() {/,/^}/p; /^json_unquote() {/,/^}/p; /^import_pending_path() /p; /^client_conf_path() /p; /^import_pending_flags() {/,/^}/p; /^import_pending_verify() {/,/^}/p; /^import_pending_apply() {/,/^}/p; /^import_pending_helper() {/,/^}/p; /^import_pending_discard_foreign() {/,/^}/p' "$ZFSBACKUP")
 IPA_T0=1765000000
 ipa_run() {   # <verb apply|helper> <record born> <file born or -> <record CREATED_AT epoch> [flags text]
               # -> "<applied|not applied>|<file gone|file kept>|<died|ok>|<helper built|no helper>"
@@ -11144,12 +11144,17 @@ bash -c "$ipa_fn
     import_pending_discard_foreign '$IPA/cb.conf'" >/dev/null 2>&1
 ipd_out=$([ -e "$IPA/cb.import-pending.json" ] || [ -e "$IPA/cb.import-pending.flags" ] && echo kept || echo gone)
 printf '{}\n' > "$IPA/cb.import-pending.json"; printf '0\n\n1\n' > "$IPA/cb.import-pending.flags"
-IMPORT_PENDING_KEEP=1 bash -c "$ipa_fn
+IMPORT_PENDING_KEEP=cb CLIENTS_DIR="$IPA" bash -c "$ipa_fn
     warn() { :; }; die() { exit 1; }
     import_pending_discard_foreign '$IPA/cb.conf'" >/dev/null 2>&1
 ipd_out="$ipd_out|$([ -e "$IPA/cb.import-pending.json" ] && echo kept || echo gone)"
-ipa_check "importrel: a record created outside an import removes a pending file of its name; the import's own add-client keeps it" \
-    "gone|kept" "$ipd_out"
+printf '{}\n' > "$IPA/cb.import-pending.json"; printf '0\n\n1\n' > "$IPA/cb.import-pending.flags"
+IMPORT_PENDING_KEEP=other CLIENTS_DIR="$IPA" bash -c "$ipa_fn
+    warn() { :; }; die() { exit 1; }
+    import_pending_discard_foreign '$IPA/cb.conf'" >/dev/null 2>&1
+ipd_out="$ipd_out|$([ -e "$IPA/cb.import-pending.json" ] && echo kept || echo gone)"
+ipa_check "importrel: a record created outside an import removes a pending file of its name; the import's own add-client keeps it; an import of ANOTHER name does not protect it" \
+    "gone|kept|gone" "$ipd_out"
 mkdir -p "$IM/noprof"
 sed 's/"replay":/"relation":{"tiers":"hourly","hourly.target_send_schedule":"1 * * * *","hourly.target_prefix":"automated_hourly_","hourly.retain":"-H24"},"replay":/' "$IM/ksiegowosc.json" > "$IM/withblock.json"
 PROFILE_ROOT="$IM/noprof" PROFILE_USER_ROOT="$IM/noprof" im_run "$IM/withblock.json" --yes; im_rc=$?

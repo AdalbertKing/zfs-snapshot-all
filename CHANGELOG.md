@@ -18,15 +18,22 @@ when they change how the tool is used.
   collector pruning the same source) and the operator re-ran `activate NAME --yes` as told,
   the relationship was built with the template's tiers and the source retention from the file
   was lost. The file's relation block now waits in `clients/NAME.import-pending.json`, and the
-  activation that completes applies it. It is applied only to the relationship that import
-  created (same `FAMILY_BORN_AT`); `remove-client` removes it.
+  activation that completes applies it -- only when it is proved to be that relationship's
+  import (the record is no older than the import, and the same `FAMILY_BORN_AT` when the file
+  has one; a relationship created any other way removes such a file). Otherwise `activate`
+  refuses before changing anything and keeps the file, saying how to remove it. `remove-client`
+  removes it.
 - **`gen-cron.sh --install` refuses a job that another account already runs.** A job is the
   same when host, template, tier, kind and label are the same; the minute does not matter.
   Before, a copy of the delegated account's config installed into root's crontab ran every job
   twice. Root reads the other crontabs itself; a delegated account compares against the job
   lists every install publishes in the lock directory (`jobs.<account>.names`), and without
   root's list it refuses (`gen-cron.sh --publish-inventory` as root writes it; `deploy.sh` does
-  that on every deploy, `zfs-backup.sh` before every install it runs for an account). Nothing is written when refused.
+  that on every deploy, `zfs-backup.sh` before every install it runs for an account). A list
+  counts only when it is that account's own file (owner, mode, one link); a list replaced by
+  another account refuses. The check, the write and the publication run under one lock shared
+  by all accounts (`cron-inventory.lock`), and a list that cannot be published refuses the
+  install. Nothing is written when refused. Editing a crontab by hand bypasses all of this.
 - **`gen-cron.sh --install` run by hand as the delegated account** writes that account's alert
   scripts (`~/notify-fail.sh`, `~/notify-warn.sh`, no digest), as `zfs-backup.sh` does; it wrote
   `/root/scripts/notify-fail.sh`.

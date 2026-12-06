@@ -36,7 +36,7 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 # CRON_LOCK_DIR is the override lib-cron.sh already honours, so pointing it into
 # the fixture makes the claim true instead of relaxing the guard: the install
 # still takes a real lock, in a directory this suite owns and cleans up.
-export CRON_LOCK_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"
+export CRON_LOCK_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"; chmod +t "$CRON_LOCK_DIR"   # sticky, as deploy.sh makes it
 # Root's published job list, empty -- what deploy.sh leaves on a host whose root runs no job
 # (B02 F2: without it a non-root install, here the CI runner, refuses).
 : > "$CRON_LOCK_DIR/jobs.root.names"
