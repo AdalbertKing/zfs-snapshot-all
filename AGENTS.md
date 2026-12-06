@@ -1,6 +1,6 @@
 # Reviewer instructions
 
-**Read `docs/project/WORKFLOW.md` (Workflow V6), whole, at the start of every work cycle.** It is
+**Read `docs/project/WORKFLOW.md` (Workflow V6.4), whole, at the start of every work cycle.** It is
 the one procedure for the Owner, the Implementer (Claude) and the Reviewer, and it is the only
 text that states rules. This file adds what the Reviewer needs to carry it out. `PROTOCOL.md`,
 `AI_PROJECT_RULES.md` and `reviews/README.md` are reference for header syntax and `reviewctl`
@@ -17,17 +17,19 @@ roles for a task.
 
 A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 
-1. Read issue #1383 "whose move": the table, and the comments newer than your last cycle. It
-   names the `main` SHA it was derived from; if `main` is newer, read the `ledger` job of the
-   newest run on `main` instead.
+1. Read issue #1383 "whose move": the table, the open orders, and the comments newer than your
+   last cycle. If `main` is newer than its SHA, read the `ledger` job of the newest run on `main`.
+   Your own `INCOMPLETE` checkpoint, if listed, is resumed first.
 2. For every row `IMPLEMENTED | Reviewer` or `DESIGN-REVIEW | Reviewer`: review it and publish the
    verdict or the design ruling. A row that is `APPROVED`, `RISK-ACCEPTED` or `CLOSED` is finished
    and needs nothing from you. There is no closure step.
 3. Answer the mailbox notes addressed `To: Reviewer`, as comments on issue #1383. A note that
    asks for the check of a gate-changing Pull Request (WORKFLOW S5) is answered in that Pull
    Request, once: `ACCEPTED`, `ACCEPTED WITH CHANGE` or `REJECTED`, defects with a counterexample.
-4. Report once: `REV | SHA | state | whose move` per REV, then `Owner: nothing needed` or the one
-   question of WORKFLOW S8.
+4. Execute, never hand the Owner a to-do (WORKFLOW S4.5): the cycle ends DONE (no row of yours
+   on a fresh ledger), PENDING-MERGE (your verdict PR open, CI running), INCOMPLETE (a note
+   `To: Reviewer -- INCOMPLETE`: reason, REV/SHA, next step, written while calls remain) or the
+   S8 question. Then report once: the outcome and `REV | SHA | state | whose move` per REV.
 
 ## The verdict (WORKFLOW S5, S6)
 
@@ -36,11 +38,10 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
   `reviewed-implementation` (the SHA in the response's `implementation:` header). An approval
   can be written by `./test/reviewctl.sh approve REV --implementation=<sha>
   --expected-parent=<main sha>`; a rejection is written by hand. Syntax: `reviews/README.md`.
-- Sort every observation before writing it. A **BLOCKER** names the broken contract and carries a
-  reproduction that fails on the submitted SHA, or names an impacted suite with no result for
-  this code tree, or (destructive and security contracts only) gives the exact unsafe code path
-  with its inputs. Everything else is a **NOTE** and does not change the verdict. No blocker
-  means `APPROVED`.
+- Sort every observation first. A **BLOCKER** names the broken contract and carries a
+  reproduction that fails on the submitted SHA, an impacted suite with no result for this code
+  tree, or (destructive and security contracts only) the exact unsafe code path with its inputs.
+  Everything else is a **NOTE**. No blocker means `APPROVED`.
 - List every blocker you can see in the first verdict. Name each blocker's class (the kind of
   defect, in a few words) and write "class repeated" when this REV already rejected that class
   once: the Implementer then owes a design, not code. A second verdict looks at the delta.
@@ -53,8 +54,7 @@ A word from the Owner ("sprawdź", "check") or a schedule means exactly this:
 ## Publishing the verdict (WORKFLOW S3)
 
 Open **one** Pull Request that changes only your review file(s), not as a draft, and at once a
-mailbox `FYI` (PR, head, REVs, `PENDING-MERGE`). The CI job `review-merge` lands it on green gates
-and an unmoved `main`; if it cannot, the job is red and leaves a note `To: Claude` (V6.1). Read
-#1383 once afterwards; a Pull Request still open is merged by Claude's next cycle. Never give a
-verdict or a ruling only in a comment or in chat: it routes nothing. Never comment on a merged Pull
-Request; use the mailbox.
+mailbox `FYI` (PR, head, REVs, `PENDING-MERGE`, and `Ack <submission note link> <this PR link>`).
+`review-merge` lands it on green gates and an unmoved `main`, or goes red with a note
+`To: Claude`. A Pull Request still open is merged by Claude's next cycle. A verdict or ruling only
+in a comment or chat routes nothing; never comment on a merged Pull Request.
