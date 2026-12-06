@@ -1141,7 +1141,7 @@ fi
 ca_names "$CA/b.conf" > "$CAL/jobs.root.names"
 out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
 if [ "$ca_rc" -eq 0 ] && grep -q '^# BEGIN zfs-backup-managed' "$CAT2/causer" \
-   && [ -s "$CAL/jobs.$(id -un).names" ] && grep -qxF "$(ca_names "$CA/a.conf" | head -1)" "$CAL/jobs.$(id -un).names"; then
+   && [ -s "$CAL/jobs.causer.names" ] && grep -qxF "$(ca_names "$CA/a.conf" | head -1)" "$CAL/jobs.causer.names"; then
     ok "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)"
 else
     bad "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)" "rc=$ca_rc $out"
@@ -1468,14 +1468,15 @@ f="$PG/tree.\$(printf '%s' "\$7" | tr / _)"
 ZF
 cat > "$PG/zbin/ssh" <<SF
 #!/bin/bash
-printf '%sNL' "\$*" >> "$PG/ssh.log"
+printf '%s\\n' "\$*" >> "$PG/ssh.log"
 [ -n "\${PG_SSH_FAIL:-}" ] && exit 255
 PATH="$PG/zbin:\$PATH" exec bash -c "\${!#}"
 SF
 for e in snapget.sh snapsend.sh delsnaps.sh; do
-    printf '#!/bin/sh%secho "$*" > %s/argv%s' NL "$PG" NL > "$PG/eng/$e"
+    printf '#!/bin/sh\necho "$*" > %s/argv\n' "$PG" > "$PG/eng/$e"
 done
-sed -i "s/NL/\n/g" "$PG/zbin/ssh" "$PG/eng/"*.sh
+# (No 'NL' marker turned into newlines by sed over the files: a random $TMPD holding
+# the letters NL broke the engine paths -- rc 127 in PG17-PG29, pve9 2026-12-06.)
 chmod +x "$PG/zbin/zfs" "$PG/zbin/ssh" "$PG/eng/"*.sh
 printf 'tank/data\ntank/data/vm-101-disk-0\ntank/data/vm-102-disk-0\ntank/data/vm-1020-disk-0\n' > "$PG/tree.tank_data"
 printf 'tank/only\ntank/only/vm-101-disk-0\n' > "$PG/tree.tank_only"
