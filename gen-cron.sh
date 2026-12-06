@@ -5245,8 +5245,15 @@ cron_inventory_trusted() {   # <list file> <account> -> 0 trusted
 # everywhere, so the order cannot invert.
 cron_inventory_lock() {   # -> 0 held on CRON_INV_FD; 1 with CRON_ERR
     local f="$CRON_LOCK_DIR/cron-inventory.lock"
+    # The sticky bit (3775): without it any member of the group may delete or rename ANOTHER
+    # account's list, or this lock file, in the shared directory -- and a deleted list of a
+    # delegated account is simply absent. Root sets it here (and deploy.sh on every run); an
+    # account's duplicate check refuses without it (cron_cross_account_duplicates).
+    if [ "$(id -u)" -eq 0 ] && [ ! -k "$CRON_LOCK_DIR" ]; then
+        chmod +t "$CRON_LOCK_DIR" 2>/dev/null || { CRON_ERR="cannot set the sticky bit on $CRON_LOCK_DIR"; return 1; }
+    fi
     [ -e "$f" ] || ( umask 002; : >> "$f" ) 2>/dev/null
-    exec {CRON_INV_FD}<"$f" 2>/dev/null \
+    { exec {CRON_INV_FD}<"$f"; } 2>/dev/null \
         || { CRON_ERR="cannot open the cross-account install lock $f -- refusing rather than checking for duplicates unlocked"; return 1; }
     flock -w "${CRON_INVENTORY_LOCK_WAIT:-60}" "$CRON_INV_FD" \
         || { CRON_ERR="another account's cron install has held $f for ${CRON_INVENTORY_LOCK_WAIT:-60}s -- retry once it finishes"; return 1; }
@@ -5267,6 +5274,10 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason
             fi
         done
     else
+        if [ ! -k "$CRON_LOCK_DIR" ]; then
+            echo "gen-cron.sh: error: $CRON_LOCK_DIR has no sticky bit, so another account could delete or replace the job lists this install relies on -- nothing was installed. As root: chmod +t $CRON_LOCK_DIR (deploy.sh and 'gen-cron.sh --publish-inventory' as root do it)." >&2
+            rm -f "$other"; return 1
+        fi
         [ -e "$(cron_inventory_path root)" ] || blind=" root"
         for f in "$CRON_LOCK_DIR"/jobs.*.names; do
             [ -e "$f" ] || [ -L "$f" ] || continue
@@ -5294,6 +5305,7 @@ cron_cross_account_duplicates() {   # <me> <rendered block> -> 1 (and the reason
             printf '    %s\n' $untrusted
             echo "Nothing was installed. The account a list names publishes it again with"
             echo "    gen-cron.sh --publish-inventory   (run as that account; root's as root)"
+            echo "A list naming an account that no longer exists: remove it (as root)."
         } >&2
         return 1
     fi

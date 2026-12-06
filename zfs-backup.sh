@@ -21293,15 +21293,16 @@ import_pending_write() {   # <name> <export document>
         || { rm -f "$p.tmp" "${p%.json}.flags" 2>/dev/null
              die "import-relation: cannot write $p -- the relationship's own settings could not be kept for a resumed activation; nothing past add-client was run"; }
     # A record created from here on in this process is this import's: add-client keeps the file.
-    export IMPORT_PENDING_KEEP=1
+    export IMPORT_PENDING_KEEP="$1"
 }
 # Every record created OUTSIDE an import drops a pending file of its name (add-client and
 # local-backup --name call this before they write the record). So a pending file next to a record
 # that is no older than the file's import (CREATED_AT >= T0) was left by the import that created
 # that record -- the proof import_pending_verify asks for (REV-20261206-B02 F3, round 2).
 import_pending_discard_foreign() {   # <record path>
-    [ -z "${IMPORT_PENDING_KEEP:-}" ] || return 0
     local p; p=$(import_pending_path "$1")
+    # The import's own add-client (import_pending_write exported the relationship's name) keeps it.
+    [ -n "${IMPORT_PENDING_KEEP:-}" ] && [ "$(client_conf_path "$IMPORT_PENDING_KEEP")" = "$1" ] && return 0
     [ -e "$p" ] || [ -e "${p%.json}.flags" ] || return 0
     warn "a pending import file of an earlier import of this name ($p) does not belong to the record being created -- removed"
     rm -f "$p" "${p%.json}.flags" || die "could not remove the stale $p"
@@ -21323,6 +21324,9 @@ import_pending_flags() {   # <pending path> -> "NO_PROFILE T0 [LABEL_PROFILE]"; 
 import_pending_verify() {   # <name> <record path> -> 0 (no file, or proved); dies otherwise
     local p; p=$(import_pending_path "$2")
     [ -e "$p" ] || [ -e "${p%.json}.flags" ] || return 0
+    # Inside the import that wrote it (same process, this name): its own file by construction.
+    [ -n "${IMPORT_PENDING_KEEP:-}" ] && [ "$IMPORT_PENDING_KEEP" = "$1" ] && [ -f "$p" ] \
+        && import_pending_flags "$p" >/dev/null && return 0
     local keep="The file stays. To activate with the template's settings instead, remove it: rm -f '$p' '${p%.json}.flags'; to get the file's settings, delete this relationship and import the file again."
     [ -f "$p" ] && [ -r "$p" ] || die "activate: $1 has a pending import flags file without its settings ($p) -- refusing before any change. $keep"
     local fl nop t0 lab created c_epoch doc want born
