@@ -32,7 +32,8 @@ fi
 AH="$WORK/ahead"; mkdir -p "$AH/bin"
 
 # $AH/written  "<dataset> <bytes|-|empty>"
-# $AH/snaps    "<dataset>@<snap> <creation>"   -- the point included
+# $AH/snaps    "<dataset>@<snap> <creation> [createtxg]"   -- the point included;
+#              createtxg defaults to the creation column when omitted
 cat > "$AH/bin/zfs" <<'ZSTUB'
 #!/bin/bash
 case "$*" in
@@ -45,9 +46,16 @@ case "$*" in
         s="${!#}"
         awk -v s="$s" '$1==s{print $2; exit}' "$AH/snaps" 2>/dev/null
         exit 0 ;;
+    "get -Hp -o value createtxg "*)
+        s="${!#}"
+        awk -v s="$s" '$1==s{print ($3=="" ? $2 : $3); exit}' "$AH/snaps" 2>/dev/null
+        exit 0 ;;
     *"-t snapshot"*)
         d="${!#}"
-        grep -E "^${d}@" "$AH/snaps" 2>/dev/null | awk '{print $2}' | sort -n
+        case "$*" in
+            *"-o createtxg"*) grep -E "^${d}@" "$AH/snaps" 2>/dev/null | awk '{print ($3=="" ? $2 : $3)}' | sort -n ;;
+            *) grep -E "^${d}@" "$AH/snaps" 2>/dev/null | awk '{print $2}' | sort -n ;;
+        esac
         exit 0 ;;
     "list -H -o name"*)
         printf 'rpool/data\n'
@@ -94,6 +102,21 @@ out="$(ah_run)"
 case "$out" in
     *rpool/data*) ok "ahead: A SNAPSHOT NEWER THAN THE POINT COUNTS EVEN WHEN NOTHING WAS WRITTEN" ;;
     *) bad "ahead: A SNAPSHOT NEWER THAN THE POINT COUNTS EVEN WHEN NOTHING WAS WRITTEN" "got: '$out' -- no rollback would run and the recovery would do nothing" ;;
+esac
+
+# ---- SAME SECOND, LATER TXG (lab 2026-12-06, 1.0.44) ------------------------
+# A snapshot taken in the same creation second as the point, nothing written
+# since. By creation SECONDS the two compare equal and no rollback ran; the order
+# `zfs rollback` itself uses is createtxg.
+printf 'rpool/data 0
+' > "$AH/written"
+printf 'rpool/data@p 100 10
+rpool/data@tensam 100 11
+' > "$AH/snaps"
+out="$(ah_run)"
+case "$out" in
+    *rpool/data*) ok "ahead: A SNAPSHOT OF THE SAME SECOND BUT A LATER TXG COUNTS AS NEWER" ;;
+    *) bad "ahead: A SNAPSHOT OF THE SAME SECOND BUT A LATER TXG COUNTS AS NEWER" "got: '$out' -- equal creation seconds hid a snapshot on top of the point" ;;
 esac
 
 # ---- genuinely at the point: silent -----------------------------------------
