@@ -11593,6 +11593,7 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             mv -f "$_lbc" "${_lbc}.removed-$(date '+%Y%m%d-%H%M%S')" || die "could not archive the old record $_lbc"
         fi
         [ "$no_copy" -eq 1 ] || for _lbr in "${roots[@]}"; do _lbm="$_lbm${_lbm:+ }$target/$_lbr"; done
+        import_pending_discard_foreign "$_lbc"
         {
             echo "# zfs-backup.sh client record -- a LOCAL relationship (local-backup --name): source and copy on this host"
             echo "# Every value is %q-quoted on write: this file is sourced as root."
@@ -12192,6 +12193,7 @@ cmd_add_client() {
     fi
 
     mkdir -p "$CLIENTS_DIR" || die "could not create $CLIENTS_DIR"
+    import_pending_discard_foreign "$cpath"
     {
         echo "# zfs-backup.sh client record -- managed by add-client/seed/set-endpoint/verify-endpoint/activate-client/remove-client"
         echo "# Every value is %q-quoted on write: this file is sourced as root."
@@ -21286,23 +21288,67 @@ import_pending_write() {   # <name> <export document>
     case "$(json_value_of "$2" relation)" in ''|null|'{}') return 0 ;; esac
     local p; p=$(import_pending_path "$(client_conf_path "$1")")
     { printf '%s\n' "$2" > "$p.tmp" \
-      && printf '%s\n%s\n' "${IMPORT_NO_PROFILE:-0}" "${IMPORT_LABEL_PROFILE:-}" > "${p%.json}.flags" \
+      && printf '%s\n%s\n%s\n' "${IMPORT_NO_PROFILE:-0}" "${IMPORT_LABEL_PROFILE:-}" "${IMPORT_T0:?}" > "${p%.json}.flags" \
       && mv -f "$p.tmp" "$p"; } 2>/dev/null \
         || { rm -f "$p.tmp" "${p%.json}.flags" 2>/dev/null
              die "import-relation: cannot write $p -- the relationship's own settings could not be kept for a resumed activation; nothing past add-client was run"; }
+    # A record created from here on in this process is this import's: add-client keeps the file.
+    export IMPORT_PENDING_KEEP=1
 }
-import_pending_flags() {   # <pending path> -> "NO_PROFILE LABEL_PROFILE", validated
-    local nop="" lab=""
-    { read -r nop; read -r lab; } < "${1%.json}.flags" 2>/dev/null || :
-    case "$nop" in 0|1) ;; *) nop=0 ;; esac
-    case "$lab" in *[!A-Za-z0-9._-]*) lab="" ;; esac
-    printf '%s %s\n' "$nop" "$lab"
+# Every record created OUTSIDE an import drops a pending file of its name (add-client and
+# local-backup --name call this before they write the record). So a pending file next to a record
+# that is no older than the file's import (CREATED_AT >= T0) was left by the import that created
+# that record -- the proof import_pending_verify asks for (REV-20261206-B02 F3, round 2).
+import_pending_discard_foreign() {   # <record path>
+    [ -z "${IMPORT_PENDING_KEEP:-}" ] || return 0
+    local p; p=$(import_pending_path "$1")
+    [ -e "$p" ] || [ -e "${p%.json}.flags" ] || return 0
+    warn "a pending import file of an earlier import of this name ($p) does not belong to the record being created -- removed"
+    rm -f "$p" "${p%.json}.flags" || die "could not remove the stale $p"
+}
+import_pending_flags() {   # <pending path> -> "NO_PROFILE T0 [LABEL_PROFILE]"; 1 when missing or not as written
+    local nop="" lab="" t0="" f="${1%.json}.flags"
+    [ -f "$f" ] && [ "$(wc -l < "$f")" -eq 3 ] || return 1
+    { read -r nop; read -r lab; read -r t0; } < "$f" || return 1
+    case "$nop" in 0|1) ;; *) return 1 ;; esac
+    case "$lab" in *[!A-Za-z0-9._-]*) return 1 ;; esac
+    case "$t0" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s %s %s\n' "$nop" "$t0" "$lab"
+}
+# Before ANY effect of an activation (helper template, seed, cron): a pending file must be proved
+# to be this record's import, or the activation refuses and the file stays. Proof: the flags are
+# as the import wrote them, the record is no older than the import (CREATED_AT >= T0; every
+# record created outside an import removes the file, import_pending_discard_foreign), and, when
+# the file carries FAMILY_BORN_AT, the record carries the same.
+import_pending_verify() {   # <name> <record path> -> 0 (no file, or proved); dies otherwise
+    local p; p=$(import_pending_path "$2")
+    [ -e "$p" ] || [ -e "${p%.json}.flags" ] || return 0
+    local keep="The file stays. To activate with the template's settings instead, remove it: rm -f '$p' '${p%.json}.flags'; to get the file's settings, delete this relationship and import the file again."
+    [ -f "$p" ] && [ -r "$p" ] || die "activate: $1 has a pending import flags file without its settings ($p) -- refusing before any change. $keep"
+    local fl nop t0 lab created c_epoch doc want born
+    fl=$(import_pending_flags "$p") \
+        || die "activate: the pending import of $1 ($p) has a missing or damaged flags file -- it cannot be shown to belong to this record; refusing before any change. $keep"
+    read -r nop t0 lab <<< "$fl"
+    created=$(record_get "$2" CREATED_AT 2>/dev/null || :)
+    c_epoch=$(date -d "$created" +%s 2>/dev/null) \
+        || die "activate: the record of $1 has no readable CREATED_AT, so the pending import $p cannot be shown to be its own -- refusing before any change. $keep"
+    [ "$c_epoch" -ge "$t0" ] \
+        || die "activate: $p was written by an import that started after this record of $1 was created ($created) -- it is not this record's; refusing before any change. $keep"
+    doc=$(cat "$p") || die "activate: cannot read $p"
+    want=$(json_unquote "$(json_value_of "$(json_value_of "$doc" declarations)" FAMILY_BORN_AT)" 2>/dev/null || :)
+    if [ -n "$want" ]; then
+        born=$(record_get "$2" FAMILY_BORN_AT 2>/dev/null || :)
+        [ "$born" = "$want" ] \
+            || die "activate: $p belongs to a relationship born '$want'; this record of $1 says '${born:-nothing}' -- refusing before any change. $keep"
+    fi
+    return 0
 }
 import_pending_helper() {   # <name> <record path> -- before an activation: the import's helper template again
     local p; p=$(import_pending_path "$2")
+    import_pending_verify "$1" "$2"
     [ -f "$p" ] && [ -z "${IMPORT_HELPER_DIR:-}" ] || return 0
-    local nop lab d
-    read -r nop lab <<< "$(import_pending_flags "$p")"
+    local nop t0 lab d
+    read -r nop t0 lab <<< "$(import_pending_flags "$p")"
     [ -n "$lab" ] || return 0
     d=$(mktemp -d) || die "activate: mktemp -d failed"
     IMPORT_HELPER_DIR="$d"; _profile_arm_release
@@ -21312,25 +21358,11 @@ import_pending_helper() {   # <name> <record path> -- before an activation: the 
 }
 import_pending_apply() {   # <name> <record path> -- after an activation completed
     local p; p=$(import_pending_path "$2")
+    import_pending_verify "$1" "$2"
     [ -f "$p" ] || return 0
-    local doc nop lab born want
+    local doc nop t0 lab
     doc=$(cat "$p") || die "activate: cannot read $p"
-    # Only the relationship that import created: the record carries the file's --family-born.
-    # A pending file left by an import that never got as far as a record (the one-command
-    # path dies inside) must not dress a later relationship of the same name in its settings.
-    born=$(record_get "$2" FAMILY_BORN_AT 2>/dev/null || :)
-    want=$(json_unquote "$(json_value_of "$(json_value_of "$doc" declarations)" FAMILY_BORN_AT)" 2>/dev/null || :)
-    if [ -z "$want" ]; then
-        warn "activate: $p names no FAMILY_BORN_AT (an export older than that field), so it cannot be proved to be this '$1' -- not applied, removed. Set the file's tiers with set-tiers."
-        rm -f "$p" "${p%.json}.flags"
-        return 0
-    fi
-    if [ "$born" != "$want" ]; then
-        warn "activate: $p belongs to an import of another '$1' (born '$want', this record '${born:-?}') -- not applied, removed"
-        rm -f "$p" "${p%.json}.flags"
-        return 0
-    fi
-    read -r nop lab <<< "$(import_pending_flags "$p")"
+    read -r nop t0 lab <<< "$(import_pending_flags "$p")"
     IMPORT_NO_PROFILE="$nop"; IMPORT_LABEL_PROFILE="$lab"
     log "activate: '$1' comes from an import that had not yet applied its own settings -- applying them from $p"
     import_restore_relblock "$1" "$doc" \
@@ -21345,6 +21377,8 @@ import_relblock_note() {   # <export document> -- one line for the preview
 }
 
 cmd_import_relation() {   # FILE [--name=NEW] [--yes]
+    # The import's start: a record it creates is no older (import_pending_verify).
+    IMPORT_T0=$(date +%s)
     local file="" newname="" yes=0 a
     for a in "$@"; do
         case "$a" in
