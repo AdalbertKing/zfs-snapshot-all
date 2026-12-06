@@ -18,10 +18,6 @@
 # Claude sat on the second page of the mailbox (comments 53 and 55 of 55) while the
 # pickup read the first page only. With [comments.tsv count], the body also lists every
 # `ANSWER-NEEDED` note since $ORDERS_SINCE that no later note acknowledges.
-# An `INCOMPLETE` note is the same kind of order, written by an agent to itself when a cycle
-# stops before its move is done (Workflow V6.4, Reviewer and Owner, #1383 2026-12-06): reason,
-# REV/SHA, the next exact step. It stays listed, and the next cycle resumes it first, until
-# the usual Ack line names it and the Pull Request that finished the move.
 # THE ACKNOWLEDGEMENT IS EXPLICIT (Reviewer, #1383 2026-12-05): a later trusted comment
 # with a line beginning `Ack ` that holds the order's exact link,
 # https://github.com/$ACK_REPO/issues/1383#issuecomment-<id>, and a Pull Request link of
@@ -83,28 +79,27 @@ if [ -n "$ctsv" ]; then
             { id[NR] = $1; at[NR] = $2; url[NR] = $3; ok[NR] = $4; l1[NR] = $5; l2[NR] = $6; ack[NR] = $7 }
             END {
                 for (i = 1; i <= NR; i++) {
-                    if (ok[i] != 1 || at[i] < since || l1[i] !~ /^To: (Claude|Reviewer|Owner) -- (ANSWER-NEEDED|INCOMPLETE)/) continue
+                    if (ok[i] != 1 || at[i] < since || l1[i] !~ /^To: (Claude|Reviewer|Owner) -- ANSWER-NEEDED/) continue
                     acked = 0
                     for (j = i + 1; j <= NR; j++) if (ok[j] == 1 && ack[j] != "" && links(ack[j], id[i]) && haspr(ack[j])) { acked = 1; break }
                     if (acked) continue
                     to = l1[i]; sub(/^To: /, "", to); sub(/ --.*/, "", to)
-                    kind = (l1[i] ~ /-- INCOMPLETE/) ? " (INCOMPLETE: resume first)" : ""
-                    printf "| [%s](%s) | **%s**%s | %s | %s |\n", id[i], url[i], to, kind, substr(at[i], 1, 16), cell(l2[i])
+                    printf "| [%s](%s) | **%s** | %s | %s |\n", id[i], url[i], to, substr(at[i], 1, 16), cell(l2[i])
                 }
             }' "$ctsv")
         if [ -n "$orders" ]; then
-            echo "**Open process orders** (ANSWER-NEEDED or INCOMPLETE since ${ORDERS_SINCE%%T*}; acknowledged by a later note with a line \`Ack <order link> <Pull Request link>\`):"
+            echo "**Open process orders** (ANSWER-NEEDED since ${ORDERS_SINCE%%T*}; acknowledged by a later note with a line \`Ack <order link> <Pull Request link>\`):"
             echo
             echo '| Order | To | Since (UTC) | Says |'
             echo '|---|---|---|---|'
             printf '%s\n' "$orders"
         else
-            echo "No open process orders (ANSWER-NEEDED or INCOMPLETE since ${ORDERS_SINCE%%T*}, every one acknowledged; $got comments read)."
+            echo "No open process orders (ANSWER-NEEDED since ${ORDERS_SINCE%%T*}, every one acknowledged; $got comments read)."
         fi
     fi
 fi
 echo
-echo 'Notes between the agents go in the comments below (WORKFLOW S3): first line `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI|INCOMPLETE`, at most 10 lines.'
+echo 'Notes between the agents go in the comments below (WORKFLOW S3): first line `To: Reviewer|Claude|Owner -- ANSWER-NEEDED|FYI`, at most 10 lines.'
 echo
 echo '<details><summary>Full ledger</summary>'
 echo
