@@ -114,6 +114,9 @@ export PATH="$TMPD/bin:$PATH" CRONTAB_DIR="$TMPD/tabs" CRONTAB_MODE=ok CRON_LOCK
 # The host's own cron spool is never read: as root (pve9) the cross-account check (B02 F2) would
 # otherwise meet the host's real accounts. A directory that does not exist = no other account.
 export ZFS_CRON_SPOOL_DIRS="$TMPD/no-spool"
+# Root's published job list is made by this suite, not by root (B02 F2 round 2: a list counts
+# only when its owner is the account it names). CB1-CB4 run without this, with real accounts.
+export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"
 
 # shellcheck disable=SC1090
 source "$LIB"
@@ -1145,6 +1148,100 @@ if [ "$ca_rc" -eq 0 ] && grep -q '^# BEGIN zfs-backup-managed' "$CAT2/causer" \
     ok "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)"
 else
     bad "CA6 root's list naming other jobs lets the delegated install through, and it publishes its own list (control)" "rc=$ca_rc $out"
+fi
+
+# CA7 (B02 F2 round 2): a publication that cannot be made refuses BEFORE the crontab is written
+# (a directory where the account's list goes: `mv -fT` cannot replace it).
+rm -f "$CAL/jobs.causer.names"; mkdir -p "$CAL/jobs.causer.names"
+printf '%s\n' '# a human wrote this' > "$CAT2/causer"; ca_b="$(cksum < "$CAT2/causer")"
+ca_names "$CA/b.conf" > "$CAL/jobs.root.names"
+out=$(ca_install_user "$CA/a.conf"); ca_rc=$?
+if [ "$ca_rc" -ne 0 ] && printf '%s' "$out" | grep -q 'before installing' && [ "$(cksum < "$CAT2/causer")" = "$ca_b" ]; then
+    ok "CA7 a job list that cannot be published refuses the install, and nothing is written"
+else
+    bad "CA7 a job list that cannot be published refuses the install, and nothing is written" "rc=$ca_rc $out"
+fi
+rmdir "$CAL/jobs.causer.names"
+
+# CB1-CB4 (B02 F2 round 2): REAL permissions -- root and a second real account (nobody), a lock
+# directory any of them may write (2777, as the 2775 group directory is for its members), no
+# stand-in uid. Only as root: the CI runner is not root, the pve9 run of this suite is.
+CB_USER=nobody
+if [ "$(id -u)" -ne 0 ] || ! command -v runuser >/dev/null 2>&1 || ! id -u "$CB_USER" >/dev/null 2>&1 \
+   || ! command -v flock >/dev/null 2>&1; then
+    echo "NOT RUN CB1-CB4: they need root, runuser, real flock and the account '$CB_USER'"
+else
+    CB=$(mktemp -d /tmp/cb.XXXXXX); chmod 0755 "$CB"
+    mkdir -p "$CB/locks" "$CB/tabs" "$CB/bin" "$CB/repo" "$CB/spool"
+    chmod 2777 "$CB/locks"; chmod 1777 "$CB/tabs"; : > "$CB/spool/$CB_USER"
+    runuser -u "$CB_USER" -- sh -c ": > '$CB/tabs/$CB_USER'"   # its (empty) crontab, its own file
+    tar -C "$REPO" --exclude=.git -cf - . | tar -C "$CB/repo" -xf -; chmod -R a+rX "$CB/repo"
+    cp "$TMPD/bin/crontab" "$CB/bin/crontab"; chmod 0755 "$CB/bin" "$CB/bin/crontab"
+    cp "$CA/a.conf" "$CB/a.conf"; chmod 0644 "$CB/a.conf"
+    cb_names() { ca_names "$CB/a.conf"; }
+    cb_as() {   # <root|user> <gen-cron args...> -- no stand-in uid, no inherited environment
+        local who="$1"; shift
+        local envv=(PATH="$CB/bin:/usr/sbin:/usr/bin:/sbin:/bin" HOME="$CB" CRONTAB_DIR="$CB/tabs" CRON_LOCK_DIR="$CB/locks"
+                    ZFS_CRON_SPOOL_DIRS="$CB/spool" GEN_CRON_LOCKFILE="$CB/locks/gen.$who.lock" CRON_INVENTORY_LOCK_WAIT=20
+                    REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L)
+        if [ "$who" = root ]; then env -i "${envv[@]}" bash "$CB/repo/gen-cron.sh" "$@"
+        else runuser -u "$who" -- env -i "${envv[@]}" bash "$CB/repo/gen-cron.sh" "$@"; fi
+    }
+    cb_block() { [ -f "$CB/tabs/$1" ] && grep -q '^# BEGIN zfs-backup-managed' "$CB/tabs/$1"; }
+
+    # CB1: root installs J; the account's install of J refuses -- the root side of the check
+    # (crontabs read) and the account side (root's list, owned by uid 0) agree.
+    out=$(cb_as root -c "$CB/a.conf" --install 2>&1); r1=$?
+    out2=$(cb_as "$CB_USER" -c "$CB/a.conf" --install 2>&1); r2=$?
+    if [ "$r1" -eq 0 ] && [ "$(stat -c %u "$CB/locks/jobs.root.names" 2>/dev/null)" = 0 ] \
+       && [ "$r2" -ne 0 ] && printf '%s' "$out2" | grep -q 'already run from another account' && ! cb_block "$CB_USER"; then
+        ok "CB1 real accounts: root runs J, the account's install of J refuses, nothing written for it"
+    else
+        bad "CB1 real accounts: root runs J, the account's install of J refuses" "root rc=$r1 $out" "acct rc=$r2 $out2"
+    fi
+
+    # CB2: the account replaces root's list with an empty file of its own; its install still refuses.
+    runuser -u "$CB_USER" -- sh -c "rm -f '$CB/locks/jobs.root.names'; : > '$CB/locks/jobs.root.names'"
+    out2=$(cb_as "$CB_USER" -c "$CB/a.conf" --install 2>&1); r2=$?
+    if [ "$(stat -c %U "$CB/locks/jobs.root.names")" = "$CB_USER" ] && [ "$r2" -ne 0 ] \
+       && printf '%s' "$out2" | grep -q 'not their account' && ! cb_block "$CB_USER"; then
+        ok "CB2 a root list replaced by the account (an empty file it owns) refuses its install of J"
+    else
+        bad "CB2 a root list replaced by the account refuses its install of J" "rc=$r2 $out2" "$(ls -l "$CB/locks")"
+    fi
+
+    # CB3: ...and a ROOT-owned file it can rename onto that name (the lock, 0664) does not pass either.
+    cb_as root --publish-inventory >/dev/null 2>&1
+    runuser -u "$CB_USER" -- sh -c "rm -f '$CB/locks/jobs.root.names'; mv '$CB/locks/cron-inventory.lock' '$CB/locks/jobs.root.names'"
+    out2=$(cb_as "$CB_USER" -c "$CB/a.conf" --install 2>&1); r2=$?
+    if [ "$(stat -c %u "$CB/locks/jobs.root.names")" = 0 ] && [ "$r2" -ne 0 ] && ! cb_block "$CB_USER"; then
+        ok "CB3 a root-owned but group-writable file renamed onto root's list is not root's list: refused"
+    else
+        bad "CB3 a root-owned group-writable file renamed onto root's list is refused" "rc=$r2 $out2" "$(ls -l "$CB/locks")"
+    fi
+
+    # CB4: two installs of J at once, root's and the account's. Root's is held in the middle of its
+    # write (the inventory lock taken, its list not yet naming J); the account's starts then. It must
+    # wait and then see J -- before the lock, it checked the old list and installed J as well.
+    cb_as root --uninstall >/dev/null 2>&1; rm -f "$CB/locks/jobs.root.names" "$CB/locks/jobs.root.names".*
+    cb_as root --publish-inventory >/dev/null 2>&1
+    cb_names > "$CB/j.names"; chmod 0644 "$CB/j.names"
+    (   exec {hold}<"$CB/locks/cron-inventory.lock"; flock "$hold"
+        : > "$CB/held"; sleep 3
+        install -m 0644 -o root "$CB/j.names" "$CB/locks/jobs.root.names"   # root's write lands
+    ) &
+    holder=$!
+    while [ ! -e "$CB/held" ]; do sleep 0.1; done
+    cb_as "$CB_USER" -c "$CB/a.conf" --install > "$CB/acct.out" 2>&1 &
+    acct=$!
+    sleep 1; waited=0; kill -0 "$acct" 2>/dev/null && waited=1
+    wait "$holder"; wait "$acct"; r2=$?
+    if [ "$waited" -eq 1 ] && [ "$r2" -ne 0 ] && grep -q 'already run from another account' "$CB/acct.out" && ! cb_block "$CB_USER"; then
+        ok "CB4 two installs of J at once: the account's waits for root's and then refuses J"
+    else
+        bad "CB4 two installs of J at once: the account's waits for root's and then refuses J" "waited=$waited rc=$r2 $(cat "$CB/acct.out")"
+    fi
+    rm -rf "$CB"
 fi
 
 # ---- X. the emitted job line witnesses its own run --------------------------
