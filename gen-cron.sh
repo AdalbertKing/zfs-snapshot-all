@@ -5171,7 +5171,8 @@ cron_job_names() {   # <crontab or block file> -> the zfs-job.sh names of the li
 }
 cron_other_accounts() {   # <me> -> accounts with a crontab, other than <me>
     local d u
-    for d in /var/spool/cron/crontabs /var/spool/cron; do
+    # ZFS_CRON_SPOOL_DIRS: the tests' spool; the first directory that exists is the one cron reads.
+    for d in ${ZFS_CRON_SPOOL_DIRS:-/var/spool/cron/crontabs /var/spool/cron}; do
         [ -d "$d" ] || continue
         for u in "$d"/*; do
             [ -f "$u" ] || continue
