@@ -26,8 +26,10 @@ URL="${COVERAGE_RELEASE_URL:-https://raw.githubusercontent.com/AdalbertKing/zfsb
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail() { echo "coverage-preflight: $* -- fail closed (rc 2)" >&2; exit 2; }
 
-pub="$(curl -fsSL --max-time 30 "$URL" 2>/dev/null | head -n 1 | tr -d '\r')" \
-    || fail "cannot read the published RELEASE-OF from $URL"
+# curl's own rc decides, read before any pipe: a transfer cut after the first line has already
+# printed a plausible id, and `curl | head` returns head's rc (Reviewer, #1383 2026-12-06).
+raw="$(curl -fsSL --max-time 30 "$URL" 2>/dev/null)" || fail "cannot read the published RELEASE-OF from $URL"
+pub="$(printf '%s\n' "$raw" | head -n 1 | tr -d '\r')"
 [[ "$pub" =~ ^[0-9a-f]{40}$ ]] || fail "the published RELEASE-OF '$pub' is not a full commit id"
 git -C "$dev" cat-file -e "$pub^{commit}" 2>/dev/null \
     || fail "the published RELEASE-OF ${pub:0:12} is not in the history of $dev (fetch it first)"
