@@ -866,7 +866,7 @@ un_run() {   # <yes> -> rc; output in $UN/out, calls in $UN/calls
         ZFS_CMD_LINK="$UN/t/link" PAIR_GATE_PATH="$UN/t/gate" QUIESCE_HELPER_PATH="$UN/t/helper"
         QUIESCE_ALLOW_DIR="$UN/t/qallow" HOST_SCRIPTS_DEST="$UN/t/scripts" UNINSTALL_ETC_DIR="$UN/t/clients"
         ALERT_CONF="$UN/t/alert.conf" LOGROTATE_CONF="$UN/t/logrotate" ALERT_SHARED_DIR="$UN/t/var"
-        UPDATE_STATE_DIR="$UN/t/upd" PAUSE_STATE_DIR="$UN/t/pause" UNINSTALL_LINKTUNE_DIR="$UN/t/linktune" CRON_LOCK_DIR="$UN/t/var/locks"
+        UPDATE_STATE_DIR="$UN/t/upd" PAUSE_STATE_DIR="$UN/t/pause" UNINSTALL_LINKTUNE_DIR="$UN/t/linktune" CRON_LOCK_DIR="$UN/t/var/locks" CRON_INVENTORY_DIR="$UN/t/inventory"
         do_uninstall "$1"
     ) > "$UN/out" 2>&1
 }

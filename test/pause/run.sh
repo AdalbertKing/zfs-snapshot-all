@@ -114,7 +114,7 @@ chmod +t "$TMPD/locks"; : > "$TMPD/locks/cron-inventory.lock"; printf 'root\n' >
 export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"   # ...made by this suite, not by root
 export PATH="$TMPD/bin:$PATH"
 export CRONTAB_DIR="$TMPD/tabs"
-export CRON_LOCK_DIR="$TMPD/locks"
+export CRON_LOCK_DIR="$TMPD/locks" CRON_INVENTORY_DIR="$TMPD/locks"
 export PAUSE_STATE_DIR="$TMPD/pause-state"
 # detect_delegated_account() scans this glob for a real, already-provisioned
 # account. Left at deploy.sh's own default, section G's "no account

@@ -36,7 +36,7 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 # CRON_LOCK_DIR is the override lib-cron.sh already honours, so pointing it into
 # the fixture makes the claim true instead of relaxing the guard: the install
 # still takes a real lock, in a directory this suite owns and cleans up.
-export CRON_LOCK_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"; chmod +t "$CRON_LOCK_DIR"   # sticky, as deploy.sh makes it
+export CRON_LOCK_DIR="$WORK/locks" CRON_INVENTORY_DIR="$WORK/locks"; mkdir -p "$CRON_LOCK_DIR"; chmod +t "$CRON_LOCK_DIR"   # sticky, as deploy.sh makes it
 # Root's published job list, empty -- what deploy.sh leaves on a host whose root runs no job
 # (B02 F2: without it a non-root install, here the CI runner, refuses).
 : > "$CRON_LOCK_DIR/jobs.root.names"
@@ -1638,7 +1638,7 @@ exit 0
 EOF
 chmod +x "$UWORK/bin/crontab"
 
-out=$( PATH="$UWORK/bin:$PATH" CRON_LOCK_DIR="$UWORK/locks" \
+out=$( PATH="$UWORK/bin:$PATH" CRON_LOCK_DIR="$UWORK/locks" CRON_INVENTORY_DIR="$UWORK/locks" \
        bash "$REPO/gen-cron.sh" --uninstall 2>&1 ); rc=$?
 if [ "$rc" -eq 0 ] \
    && ! grep -q 'BEGIN zfs-backup-managed' "$UWORK/tab" \
@@ -1660,7 +1660,7 @@ fi
 
 # Idempotent, and honest about it: a second run is not an error and does not
 # claim to have removed something.
-out2=$( PATH="$UWORK/bin:$PATH" CRON_LOCK_DIR="$UWORK/locks" \
+out2=$( PATH="$UWORK/bin:$PATH" CRON_LOCK_DIR="$UWORK/locks" CRON_INVENTORY_DIR="$UWORK/locks" \
         bash "$REPO/gen-cron.sh" --uninstall 2>&1 ); rc2=$?
 if [ "$rc2" -eq 0 ] && grep -q 'nothing to remove' <<<"$out2"; then
     ok "uninstall: running it twice is a no-op that says so"
@@ -1677,7 +1677,7 @@ else
 fi
 
 # Opposites refuse rather than resolving in some order the caller cannot see.
-out3=$( PATH="$UWORK/bin:$PATH" CRON_LOCK_DIR="$UWORK/locks" \
+out3=$( PATH="$UWORK/bin:$PATH" CRON_LOCK_DIR="$UWORK/locks" CRON_INVENTORY_DIR="$UWORK/locks" \
         bash "$REPO/gen-cron.sh" --install --uninstall 2>&1 ); rc3=$?
 if [ "$rc3" -ne 0 ] && grep -qi 'opposites' <<<"$out3"; then
     ok "uninstall: --install --uninstall together is refused"

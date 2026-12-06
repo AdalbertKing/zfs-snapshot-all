@@ -34,7 +34,7 @@ REALGIT="$(command -v git)"
 # stub crontab: [-u USER] -l prints the file, [-u USER] FILE installs it (lib-cron.sh drops -u for
 # the calling user)
 mkdir -p "$WORK/bin" "$WORK/locks"
-export CRON_LOCK_DIR="$WORK/locks" CLEAN_LOCK_DIR="$WORK/locks"
+export CRON_LOCK_DIR="$WORK/locks" CRON_INVENTORY_DIR="$WORK/locks" CLEAN_LOCK_DIR="$WORK/locks"
 chmod +t "$WORK/locks"; : > "$WORK/locks/cron-inventory.lock"; printf 'root\n' > "$WORK/locks/inventory.accounts"; chmod 0644 "$WORK/locks/cron-inventory.lock" "$WORK/locks/inventory.accounts"   # root's lock and index of accounts, as deploy.sh leaves them (B02 F2 round 3)
 export ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"   # ...made by this suite, not by root
 printf '%s\n' \

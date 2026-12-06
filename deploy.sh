@@ -5469,7 +5469,7 @@ do_uninstall() {
     files+=("${ALERT_CONF:-/etc/zfs-alert.conf}" "${LOGROTATE_CONF:-/etc/logrotate.d/zfs-snapshot-all}" "$gate" "$helper")
     # pairing: deploy.sh's outdir for peer packages (they carry keys); zfs-snap:
     # lib-zfs-snap.sh's link-tuning cache (both found left behind, lab 2026-11-05).
-    dirs=("$qallow" "$etc_dir" "$scripts/pairing" "${UNINSTALL_LINKTUNE_DIR:-/var/lib/zfs-snap}" "${ALERT_SHARED_DIR:-/var/lib/zfs-snapshot-all}" "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}" "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}")
+    dirs=("$qallow" "$etc_dir" "$scripts/pairing" "${UNINSTALL_LINKTUNE_DIR:-/var/lib/zfs-snap}" "${ALERT_SHARED_DIR:-/var/lib/zfs-snapshot-all}" "${CRON_INVENTORY_DIR:-/var/lib/zfs-snapshot-all-inventory}" "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}" "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}")
 
     log "PLAN (--uninstall) on $(hostname):"
     log "  cron: the $CRON_HOST_BLOCK and zfs-backup-managed blocks of root$(for acct in $accounts; do printf ', %s' "$acct"; done)"
@@ -6091,6 +6091,14 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     else
         warn "  $CRON_LOCK_DIR missing -- lib-cron.sh would refuse every crontab write until this is created"
     fi
+    # REV-20261206-B03: the inventory directory and its lock, by lib-cron's own rules.
+    if [ -d "$CRON_INVENTORY_DIR" ]; then
+        log "  $CRON_INVENTORY_DIR present ($(stat -c '%a %U:%G' "$CRON_INVENTORY_DIR"))"
+        cron_inv_dir_safe || warn "  $CRON_ERR"
+        cron_lock_files_audit "$CRON_INVENTORY_DIR" "$ALERT_GROUP"
+    else
+        warn "  $CRON_INVENTORY_DIR missing -- a delegated account's install of a new job refuses until deploy.sh creates it"
+    fi
 else
     getent group "$ALERT_GROUP" >/dev/null || { groupadd --system "$ALERT_GROUP" && log "created group $ALERT_GROUP"; }
     mkdir -p "$ALERT_SHARED_DIR/notify-state"
@@ -6115,18 +6123,30 @@ else
     # write that user's crontab, not one namespace per caller.
     mkdir -p "$CRON_LOCK_DIR"
     chgrp "$ALERT_GROUP" "$CRON_LOCK_DIR"
-    # 3775: setgid as before, plus sticky (REV-20261206-B02 F2): a member of the group may create
-    # its own files here but not delete or rename another account's job list or root's lock.
-    chmod 3775 "$CRON_LOCK_DIR"
-    log "shared cron lock dir $CRON_LOCK_DIR (3775 root:$ALERT_GROUP)"
+    # 2775, NOT sticky (REV-20261206-B03): with the sticky bit and fs.protected_regular=2
+    # (Debian 13) root may not open a lock file an account created first -- measured on the lab,
+    # 2026-12-06. The sticky bit was there for the inventory, which has its own directory now.
+    chmod 2775 "$CRON_LOCK_DIR"
+    log "shared cron lock dir $CRON_LOCK_DIR (2775 root:$ALERT_GROUP)"
     cron_lock_files_repair "$CRON_LOCK_DIR" "$ALERT_GROUP"
+    # REV-20261206-B03: the cross-account job inventory -- root's lock, every account's job list,
+    # the index of accounts -- in its own root-owned 3775 directory directly under /var/lib
+    # (lib-cron.sh: CRON_INVENTORY_DIR). Not under $ALERT_SHARED_DIR: that one is 2775 without the
+    # sticky bit, so a group member could rename the inventory's directory away, and lib-cron
+    # refuses an inventory under it (lab, 2026-12-06: every delegated install of a new job refused).
+    # 3775: a member may create its own list there but not delete or rename another's, nor the lock.
+    mkdir -p "$CRON_INVENTORY_DIR"
+    chown root "$CRON_INVENTORY_DIR"
+    chgrp "$ALERT_GROUP" "$CRON_INVENTORY_DIR"
+    chmod 3775 "$CRON_INVENTORY_DIR"
+    log "cron inventory dir $CRON_INVENTORY_DIR (3775 root:$ALERT_GROUP)"
     # REV-20261206-B02 F2: a delegated account cannot read root's crontab, so its install
-    # compares against the job names root published here -- and refuses without them.
+    # compares against the job names root published there -- and refuses without them.
     # Publish them on every deploy (an empty list when root has no crontab).
     # As root that is every account's list and the index of accounts (round 3): the migration of
     # accounts that installed before the lists existed, and the root-owned inventory lock.
-    CRON_LOCK_DIR="$CRON_LOCK_DIR" bash ./gen-cron.sh --publish-inventory \
-        || warn "could not publish the cron job lists to $CRON_LOCK_DIR -- an install by a delegated account will refuse until 'gen-cron.sh --publish-inventory' runs as root"
+    CRON_INVENTORY_DIR="$CRON_INVENTORY_DIR" bash ./gen-cron.sh --publish-inventory \
+        || warn "could not publish the cron job lists to $CRON_INVENTORY_DIR -- an install by a delegated account will refuse until 'gen-cron.sh --publish-inventory' runs as root"
 fi
 
 # ------------------------------------------------------------------------------
