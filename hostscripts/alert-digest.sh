@@ -945,7 +945,7 @@ $_k"
         # generated cron line and every host's crontab differs at the next
         # regeneration.
         _full=$(printf '%s' "${_k#profile__*__}" | tr '+' ',')
-        # #188 (A-TASSA 2026-12-07): TWO CRON LINES UNDER ONE LABEL ("pve0-data" for hdd/data and
+        # #188 (a field host, 2026-12-07): TWO CRON LINES UNDER ONE LABEL ("pve0-data" for hdd/data and
         # rpool/data) are one row -- the logs key runs by the label alone -- and the row named only
         # the first line's dataset beside both lines' runs: "hdd/data 14/302" where each job had
         # 7/151. Every line of the label gives its sources and its children; the target and the
