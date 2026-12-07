@@ -2666,7 +2666,8 @@ def run_rank(rc):
 
 
 def run_failed(r):
-    return bool(r.get("past")) and r.get("rc") not in (0, 75, -1, None)
+    # #185: rc 8 (bez zamrozenia) to ostrzezenie, nie blad -- jak w mailu i job-stats
+    return bool(r.get("past")) and r.get("rc") not in (0, 8, 75, -1, None)
 
 
 def run_dataset(j):

@@ -22008,7 +22008,7 @@ EXF
     # sections -- local-backup writes `exclude_child_<n>` / `exclude_family` there and nothing
     # into the record -- so an export that read the record alone lost them, and the import
     # rebuilt the relation without its -X/-E. They are read the way every change of a local
-    # relation reads them (local_relation_argv, edit-relation/add-source), in a subshell: it
+    # relation reads them (local_relation_argv, as edit-relation does), in a subshell: it
     # dies on a record with no sources, and then the export goes on without them.
     if [ "${RUX_MODE:-}" = local ]; then
         local _have=" ${argv[*]-} "
