@@ -1824,7 +1824,7 @@ for p in m.walk():
                 bad "digest #154: no-run list on a host with two hours of logs" "$_ib01" "stderr: $(head -5 "$hb_dir/rb01.err")"
             fi
             _vb01=$(printf '%s' "$_rb01" | grep -E '^ROW: .*kopia na no' | head -1)
-            if printf '%s' "$_vb01" | grep -qF '1.50G' && printf '%s' "$_vb01" | grep -qE '[0-9]/s'; then
+            if printf '%s' "$_vb01" | grep -qF '1.50G' && printf '%s' "$_vb01" | grep -qE '[0-9][KMG]?/s'; then
                 ok "digest #162: a replica's row (run-replicas --name=) has its sources and medium, the engine's 1.50G and a rate, on a host set up inside the window"
             else
                 bad "digest #162: replica row volume" "$_vb01" "$(printf '%s' "$_rb01" | grep '^ROW:' | head -6)" "stderr: $(head -5 "$hb_dir/rb01.err")"
