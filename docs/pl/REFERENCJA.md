@@ -1554,7 +1554,9 @@ więc właściwym poleceniem na każdym hoście we flocie, niezależnie od tego,
   `rpool/data rpool/ROOT/pve-1`, standardowy układ Proxmoxa; nadpisz na każdym hoście, który od
   niego odbiega). Delegacja na datasecie (zwykłe `zfs allow`, nie `zfs allow -d`) obejmuje też
   potomków, które jeszcze nie istnieją, więc nowe dyski VM/CT tworzone później pod `rpool/data`
-  ją dziedziczą. `--allow-quiesce` dodatkowo pozwala temu kontu zamrażać gości, których dyski leżą
+  ją dziedziczą. Z tego samego powodu wyjęcie jednego dziecka z relacji (`remove-source`,
+  `set-datasets`) nie odbiera go kontu, dopóki jego rodzic jest w zakresie: grant rodzica nadal go obejmuje.
+  `--allow-quiesce` dodatkowo pozwala temu kontu zamrażać gości, których dyski leżą
   pod tymi datasetami; `--revoke-quiesce` to cofa.
 
   Na Linuksie delegowane uprawnienie `mount` nadal nie pozwala montować ani odmontowywać bez
