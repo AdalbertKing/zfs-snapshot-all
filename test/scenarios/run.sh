@@ -606,9 +606,13 @@ check "control: without the bookmark the same run fails and the medium keeps its
 # S14. -e -R over a subtree with NO snapshot at all (owner 2026-11-07, SITE-C
 #      usb1: rpool/data held one container without snapshots and the whole
 #      replica ended rc=1). Nothing to copy is not a failure; snapshots that
-#      exist but none of them adoptable (all excluded) still are.
+#      exist but none of them adoptable (all excluded) still were.
+#      #179 (owner 2026-12-07, REV-20261207-B05): only -E families on the source is
+#      "nothing to copy YET" for the pull too (a vacuum replica before the first
+#      daily) -- rc 0, one line. A snapshot that is neither the -m family nor
+#      excluded (a wrong prefix) still refuses. snapsend keeps the old refusal.
 # ============================================================================
-scenario "S14 -e -R: an empty subtree is nothing to copy (rc 0); only excluded snapshots still refuse" "pull and push: ADOPT_EMPTY vs the all-scaffolding guard"
+scenario "S14 -e -R: an empty subtree or only excluded families is nothing to copy (rc 0); a wrong prefix still refuses" "pull and push: ADOPT_EMPTY vs the all-scaffolding guard"
 S14="$ROOT/s14src"
 mk "$S14"; mk "$S14/ch"
 "$SNAPGET" -e -M -R -E __replicate_ "$S14" "$ROOT/s14med" >"$TMPD/s14.log" 2>&1
@@ -618,9 +622,16 @@ check "pull: root and child without snapshots -> rc 0, says nothing to copy" "0:
 check "push: the same subtree -> rc 0" "0" "$?"
 zfs snapshot "$S14/ch@__replicate_100-0_1__"
 "$SNAPGET" -e -M -R -E __replicate_ "$S14" "$ROOT/s14med" >>"$TMPD/s14.log" 2>&1
-check "pull: only an excluded snapshot in the subtree -> still refused" "1" "$([ $? -ne 0 ] && echo 1 || echo 0)"
+check "pull: only an excluded snapshot in the subtree -> rc 0, says nothing to copy yet, no NOT COPIED (#179)" "0:1:0" \
+      "$?:$(grep -c 'Nothing to copy yet under the requested root(s) -- only snapshots of skipped families (-E) there; not a failure' "$TMPD/s14.log"):$(grep -c 'NOT COPIED' "$TMPD/s14.log")"
 "$SNAPSEND" -e -R -E __replicate_ "$S14" "$ROOT/s14bk" >>"$TMPD/s14.log" 2>&1
 check "push: the same -> still refused" "1" "$([ $? -ne 0 ] && echo 1 || echo 0)"
+# A wrong prefix next to the excluded-only child: the root holds a snapshot that is
+# neither the -m family nor -E. The run must still refuse (the sum of empty and
+# excluded-only members is below the skipped ones).
+zfs snapshot "$S14@other_1"
+"$SNAPGET" -e -m keep_ -R -E __replicate_ "$S14" "$ROOT/s14med" >>"$TMPD/s14.log" 2>&1
+check "pull -m: a wrong-prefix snapshot beside an excluded-only child -> still refused" "1" "$([ $? -ne 0 ] && echo 1 || echo 0)"
 check "nothing reached either target" "0" \
       "$(zfs list -H -t snapshot -o name -r "$ROOT/s14med" "$ROOT/s14bk" 2>/dev/null | grep -c .)"
 
