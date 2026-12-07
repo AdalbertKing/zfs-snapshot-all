@@ -2384,6 +2384,31 @@ else
 $(printf '%s\n' "$out" | grep -E 'snapget|snapsend|FATAL' | head -5)"
 fi
 
+# ---- the plan and the cron must agree (handoff 2026-12-07, point 1) -----------
+#
+# A net under the writer: whatever makes the rendered cron copy where the plan says it does
+# not, the install refuses. Proved on a tree whose writer has the E170 defect put back (the
+# no-copy section without its blank dst) -- the same [defaults] dst then reaches the cron,
+# and the guard, not the writer, must stop it.
+_gt="$WORK/guardtree"; rm -rf "$_gt"; mkdir -p "$_gt"
+for _f in "$REPO"/*; do [ "$(basename "$_f")" = zfs-backup.sh ] || ln -s "$_f" "$_gt/$(basename "$_f")"; done
+sed 's/^\(            if \[ "\$no_copy" -eq 0 \]; then echo "	dst          = \$target"; \)else echo "	dst          ="; fi$/\1fi/' "$ZB" >"$_gt/zfs-backup.sh"
+if grep -q 'else echo "	dst          ="; fi' "$_gt/zfs-backup.sh"; then
+    bad "plan/cron guard: could not put the E170 defect back into the test tree" "the writer line changed -- update this test"
+else
+    printf '[defaults]\n\thost_label = lb\n\tdst = hdd/backups/old\n' >"$WORK/guard-def.conf"
+    out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" \
+            CLIENTS_DIR="$(mktemp -d)" bash "$_gt/zfs-backup.sh" --source=rpool/data --target='' --profile=default --recursive=flat --name=lb --config="$WORK/guard-def.conf" 2>&1 )"; rc=$?
+    if [ "$rc" -ne 0 ] && grep -q 'does not match it -- the plan copies nothing' <<<"$out" && grep -q 'rpool/data -> hdd/backups/old' <<<"$out" \
+       && ! grep -q 'Local backup plan (PREVIEW' <<<"$out"; then
+        ok "plan/cron guard: a snapshot-only plan whose cron would copy is refused before the plan is shown"
+    else
+        bad "plan/cron guard: a snapshot-only plan whose cron would copy is refused" "rc=$rc
+$(printf '%s\n' "$out" | grep -E 'FATAL|does not match|->|PREVIEW|snapget' | head -6)"
+    fi
+fi
+rm -rf "$_gt"
+
 # ---- luka A' (2026-09-25): --target='' --recursive covers the children ------
 #
 # Without it a snapshot-only job made snapshots on the named root only, and a

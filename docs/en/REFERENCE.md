@@ -1531,7 +1531,10 @@ every host in the fleet, whether or not it has an account.
   `rpool/data rpool/ROOT/pve-1`, the stock Proxmox layout; override it on any host that departs
   from it). Delegation on a dataset (a plain `zfs allow`, not `zfs allow -d`) also covers descendants that
   do not exist yet,
-  so new VM/CT disks created later under `rpool/data` inherit it. `--allow-quiesce` additionally
+  so new VM/CT disks created later under `rpool/data` inherit it. The same inheritance means that
+  taking one child out of a relationship (`remove-source`, `set-datasets`) does not take it out of
+  the account's reach while its parent is still in the scope: the parent's grant still covers it.
+  `--allow-quiesce` additionally
   lets that account freeze the guests whose disks live under those datasets; `--revoke-quiesce`
   removes it.
 

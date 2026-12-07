@@ -704,7 +704,7 @@ Inspection / teardown:
   zfs-backup.sh remove-source NAME DATASET [--yes]
                                     Take ONE dataset out of a relationship, on both
                                     sides: the SOURCE's scope file loses it (so its
-                                    zfs grant is revoked and the freeze whitelist
+                                    own zfs grant is revoked and the freeze whitelist
                                     narrows with it), then this host regenerates its
                                     config and cron from the narrowed scope. Needed
                                     because delete-relation skips the source side
@@ -712,6 +712,11 @@ Inspection / teardown:
                                     relationship. Copies already received are KEPT --
                                     this verb never destroys data. Plans without --yes,
                                     and a failed step stops the next one.
+                                    A CHILD of a dataset still in the scope stays
+                                    reachable for the account: the parent's grant is
+                                    Local+Descendent (needed to prune the copy) and ZFS
+                                    inherits it to every child. Only the parent leaving
+                                    the scope takes the child out (same for set-datasets).
   zfs-backup.sh set-datasets NAME --dataset=DS:flat|no ... [--yes]
                                     What a relationship covers, for every kind, in one
                                     call: DS:flat = the dataset and its children, today's
@@ -7227,6 +7232,25 @@ section_profile_marker() {   # <file> <exact header> -> declaring profile, or em
     ' "$1" 2>/dev/null
 }
 
+# floor_markers_orphan <config> <relationship name> -- when a relationship goes, a reserved-prefix
+# floor ([excluded:]) it declared under its own template namespace (profile=relacja-<name>,
+# PROFILE_NS_AS) keeps its keep= but loses the owner: the marker line becomes a plain note, so the
+# floor reads as unowned (section_profile_marker empty). Handoff 2026-12-07 point 6: the marker
+# named a deleted relationship, and the next profile with another keep was refused in the name
+# of a profile that no longer exists. Unowned is the stricter reading (a weaker profile is still
+# refused, a stronger floor is still kept), so no protection is lost. Never removes a floor.
+floor_markers_orphan() {
+    local f="$1" ns="relacja-$2" tmp
+    grep -q "^[[:space:]]*# managed-by: zfs-backup.sh profile=$ns[[:space:]]*$" "$f" 2>/dev/null || return 0
+    tmp=$(mktemp "$(dirname "$f")/.zfsbackup-floor.XXXXXX") || return 1
+    awk -v ns="$ns" -v rel="$2" '
+        /^\[/ { ex = ($0 ~ /^\[excluded:/) }
+        ex && $0 ~ ("^[ \t]*# managed-by: zfs-backup.sh profile=" ns "[ \t]*$") {
+            print "\t# floor of the removed relationship " rel " -- kept, no longer owned by a profile"; next }
+        { print }' "$f" >"$tmp" && cat "$tmp" >"$f"
+    local rc=$?; rm -f "$tmp"; return $rc
+}
+
 floor_rank() {   # <keep value> -> comparable integer on stdout
     case "$1" in
         all)         printf '%s' 2147483647 ;;
@@ -10427,6 +10451,32 @@ seconds_dur() {   # seconds -> the shortest exact <N>d|<N>h|<N>m
     else echo "$(( ($1 + 59) / 60 ))m"; fi
 }
 
+# lb_plan_cron_mismatch <cand.cron> <current.cron> <no_copy 0|1> <target> <name> <root>...
+# Prints every snapget.sh/snapsend.sh line that the candidate ADDS over the current render,
+# belongs to this relationship (its -L <name>, or with no name a line whose source is one of
+# the roots) and copies somewhere the plan does not: anywhere at all under no_copy, anywhere
+# but <target> otherwise. A line with one quoted dataset at its end is a snapshot only.
+# Field 2026-12-07 (E170): a snapshot-only plan rendered `snapget "<src>" "<[defaults] dst>"`.
+lb_plan_cron_mismatch() {
+    local cand="$1" cur="$2" nocopy="$3" target="$4" name="$5"; shift 5
+    local line pair src dst r mine
+    while IFS= read -r line; do
+        case "$line" in *snapget.sh\ *|*snapsend.sh\ *) ;; *) continue ;; esac
+        pair="$(printf '%s\n' "$line" | sed -nE 's/.*"([^"]*)" "([^"]*)"[[:space:]]*$/\1\t\2/p')"
+        [ -n "$pair" ] || continue
+        src="${pair%%$'\t'*}"; dst="${pair#*$'\t'}"
+        mine=0
+        if [ -n "$name" ]; then
+            case "$line" in *" -L $name "*) mine=1 ;; esac
+        else
+            for r in "$@"; do case ",$src," in *",$r,"*) mine=1 ;; esac; done
+        fi
+        [ "$mine" -eq 1 ] || continue
+        if [ "$nocopy" -eq 1 ]; then printf '  %s -> %s\n' "$src" "$dst"; continue; fi
+        case "$dst" in "$target"|"$target"/*) ;; *) printf '  %s -> %s\n' "$src" "$dst" ;; esac
+    done < <(grep -vxF -f "$cur" "$cand" 2>/dev/null || :)
+}
+
 cmd_local_backup() {
     # The source family of a LOCAL relationship has its own names (see profile_to_src_id).
     local SRC_ID_TAG=lsrc
@@ -11235,11 +11285,25 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
     # /home/<acct>/... -- a preview from the wrong copy is a preview of a block
     # that will never exist. Harmless while local backups could only be root;
     # not harmless the moment they can be delegated.
-    if ! gencron_as_target -c "$cand" >/dev/null 2>"$cand.err"; then
-        warn "$(cat "$cand.err" 2>/dev/null)"; rm -f "$cand" "$cand.err"
+    if ! gencron_as_target -c "$cand" >"$cand.cron" 2>"$cand.err"; then
+        warn "$(cat "$cand.err" 2>/dev/null)"; rm -f "$cand" "$cand.err" "$cand.cron"
         die "the additive candidate config was rejected by gen-cron.sh (see above) -- refusing; $config was NOT touched"
     fi
     rm -f "$cand.err"
+    # E170 / handoff 2026-12-07 point 1: the plan below says what is copied and where; the
+    # cron this candidate renders must say the same, or nothing is installed. Only the lines
+    # this run ADDS are judged (the current config's own render is the baseline), so another
+    # relationship's copy of the same source is not this plan's business.
+    if [ -f "$config" ]; then gencron_as_target -c "$config" >"$cand.cur" 2>/dev/null || : >"$cand.cur"; else : >"$cand.cur"; fi
+    local _lbg_bad
+    _lbg_bad="$(lb_plan_cron_mismatch "$cand.cron" "$cand.cur" "$no_copy" "$target" "$lb_name" "${roots[@]}")"
+    rm -f "$cand.cron" "$cand.cur"
+    if [ -n "$_lbg_bad" ]; then
+        rm -f "$cand"
+        die "the cron rendered for this plan does not match it -- $( [ "$no_copy" -eq 1 ] && echo "the plan copies nothing" || echo "the plan copies only to '$target'" ), but these lines copy:
+$_lbg_bad
+Nothing was installed and $config was NOT touched. A 'dst' inherited from [defaults] or a template is the usual cause: give the section its own dst."
+    fi
 
     echo
     echo "Local backup plan (PREVIEW -- nothing was installed):"
@@ -24300,6 +24364,75 @@ run_local_relation_change() {
 # AND `pair_label = <name>`. Both, so a hand-written section that only borrowed
 # the label, or another local relationship's section, is never taken. No peer,
 # no --unpair. The copies stay (delete-relation --destroy-copies takes them).
+# local_relation_cron_pairs <cron text file> <name> -- "<src>\t<dst>" for every snapget.sh /
+# snapsend.sh line of the relationship (its -L <name>); <dst> empty on a snapshot-only line.
+# <src> may be a comma list, as the line has it.
+local_relation_cron_pairs() {
+    local line q
+    while IFS= read -r line; do
+        case "$line" in *snapget.sh\ *|*snapsend.sh\ *) ;; *) continue ;; esac
+        case "$line" in *" -L $2 "*) ;; *) continue ;; esac
+        q="$(printf '%s\n' "$line" | sed -nE 's/.*"([^"]*)" "([^"]*)"[[:space:]]*$/\1\t\2/p')"
+        [ -n "$q" ] || q="$(printf '%s\n' "$line" | sed -nE 's/.*"([^"]*)"[[:space:]]*$/\1\t/p')"
+        [ -n "$q" ] && printf '%s\n' "$q"
+    done <"$1"
+}
+
+# After a local relationship is removed (handoff 2026-12-07, points 2 and 3):
+#  - copies its cron made that its record does not name are NAMED, never destroyed (the record
+#    is what `--destroy-copies` trusts; a dataset found by inference is the operator's call);
+#  - a 'zfssnapall_inflight' hold (lib-zfs-snap.sh HOLD_TAG) left on a source snapshot by an
+#    aborted run is released, with its record, when no engine runs on this host -- the
+#    relationship's cron is gone, so no run of it will ever release it. With an engine running
+#    the hold stays and the command to release it later is printed.
+# <pairs file> = local_relation_cron_pairs of the config BEFORE the removal.
+local_relation_leftovers() {
+    local pairs="$1" src dst s c recorded=" ${MANAGED_DATASETS//,/ } " f snap ds eng=0 d hit
+    local -a srcs=() found=() parts=()
+    while IFS=$'\t' read -r src dst; do
+        IFS=',' read -ra parts <<<"$src"
+        for s in "${parts[@]}"; do
+            [ -n "$s" ] || continue
+            case " ${srcs[*]} " in *" $s "*) ;; *) srcs+=("$s") ;; esac
+            [ -n "$dst" ] || continue
+            case "$dst" in *:*) continue ;; esac
+            c="$dst/$s"
+            case "$recorded" in *" $c "*) continue ;; esac
+            case " ${found[*]} " in *" $c "*) continue ;; esac
+            zfs list -H -o name "$c" >/dev/null 2>&1 && found+=("$c")
+        done
+    done <"$pairs"
+    if [ "${#found[@]}" -gt 0 ]; then
+        warn "the removed relationship's cron copied into dataset(s) its record does not name -- they are NOT destroyed (not recorded, so not this verb's to destroy). Check them and remove by hand if unwanted:"
+        for c in "${found[@]}"; do warn "  zfs destroy -r $c"; done
+    fi
+    [ "${#srcs[@]}" -gt 0 ] || return 0
+    ps -eo args 2>/dev/null | grep_q -E '[s]napsend\.sh|[s]napget\.sh|[z]fs send|[z]fs recv|[z]fs receive' && eng=1
+    for d in /var/run /home/*/run; do
+        [ -d "$d" ] || continue
+        for f in "$d"/*.inflight-snap.*; do
+            [ -f "$f" ] || continue
+            snap="$(head -n1 "$f" 2>/dev/null)"; ds="${snap%%@*}"
+            case "$snap" in *@*) ;; *) continue ;; esac
+            hit=0
+            for s in "${srcs[@]}"; do case "$ds" in "$s"|"$s"/*) hit=1 ;; esac; done
+            [ "$hit" -eq 1 ] || continue
+            if [ "$eng" -eq 1 ]; then
+                warn "$snap may carry the in-flight hold of an aborted run ($f), but an engine runs on this host now -- left alone. Later: clean-relationships.sh --release-hold=$snap --yes"
+                continue
+            fi
+            if zfs holds -H "$snap" 2>/dev/null | cut -f2 | grep_q -xF zfssnapall_inflight; then
+                if zfs release zfssnapall_inflight "$snap" 2>/dev/null; then
+                    log "released the in-flight hold an aborted run left on $snap"
+                else
+                    warn "could not release the in-flight hold on $snap -- 'zfs holds $snap' says who holds it"; continue
+                fi
+            fi
+            rm -f "$f" && log "removed the in-flight record $f"
+        done
+    done
+}
+
 remove_local_relation() {
     local name="$1" cpath="$2"
     # Aimed like every other writer (63g): the config named by the record,
@@ -24311,9 +24444,16 @@ remove_local_relation() {
     assert_no_foreign_managed_block "$CRON_CONFIG"
     local workfile; workfile=$(mktemp "$(dirname "$CRON_CONFIG")/.zfsbackup-work.XXXXXX") || die "mktemp failed next to $CRON_CONFIG"
     workfile_track "$workfile"
+    # What this relationship's cron did, read before its sections go (points 2 and 3).
+    local lr_pairs; lr_pairs=$(mktemp) || die "mktemp failed"
+    if gencron_as_target -c "$CRON_CONFIG" >"$lr_pairs.cron" 2>/dev/null; then
+        local_relation_cron_pairs "$lr_pairs.cron" "$name" >"$lr_pairs"
+    else : >"$lr_pairs"; fi
+    rm -f "$lr_pairs.cron"
     strip_local_relation_sections "$CRON_CONFIG" "$name" > "$workfile" 2>"$workfile.n" || { rm -f "$workfile" "$workfile.n"; die "could not rewrite a working copy of $CRON_CONFIG"; }
     # X27: the relationship's [relation:] block goes with its sections.
     remove_config_section "$workfile" "[relation:$name]" 2>/dev/null || :
+    floor_markers_orphan "$workfile" "$name" || :
     local dropped; dropped=$(cat "$workfile.n" 2>/dev/null); rm -f "$workfile.n"
     chmod 0644 "$workfile" 2>/dev/null || :
     [ "${dropped:-0}" -gt 0 ] || warn "no section of '$name' found in $CRON_CONFIG -- only the record is closed"
@@ -24337,6 +24477,7 @@ remove_local_relation() {
     if client_paused "$name"; then rm -f "$(pause_marker_path "$name")" || :; fi
     relationship_dir_rmdir "$name"
     log "local relationship '$name' removed. The copies stay: ${MANAGED_DATASETS:-none recorded}"
+    local_relation_leftovers "$lr_pairs"; rm -f "$lr_pairs"
 }
 
 cmd_remove_client() {
@@ -24422,6 +24563,7 @@ cmd_remove_client() {
         remove_client_remote_source_prunes "$workfile" "$name"
         # X27: the relationship's [relation:] block goes with its sections.
         remove_config_section "$workfile" "[relation:$name]" 2>/dev/null || :
+        floor_markers_orphan "$workfile" "$name" || :
         # ANY job section keeps the block, a replica included (2026-10-12, pve9b: the
         # last relationship of root's config was removed and the block went with it,
         # taking the owner's replica's cron lines and monitor along -- this test
