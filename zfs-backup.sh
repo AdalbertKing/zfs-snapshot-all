@@ -22187,16 +22187,25 @@ ERW
 # local-backup writes `exclude_family = A,B` and `exclude_child_<n>` into its [dataset:]
 # sections and nothing into the record -- so an export that read the record alone lost them,
 # and the import rebuilt the relation without its -E/-X. One value per line, first seen first.
+# A local relation's [dataset:] section is its by `pair_label = <name>` (local-backup's
+# managed-by line names the source, not the client -- section_owned_by does not see it;
+# lab-pve9 2026-12-07, the first cut of this fix exported nothing).
 export_relation_cfg_scope() {   # <config> <client> family|child
-    local cfg="$1" name="$2" want="$3" idx kind sname key val one
-    local -A seen=()
+    local cfg="$1" name="$2" want="$3" idx kind sname key val one i
+    local -A seen=() mine=()
+    local -a cidx=() cval=()
     while IFS=$'\001' read -r idx kind sname key val; do
         [ "$kind" = dataset ] || continue
+        [ "$key" = pair_label ] && [ "$val" = "$name" ] && mine[$idx]=1
         case "$want:$key" in
-            family:exclude_family|child:exclude_child_[0-9]*) ;;
-            *) continue ;;
+            family:exclude_family|child:exclude_child_[0-9]*) cidx+=("$idx"); cval+=("$val") ;;
         esac
-        section_owned_by "$cfg" "[dataset:$sname]" "$name" "$sname" || continue
+    done <<ERS
+$(config_section_dump "$cfg")
+ERS
+    for i in "${!cidx[@]}"; do
+        [ -n "${mine[${cidx[$i]}]:-}" ] || continue
+        val="${cval[$i]}"
         if [ "$want" = family ]; then
             local IFS_SAVE="$IFS"; IFS=,
             for one in $val; do [ -n "$one" ] && [ -z "${seen[$one]:-}" ] && { seen[$one]=1; printf '%s\n' "$one"; }; done
@@ -22204,9 +22213,7 @@ export_relation_cfg_scope() {   # <config> <client> family|child
         else
             [ -n "$val" ] && [ -z "${seen[$val]:-}" ] && { seen[$val]=1; printf '%s\n' "$val"; }
         fi
-    done <<ERS
-$(config_section_dump "$cfg")
-ERS
+    done
     return 0
 }
 
