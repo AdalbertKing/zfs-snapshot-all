@@ -5298,19 +5298,25 @@ else
 fi
 # 3c. A RESUME with the family answer (Site-B 2026-11-04): the stop says "re-run the exact
 # command", so the SAME answer already on the record passes (once, no second line); the
-# OTHER answer and an active relationship are refused; an empty record takes the answer.
+# OTHER answer is refused; an empty record takes the answer.
+# #184 (lab 2026-12-07): the wizard's Retry re-runs the creating command on an ACTIVE
+# relation (set-tiers failed after it was created) -- the SAME answer passes there too; an
+# answer onto an active relation that recorded none is still refused.
 RFA="$P53/rfa.conf"; printf 'NAME=rfa\n' > "$RFA"
 rfa1=$( ( rux_record_family_answer "$RFA" rfa added 1 0 ) 2>&1 ); rfa1_rc=$?
 rfa2=$( ( rux_record_family_answer "$RFA" rfa added 1 0 ) 2>&1 ); rfa2_rc=$?
 rfa3=$( ( rux_record_family_answer "$RFA" rfa added 0 1 ) 2>&1 ); rfa3_rc=$?
 rfa4=$( ( rux_record_family_answer "$RFA" rfa active 1 0 ) 2>&1 ); rfa4_rc=$?
+RFB="$P53/rfb.conf"; printf 'NAME=rfb\n' > "$RFB"
+rfa5=$( ( rux_record_family_answer "$RFB" rfb active 1 0 ) 2>&1 ); rfa5_rc=$?
 if [ "$rfa1_rc" -eq 0 ] && [ "$rfa2_rc" -eq 0 ] && printf '%s' "$rfa2" | grep -q 'the same answer is already recorded' \
    && [ "$(grep -c '^OWN_SNAPSHOTS=1$' "$RFA")" -eq 1 ] && ! grep -q FAMILY_STAMP "$RFA" \
    && [ "$rfa3_rc" -ne 0 ] && printf '%s' "$rfa3" | grep -q 'OTHER answer' \
-   && [ "$rfa4_rc" -ne 0 ] && printf '%s' "$rfa4" | grep -q 'active already'; then
-    ok "rux resume: the same family answer again passes (one record line); the other answer and an active relationship are refused"
+   && [ "$rfa4_rc" -eq 0 ] && printf '%s' "$rfa4" | grep -q 'the same answer is already recorded' \
+   && [ "$rfa5_rc" -ne 0 ] && printf '%s' "$rfa5" | grep -q 'active already' && ! grep -q OWN_SNAPSHOTS "$RFB"; then
+    ok "rux resume: the same family answer again passes, also on an active relation (#184); the other answer, and a first answer on an active one, are refused"
 else
-    bad "rux resume: family answer" "1:$rfa1_rc 2:$rfa2_rc $rfa2" "3:$rfa3_rc $rfa3" "4:$rfa4_rc $rfa4" "$(cat "$RFA")"
+    bad "rux resume: family answer" "1:$rfa1_rc 2:$rfa2_rc $rfa2" "3:$rfa3_rc $rfa3" "4:$rfa4_rc $rfa4" "5:$rfa5_rc $rfa5" "$(cat "$RFA")"
 fi
 out=$( ( SERVER_CONF="$P53/server.conf" CLIENTS_DIR="$P53/clients" DEPLOY="$P53/deploy_marker.sh" \
   cmd_add_client "ownpas" --lan=10.0.0.1 --datasets="tank/x" --passive --own-snapshots ) 2>&1 ); rc=$?
@@ -13774,6 +13780,40 @@ if [ "$got" = "$want" ] && [ "$has_runs" = False ]; then
     ok "jobstats --runs: each run with start/end/rc, the error only for a failure, rc=75 plain, a BEGIN without END running (rc -1) or, with no live zfs-job.sh of that label, interrupted (rc -2, U167), older than the window left out, absent without --runs"
 else
     bad "jobstats --runs" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))" "without --runs: runs present=$has_runs" "$(cat "$JS/err")"
+fi
+# #161 (lab 2026-12-06): kill -9 of a replica run -- the summary said "4 runs, 0 errors" for
+# five starts and the GUI "OK". A start with no END and no live zfs-job.sh of its line is an
+# interrupted run (counted, a failure); the newest such start is the last run, rc -2. A live
+# one (rn-now) is not counted; with the process list unreadable nothing is judged, as before.
+cat > "$JS/kill.log" <<RLOG
+$(rt 50) ZFS-JOB BEGIN pve10 replica copy (rk-mid)
+$(rt 49) ZFS-JOB END pve10 replica copy (rk-mid) rc=0
+$(rt 40) ZFS-JOB BEGIN pve10 replica copy (rk-mid)
+$(rt 30) ZFS-JOB BEGIN pve10 replica copy (rk-mid)
+$(rt 29) ZFS-JOB END pve10 replica copy (rk-mid) rc=0
+$(rt 20) ZFS-JOB BEGIN pve10 replica copy (rk-last)
+$(rt 19) ZFS-JOB END pve10 replica copy (rk-last) rc=0
+$(rt 10) ZFS-JOB BEGIN pve10 replica copy (rk-last)
+RLOG
+printf 'init\0' > "$JPR/1/cmdline"
+jk() { ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$JPR" ZFS_CRON_LOGS="$JS/runs.log $JS/kill.log" bash "$ZFSBACKUP" job-stats --json ) 2>/dev/null \
+    | "$PY_OR_PYTHON" -c '
+import sys,json; j={x["label"]: x for x in json.load(sys.stdin)["jobs"]}
+for k in ("replica copy (rk-mid)", "replica copy (rk-last)", "replica copy (rn-dead)", "hourly backup (rn-now)"):
+    x = j.get(k); print(k, "-" if not x else "%s/%s/%s" % (x["runs"], x["failures"], x["last_rc"]))' 2>&1 | tr -d '\r'; }
+jk1=$(jk); : > "$JPR/1/cmdline"; jk2=$(jk)
+want1="replica copy (rk-mid) 3/1/0
+replica copy (rk-last) 2/1/-2
+replica copy (rn-dead) 1/1/-2
+hourly backup (rn-now) -"
+want2="replica copy (rk-mid) 2/0/0
+replica copy (rk-last) 1/0/0
+replica copy (rn-dead) -
+hourly backup (rn-now) -"
+if [ "$jk1" = "$want1" ] && [ "$jk2" = "$want2" ]; then
+    ok "jobstats #161: a start with no END and no live process is an interrupted run (counted, a failure; the newest is rc -2); a live one is not; unreadable process list -> as before"
+else
+    bad "jobstats #161 interrupted runs" "$(diff <(printf '%s\n' "$want1") <(printf '%s\n' "$jk1"))" "unreadable: $(diff <(printf '%s\n' "$want2") <(printf '%s\n' "$jk2"))"
 fi
 # #33 (pve0 2026-11-25): a first copy started two days ago, the media gate skipping (rc 75) at
 # every cron slot since. Its open start is older than the window AND older than the skip's END:

@@ -2616,6 +2616,14 @@ case "$f3_len" in
     *"read as PAIRS, in order, so the two lists have to be the same length"*) ok "f3: lists of different lengths are refused" ;;
     *) bad "f3: lists of different lengths are refused" "$(printf '%s' "$f3_len" | head -2)" ;;
 esac
+# #183 (lab 2026-12-07): a repeated --from-copy/--onto ADDS to its list. Two copies and one
+# destination are now refused as two lists of different lengths; before, the second
+# --from-copy replaced the first and the plan showed one pair, B -> a, with no word.
+f183="$(PATH="$AT/bin:$PATH" bash "$ZB" --from-copy hdd/c183a --onto hdd/r183a --from-copy hdd/c183b --config="$SC/cfg" 2>&1)"
+case "$f183" in
+    *"2 copy location(s) and 1 destination(s)"*) ok "#183: a repeated --from-copy adds to the copy list (2 copies, 1 destination: refused as unequal lists)" ;;
+    *) bad "#183: repeated --from-copy" "$(printf '%s' "$f183" | head -4)" ;;
+esac
 # And the single-sided forms still work, both ways round.
 f3_s="$(PATH="$AT/bin:$PATH" bash "$ZB" pve2 --source hdd/store --plan --config="$SC/cfg" 2>&1)"
 case "$f3_s" in *"vm-101-disk-0"*) ok "f3: --source alone still works" ;; *) bad "f3: --source alone still works" ;; esac
