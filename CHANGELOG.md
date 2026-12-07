@@ -19,7 +19,7 @@ when they change how the tool is used.
 - **"bez biegu w oknie" only for a job that had time to run.** With a few minutes or hours of
   logs, daily snapshots, hourly prunes and daily replicas were listed as missing. A job is
   listed only once the logs cover its own cron period. "(źródło)" is no longer shown on these
-  jobs for a relation with no copy.
+  jobs for a relation with no copy (none of its jobs, run or not, copies).
 
 ## [1.0.45] — 2026-12-06
 
