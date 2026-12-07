@@ -638,6 +638,31 @@ stop_run() {
     emit stopped; return 0
 }
 mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>/dev/null || :; }
+# #153 (lab 2026-12-06): THE ENGINE'S SUCCESS IS NOT A COPY. A source with no snapshot yet
+# makes the engine say "nothing to copy ... not a failure" with rc 0, and has_family only
+# says a family is configured -- so an empty medium was marked current and the age
+# monitor stayed green on a disk that held nothing. Current needs the medium to hold a
+# snapshot of the family under .../<source> for EVERY source (a child counts: a whole-pool
+# replica's source is a container with no snapshot of its own). Matched on the name, not on
+# <dataset>/<source>: the cron bracket's detach is not given --dataset (gen-cron.sh
+# media_bracket), and the engine writes <dataset>/<source> on this pool either way.
+medium_holds_copy() {
+    local _hs _hl
+    [ "${#SOURCES[@]}" -gt 0 ] || return 1
+    _hl=$(zfs list -H -t snapshot -o name -r "${DATASET:-$POOL}" 2>/dev/null) || return 1
+    for _hs in "${SOURCES[@]}"; do
+        printf '%s\n' "$_hl" | awk -v s="/$_hs/" -v p="@$PREFIX" '
+            { i = index($0, "@") }
+            i && index(substr($0, 1, i - 1) "/", s) && index(substr($0, i), p) == 1 { f = 1; exit }
+            END { exit !f }' || return 1
+    done
+}
+# rc 0 = the medium holds the copy; otherwise says why it is not marked current.
+empty_copy_said() {
+    medium_holds_copy && return 0
+    say "not marking '$POOL' current: the engine succeeded, but the medium holds no snapshot$([ -n "$PREFIX" ] && echo " '@${PREFIX}*'") for every source of this job (${SOURCES[*]}) -- nothing was copied yet (a source with no snapshot)."
+    return 1
+}
 
 # scrub (owner note #29, the GUI button through `zfs-backup.sh scrub-media`): on the
 # imported pool, whoever imported it -- a medium left attached is scrubbed too, which the
@@ -1560,7 +1585,7 @@ detach)
             # the export path below. F6 said "Kopia z: brak" and the age monitor warned for
             # ever. Whose import it was decides only whether to EXPORT; attach accepted this
             # medium and the engine succeeded on it, so what it now holds is just as proved.
-            if [ "$ENGINE_RC" = 0 ] && [ "${#SOURCES[@]}" -gt 0 ] && has_family; then
+            if [ "$ENGINE_RC" = 0 ] && [ "${#SOURCES[@]}" -gt 0 ] && has_family && empty_copy_said; then
                 _now_guid="$(pool_guid)"
                 # The copy itself proves the medium current; the skip record is extra.
                 mark_current
@@ -1586,7 +1611,7 @@ detach)
     # engine reported success. A run that skipped, failed, or was somebody else's
     # import leaves the record exactly as it was -- an unproved medium must never
     # be recorded as current.
-    if [ "$ENGINE_RC" = 0 ] && [ "${#SOURCES[@]}" -gt 0 ] && has_family; then
+    if [ "$ENGINE_RC" = 0 ] && [ "${#SOURCES[@]}" -gt 0 ] && has_family && empty_copy_said; then
         _now_guid="$(pool_guid)"
         # CURRENT IS THE COPY, NOT THE SKIP RECORD (campaign 2026-10-22, pve10): a whole-pool
         # replica names a container with no snapshot of its own (hdd/backups), so the
