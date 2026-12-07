@@ -14,6 +14,8 @@ when they change how the tool is used.
   one line, "Nothing to copy yet ... only snapshots of skipped families (-E) there". A snapshot
   that is neither the family nor excluded (a wrong prefix) still fails the run. A copy that never
   comes is reported by the medium's age monitor. (#179)
+- **The same for a push** (`snapsend.sh -e -R`, a passive push relation): only excluded families
+  on every member end rc 0 with the same line; a wrong prefix still fails. (#179, REV-20261207-B07)
 
 ## [1.0.46] — 2026-12-07
 
