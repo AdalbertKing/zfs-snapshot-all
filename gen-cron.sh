@@ -1207,9 +1207,25 @@ ssh_cfg_opt_ok() {   # <NAME=VALUE> -> 0, or the reason on stdout and rc 1
     case "$o" in '"'*'"') o="${o#'"'}"; o="${o%'"'}" ;; "'"*"'") o="${o#"'"}"; o="${o%"'"}" ;; esac
     case "$o" in ?*=*) ;; *) echo "'$o' -- write NAME=VALUE"; return 1 ;; esac
     k="${o%%=*}"; v="${o#*=}"
+    # #168 (lab 2026-12-06): only the NAME was checked, so "CheckHostIP=no,StrictHostKeyChecking=no"
+    # passed as CheckHostIP and was installed; ssh refused it on every run ("unsupported
+    # option"). Each key's VALUE is now checked too -- the form ssh accepts for it.
+    local _bad="'$o' -- ssh does not accept this value for $k"
     case "${k,,}" in
-        hostkeyalias|checkhostip|connecttimeout|connectionattempts|serveraliveinterval|serveralivecountmax|controlmaster|controlpersist|ipqos|addressfamily|port|compression)
-            return 0 ;;
+        checkhostip|compression)
+            case "${v,,}" in yes|no) return 0 ;; esac; echo "$_bad (yes or no)"; return 1 ;;
+        connecttimeout|connectionattempts|serveraliveinterval|serveralivecountmax|port)
+            case "$v" in ''|*[!0-9]*) echo "$_bad (a number)"; return 1 ;; esac; return 0 ;;
+        controlmaster)
+            case "${v,,}" in yes|no|ask|auto|autoask) return 0 ;; esac; echo "$_bad (yes, no, ask, auto or autoask)"; return 1 ;;
+        controlpersist)
+            case "${v,,}" in yes|no) return 0 ;; esac
+            case "$v" in [0-9]*) case "${v%[smhdwSMHDW]}" in *[!0-9]*) ;; *) return 0 ;; esac ;; esac
+            echo "$_bad (yes, no or a time such as 10m)"; return 1 ;;
+        addressfamily)
+            case "${v,,}" in any|inet|inet6) return 0 ;; esac; echo "$_bad (any, inet or inet6)"; return 1 ;;
+        ipqos|hostkeyalias)
+            case "$v" in ''|*[!A-Za-z0-9._-]*) echo "$_bad (one name: letters, digits, . _ -)"; return 1 ;; esac; return 0 ;;
         globalknownhostsfile)
             [ "$v" = /dev/null ] && return 0
             echo "'$o' -- GlobalKnownHostsFile may only be /dev/null here (the package pins host keys with -k)"; return 1 ;;

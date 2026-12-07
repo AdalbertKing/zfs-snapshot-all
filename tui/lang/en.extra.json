@@ -604,7 +604,7 @@
 "--reason=wyłączona z TUI %s": "--reason=disabled from the TUI %s",
 "--reason=z TUI %s": "--reason=from the TUI %s",
 "pozycja „Datasety” (zfs-backup.sh add-source).\\n\\nWskaż host, z którym nie ma jeszcze relacji.": "item “Datasets” (zfs-backup.sh add-source).\\n\\nPoint to a host that has no relation yet.",
-"W źródle zostaje mniej migawek niż w celu kopii.": "The source keeps fewer snapshots than the copy target.",
+"Liczby u źródła mogą być mniejsze niż w celu kopii.": "The source may keep fewer snapshots than the copy target.",
 "od ilu MiB przyrostu strażnik reaguje": "growth in MiB from which the monitor reacts",
 "ile sekund zadanie repliki czeka po podłączeniu dysku, zanim wystartuje": "seconds the replica job waits after a disk is connected before it starts",
 "Wybrana cała pula $r: replika kopiuje $n datasetów leżących bezpośrednio w niej, każdy z całą zawartością:\\n${list}\\nNowy dataset założony później bezpośrednio w $r trzeba dodać w zmianie repliki.\\nNowe datasety głębiej dojdą same.\\n": "Whole pool $r chosen: the replica copies the $n datasets directly in it, each with all its contents:\\n${list}\\nA dataset created later directly in $r must be added by changing the replica.\\nNew datasets deeper down join by themselves.\\n",
