@@ -379,10 +379,32 @@ fi
 # A job qualifies when one of its records is older than the window start, i.e. every
 # run of the window was measured; until then (a week after the update, a new job) the
 # old measurement stays.
+#
+# #162 (lab 2026-12-07): OR ONE WHOSE FIRST RUN OF THE WINDOW WAS RECORDED. A host set up
+# inside the window (a new install, logs from yesterday) has no record older than the
+# window at all, so every job kept the old measurement -- and a replica whose medium is
+# exported cannot be measured that way: "?" where the copy had moved 1.2G. A record
+# written no later than the job's first END in the window proves its first run, and so
+# every later one, was recorded. FIRST_END: key<TAB>UTC time of that END line.
 JOB_BYTES=""
+FIRST_END=""
+if [ -n "$STATS_LOGS" ] && [ -n "$CRON_LOGS" ]; then
+    while IFS=$'\t' read -r _fk _ft; do
+        [ -n "$_fk" ] || continue
+        _fu=$(date -u -d "$_ft" +%FT%TZ 2>/dev/null) || continue
+        FIRST_END="$FIRST_END$_fk	$_fu
+"
+    done <<< "$(zcat -f $CRON_LOGS 2>/dev/null | awk -v dstart="$_DSTART" '
+        $2 == "ZFS-JOB" && $3 == "END" && substr($1, 1, 10) >= dstart {
+            k = ""; for (i = 5; i <= NF; i++) { if (i == NF && $i ~ /^rc=/) break; k = k (k == "" ? "" : " ") $i }
+            if (k != "" && (!(k in t) || $1 < t[k])) t[k] = $1
+        }
+        END { for (k in t) printf "%s\t%s\n", k, t[k] }')"
+fi
 if [ -n "$STATS_LOGS" ]; then
     _SINCE_ISO=$(date -u -d "@$_SINCE_EP" +%FT%TZ 2>/dev/null)
-    JOB_BYTES=$(zcat -f $STATS_LOGS 2>/dev/null | grep -F '"job":' | awk -v since="$_SINCE_ISO" '
+    JOB_BYTES=$(zcat -f $STATS_LOGS 2>/dev/null | grep -F '"job":' | DG_FE="$FIRST_END" awk -v since="$_SINCE_ISO" '
+        BEGIN { n = split(ENVIRON["DG_FE"], l, "\n"); for (i = 1; i <= n; i++) if ((p = index(l[i], "\t")) > 0) fend[substr(l[i], 1, p - 1)] = substr(l[i], p + 1) }
         {
             t = ""; j = ""; b = 0
             if (match($0, /"time":"[^"]+"/))   t = substr($0, RSTART + 8, RLENGTH - 9)
@@ -396,8 +418,9 @@ if [ -n "$STATS_LOGS" ]; then
             for (i = 1; i <= n; i++) if (w[i] != "") { if (f++) j = j (j == "" ? "" : " ") w[i] }
             if (t < since) { early[j] = 1; next }
             s[j] += b
+            if (!(j in first) || t < first[j]) first[j] = t
         }
-        END { for (j in s) if (j in early) printf "%s\t%.0f\n", j, s[j] }')
+        END { for (j in s) if ((j in early) || ((j in fend) && first[j] <= fend[j])) printf "%s\t%.0f\n", j, s[j] }')
 fi
 
 RUN_ROWS=""
@@ -565,6 +588,28 @@ fi
 # first word is dropped to match the log.
 LIVE_LABELS=""
 JOB_DATASETS=""
+# #154 (lab 2026-12-07): the cron schedule of each live job, "label<TAB>m h dom mon dow", so
+# the renderer can tell a job that had no run from a job whose period the logs do not cover yet.
+LIVE_SCHED=""
+# #162 (lab 2026-12-07): a replica's cron line is `zfs-backup.sh run-replicas --name=N --inner`
+# -- no dataset on it -- so the report knew neither its sources nor its medium and printed "-"
+# where the copy had moved 1.2G. Its sources and medium come from the inventory, read once.
+REP_PLACES=""
+_rzb="${ZFS_DIGEST_ZB:-}"
+[ -n "$_rzb" ] || _rzb=$(command -v zfs-backup 2>/dev/null)
+[ -n "$_rzb" ] || { [ -x /usr/local/bin/zfs-backup ] && _rzb=/usr/local/bin/zfs-backup; }
+if [ -n "$_rzb" ] && [ "$_rzb" != none ] && command -v python3 >/dev/null 2>&1; then
+    REP_PLACES=$(timeout --foreground 60 "$_rzb" list-replicas --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for r in d.get("replicas", []):
+    src = ",".join(s for s in (r.get("sources") or [r.get("source") or ""]) if s)
+    if r.get("name") and src and r.get("dst"):
+        print("%s\t%s\t%s" % (r["name"], src, r["dst"]))' 2>/dev/null)
+fi
 for _u in root $(ls /home 2>/dev/null); do
     _cr=$(crontab -u "$_u" -l 2>/dev/null)
     [ -n "$_cr" ] || continue
@@ -573,6 +618,10 @@ for _u in root $(ls /home 2>/dev/null); do
         [ -n "$_lab" ] || continue
         LIVE_LABELS="$LIVE_LABELS
 $_lab"
+        # The five time fields as written ("@daily" and the like kept as one word).
+        _sched=$(printf '%s' "$_line" | awk '$1 ~ /^@/ { print $1; exit } NF >= 6 { print $1, $2, $3, $4, $5; exit }')
+        [ -n "$_sched" ] && LIVE_SCHED="$LIVE_SCHED
+$_lab	$_sched"
         # WHAT the job touches. A dataset argument is a quoted token that holds
         # a '/' and does NOT begin with one -- which tells hdd/data/vm-101-disk-0
         # and acct@host:pool/ds apart from every filesystem path on the line
@@ -608,6 +657,13 @@ $_lab"
         case " $_line " in *" -t "*) _texact=1 ;; *) _texact=0 ;; esac
         _pfx=$(printf '%s' "$_line" | grep -oE '\-m +"[^"]+"' | head -1 | sed 's/.*"\(.*\)"/\1/')
         [ -n "$_pfx" ] || _pfx=$(printf '%s' "$_line" | grep -oE '\-m +[A-Za-z0-9_.:-]+' | head -1 | sed 's/^-m *//')
+        # #162: a replica copies <source> to <medium>/<source>, the same shape as a copy job
+        # with a target, every family it takes (no -m).
+        _rep=$(printf '%s' "$_line" | grep -oE 'run-replicas --name=[A-Za-z0-9._-]+' | head -1 | sed 's/.*=//')
+        if [ -n "$_rep" ]; then
+            _rpl=$(printf '%s\n' "$REP_PLACES" | awk -F'\t' -v n="$_rep" '$1 == n { print $2 "," $3; exit }')
+            if [ -n "$_rpl" ]; then _ds="$_rpl"; _dsn=2; _pfx=""; _texact=0; fi
+        fi
         _tgt=""
         [ "${_dsn:-0}" -ge 2 ] && _tgt=${_ds##*,}
         # WHERE THIS JOB ACTUALLY LANDS ITS DATA, computed once here so that the
@@ -631,7 +687,7 @@ $_lab	$_ds	$_tgt	$_pfx	$_texact	$_kid"
         # check-snap-age only looks; neither adds a byte, so neither gets a
         # volume -- crediting a prune with what grew under its scope reported
         # pve0's `bookmarks prune` as 525 GB, the whole pool's week.
-        case "$_line" in *snapsend.sh*|*snapget.sh*) SEND_LABELS="$SEND_LABELS
+        case "$_line" in *snapsend.sh*|*snapget.sh*|*"run-replicas --name="*) SEND_LABELS="$SEND_LABELS
 $_lab" ;; esac
     done <<< "$_cr"
 done
@@ -1052,7 +1108,14 @@ if [ -n "$LIVE_LABELS" ]; then
         [ -n "$_lk" ] || continue
         case "$nl$SEEN_LABELS$nl" in *"$nl$_lk$nl"*) continue ;; esac
         _disp=$(printf '%s' "${_lk#profile__*__}" | tr '+' ',')
-        [ -n "$DG_RD" ] && printf 'S\t%s\n' "$_lk" >> "$DG_RD/jobs.tsv"
+        if [ -n "$DG_RD" ]; then
+            # #154: its cron schedules (";"-joined when one label has several lines) and
+            # whether it copies, so the renderer can judge "no run" against the job's own period.
+            _ls=$(printf '%s\n' "$LIVE_SCHED" | awk -F'\t' -v k="$_lk" '$1 == k { s = s (s == "" ? "" : ";") $2 } END { print s }')
+            _lsd=0
+            case "$nl$SEND_LABELS$nl" in *"$nl$_lk$nl"*) _lsd=1 ;; esac
+            printf 'S\t%s\t%s\t%s\n' "$_lk" "$_ls" "$_lsd" >> "$DG_RD/jobs.tsv"
+        fi
         [ ${#_disp} -gt 38 ] && _disp="${_disp:0:35}..."
         STATE_BODY="$STATE_BODY$(printf '  %-38s %-17s' "$_disp" "brak przebiegu w oknie")
 "
@@ -1248,6 +1311,56 @@ try:
 except ValueError:
     COVER_H = None
 COVER = DAYS if COVER_H is None else min(DAYS, COVER_H / 24.0)
+# #154 (lab 2026-12-07): a job's period from its cron schedule -- the longest gap between two
+# runs, in hours, rounded up to the coarsest field that is restricted. None when the schedule
+# is not one this reads (names, "@reboot"); the caller then falls back to the tier word.
+CRON_AT = {"@hourly": 1, "@daily": 24, "@midnight": 24, "@weekly": 168, "@monthly": 744,
+           "@yearly": 8784, "@annually": 8784}
+def cron_values(field, lo, hi):
+    vals = set()
+    for part in field.split(","):
+        rng, _, step = part.partition("/")
+        if step and not step.isdigit():
+            return None
+        if rng == "*":
+            a, b = lo, hi
+        elif "-" in rng:
+            a, _, b = rng.partition("-")
+            if not (a.isdigit() and b.isdigit()):
+                return None
+            a, b = int(a), int(b)
+        elif rng.isdigit():
+            a = b = int(rng)
+            if step:
+                b = hi
+        else:
+            return None
+        vals.update(range(a, b + 1, int(step) if step else 1))
+    return sorted(v for v in vals if lo <= v <= hi) or None
+def cron_gap(vals, cycle):
+    return max([b - a for a, b in zip(vals, vals[1:])] + [vals[0] + cycle - vals[-1]])
+def cron_period_h(spec):
+    spec = (spec or "").strip()
+    if spec.startswith("@"):
+        return CRON_AT.get(spec)
+    f = spec.split()
+    if len(f) != 5:
+        return None
+    mi, ho, dom, mon, dow = (cron_values(f[0], 0, 59), cron_values(f[1], 0, 23),
+                             cron_values(f[2], 1, 31), cron_values(f[3], 1, 12),
+                             cron_values(f[4], 0, 7))
+    if None in (mi, ho, dom, mon, dow):
+        return None
+    dow = sorted(set(0 if d == 7 else d for d in dow))    # 7 is Sunday too
+    if len(mon) < 12:
+        return cron_gap(mon, 12) * 744
+    if len(dow) < 7:
+        return cron_gap(dow, 7) * 24
+    if len(dom) < 31:
+        return cron_gap(dom, 31) * 24
+    if len(ho) < 24:
+        return cron_gap(ho, 24)
+    return cron_gap(mi, 60) / 60.0
 def span_said():
     # #106: the footer said "(7 dni)" over 17 hours of logs
     if COVER_H is None:
@@ -1425,10 +1538,17 @@ for ln in rd("jobs.tsv").splitlines():
         # have. Its freshness is the monitors' question, not this list's.
         # #105 (owner 2026-12-04): the same holds for a host whose logs begin inside the
         # window -- a weekly tier of a relation set up on Thursday has had no week yet.
-        if COVER < {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0):
+        # #154 (lab 2026-12-07): the same for every period, read from the job's cron schedule --
+        # a daily snapshot with 15 minutes of logs, an hourly prune with none, had no run to have.
+        # The tier word stays the fallback for a schedule this does not read.
+        per = [p for p in (cron_period_h(s) for s in (f[2] if len(f) > 2 else "").split(";")) if p]
+        period_h = min(per) if per else 24 * {"weekly": 7, "monthly": 31, "yearly": 366, "annual": 366}.get(base, 0)
+        if COVER * 24 < period_h:
             continue
         owner = relname or scope_rel.get(scope)
         x = rel(owner or scope or task)
+        if len(f) > 3 and f[3] == "1":
+            x["idle_send"] = True
         if f[1] in running:
             x["running"] = min(running[f[1]], x.get("running") or running[f[1]])
             continue
@@ -1443,9 +1563,16 @@ for x in rels.values():
         x["kind"] = "replika"
 # A relation with no copy has one side only: "(źródło)" on its prune says nothing there.
 for x in rels.values():
-    if not any(j["send"] and j["tg"] for j in x["jobs"]):
+    if not any(j["send"] and j["tg"] for j in x["jobs"]) and not x.get("idle_send"):
         for j in x["jobs"]:
             j["task"] = j["task"].replace(u" (źródło)", "")
+        # #154: the jobs with no run in the window carry the same word (local-data's prune)
+        idle = []
+        for t in x["idle"]:
+            t = t.replace(u" (źródło)", "")
+            if t not in idle:
+                idle.append(t)
+        x["idle"] = idle
 TASK_ORDER = ("migawka", "kopia", "czyszczenie", "monitor")
 def task_key(j):
     return (cls(j) != "err", [i for i, w in enumerate(TASK_ORDER) if j["task"].startswith(w)][:1] or [9], j["task"])
