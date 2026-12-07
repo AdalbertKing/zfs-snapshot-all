@@ -971,3 +971,9 @@ nośnika. Właściciel: „Tak”. Zastępuje część S14 o „samych wykluczon
 
 Ta sama reguła dla pchania (REV-20261207-B07). Wykonawca: „Objąć tą samą regułą `snapsend.sh`
 (pasywne pchanie), czy zostawić jak jest?”. Właściciel: „Objąć”.
+
+## 2026-12-07 -- wydanie 1.0.47 (REV-20261207-B05, B07: #179)
+
+Właściciel: „jaki jest stan, co jest do zrobienia. Chce wydac pakiet i zamknąc”. Wykonawca: „Wydać
+1.0.47 po werdykcie recenzenta (1), czy teraz bez werdyktu (2)?”. Właściciel: „Po werdykcie (1)”.
+Słowo wydania dla B05 + B07; publikacja po APPROVED obu.
