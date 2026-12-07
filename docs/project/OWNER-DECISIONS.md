@@ -968,3 +968,6 @@ hourly i kończyła ERROR rc=1. Właściciel zapytany o rc 0 albo błąd jak w S
 wiem. Jak będzie spójnie i logicznie?”. Wykonawca: rc 0 z jedną linią, jak puste źródło (#99);
 zły prefiks (migawka ani z rodziny, ani wykluczona) dalej błąd; brak kopii zgłasza monitor wieku
 nośnika. Właściciel: „Tak”. Zastępuje część S14 o „samych wykluczonych”; snapsend bez zmian.
+
+Ta sama reguła dla pchania (REV-20261207-B07). Wykonawca: „Objąć tą samą regułą `snapsend.sh`
+(pasywne pchanie), czy zostawić jak jest?”. Właściciel: „Objąć”.
