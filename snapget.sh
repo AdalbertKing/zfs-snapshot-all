@@ -1997,6 +1997,7 @@ process_dataset() {
                         case "$_sn" in __replicate_*|vzdump*|__migration__*) ;; *) NOT_COPIED+=("$src_dataset -- it holds only snapshots of skipped families (-E)"); break ;; esac
                     done
                     ADOPT_SKIPPED=$((ADOPT_SKIPPED+1))
+                    ADOPT_XONLY=$((ADOPT_XONLY+1))
                     return 0
                 fi
                 log 0 "Every source snapshot on '$src_dataset' matches an -E exclusion -- nothing eligible to adopt"
@@ -3714,6 +3715,8 @@ BACKUP_LANDING=0
 declare -a FAILED_DATASETS=()
 ADOPT_SKIPPED=0
 ADOPT_EMPTY=0
+# #179: members skipped because every snapshot on them is of an -E family.
+ADOPT_XONLY=0
 declare -a NOT_COPIED=()
 for src_path in "${DATASETS[@]}"; do
     if [ "$TARGET_EXACT" -eq 1 ]; then
@@ -3747,7 +3750,7 @@ for src_path in "${DATASETS[@]}"; do
         }
     else
         stats_start=$(date +%s); STATS_BYTES=""
-        _pd_ok=0; PD_FAILED_SEND=""
+        _pd_ok=0; PD_FAILED_SEND=""; _xonly_before=$ADOPT_XONLY
         process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
         # -e on a pvesr target whose failed step sent a snapshot that is now gone from it:
         # pvesr's forced receive destroyed it. Planned again once, after that receive ends
@@ -3766,7 +3769,10 @@ for src_path in "${DATASETS[@]}"; do
             # The copy is done and recorded as done; a mirror that then
             # refuses or leaves something behind fails the run on its own
             # account, so the cron envelope says so.
-            if [ $MIRROR -eq 1 ] && ! mirror_target "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST"; then
+            # #179: a member skipped because it holds only -E families copied nothing; its
+            # target may not exist yet ("no common base" failed the run). Nothing is mirrored
+            # there -- nothing is deleted either way.
+            if [ $MIRROR -eq 1 ] && [ "$ADOPT_XONLY" -eq "$_xonly_before" ] && ! mirror_target "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST"; then
                 FAILED_DATASETS+=("$dataset (mirror)")
             fi
         else
@@ -3795,10 +3801,15 @@ else
         printf "%s\n" "${FAILED_DATASETS[@]}" >&2
         exit 1
     elif [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_SKIPPED" -ge ${#DATASETS[@]} ] \
-         && [ "$ADOPT_EMPTY" -lt "$ADOPT_SKIPPED" ]; then
+         && [ $(( ADOPT_EMPTY + ADOPT_XONLY )) -lt "$ADOPT_SKIPPED" ]; then
         # Owner 2026-11-07: this refusal is for snapshots that exist but none of
-        # them is the family (wrong prefix, everything excluded). A subtree with no
-        # snapshot at all has nothing to copy; it takes the branch below.
+        # them is the family (a wrong -m prefix). A subtree with no snapshot at all
+        # has nothing to copy; it takes the branch below.
+        # #179 (owner, pve1 2026-12-06): "everything excluded" left this refusal. A replica
+        # with vacuum excludes the hourly family; six minutes after the install the source
+        # had only hourly snapshots, and the first run was ERROR rc=1 -- "waiting for the
+        # first snapshot of the family, not an error (an empty source gives rc=0, #99)".
+        # A subtree whose members are empty or hold only -E families takes the branch below.
         # -e over -R skipped EVERY member as scaffolding: the requested subtree
         # carries no matching family anywhere, so "success" would report an
         # adoption that never happened. The per-member skip is not an error;
@@ -3808,6 +3819,14 @@ else
     else
         if [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_EMPTY" -ge ${#DATASETS[@]} ]; then
             echo "No snapshots anywhere under the requested root(s) -- nothing to copy (-e -R); not a failure" >&2
+        fi
+        # #179: every member empty or holding only -E families -- nothing to copy YET. One line,
+        # not a NOT COPIED warning per member each run until the family appears; a copy that
+        # never comes is what the age monitor of the copy or the medium reports.
+        if [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_XONLY" -gt 0 ] \
+           && [ "$ADOPT_SKIPPED" -ge ${#DATASETS[@]} ] && [ $(( ADOPT_EMPTY + ADOPT_XONLY )) -ge "$ADOPT_SKIPPED" ]; then
+            echo "Nothing to copy yet under the requested root(s) -- only snapshots of skipped families (-E) there; not a failure" >&2
+            NOT_COPIED=()
         fi
         # zfs-job.sh reads this line and queues a WARNING (not a failure: rc stays).
         # On a failed run it would push the cause out of the alert's last lines.

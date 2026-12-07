@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A vacuum replica before its first family snapshot (REV-20261207-B05)
+
+- **Only excluded families on the source are not a failure.** A replica with vacuum excludes the
+  hourly family; right after the install the source held only hourly snapshots and the first run
+  ended ERROR rc=1 ("No matching family anywhere"). It now ends rc 0 with
+  one line, "Nothing to copy yet ... only snapshots of skipped families (-E) there". A snapshot
+  that is neither the family nor excluded (a wrong prefix) still fails the run. A copy that never
+  comes is reported by the medium's age monitor. (#179)
+
 ## [1.0.46] — 2026-12-07
 
 ### Vacuum replicas in F6 and the delete plan (REV-20261207-B04)

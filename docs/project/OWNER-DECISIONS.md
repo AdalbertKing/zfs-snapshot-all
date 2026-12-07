@@ -960,3 +960,11 @@ Właściciel: „Pracuj dalej. Masz zgody” -- słowo wydania dla B01 + B02. Za
 (poprawki z listy UWAG) i B06 (nazwa klienta usunięta z komentarzy B03, znaleziona przez bramkę
 nazw w próbie wydania). Wykonawca: „Wydać 1.0.46 z B01–B04 i B06?”. Właściciel: „Tak”. Wszystkie
 pięć REV ma werdykt APPROVED; B05 (#179) nie wchodzi -- czeka na decyzję właściciela.
+
+## 2026-12-07 -- #179: same wykluczone rodziny na źródle = rc 0 (REV-20261207-B05)
+
+Replika z odkurzaczem (wyklucza hourly) zaraz po instalacji widziała na źródle tylko migawki
+hourly i kończyła ERROR rc=1. Właściciel zapytany o rc 0 albo błąd jak w S14 (2026-11-07): „Nie
+wiem. Jak będzie spójnie i logicznie?”. Wykonawca: rc 0 z jedną linią, jak puste źródło (#99);
+zły prefiks (migawka ani z rodziny, ani wykluczona) dalej błąd; brak kopii zgłasza monitor wieku
+nośnika. Właściciel: „Tak”. Zastępuje część S14 o „samych wykluczonych”; snapsend bez zmian.
