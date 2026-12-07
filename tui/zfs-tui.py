@@ -4993,9 +4993,18 @@ def replica_keep_n(r):
         return 2
 
 
+def vacuum_words(v):
+    """'automated_daily:10 automated_weekly:8' -> 'automated_daily 10, automated_weekly 8'."""
+    return u", ".join(u"%s %s" % tuple(x.split(":", 1)) if ":" in x else x for x in (v or "").split())
+
+
 def replica_kind(r, ascii_=False):
     """X11 (wlasciciel 2026-10-12): kluczowe rozroznienie repliki = CO TRAFIA NA DYSK.
     (krotko do kolumny, pelnymi slowami do panelu)"""
+    if r.get("prefix") == "-" and (r.get("vacuum") or "").strip():
+        # #152 (lab 2026-12-06, pve1 2026-12-07): a replica with its own retention on the disk
+        # (vacuum) read "historia kolektora -- dysk dostaje migawki, które już tam są".
+        return _(u"odkurzacz"), _(u"odkurzacz -- dysk dostaje migawki kolektora i trzyma ich własną liczbę")
     if r.get("prefix") == "-":
         return _(u"historia"), _(u"historia kolektora -- dysk dostaje migawki, które już tam są")
     n = replica_keep_n(r)
@@ -5005,6 +5014,8 @@ def replica_kind(r, ascii_=False):
 
 def replica_disk_words(r):
     """X11: co jest na dysku, na przykladzie (ile czasu wstecz)."""
+    if r.get("prefix") == "-" and (r.get("vacuum") or "").strip():
+        return _(u"migawki kolektora, na dysku najwyżej: %s") % vacuum_words(r["vacuum"])
     if r.get("prefix") == "-":
         if r.get("history") and r["history"] not in ("all",):
             return _(u"tylko najnowsza migawka kolektora (historia: tylko różnica -- pośrednie nie trafiają)")
@@ -5059,7 +5070,8 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
     for _s in r.get("sources") or ([r["source"]] if r.get("source") else []):
         pairs.append((_(u"Źródło %s cel") % ch.right, u"%s %s %s" % (_s, ch.right, r.get("dst") or "?")))
     pairs += [(_(u"Rekurencyjnie"), _(u"tak") if r.get("recursive") == "yes" else _(u"nie")),
-              (_(u"Historia"), _(u"wszystkie migawki") if (r.get("history") or "all") == "all" else r.get("history")),
+              (_(u"Historia"), (_(u"odkurzacz: %s") % vacuum_words(r["vacuum"])) if (r.get("vacuum") or "").strip()
+               else _(u"wszystkie migawki") if (r.get("history") or "all") == "all" else r.get("history")),
              group(ch, _(u"Kiedy")),
              (_(u"Nośnik"), media_state_line(r, MEDIA_STATES.get(r.get("present", "unknown"), MEDIA_STATES["unknown"]))),
              (_(u"Kiedy"), when),

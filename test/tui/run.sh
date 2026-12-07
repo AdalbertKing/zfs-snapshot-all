@@ -2976,6 +2976,30 @@ PYEOF
     fi
 done
 rm -f "$RST"
+# REV-20261207-B04 #152 (lab 2026-12-06, pve1 2026-12-07): replika z odkurzaczem (vacuum) mowila
+# "historia kolektora -- dysk dostaje migawki, które już tam są" i "Historia: wszystkie migawki".
+# Kontrola: bierna bez odkurzacza zostaje "historia kolektora".
+RV152="$(mktemp -d)"
+"$PY" - "$P10/replicas.json" "$RV152" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+for r in d["replicas"]:
+    if r["name"] == "sejf-a":
+        r.update({"prefix": "-", "history": "all", "vacuum": "automated_daily:10 automated_weekly:8"})
+    if r["name"] == "sejf-b":
+        r.update({"prefix": "-", "history": "all", "vacuum": ""})
+json.dump(d, open(sys.argv[2] + "/rep.json", "w", encoding="utf-8"))
+PYEOF
+RV1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --replicas "$RV152/rep.json" --screen nosniki --width 200 --height 60 2>&1)"
+RV2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --replicas "$RV152/rep.json" --screen nosniki --keys down --width 200 --height 60 2>&1)"
+if hasE "$RV1" 'Rodzaj +odkurzacz -- dysk dostaje migawki kolektora' && hasE "$RV1" 'Na dysku +migawki kolektora, na dysku najwyżej: automated_daily' \
+   && hasE "$RV1" 'Historia +odkurzacz: automated_daily 10, automated_weekly 8' && ! has "$RV1" 'historia kolektora' \
+   && hasE "$RV2" 'Rodzaj +historia kolektora'; then
+    ok "#152 nosniki: replika z odkurzaczem to 'odkurzacz' z liczbami rodzin, nie 'historia kolektora'; bierna bez odkurzacza bez zmian"
+else
+    bad "#152 nosniki: odkurzacz" "$(printf '%s\n' "$RV1" | grep -E 'Rodzaj|Na dysku|Historia')" "kontrola: $(printf '%s\n' "$RV2" | grep -E 'Rodzaj')"
+fi
+rm -rf "$RV152"
 # U192 (pve0 2026-11-25): PIERWSZA kopia repliki -- zadnego zakonczonego biegu, wiec job-stats nie ma
 # wiersza "jobs" dla repliki, a bieg trwajacy (rc -1) jest tylko w "runs". F2 pokazywal wylacznie
 # nadchodzacy 22:00. Wiersz "trwa" ma stac (etykieta z clabel). Kontrola negatywna: tui z main -> 0 wierszy.
