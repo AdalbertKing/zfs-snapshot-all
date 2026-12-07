@@ -171,7 +171,9 @@ set -o pipefail
 #       dst          = <target>            # PUSH: <zfs/path> is the local SOURCE,
 #                                          # snapsend.sh sends TO dst (remote if it
 #                                          # contains ':', else local-to-local).
-#                                          # Omit entirely for a local snapshot only.
+#                                          # A local snapshot only: write it BLANK
+#                                          # ('dst ='). Omitted, it is taken from
+#                                          # [defaults] if that has one (E170).
 #       src          = <[user@]host:path>  # PULL: 'path' is the LITERAL,
 #                                          # real name on the remote host --
 #                                          # exactly what `zfs list` shows
