@@ -1416,6 +1416,11 @@ CT75
                 printf '%sT03:00:02+00:00 ZFS-JOB END h profile__relacja-gamma__daily snapshot (vm-3) rc=8\n' "$_yd"
             } > "$_l75"
             rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+            # The long copy is RUNNING: its zfs-job.sh is in the process list (#161 counts a start
+            # with no END and no live process as an interrupted run).
+            mkdir -p "$hb_dir/proc75/1" "$hb_dir/proc75/4242"; printf 'init\0' > "$hb_dir/proc75/1/cmdline"
+            printf '/bin/bash\0/x/zfs-job.sh\0h replica copy (usb1)\0--\0/x/zfs-backup.sh\0' > "$hb_dir/proc75/4242/cmdline"
+            JOB_PROC_ROOT="$hb_dir/proc75" \
             PATH="$hb_dir/bin:$PATH" ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_l75" ZFS_DIGEST_LAYOUT=relacje \
             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/r75.err"
             _r75=$(python3 -c 'import sys,email,email.policy,re
@@ -1828,6 +1833,43 @@ for p in m.walk():
                 ok "digest #162: a replica's row (run-replicas --name=) has its sources and medium, the engine's 1.50G and a rate, on a host set up inside the window"
             else
                 bad "digest #162: replica row volume" "$_vb01" "$(printf '%s' "$_rb01" | grep '^ROW:' | head -6)" "stderr: $(head -5 "$hb_dir/rb01.err")"
+            fi
+
+            # REV-20261207-B02 #161 (lab 2026-12-06): kill -9 of a run -- the report said "4 biegi,
+            # 0 błędów" for five starts. A start with no END and no live zfs-job.sh of its line is an
+            # interrupted run: counted, a failure, and as the newest run "PRZERWANY". Control: with
+            # the process list unreadable (hidepid), nothing is judged, as before.
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"
+            cat > "$hb_dir/bin/crontab" <<'CTB02'
+#!/bin/sh
+echo '0 * * * * /x/zfs-job.sh "h hourly snapshot (k161)" -- /x/snapget.sh -s -m "h_automated_hourly_" "hdd/k161"'
+CTB02
+            _tk=$(date +%s)
+            _atk() { date -d "@$(( _tk - $1 ))" '+%FT%T%:z'; }
+            {   printf '%s ZFS-JOB BEGIN h hourly snapshot (k161)\n%s ZFS-JOB END h hourly snapshot (k161) rc=0\n' "$(_atk 7200)" "$(_atk 7199)"
+                printf '%s ZFS-JOB BEGIN h hourly snapshot (k161)\n' "$(_atk 3600)"
+            } > "$hb_dir/rk161.log"
+            : > "$hb_dir/sk161.stats"
+            mkdir -p "$hb_dir/proc161/1"
+            _k161() {   # <pid-1 cmdline> -> the k161 row's cells: when+rc;runs;failures
+                printf '%s' "$1" > "$hb_dir/proc161/1/cmdline"
+                rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+                PATH="$hb_dir/bin:$PATH" JOB_PROC_ROOT="$hb_dir/proc161" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/rk161.log" \
+                ZFS_STATS_LOGS="$hb_dir/sk161.stats" ZFS_DIGEST_LAYOUT=relacje ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" \
+                    bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/rk161.err"
+                python3 -c 'import sys,email,email.policy,re,html
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.*?</tr>",p.get_content()):
+            c=[html.unescape(re.sub(r"<[^>]+>","",x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>",r)]
+            if "k161" in r and len(c)>4: print(";".join(c[2:5]))' "$hb_dir/bin/sm.eml" 2>&1; }
+            _k1=$(_k161 'init'); _k2=$(_k161 '')
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"
+            if printf '%s' "$_k1" | grep -qE 'PRZERWANY;2;1$' && printf '%s' "$_k2" | grep -qE ';1;0$' && ! printf '%s' "$_k2" | grep -q PRZERWANY; then
+                ok "digest #161: a start with no END and no live process is an interrupted run (2 runs, 1 failure, PRZERWANY); unreadable process list -> as before"
+            else
+                bad "digest #161: interrupted run" "process list read: $_k1" "unreadable: $_k2" "stderr: $(head -5 "$hb_dir/rk161.err")"
             fi
 
             # #66: a stale alert of a guest whose pvesr replica lands on this node says so, and that

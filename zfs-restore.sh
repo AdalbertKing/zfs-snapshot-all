@@ -5442,10 +5442,13 @@ cmd_restore() {
             # not a suffix on --onto: two flags differing by an ending are one
             # typo away from a destroyed dataset, and this one destroys.
             --overwrite)   overwrite=1 ;;
-            --from-copy=*) from_copy="${a#*=}" ;;
-            --from-copy)   need_val --from-copy "${2:-}"; from_copy="$2"; shift ;;
-            --onto=*)     onto_list="${a#*=}" ;;
-            --onto)       need_val --onto "${2:-}"; onto_list="$2"; shift ;;
+            # #183 (lab 2026-12-07): a repeated --from-copy/--onto ADDS to its list, in the
+            # order given -- the same list the comma form builds. It used to keep only the
+            # last one, and the plan showed one pair with no word about the others.
+            --from-copy=*) from_copy="${from_copy:+$from_copy,}${a#*=}" ;;
+            --from-copy)   need_val --from-copy "${2:-}"; from_copy="${from_copy:+$from_copy,}$2"; shift ;;
+            --onto=*)     onto_list="${onto_list:+$onto_list,}${a#*=}" ;;
+            --onto)       need_val --onto "${2:-}"; onto_list="${onto_list:+$onto_list,}$2"; shift ;;
             --snapshot=*) snapshot="${a#*=}" ;;
             --snapshot)   need_val --snapshot "${2:-}"; snapshot="$2"; shift ;;
             --config=*)   config="${a#*=}" ;;

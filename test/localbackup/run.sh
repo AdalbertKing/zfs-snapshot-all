@@ -2742,6 +2742,26 @@ if [ "$at_r0" -eq 0 ] && [ "$at_r1" -eq 0 ] && [ "$at_r2" -eq 0 ] && [ "$at_r3" 
 else
     bad "A-T3b: set-tiers -> export-relation -> import-relation: the same tier table"         "rc create=$at_r0 set-tiers=$at_r1 export=$at_r2 import=$at_r3" "before: $at_before" "after:  $at_after"         "$(printf '%s' "$at_o0" | tail -3)" "$(printf '%s' "$at_o1" | tail -3)" "$(printf '%s' "$at_o3" | tail -5)"         "$(grep -o '"relation":[^}]*}*' "$AT/doc.json" | cut -c1-300)"
 fi
+# #155 (lab 2026-12-06): a local relation's exclusions live only in its [dataset:] section, and
+# the export read the record alone -- the import rebuilt it without -X/-E. Now the export reads
+# them as local_relation_argv does, and the import on another host renders them again.
+AT="$WORK/at155"; rm -rf "$AT"; mkdir -p "$AT/c1" "$AT/c2"
+rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
+x5_o0="$(at_in "$AT/c1" cmd_local_backup --name=at155 --source=rpool/data --target=hdd/backups --recursive=flat \
+         --exclude-child='^rpool/data/vm-9$' --exclude-family=vzdump,foo --profile=d7h24 --config="$CFG" --install --yes)"; x5_r0=$?
+at_in "$AT/c1" cmd_export_relation at155 --json > "$AT/doc.json"; x5_r1=$?
+x5_argv=$("$(command -v python3 || command -v python)" -c 'import json,sys; print(" ".join(a for a in json.load(open(sys.argv[1]))["replay"]["argv"] if a.startswith("--exclude")))' "$AT/doc.json" 2>&1 | tr -d '\r')
+rm -f "$WORK/order" "$WORK/seed-calls" "$WORK/crontab-writes" "$WORK/crontab-store"; seed_cfg
+x5_o2="$(at_in "$AT/c2" cmd_import_relation "$AT/doc.json" --yes)"; x5_r2=$?
+x5_sec="$(awk '/^\[dataset:rpool\/data\]/{f=1;next} /^\[/{f=0} f' "$CFG" | grep -E 'exclude_(child_[0-9]+|family)' | tr -d '\t ' | sort | tr '\n' ' ')"
+if [ "$x5_r0" -eq 0 ] && [ "$x5_r1" -eq 0 ] && [ "$x5_r2" -eq 0 ] \
+   && [ "$x5_argv" = '--exclude-child=^rpool/data/vm-9$ --exclude-family=vzdump,foo' ] \
+   && [ "$x5_sec" = 'exclude_child_1=^rpool/data/vm-9$ exclude_family=vzdump,foo ' ]; then
+    ok "#155: export-relation of a local relation carries its -X/-E (from the config section), and the import renders them again"
+else
+    bad "#155: local relation exclusions through export/import" "rc create=$x5_r0 export=$x5_r1 import=$x5_r2" "argv: $x5_argv" "section after import: $x5_sec" \
+        "$(printf '%s' "$x5_o0" | tail -3)" "$(printf '%s' "$x5_o2" | tail -4)"
+fi
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

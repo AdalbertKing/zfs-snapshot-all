@@ -2948,6 +2948,33 @@ if hasE "$N2" 'Ostatni przebieg +2026\.09\.08 02:30   BŁĄD \(rc=1\)' && hasE "
 else
     bad "nosniki: biegi repliki" "$(printf '%s' "$N2" | grep -E 'Ostatni|Wywołania|Czas')"
 fi
+# #185 (lab 2026-12-07): rc=8 (bieg bez zamrozenia) -- GUI mowilo "BŁĄD (rc=8)" obok "błędów 0",
+# a mail liczy to jako ostrzezenie. #161: rc -2 (start bez END, bez zywego procesu) = PRZERWANY.
+for _rc in 8 -2; do
+    "$PY" - "$P10/job-stats.json" "$RST" "$_rc" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+rc = int(sys.argv[3])
+d.setdefault("jobs", []).append({"label": "replica copy (sejf-a)", "runs": 4, "failures": 1 if rc == -2 else 0,
+                                 "warnings": 1 if rc == 8 else 0, "avg_s": 3, "max_s": 7, "total_s": 12, "last_s": 2,
+                                 "last_rc": rc, "last_at": "2026-09-08 02:30"})
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
+PYEOF
+    N3="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $RALL --screen nosniki --width 200 --height 60 2>&1)"
+    if [ "$_rc" = 8 ]; then
+        if hasE "$N3" 'Ostatni przebieg +2026\.09\.08 02:30   OSTRZEŻENIE \(rc=8\)' && hasE "$N3" 'Wywołania +4, błędów 0, ostrzeżeń 1' && ! hasE "$N3" 'BŁĄD \(rc=8\)'; then
+            ok "#185 nosniki: rc=8 to OSTRZEŻENIE, a linia Wywołania liczy ostrzeżenia -- jak mail"
+        else
+            bad "#185 nosniki: rc=8" "$(printf '%s' "$N3" | grep -E 'Ostatni|Wywołania')"
+        fi
+    else
+        if hasE "$N3" 'Ostatni przebieg +2026\.09\.08 02:30   PRZERWANY' && hasE "$N3" 'Wywołania +4, błędów 1'; then
+            ok "#161 nosniki: rc -2 (bieg bez END, procesu nie ma) to PRZERWANY"
+        else
+            bad "#161 nosniki: rc -2" "$(printf '%s' "$N3" | grep -E 'Ostatni|Wywołania')"
+        fi
+    fi
+done
 rm -f "$RST"
 # U192 (pve0 2026-11-25): PIERWSZA kopia repliki -- zadnego zakonczonego biegu, wiec job-stats nie ma
 # wiersza "jobs" dla repliki, a bieg trwajacy (rc -1) jest tylko w "runs". F2 pokazywal wylacznie
@@ -3197,7 +3224,7 @@ json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
 S1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RSL" --screen nosniki --width 200 --height 50 2>&1)"
 S2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RSL" --screen nosniki --keys down --width 200 --height 50 2>&1)"
-if has "$S1" 'Podłączony -- kopia aktualna z 2026.10.08 20:46' && has "$S2" 'Podłączony -- brak kopii' && has "$S1" 'Wykonana'; then
+if has "$S1" 'Podłączony -- pełna kopia z 2026.10.08 20:46' && has "$S2" 'Podłączony -- brak kopii' && has "$S1" 'Wykonana'; then
     ok "nosniki: dysk w slocie mowi, czy kopia na nim jest aktualna (z czasem) albo ze kopii brak; kolumna 'Wykonana'"
 else
     bad "nosniki: w slocie + kopia" "$(printf '%s\n' "$S1" | grep -E 'Podłączony|Kopia')" "$(printf '%s\n' "$S2" | grep -E 'Podłączony')"
