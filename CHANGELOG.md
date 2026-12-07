@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.47] — 2026-12-07
+
 ### A vacuum replica before its first family snapshot (REV-20261207-B05)
 
 - **Only excluded families on the source are not a failure.** A replica with vacuum excludes the
