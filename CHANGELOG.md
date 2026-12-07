@@ -6,6 +6,21 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Three defects from the lab (REV-20261207-B08)
+
+- **A vacuum replica's plan says when no relationship makes a family.** It said only "the disk
+  gets none until the source makes them" when the source's relationship (d30h24) makes no
+  weekly or monthly snapshots at all, and the same for a source no relationship covers. The plan
+  now reads the host's relationship jobs and names both cases. A passive relationship (no prefix)
+  takes what the other side has; then the plan does not guess. (#156)
+- **A local-snapshots relationship gets no "copy source" window.** After choosing a template, the
+  edit showed "Retention: ON THE COPY SOURCE" (HERE / AT SOURCE, 24/24, 30/30) and the warning
+  that the template overwrites the source's numbers; such a relationship has only the source.
+  The window's note no longer says the source keeps fewer. (#158)
+- **An ssh option's value is checked, not only its name.** `-O CheckHostIP=no,StrictHostKeyChecking=no`
+  passed as CheckHostIP and was installed; ssh refused it on every run. gen-cron now refuses a value
+  ssh does not take for that option (yes/no, a number, a name). (#168)
+
 ## [1.0.47] — 2026-12-07
 
 ### A vacuum replica before its first family snapshot (REV-20261207-B05)
