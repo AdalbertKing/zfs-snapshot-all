@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.48] — 2026-12-07
+
 ### A local-snapshots relationship copied data (REV-20261207-B09)
 
 - **`--no-copy` ("local snapshots") no longer inherits a `[defaults] dst`.** The relationship's
