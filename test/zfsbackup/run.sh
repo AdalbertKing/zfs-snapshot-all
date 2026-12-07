@@ -13663,7 +13663,10 @@ done
 # enough to cover it from the real today makes the window irrelevant to the
 # assertions below, which count what the capture holds.
 printf '#!/bin/sh\ncat "%s"\n' "$CAP/zfs-snapshots.pve2-written.txt" > "$JS/bin/zfs"; chmod +x "$JS/bin/zfs"
-js_run() { ( PATH="$JS/bin:$PATH" ZFS_CRON_LOGS="$CAP/cron-log.pve2-2days.txt" bash "$ZFSBACKUP" job-stats --json "$@" ) 2>"$JS/err"; }
+# The capture's process list was not captured: an unreadable one (no $JS/noproc/1/cmdline), so
+# its open starts -- runs in progress when it was taken -- are not judged (#161 needs the list).
+mkdir -p "$JS/noproc"
+js_run() { ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$JS/noproc" ZFS_CRON_LOGS="$CAP/cron-log.pve2-2days.txt" bash "$ZFSBACKUP" job-stats --json "$@" ) 2>"$JS/err"; }
 # Rotated logs (2026-12-01): on the 1st the live log holds hours, the window is days. Oldest
 # first per account; a file last written before the window is not read, nor any older one.
 mkdir -p "$JS/rot/a" "$JS/rot/b"

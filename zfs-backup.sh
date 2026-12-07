@@ -19443,7 +19443,9 @@ cmd_job_stats() {
             nl = split(ENVIRON["RR_LIVE"], la, "\n")
             for (i = 1; i <= nl; i++) { x = la[i]; if (sub(/^[^ ]+ /, "", x)) live[x] = 1 }
             for (k in nb) {
-                dead = nb[k] - n[k] - ((k in live) ? 1 : 0)
+                # (k in n), not n[k]: reading n[k] makes the element, and a live run with
+                # no END would print as a row of 0 runs (lab-pve9 suite, 2026-12-07).
+                dead = nb[k] - ((k in n) ? n[k] : 0) - ((k in live) ? 1 : 0)
                 if (dead > 0) { n[k] += dead; f[k] += dead }
                 if (!(k in live) && lastb[k] > lastkey[k]) { lastkey[k] = lastb[k]; lastwhen[k] = lastbw[k]; lastrc[k] = -2; lastdur[k] = -1 }
             }

@@ -1844,7 +1844,7 @@
 "konto %s": "account %s",
 "konto: %s": "account: %s",
 "kopia": "copy",
-"ostatnia pełna kopia z %s": "last complete copy %s",
+"pełna kopia z %s": "complete copy %s",
 "kopia była zajęta i została odłączona leniwie (umount -l) -- zwolni się, gdy ostatni proces przestanie jej używać (sprawdź: lsof +D albo fuser -vm)": "the copy was busy and was detached lazily (umount -l) -- it will be released when the last process stops using it (check: lsof +D or fuser -vm)",
 "kopia lokalna": "local copy",
 "kopia lokalna -- na tym hoście": "local copy -- on this host",
