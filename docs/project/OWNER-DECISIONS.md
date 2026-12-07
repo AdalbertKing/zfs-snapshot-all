@@ -977,3 +977,8 @@ Ta sama reguła dla pchania (REV-20261207-B07). Wykonawca: „Objąć tą samą 
 Właściciel: „jaki jest stan, co jest do zrobienia. Chce wydac pakiet i zamknąc”. Wykonawca: „Wydać
 1.0.47 po werdykcie recenzenta (1), czy teraz bez werdyktu (2)?”. Właściciel: „Po werdykcie (1)”.
 Słowo wydania dla B05 + B07; publikacja po APPROVED obu.
+
+## 2026-12-07 -- wydanie 1.0.48 (REV-20261207-B08: #156 #158 #168; B09: --no-copy i `[defaults] dst`; B10)
+
+Wykonawca: „Wydać 1.0.48 z B08, B09 i B10 po zatwierdzeniu B10?”. Właściciel: „Wydaj”.
+Słowo wydania dla B08 + B09 + B10; publikacja po APPROVED B10.
