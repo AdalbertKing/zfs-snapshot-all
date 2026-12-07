@@ -24407,7 +24407,7 @@ local_relation_leftovers() {
         for c in "${found[@]}"; do warn "  zfs destroy -r $c"; done
     fi
     [ "${#srcs[@]}" -gt 0 ] || return 0
-    ps -eo args 2>/dev/null | grep -qE '[s]napsend\.sh|[s]napget\.sh|[z]fs send|[z]fs recv|[z]fs receive' && eng=1
+    ps -eo args 2>/dev/null | grep_q -E '[s]napsend\.sh|[s]napget\.sh|[z]fs send|[z]fs recv|[z]fs receive' && eng=1
     for d in /var/run /home/*/run; do
         [ -d "$d" ] || continue
         for f in "$d"/*.inflight-snap.*; do
@@ -24421,7 +24421,7 @@ local_relation_leftovers() {
                 warn "$snap may carry the in-flight hold of an aborted run ($f), but an engine runs on this host now -- left alone. Later: clean-relationships.sh --release-hold=$snap --yes"
                 continue
             fi
-            if zfs holds -H "$snap" 2>/dev/null | cut -f2 | grep -qxF zfssnapall_inflight; then
+            if zfs holds -H "$snap" 2>/dev/null | cut -f2 | grep_q -xF zfssnapall_inflight; then
                 if zfs release zfssnapall_inflight "$snap" 2>/dev/null; then
                     log "released the in-flight hold an aborted run left on $snap"
                 else
