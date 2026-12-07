@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A local-snapshots relationship copied data (REV-20261207-B09)
+
+- **`--no-copy` ("local snapshots") no longer inherits a `[defaults] dst`.** The relationship's
+  section had no `dst` line; gen-cron takes `dst` from the section, the template, then
+  `[defaults]`. On a field host a `[defaults] dst` left by an earlier relationship turned the new
+  snapshot-only relationship into a full copy onto the source's own pool, while the plan said
+  "nothing is copied". The section now carries a blank `dst =`, which overrides `[defaults]`.
+  A relationship installed before this release keeps its old section until it is created again.
+
 ### Three defects from the lab (REV-20261207-B08)
 
 - **A vacuum replica's plan says when no relationship makes a family.** It said only "the disk

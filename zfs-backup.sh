@@ -275,7 +275,8 @@ Usage:
                                                        and shown; a GUESSED target will not install under --yes
                                     --target='':      NOTHING IS COPIED. Each tier creates its
                                                        family on the source and prunes it in place;
-                                                       no dst is written and no target retention is
+                                                       dst is written BLANK (no [defaults] dst can
+                                                       turn it into a copy) and no target retention is
                                                        emitted. Omitted still means "propose one",
                                                        so this has to be said out loud -- and it is
                                                        refused under --yes, because an empty target
