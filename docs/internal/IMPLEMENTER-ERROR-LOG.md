@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files), E168 (the delegation gate known and a 203-line file read whole).*
+*Evidence: E170 (no-copy left `dst` out; gen-cron's header says a blank `dst =` overrides `[defaults]`), E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files), E168 (the delegation gate known and a 203-line file read whole).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -115,7 +115,7 @@ watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
 
-*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron), E161 (a rewrite tested with the refusing function stubbed out; every GUI window walked by scenario, none opened and saved unchanged).*
+*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron), E161 (a rewrite tested with the refusing function stubbed out; every GUI window walked by scenario, none opened and saved unchanged), E170 (a "no dst" test run only on a config with no `[defaults] dst`).*
 
 ### R13 — Stage files by name, never by directory
 
@@ -2311,6 +2311,32 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E170 — a "local snapshots" relationship copied 803G: its section inherited a `[defaults] dst` (2026-12-07, R3, R12)
+
+**Genesis.** On a field host the Owner created a relationship "migawki lokalne" (the wizard logged
+`zfs-backup.sh --source=... --target= ... --no-copy --install`). The plan said "nothing is copied". The first run started
+`snapget.sh "<source>" "hdd/backups/<host>"`, a full copy (803G) onto the source's own pool. The run
+was stopped by hand. It left an empty dataset, a `zfssnapall_inflight` hold and a container
+with no snapshots until the fix. Implemented in B09 (#1559): the no-copy section writes a blank `dst =`; sections installed
+before it are not rewritten.
+
+**Cause.** The writer left the `dst` line out. Its comment, and gen-cron's own field list ("Omit
+entirely for a local snapshot only"), said no `dst` means "snapshot only". That holds only when `[defaults]` has no `dst`: gen-cron resolves `dst` from the
+section, then the template, then `[defaults]`, and its own header names a blank `dst =` as the
+override of a `[defaults] dst` (written there for pull sections). The host's `[defaults]` still had a `dst` from a
+deleted relationship. Test 132 pinned the defect as the contract ("the no-copy section carries no
+dst") and ran it only on a fresh config the verb wrote itself, with no `[defaults] dst`. It checked the shape the writer printed,
+not what gen-cron makes of it on a real config. Nothing compared the plan with the cron it
+installed.
+
+**Rule.** R3: when a writer leaves a field out, read where the reader takes it from instead
+(section, template, `[defaults]`); the reader's resolution code decides, not a one-line
+field description, which here was wrong too (gen-cron's "Omit entirely" line, corrected with this
+entry). R12: a
+"writes no X" test also runs on a config where X can come from elsewhere (a `[defaults]`, a
+template). A plan that promises "nothing is copied" is a claim about the cron, so the check reads
+the cron.
 
 ### E169 — B75 and B76 suites run by hand on pve10: a script sent with pscp, run over plink (2026-12-05, R9, repeat of E148)
 
