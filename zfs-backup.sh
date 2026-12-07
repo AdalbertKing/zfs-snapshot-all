@@ -9872,7 +9872,11 @@ JSRC
             printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s"}' \
                 "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid"
         else
-            printf '%-14s %-28s -> %-24s %-14s %-11s %s\n' "$name" "$src" "$dst" "$sched" "$hist" "$present"
+            # #152 (pve1 2026-12-07): a replica with vacuum keeps its own retention, not "all"
+            # of the collector's history; the column says so and the families follow below.
+            local _hcol="$hist"; [ -n "$vc" ] && _hcol=vacuum
+            printf '%-14s %-28s -> %-24s %-14s %-11s %s\n' "$name" "$src" "$dst" "$sched" "$_hcol" "$present"
+            [ -n "$vc" ] && printf '%-14s   vacuum: %s\n' "" "$vc"
             [ -n "$last" ] && printf '%-14s   last seen: %s\n' "" "$last"
             [ "$wwhy" = guid ] && printf '%-14s   wrong disk: pool %s has ID %s, not one of this replica'"'"'s disks (%s)\n' "" "$pool" "$wguid" "$mg"
         fi
@@ -10189,6 +10193,30 @@ scrub_media_run() {
             return 2 ;;
     esac
     return "$s_rc"
+}
+
+# #157 (lab 2026-12-06): a PASSIVE replica (no snapshots of its own -- vacuum or history)
+# lives on the snapshots of the relationship that makes them. The plan to delete lab-v1
+# did not say that vac1 reads from it and gets nothing new afterwards.
+replica_feed_warning() {   # <datasets of the relationship on this host, space-separated>
+    local cfg rs src p d
+    cfg="$(default_cron_config 2>/dev/null)"
+    [ -r "$cfg" ] && [ -n "${1// /}" ] || return 0
+    awk '/^\[replica:/{ if (n!="" && pas) print n "\t" src
+                       n=$0; sub(/^\[replica:/,"",n); sub(/\]$/,"",n); src=""; pas=0; next}
+         /^\[/{ if (n!="" && pas) print n "\t" src; n=""; next }
+         n!="" && /^[ \t]*source[ \t]*=/ { s=$0; sub(/^[^=]*=[ \t]*/,"",s); src=s }
+         n!="" && /^[ \t]*passive[ \t]*=[ \t]*(yes|1|true)/ { pas=1 }
+         END { if (n!="" && pas) print n "\t" src }' "$cfg" | while IFS=$'\t' read -r rs src; do
+        for p in ${src//,/ }; do
+            for d in $1; do
+                local _w="$p"
+                case "$p" in "$d"|"$d"/*) ;; *) case "$d" in "$p"/*) _w="$d" ;; *) continue ;; esac ;; esac
+                echo "  !  replica '$rs' takes the snapshots of $_w from this relationship -- after the delete it gets nothing new from it, unless another relationship makes them"
+                continue 3
+            done
+        done
+    done
 }
 
 # A replica that takes snapshots of its own and reads one of these copies starts
@@ -17653,6 +17681,13 @@ cmd_delete_relation() {
         fi
     fi
     replica_restart_warning "$copies"
+    # #157: the datasets this relationship snapshots here -- a local one's sources, every one's copies.
+    local _fsrc=""
+    if [ "${RUX_MODE:-}" = local ]; then
+        _fsrc=$( local_relation_argv "$name" >/dev/null 2>&1 && for _a in ${LRA[@]+"${LRA[@]}"}; do
+                     case "$_a" in --source=*) printf '%s' "${_a#--source=}" | tr ',' ' ' ;; esac; done )
+    fi
+    replica_feed_warning "$copies $_fsrc"
     # U154 (customer site 2026-11-04): deleting a relationship took its cron lines away while its
     # first full copy (558G) kept running, unmentioned. A run of THIS relationship in flight
     # (an engine carrying -L <name>, the same probe pause-client uses) stops the delete: it

@@ -15488,6 +15488,21 @@ if [ "$rs_rc" -eq 0 ] && printf '%s' "$rs_out" | grep -qF 'snapget.sh -m replica
 else
     bad "runreplicas: replica-restart / warning" "rc=$rs_rc" "$rs_out" "$rw_out"
 fi
+# REV-20261207-B04 #157 (lab 2026-12-06): the plan to delete lab-v1 did not say that the passive
+# replica vac1 takes its snapshots. A passive replica over a dataset of the relationship (equal,
+# under it, or above it) is named with the narrower dataset; one with its own snapshots, and one
+# elsewhere, are not.
+printf '[replica:pfar]
+	source = hdd/other
+	dst = disk3/rep
+	passive = yes
+' >> "$RS/c.conf"
+fw_out=$(bash -c "source '$ZFSBACKUP'; default_cron_config() { echo '$RS/c.conf'; }; replica_feed_warning 'tank/b/x/sub'" 2>&1)
+if printf '%s' "$fw_out" | grep -qF "replica 'pas' takes the snapshots of tank/b/x/sub from this relationship"    && ! printf '%s' "$fw_out" | grep -qF "replica 'own'" && ! printf '%s' "$fw_out" | grep -qF "replica 'pfar'"; then
+    ok "#157 delete-relation: the plan names a passive replica that takes this relationship's snapshots"
+else
+    bad "#157 replica_feed_warning" "$fw_out"
+fi
 # ============================================================================
 # run-replicas (2026-10-07): what F7 on F6 and the udev rule run. It used to
 # take only lines carrying the media bracket, so a FIXED replica (no bracket)
@@ -15972,6 +15987,17 @@ if grep -q "^$(printf '\t')vacuum    = automated_hourly:48 automated_daily:30\$"
     ok "#42 addreplica: vacuum is written, read back by list-replicas, refused without --passive and with --keep"
 else
     bad "#42 addreplica: vacuum" "$(cat "$PV/c.conf")" "$lr" "rc=$rc $out" "rc=$rc2 $out2"
+fi
+# REV-20261207-B04 #152 (pve1 2026-12-07): the text list said "all" in the history column of a
+# replica with vacuum. It says "vacuum" and names the families. Control: a passive one without.
+lt=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --config="$PV/c.conf" ) 2>&1 )
+if printf '%s
+' "$lt" | grep -qE '^vac +rpool/data .* vacuum ' && printf '%s
+' "$lt" | grep -qF 'vacuum: automated_hourly:48 automated_daily:30'    && ! printf '%s
+' "$lt" | grep -E '^pv ' | grep -q vacuum; then
+    ok "#152 list-replicas: a replica with vacuum says 'vacuum' and its families, not 'all'"
+else
+    bad "#152 list-replicas text" "$lt"
 fi
 # REV-20261129-B01 B1: a count past 6 digits wrapped delsnaps' arithmetic into a negative
 # keep and destroyed the family. The CLI refuses it before anything is written.
