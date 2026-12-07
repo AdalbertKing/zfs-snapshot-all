@@ -6,6 +6,29 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Interrupted runs, retry, restore, export and warnings (REV-20261207-B02)
+
+- **A run that was killed is no longer invisible.** A job killed in the middle (kill -9, a
+  reboot) writes no end mark. The run counts and the GUI counted only finished runs, so the
+  report said "4 runs, 0 errors" for five starts and the GUI said "OK". A start with no end
+  mark and no running process of that job is now an interrupted run. It counts as a run and as
+  a failure. When it is the newest run, the GUI and the report say "PRZERWANY". A run still in
+  progress is not counted. If the process list cannot be read, nothing changes. The disk line
+  of the replica panel now says "pełna kopia z" (complete copy) for the disk's
+  current marker.
+- **Retry in the new-relation wizard works after a later step failed.** With "make our own"
+  (`--own-snapshots`), a failure after the relation became active (the tier table, for
+  example) left Retry refused with "is active already". The same answer again now passes, and
+  the retry goes on to the failed step.
+- **`restore` with repeated `--from-copy`/`--onto`** adds each one to its list, in order,
+  like the comma form. Before, only the last pair was used, and the plan showed it alone.
+- **Export of a local relation keeps its exclusions.** `export-relation` did not write a local
+  relation's `--exclude-child`/`--exclude-family`, so an import rebuilt it without them. They
+  are now read from the relation's config section, the way edit-relation reads them.
+- **rc=8 (a run without guest freeze) is a warning in the GUI too**, as in the mail: "bez
+  zamrożenia" instead of "błąd przebiegu" (also in F2's grouped rows), "OSTRZEŻENIE rc=8" as the last run, and the calls
+  line counts warnings ("błędów 0, ostrzeżeń 1").
+
 ### Report and replica fixes (REV-20261207-B01)
 
 - **An empty replica run no longer marks the disk current.** When a source had no snapshot yet,
