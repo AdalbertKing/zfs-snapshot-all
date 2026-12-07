@@ -953,3 +953,10 @@ wydania (WORKFLOW S7.2) dla zakresu REV-20261206-B02; publikacja po werdykcie AP
 Rozszerzenie zakresu (2026-12-06, wieczór): lab przed wydaniem znalazł usterki układu blokad B02
 (REV-20261206-B03, PR #1541). Wykonawca: „Wydaję 1.0.45 z B03 zaraz po zatwierdzeniu przez
 recenzenta?”. Właściciel: „tak”. Słowo wydania obejmuje B02 + B03; publikacja po APPROVED B03.
+
+## 2026-12-07 -- wydanie 1.0.46 (REV-20261207-B01..B04, B06)
+
+Właściciel: „Pracuj dalej. Masz zgody” -- słowo wydania dla B01 + B02. Zakres urósł o B03, B04
+(poprawki z listy UWAG) i B06 (nazwa klienta usunięta z komentarzy B03, znaleziona przez bramkę
+nazw w próbie wydania). Wykonawca: „Wydać 1.0.46 z B01–B04 i B06?”. Właściciel: „Tak”. Wszystkie
+pięć REV ma werdykt APPROVED; B05 (#179) nie wchodzi -- czeka na decyzję właściciela.
