@@ -1657,7 +1657,7 @@ def rel_type(peer, dirs, mode=None, target=None):
 def rel_stats(data, jobs):
     """Suma po zadaniach wysylki: biegi, bledy, czas o/s/m, wolumen (job-stats)."""
     sends = [j for j in jobs if j.get("section_kind") in SEND_KINDS]
-    out = {"runs": 0, "fails": 0, "last": -1, "avg": -1, "max": -1, "vol": None, "sends": len(sends)}
+    out = {"runs": 0, "fails": 0, "warns": 0, "last": -1, "avg": -1, "max": -1, "vol": None, "sends": len(sends)}
     if data.failed("stats") or not sends:
         return out
     avg_w, seen = 0.0, set()
@@ -1671,6 +1671,7 @@ def rel_stats(data, jobs):
         r = int(srow.get("runs") or 0)
         out["runs"] += r
         out["fails"] += int(srow.get("failures") or 0)
+        out["warns"] += int(srow.get("warnings") or 0)
         avg_w += float(srow.get("avg_s") or 0) * r
         out["last"] = max(out["last"], int(srow.get("last_s") if srow.get("last_s") is not None else -1))
         out["max"] = max(out["max"], int(srow.get("max_s") if srow.get("max_s") is not None else -1))
@@ -2927,6 +2928,8 @@ def run_result(r):
     if rc == -2:
         # U167: bez END, a procesu zfs-job tej linii juz nie ma (zatrzymany, zabity).
         return _(u"PRZERWANY")
+    if rc == 8:
+        return _(u"OSTRZEŻENIE rc=%s") % rc
     return _(u"BŁĄD rc=%s") % rc
 
 
@@ -3303,11 +3306,12 @@ def job_panel_pairs(row, data, now, ch):
         pairs.append((_(u"Czas"), _(u"brak przebiegów w dzienniku z tego okna%s") % ("" if row.get("clabel") else _(u" -- zadania nie ma w cronie"))))
     if len(srows) > 1 and not data.failed("stats"):
         newest = max(srows, key=lambda x: x.get("last_at") or "")
-        pairs.append((_(u"Wywołania"), _(u"%d, błędów %d   w %d zadaniach") % (
-            sum(int(x.get("runs") or 0) for x in srows), sum(int(x.get("failures") or 0) for x in srows), len(srows))))
+        pairs.append((_(u"Wywołania"), _(u"%s   w %d zadaniach") % (calls_words(
+            sum(int(x.get("runs") or 0) for x in srows), sum(int(x.get("failures") or 0) for x in srows),
+            sum(int(x.get("warnings") or 0) for x in srows)), len(srows))))
         pairs.append((_(u"Ostatni"), u"%s   %s" % (dshow(newest.get("last_at", "?")), rc_word(newest.get("last_rc")))))
     elif srow and not data.failed("stats"):
-        pairs.append((_(u"Wywołania"), _(u"%s, błędów %s") % (srow.get("runs", "?"), srow.get("failures", 0))))
+        pairs.append((_(u"Wywołania"), calls_words(srow.get("runs", "?"), srow.get("failures", 0), srow.get("warnings"))))
         pairs.append((_(u"Ostatni"), u"%s   %s" % (dshow(srow.get("last_at", "?")), rc_word(srow.get("last_rc")))))
     for sc, (rc, at, txt) in row.get("fails") or []:
         pairs.append((_(u"Błąd"), u"%s  %s  rc=%s  %s" % (at, sc, rc, txt or _(u"(szczegóły w cron.log)"))))
@@ -3430,7 +3434,7 @@ def rel_panel_pairs(row, data, now, ch):
     elif "stats" in getattr(data, "pending", ()):
         pairs.append((_(u"Wywołania"), _(VERDICTS["SPRAWDZAM"][0])))
     elif sends and stt.get("runs"):
-        pairs.append((_(u"Wywołania"), _(u"%d, błędów %d") % (stt["runs"], stt.get("fails") or 0)))
+        pairs.append((_(u"Wywołania"), calls_words(stt["runs"], stt.get("fails") or 0, stt.get("warns") or 0)))
         pairs.append((_(u"Czas"), times_words(stt["last"], stt["avg"], stt["max"])))
         pairs.append((_(u"Dane"), row.get("gb") or "-"))
     else:
@@ -4911,6 +4915,14 @@ def replica_stats_row(data, name):
     return None
 
 
+def calls_words(runs, fails, warns):
+    """Linia "Wywolania": tak samo jak mail (job-stats) -- rc=8 to OSTRZEZENIE, nie blad
+    (#185, lab 2026-12-07: "Ostatni ... BLAD rc=8" obok "Wywolania 27, bledow 0")."""
+    if int(warns or 0) > 0:
+        return _(u"%s, błędów %s, ostrzeżeń %s") % (runs, fails, warns)
+    return _(u"%s, błędów %s") % (runs, fails)
+
+
 def rc_word(rc):
     """Wynik ostatniego biegu w oknach szczegolow -- tymi samymi slowami co kolumna
     "Ostatni przebieg" (replica_last_run). rc 75 to pominiecie pod blokada, nie blad: lab
@@ -4919,6 +4931,9 @@ def rc_word(rc):
         return u"OK"
     if str(rc) == "75":
         return _(u"pominięty")
+    if str(rc) == "8":
+        # #185: bieg bez zamrozenia goscia -- mail i job-stats licza to jako ostrzezenie
+        return _(u"OSTRZEŻENIE (rc=%s)") % rc
     return _(u"BŁĄD (rc=%s)") % rc
 
 
@@ -4931,7 +4946,8 @@ def replica_last_run(srow, stats_failed=False):
     if not srow:
         return u"-"
     rc = srow.get("last_rc")
-    word = u"OK" if rc == 0 else (_(u"pominięty") if rc == 75 else _(u"BŁĄD rc=%s") % rc)
+    word = u"OK" if rc == 0 else (_(u"pominięty") if rc == 75 else
+                                  (_(u"OSTRZEŻENIE rc=%s") % rc if rc == 8 else _(u"BŁĄD rc=%s") % rc))
     at = srow.get("last_at") or ""
     return (u"%s %s" % (word, dshow(at))) if re.match(r"\d{4}-\d{2}-\d{2}", at) else word
 
@@ -5043,7 +5059,7 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
         _rc = srow.get("last_rc")
         pairs.append((_(u"Ostatni przebieg"), u"%s   %s" % (dshow(srow.get("last_at") or "?"), rc_word(_rc))))
         pairs.append((_(u"Czas"), times_words(srow.get("last_s"), srow.get("avg_s"), srow.get("max_s"))))
-        pairs.append((_(u"Wywołania"), _(u"%s, błędów %s") % (srow.get("runs"), srow.get("failures"))))
+        pairs.append((_(u"Wywołania"), calls_words(srow.get("runs"), srow.get("failures"), srow.get("warnings"))))
     else:
         pairs.append((_(u"Ostatni przebieg"), _(u"brak w oknie statystyk (zadanie nie działało albo dysku nie było)")))
     return pairs
