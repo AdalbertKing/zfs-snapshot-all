@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.46] — 2026-12-07
+
 ### Vacuum replicas in F6 and the delete plan (REV-20261207-B04)
 
 - **A replica with vacuum is shown as one.** F6 said "collector history -- the disk gets the
