@@ -1881,7 +1881,7 @@ for p in m.walk():
                 bad "digest B03: stderr of the process list" "$(head -3 "$hb_dir/rk161a.err")"
             fi
 
-            # REV-20261207-B03 #188 (A-TASSA 2026-12-07): two cron lines under one label ("pve0-data"
+            # REV-20261207-B03 #188 (a field host, 2026-12-07): two cron lines under one label ("pve0-data"
             # for hdd/data and rpool/data) are one row, and the row named only the first line's dataset
             # beside both lines' runs (14/302 against 7/151 each). The object names both datasets now.
             # #164 (lab 2026-12-06): the subject "OK, 2 relacje" counted a replica as a relation.
