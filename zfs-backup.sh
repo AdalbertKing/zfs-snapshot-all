@@ -22004,24 +22004,21 @@ EXC
     done <<EXF
 $(export_relation_numbered EXCLUDE_FAMILY)
 EXF
-    # #155: a local relation's exclusions live in its config sections only (see
-    # export_relation_cfg_scope). Added once each, after what the record carried.
-    if [ "${RUX_MODE:-}" = local ] && [ -n "$cfg" ] && [ -r "$cfg" ]; then
+    # #155 (lab 2026-12-06): a LOCAL relation keeps its exclusions only in its config
+    # sections -- local-backup writes `exclude_child_<n>` / `exclude_family` there and nothing
+    # into the record -- so an export that read the record alone lost them, and the import
+    # rebuilt the relation without its -X/-E. They are read the way every change of a local
+    # relation reads them (local_relation_argv, edit-relation/add-source), in a subshell: it
+    # dies on a record with no sources, and then the export goes on without them.
+    if [ "${RUX_MODE:-}" = local ]; then
         local _have=" ${argv[*]-} "
         while IFS= read -r x; do
-            [ -n "$x" ] || continue
-            case "$_have" in *" --exclude-child=$x "*) continue ;; esac
-            argv+=("--exclude-child=$x")
-        done <<EXC2
-$(export_relation_cfg_scope "$cfg" "$name" child)
-EXC2
-        while IFS= read -r x; do
-            [ -n "$x" ] || continue
-            case "$_have" in *" --exclude-family=$x "*) continue ;; esac
-            argv+=("--exclude-family=$x")
-        done <<EXF2
-$(export_relation_cfg_scope "$cfg" "$name" family)
-EXF2
+            case "$x" in --exclude-child=*|--exclude-family=*) ;; *) continue ;; esac
+            case "$_have" in *" $x "*) continue ;; esac
+            argv+=("$x")
+        done <<LRX
+$( local_relation_argv "$name" >/dev/null 2>&1 && printf '%s\n' ${LRA[@]+"${LRA[@]}"} )
+LRX
     fi
 
     # A LOCAL relationship (RUX_MODE=local: a copy on this host, or snapshots with
@@ -22181,40 +22178,6 @@ export_relation_cfg_raw() {   # <config> <client> -> 0 when a [dataset:] section
 $(config_section_dump "$cfg")
 ERW
     return 1
-}
-
-# #155 (lab 2026-12-06): a LOCAL relation keeps its scope exclusions only in the config --
-# local-backup writes `exclude_family = A,B` and `exclude_child_<n>` into its [dataset:]
-# sections and nothing into the record -- so an export that read the record alone lost them,
-# and the import rebuilt the relation without its -E/-X. One value per line, first seen first.
-# A local relation's [dataset:] section is its by `pair_label = <name>` (local-backup's
-# managed-by line names the source, not the client -- section_owned_by does not see it;
-# lab-pve9 2026-12-07, the first cut of this fix exported nothing).
-export_relation_cfg_scope() {   # <config> <client> family|child
-    local cfg="$1" name="$2" want="$3" idx kind sname key val one i
-    local -A seen=() mine=()
-    local -a cidx=() cval=()
-    while IFS=$'\001' read -r idx kind sname key val; do
-        [ "$kind" = dataset ] || continue
-        [ "$key" = pair_label ] && [ "$val" = "$name" ] && mine[$idx]=1
-        case "$want:$key" in
-            family:exclude_family|child:exclude_child_[0-9]*) cidx+=("$idx"); cval+=("$val") ;;
-        esac
-    done <<ERS
-$(config_section_dump "$cfg")
-ERS
-    for i in "${!cidx[@]}"; do
-        [ -n "${mine[${cidx[$i]}]:-}" ] || continue
-        val="${cval[$i]}"
-        if [ "$want" = family ]; then
-            local IFS_SAVE="$IFS"; IFS=,
-            for one in $val; do [ -n "$one" ] && [ -z "${seen[$one]:-}" ] && { seen[$one]=1; printf '%s\n' "$one"; }; done
-            IFS="$IFS_SAVE"
-        else
-            [ -n "$val" ] && [ -z "${seen[$val]:-}" ] && { seen[$val]=1; printf '%s\n' "$val"; }
-        fi
-    done
-    return 0
 }
 
 export_relation_installed_json() {   # <config> <client>
