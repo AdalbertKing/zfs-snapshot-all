@@ -6,6 +6,22 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### After the local-snapshots incident (REV-20261207-B11)
+
+- **A plan and its cron must agree, or nothing is installed.** `local-backup` compares the cron its
+  candidate config renders with the plan: a snapshot-only relationship whose cron would copy, or a
+  copy to another target than the plan names, is refused with the offending lines.
+- **Removing a local relationship reports what its cron left.** Copies its cron made that its record
+  does not name are listed with the `zfs destroy -r` command (never destroyed). An in-flight hold an
+  aborted run left on its sources is released, with its record, when no transfer runs on the host;
+  otherwise the release command is printed.
+- **A removed relationship's reserved-prefix floor loses its owner.** `[excluded:]` sections it
+  declared keep their `keep=`, but no longer name the deleted relationship as their profile, so the
+  next relationship with another number is not refused in the name of one that is gone.
+- **Grant inheritance is stated.** `remove-source` and `set-datasets` take a child out of a
+  relationship; while its parent is still in the scope, the parent's grant (Local+Descendent,
+  needed to prune the copy) still covers it. The `remove-source` help and the reference now say so.
+
 ## [1.0.48] — 2026-12-07
 
 ### A local-snapshots relationship copied data (REV-20261207-B09)
