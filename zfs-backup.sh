@@ -25366,14 +25366,17 @@ rux_record_family_answer() {   # <cpath> <name> <state> <own 0|1> <stamp 0|1>
     [ "$own" -eq 1 ] || [ "$stamp" -eq 1 ] || return 0
     [ "$own" -eq 1 ] && [ "$stamp" -eq 1 ] \
         && die "rux: --own-snapshots and --stamp-family are opposite answers -- pick one. Nothing was changed."
+    rec_own="$(record_get "$cpath" OWN_SNAPSHOTS)"; rec_stamp="$(record_get "$cpath" FAMILY_STAMP)"
+    # #184 (lab 2026-12-07): the same answer passes BEFORE the state is looked at. The wizard's
+    # Retry re-runs the creating command after a later step (set-tiers) failed on an ACTIVE
+    # relation; the active check came first and refused the retry the comment above promises.
+    if { [ "$own" -eq 1 ] && [ -n "$rec_own" ]; } || { [ "$stamp" -eq 1 ] && [ -n "$rec_stamp" ]; }; then
+        log "rux: '$name' -- the same answer is already recorded"
+        return 0
+    fi
     [ "$state" = active ] \
         && die "rux: '$name' is active already -- who makes the source's snapshots is decided at creation. Nothing was changed."
-    rec_own="$(record_get "$cpath" OWN_SNAPSHOTS)"; rec_stamp="$(record_get "$cpath" FAMILY_STAMP)"
     if [ -n "$rec_own$rec_stamp" ]; then
-        if { [ "$own" -eq 1 ] && [ -n "$rec_own" ]; } || { [ "$stamp" -eq 1 ] && [ -n "$rec_stamp" ]; }; then
-            log "rux: '$name' -- the same answer is already recorded"
-            return 0
-        fi
         die "rux: '$name' already holds the OTHER answer to who makes the source's snapshots ($([ -n "$rec_own" ] && echo '--own-snapshots' || echo '--stamp-family')). Nothing was changed."
     fi
     if [ "$own" -eq 1 ]; then write_client_field OWN_SNAPSHOTS 1 >> "$cpath"
