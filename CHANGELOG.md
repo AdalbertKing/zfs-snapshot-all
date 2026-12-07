@@ -13,6 +13,7 @@ when they change how the tool is used.
   disk keeps per family, and `list-replicas` says `vacuum` instead of `all`.
 - **Deleting a relation names the replicas that live on it.** A passive replica over a dataset
   the relation snapshots gets nothing new after the delete; the plan (and the GUI's Del) says so.
+
 ### Report rows, counts and cadence; last run of local snapshots (REV-20261207-B03)
 
 - **Two cron lines with the same label are no longer one dataset.** The run logs know a
