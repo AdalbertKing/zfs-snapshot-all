@@ -6,6 +6,21 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Report and replica fixes (REV-20261207-B01)
+
+- **An empty replica run no longer marks the disk current.** When a source had no snapshot yet,
+  the engine said "nothing to copy" with success, and the disk was recorded as up to date: the
+  age monitor stayed green on a disk that held nothing. The disk is now current only when it
+  holds a snapshot of the replica's family for every source; otherwise the run says why.
+- **Replica rows in the weekly report show what was copied.** "dopisane" and "transfer" read
+  "-" for every replica. The row now takes the replica's sources and disk from
+  `list-replicas`, and the engine's own byte count. That count is also used on a host whose
+  logs start inside the window, when the job's first run there was already recorded.
+- **"bez biegu w oknie" only for a job that had time to run.** With a few minutes or hours of
+  logs, daily snapshots, hourly prunes and daily replicas were listed as missing. A job is
+  listed only once the logs cover its own cron period. "(źródło)" is no longer shown on these
+  jobs for a relation with no copy.
+
 ## [1.0.45] — 2026-12-06
 
 ### Lab walk of 1.0.44 (2026-12-06): restore, import, cron identity

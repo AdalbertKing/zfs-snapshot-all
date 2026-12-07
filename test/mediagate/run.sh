@@ -125,6 +125,13 @@ case "$*" in
   # is looked up as SRC_<thing>_<dataset with non-alphanumerics as _> first and
   # falls back to the global. Every existing case sets only the globals and is
   # unaffected.
+  # #153: what the MEDIUM holds, read recursively from its pool. MED_SNAPS (space-separated
+  # names) when set, even empty; unset = a copy of each source the suite uses has arrived
+  # (tank/empty is a container: its child holds the snapshot).
+  *"list -H -t snapshot -o name -r"*)
+      if [ "${MED_SNAPS+set}" = set ]; then for s in $MED_SNAPS; do echo "$s"; done
+      else printf '%s\n' "$last/replica/tank/src@replica_s2" "$last/replica/tank/other@replica_s2" "$last/replica/tank/empty/a@replica_s2"; fi
+      exit 0 ;;
   *"list -H -o name -r"*)
       v=$(printf '%s' "$last" | tr -c 'A-Za-z0-9' '_')
       eval "t=\${SRC_TREE_$v-__u__}"; [ "$t" = "__u__" ] && t="${SRC_TREE:-}"
@@ -977,6 +984,34 @@ else
 fi
 POOLS="hdd rotpool"; IMPORTABLE=""; g detach rotpool rep >/dev/null 2>&1
 rm -f "$SYNCFILE" "$STATE/rep.imported-by-us"
+# L8e. #153 (lab 2026-12-06): THE ENGINE'S rc 0 IS NOT A COPY. A source with no snapshot yet
+#      makes the engine say "nothing to copy" and succeed; the medium was marked current and
+#      the age monitor stayed green on an empty disk. Current needs the medium to hold a
+#      snapshot of the family under .../<source> for every source -- on the export path
+#      (this run imported it) and on the found-imported path alike.
+l8e() {   # <name> <want: current|not> <MED_SNAPS> <found: 0|1> <detach args...>
+    local n="$1" want="$2" ms="$3" found="$4" out; shift 4
+    rm -f "$SYNCFILE" "$STATE/rep.current" "$STATE/rep.imported-by-us"
+    if [ "$found" = 1 ]; then POOLS="hdd rotpool"; IMPORTABLE=""; else POOLS="hdd"; IMPORTABLE="rotpool"; fi
+    g attach rotpool rep --dataset rotpool/replica >/dev/null 2>&1
+    POOLS="hdd rotpool"; IMPORTABLE=""
+    out="$(MED_SNAPS="$ms" g detach rotpool rep "$@" --engine-rc 0)"
+    if [ "$want" = current ] && [ -e "$STATE/rep.current" ] && ! has "not marking" "$out"; then
+        ok "L8e: $n -- marked current"
+    elif [ "$want" = not ] && [ ! -e "$STATE/rep.current" ] && [ ! -f "$SYNCFILE" ] && has "not marking 'rotpool' current" "$out"; then
+        ok "L8e: $n -- not marked current, no skip record, and the run says why"
+    else
+        bad "L8e: $n (want $want)" "state: $(ls "$STATE")" "$out"
+    fi
+}
+l8e "empty medium, exported by this run" not "" 0 --source tank/src --prefix replica_
+l8e "empty medium, found imported" not "" 1 --source tank/src --prefix replica_
+l8e "only another family on the medium" not "rotpool/replica/tank/src@other_1" 0 --source tank/src --prefix replica_
+l8e "one of two sources copied" not "rotpool/replica/tank/src@replica_s2" 0 --source tank/src --source tank/other --prefix replica_
+l8e "a sibling whose name begins with the source's" not "rotpool/replica/tank/srcx@replica_s2" 0 --source tank/src --prefix replica_
+l8e "the family arrived (control)" current "rotpool/replica/tank/src@replica_s2" 0 --source tank/src --prefix replica_
+l8e "a container whose child arrived, passive (control)" current "rotpool/replica/tank/empty/a@x_1" 0 --source tank/empty --prefix -
+rm -f "$SYNCFILE" "$STATE/rep.current" "$STATE/rep.imported-by-us"
 # L8r. THE DISKS OF A REPLICA BY GUID (P5, owner 2026-10-09: "replika powinna
 #      jednoznacznie rozpoznawac dyski po ID ... dysk z innej firmy tez bedzie mial
 #      repl"). --guids: a disk in the slot whose pool has the right NAME but another

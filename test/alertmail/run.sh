@@ -1769,6 +1769,67 @@ for p in m.walk():
                 bad "digest #106: the footer's span" "$_f102" "stderr: $(head -5 "$hb_dir/r102.err")"
             fi
 
+            # REV-20261207-B01 #154, #162 (lab-pve9 2026-12-07, a host with two hours of logs):
+            # #154 "bez biegu w oknie" named a daily snapshot, a daily prune and a daily replica the
+            # logs had no day for, and an hourly prune of a relation with no copy as "(źródło)".
+            # #162 a replica's row read "-" for "dopisane" and "transfer": its cron line
+            # (run-replicas --name=N) names no dataset, and the engine's bytes were used only for a
+            # job recorded since before the window -- none is, on a host set up inside it.
+            # Controls: an hourly job of loc2 with no run IS listed (two hours cover its period);
+            # loc1's hourly prune is listed, without "(źródło)".
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"; cp "$hb_dir/bin/zb" "$hb_dir/zb.keep"
+            cat > "$hb_dir/bin/crontab" <<'CTB01'
+#!/bin/sh
+echo '0 * * * * /x/zfs-job.sh "h hourly snapshot (loc1)" -- /x/snapget.sh -s -m "h_automated_hourly_" "hdd/loc1"'
+echo '30 3 * * * /x/zfs-job.sh "h daily snapshot (loc1)" -- /x/snapget.sh -s -m "h_automated_daily_" "hdd/loc1"'
+echo '5 * * * * /x/zfs-job.sh "h lsrc_hourly prune (loc1)" -- /x/prune.sh -m "h_automated_hourly_" "hdd/loc1"'
+echo '40 3 * * * /x/zfs-job.sh "h lsrc_daily prune (loc1)" -- /x/prune.sh -m "h_automated_daily_" "hdd/loc1"'
+echo '0 * * * * /x/zfs-job.sh "h hourly snapshot (loc2)" -- /x/snapget.sh -s -m "h_automated_hourly_" "hdd/loc2"'
+echo '0 4 * * * /x/zfs-job.sh "h replica copy (vac9)" -- /x/zfs-backup.sh run-replicas --name=vac9 --inner'
+CTB01
+            cat > "$hb_dir/bin/zb" <<'ZBB01'
+#!/bin/sh
+case "$1" in
+  list-replicas) echo '{"replicas":[{"name":"vac9","source":"rpool/data","sources":["rpool/data"],"dst":"vac9pool/replica"}]}' ;;
+  *) echo '{"relations":[],"monitors":[]}' ;;
+esac
+ZBB01
+            chmod +x "$hb_dir/bin/zb"
+            _tb=$(date +%s)
+            _at() { date -d "@$(( _tb - $1 ))" '+%FT%T%:z'; }
+            {   printf '%s ZFS-JOB BEGIN h hourly snapshot (loc1)\n%s ZFS-JOB END h hourly snapshot (loc1) rc=0\n' "$(_at 7200)" "$(_at 7199)"
+                printf '%s ZFS-JOB BEGIN h replica copy (vac9)\n%s ZFS-JOB END h replica copy (vac9) rc=0\n' "$(_at 5400)" "$(_at 5340)"
+                printf '%s ZFS-JOB BEGIN h hourly snapshot (loc1)\n%s ZFS-JOB END h hourly snapshot (loc1) rc=0\n' "$(_at 3600)" "$(_at 3599)"
+            } > "$hb_dir/rb01.log"
+            printf '{"time":"%s","script":"snapget.sh","label":"","dataset":"vac9pool/replica/rpool/data","target":"rpool/data","status":"success","duration_s":55,"resumed":false,"bytes":1610612736,"job":"h replica copy (vac9)"}\n' \
+                "$(date -u -d "@$(( _tb - 5345 ))" +%FT%TZ)" > "$hb_dir/sb01.stats"
+            rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/rb01.log" ZFS_STATS_LOGS="$hb_dir/sb01.stats" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/rb01.err"
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
+            _rb01=$(python3 -c 'import sys,email,email.policy,re,html
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        t=p.get_content()
+        for r in re.findall(r"<tr class=.*?</tr>",t): print("ROW:",html.unescape(re.sub(r"<[^>]+>","|",r)))
+        for r in re.findall(r"bez biegu w oknie[^<]*",t): print("IDLE:",html.unescape(r))' "$hb_dir/bin/sm.eml" 2>&1)
+            _ib01=$(printf '%s' "$_rb01" | grep '^IDLE:')
+            if printf '%s' "$_ib01" | grep -q 'migawka godzinowa (loc2)\|migawka godzinowa$\|migawka godzinowa,' \
+               && printf '%s' "$_ib01" | grep -q 'czyszczenie, szczebel godzinowy' \
+               && ! printf '%s' "$_ib01" | grep -qE 'dobow|kopia na no' \
+               && ! printf '%s' "$_ib01" | grep -q 'źródło'; then
+                ok "digest #154: 'bez biegu w oknie' lists only jobs whose cron period the logs cover (hourly yes, daily no), and no '(źródło)' on a relation with no copy"
+            else
+                bad "digest #154: no-run list on a host with two hours of logs" "$_ib01" "stderr: $(head -5 "$hb_dir/rb01.err")"
+            fi
+            _vb01=$(printf '%s' "$_rb01" | grep -E '^ROW: .*kopia na no' | head -1)
+            if printf '%s' "$_vb01" | grep -qF '1.50G' && printf '%s' "$_vb01" | grep -qE '[0-9]/s'; then
+                ok "digest #162: a replica's row (run-replicas --name=) has its sources and medium, the engine's 1.50G and a rate, on a host set up inside the window"
+            else
+                bad "digest #162: replica row volume" "$_vb01" "$(printf '%s' "$_rb01" | grep '^ROW:' | head -6)" "stderr: $(head -5 "$hb_dir/rb01.err")"
+            fi
+
             # #66: a stale alert of a guest whose pvesr replica lands on this node says so, and that
             # the job is disabled. Controls: another target node, another guest, a remote dataset.
             printf 'local: 100-0\n\ttarget %s\n\tdisable 1\n\nlocal: 106-0\n\ttarget othernode\n\nlocal: 107-1\n\tschedule 21:00\n\ttarget %s\n' \
