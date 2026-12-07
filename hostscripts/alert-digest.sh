@@ -425,8 +425,16 @@ fi
 
 RUN_ROWS=""
 if [ -n "$CRON_LOGS" ]; then
+    # #161: the live zfs-job.sh arguments, as job-stats reads them (job_live_args).
+    _RR_LIVE=""; _RR_OK=0
+    if [ -n "$(tr -d '\0' < "${JOB_PROC_ROOT:-/proc}/1/cmdline" 2>/dev/null)" ]; then
+        _RR_OK=1
+        _RR_LIVE=$(for _pf in "${JOB_PROC_ROOT:-/proc}"/[0-9]*/cmdline; do
+            tr '\0' '\n' < "$_pf" 2>/dev/null | awk 'seen { print; next } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
+        done)
+    fi
     # --- twin: run-rows (the SAME text lives in zfs-backup.sh cmd_job_stats; a test pins equality) ---
-    RUN_ROWS=$(zcat -f $CRON_LOGS 2>/dev/null | awk -v dstart="$_DSTART" '
+    RUN_ROWS=$(zcat -f $CRON_LOGS 2>/dev/null | RR_LIVE="$_RR_LIVE" RR_LIVE_OK="$_RR_OK" awk -v dstart="$_DSTART" '
     # Seconds since a fixed day, offset taken off (mawk has no mktime). Seconds of the day,
     # with a wrap at midnight, read a 4d11h53m replica as 11h53m (owner note #65).
     function secs(t,   y, m, z) {
@@ -445,7 +453,14 @@ if [ -n "$CRON_LOGS" ]; then
         # start of a line while the first holds the lock ends at once with rc 75, so
         # an END belongs to the NEWEST open start. One slot let the skip take the real
         # start of the real run and left that run with no duration. rc 75 is a skip, not a failure.
-        if ($3 == "BEGIN") { bt[lbl, ++sp[lbl]] = secs($1); next }
+        if ($3 == "BEGIN") {
+            bt[lbl, ++sp[lbl]] = secs($1)
+            # #161: every start is counted, and the newest one kept, so a run that
+            # wrote no END (killed, a reboot) is seen at the end below.
+            nb[lbl]++; tb = day " " substr($1,12,8)
+            if (tb > lastb[lbl]) { lastb[lbl] = tb; lastbw[lbl] = day " " substr($1,12,5) }
+            next
+        }
         rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
         n[lbl]++
         # rc 8 = done without guest freeze: a WARNING with its own count, not a failure
@@ -474,7 +489,25 @@ if [ -n "$CRON_LOGS" ]; then
         t = day " " substr($1,12,5); ts = day " " substr($1,12,8)
         if (!(lbl in lastkey) || ts > lastkey[lbl]) { lastkey[lbl] = ts; lastwhen[lbl] = t; lastrc[lbl] = rc; lastdur[lbl] = (d == "" ? -1 : d) }
     }
-    END { for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0, w[k]+0 }
+    # #161 (lab 2026-12-06: kill -9 of a replica run, the report said "4 runs, 0 errors" for
+    # five starts and the GUI "OK"): a start with no END is a run that did not finish.
+    # Counted, not stacked -- the logs come live-file-first, so the order of lines is not
+    # the order of runs. Starts minus ENDs, less the one a live zfs-job.sh of the line
+    # still runs, are interrupted runs: runs and failures. The newest start with no END
+    # after it and no live process is the last run, rc -2. Unread process list (rr_ok
+    # not 1): nothing is judged, as before.
+    END {
+        if (ENVIRON["RR_LIVE_OK"] == "1") {
+            nl = split(ENVIRON["RR_LIVE"], la, "\n")
+            for (i = 1; i <= nl; i++) { x = la[i]; if (sub(/^[^ ]+ /, "", x)) live[x] = 1 }
+            for (k in nb) {
+                dead = nb[k] - n[k] - ((k in live) ? 1 : 0)
+                if (dead > 0) { n[k] += dead; f[k] += dead }
+                if (!(k in live) && lastb[k] > lastkey[k]) { lastkey[k] = lastb[k]; lastwhen[k] = lastbw[k]; lastrc[k] = -2; lastdur[k] = -1 }
+            }
+        }
+        for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0, w[k]+0
+    }
     ' | sort)
     # --- twin end: run-rows ---
 
@@ -960,6 +993,10 @@ $_k"
             _st="$_lw  (juz nie w cronie)"
         elif [ "$_lrc" = "0" ]; then
             _st="$_lw"
+        elif [ "$_lrc" = "-2" ]; then
+            # #161: the newest start has no END and no live process -- killed, or a reboot.
+            _st="$_lw  (PRZERWANY)"
+            STATE_BAD="$STATE_BAD zadanie:$_full"
         elif [ "$_lrc" = "8" ]; then
             # U159 (pve11 2026-11-04): rc=8 is a run WITHOUT quiescing the guest -- the
             # snapshot exists, crash-consistent (snapsend/snapget "exit 8"). A warning,
@@ -1445,6 +1482,10 @@ def kind_of(r):
         k += ", pasywna"
     return k
 
+def rc_text(rc):
+    # #161: rc -2 = the run wrote no END and no process runs it any more (killed, a reboot)
+    return u"PRZERWANY" if rc == "-2" else u"rc=%s" % rc
+
 def when(s):
     m = re.search(r"(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)", s or "")
     return "%s.%s %s:%s" % (m.group(3), m.group(2), m.group(4), m.group(5)) if m else (s or "-")
@@ -1784,7 +1825,7 @@ for x in rels.values():
         verb = u"zadanie kończy się" if len(bad) == 1 else (u"zadania kończą się" if plural(len(bad), 1, 2, 3) == 2 else u"zadań kończy się")
         lines = []
         for j in bad[:3]:
-            lines.extend(wrap("", u"%s, %s rc=%s: %s" % (j["task"], when(j["lw"]), j["rc"], obj(j)), 75, 2))
+            lines.extend(wrap("", u"%s, %s %s: %s" % (j["task"], when(j["lw"]), rc_text(j["rc"]), obj(j)), 75, 2))
         if len(bad) > 3:
             lines.append(u"... (jeszcze %d)" % (len(bad) - 3))
         causes = distinct_causes(bad)
@@ -2013,7 +2054,7 @@ for x in order:
             rows.append(u"<tr class='%s'><td>%s</td><td class='o'>%s</td><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td>"
                         u"<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
                 cls(j), h(j["task"]), h(obj(j)),
-                h(when(j["lw"])) + ("" if j["rc"] in ("0", "") else " rc=" + h(j["rc"])), j["n"], ("%d / %d" % (j["f"], j["w"])) if j["w"] else "%d" % j["f"],
+                h(when(j["lw"])) + ("" if j["rc"] in ("0", "") else " " + h(rc_text(j["rc"]))), j["n"], ("%d / %d" % (j["f"], j["w"])) if j["w"] else "%d" % j["f"],
                 h(j["vol"]) if copy else "-", h(j["rate"]) if copy else "-", h(j["dlast"]),
                 h(dfmt(j["avg"])), h(dfmt(j["max"] if dfmt(j["avg"]) != "-" else -1)), h(j["err"]) if cls(j) in ("err", "skip") else h(j.get("past") or "") if j["f"] else ""))
             if copy:

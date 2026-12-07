@@ -286,7 +286,7 @@ def media_state_line(r, st):
     if r.get("present") in ("available", "here"):
         lc = r.get("last_current") or ""
         u = medium_usage_words(r)
-        return u"%s -- %s%s" % (_(st[0]), (_(u"kopia aktualna z %s") % dshow(lc)) if lc else _(u"brak kopii"),
+        return u"%s -- %s%s" % (_(st[0]), (_(u"ostatnia pełna kopia z %s") % dshow(lc)) if lc else _(u"brak kopii"),
                                 (u", " + u) if u else u"")
     if r.get("present") == "wrong_medium" and r.get("wrong_why") == "guid":
         # U190 (lab pve11, 2026-11-11): ta sama nazwa puli, inne ID -- dysk sformatowany
@@ -4931,6 +4931,9 @@ def rc_word(rc):
         return u"OK"
     if str(rc) == "75":
         return _(u"pominięty")
+    if str(rc) == "-2":
+        # #161: start bez END i bez zywego procesu (zabity, restart) -- job-stats daje rc -2
+        return _(u"PRZERWANY")
     if str(rc) == "8":
         # #185: bieg bez zamrozenia goscia -- mail i job-stats licza to jako ostrzezenie
         return _(u"OSTRZEŻENIE (rc=%s)") % rc
@@ -4946,7 +4949,7 @@ def replica_last_run(srow, stats_failed=False):
     if not srow:
         return u"-"
     rc = srow.get("last_rc")
-    word = u"OK" if rc == 0 else (_(u"pominięty") if rc == 75 else
+    word = u"OK" if rc == 0 else (_(u"pominięty") if rc == 75 else _(u"PRZERWANY") if rc == -2 else
                                   (_(u"OSTRZEŻENIE rc=%s") % rc if rc == 8 else _(u"BŁĄD rc=%s") % rc))
     at = srow.get("last_at") or ""
     return (u"%s %s" % (word, dshow(at))) if re.match(r"\d{4}-\d{2}-\d{2}", at) else word

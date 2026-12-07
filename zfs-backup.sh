@@ -19373,8 +19373,10 @@ cmd_job_stats() {
         fi
     }
     if [ -n "$logs" ]; then
+        local _rr_live="" _rr_ok=1
+        _rr_live=$(job_live_args) || _rr_ok=0
         # --- twin: run-rows (the SAME text lives in hostscripts/alert-digest.sh; a test pins equality) ---
-        run_rows=$(zcat -f $logs 2>/dev/null | awk -v dstart="$dstart" '
+        run_rows=$(zcat -f $logs 2>/dev/null | RR_LIVE="$_rr_live" RR_LIVE_OK="$_rr_ok" awk -v dstart="$dstart" '
     # Seconds since a fixed day, offset taken off (mawk has no mktime). Seconds of the day,
     # with a wrap at midnight, read a 4d11h53m replica as 11h53m (owner note #65).
     function secs(t,   y, m, z) {
@@ -19393,7 +19395,14 @@ cmd_job_stats() {
         # start of a line while the first holds the lock ends at once with rc 75, so
         # an END belongs to the NEWEST open start. One slot let the skip take the real
         # start of the real run and left that run with no duration. rc 75 is a skip, not a failure.
-        if ($3 == "BEGIN") { bt[lbl, ++sp[lbl]] = secs($1); next }
+        if ($3 == "BEGIN") {
+            bt[lbl, ++sp[lbl]] = secs($1)
+            # #161: every start is counted, and the newest one kept, so a run that
+            # wrote no END (killed, a reboot) is seen at the end below.
+            nb[lbl]++; tb = day " " substr($1,12,8)
+            if (tb > lastb[lbl]) { lastb[lbl] = tb; lastbw[lbl] = day " " substr($1,12,5) }
+            next
+        }
         rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
         n[lbl]++
         # rc 8 = done without guest freeze: a WARNING with its own count, not a failure
@@ -19422,7 +19431,25 @@ cmd_job_stats() {
         t = day " " substr($1,12,5); ts = day " " substr($1,12,8)
         if (!(lbl in lastkey) || ts > lastkey[lbl]) { lastkey[lbl] = ts; lastwhen[lbl] = t; lastrc[lbl] = rc; lastdur[lbl] = (d == "" ? -1 : d) }
     }
-    END { for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0, w[k]+0 }
+    # #161 (lab 2026-12-06: kill -9 of a replica run, the report said "4 runs, 0 errors" for
+    # five starts and the GUI "OK"): a start with no END is a run that did not finish.
+    # Counted, not stacked -- the logs come live-file-first, so the order of lines is not
+    # the order of runs. Starts minus ENDs, less the one a live zfs-job.sh of the line
+    # still runs, are interrupted runs: runs and failures. The newest start with no END
+    # after it and no live process is the last run, rc -2. Unread process list (rr_ok
+    # not 1): nothing is judged, as before.
+    END {
+        if (ENVIRON["RR_LIVE_OK"] == "1") {
+            nl = split(ENVIRON["RR_LIVE"], la, "\n")
+            for (i = 1; i <= nl; i++) { x = la[i]; if (sub(/^[^ ]+ /, "", x)) live[x] = 1 }
+            for (k in nb) {
+                dead = nb[k] - n[k] - ((k in live) ? 1 : 0)
+                if (dead > 0) { n[k] += dead; f[k] += dead }
+                if (!(k in live) && lastb[k] > lastkey[k]) { lastkey[k] = lastb[k]; lastwhen[k] = lastbw[k]; lastrc[k] = -2; lastdur[k] = -1 }
+            }
+        }
+        for (k in n) printf "%s\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", k, n[k], f[k]+0, (c[k] ? tot[k]/c[k] : -1), mx[k]+0, lastwhen[k], lastrc[k], tot[k]+0, lastdur[k]+0, w[k]+0
+    }
         ' | sort)
         # --- twin end: run-rows ---
         # --- twin: ds-rows (the SAME text lives in hostscripts/alert-digest.sh; a test pins equality) ---
