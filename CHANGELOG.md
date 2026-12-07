@@ -14,7 +14,7 @@ when they change how the tool is used.
   now reads the host's relationship jobs and names both cases. A passive relationship (no prefix)
   takes what the other side has; then the plan does not guess. (#156)
 - **A local-snapshots relationship gets no "copy source" window.** After choosing a template, the
-  edit showed "Retention: ON THE COPY SOURCE" (HERE / AT SOURCE, 24/24, 30/30) and the warning
+  edit showed "Retention: ON THE COPY SOURCE" (HERE (target) / AT SOURCE, 24/24, 30/30) and the warning
   that the template overwrites the source's numbers; such a relationship has only the source.
   The window's note no longer says the source keeps fewer. (#158)
 - **An ssh option's value is checked, not only its name.** `-O CheckHostIP=no,StrictHostKeyChecking=no`
