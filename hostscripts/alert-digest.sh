@@ -994,11 +994,21 @@ $_k"
         # no gain.
         if [ "${_nsrc:-0}" -ge 2 ]; then _disp="${_full%% (*}"; else _disp="$_full"; fi
         # #188: the row's runs are several cron lines' runs -- said, so 14 is not read as one job's.
-        case "${_njl:-0}" in 0|1) ;; [234]) _disp="$_disp ($_njl linie crona)" ;; *) _disp="$_disp ($_njl linii crona)" ;; esac
+        # The note survives the cut below: the name is shortened, not the note.
+        _jln=""
+        if [ "${_njl:-0}" -ge 2 ]; then
+            case "$(( _njl % 10 )):$(( _njl % 100 ))" in
+                [234]:1[234]) _jln=" ($_njl linii crona)" ;;
+                [234]:*)      _jln=" ($_njl linie crona)" ;;
+                *)            _jln=" ($_njl linii crona)" ;;
+            esac
+        fi
         # Cut to the column the row actually has. This used to cut at 42 while
         # the field was 38 -- four characters of overhang, and the misalignment
         # the owner photographed.
-        [ ${#_disp} -gt 38 ] && _disp="${_disp:0:35}..."
+        _dmax=$(( 38 - ${#_jln} ))
+        [ ${#_disp} -gt $_dmax ] && _disp="${_disp:0:$(( _dmax - 3 ))}..."
+        _disp="$_disp$_jln"
         case "$nl$LIVE_LABELS$nl" in *"$nl$_k$nl"*) _live=1 ;; *) _live=0 ;; esac
         # ONE FACT PER COLUMN. The time column used to carry the outcome too --
         # "OK  2026-09-02 09:00" under a heading that says "czas" -- so the
