@@ -13874,14 +13874,17 @@ $(rt 9) ZFS-JOB BEGIN pve10 hourly backup (rn-ov)
 $(rt 9) ZFS-JOB END pve10 hourly backup (rn-ov) rc=75
 $(rt 8) ZFS-JOB END pve10 hourly backup (rn-ov) rc=0
 OVLOG
-OVOUT=$( ( PATH="$JS/bin:$PATH" ZFS_CRON_LOGS="$JS/ov.log" bash "$ZFSBACKUP" job-stats --json --runs=2 ) 2>"$JS/err")
+# #161: that killed start, with no live zfs-job.sh of the line, is an interrupted run -- the
+# summary counts it (3 runs, 1 failure); the last run is still the real one (rc 0).
+mkdir -p "$JS/proc-ov/1"; printf 'init\0' > "$JS/proc-ov/1/cmdline"
+OVOUT=$( ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$JS/proc-ov" ZFS_CRON_LOGS="$JS/ov.log" bash "$ZFSBACKUP" job-stats --json --runs=2 ) 2>"$JS/err")
 got=$(printf '%s' "$OVOUT" | "$PY_OR_PYTHON" -c '
 import sys,json; d=json.load(sys.stdin)
 j=[x for x in d["jobs"] if x["label"] == "hourly backup (rn-ov)"][0]
 print(j["runs"], j["failures"], j["max_s"], j["last_s"], j["last_rc"])
 r=sorted((x["rc"], x["start"] != "" and x["start"] != "-", x["start"] == x["end"]) for x in d["runs"] if x["label"] == "hourly backup (rn-ov)")
 print(r)' 2>&1 | tr -d '\r')
-want="2 0 120 120 0
+want="3 1 120 120 0
 [(0, True, False), (75, True, True)]"
 if [ "$got" = "$want" ]; then
     ok "jobstats: overlapping runs of one label -- the lock skip (rc 75) pairs with its own start, the real run keeps its duration, a skip is not a failure, a killed start is not running"
