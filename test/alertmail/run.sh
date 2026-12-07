@@ -1434,7 +1434,7 @@ for p in m.walk():
         for r in re.findall(r"<tr class=.(?:skip|warn).",p.get_content()): print("CLS:",r)' "$hb_dir/bin/sm.eml" 2>&1)
             cp "$hb_dir/crontab.k75" "$hb_dir/bin/crontab"
             # (a long subject is folded as "Subject:" CRLF " [ZFS]..." -- the parser keeps the space)
-            if printf '%s' "$_r75" | grep -qE 'SUBJECT: +\[ZFS\]\[REPORT\] .*: 1 z 4 relacji wymaga uwagi' \
+            if printf '%s' "$_r75" | grep -qE 'SUBJECT: +\[ZFS\]\[REPORT\] .*: 1 z 4 \(3 relacje, 1 replika\) wymaga uwagi' \
                && printf '%s' "$_r75" | grep -qE '^usb1 +.*trwa poprzedni bieg \(pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05 \(pid 4242\)\)' \
                && printf '%s' "$_r75" | grep -qE '^usb1 +trwa od 24[.]11 18:05 +trwa poprzedni bieg' \
                && printf '%s' "$_r75" | grep -qF "CLS: <tr class='skip'" \
@@ -1851,6 +1851,10 @@ CTB02
             } > "$hb_dir/rk161.log"
             : > "$hb_dir/sk161.stats"
             mkdir -p "$hb_dir/proc161/1"
+            # B03 (lab-pve9 2026-12-07): a process that ends while the list is read -- its cmdline
+            # gone -- printed "/proc/N/cmdline: No such file or directory" into cron.log: the
+            # 2>/dev/null stood after the failing input redirection. A dangling link stands for it.
+            mkdir -p "$hb_dir/proc161/2"; ln -sf "$hb_dir/proc161/gone" "$hb_dir/proc161/2/cmdline"
             _k161() {   # <pid-1 cmdline> -> the k161 row's cells: when+rc;runs;failures
                 printf '%s' "$1" > "$hb_dir/proc161/1/cmdline"
                 rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
@@ -1864,12 +1868,91 @@ for p in m.walk():
         for r in re.findall(r"<tr class=.*?</tr>",p.get_content()):
             c=[html.unescape(re.sub(r"<[^>]+>","",x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>",r)]
             if "k161" in r and len(c)>4: print(";".join(c[2:5]))' "$hb_dir/bin/sm.eml" 2>&1; }
-            _k1=$(_k161 'init'); _k2=$(_k161 '')
+            _k1=$(_k161 'init'); cp "$hb_dir/rk161.err" "$hb_dir/rk161a.err"; _k2=$(_k161 '')
             mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"
             if printf '%s' "$_k1" | grep -qE 'PRZERWANY;2;1$' && printf '%s' "$_k2" | grep -qE ';1;0$' && ! printf '%s' "$_k2" | grep -q PRZERWANY; then
                 ok "digest #161: a start with no END and no live process is an interrupted run (2 runs, 1 failure, PRZERWANY); unreadable process list -> as before"
             else
                 bad "digest #161: interrupted run" "process list read: $_k1" "unreadable: $_k2" "stderr: $(head -5 "$hb_dir/rk161.err")"
+            fi
+            if ! grep -q 'cmdline' "$hb_dir/rk161a.err"; then
+                ok "digest B03: a process gone while the list is read says nothing on stderr (cron.log)"
+            else
+                bad "digest B03: stderr of the process list" "$(head -3 "$hb_dir/rk161a.err")"
+            fi
+
+            # REV-20261207-B03 #188 (A-TASSA 2026-12-07): two cron lines under one label ("pve0-data"
+            # for hdd/data and rpool/data) are one row, and the row named only the first line's dataset
+            # beside both lines' runs (14/302 against 7/151 each). The object names both datasets now.
+            # #164 (lab 2026-12-06): the subject "OK, 2 relacje" counted a replica as a relation.
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.keep"; cp "$hb_dir/bin/zb" "$hb_dir/zb.keep"
+            cat > "$hb_dir/bin/crontab" <<'CTB03'
+#!/bin/sh
+echo '0 3 * * * /x/zfs-job.sh "h daily snapshot (d188)" -- /x/snapget.sh -s -m "h_automated_daily_" "hdd/a188"'
+echo '0 3 * * * /x/zfs-job.sh "h daily snapshot (d188)" -- /x/snapget.sh -s -m "h_automated_daily_" "rpool/b188"'
+echo '0 4 * * * /x/zfs-job.sh "h replica copy (vac9)" -- /x/zfs-backup.sh run-replicas --name=vac9 --inner'
+CTB03
+            cat > "$hb_dir/bin/zb" <<'ZBB03'
+#!/bin/sh
+case "$1" in
+  list-replicas) echo '{"replicas":[{"name":"vac9","source":"rpool/data","sources":["rpool/data"],"dst":"vac9pool/replica"}]}' ;;
+  *) echo '{"relations":[],"monitors":[]}' ;;
+esac
+ZBB03
+            chmod +x "$hb_dir/bin/zb"
+            _t3=$(date +%s)
+            _at3() { date -d "@$(( _t3 - $1 ))" '+%FT%T%:z'; }
+            {   printf '%s ZFS-JOB BEGIN h daily snapshot (d188)\n%s ZFS-JOB END h daily snapshot (d188) rc=0\n' "$(_at3 7200)" "$(_at3 7199)"
+                printf '%s ZFS-JOB BEGIN h daily snapshot (d188)\n%s ZFS-JOB END h daily snapshot (d188) rc=0\n' "$(_at3 7190)" "$(_at3 7189)"
+                printf '%s ZFS-JOB BEGIN h replica copy (vac9)\n%s ZFS-JOB END h replica copy (vac9) rc=0\n' "$(_at3 5400)" "$(_at3 5340)"
+            } > "$hb_dir/rb03.log"
+            : > "$hb_dir/sb03.stats"
+            rm -f "$hb_dir/q" "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; _relq
+            PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/rb03.log" ZFS_STATS_LOGS="$hb_dir/sb03.stats" ZFS_DIGEST_LAYOUT=relacje \
+            ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/rb03.err"
+            _rb03=$(python3 -c 'import sys,email,email.policy,re,html
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+print("SUBJ:",m["Subject"])
+for p in m.walk():
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.*?</tr>",p.get_content()):
+            c=[html.unescape(re.sub(r"<[^>]+>","",x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>",r)]
+            if ("d188" in r or "a188" in r) and len(c)>4: print("D188:",";".join(c[0:4]))' "$hb_dir/bin/sm.eml" 2>&1)
+            _d188=$(printf '%s' "$_rb03" | grep '^D188:' | head -1)
+            if printf '%s' "$_d188" | grep -q 'hdd/a188' && printf '%s' "$_d188" | grep -q 'rpool/b188'; then
+                ok "digest #188: two cron lines under one label -- the row's object names both lines' datasets"
+            else
+                bad "digest #188: same-label row object" "$_d188" "$(printf '%s' "$_rb03" | head -8)" "stderr: $(head -5 "$hb_dir/rb03.err")"
+            fi
+            # Quiet run (no queue): the subject counts the replica apart, and the cadence line says
+            # where the value came from -- the environment here, settings.ini in the second run.
+            printf '[alerts]\nall_ok_mail = daily\n' > "$hb_dir/q164.ini"
+            _q164() {   # <env|ini> -> subject + the Kadencja line
+                rm -f "$hb_dir/q" "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"
+                if [ "$1" = env ]; then
+                    PATH="$hb_dir/bin:$PATH" SETTINGS_FILE=/dev/null ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/rb03.log" \
+                    ZFS_STATS_LOGS="$hb_dir/sb03.stats" ZFS_DIGEST_LAYOUT=relacje ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" \
+                        bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/q164.err"
+                else
+                    PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/q164.ini" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$hb_dir/rb03.log" \
+                    ZFS_STATS_LOGS="$hb_dir/sb03.stats" ZFS_DIGEST_LAYOUT=relacje ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" \
+                        bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/q164.err"
+                fi
+                python3 -c 'import sys,email,email.policy
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+print("SUBJ:",m["Subject"])
+for p in m.walk():
+    if p.get_content_type()=="text/plain":
+        for l in p.get_content().splitlines():
+            if l.startswith("Kadencja"): print("KAD:",l)' "$hb_dir/bin/sm.eml" 2>&1; }
+            _qe=$(_q164 env); _qi=$(_q164 ini)
+            mv "$hb_dir/crontab.keep" "$hb_dir/bin/crontab"; mv "$hb_dir/zb.keep" "$hb_dir/bin/zb"
+            if printf '%s' "$_qe" | grep -q '^SUBJ:.* 1 replika' && ! printf '%s' "$_qe" | grep -q '^SUBJ:.* 2 relacje' \
+               && printf '%s' "$_qe" | grep -qF 'KAD: Kadencja: ZFS_DIGEST_QUIET=daily -- ze zmiennej srodowiska' \
+               && printf '%s' "$_qi" | grep -qF "KAD: Kadencja: ZFS_DIGEST_QUIET=daily -- z $hb_dir/q164.ini ([alerts] all_ok_mail)"; then
+                ok "digest #164: the subject counts a replica apart from the relations; the cadence line names its source (environment, settings.ini)"
+            else
+                bad "digest #164: subject count / cadence source" "env: $_qe" "ini: $_qi" "stderr: $(head -5 "$hb_dir/q164.err")"
             fi
 
             # #66: a stale alert of a guest whose pvesr replica lands on this node says so, and that

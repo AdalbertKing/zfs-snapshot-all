@@ -427,10 +427,10 @@ RUN_ROWS=""
 if [ -n "$CRON_LOGS" ]; then
     # #161: the live zfs-job.sh arguments, as job-stats reads them (job_live_args).
     _RR_LIVE=""; _RR_OK=0
-    if [ -n "$(tr -d '\0' < "${JOB_PROC_ROOT:-/proc}/1/cmdline" 2>/dev/null)" ]; then
+    if [ -n "$(tr -d '\0' 2>/dev/null < "${JOB_PROC_ROOT:-/proc}/1/cmdline")" ]; then
         _RR_OK=1
         _RR_LIVE=$(for _pf in "${JOB_PROC_ROOT:-/proc}"/[0-9]*/cmdline; do
-            tr '\0' '\n' < "$_pf" 2>/dev/null | awk 'seen { print; next } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
+            tr '\0' '\n' 2>/dev/null < "$_pf" | awk 'seen { print; next } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
         done)
     fi
     # --- twin: run-rows (the SAME text lives in zfs-backup.sh cmd_job_stats; a test pins equality) ---
@@ -945,8 +945,20 @@ $_k"
         # generated cron line and every host's crontab differs at the next
         # regeneration.
         _full=$(printf '%s' "${_k#profile__*__}" | tr '+' ',')
-        _dsl=$(printf '%s\n' "$JOB_DATASETS" | awk -F'\t' -v k="$_k" '$1==k {print $2; exit}')
-        _tg=$(printf '%s\n' "$JOB_DATASETS" | awk -F'\t' -v k="$_k" '$1==k {print $3; exit}')
+        # #188 (A-TASSA 2026-12-07): TWO CRON LINES UNDER ONE LABEL ("pve0-data" for hdd/data and
+        # rpool/data) are one row -- the logs key runs by the label alone -- and the row named only
+        # the first line's dataset beside both lines' runs: "hdd/data 14/302" where each job had
+        # 7/151. Every line of the label gives its sources and its children; the target and the
+        # family stay the first line's. The same line read twice (one crontab per account) is
+        # one line. Fields joined by \037: an empty one survives `read`.
+        _jd=$(printf '%s\n' "$JOB_DATASETS" | awk -F'\t' -v k="$_k" '
+            $1 == k && !($0 in seen) { seen[$0] = 1; n++; if (n == 1) { tg = $3; pf = $4 }
+                      m = split($2, a, ","); last = ($3 != "") ? m - 1 : m
+                      for (i = 1; i <= last; i++) if (a[i] != "" && !(a[i] in s)) { s[a[i]] = 1; src = src (src == "" ? "" : ",") a[i] }
+                      if ($6 != "") kid = kid (kid == "" ? "" : ",") $6 }
+            END { if (n) printf "%s\037%s\037%s\037%s\037%d\n", src (tg == "" ? "" : (src == "" ? "" : ",") tg), tg, pf, kid, n }')
+        _dsl=""; _tg=""; _pf=""; _kids=""; _njl=0
+        [ -n "$_jd" ] && IFS=$'\037' read -r _dsl _tg _pf _kids _njl <<< "$_jd"
         # The sources are the datasets the job acts ON. When a target exists it
         # is the LAST entry and is where the data lands, so it is not one of
         # them -- counting it as a component would double every total against
@@ -981,6 +993,8 @@ $_k"
         # crontab, and moving it to a line of its own would double the table for
         # no gain.
         if [ "${_nsrc:-0}" -ge 2 ]; then _disp="${_full%% (*}"; else _disp="$_full"; fi
+        # #188: the row's runs are several cron lines' runs -- said, so 14 is not read as one job's.
+        case "${_njl:-0}" in 0|1) ;; [234]) _disp="$_disp ($_njl linie crona)" ;; *) _disp="$_disp ($_njl linii crona)" ;; esac
         # Cut to the column the row actually has. This used to cut at 42 while
         # the field was 38 -- four characters of overhang, and the misalignment
         # the owner photographed.
@@ -1008,7 +1022,6 @@ $_k"
             _st="$_lw  (PADL rc=$_lrc)"
             STATE_BAD="$STATE_BAD zadanie:$_full"
         fi
-        _pf=$(printf '%s\n' "$JOB_DATASETS" | awk -F'\t' -v k="$_k" '$1==k {print $4; exit}')
         # THE JOB OWNS ITS OWN CHILDREN, NOT THE WHOLE TARGET.
         #
         # job_volume used to sum over the target ROOT with only the family as a
@@ -1023,7 +1036,6 @@ $_k"
         # the only scope it owns. Summing those is the same measurement the
         # indented rows already make per dataset, so the row and its components
         # now describe the same thing by construction.
-        _kids=$(printf '%s\n' "$JOB_DATASETS" | awk -F'\t' -v k="$_k" '$1==k {print $6; exit}')
         [ -n "$_kids" ] || _kids="$_dsl"
         _vb=$(job_volume "$_kids" "$_k" "$_tg" "$_pf")
         _u=$(unit_of "$_vb")
@@ -1289,7 +1301,7 @@ jobs_body() {
     # not the news.
     if [ "$QUIET" = "1" ]; then
         printf '\nTen list jest dowodem, ze droga alertu na tym hoscie dziala.\n'
-        printf 'Jesli kolejny nie przyjdzie -- to jest alarm.\nKadencja: ZFS_DIGEST_QUIET=%s w /etc/zfs-alert.conf (tam tez ZFS_DIGEST_DAYS -- okno tabeli)\n' "$QUIET_WHEN"
+        printf 'Jesli kolejny nie przyjdzie -- to jest alarm.\nKadencja: ZFS_DIGEST_QUIET=%s -- %s\n' "$QUIET_WHEN" "${ZFS_DIGEST_QUIET_SRC:-wartosc domyslna}"
     fi
 }
 
@@ -1318,7 +1330,7 @@ relations_render() {
     # #6: what runs NOW -- the last start of a label that a live zfs-job.sh carries. A first copy
     # of days has no END yet, and its relation read "0 biegów, aktualne". label<TAB>start
     for _pf in "${JOB_PROC_ROOT:-/proc}"/[0-9]*/cmdline; do
-        tr '\0' '\n' < "$_pf" 2>/dev/null | awk 'seen { sub(/^[^ ]+ /, ""); print; exit } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
+        tr '\0' '\n' 2>/dev/null < "$_pf" | awk 'seen { sub(/^[^ ]+ /, ""); print; exit } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
     done | sort -u > "$DG_RD/live.labels"
     if [ -s "$DG_RD/live.labels" ] && [ -n "$CRON_LOGS" ]; then
         zcat -f $CRON_LOGS 2>/dev/null | awk -v lf="$DG_RD/live.labels" '
@@ -1329,7 +1341,7 @@ relations_render() {
     fi
     DG_IP="$(hostname -I 2>/dev/null | awk '{print $1}')" \
     DG_HOST="$HOST" DG_SITE="${ZFS_ALERT_SITE:-}" DG_LABEL="$(zfs_mail_host)" DG_SENDER="$(zfs_mail_sender)" DG_DAYS="$DIGEST_DAYS" DG_QUEUE="$PROCESSING" DG_QUIET="${QUIET:-0}" \
-    DG_QUIET_WHEN="$QUIET_WHEN" DG_TO="${ZFS_ALERT_EMAIL:-root}" DG_FROM="$(id -un 2>/dev/null || echo root)@$HOST" \
+    DG_QUIET_WHEN="$QUIET_WHEN" DG_QUIET_SRC="${ZFS_DIGEST_QUIET_SRC:-wartosc domyslna}" DG_TO="${ZFS_ALERT_EMAIL:-root}" DG_FROM="$(id -un 2>/dev/null || echo root)@$HOST" \
     DG_LOGS="${CRON_LOGS# }" DG_WINDOW="${RUN_WINDOW:-}" DG_LOG_FROM="${LOG_FROM:-}" DG_RD="$DG_RD" python3 - <<'PYEOF'
 import os, re, json, html, time, gzip, textwrap
 from email.message import EmailMessage
@@ -1958,14 +1970,25 @@ K = sum(1 for x in order if x["rank"] >= 5)
 pool_bad = [p for p in pools if p[1] != "ONLINE" or int(re.sub(r"\D", "", p[2]) or 0) >= 80]
 day = time.strftime("%d.%m", NOW)
 tag = u"[ZFS][ALERT]" if alarms else u"[ZFS][REPORT]"
+# #164 (lab 2026-12-06): a replica is not a relation -- "OK, 2 relacje" for one relation and
+# one replica. Counted apart; with no replica the words are as before.
+NREP = sum(1 for x in order if x["kind"] == "replika")
+def count_words():
+    p = []
+    if N - NREP or not NREP:
+        p.append(u"%d %s" % (N - NREP, plural(N - NREP, "relacja", "relacje", "relacji")))
+    if NREP:
+        p.append(u"%d %s" % (NREP, plural(NREP, "replika", "repliki", "replik")))
+    return ", ".join(p)
 if K == 0 and not pool_bad and not alarms:
-    subj = u"%s %s %s: OK, %d %s" % (tag, LABEL, day, N, plural(N, "relacja", "relacje", "relacji"))
+    subj = u"%s %s %s: OK, %s" % (tag, LABEL, day, count_words())
 else:
     parts = []
     if alarms:
         parts.append(u"ALARM: %s" % ("; ".join(alarms) if len(alarms) == 1 else u"%d %s" % (len(alarms), plural(len(alarms), "alarm", "alarmy", u"alarmów"))))
     if K:
-        parts.append(u"%d z %d relacji wymaga uwagi" % (K, N))
+        parts.append(u"%d z %d relacji wymaga uwagi" % (K, N) if not NREP else
+                     u"%d z %d (%s) wymaga uwagi" % (K, N, count_words()))
     for p in pool_bad:
         parts.append("pula %s %s %s" % (p[0], p[1], p[2]))
     subj = u"%s %s %s: %s" % (tag, LABEL, day, ", ".join(parts))
@@ -1986,13 +2009,14 @@ else:
 out.append(u"%s  %s   pule: %s" % (LABEL, time.strftime("%Y-%m-%d %H:%M", NOW),
            "   ".join("%s %s %s" % tuple(p) for p in pools) or "brak"))
 out.append("")
-w = min(max([len(x["name"]) for x in order] + [7]), 30)
+HDR = u"RELACJA / REPLIKA" if NREP else u"RELACJA"
+w = min(max([len(x["name"]) for x in order] + [len(HDR)]), 30)
 def cut(s, n):
     return s if len(s) <= n else s[:n - 3] + "..."
 # Variant A (owner 2026-11-04): no kind column -- "migawki lokalne" told migawki-a from
 # migawki-b nothing; what tells relations apart is in DO ZROBIENIA and in the attachment.
 w2 = max([11] + [len(x["newest_cell"]) for x in order])
-out.append("%-*s  %-*s  %s" % (w, "RELACJA", w2, "NAJNOWSZA", "STAN"))
+out.append("%-*s  %-*s  %s" % (w, HDR, w2, "NAJNOWSZA", "STAN"))
 out.append("%s  %s  %s" % ("-" * w, "-" * w2, "-" * max(4, 74 - w - w2 - 2)))
 for x in order:
     out.append(u"%-*s  %-*s  %s" % (w, cut(x["name"], w), w2, x["newest_cell"], x["state"]))
@@ -2035,7 +2059,7 @@ if E.get("DG_QUIET") == "1":
     out.append("")
     out.append(u"Ten list jest dowodem, że droga alertu na tym hoście działa.")
     out.append(u"Jeśli kolejny nie przyjdzie -- to jest alarm.")
-    out.append(u"Kadencja: ZFS_DIGEST_QUIET=%s w /etc/zfs-alert.conf." % E.get("DG_QUIET_WHEN", ""))
+    out.append(u"Kadencja: ZFS_DIGEST_QUIET=%s -- %s." % (E.get("DG_QUIET_WHEN", ""), E.get("DG_QUIET_SRC", "")))
 body = "\n".join(out) + "\n"
 
 # --- the attachment: dark, monospace, one section per relation (palette in C) ---
