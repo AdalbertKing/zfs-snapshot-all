@@ -620,6 +620,8 @@ QUIESCE_SNAPPED=0
 ADOPT_SKIPPED=0
 # -R -e: of those, how many had no snapshot at all (owner 2026-11-07).
 ADOPT_EMPTY=0
+# #179 (REV-20261207-B07): of those, how many held only -E families.
+ADOPT_XONLY=0
 # -R -e: those holding only -E families (#50) or none of -m's, each with its reason;
 # named at the end of the run.
 declare -a NOT_COPIED=()
@@ -1634,6 +1636,7 @@ process_dataset() {
                         case "$_sn" in __replicate_*|vzdump*|__migration__*) ;; *) NOT_COPIED+=("$src_dataset -- it holds only snapshots of skipped families (-E)"); break ;; esac
                     done
                     ADOPT_SKIPPED=$((ADOPT_SKIPPED+1))
+                    ADOPT_XONLY=$((ADOPT_XONLY+1))
                     return 0
                 fi
                 log 0 "Every source snapshot on '$src_dataset' matches an -E exclusion -- nothing eligible to adopt"
@@ -3235,10 +3238,12 @@ else
         printf "%s\n" "${FAILED_DATASETS[@]}" >&2
         exit 1
     elif [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_SKIPPED" -ge ${#DATASETS[@]} ] \
-         && [ "$ADOPT_EMPTY" -lt "$ADOPT_SKIPPED" ]; then
+         && [ $(( ADOPT_EMPTY + ADOPT_XONLY )) -lt "$ADOPT_SKIPPED" ]; then
         # Owner 2026-11-07: this refusal is for snapshots that exist but none of
-        # them is the family (wrong prefix, everything excluded). A subtree with no
-        # snapshot at all has nothing to copy; it takes the branch below.
+        # them is the family (a wrong -m prefix). A subtree with no snapshot at all
+        # has nothing to copy; it takes the branch below.
+        # #179 (owner 2026-12-07, B05 for the pull, B07 here): a subtree whose members are
+        # empty or hold only -E families is nothing to copy YET -- the branch below.
         # -e over -R skipped EVERY member as scaffolding: the requested subtree
         # carries no matching family anywhere, so "success" would report an
         # adoption that never happened. The per-member skip is not an error;
@@ -3250,6 +3255,13 @@ else
     else
         if [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_EMPTY" -ge ${#DATASETS[@]} ]; then
             echo "No snapshots anywhere under the requested root(s) -- nothing to copy (-e -R); not a failure" >&2
+        fi
+        # #179: every member empty or holding only -E families -- nothing to copy YET. One line,
+        # not a NOT COPIED warning per member each run until the family appears.
+        if [ $USE_EXISTING_SNAPSHOT -eq 1 ] && [ $FLAT_RECURSE -eq 1 ] && [ "$ADOPT_XONLY" -gt 0 ] \
+           && [ "$ADOPT_SKIPPED" -ge ${#DATASETS[@]} ] && [ $(( ADOPT_EMPTY + ADOPT_XONLY )) -ge "$ADOPT_SKIPPED" ]; then
+            echo "Nothing to copy yet under the requested root(s) -- only snapshots of skipped families (-E) there; not a failure" >&2
+            NOT_COPIED=()
         fi
         # zfs-job.sh reads this line and queues a WARNING (not a failure: rc stays).
         # On a failed run it would push the cause out of the alert's last lines.
