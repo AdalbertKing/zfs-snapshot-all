@@ -3750,7 +3750,7 @@ for src_path in "${DATASETS[@]}"; do
         }
     else
         stats_start=$(date +%s); STATS_BYTES=""
-        _pd_ok=0; PD_FAILED_SEND=""
+        _pd_ok=0; PD_FAILED_SEND=""; _xonly_before=$ADOPT_XONLY
         process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
         # -e on a pvesr target whose failed step sent a snapshot that is now gone from it:
         # pvesr's forced receive destroyed it. Planned again once, after that receive ends
@@ -3769,7 +3769,10 @@ for src_path in "${DATASETS[@]}"; do
             # The copy is done and recorded as done; a mirror that then
             # refuses or leaves something behind fails the run on its own
             # account, so the cron envelope says so.
-            if [ $MIRROR -eq 1 ] && ! mirror_target "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST"; then
+            # #179: a member skipped because it holds only -E families copied nothing; its
+            # target may not exist yet ("no common base" failed the run). Nothing is mirrored
+            # there -- nothing is deleted either way.
+            if [ $MIRROR -eq 1 ] && [ "$ADOPT_XONLY" -eq "$_xonly_before" ] && ! mirror_target "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST"; then
                 FAILED_DATASETS+=("$dataset (mirror)")
             fi
         else
