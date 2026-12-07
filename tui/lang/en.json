@@ -465,6 +465,8 @@
 "%s   w %d zadaniach": "%s   in %d jobs",
 "OSTRZEŻENIE (rc=%s)": "WARNING (rc=%s)",
 "OSTRZEŻENIE rc=%s": "WARNING rc=%s",
+"OSTRZEŻENIE   %s   rc=%s%s": "WARNING   %s   rc=%s%s",
+"bez zamrożenia": "not quiesced",
 "%s, ssh port %s": "%s, ssh port %s",
 "%s, wszystkie kopie aktualne": "%s, all copies up to date",
 "%s. Harmonogram i retencja (tabela):": "%s. Schedule and retention (table):",

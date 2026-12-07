@@ -117,6 +117,9 @@ VERDICTS = {
     # sie bledem (rc != 0, poza 75 = pominiety przez blokade). Monitor patrzy
     # tylko na wiek kopii, wiec odmowa pobrania byla "aktualne" przez 3 godziny.
     "BLAD":         (u"błąd przebiegu",   1),
+    # #185 (lab 2026-12-07): rc=8 = bieg bez zamrozenia goscia; migawka jest (crash-consistent).
+    # Mail i job-stats licza to jako ostrzezenie, nie blad -- GUI mowilo "błąd przebiegu".
+    "DEGRADED":     (u"bez zamrożenia",   3),
     "OK":           ("aktualne",      2),
     "WARNING":      (u"spóźnione",    3),
     "CRITICAL":     ("krytyczne",     1),
@@ -129,7 +132,7 @@ VERDICTS = {
     # WAITING. Nie "stare" i nie "aktualne": jeszcze nic nie ma, i tak ma byc.
     "CZEKA":        (u"czeka na pierwszy termin", 4),
 }
-VERDICT_ORDER = ["BLAD", "CRITICAL", "WARNING", "UNKNOWN", "SPRAWDZAM", "BEZ MONITORA", "CZEKA", "OK"]
+VERDICT_ORDER = ["BLAD", "CRITICAL", "WARNING", "DEGRADED", "UNKNOWN", "SPRAWDZAM", "BEZ MONITORA", "CZEKA", "OK"]
 
 
 def ds_bare(name):
@@ -301,7 +304,7 @@ def media_state_line(r, st):
 COLOR_WORDS = [
     ("nie odpowiada", 4), ("bez monitora", 4), ("aktualne", 2), (u"spóźnione", 3),
     (" krytyczne", 1), ("NIE TEN DYSK", 1), ("Podłączony", 3), ("ODŁĄCZONY", 4), (" TU ", 2),
-    (u"BŁĄD", 1), ("PRZERWANY", 1), (u"BŁĄD", 1), ("w toku", 3), ("PAUZA", 3), ("NIEwdro", 1), ("nieczytelny", 1),
+    (u"BŁĄD", 1), ("PRZERWANY", 1), (u"BŁĄD", 1), (u"OSTRZEŻENIE", 3), (u"bez zamrożenia", 3), ("w toku", 3), ("PAUZA", 3), ("NIEwdro", 1), ("nieczytelny", 1),
     (u"błąd źródła", 1), (" OK ", 2), (" OK", 2),
 ]
 
@@ -910,6 +913,11 @@ def text_names_dataset(text, ds):
             if nc in _DS_NAME_CH and nc not in ".:":
                 continue
         return True
+
+
+def fail_verdict(fail):
+    """#185: werdykt nieudanego ostatniego biegu -- rc=8 (bez zamrozenia) to ostrzezenie."""
+    return "DEGRADED" if str(fail[0]) == "8" else "BLAD"
 
 
 def job_run_issue(data, j):
@@ -1738,7 +1746,7 @@ def build_relations(data, now):
             for j in sends:
                 fail, _disc = job_run_issue(data, j)
                 if fail:
-                    verdict = worst([verdict, "BLAD"])
+                    verdict = worst([verdict, fail_verdict(fail)])
                     vword = _(VERDICTS[verdict][0])
                     reasons.append(_(u"%s: ostatni przebieg %s rc=%s: %s") % (
                         (j.get("scope") or "?").split(":")[-1], fail[1], fail[0], fail[2] or _(u"zobacz cron.log")))
@@ -1950,7 +1958,7 @@ def build_jobs(data, now):
             sc = (j.get("scope") or "?").split(":")[-1]
             if fail:
                 fails.append((sc, fail))
-                v = "BLAD"
+                v = fail_verdict(fail)
             if disc:
                 discs.append((sc, disc))
         reasons = list(reasons0) + [_(u"ostatni przebieg %s rc=%s: %s") % (f[1], f[0], f[2] or _(u"zobacz cron.log"))
@@ -3413,7 +3421,8 @@ def rel_panel_pairs(row, data, now, ch):
         scs, f = fails[0]
         named = [s for s in scs if text_names_dataset(f[2] or "", s)]
         ds = named[0] if len(named) == 1 else u", ".join(scs)
-        pairs.append((_(u"Ostatni przebieg"), _(u"BŁĄD   %s   rc=%s%s") % (f[1], f[0], (u"   (+%d)" % (len(fails) - 1)) if len(fails) > 1 else u"")))
+        _w = _(u"OSTRZEŻENIE   %s   rc=%s%s") if str(f[0]) == "8" else _(u"BŁĄD   %s   rc=%s%s")
+        pairs.append((_(u"Ostatni przebieg"), _w % (f[1], f[0], (u"   (+%d)" % (len(fails) - 1)) if len(fails) > 1 else u"")))
         pairs.append((_(u"Przyczyna"), u"%s: %s" % (ds, f[2] or _(u"zobacz cron.log"))))
     elif last:
         w, note = transfer_word(last, now)
@@ -4012,7 +4021,7 @@ def rel_pairs(row, data, now, ch):
             if (row.get("rel") or {}).get("state") == "active":
                 _fail, _disc = job_run_issue(data, j)
                 if _fail:
-                    v = worst([v, "BLAD"])
+                    v = worst([v, fail_verdict(_fail)])
             srow, vol = job_stats_for(data, j, job_cron_label(j))
             if data.failed("stats"):
                 czas, gb = "?", "?"
