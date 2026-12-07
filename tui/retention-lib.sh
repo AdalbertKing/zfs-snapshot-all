@@ -94,7 +94,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
                  "ref": ("%s %s" % (here, unit)).strip(), "q": None, "family": fam or None,
                  "zero_ok": _os.environ.get("SRC_ZERO_OK") == "1"})
 json.dump({"title": sys.argv[3], "head": [_(u"SZCZEBEL"), _(u"TUTAJ (cel)"), _(u"U ŹRÓDŁA")], "rows": rows,
-           "note": [_(u"W źródle zostaje mniej migawek niż w celu kopii."),
+           "note": [_(u"Liczby u źródła mogą być mniejsze niż w celu kopii."),
                     _(u"Bez zmian = źródło jak cel. Pole wyboru = szczebel na źródle w ogóle.")]
                    + ([_(u"0 = po skopiowaniu nic z tego szczebla u źródła (baza kopii to inne szczeble).")]
                       if _os.environ.get("SRC_ZERO_OK") == "1" else [])},

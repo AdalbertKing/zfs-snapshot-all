@@ -277,6 +277,12 @@ vac_menu() {     # <tytuł> <bieżąca siatka> -> VAC_OUT; 1 = Wstecz
 }
 # Co źródło ma teraz dla odkurzacza -- wiersze do planu. Czyta migawki źródeł bez wykluczonych
 # z koszyka; pominięty dataset kończy bieg bez błędu, więc mówi o tym plan.
+# #156 (lab 2026-12-06): plan mówił tylko "dopóki źródło ich nie robi", gdy relacja źródła
+# (d30h24) w ogóle nie robi tygodniowych ani miesięcznych, a dla datasetu bez żadnej relacji
+# tak samo. Teraz czyta też zadania relacji tego hosta (list-jobs): rodzina, której żadne
+# zadanie nie stempluje w źródle, i źródło bez żadnej relacji są nazwane wprost. Zadanie
+# pasywne (bez prefiksu) bierze, co ma druga strona -- wtedy rodzin nie da się ustalić i
+# plan nic o nich nie twierdzi.
 vac_plan_notes() {
     local s lines kind a b x=()
     for s in ${XARGS[@]+"${XARGS[@]}"}; do case "$s" in --exclude-child=*) x+=("${s#--exclude-child=}") ;; esac; done
@@ -286,11 +292,31 @@ vac_plan_notes() {
         else zfs list -H -t snapshot -o name -d 1 "$s" >>"$TMPD/vacsnaps" 2>/dev/null; fi \
             || { echo "$(T 'UWAGA: nie udało się odczytać migawek źródła %s -- nie sprawdzono, co pójdzie na dysk' "$s")"; return 0; }
     done
-    lines=$("$PY" - "$TMPD/vacsnaps" "$VAC" "$(exfam_eff)" ${x[@]+"${x[@]}"} <<'PYEOF'
-import io, re, sys
+    "$ZB" list-jobs --json >"$TMPD/vacjobs.json" 2>/dev/null || : >"$TMPD/vacjobs.json"
+    lines=$("$PY" - "$TMPD/vacsnaps" "$VAC" "$(exfam_eff)" "$TMPD/vacjobs.json" "$SRCS" "$REC" ${x[@]+"${x[@]}"} <<'PYEOF'
+import io, json, re, sys
 fams = [t.rsplit(":", 1)[0] for t in sys.argv[2].split()]
 skip = [f for f in sys.argv[3].split(",") if f]
-xs = [re.compile(x) for x in sys.argv[4:]]
+srcs = [s for s in sys.argv[5].split(",") if s]
+rec = sys.argv[6] == "yes"
+xs = [re.compile(x) for x in sys.argv[7:]]
+try:
+    jobs = json.load(io.open(sys.argv[4], encoding="utf-8")).get("jobs") or []
+    jobs_ok = True
+except Exception:
+    jobs, jobs_ok = [], False
+
+
+def related(sc, jrec):
+    return any(sc == s or (rec and sc.startswith(s + "/")) or (jrec and s.startswith(sc + "/")) for s in srcs)
+
+
+mk = [j for j in jobs if j.get("section_kind") == "dataset" and related(j.get("scope") or "", bool(j.get("recursive")))]
+never = set()
+if jobs_ok and not mk:
+    never = set(fams)
+elif jobs_ok and all(j.get("prefix") for j in mk):
+    never = set(f for f in fams if not any((j.get("prefix") or "").startswith(f) for j in mk))
 have = {}
 for line in io.open(sys.argv[1], encoding="utf-8"):
     ds, _at, sn = line.strip().partition("@")
@@ -307,12 +333,18 @@ def keeps(sn):
 
 
 out = []
+if not jobs_ok:
+    out.append(("nojobs", "-", ""))
+elif not mk:
+    out.append(("norel", ", ".join(srcs), ""))
+else:
+    out.append(("nomake", ", ".join(f for f in fams if f in never), ""))
 bare = sorted(d for d in have if not any(keeps(s) for s in have[d]))
 live = sorted(d for d in have if d not in bare)
-gone = [f for f in fams if not any(s.startswith(f) for d in live for s in have[d])]
+gone = [f for f in fams if f not in never and not any(s.startswith(f) for d in live for s in have[d])]
 out.append(("gone", ", ".join(gone), ""))
 for f in fams:
-    if f not in gone:
+    if f not in gone and f not in never:
         out.append(("lack", f, some([d for d in live if not any(s.startswith(f) for s in have[d])
                                         and not all(s.startswith("replica_") for s in have[d])])))
 out.append(("bare", some(bare), ""))
@@ -327,6 +359,9 @@ PYEOF
     while IFS='|' read -r kind a b; do
         b="${b%$'\r'}"
         case "$kind" in
+            norel)  echo "$(T 'UWAGA: żadna relacja na tym hoście nie robi migawek w %s -- odkurzacz nic nie dostanie' "$a")" ;;
+            nomake) echo "$(T 'UWAGA: żadna relacja nie robi w źródle migawek: %s -- na dysku ich nie będzie' "$a")" ;;
+            nojobs) echo "$(T 'UWAGA: nie odczytano zadań relacji -- nie sprawdzono, czy któraś robi te migawki')" ;;
             gone)  echo "$(T 'UWAGA: źródło nie ma teraz migawek: %s -- na dysku ich nie będzie, dopóki źródło ich nie robi' "$a")" ;;
             lack)  echo "$(T 'UWAGA: bez migawek %s: %s' "$a" "$b")" ;;
             bare)  echo "$(T 'UWAGA: bez kopii, mają tylko pomijane migawki: %s' "$a")" ;;

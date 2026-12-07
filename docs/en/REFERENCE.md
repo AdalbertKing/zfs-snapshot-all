@@ -1146,7 +1146,7 @@ deliberately narrow: `-R`/`-F`/`-B`/`-n` are rejected because they have their ow
 (`recursive=`/`clear_cut=`) or section type (`-B` is what `[prune-bookmarks:]` is). Each option takes
 exactly one value: a port is a number, any other value only letters, digits and `. _ / @ : = , + -`
 (the value is written into the cron line). An `-O` in a config -- here and in `flags` -- may set only
-these ssh options (any letter case): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/null`, `CheckHostIP`, `ConnectTimeout`, `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`, `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`. The engines put `-O` first, and ssh keeps
+these ssh options (any letter case): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/null`, `CheckHostIP`, `ConnectTimeout`, `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`, `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`, each with a value in the form ssh takes for it (yes/no, a number, a time, a fixed word such as `auto` or `inet`, one name -- `CheckHostIP=no,StrictHostKeyChecking=no` is refused, #168). The engines put `-O` first, and ssh keeps
 the first value, so anything else could switch off the pinned host-key check or run a command
 (`StrictHostKeyChecking`, `ProxyCommand`, ...); the engines' own `-O` on the command line is not
 limited. On a scope with

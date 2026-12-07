@@ -1135,8 +1135,11 @@ while :; do
         P_TIERS=("${RARGS[@]}"); P_RARGS=(); P_SARGS=(); P_EDIT=(); P_FP="$FP_ANS"
         continue 2
     fi
-    if [ "$step" -eq 2 ] && [ "$SNAPONLY" -eq 1 ]; then
+    if [ "$step" -eq 2 ] && { [ "$SNAPONLY" -eq 1 ] || [ "$NOCOPY" -eq 1 ]; }; then
         # Bez okna "w źródle kopii": szablon relacji snaponly sam jest retencją źródła.
+        # #158 (lab 2026-12-06): migawki lokalne (bez celu) też -- źródło jest jedyną stroną,
+        # więc okno "TUTAJ (cel) / U ŹRÓDŁA" i ostrzeżenie "nadpisze liczby w źródle" nie mają
+        # sensu (pokazywały 24/24, 30/30 i "w źródle zostaje mniej").
         : >"$TMPD/srcargs"; SRCPROF=""
     elif [ "$step" -eq 2 ]; then
         if [ "$ACTION" = szablon ]; then

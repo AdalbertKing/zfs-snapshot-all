@@ -1163,7 +1163,7 @@ cyklu i jest odrzucany.
 (`recursive=`/`clear_cut=`) albo własny typ sekcji (`-B` to właśnie `[prune-bookmarks:]`). Każda opcja
 ma dokładnie jedną wartość: port to liczba, pozostałe wartości tylko litery, cyfry i `. _ / @ : = , + -`
 (wartość trafia do linii crona). `-O` w configu -- tu i w `flags` -- może ustawić tylko te opcje ssh
-(wielkość liter dowolna): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/null`, `CheckHostIP`, `ConnectTimeout`, `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`, `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`. Silniki dają `-O` na początek, a ssh bierze pierwszą
+(wielkość liter dowolna): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/null`, `CheckHostIP`, `ConnectTimeout`, `ConnectionAttempts`, `ServerAliveInterval`, `ServerAliveCountMax`, `ControlMaster`, `ControlPersist`, `IPQoS`, `AddressFamily`, `Port`, `Compression`, każda z wartością w postaci, którą ssh dla niej przyjmuje (yes/no, liczba, czas, stałe słowo jak `auto` czy `inet`, jedna nazwa -- `CheckHostIP=no,StrictHostKeyChecking=no` jest odrzucane, #168). Silniki dają `-O` na początek, a ssh bierze pierwszą
 wartość, więc każda inna mogłaby wyłączyć przypięty klucz hosta albo uruchomić polecenie
 (`StrictHostKeyChecking`, `ProxyCommand`, ...); własne `-O` silników w linii poleceń nie jest
 ograniczone. Na zakresie

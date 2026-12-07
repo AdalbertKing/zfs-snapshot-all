@@ -5632,6 +5632,9 @@ cat > "$RP/bin/zb" <<'EOF'
 printf '%s\n' "$*" >> "${NR_DIR:?}/zb.log"
 case "$1" in
     list-replicas) if [ -n "${RP_REPS:-}" ]; then printf '%s\n' "$RP_REPS"; else echo '{"replicas":[]}'; fi ;;
+    # #156: zadania relacji dla planu odkurzacza; domyslnie relacja robi dobowe, tygodniowe i miesieczne.
+    list-jobs) if [ -n "${RP_JOBS:-}" ]; then printf '%s\n' "$RP_JOBS"
+               else echo '{"jobs":[{"section_kind":"dataset","scope":"hdd/backups/192.168.28.96/hdd/vm","prefix":"automated_daily_","recursive":true},{"section_kind":"dataset","scope":"hdd/backups/192.168.28.96/hdd/vm","prefix":"automated_weekly_","recursive":true},{"section_kind":"dataset","scope":"hdd/backups/192.168.28.96/hdd/vm","prefix":"automated_monthly_","recursive":true}]}'; fi ;;
     status) echo '{"relations":[{"name":"pve11b","state":"active","managed_datasets":["hdd/backups/192.168.28.96/hdd/vm"]}]}' ;;
     list-datasets) if [ -n "${RP_SNAPS:-}" ]; then
                        echo '{"datasets":[{"name":"hdd","snapshots":0},{"name":"hdd/backups","snapshots":12},{"name":"hdd/data","snapshots":0},{"name":"hdd/data/mail","snapshots":3},{"name":"hdd/data/docs","snapshots":0}]}'
@@ -5937,6 +5940,24 @@ if has "$V42_WT" 'UWAGA: źródło nie ma teraz migawek: automated_monthly --' \
     ok "odkurzacz: plan wymienia brak szczebla (calkiem i w jednym datasecie), dataset bez kopii i inne rodziny"
 else
     bad "odkurzacz: uwagi planu" "$(printf '%s\n' "$V42_WT" | grep -E 'UWAGA|Inne' | tail -6 | cut -c1-250)" "$(cat "$RP/err")"
+fi
+# #156 (lab 2026-12-06): relacja zrodla (d30h24) robi tylko godzinowe i dobowe -> plan mowi, ze
+# tygodniowych i miesiecznych zadna relacja nie robi (a nie "dopoki zrodlo ich nie robi"); zrodlo bez
+# zadnej relacji -> plan mowi to wprost; relacja pasywna (bez prefiksu) -> rodzin nie zgaduje.
+V156_S="RP_VSNAPS=$V42_B/a@automated_hourly_1\n$V42_B/a@automated_daily_1"
+V156_J='{"jobs":[{"section_kind":"dataset","scope":"hdd/backups/192.168.28.96/hdd/vm","prefix":"automated_hourly_","recursive":true},{"section_kind":"dataset","scope":"hdd/backups/192.168.28.96/hdd/vm","prefix":"automated_daily_","recursive":true}]}'
+rp_vac "$V42_3" "0 4 * * *" "$V156_S" "RP_JOBS=$V156_J"; V156_A="$V42_WT"
+rp_vac "$V42_3" "0 4 * * *" "$V156_S" 'RP_JOBS={"jobs":[]}'; V156_B="$V42_WT"
+rp_vac "$V42_3" "0 4 * * *" "$V156_S" 'RP_JOBS={"jobs":[{"section_kind":"dataset","scope":"hdd/backups","prefix":"","recursive":true}]}'; V156_C="$V42_WT"
+if has "$V156_A" 'UWAGA: żadna relacja nie robi w źródle migawek: automated_weekly, automated_monthly --' \
+   && ! has "$V156_A" 'UWAGA: źródło nie ma teraz migawek' \
+   && has "$V156_B" 'UWAGA: żadna relacja na tym hoście nie robi migawek w hdd/backups --' \
+   && ! has "$V156_B" 'UWAGA: źródło nie ma teraz migawek' \
+   && has "$V156_C" 'UWAGA: źródło nie ma teraz migawek: automated_weekly, automated_monthly --' \
+   && ! has "$V156_C" 'żadna relacja'; then
+    ok "#156 odkurzacz: plan nazywa rodziny, ktorych zadna relacja nie robi, i zrodlo bez relacji; przy relacji pasywnej nie zgaduje"
+else
+    bad "#156 odkurzacz: plan wobec relacji zrodla" "$(printf '%s\n' "$V156_A" | grep -E 'UWAGA' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$V156_B" | grep -E 'UWAGA' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$V156_C" | grep -E 'UWAGA' | tail -3 | cut -c1-200)"
 fi
 # komplet szczebli -> zadnej uwagi; nieudany odczyt -> uwaga, nie cisza; 3 lata przechodzi
 rp_vac "$V42_3" "0 4 * * *" "RP_VSNAPS=$V42_B/a@automated_daily_1\n$V42_B/a@automated_weekly_1\n$V42_B/a@automated_monthly_1"
@@ -7519,6 +7540,22 @@ if has "$ERW" 'Uwaga: szablon nadpisze liczby w źródle' && has "$ERW" 'dobowe 
     ok "edit-relation: X24 -- Uzyj szablonu ostrzega, ze nadpisze liczby zrodla (dobowe 7 -> 30), plan to powtarza"
 else
     bad "edit-relation: X24 ostrzezenie" "rc=$ERRC" "$(grep -F 'nadpisze' "$ER/wt.log" | cut -c1-300)" "$(tail -3 "$ER/err")"
+fi
+# #158 (lab 2026-12-06): relacja MIGAWKI LOKALNE (mode=local, bez celu) -- po wyborze szablonu nie
+# ma okna "Retencja: W ŹRÓDLE KOPII" ani ostrzezenia "szablon nadpisze liczby w zrodle": zrodlo jest
+# jedyna strona (pokazywalo 24/24, 30/30 i "w zrodle zostaje mniej"). Kontrola: X24 wyzej (relacja
+# z kopia) dalej ma oba okna.
+EROUT=$(ER_MODE=local ER_PEER=- er_run "0${T}harmon
+0${T}d30h24
+0${T}wykonaj
+0${T}
+"); ERRC=$?
+ERW=$(cat "$ER/wt.log")
+if grep -q '^edit-relation r1 --profile=d30h24' "$ER/zb.log" && ! grep -q -- '--src-tier' "$ER/zb.log" \
+   && ! has "$ERW" 'W ŹRÓDLE KOPII' && ! has "$ERW" 'Uwaga: szablon nadpisze liczby w źródle'; then
+    ok "edit-relation: #158 -- migawki lokalne: szablon bez okna retencji zrodla i bez ostrzezenia o nadpisaniu"
+else
+    bad "edit-relation: #158 migawki lokalne" "rc=$ERRC" "$(cat "$ER/zb.log")" "$(grep -oE -- '--title ~ [^~]*' "$ER/wt.log" | tr '\n' ';' | cut -c1-400)" "$(tail -3 "$ER/err")"
 fi
 # U65: 's' w oknie relacji (EDIT_DO=zapisz) = od razu "Zapisz jako szablon"; po nim koniec, bez karty.
 EROUT=$(EDIT_DO=zapisz er_run "0${T}r1-szablon
