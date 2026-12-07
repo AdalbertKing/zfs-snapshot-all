@@ -275,7 +275,8 @@ Usage:
                                                        and shown; a GUESSED target will not install under --yes
                                     --target='':      NOTHING IS COPIED. Each tier creates its
                                                        family on the source and prunes it in place;
-                                                       no dst is written and no target retention is
+                                                       dst is written BLANK (no [defaults] dst can
+                                                       turn it into a copy) and no target retention is
                                                        emitted. Omitted still means "propose one",
                                                        so this has to be said out loud -- and it is
                                                        refused under --yes, because an empty target
@@ -11084,10 +11085,13 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
                 profile_emit "$PROFILE_DS_FILE"
             fi
             [ "$lb_block" -eq 1 ] || [ -z "${LB_SEND[$r]}" ] || echo "	send_schedule = ${LB_SEND[$r]}"
-            # No `dst` line at all when nothing is copied. gen-cron reads an
-            # absent dst as "create a snapshot and transfer nothing" -- the
-            # same shape a hand-written single-host config has always used.
-            [ "$no_copy" -eq 0 ] && echo "	dst          = $target"
+            # Nothing copied -> a BLANK `dst =`, never no line. gen-cron resolves dst
+            # section -> template -> [defaults], so an absent line inherited a
+            # [defaults] dst left by another relationship and the snapshot-only
+            # relationship ran a full copy (field, 2026-12-07: 803G onto the source's
+            # own pool). The blank line is the override gen-cron's header names; it
+            # still renders the one-argument snapshot.
+            if [ "$no_copy" -eq 0 ]; then echo "	dst          = $target"; else echo "	dst          ="; fi
             # One declaration scopes the snapshot, the inline prune and the
             # monitor (gen-cron, REV-20260807-054).
             [ -n "$lb_recursion" ] && echo "	recursive    = $lb_recursion"
