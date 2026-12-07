@@ -2760,6 +2760,31 @@ if hasE "$LOKN" '^║ lok +migawki lokalne +lokalnie +działa ' && hasE "$LOKN" 
 else
     bad "relacje: migawki lokalne" "$LOKN"
 fi
+# REV-20261207-B03 #160 (lab 2026-12-06): migawki lokalne po udanych biegach -- panel mowil
+# "Ostatni przebieg: brak wpisu w historii transferów" obok "Wywołania 1, błędów 0": linia
+# migawki nie pisze historii transferow, a jej bieg jest w job-stats. Kontrola: bez job-stats
+# panel mowi to co dawniej.
+"$PY" - "$LOKD" <<'PYEOF3'
+import json, sys
+d = sys.argv[1]
+j = json.load(open(d + "/list-jobs.json", encoding="utf-8"))
+for x in j["jobs"]:
+    if x.get("label") == "lok":
+        x["cron_lines"] = ['1 * * * * /x/zfs-job.sh "h hourly snapshot (lok)" -- /x/snapget.sh -s -m "h_automated_hourly_" "rpool/data"']
+        x["tier"] = "hourly"
+json.dump(j, open(d + "/list-jobs.json", "w", encoding="utf-8"))
+json.dump({"window_days": 7, "jobs": [{"label": "hourly snapshot (lok)", "runs": 1, "failures": 0, "warnings": 0,
+           "avg_s": 1, "max_s": 1, "total_s": 1, "last_s": 1, "last_rc": 0, "last_at": "2026-12-06 09:01"}]},
+          open(d + "/stats.json", "w", encoding="utf-8"))
+PYEOF3
+LOK160="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --stats "$LOKD/stats.json" --screen relacje --width 120 --height 40 2>&1)"
+LOK160N="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --screen relacje --width 120 --height 40 2>&1)"
+if hasE "$LOK160" 'Ostatni przebieg +OK   2026-12-06 09:01' && hasE "$LOK160" 'Wywołania +1, błędów 0' && ! has "$LOK160" 'brak wpisu w historii' \
+   && hasE "$LOK160N" 'Ostatni przebieg +brak wpisu w historii'; then
+    ok "#160 relacje: migawki lokalne -- ostatni przebieg z job-stats (OK, kiedy), nie 'brak wpisu w historii transferów'; bez job-stats jak dawniej"
+else
+    bad "#160 relacje: ostatni przebieg migawek lokalnych" "$(printf '%s\n' "$LOK160" | grep -E 'Ostatni|Wywołania')" "bez stats: $(printf '%s\n' "$LOK160N" | grep -E 'Ostatni|Wywołania')"
+fi
 rm -rf "$LOKD"
 
 # RELACJA SNAPONLY na F3/F2 (REV-20261017-152 runda 3): rekord mode=snaponly, zadania

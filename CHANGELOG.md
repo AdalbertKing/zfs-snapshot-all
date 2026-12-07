@@ -6,6 +6,24 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Report rows, counts and cadence; last run of local snapshots (REV-20261207-B03)
+
+- **Two cron lines with the same label are no longer one dataset.** The run logs know a
+  run only by its label, so two lines sharing one ("pve0-data" for hdd/data and rpool/data)
+  are one row. The row named only the first line's dataset beside both lines' runs. It now
+  names the datasets of every line, sums their volume, and says "(2 linie crona)".
+- **The report counts replicas apart from relations.** The subject said "OK, 2 relacje"
+  for one relation and one replica; it says "OK, 1 relacja, 1 replika", and the table
+  header is "RELACJA / REPLIKA" when there is a replica.
+- **The cadence line names where the value came from**: the environment, settings.ini
+  (`[alerts] all_ok_mail`), the conf file or the default. It always said
+  /etc/zfs-alert.conf.
+- **GUI: the last run of local snapshots.** A snapshot-only relation writes no transfer
+  record, so F3 said "no entry in the transfer history" beside "Calls 1, errors 0". It
+  shows the last run from the cron logs now.
+- **No "/proc/N/cmdline: No such file" lines in cron.log** from the report when a process
+  ends while the list of running jobs is read.
+
 ### Interrupted runs, retry, restore, export and warnings (REV-20261207-B02)
 
 - **A run that was killed is no longer invisible.** A job killed in the middle (kill -9, a

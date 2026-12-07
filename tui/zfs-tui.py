@@ -1665,7 +1665,8 @@ def rel_type(peer, dirs, mode=None, target=None):
 def rel_stats(data, jobs):
     """Suma po zadaniach wysylki: biegi, bledy, czas o/s/m, wolumen (job-stats)."""
     sends = [j for j in jobs if j.get("section_kind") in SEND_KINDS]
-    out = {"runs": 0, "fails": 0, "warns": 0, "last": -1, "avg": -1, "max": -1, "vol": None, "sends": len(sends)}
+    out = {"runs": 0, "fails": 0, "warns": 0, "last": -1, "avg": -1, "max": -1, "vol": None, "sends": len(sends),
+           "last_at": "", "last_rc": None}
     if data.failed("stats") or not sends:
         return out
     avg_w, seen = 0.0, set()
@@ -1683,6 +1684,8 @@ def rel_stats(data, jobs):
         avg_w += float(srow.get("avg_s") or 0) * r
         out["last"] = max(out["last"], int(srow.get("last_s") if srow.get("last_s") is not None else -1))
         out["max"] = max(out["max"], int(srow.get("max_s") if srow.get("max_s") is not None else -1))
+        if r and (srow.get("last_at") or "") > out["last_at"]:
+            out["last_at"], out["last_rc"] = srow.get("last_at") or "", srow.get("last_rc")
     if out["runs"]:
         out["avg"] = int(round(avg_w / out["runs"]))
     return out
@@ -3432,6 +3435,12 @@ def rel_panel_pairs(row, data, now, ch):
         if note:
             txt += u"   " + note
         pairs.append((_(u"Ostatni przebieg"), txt))
+    elif (row.get("stats") or {}).get("last_at"):
+        # #160 (lab 2026-12-06): a snapshot-only relation writes no transfer record, so the panel
+        # said "brak wpisu w historii transferów" beside "Wywołania 1, błędów 0". Its last run is
+        # in the cron log, the same job-stats the calls line reads.
+        _st = row["stats"]
+        pairs.append((_(u"Ostatni przebieg"), u"%s   %s" % (rc_word(_st.get("last_rc")), _st["last_at"])))
     else:
         pairs.append((_(u"Ostatni przebieg"), _(u"brak wpisu w historii transferów")))
     pairs.append((_(u"Następny"), fmt_full(row["next_epoch"]) if row["next_epoch"] and not rel.get("paused_local") else row["next"]))
