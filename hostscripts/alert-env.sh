@@ -129,6 +129,13 @@ _restore_env() {
     return 0
 }
 _restore_env
+# #164 (lab 2026-12-06): WHERE THE DIGEST CADENCE CAME FROM. The report said "ZFS_DIGEST_QUIET=daily
+# w /etc/zfs-alert.conf" for a value from the environment. Same precedence as above:
+# the environment over settings.ini over the conf file; none of them = the default.
+ZFS_DIGEST_QUIET_SRC="wartosc domyslna"
+[ -n "$CONF" ] && _alert_conf_read "$CONF" 2>/dev/null | grep -q '^ZFS_DIGEST_QUIET	' && ZFS_DIGEST_QUIET_SRC="z $CONF"
+[ -n "$(_zs alerts all_ok_mail)" ] && ZFS_DIGEST_QUIET_SRC="z $_ZS_FILE ([alerts] all_ok_mail)"
+[ -n "$_E_QUIET" ] && ZFS_DIGEST_QUIET_SRC="ze zmiennej srodowiska"
 
 # WHICH INSTALLATION A MAIL IS ABOUT (owner 2026-11-07, six collectors to deploy; schema
 # accepted 2026-11-25 for a hundred collectors): "pve0" alone exists in several firms, so

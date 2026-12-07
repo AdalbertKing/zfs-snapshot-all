@@ -19318,9 +19318,9 @@ jobstats_cache_write() {   # <file> <content> -- best effort; a failure only lea
 # read (hidepid): an unseen process is not a dead one. JOB_PROC_ROOT is the test override.
 job_live_args() {
     local pr="${JOB_PROC_ROOT:-/proc}" f
-    [ -n "$(tr -d '\0' < "$pr/1/cmdline" 2>/dev/null)" ] || return 1
+    [ -n "$(tr -d '\0' 2>/dev/null < "$pr/1/cmdline")" ] || return 1
     for f in "$pr"/[0-9]*/cmdline; do
-        tr '\0' '\n' < "$f" 2>/dev/null | awk 'seen { print; next } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
+        tr '\0' '\n' 2>/dev/null < "$f" | awk 'seen { print; next } /(^|\/)zfs-job\.sh$/ { seen = 1 }'
     done
     return 0
 }
