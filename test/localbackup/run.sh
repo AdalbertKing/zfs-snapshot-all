@@ -2355,14 +2355,34 @@ for _p in default y5m12d31h24-gfs; do
         bad "132/$_p: --target='' plans a one-argument snapshot AND its retention" \
             "rc=$rc snapsend=$_snap delsnaps=$_prune"
     fi
-    # ...and nothing that copies: no dst on the section this run writes, and no
-    # target-side prune section, because there is no target to bound.
-    if grep -q 'dst' <<<"$(printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p')"; then
-        bad "132/$_p: the no-copy section carries no dst" "$(printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p')"
+    # ...and nothing that copies: the section's dst is BLANK (an explicit override of any
+    # [defaults] dst, field 2026-12-07) and never names a target.
+    _sec="$(printf '%s\n' "$out" | sed -n '/^\[dataset:rpool\/data\]/,/^\[/p')"
+    if grep -qE '^[[:space:]]*dst[[:space:]]*=[[:space:]]*$' <<<"$_sec" && ! grep -qE '^[[:space:]]*dst[[:space:]]*=[[:space:]]*[^[:space:]]' <<<"$_sec"; then
+        ok "132/$_p: the no-copy section carries a blank dst, no target"
     else
-        ok "132/$_p: the no-copy section carries no dst"
+        bad "132/$_p: the no-copy section carries a blank dst, no target" "$_sec"
     fi
 done
+
+# ---- no-copy under a [defaults] dst (field, 2026-12-07) -----------------------
+#
+# A field host: a snapshot-only relationship (GUI "migawki lokalne", --no-copy) was
+# installed into a config whose [defaults] still carried a dst from a deleted
+# relationship. The section had no dst line, gen-cron resolves dst section -> template
+# -> [defaults], and the cron got snapget.sh "<src>" "<that dst>": a full 803G copy onto
+# the source's own pool, while the plan said "nothing is copied".
+printf '[defaults]\n\thost_label = lb\n\tdst = hdd/backups/old\n' >"$WORK/nocopy-def.conf"
+out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" \
+        CLIENTS_DIR="$(mktemp -d)" bash "$ZB" --source=rpool/data --target='' --profile=default --recursive=flat --name=lb --config="$WORK/nocopy-def.conf" 2>&1 )"; rc=$?
+_cp="$(printf '%s\n' "$out" | grep -cE '(snapget|snapsend)\.sh .*"rpool/data" "hdd/backups/old"')"
+_one="$(printf '%s\n' "$out" | grep -cE 'snapsend\.sh .*"rpool/data"$')"
+if [ "$rc" -eq 0 ] && [ "$_cp" -eq 0 ] && [ "$_one" -ge 1 ]; then
+    ok "no-copy: a [defaults] dst does not turn the snapshot-only relationship into a copy"
+else
+    bad "no-copy: a [defaults] dst does not turn the snapshot-only relationship into a copy" "rc=$rc copy-lines=$_cp one-arg=$_one
+$(printf '%s\n' "$out" | grep -E 'snapget|snapsend|FATAL' | head -5)"
+fi
 
 # ---- luka A' (2026-09-25): --target='' --recursive covers the children ------
 #

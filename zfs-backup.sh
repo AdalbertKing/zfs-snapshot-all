@@ -11084,10 +11084,13 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
                 profile_emit "$PROFILE_DS_FILE"
             fi
             [ "$lb_block" -eq 1 ] || [ -z "${LB_SEND[$r]}" ] || echo "	send_schedule = ${LB_SEND[$r]}"
-            # No `dst` line at all when nothing is copied. gen-cron reads an
-            # absent dst as "create a snapshot and transfer nothing" -- the
-            # same shape a hand-written single-host config has always used.
-            [ "$no_copy" -eq 0 ] && echo "	dst          = $target"
+            # Nothing copied -> a BLANK `dst =`, never no line. gen-cron resolves dst
+            # section -> template -> [defaults], so an absent line inherited a
+            # [defaults] dst left by another relationship and the snapshot-only
+            # relationship ran a full copy (field, 2026-12-07: 803G onto the source's
+            # own pool). The blank line is the override gen-cron's header names; it
+            # still renders the one-argument snapshot.
+            if [ "$no_copy" -eq 0 ]; then echo "	dst          = $target"; else echo "	dst          ="; fi
             # One declaration scopes the snapshot, the inline prune and the
             # monitor (gen-cron, REV-20260807-054).
             [ -n "$lb_recursion" ] && echo "	recursive    = $lb_recursion"
