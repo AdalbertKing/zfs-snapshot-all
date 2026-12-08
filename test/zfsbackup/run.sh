@@ -9595,6 +9595,34 @@ if [ "$got" = "$want" ] && [ "$landing" = 1 ] && [ "$prunes" = 1 ] && [ "$legacy
 else
     bad "set-datasets: relation_rewrite_sections" "got:  $got" "want: $want" "landing=$landing prunes=$prunes legacy=$legacy other=$other"
 fi
+# #189 (field 2026-12-07): a dataset added to a relationship is monitored from its addition.
+# Its sections get monitor_since = now; the datasets already there get none; a later rewrite
+# keeps a section's own value and never copies the sibling's onto another dataset.
+got189=$(bash -c "$sd_fn
+date() { echo 1800000000; }
+relation_rewrite_sections '$SD/c.conf' bk '$SD/bk.tsv' 'hdd/media' > '$SD/m1.conf' || exit 9
+date() { echo 1800009999; }
+printf 'hdd/data\tno\nhdd/data/db\tflat\nhdd/media\tflat\nhdd/late\tflat\n' > '$SD/bk2.tsv'
+relation_rewrite_sections '$SD/m1.conf' bk '$SD/bk2.tsv' 'hdd/late' > '$SD/m2.conf' || exit 9" 2>&1)
+ms() { awk -v h="[$2]" '$0 == h {f=1; next} /^\[/ {f=0} f && /monitor_since/ {sub(/.*= */, ""); print}' "$1" | tr '\n' ','; }
+r189="$(ms "$SD/m1.conf" 'dataset:hdd/backups/10.0.0.2/hdd/media')|$(ms "$SD/m1.conf" 'prune:acc@10.0.0.2:hdd/media')|$(ms "$SD/m1.conf" 'dataset:hdd/backups/10.0.0.2/hdd/data')"
+r189b="$(ms "$SD/m2.conf" 'dataset:hdd/backups/10.0.0.2/hdd/media')|$(ms "$SD/m2.conf" 'dataset:hdd/backups/10.0.0.2/hdd/late')|$(ms "$SD/m2.conf" 'dataset:hdd/backups/10.0.0.2/hdd/data')"
+if [ -z "$got189" ] && [ "$r189" = "1800000000,|1800000000,|" ] && [ "$r189b" = "1800000000,|1800009999,|" ]; then
+    ok "set-datasets #189: the added dataset's sections start its monitor now; the others get none; a rewrite keeps it and does not copy it"
+else
+    bad "set-datasets #189: monitor_since of an added dataset" "rc/out: $got189" "first: $r189" "second: $r189b"
+fi
+# gen-cron: the LATER of the section's and the template's monitor_since counts.
+rms_fn=$(sed -n '/^resolve_monitor_since() {/,/^}/p' "$REPO/gen-cron.sh")
+r189g=$(bash -c "declare -A I; I[s]=1800000500; I[t]=1800000000; I[u]=1800009000
+ini_has() { [ -n \"\${I[\$1]+x}\" ]; }; ini_get() { printf '%s' \"\${I[\$1]}\"; }; die() { echo DIE; exit 1; }
+$rms_fn
+printf '%s,' \"\$(resolve_monitor_since s t c)\" \"\$(resolve_monitor_since s u c)\" \"\$(resolve_monitor_since x t c)\" \"\$(resolve_monitor_since s x c)\" \"\$(resolve_monitor_since x y c)\"")
+if [ "$r189g" = "1800000500,1800009000,1800000000,1800000500,," ]; then
+    ok "gen-cron #189: monitor_since = the later of section and template; either alone as before; none = no -S"
+else
+    bad "gen-cron #189: resolve_monitor_since" "$r189g"
+fi
 out=$(bash "$ZFSBACKUP" set-datasets 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh set-datasets NAME --dataset=DS:flat|no'; then
     ok "set-datasets: without a target list it refuses with its usage, nothing read"
