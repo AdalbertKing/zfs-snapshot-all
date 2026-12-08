@@ -987,7 +987,8 @@ rm -f "$SYNCFILE" "$STATE/rep.imported-by-us"
 # L8e. #153 (lab 2026-12-06): THE ENGINE'S rc 0 IS NOT A COPY. A source with no snapshot yet
 #      makes the engine say "nothing to copy" and succeed; the medium was marked current and
 #      the age monitor stayed green on an empty disk. Current needs the medium to hold a
-#      snapshot of the family under .../<source> for every source -- on the export path
+#      snapshot of the family under .../<source> for at least one source (#205; was: every
+#      source) -- on the export path
 #      (this run imported it) and on the found-imported path alike.
 l8e() {   # <name> <want: current|not> <MED_SNAPS> <found: 0|1> <detach args...>
     local n="$1" want="$2" ms="$3" found="$4" out; shift 4

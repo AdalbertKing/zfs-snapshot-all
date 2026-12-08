@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A replica with a source that has no snapshot (REV-20261208-B18)
+
+- **One copied source makes the medium current.** Since 1.0.46 a replica was marked current only
+  when the medium held a copy of every source, so a source with no snapshot of its own (an empty
+  `rpool/data`) left the relationship never current, and its age monitor counted from the last run
+  before. Now one copied source is enough; each run names the sources with nothing on the medium.
+  A medium with no copy of any source is still not marked current.
+
 ### Snapshots-only relationships, replica history, a reused snapshot name (REV-20261208-B17)
 
 - **Old snapshots-only local relationships stop copying at update.** A no-copy section written before
