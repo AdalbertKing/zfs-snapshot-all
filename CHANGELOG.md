@@ -38,9 +38,11 @@ when they change how the tool is used.
   for a name the run is about to receive. It never happens for a Proxmox-reserved name, or for a
   snapshot newer than the copy's base. Both sides are read again just before the rename.
   A vacuum replica keeps 7 such copies per dataset (`prev_:N` in its vacuum field sets
-  another number). The vacuum prunes only a `prev_` snapshot whose name ends in its own GUID
-  (`delsnaps.sh -S`). Any other `prev_` snapshot is kept. A delegated account without the ZFS
-  `rename` permission gets a failed run, and nothing on the medium changes.
+  another number). The vacuum prunes only a `prev_` snapshot that the rename marked with a locally set
+  `zfsbackup:s1-prev` property, and whose name matches that mark and its own GUID
+  (`delsnaps.sh -S`). Any other `prev_` snapshot is kept, including a copy that arrived with
+  the mark. A delegated account without the ZFS
+  `userprop` and `rename` permissions gets a failed run, and nothing on the medium changes.
 
 ### Hidden host templates retired, snaponly monitor start (REV-20261208-B16)
 

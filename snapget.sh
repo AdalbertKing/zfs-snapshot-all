@@ -810,8 +810,15 @@ s1_rename_collisions() {   # <src> <tgt> <ruser> <rhost> <tgt_base_guid> <first>
             && [[ $'\n'"$t" != *$'\n'"$new"$'\t'* ]] && [[ $'\n'"$s"$'\n' != *$'\t'"$g"$'\n'* ]] || {
             log 0 "#S1: '${tgt}@${n}' changed or could not be read again before the rename -- nothing renamed; NO transfer for this dataset"
             return 1; }
+        # The positive mark (round 3 repair): the vacuum's delsnaps -S prunes only a snapshot whose
+        # LOCALLY set zfsbackup:s1-prev names it -- set here, before the rename, so a copy that
+        # carries the property arrives "received", not "local", and is never disposable.
+        if ! zfs set "zfsbackup:s1-prev=${n}" "${tgt}@${n}"; then
+            log 0 "#S1: could not mark '${tgt}@${n}' with zfsbackup:s1-prev (a delegated account needs the 'userprop' permission) -- nothing renamed; NO transfer for this dataset"
+            return 1
+        fi
         if ! zfs rename "${tgt}@${n}" "${tgt}@${new}"; then
-            log 0 "#S1: could not rename '${tgt}@${n}' to '@${new}' (a delegated account needs the 'rename' permission) -- nothing changed; NO transfer for this dataset"
+            log 0 "#S1: could not rename '${tgt}@${n}' to '@${new}' (a delegated account needs the 'rename' permission) -- not renamed; its zfsbackup:s1-prev mark alone makes nothing disposable; NO transfer for this dataset"
             return 1
         fi
         now=$(get_snapshot_guid "$tgt" "$new") && [ "$now" = "$g" ] && t=$(get_snapshot_guids "$tgt") \
