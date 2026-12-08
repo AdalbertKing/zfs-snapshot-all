@@ -6,6 +6,16 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Prune log noise and floor ownership (REV-20261208-B13)
+
+- **Prune logs say what matters.** A prune that finds nothing of its family no longer writes
+  "No snapshots found ..." for every dataset and tier on every run (`-v` still shows it). A replica
+  prune skipping a medium dataset that does not exist yet no longer prints zfs's own "cannot open ..."
+  before its SKIPPED line; a real listing failure still shows it.
+- **A reserved-prefix floor follows its relationship's template.** After a template change, an
+  `[excluded:]` floor with the same `keep` is marked as the new template's when no other relationship
+  on the host still uses the old one. With another relationship still on it, the marker stays.
+
 ### Owner notes, small defects (REV-20261208-B12)
 
 - **F2 history moves at once.** The history view (Ctrl-K) re-read every engine statistics record for
