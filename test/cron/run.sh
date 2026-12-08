@@ -2601,7 +2601,7 @@ printf '[defaults]\n\thost_label = f\n[replica:vac]\n\tsource = tank/a\n\tdst = 
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vac)')
 check "PVAC1 vacuum renders rc=0: snapget -e -R without -M, then delsnaps per family on usb/rep/tank/a only after a good copy" "0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_daily" -M30; m=\$?; }')"
+      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_daily" -M30 && /R/delsnaps.sh -A -R -S "usb/rep/tank/a" "prev_" -M7; m=\$?; }')"
 check "PVAC1b the vacuum line parses as shell" "0" \
       "$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
 # Each case starts from the same good config and must be refused for ITS reason (the
@@ -2629,6 +2629,8 @@ vacuum = automated_hourly:1000000|from 1 to 999999
 vacuum = auto;id:3|letters, digits, dot
 vacuum = automated_hourly|expected <family>:<count>
 vacuum = automated_daily:3 automated_daily_x:4|one is the start of the other
+vacuum = p:3 automated_hourly:2|one is the start of the other
+vacuum = prev_x:3|one is the start of the other
 keep = 3|keep
 flags = -E __replicate_ -M|vacuum with -M
 flags = -eM|vacuum with -M
@@ -2639,6 +2641,13 @@ cp "$FOR/vac-base.conf" "$FOR/c.conf"
 fo=$(for_run); frc=$?
 check "PVAC2 control: the same base config renders (rc 0, one replica line)" "0:1" \
       "$frc:$(printf '%s\n' "$fo" | grep -c 'replica copy (vac)')"
+# #S1 (REV-20261208-B17): prev_:N sets the count of the renamed copies (default 7, PVAC1);
+# it is the -S family, never a plain one, and the default does not repeat.
+sed -i "s/^\tvacuum = .*/\tvacuum = automated_hourly:48 prev_:9/" "$FOR/c.conf"
+fo=$(for_run); frc=$?
+_l=$(printf '%s\n' "$fo" | grep 'replica copy (vac)')
+check "PVACS prev_:9 renders the -S prune with -M9, once, and no plain prev_ family" "0:1:1:0" \
+      "$frc:$(printf '%s' "$_l" | grep -c -- '-S "usb/rep/tank/a" "prev_" -M9; m='):$(printf '%s' "$_l" | grep -o 'prev_' | grep -c .):$(printf '%s' "$_l" | grep -c -- '-M7')"
 printf '[defaults]\n\thost_label = f\n[replica:vm]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\tvacuum = automated_hourly:24\n' > "$FOR/c.conf"
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vm)')

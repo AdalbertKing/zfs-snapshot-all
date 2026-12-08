@@ -3632,7 +3632,11 @@ build_replica_section() {
                 i|T) die "[replica:$name]: vacuum with -$_vl in flags ('$flags') -- the vacuum collects every snapshot in between; -$_vl skips them. Drop -$_vl." ;;
             esac
         done
-        local _vt _vf _vn _vo _vseen=""
+        # #S1 (REV-20261208-B17): every vacuum replica also prunes prev_ -- the old copies snapget
+        # renamed when the source reused a name -- by count (default 7, Owner 2026-12-08; prev_:N
+        # sets it), and only those whose name ends in their own GUID (delsnaps -S). No other
+        # family may overlap prev_, or it would count those copies without that proof.
+        local _vt _vf _vn _vo _vseen="prev_"
         for _vt in $vacuum; do
             _vf="${_vt%:*}"; _vn="${_vt##*:}"
             case "$_vt" in *:*) ;; *) die "[replica:$name]: vacuum entry '$_vt' -- expected <family>:<count>, e.g. automated_hourly:48" ;; esac
@@ -3640,6 +3644,7 @@ build_replica_section() {
             # At most 6 digits (REV-20261129-B01 B1): a longer count overflowed delsnaps'
             # arithmetic into a negative keep, which destroyed the whole family.
             case "$_vn" in ''|*[!0-9]*|0*|???????*) die "[replica:$name]: vacuum $_vf:$_vn -- how many of that family the medium keeps, a whole number from 1 to 999999" ;; esac
+            [ "$_vf" = prev_ ] && continue
             for _vo in $_vseen; do
                 case "$_vf" in "$_vo"*) die "[replica:$name]: vacuum families '$_vo' and '$_vf' -- one is the start of the other, and delsnaps matches the start of a name, so '$_vo' would count both" ;; esac
                 case "$_vo" in "$_vf"*) die "[replica:$name]: vacuum families '$_vf' and '$_vo' -- one is the start of the other, and delsnaps matches the start of a name, so '$_vf' would count both" ;; esac
@@ -4854,9 +4859,13 @@ emit_replicas() {
         if [ -n "$keep" ]; then
             _keepcmd="$_vd \"$dst/%s\" \"$prefix\" -M$keep"
         elif [ -n "$vacuum" ]; then
+            local _vprev=7
             for _vt in $vacuum; do
+                [ "${_vt%:*}" = prev_ ] && { _vprev=${_vt##*:}; continue; }
                 _keepcmd="${_keepcmd:+$_keepcmd && }$_vd \"$dst/%s\" \"${_vt%:*}\" -M${_vt##*:}"
             done
+            # #S1: the renamed old copies, proven by their own GUID (-S); see the vacuum check.
+            _keepcmd="${_keepcmd:+$_keepcmd && }$_vd -S \"$dst/%s\" \"prev_\" -M$_vprev"
         fi
         if [ "${#srcs[@]}" -le 1 ]; then
             cmd="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp$source" "$dst" "$passive" "$keep" "$vacuum")"
