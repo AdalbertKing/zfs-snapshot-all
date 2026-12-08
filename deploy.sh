@@ -6119,6 +6119,17 @@ else
     else
         warn "templates: the hidden-template migration did not finish -- $(printf '%s' "$_mt_out" | tail -1)"
     fi
+    # B17 (#199a): a snapshots-only local relationship from before 1.0.48 has no dst line
+    # and a [defaults] dst made its cron a copy (field 2026-12-07). Its sections get a blank
+    # dst and its cron is re-rendered through the ordinary install door. Idempotent.
+    if _mt_out=$("$REPO_DIR/zfs-backup.sh" migrate-nocopy 2>&1); then
+        case "$_mt_out" in
+            *'nothing to do'*) ;;
+            *) while IFS= read -r _l; do log "no-copy: $_l"; done <<< "$_mt_out" ;;
+        esac
+    else
+        warn "no-copy: the snapshot-only migration did not finish -- $(printf '%s' "$_mt_out" | tail -1)"
+    fi
     # Owner note #70 (2026-12-02): a relationship record is readable by the account
     # it names, by a POSIX ACL on that account's UID (record_protect, lib-record.sh;
     # REV-20261202-B03 round 3), so that account's GUI and `status` see its

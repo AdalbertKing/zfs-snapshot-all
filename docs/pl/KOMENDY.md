@@ -344,7 +344,13 @@ najnowszych snapshotów), `--vacuum='rodzina:N ...'` z `--passive` (odkurzacz: b
 `--history=all|newest|auto:N` (co niosą **kolejne** biegi: wszystkie migawki pomiędzy -- domyślnie --,
 tylko różnicę do najnowszej, albo wybór silnika; bez znaczenia, gdy ostatnia wspólna migawka już
 zniknęła i zostaje zakładka). Pierwsza kopia repliki zaczyna od najnowszej migawki, więc starszych
-na nośniku nie ma; migawki późniejsze przychodzą z kolejnymi biegami.
+na nośniku nie ma; migawki późniejsze przychodzą z kolejnymi biegami. `--first-copy=second-oldest` (z
+`--passive`; w GUI „Kopia kolektora z pełną historią”) zaczyna ją od drugiej najstarszej migawki każdego
+datasetu, gdy ta jest tygodniowa, miesięczna lub roczna; następny bieg przynosi resztę, pominięta zostaje
+tylko najstarsza. Plan mówi, od kiedy zaczyna się historia na nośniku.
+`migrate-nocopy [--plan]` (root; deploy uruchamia ją przy każdej aktualizacji): relacja lokalna „tylko
+migawki” założona przed 1.0.48 dostaje puste `dst =` i przeliczony cron, więc `[defaults] dst` nie zrobi
+z niej kopii.
 Przebiegi jednej repliki nigdy się nie nakładają: drugi kończy się z rc 75. Pierwsza kopia, która się
 nie zmieści na dysku, jest odrzucana, zanim cokolwiek zostanie zapisane. Zaszyfrowany dataset bez
 załadowanego klucza idzie tylko jako `--raw` (kopia zaszyfrowana); bez `--raw` polecenie odmawia

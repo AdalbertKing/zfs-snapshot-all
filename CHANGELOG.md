@@ -6,6 +6,25 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Snapshots-only relationships, replica history, a reused snapshot name (REV-20261208-B17)
+
+- **Old snapshots-only local relationships stop copying at update.** A no-copy section written before
+  1.0.48 had no `dst` line, so a `[defaults] dst` still turned it into a copy. An update now runs
+  `migrate-nocopy`: such a section gets a blank `dst =` and its cron is re-rendered in the same
+  install. Run it by hand (root) with `zfs-backup migrate-nocopy`; `--plan` writes nothing.
+- **A replica with full history.** `add-replica --first-copy=second-oldest` (gen-cron field
+  `first_copy`, GUI item "Kopia kolektora z pełną historią") starts each dataset's first copy at its
+  second-oldest snapshot when that one is weekly, monthly or yearly; the next run brings the rest
+  with `-I`. Each dataset's oldest snapshot is left out. Otherwise, and by default, the first copy
+  is the newest snapshot. Needs `passive = yes`.
+- **The plan says where the medium's history starts.** The add-replica plan and the GUI say that a
+  default first copy starts the history on the medium and that older source snapshots will not reach
+  it; the CLI plan also gives their number. `--history` is described as governing later runs.
+- **A reused snapshot name no longer stops a passive replica.** When the source destroys a snapshot
+  and makes a new one under the same name (Proxmox weekday snapshots), the old one on the medium is
+  destroyed before the receive, and the log names it. Before, every run failed with "destination
+  already exists".
+
 ### Hidden host templates retired, snaponly monitor start (REV-20261208-B16)
 
 - **Hidden templates are moved out at update.** An update now runs `migrate-templates`: a relationship

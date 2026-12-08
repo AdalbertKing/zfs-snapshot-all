@@ -40,6 +40,11 @@ set -o pipefail
 #                    (2026-11-12, W5): pvesr replaces __replicate_ every few
 #                    minutes, so it was nearly always "the newest", and -M never
 #                    removes a reserved family from the target.
+#   --first-copy=second-oldest  With -e: the FIRST copy into a target that does not
+#                    exist yet starts at the second-oldest snapshot (weekly,
+#                    monthly or yearly only), not the newest; the next run sends
+#                    the rest with -I. The oldest is left out (B17 #204). Not with
+#                    -r or -H. Default: newest.
 #   --source-keep=N  After a SUCCESSFUL non-recursive pull of a snapshot this run
 #                    made with -m, destroy on the SOURCE this job's own older
 #                    snapshots (-m prefix + this engine's timestamp, or its
@@ -558,6 +563,7 @@ TARGET_EXACT=0
 USE_EXISTING_SNAPSHOT=0
 declare -a EXCLUDE_SNAPS=()
 SOURCE_KEEP=0      # --source-keep=N (W5, 2026-11-12); 0 = never touch the source
+FIRST_COPY=newest  # --first-copy=newest|second-oldest (B17 #204, 2026-12-08)
 # -q: quiesce the Proxmox guest that owns each SOURCE dataset before
 # snapshotting it. Unlike snapsend.sh's -q, the guest is on the REMOTE host
 # here, so the whole freeze/snapshot/thaw runs in one remote invocation --
@@ -2031,6 +2037,24 @@ process_dataset() {
         fi
 
         local latest_snap="${src_snaps[-1]}"
+        # B17 (#204, owner 2026-12-08: "staæ nas na kompromisy"): a replica "with full
+        # history" starts its FIRST copy at the second-oldest snapshot instead of the
+        # newest; the next run carries everything after it with -I. The oldest is left
+        # out on purpose: it is the one retention destroys next, and a days-long full
+        # send of it is what broke pvesr on pve0 (#46/#47, comment at the full send
+        # below). Only a weekly, monthly or yearly snapshot is taken as the start --
+        # it lives weeks, the first copy takes days; otherwise the newest, as before.
+        # Per-dataset pulls only: not with -r (one atomic stream) or -H (send -R).
+        if [ "$FIRST_COPY" = second-oldest ] && [ "$QUIESCE_SNAPPED" -eq 0 ] \
+           && [ "$RECURSIVE" -eq 0 ] && [ "$FULL_HISTORY_SEND" -eq 0 ] && [ "${#src_snaps[@]}" -ge 3 ] \
+           && [ -z "$(zfs list -H -t snapshot -o name -d 1 "$tgt_dataset" 2>/dev/null | sed -n 1p)" ]; then
+            case "${src_snaps[1]}" in
+                *_weekly_*|*_monthly_*|*_yearly_*)
+                    log 1 "First copy from the second-oldest snapshot @${src_snaps[1]} -- the oldest, @${src_snaps[0]}, is left out; the $(( ${#src_snaps[@]} - 2 )) snapshot(s) after it follow with -I on the next run"
+                    latest_snap="${src_snaps[1]}" ;;
+                *)  log 1 "First copy from the newest snapshot: the second-oldest, @${src_snaps[1]}, is not a weekly, monthly or yearly one" ;;
+            esac
+        fi
         # REV-20261112-197 round 4 (F1d): a successful quiesce window made this run's
         # snapshot, always named ${SNAP_MESSAGE}${RUN_SUFFIX}. Copy exactly that one.
         # The newest of the family may belong to another job that ran meanwhile, and
@@ -2209,6 +2233,52 @@ process_dataset() {
     else
         tgt_snaps=($(get_sorted_snapshots "$tgt_dataset")) || {
             abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
+    fi
+
+    # #S1 (filed as #191; Site-X, owner 2026-12-08: "remove the old one from the medium"): a passive
+    # source whose own tool rotates snapshot NAMES (Proxmox "we th fr sa su mo tu",
+    # recreated weekly under a new GUID). Under -e without -M (vacuum) the medium kept
+    # last week's @we, and the run that brought the new @we failed with "destination
+    # already exists" -- and so did every run after it. A target snapshot is removed
+    # here only when ALL of these hold: its name is on the source among what may be
+    # sent (newer than the newest snapshot both sides share by GUID), its GUID differs,
+    # and the source no longer holds its GUID at all -- the source dropped it and reused
+    # the name. Anything else is left exactly as it was.
+    if [ "$USE_EXISTING_SNAPSHOT" -eq 1 ] && [ $FORCE_FULL_SEND -ne 1 ] && [ $RECURSIVE -ne 1 ] \
+       && [ ${#tgt_snaps[@]} -gt 0 ]; then
+        local _rg_t _rg_s _n _g _i _from=-1 _gone=0
+        local -A _rg_tg=() _rg_sg=()
+        _rg_t=$(get_snapshot_guids "$tgt_dataset") || { abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
+        _rg_s=$(get_snapshot_guids "$src_dataset" "$remote_user" "$remote_host") || { abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
+        while IFS=$'\t' read -r _n _g; do [ -n "$_n" ] && _rg_tg[$_n]=$_g; done <<< "$_rg_t"
+        local -a _rg_sn=() _rg_sv=()
+        while IFS=$'\t' read -r _n _g; do [ -n "$_n" ] && { _rg_sg[$_g]=$_n; _rg_sn+=("$_n"); _rg_sv+=("$_g"); }; done <<< "$_rg_s"
+        local -A _rg_tgv=()
+        for _n in "${!_rg_tg[@]}"; do _rg_tgv[${_rg_tg[$_n]}]=1; done
+        for ((_i=${#_rg_sv[@]}-1; _i>=0; _i--)); do
+            [ -n "${_rg_tgv[${_rg_sv[$_i]}]:-}" ] && { _from=$_i; break; }
+        done
+        local -A _rg_send=()
+        for _n in "${src_snaps[@]}"; do _rg_send[$_n]=1; done
+        for ((_i=_from+1; _i<${#_rg_sn[@]}; _i++)); do
+            _n=${_rg_sn[$_i]}
+            [ -n "${_rg_send[$_n]:-}" ] || continue
+            _g=${_rg_tg[$_n]:-}
+            [ -n "$_g" ] && [ "$_g" != "${_rg_sv[$_i]}" ] && [ -z "${_rg_sg[$_g]:-}" ] || continue
+            if [ "$DRY_RUN" -eq 1 ]; then
+                log 1 "#S1: would remove '${tgt_dataset}@${_n}' -- the source reused this name for a new snapshot and no longer holds the old one"
+            elif zfs destroy "${tgt_dataset}@${_n}"; then
+                log 1 "#S1: removed '${tgt_dataset}@${_n}' -- the source reused this name for a new snapshot (it no longer holds the old one), so the new one can be received"
+                _gone=1
+            else
+                log 0 "#S1: could not remove '${tgt_dataset}@${_n}', whose name the source reused for a new snapshot -- the receive would fail on it"
+                abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1
+            fi
+        done
+        if [ "$_gone" -eq 1 ]; then
+            tgt_snaps=($(get_sorted_snapshots "$tgt_dataset")) || {
+                abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
+        fi
     fi
 
     log 3 "LATEST SOURCE SNAPSHOT: ${snapshot}"
@@ -2895,6 +2965,13 @@ translate_long_options() {
                 shift ;;
             --recursive)
                 echo "Error: --recursive needs a mode: --recursive=atomic|flat|no" >&2; exit 1 ;;
+            --first-copy=*)
+                FIRST_COPY="${a#--first-copy=}"
+                case "$FIRST_COPY" in
+                    newest|second-oldest) ;;
+                    *) echo "Error: --first-copy= takes newest or second-oldest (got '$FIRST_COPY')" >&2; exit 1 ;;
+                esac
+                shift ;;
             --source-keep=*)
                 SOURCE_KEEP="${a#--source-keep=}"
                 case "$SOURCE_KEEP" in

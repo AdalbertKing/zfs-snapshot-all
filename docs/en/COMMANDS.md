@@ -342,7 +342,13 @@ newest snapshots), `--vacuum='family:N ...'` with `--passive` (the vacuum: no mi
 `--history=all|newest|auto:N` (what the **later** runs carry: every snapshot in between -- the default --,
 only the diff to the newest, or the engine's choice; it says nothing once the last common snapshot is
 gone and the bookmark is left). A replica's first copy starts at the newest snapshot, so older ones
-are not on the medium; later snapshots arrive with the next runs.
+are not on the medium; later snapshots arrive with the next runs. `--first-copy=second-oldest` (with
+`--passive`; in the GUI "Kopia kolektora z pełną historią") starts it at each dataset's second-oldest
+snapshot instead, when that one is a weekly, monthly or yearly one; the next run brings the rest, and
+only the oldest is left out. The plan says where the medium's history starts.
+`migrate-nocopy [--plan]` (root; deploy runs it at every update): a snapshots-only local relationship
+installed before 1.0.48 gets a blank `dst =` and a re-rendered cron, so a `[defaults] dst` cannot turn
+it into a copy.
 A run of one replica never overlaps another: the second ends with rc 75. A first copy that cannot fit
 on the disk is refused before anything is written. An encrypted dataset without its key loaded goes
 only as `--raw` (an encrypted copy); without `--raw` the command refuses at once instead of failing on
