@@ -1777,6 +1777,12 @@ DATASETS="hdd rotpool/replica tank/src tank/src/a"
 # #29 (owner 2026-11-29): the scrub of the medium, on the detach that exports, after a good
 # copy, when the pool's own last scrub is older than 30 days (or missing, paused, unreadable).
 # The export waits at most MEDIA_SCRUB_WAIT, then the scrub is paused. Lab: pve10/pve14 live.
+# #191 (field 2026-12-07): a paused sequential scrub restarted from its last checkpoint (every
+# 7200 s) and a 3600 s window never kept one. The scrub due once in 30 days runs to its end:
+# the default is no limit (0).
+_sw="$(sed -n 's/^MEDIA_SCRUB_WAIT="\${MEDIA_SCRUB_WAIT:-\([0-9]*\)}".*/\1/p' "$GATE")"
+if [ "$_sw" = 0 ]; then ok "#191: the scrub due once in 30 days has no time limit by default (MEDIA_SCRUB_WAIT=0)"
+else bad "#191: the due scrub has no time limit by default" "MEDIA_SCRUB_WAIT default [$_sw]"; fi
 export SCRUB_LOG="$TMPD/scrub.log" SCAN_STATE="$TMPD/scan"
 sc() {   # detach <engine-rc> after an attach of rotpool for label sc; env from the caller
     : > "$EXPORTED_LOG"; : > "$SCRUB_LOG"; rm -f "$STATE/sc."* "$SCAN_STATE"

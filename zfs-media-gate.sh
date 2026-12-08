@@ -249,14 +249,21 @@ bounded_export() {
 pool_guid() { zpool get -H -o value guid "$POOL" 2>/dev/null; }
 
 # THE SCRUB OF THE MEDIUM (owner note #29, 2026-11-29: every 30 days by itself, after a good
-# copy; the export waits at most 60 minutes, then the scrub is paused and resumed at a later
-# attach). docs/project/DESIGN-MEDIA-SCRUB-2026-11-29.md. Lab the same day (ZFS 2.1.11 and
+# copy; since #191 the export waits for the scrub to end -- the 60-minute limit with a pause
+# lost the progress of a long scrub every night). docs/project/DESIGN-MEDIA-SCRUB-2026-11-29.md. Lab the same day (ZFS 2.1.11 and
 # 2.2.10): a paused scrub survives export and import and resumes where it stopped; on 2.2 an
 # export during a running scrub is refused "pool is busy" -- so it is ALWAYS paused first.
 # The due date comes from the pool's own scan line: the disk carries its last scrub, so two
 # rotating disks under one label never share an answer.
 MEDIA_SCRUB_DAYS="${MEDIA_SCRUB_DAYS:-30}"
-MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-3600}"   # 0 = no limit (GNU timeout: a duration of 0 disables it)
+# #191 (field, a rotating medium 2026-12-07; owner: "scrub bez limitu raz na jakis czas"): the
+# window was 3600 s, and the scrub of a 1.27T disk never finished. A sequential scrub keeps its
+# progress only at checkpoints, every zfs_scan_checkpoint_intval = 7200 s (zfs(4) on that host,
+# zfs-2.1.9: "To preserve progress across reboots..."); a pause before the first one went back to
+# the start each night (0.36% -> 6.03% in ten minutes of the 8th night). The scrub is due once in
+# MEDIA_SCRUB_DAYS and now runs to its end: the export waits for it. A limit set here still
+# pauses it.
+MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-0}"   # 0 = no limit (GNU timeout: a duration of 0 disables it)
 scan_line() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/^[[:space:]]*scan: //p' | head -n 1; }
 scrub_due() {   # rc 0 = start or resume one now
     local s t
