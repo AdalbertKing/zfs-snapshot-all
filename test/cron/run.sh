@@ -2963,5 +2963,21 @@ else
 fi
 
 echo "--------------------------------------------"
+# B17 (#204, owner 2026-12-08): first_copy on a replica -- second-oldest renders
+# --first-copy=second-oldest on the passive replica's line; it needs passive; newest
+# (the default) and an absent field render nothing; another value is refused.
+printf '[defaults]\n\thost_label = f\n[replica:fc1]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tfirst_copy = second-oldest\n[replica:fc2]\n\tsource = tank/b\n\tdst = usb/rep2\n\tschedule = 0 2 * * *\n\tpassive = yes\n\tfirst_copy = newest\n' > "$FOR/c.conf"
+fo=$(for_run); frc=$?
+check "PFC1 first_copy = second-oldest renders --first-copy=second-oldest on the passive replica only; newest renders nothing" "0:1:0" \
+      "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (fc1)' | grep -c -- '-e -M --first-copy=second-oldest "tank/a" "usb/rep"'):$(printf '%s\n' "$fo" | grep 'replica copy (fc2)' | grep -c -- '--first-copy')"
+printf '[defaults]\n\thost_label = f\n[replica:fc3]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
+fo=$(for_run); frc=$?
+check "PFC2 first_copy = second-oldest without passive is refused" "1:1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'first_copy = second-oldest needs passive = yes')"
+printf '[defaults]\n\thost_label = f\n[replica:fc4]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tfirst_copy = oldest\n' > "$FOR/c.conf"
+fo=$(for_run); frc=$?
+check "PFC3 first_copy = oldest is refused, naming both values" "1:1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c "first_copy='oldest' -- expected newest")"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
