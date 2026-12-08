@@ -913,19 +913,40 @@ check "r3: the receive after the rename fails (rc!=0, injected) -- the renamed c
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8K" "$ROOT/s8krep" >"$TMPD/s8k2.log" 2>&1
 check "r3: ...the retry succeeds, receives the new @we, renames nothing, the renamed copy still there" "0:1:0:1" \
       "$?:$([ "$(guid_of "$ROOT/s8krep/$S8K@we")" = "$(guid_of "$S8K@we")" ] && echo 1 || echo 0):$(grep -c '#S1: renamed' "$TMPD/s8k2.log"):$([ "$(guid_of "$ROOT/s8krep/$S8K@prev_we_$_old8k")" = "$_old8k" ] && echo 1 || echo 0)"
-# (8) a reserved name OLDER than the base, reused by the source: never renamed.
-S8L="$ROOT/s8lsrc"
-mk "$S8L"; zfs snapshot "$S8L@a"
-"$SNAPGET" -v 1 -e "$S8L" "$ROOT/s8lrep" >/dev/null 2>&1
-zfs snapshot "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@b"
-"$SNAPGET" -v 1 -e "$S8L" "$ROOT/s8lrep" >/dev/null 2>&1
-_old8l="$(guid_of "$ROOT/s8lrep/$S8L@__replicate_100-0_1")"
-zfs destroy "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@c"
+# (8) a reserved name OLDER than the base on the target, which the source then makes under a
+#     new GUID: never renamed. In the first run on .97 (2026-12-08) the pickups did not put
+#     one on the target, so the target is built by hand, as in (5): the source is made from it
+#     without its @__replicate_100-0_1.
+S8L="$ROOT/s8lsrc"; T8L="$ROOT/s8lrep/$S8L"
+zfs create -p -o canmount=noauto "$T8L"
+zfs snapshot "$T8L@a"; zfs snapshot "$T8L@__replicate_100-0_1"; zfs snapshot "$T8L@b"
+zfs send "$T8L@a" | zfs recv -u -o canmount=noauto "$S8L"
+zfs send -i "$T8L@a" "$T8L@b" | zfs recv -u "$S8L"
+_old8l="$(guid_of "$T8L@__replicate_100-0_1")"
+zfs snapshot "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@c"
 "$SNAPGET" -v 1 -e "$S8L" "$ROOT/s8lrep" >"$TMPD/s8l.log" 2>&1
-# #S1 leaves it to the receive and says so; what the landing's zfs recv -F then does with a
-# reserved name is its own policy (.97, 2026-12-08: the target one did not keep its GUID), not asserted here.
-check "r3: a reserved name older than the base -- never renamed, #S1 says it leaves it to the receive" "0:1" \
-      "$(grep -c '#S1: renamed' "$TMPD/s8l.log"):$(grep -c "#S1: .*Proxmox-reserved name -- not renamed" "$TMPD/s8l.log")"
+# What the landing's receive then does with that name is its own policy, not asserted here.
+check "r3: a reserved name older than the base (it was there) -- never renamed, no prev_ copy of it" "1:0:0" \
+      "$([ -n "$_old8l" ] && echo 1 || echo 0):$(grep -c '#S1: renamed' "$TMPD/s8l.log"):$(zfs list -H -o name -t snapshot -d 1 "$T8L" 2>/dev/null | grep -c '@prev___replicate_')"
+# (10) the same failure and retry on a landing that receives with zfs recv -F: the target
+#      also holds a replica's own snapshot newer than the base, which -F discards. The
+#      renamed copy is older than the base and outside the stream, so it survives the failed
+#      receive and the -F one.
+S8N="$ROOT/s8nsrc"
+mk "$S8N"; zfs snapshot "$S8N@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >/dev/null 2>&1
+zfs snapshot "$S8N@th"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >/dev/null 2>&1
+_old8n="$(guid_of "$ROOT/s8nrep/$S8N@we")"
+zfs snapshot "$ROOT/s8nrep/$S8N@replica_x"
+zfs destroy "$S8N@we"; zfs snapshot "$S8N@we"
+touch "$TMPD/s8k.fail"
+PATH="$TMPD/s8kbin:$PATH" "$SNAPGET" -v 1 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >"$TMPD/s8n.log" 2>&1
+_rc8n=$?
+"$SNAPGET" -v 2 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >"$TMPD/s8n2.log" 2>&1
+_rc8n2=$?
+check "r3: -F landing -- failed receive rc!=0, retry rc 0 and it said -F, the new @we received, the renamed copy intact" "1:0:1:1:1" \
+      "$([ "$_rc8n" -ne 0 ] && echo 1 || echo 0):$_rc8n2:$([ "$(grep -c 'zfs recv -F' "$TMPD/s8n2.log")" -gt 0 ] && echo 1 || echo 0):$([ "$(guid_of "$ROOT/s8nrep/$S8N@we")" = "$(guid_of "$S8N@we")" ] && echo 1 || echo 0):$([ -n "$_old8n" ] && [ "$(guid_of "$ROOT/s8nrep/$S8N@prev_we_$_old8n")" = "$_old8n" ] && echo 1 || echo 0)"
 # (9) the vacuum's prev_ family (delsnaps -S): only snapshots named prev_<name>_<their own
 #     GUID> are counted and pruned; an administrator's prev_ snapshot is never disposable.
 S8M="$ROOT/s8m"
