@@ -9613,7 +9613,7 @@ else
     bad "set-datasets #189: monitor_since of an added dataset" "rc/out: $got189" "first: $r189" "second: $r189b"
 fi
 # gen-cron: the LATER of the section's and the template's monitor_since counts.
-rms_fn=$(sed -n '/^resolve_monitor_since() {/,/^}/p' "$REPO/gen-cron.sh")
+rms_fn=$(sed -n '/^resolve_field() {/,/^}/p; /^resolve_field_or_omit() {/,/^}/p; /^resolve_monitor_since() {/,/^}/p' "$REPO/gen-cron.sh")
 r189g=$(bash -c "declare -A I; I[s]=1800000500; I[t]=1800000000; I[u]=1800009000
 ini_has() { [ -n \"\${I[\$1]+x}\" ]; }; ini_get() { printf '%s' \"\${I[\$1]}\"; }; die() { echo DIE; exit 1; }
 $rms_fn
