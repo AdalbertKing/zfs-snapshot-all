@@ -1153,4 +1153,9 @@ else
 fi
 
 echo "profiles: $pass passed, $fail failed"
+# #194: removed here, not by an EXIT trap. The DUMPFILE trap above replaces the one removing
+# $TMP, and a combined trap cannot be used: the profile library composes its own EXIT trap
+# with an inherited `trap -p EXIT` inside subshells (_profile_arm_release), so it would run
+# `rm -rf "$TMP"` mid-suite (measured pve10 2026-12-08: 12 failures). Every run left $TMP in /tmp.
+rm -rf "$TMP"
 [ "$fail" -eq 0 ]

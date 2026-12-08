@@ -3609,9 +3609,10 @@ crontab_of_or_die() {   # <user> <outfile>
     # The reading half lives in lib-cron.sh now, so "an unreadable crontab is
     # not an empty one" has ONE definition instead of one per program. Only the
     # die() belongs here: the library reports, the caller decides how loudly to
-    # stop.
+    # stop. #194: the outfile is the caller's mktemp, and a refusal here never returns to the
+    # caller to remove it -- so it goes before the die, not left in /tmp.
     cron_read "$1" "$2" \
-        || die "$CRON_ERR -- this check exists to stop two identities running the same jobs. Nothing has been changed."
+        || { rm -f "$2"; die "$CRON_ERR -- this check exists to stop two identities running the same jobs. Nothing has been changed."; }
 }
 
 # REV-20260804-043: normalizes ONLY the mutable host in a generated pull
@@ -10364,6 +10365,7 @@ cmd_remove_replica() {
         || die "remove-replica: there is no [replica:$name] in $config. 'zfs-backup.sh list-replicas' shows what is there."
 
     local cand; cand=$(mktemp) || die "mktemp failed"
+    workfile_track "$cand"   # #194: a die() inside a called function left it in /tmp
     chmod 0644 "$cand" 2>/dev/null || :
     awk -v want="[replica:$name]" '
         $0 == want { skip=1; next }
@@ -10414,6 +10416,7 @@ cmd_remove_replica() {
             die "remove-replica: could not remove the zfs-backup-managed cron block for $(cron_target_user): ${CRON_ERR:-unknown error} -- $config was NOT touched. Re-running remove-replica is safe once this is resolved."
         fi
         chmod 0644 "$cand" 2>/dev/null || :
+        workfile_untrack   # from here the path becomes the live config
         if ! mv -f "$cand" "$config"; then
             rm -f "$cand"
             die "remove-replica: the zfs-backup-managed cron block for $(cron_target_user) has ALREADY been removed, but $config could not be updated to match (it still describes '$name'). Fix whatever blocked the rename, then re-run remove-replica -- cron_block_remove is idempotent, only this config swap remains."
@@ -10899,6 +10902,7 @@ cmd_local_backup() {
     # -- apply the shared fail-closed guard before inventing one; ensure_cron_config
     # then adds the profile templates/floors idempotently.
     local cand; cand=$(mktemp) || die "mktemp failed"
+    workfile_track "$cand"   # #194: a die() inside a called function left it in /tmp
     # mktemp gives 0600 and this file is rendered by the TARGET ACCOUNT, not by
     # root -- gencron_as_target runs the account's own gen-cron on it. At 0600 it
     # simply could not be read, and the failure surfaced as gen-cron saying "no
