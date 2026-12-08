@@ -2409,6 +2409,20 @@ $(printf '%s\n' "$out" | grep -E 'FATAL|does not match|->|PREVIEW|snapget' | hea
 fi
 rm -rf "$_gt"
 
+# ---- REV-20261207-B11 round 2: leftovers of a removed relationship are REPORTED --------
+#
+# An in-flight record names a snapshot, not a relationship: a second relationship on the same
+# source may own it or write one while the removal runs, and a failed ps / zfs holds cannot be
+# told from "nothing there". The reviewer's blocker was a release + rm decided by a host-wide
+# ps scan. Pinned: the function that looks at records and copies after a removal changes
+# nothing -- no zfs release, no zfs destroy, no rm, no write.
+_lrl="$(sed -n '/^local_relation_leftovers()/,/^}/p' "$ZB")"
+if [ -n "$_lrl" ] && ! grep -qE 'zfs (release|destroy)|(^|[;&|[:space:]])rm[[:space:]]|>[[:space:]]*"?\$f' <<<"$(grep -v '^[[:space:]]*#' <<<"$_lrl" | sed 's/warn "[^"]*"//')"; then
+    ok "B11 r2: local_relation_leftovers only reports (no release, destroy, rm or write)"
+else
+    bad "B11 r2: local_relation_leftovers only reports" "$(grep -nE 'zfs (release|destroy)|rm |> *"?\$f' <<<"$_lrl" | head -5)"
+fi
+
 # ---- luka A' (2026-09-25): --target='' --recursive covers the children ------
 #
 # Without it a snapshot-only job made snapshots on the named root only, and a

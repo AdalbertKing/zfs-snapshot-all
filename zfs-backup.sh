@@ -24381,13 +24381,14 @@ local_relation_cron_pairs() {
 # After a local relationship is removed (handoff 2026-12-07, points 2 and 3):
 #  - copies its cron made that its record does not name are NAMED, never destroyed (the record
 #    is what `--destroy-copies` trusts; a dataset found by inference is the operator's call);
-#  - a 'zfssnapall_inflight' hold (lib-zfs-snap.sh HOLD_TAG) left on a source snapshot by an
-#    aborted run is released, with its record, when no engine runs on this host -- the
-#    relationship's cron is gone, so no run of it will ever release it. With an engine running
-#    the hold stays and the command to release it later is printed.
+#  - an in-flight record naming a snapshot under one of its sources is REPORTED, never acted
+#    on (REV-20261207-B11 round 2). A record says which snapshot, not which relationship: another
+#    relationship on the same source may own it, or start a transfer and write one while this
+#    runs, and a failed `ps`/`zfs holds` cannot be told from "nothing there". So nothing is
+#    released or removed here; the operator, who knows whether any transfer runs, does it.
 # <pairs file> = local_relation_cron_pairs of the config BEFORE the removal.
 local_relation_leftovers() {
-    local pairs="$1" src dst s c recorded=" ${MANAGED_DATASETS//,/ } " f snap ds eng=0 d hit
+    local pairs="$1" src dst s c recorded=" ${MANAGED_DATASETS//,/ } " f snap ds d hit
     local -a srcs=() found=() parts=()
     while IFS=$'\t' read -r src dst; do
         IFS=',' read -ra parts <<<"$src"
@@ -24407,7 +24408,6 @@ local_relation_leftovers() {
         for c in "${found[@]}"; do warn "  zfs destroy -r $c"; done
     fi
     [ "${#srcs[@]}" -gt 0 ] || return 0
-    ps -eo args 2>/dev/null | grep_q -E '[s]napsend\.sh|[s]napget\.sh|[z]fs send|[z]fs recv|[z]fs receive' && eng=1
     for d in /var/run /home/*/run; do
         [ -d "$d" ] || continue
         for f in "$d"/*.inflight-snap.*; do
@@ -24417,18 +24417,7 @@ local_relation_leftovers() {
             hit=0
             for s in "${srcs[@]}"; do case "$ds" in "$s"|"$s"/*) hit=1 ;; esac; done
             [ "$hit" -eq 1 ] || continue
-            if [ "$eng" -eq 1 ]; then
-                warn "$snap may carry the in-flight hold of an aborted run ($f), but an engine runs on this host now -- left alone. Later: clean-relationships.sh --release-hold=$snap --yes"
-                continue
-            fi
-            if zfs holds -H "$snap" 2>/dev/null | cut -f2 | grep_q -xF zfssnapall_inflight; then
-                if zfs release zfssnapall_inflight "$snap" 2>/dev/null; then
-                    log "released the in-flight hold an aborted run left on $snap"
-                else
-                    warn "could not release the in-flight hold on $snap -- 'zfs holds $snap' says who holds it"; continue
-                fi
-            fi
-            rm -f "$f" && log "removed the in-flight record $f"
+            warn "in-flight record $f names $snap, under a source of the removed relationship -- left as it is (another relationship on this source may own it). If no transfer runs on this host and none of this source's relationships is live: 'zfs release zfssnapall_inflight $snap' and 'rm $f'"
         done
     done
 }
