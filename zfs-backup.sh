@@ -3394,9 +3394,16 @@ Resolve manually: give the new relationship's profile a different template ident
                 # the floor. When the numbers agree and no other relationship on this host still
                 # names A, the floor is B's now -- rewritten in PASS 2, after every refusal.
                 local _exc="${PROFILE_NS_AS:-}"; _exc="${_exc#relacja-}"
-                if [ -n "$_owner" ] && [ "$_owner" != "$PROFILE_ACTIVE" ] && [ "$_hr" -eq "$_kr" ] \
-                   && ! floor_owner_in_use "$_owner" "$_exc"; then
-                    floor_reown+=("$prefix|$_owner")
+                if [ -n "$_owner" ] && [ "$_owner" != "$PROFILE_ACTIVE" ] && [ "$_hr" -eq "$_kr" ]; then
+                    # Only a complete, readable inventory that names nobody (rc 1) moves the
+                    # owner; in use (0) or unknown (2) keeps the existing marker.
+                    local _fu=0
+                    floor_owner_in_use "$_owner" "$_exc" || _fu=$?
+                    if [ "$_fu" -eq 1 ]; then
+                        floor_reown+=("$prefix|$_owner")
+                    elif [ "$_fu" -eq 2 ]; then
+                        log "[excluded:$prefix] in $file stays owned by '$_owner': the relationship records could not all be read, so whether another relationship still uses '$_owner' is unknown"
+                    fi
                 fi
             fi
         done
@@ -3405,7 +3412,8 @@ Resolve manually: give the new relationship's profile a different template ident
         local _ro
         for _ro in ${floor_reown[@]+"${floor_reown[@]}"}; do
             floor_marker_reown "$file" "${_ro%%|*}" "${_ro#*|}" "$PROFILE_ACTIVE" \
-                && log "[excluded:${_ro%%|*}] in $file: owner '${_ro#*|}' -> '$PROFILE_ACTIVE' (same keep; no relationship here uses '${_ro#*|}' any more)"
+                || die "could not rewrite the owner of [excluded:${_ro%%|*}] in $file ('${_ro#*|}' -> '$PROFILE_ACTIVE'). The file was not rewritten in place. Nothing was installed."
+            log "[excluded:${_ro%%|*}] in $file: owner '${_ro#*|}' -> '$PROFILE_ACTIVE' (same keep; no relationship here uses '${_ro#*|}' any more)"
         done
         for _i in "${!floor_prefixes[@]}"; do
             prefix="${floor_prefixes[$_i]}"
@@ -7268,18 +7276,25 @@ floor_markers_orphan() {
 # floor_owner_in_use <profile> [except relationship] -- 0 when a relationship record on this host
 # still names the profile (PROFILE or SOURCE_PROFILE), or, for a relacja-<name> owner, when that
 # relationship still exists. The relationship being rebuilt does not count (#167).
+# 1 ONLY when the whole inventory was read and nothing names it. 2 when that cannot be known: the
+# records directory is not a readable directory, a record cannot be read, or a field read fails
+# (REV-20261208-B13 round 2). The caller moves a floor's owner on 1 alone; unknown keeps the marker.
 floor_owner_in_use() {
-    local want="$1" except="${2:-}" f n
+    local want="$1" except="${2:-}" f n v rc
+    [ -d "$CLIENTS_DIR" ] && [ -r "$CLIENTS_DIR" ] && [ -x "$CLIENTS_DIR" ] || return 2
     case "$want" in
         relacja-*) n="${want#relacja-}"; [ "$n" != "$except" ] && [ -e "$(client_conf_path "$n")" ] && return 0; return 1 ;;
     esac
     for f in "$CLIENTS_DIR"/*.conf; do
-        [ -r "$f" ] || continue
+        [ -e "$f" ] || [ -L "$f" ] || continue      # the unmatched glob of an empty directory
         n="${f##*/}"; n="${n%.conf}"
         [ -n "$except" ] && [ "$n" = "$except" ] && continue
-        if [ "$(record_get "$f" PROFILE 2>/dev/null)" = "$want" ] || [ "$(record_get "$f" SOURCE_PROFILE 2>/dev/null)" = "$want" ]; then
-            return 0
-        fi
+        [ -f "$f" ] && [ -r "$f" ] || return 2
+        for v in PROFILE SOURCE_PROFILE; do
+            v="$(record_get "$f" "$v" 2>/dev/null)"; rc=$?
+            [ "$rc" -eq 0 ] || return 2
+            [ "$v" = "$want" ] && return 0
+        done
     done
     return 1
 }
@@ -7294,8 +7309,12 @@ floor_marker_reown() {
         inx && index($0, "# managed-by: zfs-backup.sh profile=") {
             v = substr($0, index($0, "profile=") + 8); sub(/[ \t\r]+$/, "", v)
             if (v == old) { print "\t# managed-by: zfs-backup.sh profile=" new; next } }
-        { print }' "$f" >"$tmp" && cat "$tmp" >"$f"
-    local rc=$?; rm -f "$tmp"; return $rc
+        { print }' "$f" >"$tmp" \
+        && [ -s "$tmp" ] \
+        && chmod --reference="$f" "$tmp" \
+        && mv -f "$tmp" "$f"
+    # The file is replaced by rename, never rewritten in place: a failure leaves it whole.
+    local rc=$?; [ "$rc" -eq 0 ] || rm -f "$tmp"; return $rc
 }
 
 floor_rank() {   # <keep value> -> comparable integer on stdout

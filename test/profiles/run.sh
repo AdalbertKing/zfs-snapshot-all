@@ -965,6 +965,38 @@ if [ "$r0" = "0|two|1" ] && [ "$r1" = "0|old|0" ] && [ "$r2" = "0|two|1" ] && [ 
 else
     bad "floors #167: owner of a floor after a template change" "nobody: $r0" "other on old: $r1" "only the rebuilt one: $r2" "live relacja-: $r3"
 fi
+# REV-20261208-B13 round 2: only a complete, readable inventory moves the owner. Unknown keeps
+# the marker: a record that is not a readable file (a directory here, so root cannot read it
+# either), a field whose value cannot be read (an unterminated quote: record_get rc 2), a
+# records directory that does not exist. The positive cases above still move it.
+rm -rf "$FLOOR/c4" "$FLOOR/c5"; mkdir -p "$FLOOR/c4/other.conf" "$FLOOR/c5"
+printf "PROFILE='old\n" > "$FLOOR/c5/other.conf"
+mk167 old; r4="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c4")"
+mk167 old; r5="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c5")"
+mk167 old; r6="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c-missing")"
+if [ "$r4" = "0|old|0" ] && [ "$r5" = "0|old|0" ] && [ "$r6" = "0|old|0" ]; then
+    ok "floors #167: an unreadable record, a failed field read or no records directory -> the owner is kept"
+else
+    bad "floors #167: unknown inventory must keep the owner" "unreadable record: $r4" "failed field read: $r5" "no records dir: $r6"
+fi
+# A failed marker write: the command refuses, and the config is not rewritten in place -- every
+# byte it had is still there (earlier steps append profile templates to it, so it may only grow)
+# and the floor still names the old owner.
+mk167 old; cp "$FLOOR/r167.conf" "$FLOOR/r167.before"
+r7=$( ( PATH="$FLOOR/bin:$PATH"; PROFILE_ROOT="$FLOOR/p"; PROFILE_ACTIVE=two; PROFILE_LOADED=""
+        . "$ROOT/zfs-backup.sh" >/dev/null 2>&1
+        CLIENTS_DIR="$FLOOR/c0"; PROFILE_NS_AS=""
+        mv() { return 1; }
+        load_active_profile
+        ensure_cron_config "$FLOOR/r167.conf" 0 1 always ) 2>&1 ); r7rc=$?
+if [ "$r7rc" -ne 0 ] && printf '%s' "$r7" | grep -q "could not rewrite the owner of \[excluded:vzdump\]" \
+   && head -c "$(wc -c < "$FLOOR/r167.before")" "$FLOOR/r167.conf" | cmp -s - "$FLOOR/r167.before" \
+   && [ "$(awk '/^\[excluded:vzdump\]/{f=1;next} /^\[/{f=0} f && /managed-by/{sub(/.*profile=/,""); print}' "$FLOOR/r167.conf")" = old ] \
+   && [ -z "$(find "$FLOOR" -maxdepth 1 -name '.zfsbackup-floor.*')" ]; then
+    ok "floors #167: a failed marker write refuses, keeps every byte of the config and its old owner, and leaves no temporary file"
+else
+    bad "floors #167: failed marker write" "rc=$r7rc" "$(printf '%s' "$r7" | tail -2)" "$(head -c "$(wc -c < "$FLOOR/r167.before")" "$FLOOR/r167.conf" | cmp - "$FLOOR/r167.before" 2>&1)"
+fi
 
 # 5. A profile that contradicts ITSELF is refused earlier and more cheaply, and
 #    the message names the profile file rather than a composed temporary.
