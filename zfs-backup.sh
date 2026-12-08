@@ -10365,7 +10365,6 @@ cmd_remove_replica() {
         || die "remove-replica: there is no [replica:$name] in $config. 'zfs-backup.sh list-replicas' shows what is there."
 
     local cand; cand=$(mktemp) || die "mktemp failed"
-    workfile_track "$cand"   # #194: a die() inside a called function left it in /tmp
     chmod 0644 "$cand" 2>/dev/null || :
     awk -v want="[replica:$name]" '
         $0 == want { skip=1; next }
@@ -10416,7 +10415,6 @@ cmd_remove_replica() {
             die "remove-replica: could not remove the zfs-backup-managed cron block for $(cron_target_user): ${CRON_ERR:-unknown error} -- $config was NOT touched. Re-running remove-replica is safe once this is resolved."
         fi
         chmod 0644 "$cand" 2>/dev/null || :
-        workfile_untrack   # from here the path becomes the live config
         if ! mv -f "$cand" "$config"; then
             rm -f "$cand"
             die "remove-replica: the zfs-backup-managed cron block for $(cron_target_user) has ALREADY been removed, but $config could not be updated to match (it still describes '$name'). Fix whatever blocked the rename, then re-run remove-replica -- cron_block_remove is idempotent, only this config swap remains."
