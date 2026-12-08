@@ -5817,7 +5817,7 @@ RPOUT=$(rp_run "0${T}usb2
 0${T}
 0${T}
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --replace --source=hdd/backups --dst=repl/replica --schedule=0 22 \* \* 5 --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --replace --source=hdd/backups --dst=repl/replica --schedule=0 22 \* \* 5 --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --first-copy=newest --media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
    && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ collector ~' \
    && grep -F '4/6 rodzaj' "$RP/wt.log" | grep -q . && grep -F '5/6 nośnik' "$RP/wt.log" | grep -qF 'repl  dysk podłączony' \
@@ -5830,6 +5830,23 @@ if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 --replace --source=hdd/backup
     ok "replica: rodzaj przed nosnikiem, nosnik z listy (bez wpisywania), ID puli -> --media-guid; B Tak -> --on-insert=yes i regula w planie"
 else
     bad "replica: kreator, pasywna + harmonogram + B" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -5 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# B17 #204: pozycja "z pelna historia" = pasywna + --first-copy=second-oldest, a plan mowi, ze
+#           najstarsza migawka kazdego datasetu zostaje pominieta. Kopia kolektora (wyzej) = newest.
+RPOUT=$(rp_run "0${T}usb2
+0${T}full
+0${T}removable
+0${T}repl
+0${T}0 22 * * 5
+0${T}
+0${T}
+" RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 .* --passive .*--first-copy=second-oldest .*--install' "$RP/zb.log" \
+   && ! grep -q 'first-copy=newest' "$RP/zb.log" \
+   && grep -qF 'z pełną historią bez najstarszej' "$RP/wt.log"; then
+    ok "replica B17: 'z pelna historia' daje --passive --first-copy=second-oldest, plan mowi o najstarszej"
+else
+    bad "replica B17: kreator, pelna historia" "rc=$RPRC" "$(cat "$RP/zb.log")" "$(tail -5 "$RP/wt.log" | cut -c1-300)"
 fi
 # A8 (SITE-C 2026-11-05): nowa replika na dysku, ktory juz jest w maszynie -- po instalacji pytanie
 # 'Zacząć pierwszą kopię teraz?'; Tak = run-replicas --name=NAZWA w tle (setsid -f, wiec dziennik zb
