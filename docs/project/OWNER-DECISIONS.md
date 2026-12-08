@@ -986,3 +986,7 @@ Słowo wydania dla B08 + B09 + B10; publikacja po APPROVED B10.
 ## 2026-12-08 -- wydanie 1.0.49 (REV-20261207-B11: handoff po B09, punkty 1-4 i 6)
 
 Wykonawca: „Wydać 1.0.49 z B11?”. Właściciel: „Wydać”. B11 APPROVED (#1567) przed słowem.
+
+## 2026-12-08 -- wydanie 1.0.50 (REV-20261208-B12, B13, B14, B15)
+
+Wykonawca: „Wydać 1.0.50?” (B12-B15 APPROVED w #1383 przed pytaniem). Właściciel: „Tak”.

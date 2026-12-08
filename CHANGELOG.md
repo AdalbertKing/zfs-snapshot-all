@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.50] — 2026-12-08
+
 ### Scratch files in /tmp (REV-20261208-B15)
 
 - **A refused command leaves nothing in the temp directory.** A local-backup refused inside one
