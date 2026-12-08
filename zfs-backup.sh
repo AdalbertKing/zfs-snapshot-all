@@ -772,6 +772,12 @@ Inspection / teardown:
                                     naming one (or relacja-*) get no template, the
                                     hidden files move to <template dir>.retired-DATE.
                                     deploy.sh runs it at every update (B16).
+  zfs-backup.sh migrate-nocopy [--plan]
+                                    a snapshots-only local relationship from before
+                                    1.0.48 has no dst line, so a [defaults] dst made
+                                    it a copy: its sections get a blank dst and its
+                                    cron is re-rendered. deploy.sh runs it at every
+                                    update (B17).
   zfs-backup.sh save-profile --from-relation=REL --as=NAME2
                                     a new template from what relationship REL runs
                                     NOW (its [relation:] block: tiers, cadence,
@@ -21044,6 +21050,85 @@ cmd_migrate_templates() {
     return "$rc"
 }
 
+# B17 (#199a): a local "snapshots only" relationship installed before 1.0.48 has
+# a [dataset:] section with NO dst line. gen-cron then takes a [defaults] dst, and
+# the cron copies the source there (field, 2026-12-07: 803G). Since 1.0.48 the
+# writer puts a blank `dst =` in such a section; this gives the old ones the same
+# line and re-renders their cron through the ordinary install door. Only sections
+# that local-backup itself wrote for that relationship's own roots are touched
+# (marker `local-backup source=<root>`); a section with any dst line is left.
+nocopy_section_add_blank_dst() {   # <file> <root> -> rc 0 = added, 1 = nothing to add
+    local f="$1" r="$2" tmp
+    [ "$(local_backup_section_marker "$f" "[dataset:$r]")" = "source=$r" ] || return 1
+    awk -v want="[dataset:$r]" '
+        $0 == want { inside = 1; next }
+        inside && /^\[/ { exit }
+        inside && /^[ \t]*dst[ \t]*=/ { found = 1; exit }
+        END { exit found ? 1 : 0 }' "$f" || return 1
+    tmp=$(mktemp "$(dirname "$f")/.zfsbackup-nocopy.XXXXXX") || return 1
+    awk -v want="[dataset:$r]" '
+        function out() { if (!done) { print "\tdst          ="; done = 1 } }
+        $0 == want { inside = 1; print; next }
+        inside && (/^\[/ || /^[ \t]*$/) { out(); inside = 0 }
+        { print }
+        END { if (inside) out() }' "$f" > "$tmp" && mv_preserving_mode "$tmp" "$f" \
+        || { rm -f "$tmp"; return 1; }
+}
+
+nocopy_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a failure
+    local plan="$1" f n cfg user roots r tmp changed fail=0
+    [ -d "$CLIENTS_DIR" ] || return 0
+    for f in "$CLIENTS_DIR"/*.conf; do
+        [ -f "$f" ] && [ -r "$f" ] || continue
+        [ "$(record_get "$f" RUX_MODE "")" = local ] || continue
+        [ -z "$(record_get "$f" CLIENT_TARGET "")" ] || continue
+        n="${f##*/}"; n="${n%.conf}"
+        cfg=$(record_get "$f" CRON_CONFIG "")
+        user=$(record_get "$f" LOCAL_USER "")
+        roots=$(record_get "$f" REQUESTED_DATASETS "")
+        [ -n "$cfg" ] && [ -f "$cfg" ] && [ -n "$roots" ] || continue
+        tmp=$(mktemp "$(dirname "$cfg")/.zfsbackup-nocopy.XXXXXX") || { echo "relationship $n: mktemp failed -- left as it is"; fail=1; continue; }
+        cp -p "$cfg" "$tmp" || { rm -f "$tmp"; echo "relationship $n: could not copy $cfg -- left as it is"; fail=1; continue; }
+        changed=0
+        for r in ${roots//,/ }; do
+            if nocopy_section_add_blank_dst "$tmp" "$r"; then
+                changed=1
+                echo "relationship $n: [dataset:$r] gets a blank dst -- snapshots only, a [defaults] dst no longer turns it into a copy"
+            fi
+        done
+        if [ "$changed" -eq 0 ] || [ "$plan" -eq 1 ]; then rm -f "$tmp"; continue; fi
+        if ( LOCAL_USER="$user"; atomic_replace_and_install "$cfg" "$tmp" ) >/dev/null 2>&1; then
+            echo "relationship $n: cron re-rendered from $cfg"
+        else
+            rm -f "$tmp"
+            echo "relationship $n: the cron was NOT re-rendered -- $cfg and the crontab are as they were"
+            fail=1
+        fi
+    done
+    [ "$fail" -eq 0 ]
+}
+
+cmd_migrate_nocopy() {
+    local plan=0 a
+    for a in "$@"; do
+        case "$a" in
+            --plan) plan=1 ;;
+            --yes|-y) ;;
+            *) die "migrate-nocopy: unknown option '$a' (known: --plan)" ;;
+        esac
+    done
+    [ "$(id -u)" -eq 0 ] || die "migrate-nocopy: run as root -- it rewrites cron configs"
+    local out rc=0
+    out=$(nocopy_migrate "$plan") || rc=$?
+    if [ -z "$out" ]; then
+        log "migrate-nocopy: no snapshot-only relationship without a blank dst -- nothing to do"
+    else
+        printf '%s\n' "$out"
+        [ "$plan" -eq 1 ] && log "plan only -- nothing was changed (run again without --plan)"
+    fi
+    return "$rc"
+}
+
 cmd_save_profile() {
     # --ask (owner note 24, 2026-10-09): Ins on F5 = --ask --from=NAME (a new
     # template based on it), 'e' = --ask --edit=NAME (change an own one).
@@ -26108,6 +26193,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         delete-profile)   shift; cmd_delete_profile "$@" ;;
         save-profile)     shift; cmd_save_profile "$@" ;;
         migrate-templates) shift; cmd_migrate_templates "$@" ;;
+        migrate-nocopy) shift; cmd_migrate_nocopy "$@" ;;
         monitor)          shift; cmd_monitor "$@" ;;
         list-jobs)        shift; cmd_list_jobs "$@" ;;
         show-scope)       shift; cmd_show_scope "$@" ;;
