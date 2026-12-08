@@ -4,7 +4,7 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-08, przed publikacją 1.0.49 (REV-20261207-B11 #1564, #1566, APPROVED #1567). Tabela „Hosty”: lab z wyniku publikacji 1.0.48; produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. pve2: 07.12 usunięte linie crona labu ZSA-LAB-PVESR (dane labu zostają).
+Stan na: 2026-12-08, 1.0.49 wydane (zfsbackup e7c641f; lab .96/.97/.98 na e7c641f, .98 po zwolnieniu pełnego dysku głównego); w toku paczka REV-20261208-B12 (#192 #193 #159 #165 #190, niewydana). Tabela „Hosty”: lab z wyniku publikacji 1.0.49; produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. pve2: 07.12 usunięte linie crona labu ZSA-LAB-PVESR (dane labu zostają).
 
 ## Wydanie
 
@@ -44,9 +44,9 @@ Lab: wynik publikacji 1.0.43 (`3c4f5cc`), 2026-12-03. site-A: odczyt 1.0.40 (`a8
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `3c4f5cc` (root i konto, wynik publikacji 1.0.43) | 2026-12-03 |
-| pve10 (192.168.28.97) | lab | `3c4f5cc` (root i konto, wynik publikacji 1.0.43) | 2026-12-03 |
-| pve11 (192.168.28.96) | lab | `3c4f5cc` (root i konto, wynik publikacji 1.0.43) | 2026-12-03 |
+| pve9b (192.168.28.98) | lab | `e7c641f` (root z publikacji 1.0.49; konto ręcznie po zwolnieniu pełnego `/`) | 2026-12-08 |
+| pve10 (192.168.28.97) | lab | `e7c641f` (root i konto, wynik publikacji 1.0.49) | 2026-12-08 |
+| pve11 (192.168.28.96) | lab | `e7c641f` (root i konto, wynik publikacji 1.0.49) | 2026-12-08 |
 | pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
 | site-A pve1, pve2 | produkcja | `a8e1bda` (root i konto, `git log`), aktualizator 13:15 deploy rc 0; pule ONLINE | 2026-12-02 |
 | Site-B pve0, pve1 | produkcja | `bc27cab5`; pvesr 100-0 i 106-0 włączone 2026-11-29 | 2026-11-30 (1.0.37: 2026-12-01) |

@@ -1233,5 +1233,32 @@ _poa=$(grep -c 'pull_or_adopt "\$REPO_DIR" \\$\|pull_or_adopt "\$ACCOUNT_REPO_DI
 [ "$_poa" -eq 2 ] && ok "deploy.sh: Phase 2 and Phase 8d both pull through pull_or_adopt" \
     || bad "deploy.sh: Phase 2 and Phase 8d both pull through pull_or_adopt" "call sites=$_poa"
 
+# #165 (field 2026-12): PVE on Debian keeps / on ext4, so the stock rpool/ROOT/pve-1 is not
+# there. Phase 8g says so in a plain line (no "!!!", no PROBLEMS count); with / on ZFS, and for
+# any other missing dataset, it still warns. The loop is cut out of deploy.sh with zfs/findmnt
+# stubbed; `zfs allow` lines go to a stub that succeeds.
+p165() {   # <fstype of /> -> the loop's output + PROBLEMS=<n>
+    ( PROBLEMS=0; GRANTED_COUNT=0; USERNAME=u; ZFS_PERMS=p; FS165="$1"
+      log() { echo "LOG $*"; }
+      warn() { echo "!!! $*"; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)) ;; esac; }
+      die() { echo "DIE $*"; }
+      zfs() { case "$*" in "list -H -o name -- rpool/data") return 0 ;; list*) return 1 ;; *) return 0 ;; esac; }
+      findmnt() { echo "$FS165"; }
+      DATASETS=(rpool/data rpool/ROOT/pve-1 tank/missing)
+      body=$(sed -n '/^    for ds in "\${DATASETS\[@\]}"; do/,/^    done/p' "$DEPLOY" | sed '/zfs allow "\$ds" | grep/d')
+      [ -n "$body" ] || { echo "NO-LOOP"; exit 0; }
+      eval "$body"
+      echo "PROBLEMS=$PROBLEMS" ) 2>&1
+}
+o165e=$(p165 ext4); o165z=$(p165 zfs)
+if printf '%s' "$o165e" | grep -q '^LOG root filesystem is not on ZFS (ext4) -- no rpool/ROOT/pve-1 to delegate, skipped' \
+   && ! printf '%s' "$o165e" | grep -q '^!!! dataset rpool/ROOT/pve-1' \
+   && printf '%s' "$o165e" | grep -q '^!!! dataset tank/missing does not exist' && printf '%s' "$o165e" | grep -q '^PROBLEMS=1$' \
+   && printf '%s' "$o165z" | grep -q '^!!! dataset rpool/ROOT/pve-1 does not exist' && printf '%s' "$o165z" | grep -q '^PROBLEMS=2$'; then
+    ok "deploy.sh #165: / on ext4 -- the stock root dataset is a plain line, not a problem; / on ZFS and any other missing dataset still warn"
+else
+    bad "deploy.sh #165: missing rpool/ROOT/pve-1 on an ext4 root" "ext4: $o165e" "zfs: $o165z"
+fi
+
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]

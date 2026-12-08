@@ -15825,6 +15825,41 @@ else
     bad "addreplica U183: first copy size in the plan" "small: $(printf '%s' "$p1" | grep -i 'first copy')" "room: $(printf '%s' "$p2" | grep -i 'first copy')" \
         "away: $(printf '%s' "$p3" | grep -i 'first copy')" "on medium: $(printf '%s' "$p4" | grep -i 'first copy')"
 fi
+# #190 (Site-B 2026-12-07): adding a dataset to an EXISTING replica with its medium out of
+# the slot listed every source as a first copy. A source already in the replica's record
+# gets its own line ("already in this replica"), the new one stays the first copy. Control:
+# the same call with the medium imported keeps the medium's word (p2 above: first copy).
+cp "$MG/u.conf" "$MG/u.conf.190"
+printf '\n[replica:rr]\n\tsource    = hdd/old\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tprefix    = replica_\n\trecursive = yes\n' >> "$MG/u.conf"
+u190p() { ( source "$ZFSBACKUP"
+    zfs() { case "$*" in
+        "list -H -o name hdd/data"|"list -H -o name hdd/old"|"list -H -o name repl/replica") return 0 ;;
+        "get -H -p -o value used hdd/data"|"get -H -p -o value used hdd/old") echo 2147483648 ;;
+        "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
+        "list -H -o name,encryption,keystatus -r hdd/old") printf 'hdd/old\toff\t-\n' ;;
+        "list -H -t snapshot -o name -r hdd/"*|"list -H -t snapshot -o name -d 1 hdd/"*) return 0 ;;
+        *) return 1 ;; esac; }
+    zpool() { case "$1" in list) [ -n "${U190_IMP:-}" ] ;; *) return 1 ;; esac; }
+    cmd_add_replica rr --source=hdd/old --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ) 2>&1; }
+p190=$(u190p); p190i=$(U190_IMP=1 u190p)
+mv -f "$MG/u.conf.190" "$MG/u.conf"
+if printf '%s' "$p190" | grep -qE "^>>> first copy: hdd/data -- about 2\.0G; the medium's free space is checked when the copy starts" \
+   && printf '%s' "$p190" | grep -qE "^>>> already in this replica: hdd/old -- about 2\.0G more, as a full copy only onto a medium that does not hold them yet" \
+   && printf '%s' "$p190i" | grep -qE "^>>> first copy: hdd/old hdd/data -- about 4\.0G" && ! printf '%s' "$p190i" | grep -q 'already in this replica'; then
+    ok "addreplica #190: medium out -- a source already in the replica is its own line, only the new one is the first copy; medium imported -- the medium decides"
+else
+    bad "addreplica #190: first copy of an edited replica" "out: $(printf '%s' "$p190" | grep -iE 'first copy|already|FATAL')" "in: $(printf '%s' "$p190i" | grep -iE 'first copy|already|FATAL')"
+fi
+# #190 (cosmetic): replica_section_upsert keeps ONE blank line before the section -- a second
+# one piled up on every edit (the strip leaves the blank that stood before the old section).
+printf '[defaults]\n\thost_label = h\n\n[replica:bl]\n\tsource = a/b\n' > "$MG/bl.conf"
+( source "$ZFSBACKUP"; for _i in 1 2 3; do replica_section_upsert "$MG/bl.conf" bl "a/b" "repl/replica" "0 22 * * *" "replica_" 0 removable "" ""; done ) >/dev/null 2>&1
+bl_blank=$(awk '/^\[replica:bl\]/{print n; exit} /^[ \t]*$/{n++; next} {n=0}' "$MG/bl.conf")
+if [ "$bl_blank" = 1 ] && [ "$(grep -c '^\[replica:bl\]' "$MG/bl.conf")" = 1 ]; then
+    ok "replica_section_upsert #190: three edits leave one blank line before [replica:bl]"
+else
+    bad "replica_section_upsert #190: blank lines before the section" "$bl_blank" "$(cat -A "$MG/bl.conf" | head -8)"
+fi
 # #7 (pve0 2026-11-24): the plan says how long the first copy may run -- at the rate measured on
 # an SMR disk over USB (3 MB/s), said as such. 800 GB -> 74 h (3 days). Control: 2 GiB (p2 above,
 # under an hour) gets no such line.

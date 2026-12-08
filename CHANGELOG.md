@@ -6,6 +6,23 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Owner notes, small defects (REV-20261208-B12)
+
+- **F2 history moves at once.** The history view (Ctrl-K) re-read every engine statistics record for
+  every row on each redraw: 4.1-12.8 s per cursor move on a lab collector. The records are now indexed once
+  per data refresh; a move takes tens of milliseconds and the numbers are the same.
+- **A GUI left without a terminal ends.** A GUI started through `su` kept running after its SSH session
+  dropped (no hangup signal reaches it) and used most of a CPU core; it now notices the terminal is gone
+  and exits.
+- **The same template again says what it does.** Choosing a relationship's current template once more
+  rebuilds its sections; the pending change reads "(rebuilt from the template)" instead of "d30h24 -> d30h24".
+- **An ext4 root is not a deploy problem.** On Proxmox VE installed on Debian (root on ext4), the
+  missing `rpool/ROOT/pve-1` is a plain line instead of a "!!!" warning; any other missing dataset still
+  warns.
+- **Editing a replica with its medium away: the first-copy estimate counts only the new data.** A source already in the replica
+  is listed on its own line (a full copy only onto a medium that does not hold it yet) instead of as a
+  first copy; editing a replica no longer adds a blank line to the config each time.
+
 ## [1.0.49] — 2026-12-08
 
 ### After the local-snapshots incident (REV-20261207-B11)

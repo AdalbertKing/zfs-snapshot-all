@@ -1024,6 +1024,57 @@ if [ "$(uxb sum)" = "3000" ] && [ "$(uxb ws)" = "3000" ] && [ "$(uxb none)" = "N
 else
     bad "przebiegi #16: run_xfer_bytes" "$UXB"
 fi
+# #192 (lab pve10 2026-12-08): historia F2 -- kursor 4,6 s na ruch, bo run_xfer_bytes przy
+# kazdym przerysowaniu parsowal date kazdego rekordu dla kazdego wiersza. Indeks liczony RAZ na
+# odczyt statystyk: 200 wierszy x 50 rekordow = 50 parsowan, nie 10000; wynik jak wyzej.
+UXI="$("$PY" - "$TUI" <<'PYEOF'
+import importlib.util, sys, time
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+class D: pass
+S = 1700000000
+iso = lambda ep: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ep))
+d = D(); d.stats = {"xfers": [{"time": iso(S + 60 * i), "bytes": 10, "job": u"pve10 daily backup (x)"} for i in range(50)]}
+n = [0]; real = time.strptime
+def cnt(*a):
+    n[0] += 1
+    return real(*a)
+m.time.strptime = cnt
+tot = 0
+for i in range(200):
+    r = {"kind": "run", "past": True, "label": u"daily backup (x)", "start": S + 60 * (i % 50), "end": S + 60 * (i % 50) + 1, "item": {}, "items": [], "jobs": []}
+    tot += m.run_xfer_bytes(r, d) or 0
+m.time.strptime = real
+print("parses=%d" % n[0])
+print("tot=%d" % tot)
+PYEOF
+)"
+UXI="$(printf '%s\n' "$UXI" | tr -d '\r')"
+if [ "$(printf '%s\n' "$UXI" | sed -n 's/^parses=//p')" = "50" ] && [ "$(printf '%s\n' "$UXI" | sed -n 's/^tot=//p')" = "2000" ]; then
+    ok "przebiegi #192: run_xfer_bytes czyta rekordy statystyk RAZ (50 parsowan na 200 wierszy), suma bez zmian"
+else
+    bad "przebiegi #192: indeks xfers" "$UXI"
+fi
+# #193 (lab pve10 2026-12-08): GUI z `su` po zerwanym SSH -- get_wch od razu zwraca blad i
+# petla krecila sie 6 dni na 93% CPU. Petla glowna konczy sie po 50 szybkich pustych odczytach
+# z rzedu (kazdy jej limit czekania to >= 300 ms). Statycznie: licznik, prog i wyjscie w petli.
+if grep -q 'fast_empty = fast_empty + 1 if k == -1 and time.time() - t_key < 0.05 else 0' "$TUI" \
+   && grep -q 'if fast_empty >= 50:' "$TUI" \
+   && awk '/^PRZ_LIVE_MS *= *[0-9]+/ { split($0, a, "="); if (a[2] + 0 < 300) bad = 1 } END { exit bad }' "$TUI"; then
+    ok "petla GUI #193: 50 szybkich pustych odczytow klawisza z rzedu = koniec (terminal zniknal); limity czekania >= 300 ms"
+else
+    bad "petla GUI #193: wyjscie bez terminala" "$(grep -n 'fast_empty' "$TUI")"
+fi
+# #159 (wlasciciel 2026-12): ten sam szablon jeszcze raz to odbudowa sekcji relacji, nie "bez
+# zmian" -- wiersz Harmonogram mowi "d30h24 -> d30h24 (od nowa z szablonu) [zmiana]"; EN ma
+# tlumaczenie. Na zywo (lab pve10, pve11): "default -> default (rebuilt from the template) [change]".
+ER159="$REPO/tui/edit-relation.sh"
+if grep -q '\[ -n "\$CUR_P" \] && \[ "\$PROFILE" = "\$CUR_P" \] && \[ "\$PROFILE" != "\$HNAME" \] && P_EDIT_WORDS="\$PROFILE (\$(T '"'"'od nowa z szablonu'"'"'))"' "$ER159" \
+   && grep -q '^"od nowa z szablonu": "rebuilt from the template",' "$REPO/tui/lang/en.json"; then
+    ok "edit-relation #159: ten sam szablon = 'od nowa z szablonu' w wierszu zmian (PL i EN)"
+else
+    bad "edit-relation #159: ten sam szablon" "$(grep -n 'od nowa z szablonu' "$ER159" "$REPO/tui/lang/en.json")"
+fi
 # U95 (2026-12-01, pve10): dol F2 mial "hdd/backups 0B" przy 6.1K na liscie. Cel kopii lokalnej to
 # <cel>/<zrodlo> (sam <cel> jest wspolny z innymi relacjami: liczyl ich migawki), a miara -- ta sama co
 # na liscie (silnik). Dane biegu stoja tez w panelu. Wiersz zbiorczy: kazdy dataset swoje.

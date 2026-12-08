@@ -8984,6 +8984,14 @@ EOF
     GRANTED_COUNT=0
     for ds in "${DATASETS[@]}"; do
         if ! zfs list -H -o name -- "$ds" >/dev/null 2>&1; then
+            # #165 (field 2026-12): PVE installed on Debian keeps / on ext4, so the
+            # stock root dataset is simply not there. That is the host's layout, not
+            # a problem: a line, no "!!!" and no PROBLEMS count. Only the stock name,
+            # and only when / really is not on ZFS; any other missing dataset warns.
+            if [ "$ds" = "rpool/ROOT/pve-1" ] && [ "$(findmnt -n -o FSTYPE / 2>/dev/null)" != "zfs" ]; then
+                log "root filesystem is not on ZFS ($(findmnt -n -o FSTYPE / 2>/dev/null || echo '?')) -- no $ds to delegate, skipped"
+                continue
+            fi
             warn "dataset $ds does not exist on this host -- skipping (create it first, then: zfs allow -u $USERNAME $ZFS_PERMS $ds)"
             continue
         fi

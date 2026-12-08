@@ -2880,28 +2880,54 @@ def run_xfer_bytes(r, data):
     statystyk z nazwa zadania crona). Bieg dostaje rekordy swojej etykiety z czasem miedzy
     jego poczatkiem a koncem (+2 s). None = silnik nic nie zapisal (starsza wersja) -- wtedy
     zostaje szacunek z migawek."""
-    import calendar
-    xs = (data.stats or {}).get("xfers") or []
-    if not xs:
+    idx = xfers_index(data)
+    if idx is None:
         return None
+    import bisect
     tot, hit = 0, False
     for x in (r.get("agg") or [r]):
         lbl, st, en = u" ".join((x.get("label") or u"").split()), x.get("start"), x.get("end")
         if not lbl or st is None or en is None:
             continue
+        eps, bys = idx.get(lbl) or ((), ())
+        # Rekord powstaje po BEGIN i przed END tego biegu (zfs-job.sh pisze je wokol
+        # silnika); 2 s zapasu na zaokraglenie, nie wiecej -- sasiedni bieg tej linii.
+        for i in range(bisect.bisect_left(eps, st), bisect.bisect_right(eps, en + 2)):
+            tot += bys[i]
+            hit = True
+    return tot if hit else None
+
+
+def xfers_index(data):
+    """{etykieta biegu: ([epoki rosnaco], [bajty])} z job-stats "xfers", liczony RAZ na
+    odczyt statystyk (jak snaps_index). Bez indeksu kazde przerysowanie historii parsowalo
+    date kazdego rekordu dla kazdego wiersza: pve10, 72 h, 4,6 s na ruch kursora (#192).
+    "job" to pelna etykieta crona; etykieta biegu (dziennik od pola 5) jest bez pierwszego
+    slowa -- hosta. None = silnik nic nie zapisal (starsza wersja)."""
+    import calendar
+    st = data.stats or {}
+    raw = st.get("xfers")
+    # Indeks nalezy do TEJ listy rekordow: podmieniona lista (nowy odczyt, test) liczy sie od nowa.
+    hit = st.get("_xfers_idx")
+    if hit is not None and hit[0] is raw:
+        return hit[1]
+    xs = raw or []
+    idx = None
+    if xs:
+        acc = {}
         for t in xs:
             try:
                 ep = calendar.timegm(time.strptime(t.get("time") or "", "%Y-%m-%dT%H:%M:%SZ"))
             except ValueError:
                 continue
-            # Rekord powstaje po BEGIN i przed END tego biegu (zfs-job.sh pisze je wokol
-            # silnika); 2 s zapasu na zaokraglenie, nie wiecej -- sasiedni bieg tej linii.
-            # "job" to pelna etykieta crona; etykieta biegu (dziennik od pola 5) jest bez
-            # pierwszego slowa -- hosta.
-            if u" ".join((t.get("job") or u"").split()[1:]) == lbl and st <= ep <= en + 2:
-                tot += int(t.get("bytes") or 0)
-                hit = True
-    return tot if hit else None
+            acc.setdefault(u" ".join((t.get("job") or u"").split()[1:]), []).append((ep, int(t.get("bytes") or 0)))
+        idx = {}
+        for k, v in acc.items():
+            v.sort(key=lambda e: e[0])
+            idx[k] = ([e[0] for e in v], [e[1] for e in v])
+    if data.stats is not None:
+        st["_xfers_idx"] = (raw, idx)
+    return idx
 
 
 def run_bytes(r, data):
@@ -8062,6 +8088,11 @@ def curses_loop(ui):
                 except curses.error:
                     pass
             return 27, None, False
+        # #193 (lab pve10 2026-12-08): GUI z `su` po zerwanym SSH zostaje bez terminala
+        # (su zaklada wlasna sesje, SIGHUP nie dochodzi) i get_wch od razu zwraca blad.
+        # Petla krecila sie wtedy 6 dni na 93% CPU. Kazdy limit czekania nizej to co
+        # najmniej 300 ms, wiec "nic" po kilku ms, raz za razem, znaczy: terminala nie ma.
+        fast_empty = 0
         while True:
             ui.close_finished_output()
             if getattr(ui, "wait_fresh", False):
@@ -8092,7 +8123,11 @@ def curses_loop(ui):
                 # konsole rozjezdza ekran, a curses maluje tylko roznice wzgledem tego, co
                 # MYSLI, ze jest na ekranie. W bezczynnosci co minute pelne przerysowanie.
                 stdscr.timeout(60000)
+            t_key = time.time()
             k, seqname, is_char = read_key()
+            fast_empty = fast_empty + 1 if k == -1 and time.time() - t_key < 0.05 else 0
+            if fast_empty >= 50:
+                break
             if k == -1:
                 if ui.prz_live() and not (ui.bg_pending() or ui.slow_pending()):
                     ui.prz_live_tick()      # bez clear(): co 5 s pelne przerysowanie migaloby
