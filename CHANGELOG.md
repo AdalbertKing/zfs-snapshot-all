@@ -20,6 +20,9 @@ when they change how the tool is used.
   1.0.48 had no `dst` line, so a `[defaults] dst` still turned it into a copy. An update now runs
   `migrate-nocopy`: such a section gets a blank `dst =` and its cron is re-rendered in the same
   install. Run it by hand (root) with `zfs-backup migrate-nocopy`; `--plan` writes nothing.
+  Only a section that names the relationship (`pair_label`) is changed; a record field that cannot
+  be read, or a section that cannot be rewritten, leaves that relationship as it was and the run
+  fails. A section that names another relationship is reported as a partial migration.
 - **A replica with full history.** `add-replica --first-copy=second-oldest` (gen-cron field
   `first_copy`, GUI item "Kopia kolektora z pełną historią") starts each dataset's first copy at its
   second-oldest snapshot when that one is weekly, monthly or yearly; the next run brings the rest
@@ -31,14 +34,18 @@ when they change how the tool is used.
 - **A reused snapshot name no longer stops a passive replica.** When the source destroys a snapshot
   and makes a new one under the same name (Proxmox weekday snapshots), the old one on the medium is
   destroyed before the receive, and the log names it. Before, every run failed with "destination
-  already exists".
+  already exists". This happens only on the medium's copy of that source (a snapshot shared by
+  GUID), for a name the run is about to receive, never for a Proxmox-reserved name, and after
+  both sides are read again just before the destroy.
 
 ### Hidden host templates retired, snaponly monitor start (REV-20261208-B16)
 
 - **Hidden templates are moved out at update.** An update now runs `migrate-templates`: a relationship
   that names a hidden template (`hidden = yes`) or a `relacja-*` one is shown as "no template", and the
   hidden files move to `<template dir>.retired-DATE`. Run it by hand (root) with `zfs-backup migrate-templates`;
-  `--plan` shows the changes and writes nothing. `save-profile --hidden` is refused.
+  `--plan` shows the changes and writes nothing. `save-profile --hidden` is refused. The files move
+  only when every relationship record was listed and read. A retired file of the same name is never
+  overwritten: a different one is kept and the new one gets a `.2` suffix.
 - **Re-activating a snaponly relationship gives its monitored tiers a start.** `activate-client` on an
   installed snaponly relationship adds the missing `monitor_since` (the relationship's creation time),
   so an age monitor no longer alarms for a dataset whose first yearly or monthly snapshot is not due

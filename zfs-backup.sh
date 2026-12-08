@@ -21025,7 +21025,7 @@ profile_from_relation() {   # <name> -> path of a profile file (rc 1 after die's
 # Factory templates in the package are not touched. Idempotent: a second run finds nothing.
 # Any record it cannot read or rewrite leaves every file where it is (rc 1).
 templates_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a failure
-    local plan="$1" f n v fld fail=0 changed=0
+    local plan="$1" f n v fld fail=0 changed=0 noinv=0
     local -A hid=()
     if [ -d "$PROFILE_USER_ROOT" ]; then
         for f in "$PROFILE_USER_ROOT"/*.conf; do
@@ -21034,9 +21034,21 @@ templates_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a f
             case "$v" in yes|true|1) hid[$(profile_name_of "$f")]="$f" ;; esac
         done
     fi
-    if [ -d "$CLIENTS_DIR" ]; then
-        for f in "$CLIENTS_DIR"/*.conf; do
-            [ -e "$f" ] || [ -L "$f" ] || continue
+    # Round 2 (REV-20261208-B16): the hidden files move only after a POSITIVE inventory --
+    # the record directory listed without error, every record read. An absent directory
+    # proves nothing (a hidden template exists only beside a relationship), so it keeps them.
+    local list=""
+    if ! list=$(clients_conf_list); then
+        if [ -e "$CLIENTS_DIR" ]; then
+            echo "the relationship records in $CLIENTS_DIR cannot be listed -- left as they are"
+            fail=1
+        else
+            noinv=1   # nothing to rewrite; the hidden files below still stay
+        fi
+    fi
+    if [ -n "$list" ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
             n="${f##*/}"; n="${n%.conf}"
             [ -f "$f" ] && [ -r "$f" ] || { echo "record $f: not readable -- left as it is"; fail=1; continue; }
             local -a rep=()
@@ -21053,21 +21065,47 @@ templates_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a f
             changed=1
             [ "$plan" -eq 1 ] && continue
             record_replace_fields "$f" "${rep[@]}" || { echo "record $n: could not be rewritten -- left as it is"; fail=1; }
-        done
+        done <<< "$list"
     fi
     [ "${#hid[@]}" -gt 0 ] || { [ "$fail" -eq 0 ]; return; }
     if [ "$fail" -ne 0 ]; then
         echo "hidden templates kept in $PROFILE_USER_ROOT: a record could not be read or rewritten"
         return 1
     fi
+    if [ "$noinv" -eq 1 ]; then
+        echo "hidden templates kept in $PROFILE_USER_ROOT: no relationship directory $CLIENTS_DIR to check them against"
+        return 1
+    fi
     local dest; dest="$PROFILE_USER_ROOT.retired-$(date +%Y%m%d)"
     for n in "${!hid[@]}"; do
         echo "template $n (hidden): $PROFILE_USER_ROOT -> $dest"
         [ "$plan" -eq 1 ] && continue
-        mkdir -p "$dest" && chmod 0700 "$dest" && mv -f "${hid[$n]}" "$dest/" \
-            || { echo "template $n: could not be moved -- left as it is"; fail=1; }
+        retire_file "${hid[$n]}" "$dest" || { echo "template $n: could not be moved -- left as it is"; fail=1; }
     done
     [ "$fail" -eq 0 ]
+}
+
+# Move <file> into <dir> WITHOUT ever overwriting what is there (REV-20261208-B16 round 2).
+# The same name already retired: an identical copy -> the source goes (nothing is lost);
+# a different one -> the source lands as <name>.2, .3, ... The move is proved by the source
+# being gone and the destination existing; anything else is rc 1, with the source kept.
+retire_file() {   # <file> <dir> -> stdout: a line when the name was already taken
+    local src="$1" dir="$2" base dst i=2
+    base="${src##*/}"
+    mkdir -p "$dir" && chmod 0700 "$dir" || return 1
+    dst="$dir/$base"
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+        if [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "$src" "$dst"; then
+            echo "  $base: an identical copy is already in $dir -- the hidden file is removed"
+            rm -f "$src" && [ ! -e "$src" ]
+            return
+        fi
+        while [ -e "$dir/$base.$i" ] || [ -L "$dir/$base.$i" ]; do i=$((i + 1)); done
+        dst="$dir/$base.$i"
+        echo "  $base: $dir already holds a different $base -- kept; this one goes to ${dst##*/}"
+    fi
+    mv -n "$src" "$dst" || return 1
+    [ ! -e "$src" ] && [ -f "$dst" ]
 }
 
 cmd_migrate_templates() {
@@ -21098,45 +21136,88 @@ cmd_migrate_templates() {
 # line and re-renders their cron through the ordinary install door. Only sections
 # that local-backup itself wrote for that relationship's own roots are touched
 # (marker `local-backup source=<root>`); a section with any dst line is left.
-nocopy_section_add_blank_dst() {   # <file> <root> -> rc 0 = added, 1 = nothing to add
-    local f="$1" r="$2" tmp
-    [ "$(local_backup_section_marker "$f" "[dataset:$r]")" = "source=$r" ] || return 1
+nocopy_section_add_blank_dst() {   # <file> <root> <relationship> -> rc 0 added, 1 nothing to add, 2 error, 3 no dst but not this relationship's
+    # Round 2 (REV-20261208-B17): the section must be this relationship's own -- written by
+    # local-backup for this root (marker) AND carrying its name (pair_label = <relationship>).
+    # A section that says neither is not touched. rc 2 (a read or a rewrite that failed) is
+    # never the same answer as "nothing to add".
+    local f="$1" r="$2" rel="$3" tmp m pl
+    [ -f "$f" ] && [ -r "$f" ] || return 2
+    m=$(local_backup_section_marker "$f" "[dataset:$r]")
+    [ "$m" = "source=$r" ] || return 1
     awk -v want="[dataset:$r]" '
         $0 == want { inside = 1; next }
         inside && /^\[/ { exit }
-        inside && /^[ \t]*dst[ \t]*=/ { found = 1; exit }
-        END { exit found ? 1 : 0 }' "$f" || return 1
-    tmp=$(mktemp "$(dirname "$f")/.zfsbackup-nocopy.XXXXXX") || return 1
+        inside && /^[ \t]*dst[ \t]*=/ { found = 1 }
+        END { exit found ? 1 : 0 }' "$f"
+    case $? in 0) ;; 1) return 1 ;; *) return 2 ;; esac
+    # A dst is missing, but the section does not name this relationship: not ours to prove.
+    pl=$(section_field "$f" "[dataset:$r]" pair_label | tr -d '[:space:]')
+    [ "$pl" = "$rel" ] || return 3
+    tmp=$(mktemp "$(dirname "$f")/.zfsbackup-nocopy.XXXXXX") || return 2
     awk -v want="[dataset:$r]" '
         function out() { if (!done) { print "\tdst          ="; done = 1 } }
         $0 == want { inside = 1; print; next }
         inside && (/^\[/ || /^[ \t]*$/) { out(); inside = 0 }
         { print }
         END { if (inside) out() }' "$f" > "$tmp" && mv_preserving_mode "$tmp" "$f" \
-        || { rm -f "$tmp"; return 1; }
+        || { rm -f "$tmp"; return 2; }
 }
 
-nocopy_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a failure
-    local plan="$1" f n cfg user roots r tmp changed fail=0
-    [ -d "$CLIENTS_DIR" ] || return 0
-    for f in "$CLIENTS_DIR"/*.conf; do
-        [ -f "$f" ] && [ -r "$f" ] || continue
-        [ "$(record_get "$f" RUX_MODE "")" = local ] || continue
-        [ -z "$(record_get "$f" CLIENT_TARGET "")" ] || continue
+# The relationship records, read positively: stdout one path per line (sorted); rc 1 when
+# the directory is absent, unreadable or cannot be listed. "No record" is only rc 0 with an
+# empty list -- a listing that failed is never an empty one (REV-20261208-B16/B17 round 2).
+clients_conf_list() {
+    local out
+    [ -d "$CLIENTS_DIR" ] && [ -r "$CLIENTS_DIR" ] && [ -x "$CLIENTS_DIR" ] || return 1
+    out=$(find "$CLIENTS_DIR" -mindepth 1 -maxdepth 1 -name '*.conf' 2>/dev/null) || return 1
+    [ -z "$out" ] || printf '%s\n' "$out" | LC_ALL=C sort
+}
+
+nocopy_migrate() {   # <plan 0|1> -> stdout: one line per change or failure; rc 1 on a failure
+    # Round 2 (REV-20261208-B17): every field is read with its status (a malformed or
+    # unreadable value stops that relationship, never reads as "empty = no copy"), the
+    # section must name the relationship, and a relationship is migrated whole or not at
+    # all -- one root that fails leaves its config and crontab untouched and says so.
+    local plan="$1" f n cfg user roots r tmp changed bad fail=0 list ct mode
+    [ -e "$CLIENTS_DIR" ] || return 0   # no relationship directory: no relationship to migrate
+    list=$(clients_conf_list) || { echo "the relationship records in $CLIENTS_DIR cannot be listed -- nothing changed"; return 1; }
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
         n="${f##*/}"; n="${n%.conf}"
-        cfg=$(record_get "$f" CRON_CONFIG "")
-        user=$(record_get "$f" LOCAL_USER "")
-        roots=$(record_get "$f" REQUESTED_DATASETS "")
+        [ -f "$f" ] && [ -r "$f" ] || { echo "relationship $n: record not readable -- left as it is"; fail=1; continue; }
+        mode=$(record_get "$f" RUX_MODE "") || { echo "relationship $n: RUX_MODE cannot be read -- left as it is"; fail=1; continue; }
+        [ "$mode" = local ] || continue
+        ct=$(record_get "$f" CLIENT_TARGET "") || { echo "relationship $n: CLIENT_TARGET cannot be read -- left as it is"; fail=1; continue; }
+        [ -z "$ct" ] || continue
+        cfg=$(record_get "$f" CRON_CONFIG "") && user=$(record_get "$f" LOCAL_USER "") \
+            && roots=$(record_get "$f" REQUESTED_DATASETS "") \
+            || { echo "relationship $n: a field of its record cannot be read -- left as it is"; fail=1; continue; }
         [ -n "$cfg" ] && [ -f "$cfg" ] && [ -n "$roots" ] || continue
         tmp=$(mktemp "$(dirname "$cfg")/.zfsbackup-nocopy.XXXXXX") || { echo "relationship $n: mktemp failed -- left as it is"; fail=1; continue; }
         cp -p "$cfg" "$tmp" || { rm -f "$tmp"; echo "relationship $n: could not copy $cfg -- left as it is"; fail=1; continue; }
-        changed=0
+        changed=0; bad=0; part=0
         for r in ${roots//,/ }; do
-            if nocopy_section_add_blank_dst "$tmp" "$r"; then
-                changed=1
-                echo "relationship $n: [dataset:$r] gets a blank dst -- snapshots only, a [defaults] dst no longer turns it into a copy"
-            fi
+            nocopy_section_add_blank_dst "$tmp" "$r" "$n"
+            case $? in
+                0) changed=1
+                   echo "relationship $n: [dataset:$r] gets a blank dst -- snapshots only, a [defaults] dst no longer turns it into a copy" ;;
+                1) ;;
+                3) echo "relationship $n: [dataset:$r] has no dst, but its pair_label does not name '$n' -- left as it is; check it by hand"; part=1 ;;
+                *) bad=1; echo "relationship $n: [dataset:$r] could not be read or rewritten" ;;
+            esac
         done
+        if [ "$bad" -eq 1 ]; then
+            rm -f "$tmp"; fail=1
+            echo "relationship $n: NOT migrated -- $cfg and the crontab are as they were"
+            continue
+        fi
+        # A root whose section names another relationship is not proved: the run says the
+        # migration of this one is PARTIAL and fails (rc 1), its own sections still migrate.
+        if [ "$part" -eq 1 ]; then
+            fail=1
+            echo "relationship $n: PARTIAL -- a root's section does not name it and keeps no dst; only its own sections are migrated"
+        fi
         if [ "$changed" -eq 0 ] || [ "$plan" -eq 1 ]; then rm -f "$tmp"; continue; fi
         if ( LOCAL_USER="$user"; atomic_replace_and_install "$cfg" "$tmp" ) >/dev/null 2>&1; then
             echo "relationship $n: cron re-rendered from $cfg"
@@ -21145,7 +21226,7 @@ nocopy_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a fail
             echo "relationship $n: the cron was NOT re-rendered -- $cfg and the crontab are as they were"
             fail=1
         fi
-    done
+    done <<< "$list"
     [ "$fail" -eq 0 ]
 }
 

@@ -818,6 +818,34 @@ check "...the target's @we is the source's new one, not the old" "1:0" \
 check "...and it says why it removed the old one" "1" "$(grep -c '#S1: removed' "$TMPD/s8d3.log")"
 check "...@th, still on the source, is kept" "1" "$(zfs list -H -o name -t snapshot "$ROOT/s8drep/$S8D@th" 2>/dev/null | grep -c .)"
 
+# Round 2 (REV-20261208-B17): only the old copy of THIS source's snapshot, in the stream this
+# run receives, is ever removed. Controls -- in each, #S1 removes nothing and says nothing:
+# (1) no shared GUID: the target is another dataset's, with its own @we;
+S8E="$ROOT/s8esrc"
+mk "$S8E"; zfs snapshot "$S8E@we"
+zfs create -p -o canmount=noauto "$ROOT/s8erep/$S8E"; zfs snapshot "$ROOT/s8erep/$S8E@we"
+_own8e="$(guid_of "$ROOT/s8erep/$S8E@we")"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8E" "$ROOT/s8erep" >"$TMPD/s8e.log" 2>&1
+check "r2: no shared GUID -- the target's own @we stays, #S1 says nothing" "1:0" \
+      "$([ "$(guid_of "$ROOT/s8erep/$S8E@we")" = "$_own8e" ] && echo 1 || echo 0):$(grep -c '#S1' "$TMPD/s8e.log")"
+# (2) with -i (history = newest) a reused name BETWEEN the shared snapshot and the newest is
+#     not in the stream: it is not removed by #S1;
+S8F="$ROOT/s8fsrc"
+mk "$S8F"; zfs snapshot "$S8F@a"; zfs snapshot "$S8F@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8F" "$ROOT/s8frep" >/dev/null 2>&1
+zfs destroy "$S8F@we"; zfs snapshot "$S8F@we"; zfs snapshot "$S8F@b"
+"$SNAPGET" -v 1 -e -i -E __replicate_ "$S8F" "$ROOT/s8frep" >"$TMPD/s8f.log" 2>&1
+check "r2: -i, an intermediate reused name is not in the stream -- #S1 removes nothing" "0" "$(grep -c '#S1: removed' "$TMPD/s8f.log")"
+# (3) a Proxmox-reserved name is never removed by #S1, even when the source reused it.
+S8G="$ROOT/s8gsrc"
+mk "$S8G"; zfs snapshot "$S8G@a"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8G" "$ROOT/s8grep" >/dev/null 2>&1
+zfs snapshot "$ROOT/s8grep/$S8G@__replicate_100-0_1"
+_own8g="$(guid_of "$ROOT/s8grep/$S8G@__replicate_100-0_1")"
+zfs snapshot "$S8G@__replicate_100-0_1"; zfs snapshot "$S8G@b"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8G" "$ROOT/s8grep" >"$TMPD/s8g.log" 2>&1
+check "r2: a reserved name -- #S1 removes nothing" "0" "$(grep -c '#S1: removed' "$TMPD/s8g.log")"
+
 # ============================================================================
 scenario "S7 nothing left holding anything" "contract: hold-tag"
 
