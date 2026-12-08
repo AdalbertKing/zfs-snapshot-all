@@ -11,10 +11,10 @@ when they change how the tool is used.
 - **A plan and its cron must agree, or nothing is installed.** `local-backup` compares the cron its
   candidate config renders with the plan: a snapshot-only relationship whose cron would copy, or a
   copy to another target than the plan names, is refused with the offending lines.
-- **Removing a local relationship reports what its cron left.** Copies its cron made that its record
-  does not name are listed with the `zfs destroy -r` command (never destroyed). An in-flight hold an
-  aborted run left on its sources is released, with its record, when no transfer runs on the host;
-  otherwise the release command is printed.
+- **Removing a local relationship reports what its cron left.** Existing copies its cron made that its record
+  does not name are listed with the `zfs destroy -r` command (never destroyed). An in-flight record
+  an aborted run left on its sources is listed with the commands to release its hold and remove the record; nothing is
+  released automatically, since a record does not say which relationship owns it.
 - **A removed relationship's reserved-prefix floor loses its owner.** `[excluded:]` sections it
   declared keep their `keep=`, but no longer name the deleted relationship as their profile, so the
   next relationship with another number is not refused in the name of one that is gone.
