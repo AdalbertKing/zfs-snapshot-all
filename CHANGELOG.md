@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Monitoring an added dataset, scrubbing the medium (REV-20261208-B14)
+
+- **An added dataset is monitored from the moment it is added.** `set-datasets` (the relationship's
+  dataset list in the GUI) gives a dataset added to a relationship its own `monitor_since`: its age is
+  measured from that moment, so its monitors do not alarm before its first snapshots are due (the GUI
+  shows WAITING). Datasets
+  already in the relationship keep their start. gen-cron takes the later of the section's and the
+  template's start. A new tier (`set-tiers`) already started its monitor when it was added.
+- **The scrub due every 30 days has no time limit.** `MEDIA_SCRUB_WAIT` now defaults to 0: the export of
+  a medium waits until the scrub that falls due ends, instead of pausing it after an hour. On a
+  slow medium the export, and the disk's slot, are held for as long as the scrub runs (about 3 h on the
+  field medium). Setting `MEDIA_SCRUB_WAIT` to a number of seconds restores a limit.
+
 ### Prune log noise and floor ownership (REV-20261208-B13)
 
 - **Prune logs say what matters.** A prune that finds nothing of its family no longer writes
