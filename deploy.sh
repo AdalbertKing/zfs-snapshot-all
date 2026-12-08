@@ -6112,7 +6112,10 @@ else
     # <template dir>.retired-DATE. Idempotent; before record_protect_all, which then
     # re-checks the rewritten records' access.
     if _mt_out=$("$REPO_DIR/zfs-backup.sh" migrate-templates 2>&1); then
-        printf '%s\n' "$_mt_out" | grep -q 'nothing to do' || printf '%s\n' "$_mt_out" | while IFS= read -r _l; do log "templates: $_l"; done
+        case "$_mt_out" in
+            *'nothing to do'*) ;;
+            *) while IFS= read -r _l; do log "templates: $_l"; done <<< "$_mt_out" ;;
+        esac
     else
         warn "templates: the hidden-template migration did not finish -- $(printf '%s' "$_mt_out" | tail -1)"
     fi
