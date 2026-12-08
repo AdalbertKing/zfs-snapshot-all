@@ -33,7 +33,9 @@ when they change how the tool is used.
   before its SKIPPED line; a real listing failure still shows it.
 - **A reserved-prefix floor follows its relationship's template.** After a template change, an
   `[excluded:]` floor with the same `keep` is marked as the new template's when no other relationship
-  on the host still uses the old one. With another relationship still on it, the marker stays.
+  on the host still uses the old one. With another relationship still on it, the marker stays. If any
+  relationship record cannot be read, the marker also stays, and a failed rewrite of the marker stops
+  the command before anything is installed.
 
 ### Owner notes, small defects (REV-20261208-B12)
 
