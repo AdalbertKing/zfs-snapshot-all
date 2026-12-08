@@ -2239,14 +2239,22 @@ process_dataset() {
     # source whose own tool rotates snapshot NAMES (Proxmox "we th fr sa su mo tu",
     # recreated weekly under a new GUID). Under -e without -M (vacuum) the medium kept
     # last week's @we, and the run that brought the new @we failed with "destination
-    # already exists" -- and so did every run after it. A target snapshot is removed
-    # here only when ALL of these hold: its name is on the source among what may be
-    # sent (newer than the newest snapshot both sides share by GUID), its GUID differs,
-    # and the source no longer holds its GUID at all -- the source dropped it and reused
-    # the name. Anything else is left exactly as it was.
+    # already exists" -- and so did every run after it.
+    # Round 2 (REV-20261208-B17): only the OLD COPY of this source's snapshot is removed,
+    # never an unrelated dataset's. A target snapshot goes only when ALL of these hold:
+    #   - the target is this source's copy: some snapshot is on both sides by GUID (no
+    #     shared GUID = another dataset; nothing is touched and the receive decides);
+    #   - its name is in the stream this run will receive: after that shared snapshot, up
+    #     to the newest; with -i (history = newest) only the newest itself;
+    #   - its name is not a Proxmox-reserved family (__replicate_, vzdump, __migration__);
+    #   - its GUID differs from the source's snapshot of that name, and the source holds
+    #     its GUID nowhere (the source dropped it and reused the name);
+    #   - right before the destroy, both are read again: the target snapshot still has the
+    #     GUID that was judged, and the source still holds no snapshot with that GUID.
+    # Any read that fails stops this dataset (fail closed); nothing is destroyed on a guess.
     if [ "$USE_EXISTING_SNAPSHOT" -eq 1 ] && [ $FORCE_FULL_SEND -ne 1 ] && [ $RECURSIVE -ne 1 ] \
        && [ ${#tgt_snaps[@]} -gt 0 ]; then
-        local _rg_t _rg_s _n _g _i _from=-1 _gone=0
+        local _rg_t _rg_s _n _g _i _from=-1 _last=-1 _gone=0 _now _rg_s2
         local -A _rg_tg=() _rg_sg=()
         _rg_t=$(get_snapshot_guids "$tgt_dataset") || { abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
         _rg_s=$(get_snapshot_guids "$src_dataset" "$remote_user" "$remote_host") || { abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
@@ -2258,13 +2266,32 @@ process_dataset() {
         for ((_i=${#_rg_sv[@]}-1; _i>=0; _i--)); do
             [ -n "${_rg_tgv[${_rg_sv[$_i]}]:-}" ] && { _from=$_i; break; }
         done
+        for ((_i=0; _i<${#_rg_sn[@]}; _i++)); do
+            [ "${_rg_sn[$_i]}" = "$latest_snap" ] && _last=$_i
+        done
         local -A _rg_send=()
         for _n in "${src_snaps[@]}"; do _rg_send[$_n]=1; done
-        for ((_i=_from+1; _i<${#_rg_sn[@]}; _i++)); do
+        # No shared GUID: not this source's copy. _last before _from: nothing to receive.
+        [ "$_from" -ge 0 ] && [ "$_last" -gt "$_from" ] || _last=-1
+        for ((_i=_from+1; _i<=_last; _i++)); do
             _n=${_rg_sn[$_i]}
             [ -n "${_rg_send[$_n]:-}" ] || continue
+            [ "$SKIP_INTERMEDIATES" -eq 1 ] && [ "$_i" -ne "$_last" ] && continue
+            case "$_n" in __replicate_*|vzdump*|__migration__*) continue ;; esac
             _g=${_rg_tg[$_n]:-}
             [ -n "$_g" ] && [ "$_g" != "${_rg_sv[$_i]}" ] && [ -z "${_rg_sg[$_g]:-}" ] || continue
+            # Identity right before the mutation: the target snapshot is still the one judged,
+            # and the source still holds nothing with its GUID.
+            _now=$(get_snapshot_guid "$tgt_dataset" "$_n") && [ "$_now" = "$_g" ] \
+                && _rg_s2=$(get_snapshot_guids "$src_dataset" "$remote_user" "$remote_host") || {
+                log 0 "#S1: '${tgt_dataset}@${_n}' or the source's list could not be read again before removing it -- nothing removed; NO transfer for this dataset"
+                abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1; }
+            # A plain string test, not a pipe into grep -q: under pipefail an early-exit
+            # reader can turn "found" into a failed pipeline, and that would read as "absent".
+            if [[ $'\n'"$_rg_s2"$'\n' == *$'\t'"$_g"$'\n'* ]]; then
+                log 0 "#S1: the source holds the GUID of '${tgt_dataset}@${_n}' again -- nothing removed; NO transfer for this dataset"
+                abort_held_snapshot "$snapshot" "$tgt_dataset" "$remote_user" "$remote_host"; return 1
+            fi
             if [ "$DRY_RUN" -eq 1 ]; then
                 log 1 "#S1: would remove '${tgt_dataset}@${_n}' -- the source reused this name for a new snapshot and no longer holds the old one"
             elif zfs destroy "${tgt_dataset}@${_n}"; then

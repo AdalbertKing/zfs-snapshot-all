@@ -1243,17 +1243,19 @@ fi
 # B17 (#199a): an old snapshots-only local section (no dst line) gets a blank dst; a section
 # with any dst line, or one local-backup did not write, is left. Plan mode writes nothing.
 NC="$TMP/nc"; rm -rf "$NC"; mkdir -p "$NC/c"
-printf '[defaults]\n\tdst = hdd/x\n\n[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\trelation     = a\n\n[dataset:hdd/b]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/b\n\tdst          =\n\n[dataset:hdd/c]\n\trelation     = c\n\n[dataset:hdd/d]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/d\n\tpair_label   = d\n' > "$NC/j.conf"
-nc_one() { ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; nocopy_section_add_blank_dst "$NC/j.conf" "$1"; echo "rc=$?" ) 2>&1; }
-nc_a="$(nc_one hdd/a)"; nc_b="$(nc_one hdd/b)"; nc_c="$(nc_one hdd/c)"; nc_d="$(nc_one hdd/d)"; nc_a2="$(nc_one hdd/a)"
+printf '[defaults]\n\tdst = hdd/x\n\n[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\tpair_label   = a\n\n[dataset:hdd/e]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/e\n\tpair_label   = other\n\n[dataset:hdd/b]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/b\n\tdst          =\n\n[dataset:hdd/c]\n\trelation     = c\n\n[dataset:hdd/d]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/d\n\tpair_label   = d\n' > "$NC/j.conf"
+nc_one() { ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; nocopy_section_add_blank_dst "${3:-$NC/j.conf}" "$1" "$2"; echo "rc=$?" ) 2>&1; }
+nc_a="$(nc_one hdd/a a)"; nc_b="$(nc_one hdd/b b)"; nc_c="$(nc_one hdd/c c)"; nc_d="$(nc_one hdd/d d)"; nc_a2="$(nc_one hdd/a a)"
+nc_e="$(nc_one hdd/e e)"; nc_x="$(nc_one hdd/a a "$NC/missing.conf")"
 nc_dst="$(awk '/^\[/{s=$0} /^[ \t]*dst[ \t]*=/{print s"|"$0}' "$NC/j.conf" | tr '\t' ' ' | tr '\n' ';')"
 if [ "$nc_a" = rc=0 ] && [ "$nc_b" = rc=1 ] && [ "$nc_c" = rc=1 ] && [ "$nc_d" = rc=0 ] && [ "$nc_a2" = rc=1 ] \
+   && [ "$nc_e" = rc=3 ] && [ "$nc_x" = rc=2 ] \
    && [ "$nc_dst" = "[defaults]| dst = hdd/x;[dataset:hdd/a]| dst          =;[dataset:hdd/b]| dst          =;[dataset:hdd/d]| dst          =;" ]; then
-    ok "B17 #199a: a local-backup section without dst gets a blank one (also as the last section); a blank or foreign section is left; a rerun adds nothing"
+    ok "B17 #199a: a local-backup section without dst gets a blank one (also as the last section); a blank or foreign section is left; a rerun adds nothing; round 2: another relationship's pair_label is rc 3, an unreadable file rc 2"
 else
-    bad "B17 #199a: blank dst" "a [$nc_a] b [$nc_b] c [$nc_c] d [$nc_d] a2 [$nc_a2] dst [$nc_dst]"
+    bad "B17 #199a: blank dst" "a [$nc_a] b [$nc_b] c [$nc_c] d [$nc_d] a2 [$nc_a2] e [$nc_e] x [$nc_x] dst [$nc_dst]"
 fi
-printf '[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\trelation     = a\n' > "$NC/k.conf"
+printf '[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\tpair_label   = a\n' > "$NC/k.conf"
 printf "RUX_MODE=local\nCLIENT_TARGET=''\nREQUESTED_DATASETS=hdd/a\nCRON_CONFIG=%s\n" "$NC/k.conf" > "$NC/c/a.conf"
 printf "RUX_MODE=local\nCLIENT_TARGET=hdd/t\nREQUESTED_DATASETS=hdd/a\nCRON_CONFIG=%s\n" "$NC/k.conf" > "$NC/c/copy.conf"
 nc_k0="$(cat "$NC/k.conf")"
@@ -1263,6 +1265,49 @@ rc=0" ] && [ "$(cat "$NC/k.conf")" = "$nc_k0" ] && [ -z "$(ls -A "$NC" | grep zf
     ok "B17 #199a: migrate-nocopy --plan names the snapshots-only relationship only (not the copying one) and writes nothing"
 else
     bad "B17 #199a: migrate-nocopy plan" "[$nc_plan]"
+fi
+# B17 round 2 (REV-20261208-B17 F1): a malformed CLIENT_TARGET is an error, not "no copy" --
+# the relationship is left and the run fails; a section naming another relationship is left
+# with a line; a record directory that cannot be listed is an error, not an empty list.
+nc_mig() { ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; CLIENTS_DIR="$1"; nocopy_migrate 1; echo "rc=$?" ) 2>&1; }
+rm -rf "$NC/m"; mkdir -p "$NC/m"
+printf "RUX_MODE=local\nCLIENT_TARGET='hdd/t\nREQUESTED_DATASETS=hdd/a\nCRON_CONFIG=%s\n" "$NC/k.conf" > "$NC/m/bad.conf"
+nc_mal="$(nc_mig "$NC/m")"
+rm -f "$NC/m/bad.conf"
+printf '[dataset:hdd/z]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/z\n\tpair_label   = someone\n' > "$NC/z.conf"
+printf "RUX_MODE=local\nCLIENT_TARGET=''\nREQUESTED_DATASETS=hdd/z\nCRON_CONFIG=%s\n" "$NC/z.conf" > "$NC/m/z.conf"
+nc_own="$(nc_mig "$NC/m")"
+: > "$NC/notadir"
+nc_list="$(nc_mig "$NC/notadir")"
+if [[ "$nc_mal" == *"relationship bad: CLIENT_TARGET cannot be read -- left as it is"* ]] && [[ "$nc_mal" == *"rc=1" ]] \
+   && [[ "$nc_mal" != *"gets a blank dst"* ]] \
+   && [[ "$nc_own" == *"relationship z: [dataset:hdd/z] has no dst, but its pair_label does not name 'z'"* ]] && [[ "$nc_own" == *"rc=0" ]] \
+   && [[ "$nc_list" == *"cannot be listed"* ]] && [[ "$nc_list" == *"rc=1" ]]; then
+    ok "B17 r2 #199a: a malformed CLIENT_TARGET fails the relationship (no blank dst), another relationship's section is named and left, an unlistable record directory fails"
+else
+    bad "B17 r2 #199a: fail-closed reads and ownership" "mal [$nc_mal] own [$nc_own] list [$nc_list]"
+fi
+# B16 round 2 (REV-20261208-B16): the hidden files move only after a positive inventory, and a
+# retired file of the same name is never overwritten (a different one is kept beside it as .2;
+# an identical one makes the hidden file go).
+mt_setup; rm -rf "$MT/c"; : > "$MT/c"
+mt_nl="$(mt_run 0)"
+mt_setup; rm -rf "$MT/c"
+mt_na="$(mt_run 0)"
+mt_setup; mt_rd="$MT/u.retired-$(date +%Y%m%d)"; mkdir -p "$mt_rd"; printf 'OLD\n' > "$mt_rd/hid.conf"
+mt_col="$(mt_run 0)"
+mt_old="$(cat "$mt_rd/hid.conf")"; mt_new="$(cat "$mt_rd/hid.conf.2" 2>/dev/null)"
+mt_setup; rm -rf "$mt_rd"; mkdir -p "$mt_rd"; cp "$MT/u/hid.conf" "$mt_rd/hid.conf"
+mt_same="$(mt_run 0)"
+if [[ "$mt_nl" == *"cannot be listed"* ]] && [[ "$mt_nl" == *"rc=1" ]] \
+   && [[ "$mt_na" == *"no relationship directory"* ]] && [[ "$mt_na" == *"rc=1" ]] \
+   && [[ "$mt_col" == *"already holds a different hid.conf -- kept; this one goes to hid.conf.2"* ]] && [[ "$mt_col" == *"rc=0" ]] \
+   && [ "$mt_old" = OLD ] && [ "$mt_new" = "$(printf '[profile]\n\thidden = yes')" ] \
+   && [[ "$mt_same" == *"an identical copy is already in"* ]] && [[ "$mt_same" == *"rc=0" ]] \
+   && [ ! -e "$MT/u/hid.conf" ] && [ ! -e "$mt_rd/hid.conf.2" ]; then
+    ok "B16 r2 #196: no listable record directory keeps the hidden templates (rc 1); a different retired file of the same name is kept and the new one goes to .2; an identical one lets the hidden file go"
+else
+    bad "B16 r2 #196: inventory and retire collision" "nl [$mt_nl] na [$mt_na] col [$mt_col] old [$mt_old] new [$mt_new] same [$mt_same]"
 fi
 
 echo "profiles: $pass passed, $fail failed"
