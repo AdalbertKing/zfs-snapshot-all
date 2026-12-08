@@ -12167,20 +12167,22 @@ else
     bad "saveprof: --method ladder" "$(cat "$WORK/pf.err")"
 fi
 rm -f "$PF/user/mt1.conf" "$PF/user/mt2.conf" "$PF/user/mt4.conf"
-# --hidden (owner 2026-10-09, P4: "ukryty szablon relacji"): [profile] hidden = yes,
-# list-profiles --json says "hidden":"yes"; a copy WITHOUT --hidden is an ordinary
-# template (the mark is never inherited).
+# B16 (#196, owner 2026-12-04: no hidden templates): --hidden is refused and writes nothing;
+# a copy of a hidden file an older version left (relacja-r1, hidden = yes by hand here) is an
+# ordinary, visible template with the same numbers.
 pf_lp() { ( export PROFILE_USER_ROOT="$PF/user" PROFILE_ROOT="$PF/pkg" CRON_CONFIG="$PF/cron.conf" SERVER_CONF="$PF/no-server-conf"
             bash "$ZFSBACKUP" list-profiles --json --no-render ) 2>/dev/null; }
-if pf_run --from=d7h24 --as=relacja-r1 --hidden --tier=daily --keep=9 \
-   && grep -qE '^[[:space:]]*hidden[[:space:]]*=[[:space:]]*yes$' "$PF/user/relacja-r1.conf" \
-   && pf_lp | tr -d '\n' | grep -qE '"name":"relacja-r1"[^}]*"hidden":"yes"' \
+if ! pf_run --from=d7h24 --as=relacja-r0 --hidden --tier=daily --keep=9 \
+   && grep -q -- '--hidden was removed' "$WORK/pf.err" && [ ! -f "$PF/user/relacja-r0.conf" ] \
+   && pf_run --from=d7h24 --as=relacja-r1 --tier=daily --keep=9 \
+   && awk '{print} /^\[profile\]/{print "\thidden = yes"}' "$PF/user/relacja-r1.conf" > "$PF/user/r1.tmp" && mv "$PF/user/r1.tmp" "$PF/user/relacja-r1.conf" \
    && pf_run --from=relacja-r1 --as=r1-szablon \
    && ! grep -qE '^[[:space:]]*hidden[[:space:]]*=' "$PF/user/r1-szablon.conf" \
+   && ! pf_lp | tr -d '\n' | grep -qE '"name":"r1-szablon"[^}]*"hidden":"yes"' \
    && pf_sec r1-szablon daily | grep -qE 'keep += 9$'; then
-    ok "saveprof: --hidden marks a relationship's own template (list-profiles: hidden); a copy without it is ordinary"
+    ok "saveprof: --hidden is refused, nothing written; a copy of an old hidden template is an ordinary one (B16)"
 else
-    bad "saveprof: --hidden" "$(cat "$WORK/pf.err")" "$(grep -n 'hidden' "$PF/user/relacja-r1.conf" "$PF/user/r1-szablon.conf" 2>&1)" "$(pf_lp | tr -d '\n' | grep -o '"name":"relacja-r1"[^}]*' | cut -c1-300)"
+    bad "saveprof: --hidden refused / copy visible" "$(cat "$WORK/pf.err")" "$(grep -n 'hidden' "$PF/user/relacja-r1.conf" "$PF/user/r1-szablon.conf" 2>&1)" "$(ls "$PF/user")"
 fi
 rm -f "$PF/user/relacja-r1.conf" "$PF/user/r1-szablon.conf"
 rm -f "$PF/user/at1.conf" "$PF/user/at2.conf" "$PF/pkg/default.conf"
