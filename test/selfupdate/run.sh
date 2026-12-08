@@ -1238,7 +1238,7 @@ _poa=$(grep -c 'pull_or_adopt "\$REPO_DIR" \\$\|pull_or_adopt "\$ACCOUNT_REPO_DI
 # any other missing dataset, it still warns. The loop is cut out of deploy.sh with zfs/findmnt
 # stubbed; `zfs allow` lines go to a stub that succeeds.
 p165() {   # <fstype of /> -> the loop's output + PROBLEMS=<n>
-    ( PROBLEMS=0; USERNAME=u; ZFS_PERMS=p; FS165="$1"
+    ( PROBLEMS=0; GRANTED_COUNT=0; USERNAME=u; ZFS_PERMS=p; FS165="$1"
       log() { echo "LOG $*"; }
       warn() { echo "!!! $*"; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)) ;; esac; }
       die() { echo "DIE $*"; }

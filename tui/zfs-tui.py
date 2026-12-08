@@ -2906,9 +2906,12 @@ def xfers_index(data):
     slowa -- hosta. None = silnik nic nie zapisal (starsza wersja)."""
     import calendar
     st = data.stats or {}
-    if "_xfers_idx" in st:
-        return st["_xfers_idx"]
-    xs = st.get("xfers") or []
+    raw = st.get("xfers")
+    # Indeks nalezy do TEJ listy rekordow: podmieniona lista (nowy odczyt, test) liczy sie od nowa.
+    hit = st.get("_xfers_idx")
+    if hit is not None and hit[0] is raw:
+        return hit[1]
+    xs = raw or []
     idx = None
     if xs:
         acc = {}
@@ -2923,7 +2926,7 @@ def xfers_index(data):
             v.sort(key=lambda e: e[0])
             idx[k] = ([e[0] for e in v], [e[1] for e in v])
     if data.stats is not None:
-        st["_xfers_idx"] = idx
+        st["_xfers_idx"] = (raw, idx)
     return idx
 
 
