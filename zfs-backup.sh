@@ -7300,7 +7300,9 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         { print }
     ' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
     {
-        printf '\n'
+        # #190: one blank line between sections -- the strip above leaves the one that stood
+        # before the old section, and a second one piled up on every edit.
+        if [ -s "$tmp" ] && [ -n "$(tail -n 1 "$tmp")" ]; then printf '\n'; fi
         printf '[replica:%s]\n' "$name"
         printf '\tsource    = %s\n' "$source"
         printf '\tdst       = %s\n' "$dst"
@@ -9535,10 +9537,26 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     # size here, next to the medium's free space when the pool is imported -- the wizard
     # shows these lines before EXECUTE. Only sources with no copy on the medium yet (the
     # gate refuses at attach with the same numbers, first_copy_bytes).
-    local _need=0 _new="" _nb _free=""
+    local _need=0 _new="" _nb _free="" _had="" _rf2 _imp=0 _oldb=0 _old=""
+    # #190 (Site-B 2026-12-07): adding one dataset to an existing replica listed every
+    # source as a first copy (593G, 58 h) when only the new one (210G) was -- the medium was
+    # not imported, so `zfs list` could not see the copies. With the medium out, a source
+    # already in this replica's record gets its own line: it is a full copy only onto a
+    # medium of the rotation that does not hold it yet. Imported, the medium decides.
+    zpool list -H -o name "$pool" >/dev/null 2>&1 && _imp=1
+    if [ "$_imp" -eq 0 ]; then
+        for _rf2 in ${config:+"$config"} ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do
+            [ -r "$_rf2" ] || continue
+            _had="$_had $(awk -v h="[replica:$name]" '
+                function trim(x) { sub(/^[ \t]+/, "", x); sub(/[ \t]+$/, "", x); return x }
+                /^[ \t]*\[/ { inr = (trim($0) == h); next }
+                inr && trim($0) ~ /^source[ \t]*=/ { v = trim($0); sub(/^[^=]*=[ \t]*/, "", v); gsub(/,/, " ", v); print v; exit }' "$_rf2")"
+        done
+    fi
     for _s2 in "${sources[@]}"; do
         zfs list -H -o name "$dst/$_s2" >/dev/null 2>&1 && continue
-        _nb="$(first_copy_bytes "$rec" "$_s2")" || { _new=""; break; }
+        _nb="$(first_copy_bytes "$rec" "$_s2")" || { _new=""; _old=""; break; }
+        case " $_had " in *" $_s2 "*) _oldb=$(( _oldb + _nb )); _old="$_old $_s2"; continue ;; esac
         _need=$(( _need + _nb )); _new="$_new $_s2"
     done
     if [ -n "$_new" ]; then
@@ -9557,6 +9575,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
             echo ">>> first copy:$_new -- about $(iec_bytes "$_need"), '$dst' has $(iec_bytes "$_free") free"
         fi
     fi
+    [ -z "$_old" ] || echo ">>> already in this replica:$_old -- about $(iec_bytes "$_oldb") more, as a full copy only onto a medium that does not hold them yet (otherwise incremental)"
 
     local resolver_user; resolver_user="$(cron_target_user)"
     cron_context_resolve adopt "$config" "$resolver_user" "" ""

@@ -1262,6 +1262,10 @@ PYEOF
     # Szablon i tabela szczebli to dwie drogi do tego samego (sekcje od nowa) -- obowiązuje ostatnia.
     P_EDIT=("${ARGV[@]:3}"); cp "$TMPD/plan2.txt" "$TMPD/p_edit.txt"; P_TIERS=(); P_RARGS=(); P_SARGS=()
     P_EDIT_WORDS="$PROFILE"; [ "$PROFILE" = "$HNAME" ] && P_EDIT_WORDS="$(T 'własne ustawienia (tabela)')"
+    # #159 (właściciel 2026-12): ten sam szablon jeszcze raz to nie "bez zmian" -- sekcje
+    # relacji powstają od nowa (ręczne liczby i początek monitora też). Wiersz mówi to
+    # wprost, zamiast "d30h24 -> d30h24".
+    [ -n "$CUR_P" ] && [ "$PROFILE" = "$CUR_P" ] && [ "$PROFILE" != "$HNAME" ] && P_EDIT_WORDS="$PROFILE ($(T 'od nowa z szablonu'))"
     P_FP=""
     continue 2
 done
