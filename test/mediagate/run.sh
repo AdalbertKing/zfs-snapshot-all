@@ -1007,10 +1007,23 @@ l8e() {   # <name> <want: current|not> <MED_SNAPS> <found: 0|1> <detach args...>
 l8e "empty medium, exported by this run" not "" 0 --source tank/src --prefix replica_
 l8e "empty medium, found imported" not "" 1 --source tank/src --prefix replica_
 l8e "only another family on the medium" not "rotpool/replica/tank/src@other_1" 0 --source tank/src --prefix replica_
-l8e "one of two sources copied" not "rotpool/replica/tank/src@replica_s2" 0 --source tank/src --source tank/other --prefix replica_
+l8e "two sources, neither copied" not "rotpool/replica/tank/srcx@replica_s2" 0 --source tank/src --source tank/other --prefix replica_
 l8e "a sibling whose name begins with the source's" not "rotpool/replica/tank/srcx@replica_s2" 0 --source tank/src --prefix replica_
 l8e "the family arrived (control)" current "rotpool/replica/tank/src@replica_s2" 0 --source tank/src --prefix replica_
 l8e "a container whose child arrived, passive (control)" current "rotpool/replica/tank/empty/a@x_1" 0 --source tank/empty --prefix -
+# #205 (A-TASSA 2026-12-08): ONE source copied is enough -- a source with no snapshot of its
+# own (an empty rpool/data) left the relationship never current. The source without a copy
+# is named; the copied one is not.
+rm -f "$SYNCFILE" "$STATE/rep.current" "$STATE/rep.imported-by-us"
+POOLS="hdd"; IMPORTABLE="rotpool"; g attach rotpool rep --dataset rotpool/replica >/dev/null 2>&1
+POOLS="hdd rotpool"; IMPORTABLE=""
+out205="$(MED_SNAPS="rotpool/replica/tank/src@replica_s2" g detach rotpool rep --source tank/src --source tank/other --prefix replica_ --engine-rc 0)"
+if [ -e "$STATE/rep.current" ] && has "marking 'rotpool' current, but the medium holds no snapshot '@replica_*' of tank/other --" "$out205" \
+   && ! has "not marking" "$out205" && ! has "of tank/src" "$out205"; then
+    ok "L8e #205: one of two sources copied -- marked current, the source without a copy named"
+else
+    bad "L8e #205: one of two sources copied (want current + the missing one named)" "state: $(ls "$STATE")" "$out205"
+fi
 rm -f "$SYNCFILE" "$STATE/rep.current" "$STATE/rep.imported-by-us"
 # L8r. THE DISKS OF A REPLICA BY GUID (P5, owner 2026-10-09: "replika powinna
 #      jednoznacznie rozpoznawac dyski po ID ... dysk z innej firmy tez bedzie mial

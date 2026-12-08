@@ -649,25 +649,39 @@ mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>
 # makes the engine say "nothing to copy ... not a failure" with rc 0, and has_family only
 # says a family is configured -- so an empty medium was marked current and the age
 # monitor stayed green on a disk that held nothing. Current needs the medium to hold a
-# snapshot of the family under .../<source> for EVERY source (a child counts: a whole-pool
-# replica's source is a container with no snapshot of its own). Matched on the name, not on
-# <dataset>/<source>: the cron bracket's detach is not given --dataset (gen-cron.sh
-# media_bracket), and the engine writes <dataset>/<source> on this pool either way.
+# snapshot of the family under .../<source> for AT LEAST ONE source (#205; until 1.0.50:
+# every source). A child counts: a whole-pool replica's source is a container with no
+# snapshot of its own. Matched on the name, not on <dataset>/<source>: the cron bracket's
+# detach is not given --dataset (gen-cron.sh media_bracket), and the engine writes <dataset>/<source> on this pool either way.
 medium_holds_copy() {
-    local _hs _hl
+    local _hs _hl _n=0
+    COPY_MISSING=()
     [ "${#SOURCES[@]}" -gt 0 ] || return 1
     _hl=$(zfs list -H -t snapshot -o name -r "${DATASET:-$POOL}" 2>/dev/null) || return 1
     for _hs in "${SOURCES[@]}"; do
-        printf '%s\n' "$_hl" | awk -v s="/$_hs/" -v p="@$PREFIX" '
+        # awk reads to the end (no early exit): under pipefail an early exit can kill
+        # printf with SIGPIPE on a long list, and that rc would read as "no copy".
+        if printf '%s\n' "$_hl" | awk -v s="/$_hs/" -v p="@$PREFIX" '
             { i = index($0, "@") }
-            i && index(substr($0, 1, i - 1) "/", s) && index(substr($0, i), p) == 1 { f = 1; exit }
-            END { exit !f }' || return 1
+            i && index(substr($0, 1, i - 1) "/", s) && index(substr($0, i), p) == 1 { f = 1 }
+            END { exit !f }'; then _n=$((_n + 1)); else COPY_MISSING+=("$_hs"); fi
     done
+    [ "$_n" -gt 0 ]
 }
-# rc 0 = the medium holds the copy; otherwise says why it is not marked current.
+# rc 0 = the medium holds a copy; otherwise says why it is not marked current.
+# #205 (A-TASSA 2026-12-08, owner: "Tak, B18 z tą regułą"): ONE source copied is enough.
+# The engine ended rc 0, so a source with nothing on the medium had nothing to send (no
+# snapshot of its own, e.g. an empty rpool/data); requiring every source left such a
+# relationship never current and its age monitor counting from the last day before it.
+# The sources without a copy are named on every run, so the gap is not silent; a medium
+# with no copy of any source is still not current (#153).
 empty_copy_said() {
-    medium_holds_copy && return 0
-    say "not marking '$POOL' current: the engine succeeded, but the medium holds no snapshot$([ -n "$PREFIX" ] && echo " '@${PREFIX}*'") for every source of this job (${SOURCES[*]}) -- nothing was copied yet (a source with no snapshot)."
+    if medium_holds_copy; then
+        [ "${#COPY_MISSING[@]}" -eq 0 ] \
+            || say "marking '$POOL' current, but the medium holds no snapshot$([ -n "$PREFIX" ] && echo " '@${PREFIX}*'") of ${COPY_MISSING[*]} -- the engine succeeded, so that source had nothing to copy (no snapshot of its own); remove it from the job if it is never to have one."
+        return 0
+    fi
+    say "not marking '$POOL' current: the engine succeeded, but the medium holds no snapshot$([ -n "$PREFIX" ] && echo " '@${PREFIX}*'") of any source of this job (${SOURCES[*]}) -- nothing was copied yet (a source with no snapshot)."
     return 1
 }
 
