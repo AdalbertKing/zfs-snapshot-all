@@ -796,10 +796,11 @@ check "a daily second-oldest keeps the newest-first rule" "0:automated_daily_3:1
       "$?:$(s8b_list "$S8C"):$(grep -c 'is not a weekly, monthly or yearly one' "$TMPD/s8c.log")"
 
 # ============================================================================
-# B17 (#S1, filed as #191; owner 2026-12-08 "remove the old one from the medium"):
-# a passive pickup without -M (vacuum) whose source reuses a snapshot NAME under a
-# new GUID (Proxmox's own weekday rotation). The old one on the target is removed
-# and the new one received; before, every run failed "destination already exists".
+# B17 (#S1, filed as #191; owner 2026-12-08): a passive pickup without -M (vacuum) whose
+# source reuses a snapshot NAME under a new GUID (Proxmox's own weekday rotation). Round 3
+# (design e84c70ba, Owner "A: zmiana nazwy"): the old target snapshot is RENAMED to
+# prev_<name>_<its own GUID>, never destroyed, and the new one is received. Before, every
+# run failed "destination already exists".
 # ============================================================================
 scenario "S8d a reused snapshot name does not stop a passive pickup" "passive pickup -e (vacuum, no -M)"
 
@@ -813,13 +814,16 @@ _old8d="$(guid_of "$ROOT/s8drep/$S8D@we")"
 zfs destroy "$S8D@we"; zfs snapshot "$S8D@we"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8D" "$ROOT/s8drep" >"$TMPD/s8d3.log" 2>&1
 check "the run after the name came back succeeds" "0" "$?"
-check "...the target's @we is the source's new one, not the old" "1:0" \
-      "$([ "$(guid_of "$ROOT/s8drep/$S8D@we")" = "$(guid_of "$S8D@we")" ] && echo 1 || echo 0):$([ "$(guid_of "$ROOT/s8drep/$S8D@we")" = "$_old8d" ] && echo 1 || echo 0)"
-check "...and it says why it removed the old one" "1" "$(grep -c '#S1: removed' "$TMPD/s8d3.log")"
+check "...the target's @we is the source's new one" "1" \
+      "$([ "$(guid_of "$ROOT/s8drep/$S8D@we")" = "$(guid_of "$S8D@we")" ] && echo 1 || echo 0)"
+check "r3: ...the old one is kept, renamed prev_we_<its GUID>, the GUID intact" "1" \
+      "$([ -n "$_old8d" ] && [ "$(guid_of "$ROOT/s8drep/$S8D@prev_we_$_old8d")" = "$_old8d" ] && echo 1 || echo 0)"
+check "...and it says why it renamed the old one" "1" "$(grep -c '#S1: renamed' "$TMPD/s8d3.log")"
 check "...@th, still on the source, is kept" "1" "$(zfs list -H -o name -t snapshot "$ROOT/s8drep/$S8D@th" 2>/dev/null | grep -c .)"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8D" "$ROOT/s8drep" >"$TMPD/s8d4.log" 2>&1
+check "r3: a rerun succeeds and renames nothing more" "0:0" "$?:$(grep -c '#S1' "$TMPD/s8d4.log")"
 
-# Round 2 (REV-20261208-B17): only the old copy of THIS source's snapshot, in the stream this
-# run receives, is ever removed. Controls -- in each, #S1 removes nothing and says nothing:
+# Controls (rounds 2 and 3) -- in each, #S1 renames nothing:
 # (1) no shared GUID: the target is another dataset's, with its own @we;
 S8E="$ROOT/s8esrc"
 mk "$S8E"; zfs snapshot "$S8E@we"
@@ -828,15 +832,14 @@ _own8e="$(guid_of "$ROOT/s8erep/$S8E@we")"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8E" "$ROOT/s8erep" >"$TMPD/s8e.log" 2>&1
 check "r2: no shared GUID -- the target's own @we stays, #S1 says nothing" "1:0" \
       "$([ "$(guid_of "$ROOT/s8erep/$S8E@we")" = "$_own8e" ] && echo 1 || echo 0):$(grep -c '#S1' "$TMPD/s8e.log")"
-# (2) with -i (history = newest) a reused name BETWEEN the shared snapshot and the newest is
-#     not in the stream: it is not removed by #S1;
+# (2) -i: a reused name between the shared snapshot and the newest is not in the stream;
 S8F="$ROOT/s8fsrc"
 mk "$S8F"; zfs snapshot "$S8F@a"; zfs snapshot "$S8F@we"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8F" "$ROOT/s8frep" >/dev/null 2>&1
 zfs destroy "$S8F@we"; zfs snapshot "$S8F@we"; zfs snapshot "$S8F@b"
 "$SNAPGET" -v 1 -e -i -E __replicate_ "$S8F" "$ROOT/s8frep" >"$TMPD/s8f.log" 2>&1
-check "r2: -i, an intermediate reused name is not in the stream -- #S1 removes nothing" "0" "$(grep -c '#S1: removed' "$TMPD/s8f.log")"
-# (3) a Proxmox-reserved name is never removed by #S1, even when the source reused it.
+check "r2: -i, an intermediate reused name is not in the stream -- #S1 renames nothing" "0" "$(grep -c '#S1: renamed' "$TMPD/s8f.log")"
+# (3) a Proxmox-reserved name newer than the base: a divergent target, nothing renamed.
 S8G="$ROOT/s8gsrc"
 mk "$S8G"; zfs snapshot "$S8G@a"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8G" "$ROOT/s8grep" >/dev/null 2>&1
@@ -844,7 +847,120 @@ zfs snapshot "$ROOT/s8grep/$S8G@__replicate_100-0_1"
 _own8g="$(guid_of "$ROOT/s8grep/$S8G@__replicate_100-0_1")"
 zfs snapshot "$S8G@__replicate_100-0_1"; zfs snapshot "$S8G@b"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8G" "$ROOT/s8grep" >"$TMPD/s8g.log" 2>&1
-check "r2: a reserved name -- #S1 removes nothing" "0" "$(grep -c '#S1: removed' "$TMPD/s8g.log")"
+# (The backup landing's zfs recv -F then discards the target's own newer one -- D3, its own
+# policy, not #S1; .97, 2026-12-08: it did not keep its GUID, so that is not asserted here.)
+check "r2: a reserved name -- #S1 renames nothing" "0" "$(grep -c '#S1: renamed' "$TMPD/s8g.log")"
+
+# Round 3 (the Reviewer's ruling on design e84c70ba): the real-ZFS cases.
+# (4) -T auto history: the catch-up picks the single diff, so a reused name between the base
+#     and the newest is NOT in the stream -- not renamed, the old copy keeps its name.
+S8H="$ROOT/s8hsrc"
+mk "$S8H"; zfs snapshot "$S8H@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8H" "$ROOT/s8hrep" >/dev/null 2>&1
+zfs snapshot "$S8H@th"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8H" "$ROOT/s8hrep" >/dev/null 2>&1
+_old8h="$(guid_of "$ROOT/s8hrep/$S8H@we")"
+sleep 3; zfs destroy "$S8H@we"; zfs snapshot "$S8H@we"; sleep 1; zfs snapshot "$S8H@fr"
+"$SNAPGET" -v 1 -e -T 1 -E __replicate_ "$S8H" "$ROOT/s8hrep" >"$TMPD/s8h.log" 2>&1
+check "r3: -T auto chose the single diff (rc 0, catch-up said), nothing renamed, old @we unchanged, @fr received" "0:1:0:1:1" \
+      "$?:$(grep -c 'Catch-up (-T' "$TMPD/s8h.log"):$(grep -c '#S1: renamed' "$TMPD/s8h.log"):$([ -n "$_old8h" ] && [ "$(guid_of "$ROOT/s8hrep/$S8H@we")" = "$_old8h" ] && echo 1 || echo 0):$(zfs list -H -o name -t snapshot "$ROOT/s8hrep/$S8H@fr" 2>/dev/null | grep -c .)"
+# (5) a LOCAL-only collision: the target's @we was never on the source (the source was built
+#     from the target without it). It is renamed like an old copy, and its GUID is intact
+#     after the receive.
+S8I="$ROOT/s8isrc"; T8I="$ROOT/s8irep/$S8I"
+zfs create -p -o canmount=noauto "$T8I"
+zfs snapshot "$T8I@a"; zfs snapshot "$T8I@we"; zfs snapshot "$T8I@th"
+zfs send "$T8I@a" | zfs recv -u -o canmount=noauto "$S8I"
+zfs send -i "$T8I@a" "$T8I@th" | zfs recv -u "$S8I"
+_loc8i="$(guid_of "$T8I@we")"
+zfs snapshot "$S8I@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8I" "$ROOT/s8irep" >"$TMPD/s8i.log" 2>&1
+check "r3: a local-only @we older than the base is renamed (rc 0), its GUID intact after the receive, the new @we received" "0:1:1" \
+      "$?:$([ -n "$_loc8i" ] && [ "$(guid_of "$T8I@prev_we_$_loc8i")" = "$_loc8i" ] && echo 1 || echo 0):$([ "$(guid_of "$T8I@we")" = "$(guid_of "$S8I@we")" ] && echo 1 || echo 0)"
+# (6) the new name is taken: refused, nothing changes (both snapshots keep name and GUID).
+S8J="$ROOT/s8jsrc"
+mk "$S8J"; zfs snapshot "$S8J@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8J" "$ROOT/s8jrep" >/dev/null 2>&1
+zfs snapshot "$S8J@th"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8J" "$ROOT/s8jrep" >/dev/null 2>&1
+_old8j="$(guid_of "$ROOT/s8jrep/$S8J@we")"
+zfs snapshot "$ROOT/s8jrep/$S8J@prev_we_$_old8j"
+_blk8j="$(guid_of "$ROOT/s8jrep/$S8J@prev_we_$_old8j")"
+zfs destroy "$S8J@we"; zfs snapshot "$S8J@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8J" "$ROOT/s8jrep" >"$TMPD/s8j.log" 2>&1
+_rc8j=$?
+check "r3: the new name is taken -- refused (rc!=0, said), @we and the blocker keep name and GUID" "1:1:1:1" \
+      "$([ "$_rc8j" -ne 0 ] && echo 1 || echo 0):$(grep -c '#S1: .*already exists' "$TMPD/s8j.log"):$([ -n "$_old8j" ] && [ "$(guid_of "$ROOT/s8jrep/$S8J@we")" = "$_old8j" ] && echo 1 || echo 0):$([ "$(guid_of "$ROOT/s8jrep/$S8J@prev_we_$_old8j")" = "$_blk8j" ] && echo 1 || echo 0)"
+# (7) failure and retry: the receive fails right after the rename (a zfs wrapper refuses one
+#     recv). The renamed copy survives the failed transfer; the retry receives the new @we
+#     and renames nothing more.
+S8K="$ROOT/s8ksrc"
+mk "$S8K"; zfs snapshot "$S8K@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8K" "$ROOT/s8krep" >/dev/null 2>&1
+zfs snapshot "$S8K@th"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8K" "$ROOT/s8krep" >/dev/null 2>&1
+_old8k="$(guid_of "$ROOT/s8krep/$S8K@we")"
+zfs destroy "$S8K@we"; zfs snapshot "$S8K@we"
+_zreal="$(command -v zfs)"
+mkdir -p "$TMPD/s8kbin"
+printf '#!/bin/bash\nif [ "$1" = recv ] && [ -e "%s" ]; then rm -f "%s"; cat >/dev/null; echo "injected recv failure" >&2; exit 1; fi\nexec "%s" "$@"\n' \
+       "$TMPD/s8k.fail" "$TMPD/s8k.fail" "$_zreal" > "$TMPD/s8kbin/zfs"
+chmod +x "$TMPD/s8kbin/zfs"; touch "$TMPD/s8k.fail"
+PATH="$TMPD/s8kbin:$PATH" "$SNAPGET" -v 1 -e -E __replicate_ "$S8K" "$ROOT/s8krep" >"$TMPD/s8k.log" 2>&1
+_rc8k=$?
+check "r3: the receive after the rename fails (rc!=0, injected) -- the renamed copy survives, GUID intact" "1:1:1:1" \
+      "$([ "$_rc8k" -ne 0 ] && echo 1 || echo 0):$([ -e "$TMPD/s8k.fail" ] && echo 0 || echo 1):$(grep -c '#S1: renamed' "$TMPD/s8k.log"):$([ -n "$_old8k" ] && [ "$(guid_of "$ROOT/s8krep/$S8K@prev_we_$_old8k")" = "$_old8k" ] && echo 1 || echo 0)"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8K" "$ROOT/s8krep" >"$TMPD/s8k2.log" 2>&1
+check "r3: ...the retry succeeds, receives the new @we, renames nothing, the renamed copy still there" "0:1:0:1" \
+      "$?:$([ "$(guid_of "$ROOT/s8krep/$S8K@we")" = "$(guid_of "$S8K@we")" ] && echo 1 || echo 0):$(grep -c '#S1: renamed' "$TMPD/s8k2.log"):$([ "$(guid_of "$ROOT/s8krep/$S8K@prev_we_$_old8k")" = "$_old8k" ] && echo 1 || echo 0)"
+# (8) a reserved name OLDER than the base on the target, which the source then makes under a
+#     new GUID: never renamed. In the first run on .97 (2026-12-08) the pickups did not put
+#     one on the target, so the target is built by hand, as in (5): the source is made from it
+#     without its @__replicate_100-0_1.
+S8L="$ROOT/s8lsrc"; T8L="$ROOT/s8lrep/$S8L"
+zfs create -p -o canmount=noauto "$T8L"
+zfs snapshot "$T8L@a"; zfs snapshot "$T8L@__replicate_100-0_1"; zfs snapshot "$T8L@b"
+zfs send "$T8L@a" | zfs recv -u -o canmount=noauto "$S8L"
+zfs send -i "$T8L@a" "$T8L@b" | zfs recv -u "$S8L"
+_old8l="$(guid_of "$T8L@__replicate_100-0_1")"
+zfs snapshot "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@c"
+"$SNAPGET" -v 1 -e "$S8L" "$ROOT/s8lrep" >"$TMPD/s8l.log" 2>&1
+# What the landing's receive then does with that name is its own policy, not asserted here.
+check "r3: a reserved name older than the base (it was there) -- never renamed, no prev_ copy of it" "1:0:0" \
+      "$([ -n "$_old8l" ] && echo 1 || echo 0):$(grep -c '#S1: renamed' "$TMPD/s8l.log"):$(zfs list -H -o name -t snapshot -d 1 "$T8L" 2>/dev/null | grep -c '@prev___replicate_')"
+# (10) the same failure and retry on a landing that receives with zfs recv -F: the target
+#      also holds a replica's own snapshot newer than the base, which -F discards. The
+#      renamed copy is older than the base and outside the stream, so it survives the failed
+#      receive and the -F one.
+S8N="$ROOT/s8nsrc"
+mk "$S8N"; zfs snapshot "$S8N@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >/dev/null 2>&1
+zfs snapshot "$S8N@th"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >/dev/null 2>&1
+_old8n="$(guid_of "$ROOT/s8nrep/$S8N@we")"
+zfs snapshot "$ROOT/s8nrep/$S8N@replica_x"
+zfs destroy "$S8N@we"; zfs snapshot "$S8N@we"
+touch "$TMPD/s8k.fail"
+PATH="$TMPD/s8kbin:$PATH" "$SNAPGET" -v 1 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >"$TMPD/s8n.log" 2>&1
+_rc8n=$?
+"$SNAPGET" -v 2 -e -E __replicate_ "$S8N" "$ROOT/s8nrep" >"$TMPD/s8n2.log" 2>&1
+_rc8n2=$?
+check "r3: -F landing -- failed receive rc!=0, retry rc 0 and it said -F, the new @we received, the renamed copy intact" "1:0:1:1:1" \
+      "$([ "$_rc8n" -ne 0 ] && echo 1 || echo 0):$_rc8n2:$([ "$(grep -c 'zfs recv -F' "$TMPD/s8n2.log")" -gt 0 ] && echo 1 || echo 0):$([ "$(guid_of "$ROOT/s8nrep/$S8N@we")" = "$(guid_of "$S8N@we")" ] && echo 1 || echo 0):$([ -n "$_old8n" ] && [ "$(guid_of "$ROOT/s8nrep/$S8N@prev_we_$_old8n")" = "$_old8n" ] && echo 1 || echo 0)"
+# (9) the vacuum's prev_ family (delsnaps -S): only snapshots named prev_<name>_<their own
+#     GUID> are counted and pruned; an administrator's prev_ snapshot is never disposable.
+S8M="$ROOT/s8m"
+mk "$S8M"
+for _s in 1 2 3; do
+    zfs snapshot "$S8M@t$_s"; zfs rename "$S8M@t$_s" "$S8M@prev_t${_s}_$(guid_of "$S8M@t$_s")"
+done
+zfs snapshot "$S8M@prev_admin"; zfs snapshot "$S8M@prev_x_123"
+"$DELSNAPS" -S "$S8M" "prev_" -M1 >"$TMPD/s8m.log" 2>&1
+check "r3: delsnaps -S prev_ -M1 -- rc 0, one self-named copy left (the newest), both foreign prev_ kept" "0:1:1:1:1" \
+      "$?:$(zfs list -H -o name -t snapshot -d 1 "$S8M" | grep -c '@prev_t[0-9]_'):$(zfs list -H -o name -t snapshot -d 1 "$S8M" | grep -c '@prev_t3_'):$(zfs list -H -o name -t snapshot "$S8M@prev_admin" 2>/dev/null | grep -c .):$(zfs list -H -o name -t snapshot "$S8M@prev_x_123" 2>/dev/null | grep -c .)"
+"$DELSNAPS" -n "$S8M" "prev_" -M1 >"$TMPD/s8m2.log" 2>&1
+check "r3: control -- without -S the same prune would count the foreign prev_ too (dry run names prev_admin)" "1" \
+      "$([ "$(grep -c 'prev_admin\|prev_x_123' "$TMPD/s8m2.log")" -gt 0 ] && echo 1 || echo 0)"
 
 # ============================================================================
 scenario "S7 nothing left holding anything" "contract: hold-tag"
