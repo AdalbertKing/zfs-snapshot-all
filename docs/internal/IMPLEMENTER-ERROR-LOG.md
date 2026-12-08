@@ -46,7 +46,7 @@ When a comment states an invariant, grep for every site that should honour it an
 check each. The gap between "the project knows this" and "this line does this" is
 where the defects live.
 
-*Evidence: E170 (no-copy left `dst` out; gen-cron's header says a blank `dst =` overrides `[defaults]`), E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files), E168 (the delegation gate known and a 203-line file read whole).*
+*Evidence: E170 (no-copy left `dst` out; gen-cron's header says a blank `dst =` overrides `[defaults]`), E163 (a "published version" check read the working checkout; the same file forbids it in a comment), E158, E7, E2, E14, E16, E19, E21, E36, E41, E43, E50, E65, E70, E73, E74, E88, E95, E133 (V3.14 known, a memory note applied instead), E140 (U149-c stated, local copies never read), E145 (rollback claimed for the host, done for four files), E168 (the delegation gate known and a 203-line file read whole), E171 (the trap-composition case stated in `_profile_arm_release`'s comment, a new caller not grepped).*
 
 ### R4 — Never chain a mutation behind a step that can fail silently
 
@@ -115,7 +115,7 @@ watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
 
-*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron), E161 (a rewrite tested with the refusing function stubbed out; every GUI window walked by scenario, none opened and saved unchanged), E170 (a "no dst" test run only on a config with no `[defaults] dst`).*
+*Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron), E161 (a rewrite tested with the refusing function stubbed out; every GUI window walked by scenario, none opened and saved unchanged), E170 (a "no dst" test run only on a config with no `[defaults] dst`), E171 (a cut-out case without the caller's EXIT trap).*
 
 ### R13 — Stage files by name, never by directory
 
@@ -2311,6 +2311,27 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E171 — the same EXIT-trap composition hit twice in one round: profiles, then remove-replica (2026-12-08, R3, R12)
+
+**Genesis.** B15 (#194, scratch files in `/tmp`). First, a combined EXIT trap in
+`test/profiles/run.sh` removed `$TMP` in the middle of the suite (12 failures, pve10). Then I
+added `workfile_track` to `cmd_remove_replica` (commit f9def229) without asking where that verb
+is called from. test/zfsbackup case u169 runs `( source "$ZFSBACKUP"; ... cmd_remove_replica ... )`
+under the suite's EXIT trap `rm -rf "$WORK"`; that trap ran when the subshell ended, and every
+later case lost its files. CI's zfsbackup check went red with 27 failures. Reverted in c4ddf3b0.
+
+**Cause.** A subshell that sources `zfs-backup.sh` sets `PROFILE_HOST_PID` to its own PID, so
+`_profile_arm_release` takes it for the host shell, reads the inherited `trap -p EXIT` and
+composes it into a trap armed there. The helper's comment states this case: a consumer that
+arms a trap and renders inside its own subshell "owns that composition". I had met the same
+mechanism in the profiles suite the same day and did not grep the callers of the next verb
+I armed it in. The cut-out check had no outer EXIT trap, so it could not show the failure.
+
+**Rule.** R3: before arming `workfile_track` / `_profile_arm_release` in a new verb, grep how the
+suites and the GUI call that verb; a `( source ...; verb )` caller under an EXIT trap is the
+case to run. R12: a cut-out case for a trap-arming change keeps the caller's EXIT trap, or it
+says nothing about the suite.
 
 ### E170 — a "local snapshots" relationship copied 803G: its section inherited a `[defaults] dst` (2026-12-07, R3, R12)
 
