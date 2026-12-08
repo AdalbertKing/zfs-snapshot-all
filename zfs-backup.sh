@@ -18389,11 +18389,15 @@ cmd_remove_source() {
 # written: the old -X / exclude_child_N are dropped (a [-] root is listed child by child).
 # Ownership is relation_sources' rule. Sections of nobody, or of another relationship, are
 # copied through untouched, in place.
-relation_rewrite_sections() {   # <config> <name> <entries file>
+relation_rewrite_sections() {   # <config> <name> <entries file> [added datasets, '|'-joined]
     local cfg="$1" name="$2" ent="$3" cur
     cur=$(relation_sources "$name" "$cfg" | cut -f1 | sed 's/^[^:]*://') || return 1
     [ -n "$cur" ] || return 1
-    awk -v N="$name" -v CUR="$(printf '%s\n' "$cur" | paste -sd'|' -)" -v ENTF="$ent" '
+    # #189 (field 2026-12-07, owner: "monitorujemy od czasu jego dodania"): a dataset added to a
+    # relationship gets its own monitor_since = now in its sections, so the age monitor measures
+    # it from its addition, not from the relationship's start. A section's own monitor_since is
+    # kept across rewrites; the sibling's is never copied onto another dataset.
+    awk -v N="$name" -v CUR="$(printf '%s\n' "$cur" | paste -sd'|' -)" -v ENTF="$ent" -v ADDED="${4:-}" -v NOW="$(date +%s)" '
         function owner_ok(i) { return (mb[i] == N || (mb[i] == "" && pl[i] == N)) }
         function belongs(p, s) { return (p == s || substr(p, length(p) - length(s)) == ":" s \
                                        || substr(p, length(p) - length(s)) == "/" s) }
@@ -18404,6 +18408,7 @@ relation_rewrite_sections() {   # <config> <name> <entries file>
         }
         BEGIN {
             nc = split(CUR, cs, "|")
+            na = split(ADDED, ad, "|"); for (a = 1; a <= na; a++) isnew[ad[a]] = 1
             ne = 0
             while ((getline l < ENTF) > 0) { if (l == "") continue; split(l, f, "\t"); ne++; eds[ne] = f[1]; erec[ne] = f[2] }
         }
@@ -18414,6 +18419,7 @@ relation_rewrite_sections() {   # <config> <name> <entries file>
             line = $0; sub(/^[ \t]+/, "", line)
             if (line ~ /^# managed-by: zfs-backup\.sh client=/) { v = line; sub(/.*client=/, "", v); sub(/[ \t].*/, "", v); mb[ns] = v }
             else if (line ~ /^pair_label[ \t]*=/) { v = line; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]+$/, "", v); pl[ns] = v }
+            else if (line ~ /^monitor_since[ \t]*=/) { v = line; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]+$/, "", v); since_of[hdr[ns]] = v }
         }
         END {
             sib = cs[1]
@@ -18432,11 +18438,13 @@ relation_rewrite_sections() {   # <config> <name> <entries file>
                 for (e = 1; e <= ne; e++) for (t = 1; t <= ns; t++) {
                     if (!tmpl[t]) continue
                     ds = eds[e]; rv = (kind[t] == "prune") ? (erec[e] == "flat" ? "yes" : "no") : erec[e]
-                    print "[" kind[t] ":" subst_tail(path[t], sib, ds) "]"
+                    nh = "[" kind[t] ":" subst_tail(path[t], sib, ds) "]"
+                    print nh
                     hasrec = 0
                     for (j = 1; j <= nl[t]; j++) {
                         b = body[t, j]; line = b; sub(/^[ \t]+/, "", line)
                         if (line ~ /^exclude_child_[0-9]+[ \t]*=/) continue
+                        if (line ~ /^monitor_since[ \t]*=/) continue
                         if (line ~ /^recursive[ \t]*=/) { sub(/=.*/, "= " rv, b); hasrec = 1 }
                         else if (line ~ /^src[ \t]*=/) { v = b; sub(/^[^=]*=[ \t]*/, "", v); sub(/=.*/, "= ", b); b = b subst_tail(v, sib, ds) }
                         else if (line ~ /^notify[ \t]*=/) { gsub(base(sib), base(ds), b) }
@@ -18445,6 +18453,8 @@ relation_rewrite_sections() {   # <config> <name> <entries file>
                         print b
                     }
                     if (!hasrec && (rv != "no")) printf "\trecursive    = %s\n", rv
+                    if (nh in since_of) printf "\tmonitor_since = %s\n", since_of[nh]
+                    else if (ds in isnew) printf "\tmonitor_since = %s\n", NOW
                 }
             }
         }' "$cfg"
@@ -18557,7 +18567,7 @@ cmd_set_datasets() {
     assert_no_foreign_managed_block "$CRON_CONFIG"
     local workfile; workfile=$(mktemp "$(dirname "$CRON_CONFIG")/.zfsbackup-work.XXXXXX") || die "set-datasets: mktemp failed next to $CRON_CONFIG"
     workfile_track "$workfile"
-    relation_rewrite_sections "$CRON_CONFIG" "$name" "$entf" > "$workfile" \
+    relation_rewrite_sections "$CRON_CONFIG" "$name" "$entf" "$(IFS='|'; printf '%s' "${added[*]+"${added[*]}"}")" > "$workfile" \
         || die "set-datasets: could not rewrite the sections of '$name' -- nothing here was replaced"
     chmod 0644 "$workfile" 2>/dev/null || :
     gencron_as_target -c "$workfile" >/dev/null 2>&1 \

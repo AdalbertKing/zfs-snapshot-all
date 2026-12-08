@@ -1830,7 +1830,7 @@ _allow_fields excluded  keep
 # tier_label, notify_word, monitor_*). ssh_flags: the same five options as
 # [prune:]. Retention of the source lives in its own [prune:<scope>]
 # (side = source), as for any remote source; this section never prunes.
-_allow_fields snaponly  use_template pair_label recursive notify notify_raw ssh_flags pve_guest_guard pve_node
+_allow_fields snaponly  use_template pair_label recursive notify notify_raw ssh_flags pve_guest_guard pve_node monitor_since
 
 # The single most useful thing to say about a rejected field is "you put it in
 # the wrong kind of section", which is a different mistake from "you misspelled
@@ -4695,9 +4695,17 @@ emit_gfs_prune_sections() {
 # whichever is later, the newest matching snapshot or this start. A family older than the
 # relationship (leftovers, an old cron's weekly) then reads as WAITING, not stale, until the
 # first own snapshot -- unless its age from the start passes warn/crit (a first run that never came). Absent = empty = no -S, the line exactly as before.
+# #189 (2026-12): a dataset added later carries its own monitor_since in its section; the tier's
+# start stays in the template. The LATER of the two counts -- a dataset added after the tier,
+# or a tier added after the dataset, is measured from its own start (no section value = the
+# template's, exactly as before).
 resolve_monitor_since() {   # <section> <template> <context> -> epoch or ""
-    local v; v="$(resolve_field_or_omit monitor_since "$1" "$2" "")" || v=""
+    local v w=""
+    v=""; [ -n "$1" ] && ini_has "$1" monitor_since && v="$(ini_get "$1" monitor_since)"
+    [ -n "$2" ] && ini_has "$2" monitor_since && w="$(ini_get "$2" monitor_since)"
     case "$v" in ''|*[!0-9]*) [ -z "$v" ] || die "$3: monitor_since = '$v' -- an epoch (seconds), written by zfs-backup.sh" ;; esac
+    case "$w" in ''|*[!0-9]*) [ -z "$w" ] || die "$3: monitor_since = '$w' -- an epoch (seconds), written by zfs-backup.sh" ;; esac
+    if [ -n "$w" ] && { [ -z "$v" ] || [ "$w" -gt "$v" ]; }; then v="$w"; fi
     printf '%s' "$v"
 }
 
