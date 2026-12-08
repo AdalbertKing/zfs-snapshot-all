@@ -9693,7 +9693,8 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
     if [ -n "$_new" ] && [ "$passive" = 1 ]; then
         local _hs _hn=0 _hd=0 _ho=""
         for _hs in $_new; do
-            read -r _hn _hd _ho < <(zfs list -H -p -t snapshot -o name,creation -s creation                 $([ "$rec" = 1 ] && echo -r || echo -d 1) "$_hs" 2>/dev/null | awk -v n="$_hn" -v d="$_hd" -v o="$_ho" '
+            read -r _hn _hd _ho < <(zfs list -H -p -t snapshot -o name,creation -s creation \
+                $([ "$rec" = 1 ] && echo -r || echo -d 1) "$_hs" 2>/dev/null | awk -v n="$_hn" -v d="$_hd" -v o="$_ho" '
                 $1 ~ /@(__replicate_|vzdump|__migration__)/ { next }
                 { ds = $1; sub(/@.*/, "", ds); if (!(ds in seen)) { seen[ds] = 1; d++ } n++
                   if (o == "" || $2 < o) o = $2 }
