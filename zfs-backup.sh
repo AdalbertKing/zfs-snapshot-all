@@ -3300,7 +3300,7 @@ Resolve manually: give the new relationship's profile a different template ident
     # same text every other section comes from, so a profile that fails to
     # render cannot half-apply here.
     local prefix
-    local -a floor_prefixes=() floor_keeps=()
+    local -a floor_prefixes=() floor_keeps=() floor_reown=()
     if [ -n "${PROFILE_EXCL_FILE:-}" ] && [ -r "${PROFILE_EXCL_FILE:-}" ]; then
         local _fl_pfx="" _fl_keep=""
         while IFS= read -r _fl_line; do
@@ -3390,10 +3390,23 @@ Resolve manually: give the new relationship's profile a different template ident
                     die "[excluded:$prefix] in $file fences that family at keep=$_have, and profile '$PROFILE_ACTIVE' requires keep=$keep -- the config protects it LESS than the policy this relationship is being created under. Neither value is ours to pick: proceeding would give this relationship a weaker prune guard than its own profile declares, and raising the floor here would rewrite the prune command of every relationship already in this file. Make them agree, in the profile or in the config, and re-run. No floor was written and nothing was installed."
                 fi
                 [ "$_hr" -gt "$_kr" ] && log "[excluded:$prefix] in $file already fences that family at keep=$_have, more strongly than profile '$PROFILE_ACTIVE' asks (keep=$keep) -- keeping it, because nothing marks it as another profile's declaration and an operator's hand-made hardening is theirs to keep"
+                # #167 (owner 2026-12): a relationship moved from template A to B leaves A's name on
+                # the floor. When the numbers agree and no other relationship on this host still
+                # names A, the floor is B's now -- rewritten in PASS 2, after every refusal.
+                local _exc="${PROFILE_NS_AS:-}"; _exc="${_exc#relacja-}"
+                if [ -n "$_owner" ] && [ "$_owner" != "$PROFILE_ACTIVE" ] && [ "$_hr" -eq "$_kr" ] \
+                   && ! floor_owner_in_use "$_owner" "$_exc"; then
+                    floor_reown+=("$prefix|$_owner")
+                fi
             fi
         done
         # PASS 2: write what is genuinely missing. Nothing here can refuse any
         # more -- every reason to refuse was exhausted above.
+        local _ro
+        for _ro in ${floor_reown[@]+"${floor_reown[@]}"}; do
+            floor_marker_reown "$file" "${_ro%%|*}" "${_ro#*|}" "$PROFILE_ACTIVE" \
+                && log "[excluded:${_ro%%|*}] in $file: owner '${_ro#*|}' -> '$PROFILE_ACTIVE' (same keep; no relationship here uses '${_ro#*|}' any more)"
+        done
         for _i in "${!floor_prefixes[@]}"; do
             prefix="${floor_prefixes[$_i]}"
             grep -qF "[excluded:$prefix]" "$file" 2>/dev/null && continue
@@ -7247,6 +7260,39 @@ floor_markers_orphan() {
         /^\[/ { ex = ($0 ~ /^\[excluded:/) }
         ex && $0 ~ ("^[ \t]*# managed-by: zfs-backup.sh profile=" ns "[ \t]*$") {
             print "\t# floor of the removed relationship " rel " -- kept, no longer owned by a profile"; next }
+        { print }' "$f" >"$tmp" && cat "$tmp" >"$f"
+    local rc=$?; rm -f "$tmp"; return $rc
+}
+
+# floor_owner_in_use <profile> [except relationship] -- 0 when a relationship record on this host
+# still names the profile (PROFILE or SOURCE_PROFILE), or, for a relacja-<name> owner, when that
+# relationship still exists. The relationship being rebuilt does not count (#167).
+floor_owner_in_use() {
+    local want="$1" except="${2:-}" f n
+    case "$want" in
+        relacja-*) n="${want#relacja-}"; [ "$n" != "$except" ] && [ -e "$(client_conf_path "$n")" ] && return 0; return 1 ;;
+    esac
+    for f in "$CLIENTS_DIR"/*.conf; do
+        [ -r "$f" ] || continue
+        n="${f##*/}"; n="${n%.conf}"
+        [ -n "$except" ] && [ "$n" = "$except" ] && continue
+        if [ "$(record_get "$f" PROFILE 2>/dev/null)" = "$want" ] || [ "$(record_get "$f" SOURCE_PROFILE 2>/dev/null)" = "$want" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# floor_marker_reown <config> <prefix> <old profile> <new profile> -- the owner line of ONE
+# [excluded:<prefix>] section, when it names <old>; nothing else in the file moves (#167).
+floor_marker_reown() {
+    local f="$1" tmp
+    tmp=$(mktemp "$(dirname "$f")/.zfsbackup-floor.XXXXXX") || return 1
+    awk -v h="[excluded:$2]" -v old="$3" -v new="$4" '
+        /^[ \t]*\[/ { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t); inx = (t == h) }
+        inx && index($0, "# managed-by: zfs-backup.sh profile=") {
+            v = substr($0, index($0, "profile=") + 8); sub(/[ \t\r]+$/, "", v)
+            if (v == old) { print "\t# managed-by: zfs-backup.sh profile=" new; next } }
         { print }' "$f" >"$tmp" && cat "$tmp" >"$f"
     local rc=$?; rm -f "$tmp"; return $rc
 }
