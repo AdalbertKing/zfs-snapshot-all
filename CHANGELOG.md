@@ -6,6 +6,12 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Scratch files in /tmp (REV-20261208-B15)
+
+- **A refused command leaves nothing in the temp directory.** A local-backup or remove-replica
+  refused inside one of its checks left its candidate config there, and a refusal over an
+  unreadable crontab left its copy of the crontab. Both are now removed when the command refuses.
+
 ### Monitoring an added dataset, scrubbing the medium (REV-20261208-B14)
 
 - **An added dataset is monitored from the moment it is added.** `set-datasets` (the relationship's
