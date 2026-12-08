@@ -767,6 +767,11 @@ Inspection / teardown:
                                     and show-config remains the byte-exact authority.
   zfs-backup.sh save-profile --from=NAME --as=NAME2
                                     [--tier=TIER --field=value ...]...
+  zfs-backup.sh migrate-templates [--plan]
+                                    hidden templates left by older versions: records
+                                    naming one (or relacja-*) get no template, the
+                                    hidden files move to <template dir>.retired-DATE.
+                                    deploy.sh runs it at every update (B16).
   zfs-backup.sh save-profile --from-relation=REL --as=NAME2
                                     a new template from what relationship REL runs
                                     NOW (its [relation:] block: tiers, cadence,
@@ -781,11 +786,8 @@ Inspection / teardown:
                                     template based on NAME, Enter + 'e' = change an own one).
                                     [--description=TEXT] [--force]
                                     [--drop-tier=T] [--add-tier=T [--keep|--retain|--quiesce=..]]
-                                    [--method=gfs|age|flat] [--hidden] -- --hidden marks a
-                                    relationship's own template (relacja-NAME): F5 and
-                                    the GUI template lists do not show it (list-profiles
-                                    --json carries "hidden"); a copy without
-                                    --hidden is an ordinary template.
+                                    [--method=gfs|age|flat] -- a saved template is
+                                    always visible; --hidden is refused (B16).
                                     Open an existing template, change it, save it as
                                     your own -- into /etc/zfs-snapshot-all/profiles,
                                     never into the package directory (the next
@@ -14837,6 +14839,53 @@ snaponly_reaim() {   # <workfile> <name> <account@host> <ssh_flags>
 #   * re-renders from the profile ONLY when asked (edit-relation --profile=,
 #     the GUI's "Użyj szablonu" / "Harmonogram i retencja"): rerender=1.
 #
+# snaponly_fill_monitor_since <workfile> <name> -- B16 (#197): a snaponly relationship created
+# before monitor_since existed has monitored tiers without it, so check-snap-age runs without
+# -S and measures a family that has no snapshot yet from the DATASET's creation (CRITICAL on a
+# yearly tier for months). Re-activating it in place (activate-client NAME) fills the missing
+# field -- and only that -- with the relationship's start (CREATED_AT of its record, the value
+# its sections would carry had it been created today), or now when the record has none. A tier
+# without a monitor and a tier that has the field are left as they are.
+snaponly_fill_monitor_since() {
+    local wf="$1" name="$2" ca since tmp
+    ca=$(record_get "$(client_conf_path "$name")" CREATED_AT 2>/dev/null)
+    since=""
+    [ -n "$ca" ] && since=$(date -d "$ca" +%s 2>/dev/null)
+    case "$since" in ''|*[!0-9]*) since=$(date +%s) ;; esac
+    tmp=$(mktemp "$(dirname "$wf")/.zfsbackup-since.XXXXXX") || die "snaponly: mktemp failed next to $wf"
+    awk -v h="[template:snaponly__${name}__" -v s="$since" '
+        function flush(   i, last) {
+            if (!insec) return
+            last = n
+            while (last > 0 && buf[last] ~ /^[ \t]*$/) last--
+            for (i = 1; i <= last; i++) print buf[i]
+            if (warn && !have) { print "\tmonitor_since = " s; added++ }
+            for (i = last + 1; i <= n; i++) print buf[i]
+            n = 0; insec = 0
+        }
+        /^[ \t]*\[/ {
+            flush()
+            t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t)
+            if (index(t, h) == 1) { insec = 1; warn = 0; have = 0; n = 0; buf[++n] = $0; next }
+        }
+        insec {
+            buf[++n] = $0
+            if ($1 == "monitor_warn" || $1 == "monitor_crit") warn = 1
+            if ($1 == "monitor_since") have = 1
+            next
+        }
+        { print }
+        END { flush(); print added + 0 > "/dev/stderr" }' "$wf" > "$tmp" 2> "$tmp.n" \
+        || { rm -f "$tmp" "$tmp.n"; die "snaponly: could not read $wf"; }
+    local added; added=$(cat "$tmp.n" 2>/dev/null); rm -f "$tmp.n"
+    if [ "${added:-0}" -gt 0 ]; then
+        mv_preserving_mode "$tmp" "$wf" || { rm -f "$tmp"; die "snaponly: could not rewrite $wf"; }
+        log "activate: '$name' -- $added monitored tier(s) had no monitor_since; set to the relationship's start ($since), so the age monitor counts from there"
+    else
+        rm -f "$tmp"
+    fi
+}
+
 # Sets SNAPONLY_REUSED (1 = installed sections kept) and SOURCE_PRUNE_EMITTED_DS
 # (the datasets the grant checks and the probe run on).
 snaponly_prepare_workfile() {   # <workfile> <name> [rerender 0|1]
@@ -14859,6 +14908,7 @@ snaponly_prepare_workfile() {   # <workfile> <name> [rerender 0|1]
         return 0
     fi
     SNAPONLY_REUSED=1
+    snaponly_fill_monitor_since "$wf" "$name"
     local sflags; sflags="$(source_prune_sflags)"
     if [ "${scopes[0]%%:*}" != "${LOAD_ACCOUNT}@${LOAD_HOST}" ]; then
         log "activate: '$name' moves from '${scopes[0]%%:*}' to '${LOAD_ACCOUNT}@${LOAD_HOST}' (the record's endpoint) -- section names and ssh_flags follow, the policy stays"
@@ -20900,6 +20950,84 @@ profile_from_relation() {   # <name> -> path of a profile file (rc 1 after die's
     printf '%s' "$out"
 }
 
+# migrate-templates [--plan] -- B16 (#196, owner 2026-12-08: "B", by itself at every update).
+# Hosts installed before 2026-12-04 still carry hidden templates: files in the host's
+# template directory marked `hidden = yes` (the wizard's relacja-<NAME>, -fastprune), and
+# records whose PROFILE / SOURCE_PROFILE name one of them or a relacja-* name. A relationship
+# runs from its config, not from those files (PROFILE says only what it was created from),
+# so the migration is the state set-tiers leaves anyway:
+#   1. every PROFILE / SOURCE_PROFILE naming a hidden host template, or relacja-*, is emptied;
+#   2. only when every record was read and rewritten, the hidden files are MOVED (not deleted)
+#      to <template dir>.retired-<date>/, where list-profiles does not look.
+# Factory templates in the package are not touched. Idempotent: a second run finds nothing.
+# Any record it cannot read or rewrite leaves every file where it is (rc 1).
+templates_migrate() {   # <plan 0|1> -> stdout: one line per change; rc 1 on a failure
+    local plan="$1" f n v fld fail=0 changed=0
+    local -A hid=()
+    if [ -d "$PROFILE_USER_ROOT" ]; then
+        for f in "$PROFILE_USER_ROOT"/*.conf; do
+            [ -f "$f" ] || continue
+            v=$(section_field "$f" "[profile]" hidden | tr -d '[:space:]')
+            case "$v" in yes|true|1) hid[$(profile_name_of "$f")]="$f" ;; esac
+        done
+    fi
+    if [ -d "$CLIENTS_DIR" ]; then
+        for f in "$CLIENTS_DIR"/*.conf; do
+            [ -e "$f" ] || [ -L "$f" ] || continue
+            n="${f##*/}"; n="${n%.conf}"
+            [ -f "$f" ] && [ -r "$f" ] || { echo "record $f: not readable -- left as it is"; fail=1; continue; }
+            local -a rep=()
+            for fld in PROFILE SOURCE_PROFILE; do
+                v=$(record_get "$f" "$fld" 2>/dev/null) || { echo "record $n: $fld cannot be read -- left as it is"; fail=1; continue 2; }
+                [ -n "$v" ] || continue
+                v=$(profile_name_of "$v")
+                if [ -n "${hid[$v]+x}" ] || [ "${v#relacja-}" != "$v" ]; then
+                    rep+=("$fld" "")
+                    echo "record $n: $fld=$v -> empty (no template)"
+                fi
+            done
+            [ "${#rep[@]}" -gt 0 ] || continue
+            changed=1
+            [ "$plan" -eq 1 ] && continue
+            record_replace_fields "$f" "${rep[@]}" || { echo "record $n: could not be rewritten -- left as it is"; fail=1; }
+        done
+    fi
+    [ "${#hid[@]}" -gt 0 ] || { [ "$fail" -eq 0 ]; return; }
+    if [ "$fail" -ne 0 ]; then
+        echo "hidden templates kept in $PROFILE_USER_ROOT: a record could not be read or rewritten"
+        return 1
+    fi
+    local dest; dest="$PROFILE_USER_ROOT.retired-$(date +%Y%m%d)"
+    for n in "${!hid[@]}"; do
+        echo "template $n (hidden): $PROFILE_USER_ROOT -> $dest"
+        [ "$plan" -eq 1 ] && continue
+        mkdir -p "$dest" && chmod 0700 "$dest" && mv -f "${hid[$n]}" "$dest/" \
+            || { echo "template $n: could not be moved -- left as it is"; fail=1; }
+    done
+    [ "$fail" -eq 0 ]
+}
+
+cmd_migrate_templates() {
+    local plan=0 a
+    for a in "$@"; do
+        case "$a" in
+            --plan) plan=1 ;;
+            --yes|-y) ;;
+            *) die "migrate-templates: unknown option '$a' (known: --plan --yes)" ;;
+        esac
+    done
+    [ "$(id -u)" -eq 0 ] || die "migrate-templates: run as root -- it rewrites relationship records"
+    local out rc=0
+    out=$(templates_migrate "$plan") || rc=$?
+    if [ -z "$out" ]; then
+        log "migrate-templates: no hidden templates and no record naming one -- nothing to do"
+    else
+        printf '%s\n' "$out"
+        [ "$plan" -eq 1 ] && log "plan only -- nothing was changed (run again without --plan)"
+    fi
+    return "$rc"
+}
+
 cmd_save_profile() {
     # --ask (owner note 24, 2026-10-09): Ins on F5 = --ask --from=NAME (a new
     # template based on it), 'e' = --ask --edit=NAME (change an own one).
@@ -20912,7 +21040,7 @@ cmd_save_profile() {
         [ -n "$_af" ] || die "save-profile --ask needs --from=NAME (a new template based on it) or --edit=NAME"
         template_dialog new "$_af"; return $?
     fi
-    local from="" from_rel="" as="" tier="" desc="" method="" force=0 hidden=0 a
+    local from="" from_rel="" as="" tier="" desc="" method="" force=0 a
     # ftier: the tier each field belongs to -- the --tier= given LAST before it.
     # One call can change several tiers (owner note 24: the F5 dialog asks every
     # tier in turn); a single --tier= reads exactly as before.
@@ -20928,7 +21056,10 @@ cmd_save_profile() {
             --method=*)      method="${a#*=}" ;;
             --description=*) desc="${a#*=}" ;;
             --force)         force=1 ;;
-            --hidden)        hidden=1 ;;
+            # B16 (#196, owner 2026-12-04: "no hidden templates"): a template is a visible
+            # crib or nothing. Saving a hidden one is refused; a template is saved as a
+            # plain, visible file.
+            --hidden)        die "save-profile: --hidden was removed -- a template is visible or it is not a template (owner, 2026-12-04). Save it without --hidden. Nothing was written." ;;
             --*=*)           fname+=("${a%%=*}"); fname[${#fname[@]}-1]="${fname[${#fname[@]}-1]#--}"
                              fvalue+=("${a#*=}"); ftier+=("$tier") ;;
             -*)              die "save-profile: unknown option '$a'" ;;
@@ -21062,12 +21193,9 @@ cmd_save_profile() {
             { print }' "$work" > "$work.drop" && mv -f "$work.drop" "$work" \
             || { rm -rf "$workdir"; die "save-profile: could not remove tier '$d' -- nothing was written"; }
     done
-    # HIDDEN (owner 2026-10-09, P4: "ukryty szablon relacji"): a relationship built by
-    # hand -- the tier table instead of a ready template -- gets a template of its own,
-    # relacja-<NAME>, which F5 and the template lists do not show. The mark is never
-    # inherited: a copy is visible unless --hidden says otherwise, so "save the
-    # relationship's settings as a template" yields an ordinary one.
-    set_or_remove_section_field "$work" "[profile]" hidden "$([ "$hidden" -eq 1 ] && echo yes)" \
+    # No hidden templates (owner 2026-12-04; B16 #196): the mark of a factory template
+    # copied here is dropped, so every saved template is visible.
+    set_or_remove_section_field "$work" "[profile]" hidden "" \
         || { rm -rf "$workdir"; die "save-profile: could not write the hidden mark -- nothing was written"; }
     if [ -n "$desc" ]; then
         set_or_remove_section_field "$work" "[profile]" description "$desc" \
@@ -25963,6 +26091,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         list-profiles)    shift; cmd_list_profiles "$@" ;;
         delete-profile)   shift; cmd_delete_profile "$@" ;;
         save-profile)     shift; cmd_save_profile "$@" ;;
+        migrate-templates) shift; cmd_migrate_templates "$@" ;;
         monitor)          shift; cmd_monitor "$@" ;;
         list-jobs)        shift; cmd_list_jobs "$@" ;;
         show-scope)       shift; cmd_show_scope "$@" ;;

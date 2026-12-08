@@ -6107,6 +6107,15 @@ else
     # writable by the other account no matter which one created it.
     chmod 2775 "$ALERT_SHARED_DIR" "$ALERT_SHARED_DIR/notify-state"
     log "shared alert dir $ALERT_SHARED_DIR (2775 root:$ALERT_GROUP)"
+    # B16 (#196, owner 2026-12-08 "B": by itself at every update): hidden templates of older
+    # versions go -- records naming one get no template, the files move to
+    # <template dir>.retired-DATE. Idempotent; before record_protect_all, which then
+    # re-checks the rewritten records' access.
+    if _mt_out=$("$REPO_DIR/zfs-backup.sh" migrate-templates 2>&1); then
+        printf '%s\n' "$_mt_out" | grep -q 'nothing to do' || printf '%s\n' "$_mt_out" | while IFS= read -r _l; do log "templates: $_l"; done
+    else
+        warn "templates: the hidden-template migration did not finish -- $(printf '%s' "$_mt_out" | tail -1)"
+    fi
     # Owner note #70 (2026-12-02): a relationship record is readable by the account
     # it names, by a POSIX ACL on that account's UID (record_protect, lib-record.sh;
     # REV-20261202-B03 round 3), so that account's GUI and `status` see its
