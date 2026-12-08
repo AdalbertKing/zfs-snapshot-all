@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.49] — 2026-12-08
+
 ### After the local-snapshots incident (REV-20261207-B11)
 
 - **A plan and its cron must agree, or nothing is installed.** `local-backup` compares the cron its
