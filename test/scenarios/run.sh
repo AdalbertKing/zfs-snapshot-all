@@ -773,6 +773,52 @@ check "parent without -r/-R: by hand a WARNING, in a job a note" "1 0|0 1" \
 # S7. Hygiene after everything: no held snapshots, no leftover state.
 #     Contract: hold-tag.
 # ============================================================================
+# B17 (#204, owner 2026-12-08): --first-copy=second-oldest -- the first copy starts
+# at the second-oldest snapshot when it is a weekly/monthly/yearly one; the next run
+# carries the rest with -I; the oldest never reaches the target. A daily second-oldest
+# keeps the newest-first rule (S8).
+# ============================================================================
+scenario "S8b a replica with full history starts at the second-oldest snapshot" "passive pickup -e -M --first-copy=second-oldest"
+
+S8B="$ROOT/s8bsrc"
+mk "$S8B"
+s8b_list() { zfs list -H -o name -t snapshot -s createtxg -d1 "$ROOT/s8brep/$1" 2>/dev/null | sed 's/.*@//' | xargs; }
+for _s in automated_monthly_1 automated_weekly_1 automated_daily_1 automated_daily_2; do zfs snapshot "$S8B@$_s"; done
+"$SNAPGET" -v 1 -e -M --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8brep" >"$TMPD/s8b.log" 2>&1
+check "the first copy succeeds and holds only the second-oldest (a weekly)" "0:automated_weekly_1" "$?:$(s8b_list "$S8B")"
+"$SNAPGET" -v 1 -e -M --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8brep" >>"$TMPD/s8b.log" 2>&1
+check "...the next run carries the rest; the oldest never arrives" "0:automated_weekly_1 automated_daily_1 automated_daily_2" "$?:$(s8b_list "$S8B")"
+S8C="$ROOT/s8csrc"
+mk "$S8C"
+for _s in automated_daily_1 automated_daily_2 automated_daily_3; do zfs snapshot "$S8C@$_s"; done
+"$SNAPGET" -v 1 -e -M --first-copy=second-oldest -E __replicate_ "$S8C" "$ROOT/s8brep" >"$TMPD/s8c.log" 2>&1
+check "a daily second-oldest keeps the newest-first rule" "0:automated_daily_3:1" \
+      "$?:$(s8b_list "$S8C"):$(grep -c 'is not a weekly, monthly or yearly one' "$TMPD/s8c.log")"
+
+# ============================================================================
+# B17 (#S1, filed as #191; owner 2026-12-08 "remove the old one from the medium"):
+# a passive pickup without -M (vacuum) whose source reuses a snapshot NAME under a
+# new GUID (Proxmox's own weekday rotation). The old one on the target is removed
+# and the new one received; before, every run failed "destination already exists".
+# ============================================================================
+scenario "S8d a reused snapshot name does not stop a passive pickup" "passive pickup -e (vacuum, no -M)"
+
+S8D="$ROOT/s8dsrc"
+mk "$S8D"
+zfs snapshot "$S8D@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8D" "$ROOT/s8drep" >"$TMPD/s8d.log" 2>&1
+zfs snapshot "$S8D@th"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8D" "$ROOT/s8drep" >>"$TMPD/s8d.log" 2>&1
+_old8d="$(guid_of "$ROOT/s8drep/$S8D@we")"
+zfs destroy "$S8D@we"; zfs snapshot "$S8D@we"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8D" "$ROOT/s8drep" >"$TMPD/s8d3.log" 2>&1
+check "the run after the name came back succeeds" "0" "$?"
+check "...the target's @we is the source's new one, not the old" "1:0" \
+      "$([ "$(guid_of "$ROOT/s8drep/$S8D@we")" = "$(guid_of "$S8D@we")" ] && echo 1 || echo 0):$([ "$(guid_of "$ROOT/s8drep/$S8D@we")" = "$_old8d" ] && echo 1 || echo 0)"
+check "...and it says why it removed the old one" "1" "$(grep -c '#S1: removed' "$TMPD/s8d3.log")"
+check "...@th, still on the source, is kept" "1" "$(zfs list -H -o name -t snapshot "$ROOT/s8drep/$S8D@th" 2>/dev/null | grep -c .)"
+
+# ============================================================================
 scenario "S7 nothing left holding anything" "contract: hold-tag"
 
 HELD=0
