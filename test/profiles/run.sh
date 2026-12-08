@@ -1203,18 +1203,19 @@ mt_setup() {
 }
 mt_setup
 mt_plan="$(mt_run 1)"; mt_plan_a="$(cat "$MT/c/a.conf")"
+mt_plan_h=no; [ -f "$MT/u/hid.conf" ] && ! ls -d "$MT"/u.retired-* >/dev/null 2>&1 && mt_plan_h=yes
 mt_out="$(mt_run 0)"
 mt_a="$( ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; record_get "$MT/c/a.conf" PROFILE; echo "/"; record_get "$MT/c/a.conf" SOURCE_PROFILE ) 2>/dev/null | tr -d '\n')"
 mt_b="$( ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; record_get "$MT/c/b.conf" PROFILE; echo "/"; record_get "$MT/c/b.conf" SOURCE_PROFILE ) 2>/dev/null | tr -d '\n')"
 mt_v="$(cat "$MT/c/v.conf")"
 mt_again="$(mt_run 0)"
-if [[ "$mt_plan" == *"rc=0"* ]] && [ "$mt_plan_a" = "$(printf 'PROFILE=hid\nSOURCE_PROFILE=vis')" ] && [ -f "$MT/u/hid.conf" ] \
+if [[ "$mt_plan" == *"rc=0"* ]] && [ "$mt_plan_a" = "$(printf 'PROFILE=hid\nSOURCE_PROFILE=vis')" ] && [ "$mt_plan_h" = yes ] \
    && [[ "$mt_out" == *"rc=0"* ]] && [ "$mt_a" = "/vis" ] && [ "$mt_b" = "/" ] && [ "$mt_v" = "PROFILE=vis" ] \
    && [ ! -e "$MT/u/hid.conf" ] && [ -f "$MT/u/vis.conf" ] && ls "$MT"/u.retired-*/hid.conf >/dev/null 2>&1 \
    && [ "$mt_again" = "rc=0" ]; then
     ok "B16 #196: migrate-templates empties PROFILE/SOURCE_PROFILE naming a hidden or relacja-* template, retires the hidden file, leaves a visible one; plan writes nothing; a rerun changes nothing"
 else
-    bad "B16 #196: migrate-templates" "plan [$mt_plan] out [$mt_out] a [$mt_a] b [$mt_b] v [$mt_v] again [$mt_again]"
+    bad "B16 #196: migrate-templates" "plan [$mt_plan] plan_a [$mt_plan_a] plan_h [$mt_plan_h] out [$mt_out] a [$mt_a] b [$mt_b] v [$mt_v] again [$mt_again]"
 fi
 mt_setup; mkdir "$MT/c/broken.conf"
 mt_bad="$(mt_run 0)"
