@@ -1281,9 +1281,9 @@ nc_own="$(nc_mig "$NC/m")"
 nc_list="$(nc_mig "$NC/notadir")"
 if [[ "$nc_mal" == *"relationship bad: CLIENT_TARGET cannot be read -- left as it is"* ]] && [[ "$nc_mal" == *"rc=1" ]] \
    && [[ "$nc_mal" != *"gets a blank dst"* ]] \
-   && [[ "$nc_own" == *"relationship z: [dataset:hdd/z] has no dst, but its pair_label does not name 'z'"* ]] && [[ "$nc_own" == *"rc=0" ]] \
+   && [[ "$nc_own" == *"relationship z: [dataset:hdd/z] has no dst, but its pair_label does not name 'z'"* ]] && [[ "$nc_own" == *"relationship z: PARTIAL"* ]] && [[ "$nc_own" == *"rc=1" ]] \
    && [[ "$nc_list" == *"cannot be listed"* ]] && [[ "$nc_list" == *"rc=1" ]]; then
-    ok "B17 r2 #199a: a malformed CLIENT_TARGET fails the relationship (no blank dst), another relationship's section is named and left, an unlistable record directory fails"
+    ok "B17 r2 #199a: a malformed CLIENT_TARGET fails the relationship (no blank dst), another relationship's section is named and the run is PARTIAL (rc 1), an unlistable record directory fails"
 else
     bad "B17 r2 #199a: fail-closed reads and ownership" "mal [$nc_mal] own [$nc_own] list [$nc_list]"
 fi
@@ -1305,9 +1305,9 @@ if [[ "$mt_nl" == *"cannot be listed"* ]] && [[ "$mt_nl" == *"rc=1" ]] \
    && [ "$mt_old" = OLD ] && [ "$mt_new" = "$(printf '[profile]\n\thidden = yes')" ] \
    && [[ "$mt_same" == *"an identical copy is already in"* ]] && [[ "$mt_same" == *"rc=0" ]] \
    && [ ! -e "$MT/u/hid.conf" ] && [ ! -e "$mt_rd/hid.conf.2" ]; then
-    ok "B16 r2 #196: no listable record directory keeps the hidden templates (rc 1); a different retired file of the same name is kept and the new one goes to .2; an identical one lets the hidden file go"
+    ok "B16 r2 #195: no listable record directory keeps the hidden templates (rc 1); a different retired file of the same name is kept and the new one goes to .2; an identical one lets the hidden file go"
 else
-    bad "B16 r2 #196: inventory and retire collision" "nl [$mt_nl] na [$mt_na] col [$mt_col] old [$mt_old] new [$mt_new] same [$mt_same]"
+    bad "B16 r2 #195: inventory and retire collision" "nl [$mt_nl] na [$mt_na] col [$mt_col] old [$mt_old] new [$mt_new] same [$mt_same]"
 fi
 
 echo "profiles: $pass passed, $fail failed"

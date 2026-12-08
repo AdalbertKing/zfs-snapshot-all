@@ -21196,14 +21196,14 @@ nocopy_migrate() {   # <plan 0|1> -> stdout: one line per change or failure; rc 
         [ -n "$cfg" ] && [ -f "$cfg" ] && [ -n "$roots" ] || continue
         tmp=$(mktemp "$(dirname "$cfg")/.zfsbackup-nocopy.XXXXXX") || { echo "relationship $n: mktemp failed -- left as it is"; fail=1; continue; }
         cp -p "$cfg" "$tmp" || { rm -f "$tmp"; echo "relationship $n: could not copy $cfg -- left as it is"; fail=1; continue; }
-        changed=0; bad=0
+        changed=0; bad=0; part=0
         for r in ${roots//,/ }; do
             nocopy_section_add_blank_dst "$tmp" "$r" "$n"
             case $? in
                 0) changed=1
                    echo "relationship $n: [dataset:$r] gets a blank dst -- snapshots only, a [defaults] dst no longer turns it into a copy" ;;
                 1) ;;
-                3) echo "relationship $n: [dataset:$r] has no dst, but its pair_label does not name '$n' -- left as it is; check it by hand" ;;
+                3) echo "relationship $n: [dataset:$r] has no dst, but its pair_label does not name '$n' -- left as it is; check it by hand"; part=1 ;;
                 *) bad=1; echo "relationship $n: [dataset:$r] could not be read or rewritten" ;;
             esac
         done
@@ -21211,6 +21211,12 @@ nocopy_migrate() {   # <plan 0|1> -> stdout: one line per change or failure; rc 
             rm -f "$tmp"; fail=1
             echo "relationship $n: NOT migrated -- $cfg and the crontab are as they were"
             continue
+        fi
+        # A root whose section names another relationship is not proved: the run says the
+        # migration of this one is PARTIAL and fails (rc 1), its own sections still migrate.
+        if [ "$part" -eq 1 ]; then
+            fail=1
+            echo "relationship $n: PARTIAL -- a root's section does not name it and keeps no dst; only its own sections are migrated"
         fi
         if [ "$changed" -eq 0 ] || [ "$plan" -eq 1 ]; then rm -f "$tmp"; continue; fi
         if ( LOCAL_USER="$user"; atomic_replace_and_install "$cfg" "$tmp" ) >/dev/null 2>&1; then
