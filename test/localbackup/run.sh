@@ -25,6 +25,9 @@ REPO="$(cd "$DIR/../.." && pwd)"
 ZB="${ZB:-$REPO/zfs-backup.sh}"
 [ -r "$ZB" ] || { echo "cannot find zfs-backup.sh at $ZB" >&2; exit 1; }
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+# #194: every scratch file of the suite and of the code it runs lands under $WORK and goes
+# with it (the suite left 23 files in /tmp per run on pve10, 2026-12-08).
+mkdir -p "$WORK/tmp"; export TMPDIR="$WORK/tmp"
 
 # The transactional install below runs the REAL gen-cron.sh --install, which
 # refuses unless the shared lock directory exists and is writable -- a path
@@ -2446,8 +2449,18 @@ if grep -q 'Target retention: (no target' <<<"$out" && ! grep -q 'Target retenti
 else
     bad "A'/132-3: with no target the plan prints no target retention" "$(printf '%s\n' "$out" | grep 'retention')"
 fi
-out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" \
-        CLIENTS_DIR="$(mktemp -d)" bash "$ZB" --source=rpool/data --target=hdd/backups --profile=default --recursive=atomic --name=lb --config="$WORK/tgt-rec.conf" 2>&1 )"; rc=$?
+# #194 (lab pve10, 2026-12-08: 1170 tmp.* in /tmp): the candidate config of a refused run
+# stayed in TMPDIR -- the refusal is a die() inside a called function, which the command's
+# own `rm -f "$cand"; die` lines never reach. Its own TMPDIR here, so the check is exact.
+_t194="$WORK/t194"; mkdir -p "$_t194"; _cd194="$(mktemp -d)"
+out="$( PATH="$WORK/bin:$PATH" SERVER_CONF="$WORK/no-server.conf" PROFILE_ROOT="$REPO/profiles" TMPDIR="$_t194" \
+        CLIENTS_DIR="$_cd194" bash "$ZB" --source=rpool/data --target=hdd/backups --profile=default --recursive=atomic --name=lb --config="$WORK/tgt-rec.conf" 2>&1 )"; rc=$?
+_left194=$(ls -A "$_t194" | tr '\n' ' ')
+if [ "$rc" -ne 0 ] && [ -z "$_left194" ]; then
+    ok "#194: a refused local-backup leaves no candidate config in TMPDIR"
+else
+    bad "#194: a refused local-backup leaves no candidate config in TMPDIR" "rc=$rc left: $_left194"
+fi
 # flat WITH a target is allowed since 2026-10-09 (measured on pve9b, see the
 # local relationship cases); atomic with a target stays refused.
 if [ "$rc" -ne 0 ] && grep -q -- "--recursive=atomic is for --target=''" <<<"$out"; then
