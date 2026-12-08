@@ -727,9 +727,11 @@ fi
 # nowhere; it is OLDER than the base on the target (a newer one is a divergent target, which
 # the landing refuses -- and zfs recv -F destroys only snapshots after the base, so a renamed
 # one older than the base survives both a failed and a successful receive); the new name is
-# free. Right before each rename both identities and the free name are read again; after it
-# the GUID is checked at the new name and the old name must be gone. Any failed or differing
-# read: no (further) rename, rc 1, no transfer. Dry run renames nothing.
+# free. Every name is judged before the first rename, so a refusal changes nothing. Right
+# before each rename both identities and the free name are read again; after it the GUID is
+# checked at the new name and the old name must be gone. A failed or differing read there stops
+# the renames (the earlier ones stay renamed, nothing is destroyed), rc 1, no transfer. Dry run
+# renames nothing.
 s1_rename_collisions() {   # <src> <tgt> <ruser> <rhost> <tgt_base_guid> <first> <latest>
     local src=$1 tgt=$2 ruser=$3 rhost=$4 bguid=$5 first=$6 latest=$7
     local t s n g i bpos=-1 start=-1 lpos=-1 now new
@@ -764,6 +766,7 @@ s1_rename_collisions() {   # <src> <tgt> <ruser> <rhost> <tgt_base_guid> <first>
     fi
     for ((i=start; i<=lpos; i++)); do names+=("${sn[$i]}"); done
     local xp xhit
+    local -a _ren=() _reng=()
     for n in "${names[@]}"; do
         g=${tg[$n]:-}
         [ -n "$g" ] && [ "$g" != "${sbyn[$n]}" ] || continue
@@ -791,6 +794,11 @@ s1_rename_collisions() {   # <src> <tgt> <ruser> <rhost> <tgt_base_guid> <first>
             log 0 "#S1: '${tgt}@${new}' already exists (GUID ${tg[$new]}) -- '${tgt}@${n}' not renamed, nothing changed; NO transfer for this dataset"
             return 1
         fi
+        _ren+=("$n"); _reng+=("$g")
+    done
+    # Every name is judged before the first rename: a refusal above leaves the target as it was.
+    for i in "${!_ren[@]}"; do
+        n=${_ren[$i]}; g=${_reng[$i]}; new="prev_${n}_${g}"
         if [ "${DRY_RUN:-0}" -eq 1 ]; then
             log 1 "#S1: would rename '${tgt}@${n}' to '@${new}' -- the source reused this name for a new snapshot"
             continue

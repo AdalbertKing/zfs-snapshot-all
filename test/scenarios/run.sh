@@ -947,6 +947,18 @@ _rc8n=$?
 _rc8n2=$?
 check "r3: -F landing -- failed receive rc!=0, retry rc 0 and it said -F, the new @we received, the renamed copy intact" "1:0:1:1:1" \
       "$([ "$_rc8n" -ne 0 ] && echo 1 || echo 0):$_rc8n2:$([ "$(grep -c 'zfs recv -F' "$TMPD/s8n2.log")" -gt 0 ] && echo 1 || echo 0):$([ "$(guid_of "$ROOT/s8nrep/$S8N@we")" = "$(guid_of "$S8N@we")" ] && echo 1 || echo 0):$([ -n "$_old8n" ] && [ "$(guid_of "$ROOT/s8nrep/$S8N@prev_we_$_old8n")" = "$_old8n" ] && echo 1 || echo 0)"
+# (11) two reused names in one stream, the second one's new name taken: refused before ANY
+#      rename -- the first, renamable on its own, keeps its name and GUID too.
+S8O="$ROOT/s8osrc"
+mk "$S8O"
+for _s in mo tu we; do zfs snapshot "$S8O@$_s"; "$SNAPGET" -v 1 -e -E __replicate_ "$S8O" "$ROOT/s8orep" >/dev/null 2>&1; done
+_mo8o="$(guid_of "$ROOT/s8orep/$S8O@mo")"; _tu8o="$(guid_of "$ROOT/s8orep/$S8O@tu")"
+zfs snapshot "$ROOT/s8orep/$S8O@prev_tu_$_tu8o"
+zfs destroy "$S8O@mo"; zfs destroy "$S8O@tu"; zfs snapshot "$S8O@mo"; zfs snapshot "$S8O@tu"
+"$SNAPGET" -v 1 -e -E __replicate_ "$S8O" "$ROOT/s8orep" >"$TMPD/s8o.log" 2>&1
+_rc8o=$?
+check "r3: two collisions, the second refused -- rc!=0, no rename at all, @mo keeps its GUID" "1:0:1:0" \
+      "$([ "$_rc8o" -ne 0 ] && echo 1 || echo 0):$(grep -c '#S1: renamed' "$TMPD/s8o.log"):$([ -n "$_mo8o" ] && [ "$(guid_of "$ROOT/s8orep/$S8O@mo")" = "$_mo8o" ] && echo 1 || echo 0):$(zfs list -H -o name -t snapshot "$ROOT/s8orep/$S8O@prev_mo_$_mo8o" 2>/dev/null | grep -c .)"
 # (9) the vacuum's prev_ family (delsnaps -S): only snapshots named prev_<name>_<their own
 #     GUID> are counted and pruned; an administrator's prev_ snapshot is never disposable.
 S8M="$ROOT/s8m"
