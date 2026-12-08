@@ -767,9 +767,11 @@ delete_snapshots() {
         fi
     done <<< "$all_snapshots"
 
-    # If no snapshots are found, return early
+    # If no snapshots are found, return early. #163 (owner 2026-12): a debug line, not the
+    # log's -- a vacuum or a tier with nothing of its family is the normal case and wrote one
+    # line per dataset and tier on every run. The stats record below still says it.
     if [ "${#filtered[@]}" -eq 0 ]; then
-        echo "No snapshots found for dataset $ds_label matching pattern $pat" >&2
+        dbg "No snapshots found for dataset $ds_label matching pattern $pat"
         emit_stats "$ds_label" "$pat" "success" "$(( $(date +%s) - ds_start ))" 0 0
         return 0
     fi
@@ -1161,8 +1163,12 @@ process_datasets_recursively() {
     # the root itself (`zfs list -r <root>` always does -- the same test as
     # check-snap-age's walk), and every line must be the root or under it. Anything
     # else: nothing in this tree is pruned, and the run is not successful.
-    local all_datasets child walk_rc walk_bad=""
-    all_datasets=$(run_zfs "$ruser" "$rhost" list -H -o name -t filesystem,volume -r "${base_ds}")
+    local all_datasets child walk_rc walk_bad="" walk_errf
+    # #163 (owner 2026-12): zfs's own "cannot open ...: dataset does not exist" went to the log
+    # before the SKIPPED line that says the same thing. Its stderr is held back and printed only
+    # when the failure is not the absent dataset this run skips.
+    walk_errf=$(mktemp 2>/dev/null) || walk_errf=""
+    all_datasets=$(run_zfs "$ruser" "$rhost" list -H -o name -t filesystem,volume -r "${base_ds}" 2>"${walk_errf:-/dev/stderr}")
     walk_rc=$?
     all_datasets="${all_datasets//$'\r'/}"
     if [ "$walk_rc" -ne 0 ]; then
@@ -1181,8 +1187,13 @@ process_datasets_recursively() {
         done <<< "$all_datasets"
     fi
     if [ "$walk_rc" -ne 0 ] && absent_for_relation "$base_ds" "$ruser" "$rhost"; then
+        [ -z "$walk_errf" ] || rm -f "$walk_errf"
         skip_absent "$base_ds" "$ruser" "$rhost"
         return 0
+    fi
+    if [ -n "$walk_errf" ]; then
+        cat "$walk_errf" >&2
+        rm -f "$walk_errf"
     fi
     if [ -n "$walk_bad" ]; then
         echo "Error: -R on ${rhost:+$ruser@$rhost:}${base_ds}: ${walk_bad} -- nothing in this tree was pruned" >&2

@@ -937,6 +937,34 @@ else
     bad "floors: a floor this tool installs records which profile declared it" \
         "$(grep -A2 '^\[excluded:vzdump\]' "$FLOOR/fresh.conf")"
 fi
+# #167 (owner 2026-12): a relationship moved from template A to B left A's name on the floor.
+# Same keep and no OTHER relationship on this host naming A -> the floor is B's (log line);
+# another relationship still on A, or the marker of a live relacja-<name> -> it stays. The one
+# being rebuilt (PROFILE_NS_AS) does not count. A different keep is still refused (above).
+floor167() {   # <config> <clients dir> [relationship being rebuilt] -> rc|owner of vzdump|log hits
+    local out rc
+    out=$( ( PATH="$FLOOR/bin:$PATH"; PROFILE_ROOT="$FLOOR/p"; PROFILE_ACTIVE=two; PROFILE_LOADED=""
+             . "$ROOT/zfs-backup.sh" >/dev/null 2>&1
+             CLIENTS_DIR="$2"; PROFILE_NS_AS="${3:+relacja-$3}"
+             load_active_profile
+             ensure_cron_config "$1" 0 1 always ) 2>&1 ); rc=$?
+    printf '%s|%s|%s' "$rc" "$(awk '/^\[excluded:vzdump\]/{f=1;next} /^\[/{f=0} f && /managed-by/{sub(/.*profile=/,""); print}' "$1")" \
+        "$(printf '%s' "$out" | grep -c "owner 'old' -> 'two'")"
+}
+mk167() { printf '[defaults]\n\thost_label = t\n\n[excluded:vzdump]\n\t# managed-by: zfs-backup.sh profile=%s\n\tkeep = 2\n' "$1" > "$FLOOR/r167.conf"; }
+rm -rf "$FLOOR/c0" "$FLOOR/c1" "$FLOOR/c2" "$FLOOR/c3"; mkdir -p "$FLOOR/c0" "$FLOOR/c1" "$FLOOR/c2" "$FLOOR/c3"
+printf 'PROFILE=old\n' > "$FLOOR/c1/other.conf"
+printf 'PROFILE=old\n' > "$FLOOR/c2/me.conf"
+printf 'PROFILE=two\n' > "$FLOOR/c3/live.conf"
+mk167 old; r0="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c0")"
+mk167 old; r1="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c1")"
+mk167 old; r2="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c2" me)"
+mk167 relacja-live; r3="$(floor167 "$FLOOR/r167.conf" "$FLOOR/c3")"
+if [ "$r0" = "0|two|1" ] && [ "$r1" = "0|old|0" ] && [ "$r2" = "0|two|1" ] && [ "$r3" = "0|relacja-live|0" ]; then
+    ok "floors #167: same keep and nobody else on the old template -> the floor is the new template's; another relationship on it, or a live relacja-<name> -> kept"
+else
+    bad "floors #167: owner of a floor after a template change" "nobody: $r0" "other on old: $r1" "only the rebuilt one: $r2" "live relacja-: $r3"
+fi
 
 # 5. A profile that contradicts ITSELF is refused earlier and more cheaply, and
 #    the message names the profile file rather than a composed temporary.

@@ -1093,6 +1093,24 @@ r=$(al8 -R "$POOL/r99-nope" "replica_" -M12)
 check "#99 control: the same prune without -A is still an error" \
       "rc=1|0" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c SKIPPED)"
 
+# --- #163 (owner 2026-12): log noise -----------------------------------------------
+# zfs's own "cannot open ...: dataset does not exist" no longer precedes the SKIPPED line
+# that says the same; without -A (a real error) it is still shown. A dataset with nothing of
+# the family is a debug line (-v), not one log line per dataset and tier on every run.
+r=$(al8 -A -R "$POOL/r163-nope" "replica_" -M12)
+check "#163 -A -R, absent: SKIPPED only, no raw 'cannot open'" \
+      "rc=0|1|0" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c SKIPPED)|$(printf '%s' "$r" | grep -c 'cannot open')"
+r=$(al8 -R "$POOL/r163-nope" "replica_" -M12)
+check "#163 control: without -A the zfs message is still in the log" \
+      "rc=1|1" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c "cannot open '$POOL/r163-nope'")"
+mkds r163none; mksnaps r163none other_1
+r=$(al8 "$POOL/r163none" "replica_" -M1)
+check "#163 nothing of the family: no log line" \
+      "rc=0|0" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c 'No snapshots found')"
+r=$(al8 -v "$POOL/r163none" "replica_" -M1)
+check "#163 control: -v still says it" \
+      "rc=0|1" "$(printf '%s' "$r" | tail -1)|$(printf '%s' "$r" | grep -c 'No snapshots found for dataset')"
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"
