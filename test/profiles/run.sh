@@ -1184,6 +1184,62 @@ else
     bad "A-B7: snaponly default" "active/empty [$b7_a] seeding/empty [$b7_b] active/tpl [$b7_c]"
 fi
 
+# B16 (#196): migrate-templates. Hidden host templates leave the records (PROFILE/SOURCE_PROFILE
+# naming one, or a relacja-* name, become empty) and move to profiles.retired-<date>. A visible
+# template is untouched; an unreadable record keeps every hidden file; a second run changes nothing.
+MT="$TMP/mt"
+mt_run() {   # <plan 0|1> -> rc + output
+    ( PROFILE_USER_ROOT="$MT/u"; . "$ROOT/zfs-backup.sh" >/dev/null 2>&1
+      PROFILE_USER_ROOT="$MT/u"; CLIENTS_DIR="$MT/c"
+      templates_migrate "$1"; echo "rc=$?" ) 2>&1
+}
+mt_setup() {
+    rm -rf "$MT"; mkdir -p "$MT/u" "$MT/c"
+    printf '[profile]\n\thidden = yes\n' > "$MT/u/hid.conf"
+    printf '[profile]\n\tdescription = v\n' > "$MT/u/vis.conf"
+    printf "PROFILE=hid\nSOURCE_PROFILE=vis\n" > "$MT/c/a.conf"
+    printf "PROFILE=relacja-b\nSOURCE_PROFILE=hid\n" > "$MT/c/b.conf"
+    printf "PROFILE=vis\n" > "$MT/c/v.conf"
+}
+mt_setup
+mt_plan="$(mt_run 1)"; mt_plan_a="$(cat "$MT/c/a.conf")"
+mt_plan_h=no; [ -f "$MT/u/hid.conf" ] && ! ls -d "$MT"/u.retired-* >/dev/null 2>&1 && mt_plan_h=yes
+mt_out="$(mt_run 0)"
+mt_a="$( ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; record_get "$MT/c/a.conf" PROFILE; echo "/"; record_get "$MT/c/a.conf" SOURCE_PROFILE ) 2>/dev/null | tr -d '\n')"
+mt_b="$( ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; record_get "$MT/c/b.conf" PROFILE; echo "/"; record_get "$MT/c/b.conf" SOURCE_PROFILE ) 2>/dev/null | tr -d '\n')"
+mt_v="$(cat "$MT/c/v.conf")"
+mt_again="$(mt_run 0)"
+if [[ "$mt_plan" == *"rc=0"* ]] && [ "$mt_plan_a" = "$(printf 'PROFILE=hid\nSOURCE_PROFILE=vis')" ] && [ "$mt_plan_h" = yes ] \
+   && [[ "$mt_out" == *"rc=0"* ]] && [ "$mt_a" = "/vis" ] && [ "$mt_b" = "/" ] && [ "$mt_v" = "PROFILE=vis" ] \
+   && [ ! -e "$MT/u/hid.conf" ] && [ -f "$MT/u/vis.conf" ] && ls "$MT"/u.retired-*/hid.conf >/dev/null 2>&1 \
+   && [ "$mt_again" = "rc=0" ]; then
+    ok "B16 #196: migrate-templates empties PROFILE/SOURCE_PROFILE naming a hidden or relacja-* template, retires the hidden file, leaves a visible one; plan writes nothing; a rerun changes nothing"
+else
+    bad "B16 #196: migrate-templates" "plan [$mt_plan] plan_a [$mt_plan_a] plan_h [$mt_plan_h] out [$mt_out] a [$mt_a] b [$mt_b] v [$mt_v] again [$mt_again]"
+fi
+mt_setup; mkdir "$MT/c/broken.conf"
+mt_bad="$(mt_run 0)"
+if [[ "$mt_bad" == *"not readable"* ]] && [[ "$mt_bad" == *"rc=1"* ]] && [ -f "$MT/u/hid.conf" ]; then
+    ok "B16 #196: a record that cannot be read keeps the hidden templates in place (rc 1)"
+else
+    bad "B16 #196: unreadable record" "[$mt_bad]"
+fi
+
+# B16 (#197): an installed snaponly relationship whose monitored tiers have no monitor_since gets
+# it on reuse, from the record's CREATED_AT; a tier without a monitor and one that has it are left.
+MS="$TMP/ms"; rm -rf "$MS"; mkdir -p "$MS/c"
+printf "CREATED_AT=2026-11-10T10:00:00+00:00\n" > "$MS/c/r1.conf"
+printf '[template:snaponly__r1__d]\n\tkeep = 7\n\tmonitor_warn = 2d\n\n[template:snaponly__r1__w]\n\tkeep = 4\n\tmonitor_warn = 9d\n\tmonitor_since = 5\n\n[template:snaponly__r1__h]\n\tkeep = 24\n\n[template:snaponly__r2__d]\n\tmonitor_warn = 2d\n' > "$MS/w.conf"
+ms_log="$( ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; CLIENTS_DIR="$MS/c"; log() { echo "LOG: $*"; }
+             snaponly_fill_monitor_since "$MS/w.conf" r1 ) 2>&1 )"
+ms_since="$(date -d 2026-11-10T10:00:00+00:00 +%s)"
+ms_got="$(awk '/^\[/{s=$0} /monitor_since/{print s"|"$3}' "$MS/w.conf" | tr '\n' ' ')"
+if [ "$ms_got" = "[template:snaponly__r1__d]|$ms_since [template:snaponly__r1__w]|5 " ] && [[ "$ms_log" == *"1 monitored tier"* ]]; then
+    ok "B16 #197: reuse fills monitor_since only on the relationship's monitored tiers that lack it, from CREATED_AT"
+else
+    bad "B16 #197: monitor_since fill" "got [$ms_got] want d|$ms_since w|5 log [$ms_log]"
+fi
+
 echo "profiles: $pass passed, $fail failed"
 # #194: removed here, not by an EXIT trap. The DUMPFILE trap above replaces the one removing
 # $TMP, and a combined trap cannot be used: the profile library composes its own EXIT trap

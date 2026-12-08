@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Hidden host templates retired, snaponly monitor start (REV-20261208-B16)
+
+- **Hidden templates are moved out at update.** An update now runs `migrate-templates`: a relationship
+  that names a hidden template (`hidden = yes`) or a `relacja-*` one is shown as "no template", and the
+  hidden files move to `<template dir>.retired-DATE`. Run it by hand (root) with `zfs-backup migrate-templates`;
+  `--plan` shows the changes and writes nothing. `save-profile --hidden` is refused.
+- **Re-activating a snaponly relationship gives its monitored tiers a start.** `activate-client` on an
+  installed snaponly relationship adds the missing `monitor_since` (the relationship's creation time),
+  so an age monitor no longer alarms for a dataset whose first yearly or monthly snapshot is not due
+  yet. The cron install guard accepts an age monitor whose only change is its start (`-S`).
+
 ## [1.0.50] — 2026-12-08
 
 ### Scratch files in /tmp (REV-20261208-B15)
