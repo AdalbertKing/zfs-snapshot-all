@@ -4240,6 +4240,22 @@ assert_target_block_not_clobbered() {   # <config whose render is about to be in
             # not lost -- but only lines carrying its own pair label, and only
             # while the new block still runs that relationship at all. Every
             # other line is held to the seven rules above. Speaks.
+            # B16 (#197): the same monitor with its start (-S) added or moved -- a refreshed
+            # snaponly relationship of an older version. Identical but for that one flag.
+            case "$line" in
+                *check-snap-age.sh*)
+                    local _sn _sp _stwin=""
+                    _sn=$(printf '%s\n' "$line" | sed -E 's/ -S [0-9]+ / /')
+                    while IFS= read -r _sp; do
+                        [ -n "$_sp" ] || continue
+                        [ "$(printf '%s\n' "$_sp" | sed -E 's/ -S [0-9]+ / /')" = "$_sn" ] && { _stwin="$_sp"; break; }
+                    done <<< "$proposed"
+                    if [ -n "$_stwin" ]; then
+                        warn "  age monitor: its start (-S) is set or moved, the job itself stays:"
+                        warn "    $line"
+                        continue
+                    fi ;;
+            esac
             if [ -n "${EDIT_RELATION_NAME:-}" ] \
                && printf '%s\n' "$line" | grep -qF -- " -L $EDIT_RELATION_NAME " \
                && printf '%s\n' "$proposed" | grep_q -F -- " -L $EDIT_RELATION_NAME "; then
