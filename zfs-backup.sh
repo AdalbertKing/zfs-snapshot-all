@@ -427,7 +427,18 @@ as before); the GUI sends --replace with its whole form:
                                     mirroring the collector (no -M); own family only
                                     [--exclude-child=REGEX]... children of a source left
                                     out (-X in the section's flags; needs recursion)
-                                    [--history=all|newest|auto:N]
+                                    [--history=all|newest|auto:N] how much of the gap
+                                    travels on LATER runs (all = every snapshot in
+                                    between); it does not change the first copy.
+                                    [--first-copy=newest|second-oldest] (with --passive)
+                                    newest (default): the first copy is each dataset's
+                                    newest snapshot, so the history on the medium starts
+                                    at the first copy; older snapshots of the source
+                                    never reach it. second-oldest ("with full history"):
+                                    the first copy starts at each dataset's second-
+                                    oldest snapshot (weekly, monthly or yearly; else the
+                                    newest), the rest follows on the next run; the
+                                    oldest is left out (B17, #204).
                                     [--notify=TEXT] [--plan|--install] [--yes]
                                     [--monitor-warn=9d --monitor-crit=14d] -- by default
                                     derived from the schedule (daily 2d/4d, weekly
@@ -7372,7 +7383,7 @@ floor_rank() {   # <keep value> -> comparable integer on stdout
 # other people's sections and comments somebody wrote by hand.
 replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> <recursive 0|1> <media> <notify> <history> [warn] [crit] [passive 0|1]
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
-    local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}"
+    local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}" fcopy="${21:-}"
     local tmp; tmp=$(mktemp) || return 1
     # REV-20261202-B04 round 3: the header as gen-cron reads it ('#' ends the line,
     # trimmed, kind and name trimmed around ':') -- "[replica: x]" or a CR at the end
@@ -7414,6 +7425,8 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         [ "$sched" != on-insert ] && [ "$oninsert" = yes ] && printf '\ton_insert = yes\n'
         [ -n "$keep" ] && printf '\tkeep      = %s\n' "$keep"
         [ -n "$vacuum" ] && printf '\tvacuum    = %s\n' "$vacuum"
+        # 'newest' is gen-cron's default; only the other choice is written.
+        [ "$fcopy" = second-oldest ] && printf '\tfirst_copy = second-oldest\n'
         [ "$rraw" = 1 ] && printf '\traw       = yes\n'
         :
     } >> "$tmp" || { rm -f "$tmp"; return 1; }
@@ -9160,6 +9173,7 @@ replica_carry_installed() {
                           esac ;;
             keep)         _rcg --keep || { keep="$_rcv"; _rcn="$_rcn keep"; } ;;
             vacuum)       _rcg --vacuum || { vacuum="$_rcv"; _rcn="$_rcn vacuum"; } ;;
+            first_copy)   _rcg --first-copy || { first_copy="$_rcv"; _rcn="$_rcn first_copy"; } ;;
             flags)        replica_carry_flags "$_rcv" || exit 1; _rcn="$_rcn flags" ;;
             on_insert)    _rcoi="$_rcv" ;;
             media_guids)  _rcmg="$_rcv" ;;
@@ -9377,7 +9391,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
         return $?
     fi
     local name="" source="" dst="" sched="" pref="replica_" rec=1 media="removable" notify="" history=""
-    local mon_warn="" mon_crit="" passive=0 _prefset=0 on_insert="" keep="" rraw=0 vacuum=""
+    local mon_warn="" mon_crit="" passive=0 _prefset=0 on_insert="" keep="" rraw=0 vacuum="" first_copy=""
     local -a xchild=() mguids=()
     local config="" do_install=0 assume_yes=0 a _ans xfam="" xother="" xverbatim="" mon_off=""
     # --source IS REPEATABLE, and also takes a comma list, so a front end can
@@ -9447,6 +9461,13 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
                                                ''|*[!0-9]*) die "add-replica: --history=$history -- auto: takes a count, e.g. --history=auto:3" ;;
                                            esac ;;
                                *) die "add-replica: --history=$history -- expected 'all' (every snapshot in between, the default), 'newest' (only the diff to the newest) or 'auto:N' (let the engine decide, measured in this dataset's own snapshot intervals). It only matters when a common snapshot survived: once retention has eaten it, the bookmark anchors a single diff whatever this says." ;;
+                           esac ;;
+            # B17 (#204): the replica "with full history" -- its first copy starts at the
+            # second-oldest snapshot, the history follows on the next run (snapget.sh).
+            --first-copy=*) first_copy="${a#*=}"
+                           case "$first_copy" in
+                               newest|second-oldest) ;;
+                               *) die "add-replica: --first-copy=$first_copy -- expected 'newest' (the default: the medium's history starts at the first copy) or 'second-oldest' (the source's history except its oldest snapshot)" ;;
                            esac ;;
             --config=*)    config="${a#*=}" ;;
             --recursive=*) case "${a#*=}" in yes|1|true) rec=1 ;; no|0|false) rec=0 ;; *) die "add-replica: --recursive takes yes or no" ;; esac ;;
@@ -9666,6 +9687,24 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
         fi
     fi
     [ -z "$_old" ] || echo ">>> already in this replica:$_old -- about $(iec_bytes "$_oldb") more, as a full copy only onto a medium that does not hold them yet (otherwise incremental)"
+    # #203/#204 (owner 2026-12-08): say where the medium's history starts. A passive replica's
+    # first copy is each dataset's newest snapshot (snapget.sh, #46/#47), so what the source
+    # holds before it never reaches the medium unless first_copy = second-oldest.
+    if [ -n "$_new" ] && [ "$passive" = 1 ]; then
+        local _hs _hn=0 _hd=0 _ho=""
+        for _hs in $_new; do
+            read -r _hn _hd _ho < <(zfs list -H -p -t snapshot -o name,creation -s creation                 $([ "$rec" = 1 ] && echo -r || echo -d 1) "$_hs" 2>/dev/null | awk -v n="$_hn" -v d="$_hd" -v o="$_ho" '
+                $1 ~ /@(__replicate_|vzdump|__migration__)/ { next }
+                { ds = $1; sub(/@.*/, "", ds); if (!(ds in seen)) { seen[ds] = 1; d++ } n++
+                  if (o == "" || $2 < o) o = $2 }
+                END { print n, d, o }')
+        done
+        if [ "$first_copy" = second-oldest ]; then
+            echo ">>> history: each dataset's first copy starts at its second-oldest snapshot (a weekly, monthly or yearly one; otherwise the newest). Its oldest is left out; the rest of its history follows on the next run."
+        elif [ "$(( _hn - _hd ))" -gt 0 ] && [ -n "$_ho" ]; then
+            echo ">>> history: the first copy is each dataset's newest snapshot -- the history on the medium starts there. The $(( _hn - _hd )) older snapshot(s) on the source (the oldest from $(date -d "@$_ho" '+%Y-%m-%d' 2>/dev/null)) do not reach it. --first-copy=second-oldest takes them, except each dataset's oldest."
+        fi
+    fi
 
     local resolver_user; resolver_user="$(cron_target_user)"
     cron_context_resolve adopt "$config" "$resolver_user" "" ""
@@ -9717,7 +9756,7 @@ REPEOF
             || { rm -f "$cand"; die "could not create the candidate config"; }
     fi
     replica_section_upsert "$cand" "$name" "$source" "$dst" "$sched" "$pref" "$rec" "$media" "$notify" "$history" "$mon_warn" "$mon_crit" "$passive" "$xflags" \
-        "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" \
+        "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" "$first_copy" \
         || { rm -f "$cand"; die "could not compose the [replica:$name] section"; }
     # THE GATE (REV-20261202-B04 round 3): an edit without --replace changes only
     # what it names. The old section is the one in the pinned copy -- or, when the
@@ -9854,11 +9893,11 @@ cmd_list_replicas() {
     # Parsed with awk rather than sourced: a config is data, never a program.
     local rows; rows=$(awk '
         /^\[replica:/ {
-            if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc
+            if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc
             name=$0; sub(/^\[replica:/,"",name); sub(/\]$/,"",name)
-            src=""; dst=""; sched=""; pref=""; media=""; rec="no"; hist=""; mw=""; mc=""; mg=""; oi=""; kp=""; rw=""; vc=""; next
+            src=""; dst=""; sched=""; pref=""; media=""; rec="no"; hist=""; mw=""; mc=""; mg=""; oi=""; kp=""; rw=""; vc=""; fc=""; next
         }
-        /^\[/ { if (name != "") { print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc; name="" } next }
+        /^\[/ { if (name != "") { print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc; name="" } next }
         name != "" {
             line=$0; sub(/^[ \t]+/,"",line)
             k=line; sub(/[ \t]*=.*$/,"",k)
@@ -9877,9 +9916,10 @@ cmd_list_replicas() {
             else if (k=="on_insert" && v ~ /^(yes|1|true)$/) oi="yes"
             else if (k=="keep") kp=v
             else if (k=="vacuum") vc=v
+            else if (k=="first_copy") fc=v
             else if (k=="raw" && v ~ /^(yes|1|true)$/) rw="yes"
         }
-        END { if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc }
+        END { if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc }
     ' "$config")
 
     local gate="$SCRIPT_DIR/zfs-media-gate.sh"
@@ -9895,7 +9935,7 @@ cmd_list_replicas() {
     # in the recursive slot: every field after the empty one shifted left.
     # Measured 2026-09-09 on pve9 with a temporary config. `|` cannot occur in a
     # dataset name, a cron schedule or a prefix.
-    while IFS='|' read -r name src dst sched pref media rec hist mw mc mg oi kp rw vc; do
+    while IFS='|' read -r name src dst sched pref media rec hist mw mc mg oi kp rw vc fc; do
         [ -n "$name" ] || continue
         pool="${dst%%/*}"
         present="unknown"; last=""
@@ -10003,8 +10043,8 @@ JSRC
             # media_key (W19b): the key file of an encrypted medium, by the pool name of
             # dst -- known without the disk in the slot.
             local _mk="$MEDIA_KEY_DIR/${dst%%/*}.key"; [ -s "$_mk" ] || _mk=""
-            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s"}' \
-                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid"
+            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s"}' \
+                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid"
         else
             # #152 (pve1 2026-12-07): a replica with vacuum keeps its own retention, not "all"
             # of the collector's history; the column says so and the families follow below.

@@ -1820,7 +1820,7 @@ _allow_fields relation  tiers gfs $RELATION_ENGINE_FIELDS
 #   * and there are N of them, which is the whole point.
 #
 # The name in the header is just a label -- it names the medium, not a dataset.
-_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum
+_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum first_copy
 _allow_fields excluded  keep
 # [snaponly:<[user@]host:dataset>] (REV-20261017-152 round 1): snapshots on a
 # REMOTE source, taken from here by `snapget.sh -s`, with NO copy anywhere. The
@@ -3652,6 +3652,18 @@ build_replica_section() {
     # nothing there ever pruned them (measured on pve9b, 2026-10-12: keep = 2 left
     # 2 replica_ plus every automated_hourly of the gap). An explicit history wins.
     [ -n "$keep" ] && [ -z "$history" ] && [ -z "$hist_flags" ] && hist_flags="-i"
+    # B17 (#204, owner 2026-12-08): first_copy = second-oldest -- the replica "with full
+    # history". Its first copy into an empty medium starts at the second-oldest snapshot
+    # (weekly, monthly or yearly), not the newest; the next run sends the rest with -I.
+    # snapget.sh decides per dataset and says which (see --first-copy there).
+    local first_copy; first_copy="$(resolve_field first_copy "$sec" "" "")" || first_copy=""
+    case "$first_copy" in
+        ''|newest) ;;
+        second-oldest)
+            [ "$passive" = 1 ] || die "[replica:$name]: first_copy = second-oldest needs passive = yes -- only a passive replica copies the snapshots that are already on the source"
+            hist_flags="${hist_flags:+$hist_flags }--first-copy=second-oldest" ;;
+        *)  die "[replica:$name]: first_copy='$first_copy' -- expected newest (the default: the first copy is the newest snapshot) or second-oldest (the first copy starts at the second-oldest, the history follows)" ;;
+    esac
     # AN ENCRYPTED SOURCE SENT ENCRYPTED (owner 2026-10-12, asked "wszystko
     # zaszyfrowane" / "zrodlo zaszyfrowane, kolektor nie"): a relationship that
     # pulls raw (W17) leaves its copy on the collector WITHOUT its key, and a plain

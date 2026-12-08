@@ -2341,5 +2341,10 @@
 "NIE zamontowane na $HOST: zfs mount $DS": "NOT mounted on $HOST: zfs mount $DS",
 "(i $N dalszych)": "(and $N more)",
 "stan montowania nieodczytany, zobacz zfs list -o name,mounted": "mount state not read, see zfs list -o name,mounted",
-"Katalog na tym hoście, pod którym lądują przywrócone datasety (każdy pod swoją nazwą): dowolny <pula>/<dataset>, podpowiedź <pula>/restore.": "Dataset on this host under which the restored datasets land (each under its own name): any <pool>/<dataset>; suggested <pool>/restore."
+"Katalog na tym hoście, pod którym lądują przywrócone datasety (każdy pod swoją nazwą): dowolny <pula>/<dataset>, podpowiedź <pula>/restore.": "Dataset on this host under which the restored datasets land (each under its own name): any <pool>/<dataset>; suggested <pool>/restore.",
+"Kopia kolektora -- historia od dziś (od pierwszej kopii); starsze migawki nie trafią": "Collector copy -- history from today (from the first copy); older snapshots do not reach it",
+"Kopia kolektora z pełną historią -- bez najstarszej migawki każdego datasetu": "Collector copy with full history -- without each dataset's oldest snapshot",
+"migawki kolektora z pełną historią bez najstarszej, póki kolektor je trzyma (bez własnych)": "the collector's snapshots with full history except the oldest, while the collector keeps them (none of its own)",
+"Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w następnym biegu; najstarsza pominięta": "History:    the first copy starts at each dataset's second-oldest snapshot (weekly, monthly or yearly; otherwise the newest), the rest on the next run; the oldest is left out",
+"Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk": "History:    from the first copy (from today); older snapshots of the source do not reach the disk"
 }

@@ -1240,6 +1240,31 @@ else
     bad "B16 #197: monitor_since fill" "got [$ms_got] want d|$ms_since w|5 log [$ms_log]"
 fi
 
+# B17 (#199a): an old snapshots-only local section (no dst line) gets a blank dst; a section
+# with any dst line, or one local-backup did not write, is left. Plan mode writes nothing.
+NC="$TMP/nc"; rm -rf "$NC"; mkdir -p "$NC/c"
+printf '[defaults]\n\tdst = hdd/x\n\n[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\trelation     = a\n\n[dataset:hdd/b]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/b\n\tdst          =\n\n[dataset:hdd/c]\n\trelation     = c\n\n[dataset:hdd/d]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/d\n\tpair_label   = d\n' > "$NC/j.conf"
+nc_one() { ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; nocopy_section_add_blank_dst "$NC/j.conf" "$1"; echo "rc=$?" ) 2>&1; }
+nc_a="$(nc_one hdd/a)"; nc_b="$(nc_one hdd/b)"; nc_c="$(nc_one hdd/c)"; nc_d="$(nc_one hdd/d)"; nc_a2="$(nc_one hdd/a)"
+nc_dst="$(awk '/^\[/{s=$0} /^[ \t]*dst[ \t]*=/{print s"|"$0}' "$NC/j.conf" | tr '\t' ' ' | tr '\n' ';')"
+if [ "$nc_a" = rc=0 ] && [ "$nc_b" = rc=1 ] && [ "$nc_c" = rc=1 ] && [ "$nc_d" = rc=0 ] && [ "$nc_a2" = rc=1 ] \
+   && [ "$nc_dst" = "[defaults]| dst = hdd/x;[dataset:hdd/a]| dst          =;[dataset:hdd/b]| dst          =;[dataset:hdd/d]| dst          =;" ]; then
+    ok "B17 #199a: a local-backup section without dst gets a blank one (also as the last section); a blank or foreign section is left; a rerun adds nothing"
+else
+    bad "B17 #199a: blank dst" "a [$nc_a] b [$nc_b] c [$nc_c] d [$nc_d] a2 [$nc_a2] dst [$nc_dst]"
+fi
+printf '[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\trelation     = a\n' > "$NC/k.conf"
+printf "RUX_MODE=local\nCLIENT_TARGET=''\nREQUESTED_DATASETS=hdd/a\nCRON_CONFIG=%s\n" "$NC/k.conf" > "$NC/c/a.conf"
+printf "RUX_MODE=local\nCLIENT_TARGET=hdd/t\nREQUESTED_DATASETS=hdd/a\nCRON_CONFIG=%s\n" "$NC/k.conf" > "$NC/c/copy.conf"
+nc_k0="$(cat "$NC/k.conf")"
+nc_plan="$( ( . "$ROOT/zfs-backup.sh" >/dev/null 2>&1; CLIENTS_DIR="$NC/c"; nocopy_migrate 1; echo "rc=$?" ) 2>&1 )"
+if [ "$nc_plan" = "relationship a: [dataset:hdd/a] gets a blank dst -- snapshots only, a [defaults] dst no longer turns it into a copy
+rc=0" ] && [ "$(cat "$NC/k.conf")" = "$nc_k0" ] && [ -z "$(ls -A "$NC" | grep zfsbackup-nocopy)" ]; then
+    ok "B17 #199a: migrate-nocopy --plan names the snapshots-only relationship only (not the copying one) and writes nothing"
+else
+    bad "B17 #199a: migrate-nocopy plan" "[$nc_plan]"
+fi
+
 echo "profiles: $pass passed, $fail failed"
 # #194: removed here, not by an EXIT trap. The DUMPFILE trap above replaces the one removing
 # $TMP, and a combined trap cannot be used: the profile library composes its own EXIT trap
