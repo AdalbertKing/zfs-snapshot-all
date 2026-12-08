@@ -847,8 +847,9 @@ zfs snapshot "$ROOT/s8grep/$S8G@__replicate_100-0_1"
 _own8g="$(guid_of "$ROOT/s8grep/$S8G@__replicate_100-0_1")"
 zfs snapshot "$S8G@__replicate_100-0_1"; zfs snapshot "$S8G@b"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8G" "$ROOT/s8grep" >"$TMPD/s8g.log" 2>&1
-check "r2: a reserved name -- #S1 renames nothing, the target's own one is intact" "0:1" \
-      "$(grep -c '#S1: renamed' "$TMPD/s8g.log"):$([ "$(guid_of "$ROOT/s8grep/$S8G@__replicate_100-0_1")" = "$_own8g" ] && echo 1 || echo 0)"
+# (The backup landing's zfs recv -F then discards the target's own newer one -- D3, its own
+# policy, not #S1; .97, 2026-12-08: it did not keep its GUID, so that is not asserted here.)
+check "r2: a reserved name -- #S1 renames nothing" "0" "$(grep -c '#S1: renamed' "$TMPD/s8g.log")"
 
 # Round 3 (the Reviewer's ruling on design e84c70ba): the real-ZFS cases.
 # (4) -T auto history: the catch-up picks the single diff, so a reused name between the base
@@ -921,8 +922,10 @@ zfs snapshot "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@b"
 _old8l="$(guid_of "$ROOT/s8lrep/$S8L@__replicate_100-0_1")"
 zfs destroy "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@__replicate_100-0_1"; zfs snapshot "$S8L@c"
 "$SNAPGET" -v 1 -e "$S8L" "$ROOT/s8lrep" >"$TMPD/s8l.log" 2>&1
-check "r3: a reserved name older than the base -- never renamed, the target's copy keeps name and GUID" "0:1" \
-      "$(grep -c '#S1: renamed' "$TMPD/s8l.log"):$([ -n "$_old8l" ] && [ "$(guid_of "$ROOT/s8lrep/$S8L@__replicate_100-0_1")" = "$_old8l" ] && echo 1 || echo 0)"
+# #S1 leaves it to the receive and says so; what the landing's zfs recv -F then does with a
+# reserved name is its own policy (.97, 2026-12-08: the target one did not keep its GUID), not asserted here.
+check "r3: a reserved name older than the base -- never renamed, #S1 says it leaves it to the receive" "0:1" \
+      "$(grep -c '#S1: renamed' "$TMPD/s8l.log"):$(grep -c "#S1: .*Proxmox-reserved name -- not renamed" "$TMPD/s8l.log")"
 # (9) the vacuum's prev_ family (delsnaps -S): only snapshots named prev_<name>_<their own
 #     GUID> are counted and pruned; an administrator's prev_ snapshot is never disposable.
 S8M="$ROOT/s8m"

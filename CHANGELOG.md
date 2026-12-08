@@ -33,10 +33,14 @@ when they change how the tool is used.
   it; the CLI plan also gives their number. `--history` is described as governing later runs.
 - **A reused snapshot name no longer stops a passive replica.** When the source destroys a snapshot
   and makes a new one under the same name (Proxmox weekday snapshots), the old one on the medium is
-  destroyed before the receive, and the log names it. Before, every run failed with "destination
-  already exists". This happens only on the medium's copy of that source (a snapshot shared by
-  GUID), for a name the run is about to receive, never for a Proxmox-reserved name, and after
-  both sides are read again just before the destroy.
+  renamed to `prev_<name>_<its GUID>` before the receive, and the log names it. Nothing is
+  destroyed. Before, every run failed with "destination already exists". The rename happens only
+  for a name the run is about to receive. It never happens for a Proxmox-reserved name, or for a
+  snapshot newer than the copy's base. Both sides are read again just before the rename.
+  A vacuum replica keeps 7 such copies per dataset (`prev_:N` in its vacuum field sets
+  another number). The vacuum prunes only a `prev_` snapshot whose name ends in its own GUID
+  (`delsnaps.sh -S`). Any other `prev_` snapshot is kept. A delegated account without the ZFS
+  `rename` permission gets a failed run, and nothing on the medium changes.
 
 ### Hidden host templates retired, snaponly monitor start (REV-20261208-B16)
 
