@@ -819,6 +819,7 @@ check "...the target's @we is the source's new one" "1" \
 check "r3: ...the old one is kept, renamed prev_we_<its GUID>, the GUID intact" "1" \
       "$([ -n "$_old8d" ] && [ "$(guid_of "$ROOT/s8drep/$S8D@prev_we_$_old8d")" = "$_old8d" ] && echo 1 || echo 0)"
 check "...and it says why it renamed the old one" "1" "$(grep -c '#S1: renamed' "$TMPD/s8d3.log")"
+check "r3: ...the renamed copy carries a LOCAL zfsbackup:s1-prev=we (the vacuum's proof)" "we:local"       "$(zfs get -H -o value,source zfsbackup:s1-prev "$ROOT/s8drep/$S8D@prev_we_$_old8d" 2>/dev/null | tr '	' ':')"
 check "...@th, still on the source, is kept" "1" "$(zfs list -H -o name -t snapshot "$ROOT/s8drep/$S8D@th" 2>/dev/null | grep -c .)"
 "$SNAPGET" -v 1 -e -E __replicate_ "$S8D" "$ROOT/s8drep" >"$TMPD/s8d4.log" 2>&1
 check "r3: a rerun succeeds and renames nothing more" "0:0" "$?:$(grep -c '#S1' "$TMPD/s8d4.log")"
@@ -959,20 +960,40 @@ zfs destroy "$S8O@mo"; zfs destroy "$S8O@tu"; zfs snapshot "$S8O@mo"; zfs snapsh
 _rc8o=$?
 check "r3: two collisions, the second refused -- rc!=0, no rename at all, @mo keeps its GUID" "1:0:1:0" \
       "$([ "$_rc8o" -ne 0 ] && echo 1 || echo 0):$(grep -c '#S1: renamed' "$TMPD/s8o.log"):$([ -n "$_mo8o" ] && [ "$(guid_of "$ROOT/s8orep/$S8O@mo")" = "$_mo8o" ] && echo 1 || echo 0):$(zfs list -H -o name -t snapshot "$ROOT/s8orep/$S8O@prev_mo_$_mo8o" 2>/dev/null | grep -c .)"
-# (9) the vacuum's prev_ family (delsnaps -S): only snapshots named prev_<name>_<their own
-#     GUID> are counted and pruned; an administrator's prev_ snapshot is never disposable.
+# (9) the vacuum's prev_ family (delsnaps -S): only a snapshot snapget renamed is counted and
+#     pruned -- a LOCAL zfsbackup:s1-prev=<name> and the name prev_<name>_<its own GUID>.
+#     Kept: an administrator's prev_ (no mark), a manual prev_<x>_<own GUID> (no mark), a
+#     mark naming another name, and (9b) copies that arrived with the mark ("received").
+s8m_mk() {   # <dataset> <short name> [mark value]: snapshot, optional local mark, rename to prev_
+    zfs snapshot "$1@$2"
+    [ -n "${3:-}" ] && zfs set "zfsbackup:s1-prev=$3" "$1@$2"
+    zfs rename "$1@$2" "$1@prev_${2}_$(guid_of "$1@$2")"
+}
 S8M="$ROOT/s8m"
 mk "$S8M"
-for _s in 1 2 3; do
-    zfs snapshot "$S8M@t$_s"; zfs rename "$S8M@t$_s" "$S8M@prev_t${_s}_$(guid_of "$S8M@t$_s")"
-done
+for _s in t1 t2 t3; do s8m_mk "$S8M" "$_s" "$_s"; done
+s8m_mk "$S8M" man; s8m_mk "$S8M" wro other
 zfs snapshot "$S8M@prev_admin"; zfs snapshot "$S8M@prev_x_123"
 "$DELSNAPS" -S "$S8M" "prev_" -M1 >"$TMPD/s8m.log" 2>&1
-check "r3: delsnaps -S prev_ -M1 -- rc 0, one self-named copy left (the newest), both foreign prev_ kept" "0:1:1:1:1" \
-      "$?:$(zfs list -H -o name -t snapshot -d 1 "$S8M" | grep -c '@prev_t[0-9]_'):$(zfs list -H -o name -t snapshot -d 1 "$S8M" | grep -c '@prev_t3_'):$(zfs list -H -o name -t snapshot "$S8M@prev_admin" 2>/dev/null | grep -c .):$(zfs list -H -o name -t snapshot "$S8M@prev_x_123" 2>/dev/null | grep -c .)"
+_rc8m=$?
+_l8m=$(zfs list -H -o name -t snapshot -d 1 "$S8M")
+check "r3: delsnaps -S prev_ -M1 -- rc 0; of the marked copies only the newest (t3) left; unmarked, wrong mark, admin, x_123 kept" "0:1:1:1:1:1:1" \
+      "$_rc8m:$(printf '%s\n' "$_l8m" | grep -c '@prev_t[0-9]_'):$(printf '%s\n' "$_l8m" | grep -c '@prev_t3_'):$(printf '%s\n' "$_l8m" | grep -c '@prev_man_'):$(printf '%s\n' "$_l8m" | grep -c '@prev_wro_'):$(printf '%s\n' "$_l8m" | grep -c '@prev_admin$'):$(printf '%s\n' "$_l8m" | grep -c '@prev_x_123$')"
 "$DELSNAPS" -n "$S8M" "prev_" -M1 >"$TMPD/s8m2.log" 2>&1
 check "r3: control -- without -S the same prune would count the foreign prev_ too (dry run names prev_admin)" "1" \
       "$([ "$(grep -c 'prev_admin\|prev_x_123' "$TMPD/s8m2.log")" -gt 0 ] && echo 1 || echo 0)"
+# (9b) copies: a dataset whose marked prev_ snapshots arrived by zfs send -R carries the mark
+#      as "received" -- never disposable there; the same prune on the original removes one.
+S8R="$ROOT/s8r"; T8R="$ROOT/s8rcopy"
+mk "$S8R"
+s8m_mk "$S8R" r1 r1; s8m_mk "$S8R" r2 r2
+zfs send -R "$(zfs list -H -o name -t snapshot -d 1 "$S8R" | tail -1)" | zfs recv -u "$T8R"
+_src8r=$(zfs get -H -o source zfsbackup:s1-prev "$(zfs list -H -o name -t snapshot -d 1 "$T8R" | head -1)" 2>/dev/null)
+"$DELSNAPS" -S "$T8R" "prev_" -M1 >"$TMPD/s8r.log" 2>&1
+_rc8r=$?
+"$DELSNAPS" -S "$S8R" "prev_" -M1 >"$TMPD/s8r2.log" 2>&1
+check "r3: received marks -- the copy's mark is 'received', -S -M1 there keeps both; on the original it keeps one" "received:0:2:1" \
+      "$_src8r:$_rc8r:$(zfs list -H -o name -t snapshot -d 1 "$T8R" | grep -c '@prev_r'):$(zfs list -H -o name -t snapshot -d 1 "$S8R" | grep -c '@prev_r')"
 
 # ============================================================================
 scenario "S7 nothing left holding anything" "contract: hold-tag"
