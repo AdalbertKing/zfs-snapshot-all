@@ -38,7 +38,7 @@ Boundaries in this project: local vs remote host, branch vs `main`, index vs
 working tree, my lab residue vs the estate's real state, this process vs another.
 State the side you measured on. Never carry a conclusion across.
 
-*Evidence: E160 (a stale local checkout handed to three readers as `main`), E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
+*Evidence: E172 (2026-12-08, the stale checkout again, read by the session itself), E160 (a stale local checkout handed to three readers as `main`), E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
 
 ### R3 — A rule written in a comment is not applied by being written
 
@@ -63,7 +63,7 @@ Bash reads a script incrementally while executing it. Editing a suite mid-run
 corrupts it from that offset. The same holds for a config another process is
 sourcing, and for a branch a running job has checked out.
 
-*Evidence: E11, E20, E33, E81, E89, E91 (2026-10-19: the same shortcut the day after E89), E100, E101 (the day after E100), E135 (2026-11-16, parallel suites in one test clone).*
+*Evidence: E11, E20, E33, E81, E89, E91 (2026-10-19: the same shortcut the day after E89), E100, E101 (the day after E100), E135 (2026-11-16, parallel suites in one test clone), E173 (2026-12-08, the same with remote-suite on one lab clone).*
 
 ### R6 — A green result is evidence only if you know what it should have printed
 
@@ -2311,6 +2311,38 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E173 — two lab suites at once in one clone: a mixed tree, one false failure (2026-12-08, R5)
+
+**Genesis.** B16. I started `remote-suite.sh profiles` and `remote-suite.sh zfsbackup` for the
+same branch on lab .97 in one shell, in parallel, then a third run (the negative control branch)
+while the zfsbackup run was still going. All three use the same clone on that host. The profiles
+run died on `cannot lock ref 'refs/remotes/origin/main'`. The zfsbackup run reported one failure:
+`save-profile --hidden` was accepted, which is main's code, not the branch's. The checkout of the
+negative control branch (main's code with the new tests) changed the files under the running
+suite. Rerun one at a time: zfsbackup 1191/0, profiles 102/0.
+
+**Cause.** The same as E135: a suite reads its tree while it runs, and the clone is one working
+copy. `REMOTE_SUITE_CLONE` was not set, so all three calls used the default clone
+(`/tmp/tt/zfs-snapshot-all`). I treated `remote-suite.sh` as an independent job per call.
+
+**Rule.** R5 and E135's rule: one `remote-suite.sh` at a time per clone; parallel runs only with
+their own `REMOTE_SUITE_CLONE`. A negative control waits for the branch run, or gets its own
+clone. A run from a contaminated batch is repeated with `REMOTE_SUITE_FRESH=1`.
+
+### E172 — a "fact" from the stale checkout went into the Owner's list (2026-12-08, R2)
+
+**Genesis.** Writing UWAGI #197 (snaponly relationship without `monitor_since`) I read
+`zfs-backup.sh` in `D:\projekty\zfs-snapshot-all`, 2081 commits behind `main`, and wrote that
+`set-tiers` refuses a snaponly relationship. On `main` it works in place; the real gap is that it
+does not backfill a missing `monitor_since`. UWAGI #197 was corrected the same day.
+
+**Cause.** The same as E160: that folder is named like the project and looks like `main`. I did
+not check `git log -1` or the branch before reading.
+
+**Rule.** R2, as in E160: read code only from a worktree created from a fresh `origin/main` (or the
+branch under work), and name the SHA `git log -1` prints there. Never from
+`D:\projekty\zfs-snapshot-all`.
 
 ### E171 — the same EXIT-trap composition hit twice in one round: profiles, then remove-replica (2026-12-08, R3, R12)
 
