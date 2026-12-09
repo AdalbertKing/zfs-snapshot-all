@@ -27,7 +27,7 @@ when they change how the tool is used.
   `zpool status`. That 1970 end made the scrub due again at every copy. The gate now keeps its own
   end per medium GUID and uses it when the pool's end is before 2000; the log line drops the false
   duration and date.
-- **The copy log says what each dataset carried.** The pull engine's (snapget.sh) line "Transfer
+- **The copy log says what each dataset carried.** The engines' (snapget.sh, snapsend.sh) line "Transfer
   completed successfully" now names the stream -- `full`, `full with history`, `incremental from <snapshot>`,
   `incremental from bookmark <name>` -- and its size (or `size not measured` when progress is off).
 

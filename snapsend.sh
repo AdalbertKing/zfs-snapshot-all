@@ -1976,6 +1976,10 @@ process_dataset() {
         fi
     fi
 
+    # #D6c (2026-12-09): the completion line names what kind of stream this was and how
+    # much it carried; a replica run's log said only "Transfer completed successfully", and
+    # a 3 h dataset could not be told from a full re-copy (field, a rotating medium).
+    local xfer_kind="full"
     if [[ "$common_snapshot" != "null" ]]; then
         log 1 "Found valid common snapshot: ${src_dataset}@${common_snapshot}"
         # -T: only when the user did NOT already say -i explicitly (the shadow
@@ -1996,6 +2000,7 @@ process_dataset() {
         local incr_flag="-I"
         [ $SKIP_INTERMEDIATES -eq 1 ] && incr_flag="-i"
         send_cmd="zfs send $raw_send_flag $comp_send_flag $recursive_send_flag $EXTRA_SEND_OPTS $incr_flag ${src_dataset}@${common_snapshot} $snapshot"
+        xfer_kind="incremental from ${common_snapshot}"
     elif [ -n "$bookmark_base" ]; then
         [ "$_bm_shadow" -eq 1 ] || log 1 "No common snapshot, but a bookmark still anchors an incremental: $bookmark_base"
         # REV-20261112-195 F3: -T measures the bookmark-backed interval too, from
@@ -2007,10 +2012,12 @@ process_dataset() {
         fi
         [ $SKIP_INTERMEDIATES -eq 1 ] && log 2 "-i: a single diff from the bookmark, none of the snapshots in between"
         send_cmd="zfs send $raw_send_flag $comp_send_flag $EXTRA_SEND_OPTS -i $bookmark_base $snapshot"
+        xfer_kind="incremental from bookmark ${bookmark_base#*#}"
     else
         if [ $FULL_HISTORY_SEND -eq 1 ]; then
             log 1 "Performing full history send"
             send_cmd="zfs send $raw_send_flag $comp_send_flag $recursive_send_flag $EXTRA_SEND_OPTS -R $snapshot"
+            xfer_kind="full with history"
         else
             log 1 "Performing standard full send"
             send_cmd="zfs send $raw_send_flag $comp_send_flag $recursive_send_flag $EXTRA_SEND_OPTS $snapshot"
@@ -2330,7 +2337,9 @@ process_dataset() {
         log 0 "The transfer landed and is verified, but the in-flight hold '$HOLD_TAG' on the source is not proved released -- reported as FAILED so it is seen; the next run retries the release"
         return 1
     fi
-    log 1 "Transfer completed successfully"
+    local _xb="size not measured"
+    case "${STATS_BYTES:-}" in ''|*[!0-9]*) ;; *) _xb="$(human_bytes "$STATS_BYTES")" ;; esac
+    log 1 "Transfer completed successfully ($xfer_kind, $_xb)"
     return 0
 }
 ###############################################################################
