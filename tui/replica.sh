@@ -112,8 +112,8 @@ rtitle() {   # <nr kroku> <tekst>
     else T 'Replika %s -- %s/6 %s' "${NAME:-}" "$1" "$2"; fi
 }
 basket_from_replica() {   # SRCS + CURX (wzorce -X) -> B_ROOT/B_EXCL; '^x$' to pominięty x, '^x/' jego dzieci
-    local r x
-    B_ROOT=(); B_EXCL=(); B_CLOSED=""
+    local r x own
+    B_ROOT=(); B_EXCL=(); B_CLOSED=""; B_XRAW=()
     for r in ${SRCS//,/ }; do
         [ -n "$r" ] && [ "$r" != - ] || continue
         local ex=""
@@ -122,6 +122,15 @@ basket_from_replica() {   # SRCS + CURX (wzorce -X) -> B_ROOT/B_EXCL; '^x$' to p
             case "$x" in "^$r/"*'$') x="${x#^}"; ex="$ex${ex:+$'\n'}${x%\$}" ;; esac
         done
         B_ROOT+=("$r"); B_EXCL+=("$ex")
+    done
+    # L3 (lab 2026-12-09): a -X written by hand (sejf-a: "-X /enc") is no basket pattern -- it
+    # was dropped here, and the edit's add-replica --replace went out without it (refused for
+    # the encrypted children it had kept out). Such a pattern goes back as it stands.
+    for x in ${CURX:-}; do
+        [ "$x" = - ] && continue
+        own=0
+        for r in "${B_ROOT[@]}"; do case "$x" in "^$r/"*) own=1; break ;; esac; done
+        [ "$own" -eq 1 ] || B_XRAW+=("$x")
     done
 }
 # U67 (owner 2026-10-21): zaznaczona cała pula = wszystkie datasety pod nią, rekurencyjnie.
@@ -160,8 +169,9 @@ basket_xargs() {          # B_EXCL -> XARGS: --exclude-child=^x$ (i ^x/, gdy x m
             [ "$(kids_count "$x")" -gt 0 ] && XARGS+=("--exclude-child=^$x/")
         done <<<"${B_EXCL[$i]}"
     done
+    for x in ${B_XRAW[@]+"${B_XRAW[@]}"}; do XARGS+=("--exclude-child=$x"); done
 }
-XARGS=()
+XARGS=(); B_XRAW=()
 
 # PRZYGOTOWANIE NOŚNIKA (uwaga 15, 2026-10-08): pusty dysk -> pula repliki, przez wsad
 # prepare-media (zpool create -m none -o ashift=12 -o failmode=continue -O compression=zstd, zfs create POOL/BAZA, export).
@@ -275,9 +285,20 @@ vac_words() {    # <siatka> -> po ludzku
         T '%s dobowych, %s tygodniowych, %s miesięcznych' "$d" "$w" "$m"
     else printf '%s' "$1"; fi
 }
-exfam_eff() {    # -> pomijane rodziny: wariant odkurzacza dokłada godzinowe i roczne
-    local x="$EXFAM" f
-    vac_counts "$VAC" >/dev/null && for f in $VAC_SKIP; do
+vac_skip_of() {  # <siatka okna> -> rodziny, których nie kopiuje: godzinowe, roczne i te z liczbą 0
+    local c d w m out="$VAC_SKIP"
+    c=$(vac_counts "$1") || return 1
+    read -r d w m <<<"$c"
+    # #91: rodzina z 0 nie jest w siatce, a odkurzacz kopiuje rodzinę spoza siatki i jej nie
+    # kasuje (plan: "kopiowane, nigdy nie kasowane"). "0 = nie trzymać" = nie kopiować jej.
+    [ "$d" -eq 0 ] && out="$out automated_daily"
+    [ "$w" -eq 0 ] && out="$out automated_weekly"
+    [ "$m" -eq 0 ] && out="$out automated_monthly"
+    printf '%s' "$out"
+}
+exfam_eff() {    # -> pomijane rodziny: siatka okna dokłada swoje (vac_skip_of)
+    local x="$EXFAM" f sk
+    sk=$(vac_skip_of "$VAC") && for f in $sk; do
         case ",$x," in *",$f,"*) ;; *) x="${x:+$x,}$f" ;; esac
     done
     printf '%s' "$x"
@@ -418,8 +439,8 @@ PYEOF
         || echo "$(T 'Migawki innych rodzin, które już są na dysku, zostają i nie są kasowane.')"
 }
 # Z configu: godzinowe i roczne wariantu dokłada exfam_eff -- przy przejściu na inny wybór znikają
-if [ "$EDIT" -eq 1 ] && vac_counts "$VAC" >/dev/null; then
-    for _f in $VAC_SKIP; do _x=",$EXFAM,"; _x="${_x/,$_f,/,}"; _x="${_x#,}"; EXFAM="${_x%,}"; done
+if [ "$EDIT" -eq 1 ] && _sk=$(vac_skip_of "$VAC"); then
+    for _f in $_sk; do _x=",$EXFAM,"; _x="${_x/,$_f,/,}"; _x="${_x#,}"; EXFAM="${_x%,}"; done
     [ -n "$EXFAM" ] || EXFAM="__replicate_,vzdump,__migration__"
 fi
 replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez zmian
@@ -993,6 +1014,7 @@ PYEOF
             for _i in "${!B_ROOT[@]}"; do
                 [ -n "${B_EXCL[$_i]}" ] && echo "$(T 'Pomijane:   ')$(printf '%s' "${B_EXCL[$_i]}" | paste -sd, - | sed 's/,/, /g')"
             done
+            [ "${#B_XRAW[@]}" -gt 0 ] && echo "$(T 'Pomijane:   ')$(T 'wg wzorca -X (bez zmian): %s' "${B_XRAW[*]}")"
             # #45: the plan names the same three choices the window offered.
             if [ -n "$VAC" ]; then echo "$(T 'Na dysku:   ')$(T 'odkurzacz -- %s' "$(vac_words "$VAC")")"
             elif [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Na dysku:   ')$(T 'najnowsza migawka kolektora z każdego biegu; starsze -- póki kolektor je trzyma')"

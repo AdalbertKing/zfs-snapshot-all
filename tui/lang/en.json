@@ -2373,5 +2373,6 @@
 "Własne liczby odkurzacza": "Vacuum: custom numbers",
 "Ile migawek ma zostawać na dysku: DOBOWYCH TYGODNIOWYCH MIESIĘCZNYCH,\\ntrzy liczby oddzielone spacją, np. 14 8 24. 0 = tej rodziny nie trzymać.\\nGodzinowe i roczne nie są kopiowane.": "How many snapshots stay on the disk: DAILY WEEKLY MONTHLY,\\nthree numbers separated by spaces, e.g. 14 8 24. 0 = do not keep that family.\\nHourly and yearly ones are not copied.",
 "Nieprawidłowe liczby": "Invalid numbers",
-"'$WT_OUT' -- trzy liczby całkowite 0-999999 oddzielone spacją, nie wszystkie 0.": "'$WT_OUT' -- three whole numbers 0-999999 separated by spaces, not all 0."
+"'$WT_OUT' -- trzy liczby całkowite 0-999999 oddzielone spacją, nie wszystkie 0.": "'$WT_OUT' -- three whole numbers 0-999999 separated by spaces, not all 0.",
+"wg wzorca -X (bez zmian): %s": "by the -X pattern (unchanged): %s"
 }

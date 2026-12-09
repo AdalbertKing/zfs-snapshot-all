@@ -8034,9 +8034,8 @@ relblock_adopt_remote() {   # <workfile> <name> <rebuild 0|1>
     local RB_ENGINE_KEEP=""
     relblock_engine_keep "$wf" "$name"   # before the old block goes (edit-relation --profile= on a remote one)
     remove_config_section "$wf" "[relation:$name]" 2>/dev/null || :
-    # #96 (lab 2026-12-09): the block sits at the end of the file, the blank line before it
-    # stayed and the append below wrote another -- one more blank line per refresh. Trailing
-    # blank lines go first; one is written back.
+    # #96 (lab 2026-12-09): the blank line before the removed block stayed and the append
+    # below wrote another -- one more blank line per refresh. Trailing blank lines go first.
     config_trim_trailing_blank "$wf" || :
     local hasS=0; [ -n "$(relblock_sections "$wf" "$name" source)" ] && hasS=1
     local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
@@ -11408,6 +11407,9 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             else schedule_take $(( _xm + 40 )); LBX_SP[$r]="$(schedule_unwrapped $(( _xm + 40 )) "$SCHEDULE_PICKED")"; fi
         done
     fi
+    # #96 (lab 2026-12-09): a refresh removes this relation's sections, which leaves the blank
+    # line that stood before them; the append below writes its own -- one more per refresh.
+    config_trim_trailing_blank "$cand" || :
     {
         if [ "$lb_block" -eq 1 ]; then
             local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
