@@ -2264,6 +2264,150 @@ EOT
     unset MEDIA_STOP_WAIT MEDIA_STOP_ENGINE_WAIT
 fi
 
+# ---------------------------------------------------------------------------
+# #D5 (owner 2026-12-09): the operator HOLDS a medium (hold / release; zfs-backup.sh
+# media-attach / media-detach set MEDIA_OPERATOR=1). While the file
+# <label>.held-by-operator exists a scheduled run's attach skips (rc 1, nothing imported) and
+# its detach leaves the pool and the records alone. Label hd, so no other section's state is read.
+# Each case below fails on the code before #D5: `hold` is an unknown verb there (rc 2, no file)
+# and attach/detach never look at the file.
+# ---------------------------------------------------------------------------
+hd_reset() {
+    : > "$IMPORTED_LOG"; : > "$EXPORTED_LOG"; : > "$SCRUB_LOG"; rm -f "$STATE/hd."* "$SCAN_STATE"
+    POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd rotpool/replica tank/src tank/src/a"
+    POOL_GUID=11111111; EXPORT_FAILS=""; [ -n "${GUID_FILE:-}" ] && : > "$GUID_FILE"
+    SRC_TREE=""; SRC_SNAP=""; SRC_WRITTEN=""
+}
+hd_up() {   # attach; MEDIA_OPERATOR comes from the caller's prefix; leaves out / rc
+    POOLS="hdd"; IMPORTABLE="rotpool"
+    out="$(g attach rotpool hd --dataset rotpool/replica)"; rc=$?
+    POOLS="hdd rotpool"; IMPORTABLE=""
+}
+hd_det() {  # a good copy's detach; MEDIA_OPERATOR from the caller's prefix; leaves out / rc
+    out="$(g detach rotpool hd --source tank/src --prefix replica_ --engine-rc 0)"; rc=$?
+}
+
+# HD1: held, a scheduled attach. rc 1, says who holds and that the run is skipped, imports
+#      nothing. Old code: `hold` rc 2 and no file, so attach imports (rc 0, import logged).
+hd_reset
+out="$(g hold rotpool hd)"; rc=$?
+check "HD1 hold: rc 0, the file '<epoch> <user>' is written" "0|1" \
+      "$rc|$(grep -Eq '^[0-9]+ [^ ]+$' "$STATE/hd.held-by-operator" 2>/dev/null && echo 1)"
+has "the operator now holds" "$out" && ok "HD1 ...and says so" || bad "HD1 ...and says so" "$out"
+out="$(g attach rotpool hd --dataset rotpool/replica)"; rc=$?
+check "HD1 held + scheduled attach: rc 1 (skipped), nothing imported" "1|" "$rc|$(cat "$IMPORTED_LOG")"
+has "the operator holds 'hd'" "$out" && has "this run is skipped" "$out" \
+    && ok "HD1 ...and names who holds it and that the run is skipped" || bad "HD1 ...names the holder and the skip" "$out"
+
+# HD2: held, the pool is imported by the operator's attach, then a scheduled detach after a
+#      good copy. rc 0, 'stays as it is', NOT exported, our marker kept, .current NOT written.
+#      Old code: the detach marks current and exports (EXPORTED_LOG = rotpool).
+MEDIA_OPERATOR=1 hd_up
+check "HD2 the operator's attach while held: rc 0, imported" "0|rotpool" "$rc|$(cat "$IMPORTED_LOG")"
+rm -f "$STATE/hd.current"
+hd_det
+check "HD2 held + scheduled detach after a good copy: rc 0, NOT exported" "0|" "$rc|$(cat "$EXPORTED_LOG")"
+has "stays as it is" "$out" && ok "HD2 ...and says the pool stays as it is" || bad "HD2 ...says it stays" "$out"
+check "HD2 ...our imported-by-us marker is kept, .current is not refreshed" "1|" \
+      "$([ -e "$STATE/hd.imported-by-us" ] && echo 1)|$([ -e "$STATE/hd.current" ] && echo current)"
+# HD2b: status while held prints the line; rc as for an imported pool (0).
+out="$(g status rotpool hd --dataset rotpool/replica)"; rc=$?
+check "HD2b status while held: rc 0 as before, says the operator holds it" "0|1" \
+      "$rc|$(has "the operator holds 'hd'" "$out" && echo 1)"
+
+# HD3: the operator's own detach passes the hold and exports (marker is ours), and records
+#      the copy (.current) -- the positive control for HD2's absence checks.
+#      Old code: no hold file at all (HD1's hold failed), so this passes only with the hold in place.
+hd_reset
+g hold rotpool hd >/dev/null 2>&1
+check "HD3 precondition: the hold file exists" "1" "$([ -f "$STATE/hd.held-by-operator" ] && echo 1)"
+MEDIA_OPERATOR=1 hd_up
+MEDIA_OPERATOR=1 hd_det
+check "HD3 MEDIA_OPERATOR=1 attach then detach while held: imported, then exported, rc 0" "rotpool|rotpool|0" \
+      "$(cat "$IMPORTED_LOG")|$(cat "$EXPORTED_LOG")|$rc"
+[ -s "$STATE/hd.current" ] && ok "HD3 ...and the operator's detach records the copy (.current)" \
+                           || bad "HD3 ...records the copy (.current)" "$(ls "$STATE")"
+
+# HD4: hold refused (rc 75, no file) while a LIVE run holds the medium: its pid and start
+#      time in hd.running, as attach writes them. Old code: unknown verb, rc 2.
+hd_reset
+sleep 120 & HD_PID=$!
+HD_ST=$(awk '{print $22}' "/proc/$HD_PID/stat" 2>/dev/null)
+if [ -z "$HD_ST" ]; then
+    echo "SKIP HD4: no /proc/<pid>/stat on this host"
+else
+    printf '%s %s %s\n' "$HD_PID" "$HD_ST" "$(( $(date +%s) - 600 ))" > "$STATE/hd.running"
+    out="$(g hold rotpool hd)"; rc=$?
+    check "HD4 hold while a live copy runs: rc 75, no hold file" "75|" "$rc|$([ -e "$STATE/hd.held-by-operator" ] && echo held)"
+    has "is running since" "$out" && ok "HD4 ...and says the copy is running" || bad "HD4 ...says the copy is running" "$out"
+    # control: the same call once that run is gone holds (the refusal came from the live run)
+    kill "$HD_PID" 2>/dev/null; wait "$HD_PID" 2>/dev/null
+    out="$(g hold rotpool hd)"; rc=$?
+    check "HD4 control: the run is gone -> hold rc 0, file written" "0|1" "$rc|$([ -f "$STATE/hd.held-by-operator" ] && echo 1)"
+fi
+kill "$HD_PID" 2>/dev/null; wait "$HD_PID" 2>/dev/null
+
+# HD5: release removes the file (rc 0); the next scheduled attach is normal.
+#      Old code: `release` is an unknown verb (rc 2) and the file is not there to begin with.
+hd_reset
+g hold rotpool hd >/dev/null 2>&1
+out="$(g release rotpool hd)"; rc=$?
+check "HD5 release: rc 0, the hold file is gone" "0|" "$rc|$([ -e "$STATE/hd.held-by-operator" ] && echo held)"
+hd_up
+check "HD5 release then a scheduled attach: normal (rc 0, imported)" "0|rotpool" "$rc|$(cat "$IMPORTED_LOG")"
+
+# HD6: forget removes the hold file too. Old code: the file stays.
+hd_reset
+g hold rotpool hd >/dev/null 2>&1
+out="$(g forget rotpool hd)"; rc=$?
+check "HD6 forget: rc 0, the hold file is removed with the rest" "0|" "$rc|$([ -e "$STATE/hd.held-by-operator" ] && echo held)"
+
+# ---------------------------------------------------------------------------
+# #D6b (field 2026-12-09): a resumed scrub ends "scrub repaired 0B in 213503982313813 days
+# 09:16:11 with 0 errors on Thu Jan  1 01:00:00 1970". An end before 2000 made the scrub due on
+# every run; now the end this package wrote per medium GUID (<label>.scrubbed.<guid>) decides.
+# ---------------------------------------------------------------------------
+_s70="scrub repaired 0B in 213503982313813 days 09:16:11 with 0 errors on Thu Jan  1 01:00:00 1970"
+_g=11111111
+# HD7: the 1970 line and a scrubbed.<guid> written now: NOT due -- no `zpool scrub`, exported.
+#      Old code: the 1970 end is 56 years old, due -> SCRUB_LOG = "scrub rotpool".
+hd_reset
+date +%s > "$STATE/hd.scrubbed.$_g"
+SCAN_LINE="$_s70" hd_up
+SCAN_LINE="$_s70" hd_det
+check "HD7 1970 scan line + our end written now: no scrub started, exported, rc 0" "|rotpool|0" \
+      "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")|$rc"
+# HD8: control -- the same line with NO scrubbed.<guid>: due (a scrub only reads). Passes on the
+#      old code too; it shows that HD7's difference is the file and nothing else.
+hd_reset
+SCAN_LINE="$_s70" hd_up
+SCAN_LINE="$_s70" hd_det
+check "HD8 control: 1970 scan line, no scrubbed file: due, scrubbed" "scrub rotpool" "$(cat "$SCRUB_LOG")"
+# HD8b: control -- our end 40 days old: due. Passes on the old code too.
+hd_reset
+echo $(( $(date +%s) - 40 * 86400 )) > "$STATE/hd.scrubbed.$_g"
+SCAN_LINE="$_s70" hd_up
+SCAN_LINE="$_s70" hd_det
+check "HD8b control: 1970 scan line, our end 40 days old: due, scrubbed" "scrub rotpool" "$(cat "$SCRUB_LOG")"
+# HD9: a scrub that ends with the 1970 line. The printed line drops the false duration and
+#      date and says when it finished; the file is written for this GUID. Old code: the line
+#      carries "213503982313813 days" and 1970, and no file is written.
+hd_reset
+SCAN_LINE="$_s70" SCAN_AFTER="$_s70" hd_up
+SCAN_LINE="$_s70" SCAN_AFTER="$_s70" hd_det
+check "HD9 resumed scrub finished with the 1970 line: scrubbed, exported, rc 0" "scrub rotpool|rotpool|0" \
+      "$(cat "$SCRUB_LOG")|$(cat "$EXPORTED_LOG")|$rc"
+has "scrub of 'rotpool' finished" "$out" && has "-- finished " "$out" && ! has "1970" "$out" && ! has "213503982313813" "$out" \
+    && ok "HD9 ...the log line says finished, with no 1970 and no 213503982313813" \
+    || bad "HD9 ...the log line says finished, with no 1970 and no 213503982313813" "$out"
+has "no valid duration or end time" "$out" && ok "HD9 ...and says why" || bad "HD9 ...says why" "$out"
+_h9="$(head -n 1 "$STATE/hd.scrubbed.$_g" 2>/dev/null)"
+case "$_h9" in ''|*[!0-9]*) bad "HD9 ...the end is recorded in hd.scrubbed.<guid> (epoch)" "[$_h9]" ;;
+    *) [ $(( $(date +%s) - _h9 )) -lt 120 ] && ok "HD9 ...the end is recorded in hd.scrubbed.<guid> (epoch)" \
+                                            || bad "HD9 ...the end is recorded in hd.scrubbed.<guid> (epoch)" "[$_h9]" ;;
+esac
+hd_reset
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
