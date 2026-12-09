@@ -1006,3 +1006,7 @@ Wykonawca: „Wydać 1.0.52, a następne paczki wydawać od razu po zatwierdzeni
 ## 2026-12-09 -- paczka 1.0.53 (REV-20261209-B03)
 
 Właściciel: „Rób 1.0.53” (paczka B z UWAGI: #85-#91, #95-#98, strażnik crona, #220-#223). Na dwa pytania wykonawcy (okno wyboru, 09.12) odpowiedział: #87 uprawnienia źródła -- „Zostawić pełne”; #91 odkurzacz -- „Dodać 'własne liczby'” (zmienia regułę „trzy warianty” z 30.11). Strażnik crona po tożsamości okazał się już zrobiony (S7, 637f5144, wybór „A” z 05.12).
+
+## 2026-12-09 -- wydanie 1.0.53 (REV-20261209-B03)
+
+Wykonawca: „Wydać 1.0.53, gdy recenzent da APPROVED?” (B03 wtedy u recenzenta). Właściciel: „Tak, po APPROVED”. B03 APPROVED w rundzie 2 (cb839197, PR #1603 recenzenta). Zgoda dotyczy tego wydania.
