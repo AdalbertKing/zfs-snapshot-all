@@ -2977,6 +2977,7 @@ hs_run() {   # <CHECK_ONLY> <target> [args of host_script_ensure after the targe
       die() { echo "FATAL: $*" >&2; exit 1; }
       log() { echo ">>> $*"; }; warn() { echo "!!! $*" >&2; PROBLEMS=$((PROBLEMS+1)); }
       HOST_SCRIPTS_DIR="$_DEPLOY_DIR/hostscripts"
+      NOCHECK_HINT="without --check-only"   # deploy.sh's global (#86); only the function is cut out
       eval "$(product_fn "$DEPLOY_SRC" host_script_ensure)"
       host_script_ensure notify-warn.sh "$2" 0755 "lost" "wrong" ) 2>&1
 }
@@ -3035,6 +3036,7 @@ out=$( ( set -u
       die() { echo "FATAL: $*" >&2; exit 1; }
       log() { echo ">>> $*"; }; warn() { echo "!!! $*" >&2; }
       HOST_SCRIPTS_DIR="$_DEPLOY_DIR/hostscripts"
+      NOCHECK_HINT="without --check-only"   # deploy.sh's global (#86); only the function is cut out
       eval "$(product_fn "$DEPLOY_SRC" host_script_ensure)"
       host_script_ensure notify-warn.sh "$hs_t" 0755 "lost" "wrong"; echo REACHED ) 2>&1 ); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "this checkout is incomplete" && ! printf '%s' "$out" | grep -q REACHED && [ ! -e "$hs_t" ]; then

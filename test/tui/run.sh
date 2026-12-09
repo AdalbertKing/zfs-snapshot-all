@@ -2832,8 +2832,10 @@ PYEOF3
 LOK160="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --stats "$LOKD/stats.json" --screen relacje --width 120 --height 40 2>&1)"
 LOK160N="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --screen relacje --width 120 --height 40 2>&1)"
 if hasE "$LOK160" 'Ostatni przebieg +OK   2026-12-06 09:01' && hasE "$LOK160" 'Wywołania +1, błędów 0' && ! has "$LOK160" 'brak wpisu w historii' \
-   && hasE "$LOK160N" 'Ostatni przebieg +brak wpisu w historii'; then
-    ok "#160 relacje: migawki lokalne -- ostatni przebieg z job-stats (OK, kiedy), nie 'brak wpisu w historii transferów'; bez job-stats jak dawniej"
+   && hasE "$LOK160N" 'Ostatni przebieg +jeszcze nie biegło' && ! has "$LOK160N" 'historii transferów'; then
+    # L1 (lab 2026-12-09): without job-stats a relation with no copies has no transfer history to
+    # name either -- "jeszcze nie biegło (brak wpisu w logu crona)".
+    ok "#160 relacje: migawki lokalne -- ostatni przebieg z job-stats (OK, kiedy), nie 'brak wpisu w historii transferów'; bez job-stats 'jeszcze nie biegło'"
 else
     bad "#160 relacje: ostatni przebieg migawek lokalnych" "$(printf '%s\n' "$LOK160" | grep -E 'Ostatni|Wywołania')" "bez stats: $(printf '%s\n' "$LOK160N" | grep -E 'Ostatni|Wywołania')"
 fi
