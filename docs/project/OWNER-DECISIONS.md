@@ -998,3 +998,7 @@ Wykonawca: „Wydać 1.0.51 (B16–B18)?” (B16, B17, B18 APPROVED w #1383 prze
 ## 2026-12-09 -- paczka 1.0.52 (REV-20261209-B02)
 
 Wykonawca: „Robię 1.0.52 tak: „Podłącz / Odłącz” w F6 i w oknie odzysku, wady #D7-2 i #D6, a #D7 wada 1 do 1.1?” (po pytaniu właściciela „Podłączanie dysku z menu byłoby przydatne np do przeglądnaia migawek. jak to ugryźć ?”). Właściciel: „Tak, rób”. Także: „B tez robimy przed 1.1” (drobne wady #85-#91, #95-#98 i strażnik crona -- paczka 1.0.53).
+
+## 2026-12-09 -- wydanie 1.0.52 (REV-20261209-B02)
+
+Wykonawca: „Wydać 1.0.52, a następne paczki wydawać od razu po zatwierdzeniu przez recenzenta?” (B02 APPROVED w #1383 przed pytaniem). Właściciel: „Wydaj”. Zgoda dotyczy tego wydania; reguły na kolejne paczki nie podał.

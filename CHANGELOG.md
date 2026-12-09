@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.52] — 2026-12-09
+
 ### Attaching a replica medium from the menu; local add-source grants; scrub and copy logs (REV-20261209-B02)
 
 - **The operator can attach a replica's medium and hold it.** `zfs-backup.sh media-attach NAME --yes`
