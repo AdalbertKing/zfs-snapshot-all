@@ -894,6 +894,12 @@ bb_add() {   # <stub LOCAL_USER value> [extra add-client args...]
         DEPLOY="$2"; CLIENTS_DIR="$3"
         acct="$4"; shift 4
         read_server_conf() { DEFAULT_TARGET=""; LOCAL_USER="$acct"; }
+        # #223 (2026-12-09): the named accounts must never resolve to the host'"'"'s REAL ones.
+        # On a lab host with a real bkp account, add-client refreshed /home/bkp/zfs-snapshot-all
+        # from this dev clone (fetch $SCRIPT_DIR + reset --hard) and the next release update of
+        # that host stopped on the diverged checkout. Batch B tests the pairing delegation only.
+        getent() { return 2; }
+        useradd() { return 1; }
         cmd_add_client bbc --host=10.9.9.9:22 --target=tank/bb "$@"
     ' _ "$ZFSBACKUP" "$BB/deploy.sh" "$BB/clients" "$acct" "$@" 2>&1
 }
