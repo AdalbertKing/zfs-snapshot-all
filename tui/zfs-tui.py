@@ -242,6 +242,10 @@ def replica_type_word(r):
     wymienny: podłączony / odłączony (stany niepewne slowami bramy)."""
     if (r.get("media") or "") == "fixed":
         return _(u"wewnętrzny")
+    if r.get("held"):
+        # #D5 (wlasciciel 2026-12-09): podlaczony z menu (F9) -- przeglad/odzysk; zaplanowana
+        # kopia go pomija, dopoki F9 go nie odlaczy.
+        return _(u"trzyma operator")
     p = r.get("present") or "unknown"
     if p in ("here", "available") or insert_wait(r):
         return _(u"podłączony")
@@ -3798,7 +3802,7 @@ def screen_actions(active, hide_gone=False, paused=False, show_done=True, groupe
     if active == "nosniki":
         # Krótkie (3. pole) tylko, gdy pasek się nie mieści: przy 80 kolumnach F9 wypychał F10.
         # "Przywróć z dysku" przeszedł na F11 Odzysk (właściciel 2026-10-18).
-        return [("F7", u"Uruchom teraz", u"Uruchom"), ("F8", u"Klucz")]
+        return [("F7", u"Uruchom teraz", u"Uruchom"), ("F8", u"Klucz"), ("F9", u"Podłącz/odłącz", u"Dysk")]
     return []
 
 
@@ -5634,7 +5638,7 @@ def render_kopie(data, items, sel, focus, scur, snaps, snaps_err, width, height,
         det.append((_(u"Rodzaj"), _(u"dysk maszyny (zvol) -- przy przeglądaniu wybierzesz partycję") if cur.get("type") == "volume"
                     else _(u"system plików")))
     elif cur.get("any"):
-        det.append((_(u"Inny dysk"), _(u"najpierw zaimportuj pulę (zpool import), potem Enter")))
+        det.append((_(u"Inny dysk"), _(u"nośnik repliki: F6 Replika, F9 podłącza; inny: zpool import, potem Enter")))
     pl = detail_kv(ch, det, width - 4)[:bot_h - 2]
     while len(pl) < bot_h - 2:
         pl.append(u"")
@@ -5688,7 +5692,7 @@ HELP = [
     u"  F5  Szablony   szablony retencji: Ins nowy na podstawie zaznaczonego,",
     u"                 Enter szczegóły ('e' zmienia własny), Del usuwa własny",
     u"  F6  Replika    repliki i 4 stany nośnika; Ins/Del/F7 uruchom/F8 klucz,",
-    u"                 Enter+'e' zmiana",
+    u"                 F9 podłącz/odłącz nośnik (przegląd, odzysk), Enter+'e' zmiana",
     u"  F10 Ustawienia ustawienia hosta (/etc/zfs-snapshot-all/settings.ini): alerty",
     u"                 (adres, tryb, godzina maila, mail 'wszystko OK'), próg pojemności,",
     u"                 strażnik, szablon nowej relacji, aktualizacja, język GUI; wysłanie",
@@ -6700,15 +6704,25 @@ class UI(object):
         if k == "ins":
             return self.run_dialog([self.zb(), "add-replica", "--ask"])
         reps = (self.data.replicas or {}).get("replicas", [])
-        if k == "F9":
-            self.message = _(u"przywracanie z dysku jest teraz na F4 Kopie (F9)")
-            return
         c = self.cursor["nosniki"]
         if not reps or not (0 <= c < len(reps)):
             self.message = {"F7": _(u"brak replik -- nie ma czego uruchomić"),
                             "F8": _(u"brak replik -- nie ma klucza nośnika do pokazania")}.get(k, _(u"brak replik"))
             return
         n = reps[c].get("name")
+        if k == "F9":
+            # #D5 (wlasciciel 2026-12-09: "Podlaczanie dysku z menu byloby przydatne np. do
+            # przegladania migawek"). Podlacza nosnik i trzyma go dla operatora (media-attach:
+            # zaplanowana kopia go pomija) albo go odlacza (media-detach). Bez pytania, jak F7:
+            # nic nie niszczy, a wynik i dalszy krok sa w oknie.
+            if (reps[c].get("media") or "fixed") != "removable":
+                self.message = _(u"replika %s jest na dysku wewnętrznym -- jej pula jest zawsze podłączona") % n
+                return
+            if reps[c].get("held"):
+                self.run_detached(_(u"Odłączanie nośnika repliki %s") % n, [self.zb(), "media-detach", n, "--yes"])
+            else:
+                self.run_detached(_(u"Podłączanie nośnika repliki %s") % n, [self.zb(), "media-attach", n, "--yes"])
+            return
         if k == "F7":
             # ZAZNACZONA replika, od razu, bez pytania (uwaga 18, 2026-10-08): kopia niczego
             # nie niszczy, a "t" niczego nie chronilo. Wynik w oknie, jak kazdy bieg w tle.

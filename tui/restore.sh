@@ -53,7 +53,20 @@ WT_BACKTITLE="$(Tv 'Przywracanie z relacji $REL -- $(hostname)' '$REL' "$REL" '$
 TMPD="$(mktemp -d)" || exit 1
 trap 'rm -rf "$TMPD"' EXIT
 
-abort() { clear 2>/dev/null; wt_end_nochange "$(T 'Odzysk: przerwane, nic nie zmieniono')"; exit 1; }
+# #D5 (wlasciciel 2026-12-09): nosnik repliki podlaczony przez to okno (media-attach) -- przy
+# wyjsciu okno pyta, czy go odlaczyc. Zostaw = zostaje podlaczony i trzymany (F6, F9 odlacza).
+MEDIA_HELD_HERE=""
+media_release_offer() {
+    [ -n "$MEDIA_HELD_HERE" ] || return 0
+    geom
+    if wt --title "$(T 'Nośnik repliki')" --yes-button "$(T Odłącz)" --no-button "$(T Zostaw)" \
+          --yesno "$(Tv 'Odłączyć nośnik repliki $NAME?\n\nZostaw = zostaje podłączony; zaplanowana kopia go pomija, dopóki F6 Replika, F9 go nie odłączy.' '$NAME' "$MEDIA_HELD_HERE")" 11 "$W"; then
+        clear 2>/dev/null
+        "$ZB" media-detach "$MEDIA_HELD_HERE" --yes 2>&1 | tail -n 3
+    fi
+    MEDIA_HELD_HERE=""
+}
+abort() { media_release_offer; clear 2>/dev/null; wt_end_nochange "$(T 'Odzysk: przerwane, nic nie zmieniono')"; exit 1; }
 join_by_comma() { local IFS=,; echo "$*"; }
 # P3 (właściciel 10-15): godziny punktów są w strefie HOSTA (lab: UTC), a nie operatora --
 # 20:01 na ekranie to 22:01 w Polsce latem. Strefy operatora przez SSH nie znamy; okno
@@ -98,6 +111,7 @@ run_cmd() {
         local _a=""; read -r _a </dev/tty 2>/dev/null || true
         case "$_a" in p|P) run_cmd ;; esac
     fi
+    media_release_offer
     exit "$RC"
 }
 
@@ -178,11 +192,41 @@ if [ "$REL" = --from-copy ]; then
     while :; do
         case $step in
         1)  # ---- SKĄD? ---------------------------------------------------------------------
+            # #D5: nosnik repliki w gniezdzie, ale z pula niezaimportowana (F6 "podłączony",
+            # list-replicas "available") -- jego kopii nie ma na liscie. Okno proponuje go
+            # podlaczyc (media-attach: import, klucz, zaplanowana kopia pomija), raz na okno.
+            if [ -z "${MEDIA_ASKED:-}" ]; then
+                MEDIA_ASKED=1
+                "$ZB" list-replicas --json 2>/dev/null | "$PY" -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for r in d.get("replicas", []):
+    if r.get("media") == "removable" and r.get("present") == "available" and not r.get("held"):
+        print("%s\t%s" % (r.get("name", ""), (r.get("dst") or "").split("/")[0]))
+' >"$TMPD/media.tsv" 2>/dev/null
+                if [ -s "$TMPD/media.tsv" ]; then
+                    _mi=(); while IFS=$'\t' read -r _mn _mp; do _mi+=("$_mn" "$(Tv 'Podłącz nośnik repliki $NAME (pula $POOL)' '$NAME' "$_mn" '$POOL' "$_mp")"); done <"$TMPD/media.tsv"
+                    geom
+                    if wt --title "$(T 'Przywróć z dysku')" --ok-button "$(T Dalej)" --cancel-button "$(T Pomiń)" --notags \
+                          --menu "$(T 'W gnieździe jest nośnik repliki, ale jego pula nie jest podłączona -- jego kopii nie ma na liście.')" "$(fit 12)" "$W" "$(lhfit "$(( ${#_mi[@]} / 2 ))" 1)" "${_mi[@]}"; then
+                        clear 2>/dev/null
+                        if "$ZB" media-attach "$WT_OUT" --yes >"$TMPD/attach.log" 2>&1; then
+                            MEDIA_HELD_HERE="$WT_OUT"
+                        else
+                            geom
+                            wt --title "$(T 'Nośnik repliki')" --msgbox "$(Tv 'Nośnika $NAME nie udało się podłączyć:\n\n$WHY' '$NAME' "$WT_OUT" '$WHY' "$(tail -n 4 "$TMPD/attach.log")")" 14 "$W"
+                        fi
+                    fi
+                fi
+            fi
             zfs list -H -p -o name,used,type 2>/dev/null >"$TMPD/ds.tsv"
             if ! [ -s "$TMPD/ds.tsv" ]; then
                 geom
                 wt --title "$(T 'Przywróć z dysku')" \
-                   --msgbox "$(T 'Na tym hoście nie widać żadnego datasetu. Podłącz dysk i zaimportuj pulę (zpool import <pula>), potem spróbuj jeszcze raz.')" 9 "$W"
+                   --msgbox "$(T 'Na tym hoście nie widać żadnego datasetu. Nośnik repliki: F6 Replika, F9 podłącza. Inny dysk: zaimportuj pulę (zpool import <pula>), potem spróbuj jeszcze raz.')" 10 "$W"
                 exit 1
             fi
             # --dataset= z GUI: kopia jest na liscie kandydatow -> start od kroku "z kiedy", jakby
@@ -211,7 +255,7 @@ for ln in open(sys.argv[1], encoding="utf-8"):
     ds.append({"name": p[0], "used": used, "type": p[2]})
 roots = [sys.argv[5]] if sys.argv[5] and sys.argv[5] in seen else []
 spec = {"title": sys.argv[3], "host": sys.argv[4], "show_mode": False, "no_exc": True,
-        "legend": _(u" [x] przywracane razem z potomnymi   dysku nie ma? zpool import"), "snap_tab": True,
+        "legend": _(u" [x] przywracane razem z potomnymi   dysku nie ma? F6 Replika, F9 (inny: zpool import)"), "snap_tab": True,
         "recursion": "flat", "hide": [], "datasets": ds, "roots": roots, "excl": {}}
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     json.dump(spec, f, ensure_ascii=False)

@@ -27,6 +27,9 @@
 #   zfs-media-gate.sh attach <pool> <label>   import if needed; 0 = go, 1 = away
 #   zfs-media-gate.sh detach <pool> <label>   export, but ONLY if we imported it
 #   zfs-media-gate.sh status <pool> <label>   look, change nothing
+#   zfs-media-gate.sh hold|release <pool> <label>
+#                                            the operator holds the medium (browsing,
+#                                            a restore): scheduled copies skip it
 #   zfs-media-gate.sh age <pool> <label> --warn D --crit D
 #                                            how long since this medium was last
 #                                            PROVED current; 0/1/2 like
@@ -58,7 +61,7 @@ source "$_GATE_DIR/lib-backup-common.sh"
 
 usage() {
     cat >&2 <<'EOF'
-Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running|scrub|stop> <pool> <label> [--dataset D] [--dir DIR]...
+Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running|scrub|stop|hold|release> <pool> <label> [--dataset D] [--dir DIR]...
                          [--source DS]... [--prefix P|-] [--stats FILE] [--quiet]
 
   --prefix - means ANY snapshot: a passive replica takes none of its own.
@@ -89,6 +92,11 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running|scrub|stop> <p
            transfer and the job detaches; the resume point stays. --expect
            PID:START stops only that run. 0 stopped; 1 none running; 3 not
            copying now; 4 the engine outlived the stop; 5 not the expected run.
+  hold     the operator holds this medium (zfs-backup.sh media-attach): until
+           `release`, a scheduled attach skips the run (rc 1: nothing copied,
+           nothing written) and a detach leaves the pool imported. Imports
+           nothing itself. 0 held; 75 a copy is running now.
+  release  end the operator's hold (zfs-backup.sh media-detach). 0 always.
 EOF
     exit 2
 }
@@ -181,7 +189,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$PREFIX" = "-" ] && { PREFIX=""; PREFIX_ANY=1; }
 [ -n "$VERB" ] && [ -n "$POOL" ] && [ -n "$LABEL" ] || usage
-case "$VERB" in attach|detach|status|age|forget|running|scrub|stop) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
+case "$VERB" in attach|detach|status|age|forget|running|scrub|stop|hold|release) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
 
 # SOURCE is the first one, for the messages that name a dataset.
 [ "${#SOURCES[@]}" -gt 0 ] && SOURCE="${SOURCES[0]}"
@@ -200,6 +208,15 @@ STATE_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
 SEEN="$STATE_DIR/$LABEL.last-seen"
 WATCHED="$STATE_DIR/$LABEL.watched-since"   # first age check without any copy (#104)
 OURS="$STATE_DIR/$LABEL.imported-by-us"
+# #D5 (owner 2026-12-09: attach the disk from the menu, to browse its snapshots or restore
+# from it). <epoch> <who>. While it exists the medium is the operator's: a scheduled run's
+# attach skips (nothing copied, nothing marked current) and its detach does not export it
+# from under a restore. Only zfs-backup.sh media-attach/media-detach set MEDIA_OPERATOR=1
+# and pass. A hold left behind is seen: F6 shows it, and the age monitor alerts as for any
+# medium that stops being copied.
+HELD="$STATE_DIR/$LABEL.held-by-operator"
+held_by_operator() { [ -f "$HELD" ] && [ "${MEDIA_OPERATOR:-0}" != 1 ]; }
+held_since() { local e; e="$(awk 'NR==1{print $1}' "$HELD" 2>/dev/null)"; date -d "@$e" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown; }
 SCRUBREC="$STATE_DIR/$LABEL.scrub"     # <epoch> <done|paused|failed> <errors> <health> (owner note #29)
 # <epoch> <failed|refused>: the last export of this medium by a detach did not happen. Removed
 # by the next export that succeeds. `age` turns it into a WARNING while the pool is still
@@ -265,6 +282,14 @@ MEDIA_SCRUB_DAYS="${MEDIA_SCRUB_DAYS:-30}"
 # pauses it.
 MEDIA_SCRUB_WAIT="${MEDIA_SCRUB_WAIT:-0}"   # 0 = no limit (GNU timeout: a duration of 0 disables it)
 scan_line() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/^[[:space:]]*scan: //p' | head -n 1; }
+# #D6b (field, a rotating medium, 2026-12-09): a scrub paused in one run and resumed after an
+# export/import finished with "scrub repaired 0B in 213503982313813 days 09:16:11 with 0 errors
+# on Thu Jan  1 01:00:00 1970" -- the pool keeps no valid start or end time for it. Read as a
+# date, that end is 56 years old, so every later run found the scrub due and scrubbed the disk
+# again (4 h that night). This package writes its own end per medium GUID and uses it when the
+# pool's end is before 2000; the printed line drops the false duration and date.
+SCRUB_EPOCH_FLOOR=946684800   # 2000-01-01: no real scrub ended before it
+scrubbed_file() { printf '%s/%s.scrubbed.%s' "$STATE_DIR" "$LABEL" "$1"; }
 scrub_due() {   # rc 0 = start or resume one now
     local s t
     s="$(scan_line)"
@@ -283,6 +308,12 @@ scrub_due() {   # rc 0 = start or resume one now
         "scrub repaired"*" on "*)
             # A date that does not parse is a doubt, and a scrub only reads: due.
             t="$(date -d "${s##* on }" +%s 2>/dev/null)" || return 0
+            if [ "$t" -lt "$SCRUB_EPOCH_FLOOR" ]; then
+                local g; g="$(pool_guid)"
+                [ -n "$g" ] || return 0
+                t="$(head -n 1 "$(scrubbed_file "$g")" 2>/dev/null)"
+                case "$t" in ''|*[!0-9]*) return 0 ;; esac
+            fi
             [ $(( $(date +%s) - t )) -ge $(( MEDIA_SCRUB_DAYS * 86400 )) ] ;;
         *) return 0 ;;   # none requested, canceled, unreadable
     esac
@@ -361,6 +392,11 @@ scrub_window() {
             say "WARNING: the scrub of '$POOL' ended without a complete result (scan: ${s:-none}; health: ${h:-unreadable})."
             scrub_record failed "${e:--}" "${h:--}"; emit scrub_failed; return 0; }
         scrub_record done "$e" "$h"
+        { mkdir -p "$STATE_DIR" && date +%s > "$(scrubbed_file "$SCRUB_GUID")"; } 2>/dev/null || :
+        local _t; _t="$(date -d "${s##* on }" +%s 2>/dev/null)" || _t=0
+        if [ "$_t" -lt "$SCRUB_EPOCH_FLOOR" ]; then
+            s="$(printf '%s' "$s" | sed 's/ in [0-9][0-9]* days [0-9:][0-9:]* / /; s/ on .*$//') -- finished $(date '+%F %T') (zpool status gives no valid duration or end time for a resumed scrub)"
+        fi
         if [ "$e" != 0 ] || [ "$h" != ONLINE ]; then
             say "WARNING: the scrub of '$POOL' found $e error(s), pool $h. Run 'zpool status -v $POOL' with the disk attached before trusting the copy on it."
             emit scrub_errors
@@ -985,13 +1021,38 @@ forget)
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
     fi
-    rm -f "$RUNNING" "$RUNNING.lock" 2>/dev/null
+    rm -f "$RUNNING" "$RUNNING.lock" "$HELD" 2>/dev/null
     imported || rm -f "$OURS" 2>/dev/null
     say "state files of '$LABEL' in $STATE_DIR removed; the copy on the medium is not touched."
     emit forgotten; exit 0
     ;;
 
+hold)
+    # Under the run lock: a copy that is running keeps the medium; the operator waits or
+    # stops it (F6). After this, no scheduled run starts on it.
+    mkdir -p "$STATE_DIR" 2>/dev/null || :
+    ( : >> "$RUNNING.lock" ) 2>/dev/null || { say "cannot create $RUNNING.lock -- '$LABEL' is not held"; emit failed; exit 2; }
+    exec 8>>"$RUNNING.lock" || { say "cannot open $RUNNING.lock -- '$LABEL' is not held"; emit failed; exit 2; }
+    flock -w 30 8 || { say "could not take $RUNNING.lock in 30 s -- '$LABEL' is not held"; emit busy; exit 75; }
+    _run=$(running_holder)
+    if [ -n "$_run" ]; then
+        say "a copy onto '$LABEL' is running since $(running_since "$_run") (pid ${_run%% *}) -- the medium is not held; wait for it to end or stop it"
+        emit busy; exit 75
+    fi
+    { printf '%s %s\n' "$(date +%s)" "${SUDO_USER:-${USER:-unknown}}" > "$HELD.tmp.$$" && mv -f "$HELD.tmp.$$" "$HELD"; } 2>/dev/null \
+        || { rm -f "$HELD.tmp.$$" 2>/dev/null; say "cannot write $HELD -- '$LABEL' is not held"; emit failed; exit 2; }
+    say "the operator now holds '$LABEL': scheduled copies skip it until it is released"
+    emit held; exit 0
+    ;;
+
+release)
+    rm -f "$HELD" 2>/dev/null
+    say "the operator's hold on '$LABEL' is released: the next scheduled copy runs as usual"
+    emit released; exit 0
+    ;;
+
 status)
+    [ -f "$HELD" ] && say "the operator holds '$LABEL' since $(held_since): scheduled copies skip it until zfs-backup.sh media-detach $LABEL"
     # THE ONE SENTENCE AN OPERATOR STANDING AT THE MACHINE NEEDS.
     #
     # Measured on the lab, 2026-08-29: pulling this disk while the pool is
@@ -1039,6 +1100,10 @@ attach)
     if [ -n "$_run" ] && [ "${_run%% *}" != "$PPID" ]; then
         say "a copy onto '$LABEL' is already running since $(running_since "$_run") (pid ${_run%% *}) -- this run is skipped, the medium is not touched"
         emit busy; exit 75
+    fi
+    if held_by_operator; then
+        say "the operator holds '$LABEL' since $(held_since) (browsing or a restore from this medium) -- this run is skipped: nothing is copied, nothing exported. Release it: zfs-backup.sh media-detach $LABEL"
+        emit held; exit 1
     fi
     _st=$(proc_start "$PPID")
     [ -n "$_st" ] || claim_refuse "cannot read the start time of pid $PPID from /proc"
@@ -1525,6 +1590,10 @@ guid=%s
     ;;
 
 detach)
+    if held_by_operator; then
+        say "the operator holds '$LABEL' since $(held_since) -- '$POOL' stays as it is (zfs-backup.sh media-detach $LABEL exports it)"
+        emit held; exit 0
+    fi
     # ANOTHER RUN'S MEDIUM IS NOT OURS TO PUT AWAY (see RUNNING above): its
     # imported-by-us marker would match this pool's GUID, and exporting here
     # would pull the disk out from under that copy. This run's own record is
