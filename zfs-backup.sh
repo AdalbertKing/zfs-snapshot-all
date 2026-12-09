@@ -6430,7 +6430,7 @@ gencron_as_target() {   # <args...>
         gencron_as_target_run "$@"; return $?
     fi
     local key out err rc ef
-    key="$(cron_target_user)|$2|$({ cat -- "$2"; ls -la --full-time "${CRON_SPOOL_DIRS[@]}" 2>/dev/null; env; } | cksum)"
+    key="$(cron_target_user)|$2|$({ cat -- "$2"; ls -lA --full-time "${CRON_SPOOL_DIRS[@]}" 2>/dev/null; env; } | cksum)"
     if [ -n "${GENCRON_MEMO[$key]+x}" ]; then
         rc="${GENCRON_MEMO[$key]%%|*}"; out="${GENCRON_MEMO[$key]#*|}"
         printf '%s' "${out%%$'\x1f'*}"; printf '%s' "${out#*$'\x1f'}" >&2
