@@ -244,39 +244,82 @@ add_guid() {   # <id> -> GUIDS bez powtórzeń
 eng_hist_words() { case "$1" in all) echo "$(T 'wszystkie migawki pomiędzy')" ;; newest) echo "$(T 'tylko różnica do najnowszej')" ;; auto:*) echo "$(T 'auto (po %s odstępach tylko różnica)' "${1#auto:}")" ;; *) echo "$1" ;; esac; }
 # ODKURZACZ: WŁASNA RETENCJA, TRZY WARIANTY (właściciel 2026-11-30: "odkurzacz ma mieć swoją
 # retencję", "ograniczenie możliwości wyboru"). Relacja nie wchodzi w liczby. Godzinowe i roczne
-# nie są kopiowane (-E). Inne liczby tylko w CLI (--vacuum=); okno ich nie zmienia.
+# nie są kopiowane (-E). #91 (właściciel 2026-12-09, „Dodać 'własne liczby'”): czwarta pozycja
+# wpisuje własne liczby dobowych, tygodniowych i miesięcznych -- to nadal siatka okna (te same
+# trzy rodziny, godzinowe i roczne pominięte). Inne rodziny tylko w CLI (--vacuum=).
 VAC_BASE="automated_daily:10 automated_weekly:8 automated_monthly:"
 VAC_SKIP="automated_hourly automated_yearly"
 vac_months() {   # <siatka> -> liczba miesięcznych wariantu; 1 = to nie wariant
     case "$1" in "${VAC_BASE}12"|"${VAC_BASE}36"|"${VAC_BASE}60") printf '%s' "${1##*:}" ;; *) return 1 ;; esac
 }
+vac_counts() {   # <siatka> -> "D W M" (0 = rodzina pominięta); 1 = to nie siatka okna
+    local t f n d=0 w=0 m=0 order=""
+    [ -n "$1" ] || return 1
+    for t in $1; do
+        f="${t%%:*}"; n="${t#*:}"
+        case "$n" in ''|*[!0-9]*|0*) return 1 ;; esac
+        [ "${#n}" -le 6 ] || return 1
+        case "$f" in
+            automated_daily)   [ -z "$order" ] || return 1; d="$n"; order=d ;;
+            automated_weekly)  case "$order" in ''|d) ;; *) return 1 ;; esac; w="$n"; order=w ;;
+            automated_monthly) case "$order" in ''|d|w) ;; *) return 1 ;; esac; m="$n"; order=m ;;
+            *) return 1 ;;
+        esac
+    done
+    printf '%s %s %s' "$d" "$w" "$m"
+}
 vac_words() {    # <siatka> -> po ludzku
-    local m
-    if m=$(vac_months "$1"); then T '10 dobowych, 8 tygodniowych, %s miesięcznych' "$m"; else printf '%s' "$1"; fi
+    local c d w m
+    if c=$(vac_counts "$1"); then
+        read -r d w m <<<"$c"
+        T '%s dobowych, %s tygodniowych, %s miesięcznych' "$d" "$w" "$m"
+    else printf '%s' "$1"; fi
 }
 exfam_eff() {    # -> pomijane rodziny: wariant odkurzacza dokłada godzinowe i roczne
     local x="$EXFAM" f
-    vac_months "$VAC" >/dev/null && for f in $VAC_SKIP; do
+    vac_counts "$VAC" >/dev/null && for f in $VAC_SKIP; do
         case ",$x," in *",$f,"*) ;; *) x="${x:+$x,}$f" ;; esac
     done
     printf '%s' "$x"
 }
 vac_menu() {     # <tytuł> <bieżąca siatka> -> VAC_OUT; 1 = Wstecz
-    local def="${VAC_BASE}12" items note
-    items=("${VAC_BASE}12" "$(T 'Rok     10 dobowych, 8 tygodniowych, 12 miesięcznych')"
-           "${VAC_BASE}36" "$(T '3 lata  10 dobowych, 8 tygodniowych, 36 miesięcznych')"
-           "${VAC_BASE}60" "$(T '5 lat   10 dobowych, 8 tygodniowych, 60 miesięcznych')")
-    note="$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane.')"
-    if [ -n "$2" ]; then
-        def="$2"
-        if ! vac_months "$2" >/dev/null; then
-            items+=("$2" "$(T 'Bez zmian (własne): %s' "$(printf '%s' "$2" | cut -c1-$((W - 38)))")")
-            note="$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane (własne: bez zmian).')"
+    local def="${VAC_BASE}12" items note cur="$2" c d w m v
+    while :; do
+        items=("${VAC_BASE}12" "$(T 'Rok     10 dobowych, 8 tygodniowych, 12 miesięcznych')"
+               "${VAC_BASE}36" "$(T '3 lata  10 dobowych, 8 tygodniowych, 36 miesięcznych')"
+               "${VAC_BASE}60" "$(T '5 lat   10 dobowych, 8 tygodniowych, 60 miesięcznych')")
+        note="$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane.')"
+        if [ -n "$cur" ]; then
+            def="$cur"
+            if vac_months "$cur" >/dev/null; then :
+            elif vac_counts "$cur" >/dev/null; then
+                items+=("$cur" "$(T 'Własne  %s' "$(vac_words "$cur")")")
+            else
+                items+=("$cur" "$(T 'Bez zmian (własne): %s' "$(printf '%s' "$cur" | cut -c1-$((W - 38)))")")
+                note="$(T 'Ile zostaje na dysku, także po skasowaniu na źródle.\nGodzinowe i roczne nie są kopiowane (własne: bez zmian).')"
+            fi
         fi
-    fi
-    wt --title "$1" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-       --menu "$note" 13 "$W" $((${#items[@]} / 2)) "${items[@]}" || return 1
-    VAC_OUT="$WT_OUT"
+        items+=(__custom__ "$(T 'Własne liczby…  dobowe, tygodniowe, miesięczne')")
+        wt --title "$1" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
+           --menu "$note" 14 "$W" $((${#items[@]} / 2)) "${items[@]}" || return 1
+        [ "$WT_OUT" = __custom__ ] || { VAC_OUT="$WT_OUT"; return 0; }
+        # Własne liczby: jedno pole, trzy liczby; 0 = tej rodziny nie trzymać.
+        c=$(vac_counts "$cur") || c="10 8 12"
+        wt --title "$(T 'Własne liczby odkurzacza')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+           --inputbox "$(T 'Ile migawek ma zostawać na dysku: DOBOWYCH TYGODNIOWYCH MIESIĘCZNYCH,\ntrzy liczby oddzielone spacją, np. 14 8 24. 0 = tej rodziny nie trzymać.\nGodzinowe i roczne nie są kopiowane.')" 11 "$W" "$c" || continue
+        read -r d w m v <<<"$WT_OUT"
+        if [ -n "$v" ] || [ -z "$m" ] \
+           || ! [[ "$d" =~ ^[0-9]{1,6}$ && "$w" =~ ^[0-9]{1,6}$ && "$m" =~ ^[0-9]{1,6}$ ]] \
+           || [ $((10#$d + 10#$w + 10#$m)) -eq 0 ]; then
+            wt --title "$(T 'Nieprawidłowe liczby')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- trzy liczby całkowite 0-999999 oddzielone spacją, nie wszystkie 0.' '$WT_OUT' "$WT_OUT")" 8 "$W"
+            continue
+        fi
+        v=""
+        [ "$((10#$d))" -gt 0 ] && v="automated_daily:$((10#$d))"
+        [ "$((10#$w))" -gt 0 ] && v="${v:+$v }automated_weekly:$((10#$w))"
+        [ "$((10#$m))" -gt 0 ] && v="${v:+$v }automated_monthly:$((10#$m))"
+        VAC_OUT="$v"; return 0
+    done
 }
 # Co źródło ma teraz dla odkurzacza -- wiersze do planu. Czyta migawki źródeł bez wykluczonych
 # z koszyka; pominięty dataset kończy bieg bez błędu, więc mówi o tym plan.
@@ -375,7 +418,7 @@ PYEOF
         || echo "$(T 'Migawki innych rodzin, które już są na dysku, zostają i nie są kasowane.')"
 }
 # Z configu: godzinowe i roczne wariantu dokłada exfam_eff -- przy przejściu na inny wybór znikają
-if [ "$EDIT" -eq 1 ] && vac_months "$VAC" >/dev/null; then
+if [ "$EDIT" -eq 1 ] && vac_counts "$VAC" >/dev/null; then
     for _f in $VAC_SKIP; do _x=",$EXFAM,"; _x="${_x/,$_f,/,}"; _x="${_x#,}"; EXFAM="${_x%,}"; done
     [ -n "$EXFAM" ] || EXFAM="__replicate_,vzdump,__migration__"
 fi
