@@ -2857,18 +2857,24 @@ done
 
 # #225 (lab .96, 2026-12-09): a block installed before 73f29000 (2026-12-05) holds a bare
 # `-X ^hdd/data/photos$`; today's render quotes it, `-X "^hdd/data/photos\$"`. The same
-# word for the engine -- every re-activation was refused as a deletion. Control: a quoted
-# DIFFERENT pattern is still a deletion.
+# word for the engine -- every re-activation was refused as a deletion. Controls: a quoted
+# DIFFERENT pattern is still a deletion; so are words sh reads differently bare and quoted
+# (REV-20261209-B04 F4): `$USER` inside the pattern expands bare, `*` may glob bare.
 CLX="$WORK/clobber-xquote"; mkdir -p "$CLX/bin"; : > "$CLX/new.conf"
 cat > "$CLX/target.cron" <<'EOF'
 # BEGIN zfs-backup-managed
 3 * * * * /R/zfs-job.sh "pve11 x_hourly snapshot (fz0a)" --log=/R/cron.log -- /R/snapget.sh -X ^hdd/data/photos$ -R "acct@h:hdd/fz0a" "hdd/t/fz0a"
 # END zfs-backup-managed
 EOF
-for _x225 in 'photos|0|the same pattern, quoted' 'other|1|a different pattern'; do
-    IFS='|' read -r _xp _xrc _xwhat <<<"$_x225"
-    printf '# BEGIN zfs-backup-managed\n3 * * * * /R/zfs-job.sh "pve11 x_hourly snapshot (fz0a)" --log=/R/cron.log -- /R/snapget.sh -X "^hdd/data/%s\\$" -R "acct@h:hdd/fz0a" "hdd/t/fz0a"\n# END zfs-backup-managed\n' "$_xp" > "$CLX/proposal.txt"
-    printf '#!/bin/bash\ncat "%s"\nexit 0\n' "$CLX/target.cron" > "$CLX/bin/crontab"; chmod +x "$CLX/bin/crontab"
+# Each case: the bare word installed | the quoted word rendered (as gen-cron writes it) | rc.
+for _x225 in '^hdd/data/photos$|"^hdd/data/photos\$"|0|the same pattern, quoted' \
+             '^hdd/data/photos$|"^hdd/data/other\$"|1|a different pattern' \
+             '^hdd/data/$USER$|"^hdd/data/\$USER\$"|1|a $ inside the pattern (bare expands it)' \
+             '^hdd/data/*$|"^hdd/data/*\$"|1|a * in the pattern (bare may glob)'; do
+    IFS='|' read -r _xb _xq _xrc _xwhat <<<"$_x225"
+    printf '# BEGIN zfs-backup-managed\n3 * * * * /R/zfs-job.sh "pve11 x_hourly snapshot (fz0a)" --log=/R/cron.log -- /R/snapget.sh -X %s -R "acct@h:hdd/fz0a" "hdd/t/fz0a"\n# END zfs-backup-managed\n' "$_xb" > "$CLX/target.this"
+    printf '# BEGIN zfs-backup-managed\n3 * * * * /R/zfs-job.sh "pve11 x_hourly snapshot (fz0a)" --log=/R/cron.log -- /R/snapget.sh -X %s -R "acct@h:hdd/fz0a" "hdd/t/fz0a"\n# END zfs-backup-managed\n' "$_xq" > "$CLX/proposal.txt"
+    printf '#!/bin/bash\ncat "%s"\nexit 0\n' "$CLX/target.this" > "$CLX/bin/crontab"; chmod +x "$CLX/bin/crontab"
     out=$( PATH="$CLX/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
            "source '$ZFSBACKUP'; gencron_as_target() { cat '$CLX/proposal.txt'; }; assert_target_block_not_clobbered '$CLX/new.conf'" 2>&1 ); rc=$?
     [ "$rc" -ne 0 ] && rc=1
