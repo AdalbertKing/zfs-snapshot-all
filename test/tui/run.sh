@@ -2380,8 +2380,9 @@ else
 fi
 : > "$XL"
 A="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --exec-log "$XL" --screen nosniki --keys F9 2>&1)"
-if [ ! -s "$XL" ] && has "$A" 'przywracanie z dysku jest teraz na F4 Kopie (F9)'; then
-    ok "odzysk: F9 na F6 niczego nie uruchamia, mowi gdzie jest odzysk (F4 Kopie, F9)"
+# #D5 (2026-12-09): F9 na F6 podlacza/odlacza nosnik; ta replika nie jest wymienna -> nic.
+if [ ! -s "$XL" ] && has "$A" 'dysku wewnętrznym'; then
+    ok "odzysk: F9 na F6 przy replice niewymiennej niczego nie uruchamia (pula zawsze podlaczona)"
 else
     bad "odzysk: F9 na F6" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
@@ -3485,6 +3486,62 @@ if [ ! -s "$XL" ]; then
     ok "nosniki: ...bez okna 'e' jest tekstem linii polecen i niczego nie uruchamia"
 else
     bad "nosniki: 'e' bez okna uruchomil czasownik" "$(cat "$XL")"
+fi
+# #D5 (wlasciciel 2026-12-09): F9 na F6 podlacza / odlacza nosnik repliki (media-attach /
+# media-detach NAZWA --yes), a trzymany przez operatora dysk ma w kolumnie Dysk 'trzyma operator'.
+# Na kodzie sprzed zmiany: F9 nic nie uruchamialo, pole "held" nie bylo czytane, paska bez
+# 'Podłącz/odłącz'. Trzy repliki po jednej w pliku (kursor = wiersz 0): wymienna wolna,
+# wymienna trzymana, staly.
+HLD="$(mktemp -d)"
+"$PY" - "$P10/replicas.json" "$HLD" <<'PYEOF'
+import json, sys, os
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+base = d["replicas"][0]
+for fn, name, media, held in (("rem", "r-rem", "removable", ""), ("held", "r-held", "removable", "2026-12-09 10:13"),
+                              ("fix", "r-fix", "fixed", "")):
+    r = dict(base)
+    r.update({"name": name, "media": media, "held": held, "present": "away", "last_current": ""})
+    e = dict(d)
+    e["replicas"] = [r]
+    json.dump(e, open(os.path.join(sys.argv[2], fn + ".json"), "w", encoding="utf-8"))
+PYEOF
+hrep() {   # <plik replik> <klawisze> -> ekran F6; dziennik komend w $XL (wyzerowany)
+    : > "$XL"
+    "$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$1" --exec-log "$XL" --screen nosniki --keys "$2" --width 200 --height 50 2>&1
+}
+# (l) kolumna Dysk: held -> 'trzyma operator' (pl) / 'held by operator' (en); kontrola: ta sama
+# replika bez held ma 'odłączony'
+HL1="$(hrep "$HLD/held.json" "")"; HL2="$(ZFS_TUI_LANG=en hrep "$HLD/held.json" "")"; HL3="$(hrep "$HLD/rem.json" "")"
+if hasE "$HL1" '^║ r-held +trzyma operator' && hasE "$HL2" '^║ r-held +held by operator' \
+   && hasE "$HL3" '^║ r-rem +odłączony ' && ! has "$HL3" 'trzyma operator'; then
+    ok "nosniki #D5: wymienny nosnik trzymany przez operatora -- kolumna Dysk 'trzyma operator' / 'held by operator'; bez held jak dotad ('odłączony')"
+else
+    bad "nosniki #D5: Dysk = trzyma operator" "pl: $(printf '%s\n' "$HL1" | grep -E '^║ (Replika|r-)')" "en: $(printf '%s\n' "$HL2" | grep -E '^║ (Replika|r-)')" "bez held: $(printf '%s\n' "$HL3" | grep -E '^║ r-')"
+fi
+# (m) F9: wolny wymienny -> media-attach, trzymany -> media-detach, oba z --yes i bez pytania
+HM1="$(hrep "$HLD/rem.json" F9)"; HX1="$(cat "$XL")"
+HM2="$(hrep "$HLD/held.json" F9)"; HX2="$(cat "$XL")"
+if printf '%s\n' "$HX1" | grep -Eq "zfs-backup.sh'? media-attach '?r-rem'? --yes\$" && ! printf '%s' "$HX1" | grep -q 'media-detach' \
+   && printf '%s\n' "$HX2" | grep -Eq "zfs-backup.sh'? media-detach '?r-held'? --yes\$" && ! printf '%s' "$HX2" | grep -q 'media-attach' \
+   && ! has "$HM1" 'POTWIERDZENIE' && ! has "$HM2" 'POTWIERDZENIE'; then
+    ok "nosniki #D5: F9 na wymiennym nosniku -- media-attach NAZWA --yes, na trzymanym media-detach NAZWA --yes, bez pytania"
+else
+    bad "nosniki #D5: F9 -> media-attach / media-detach" "wolny: $HX1" "trzymany: $HX2"
+fi
+# (n) F9 na stalym dysku: nic nie idzie do dziennika, komunikat mowi dlaczego
+HN1="$(hrep "$HLD/fix.json" F9)"
+if [ ! -s "$XL" ] && has "$HN1" 'dysku wewnętrznym'; then
+    ok "nosniki #D5: F9 na replice z dyskiem wewnetrznym niczego nie uruchamia i mowi dlaczego"
+else
+    bad "nosniki #D5: F9 na stalym dysku" "$(cat "$XL")" "$(printf '%s' "$HN1" | tail -3)"
+fi
+rm -rf "$HLD"
+# (o) pasek F6 przy 130 kolumnach niesie F9 'Podłącz/odłącz' (pelny opis miesci sie w zapisie bez F)
+HB="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --screen nosniki --width 130 2>&1 | grep 'Pomoc' | tail -1)"
+if has "$HB" '9Podłącz/odłącz' && ! has "$HB" '9Dysk'; then
+    ok "akcje #D5: pasek F6 przy 130 kolumnach -- F9 'Podłącz/odłącz'"
+else
+    bad "akcje #D5: pasek F6 przy 130 kolumnach" "$HB"
 fi
 
 # ============================================================================

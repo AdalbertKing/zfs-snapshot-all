@@ -511,6 +511,15 @@ as before); the GUI sends --replace with its whole form:
                                     most 60 minutes before it pauses and exports. Each
                                     run writes its own log (--new-log makes one first);
                                     its last line says whether the disk was exported.
+  zfs-backup.sh media-attach NAME [--yes] | media-detach NAME [--yes]
+                                    Attaches the replica's removable medium for the
+                                    operator -- to browse its snapshots or restore from
+                                    it -- and loads its key. Until media-detach, the
+                                    operator holds it: the replica's scheduled copy
+                                    skips (nothing copied, nothing exported); the age
+                                    monitor alerts as for any medium left uncopied.
+                                    media-detach exports it (only if media-attach
+                                    imported it) and ends the hold.
   zfs-backup.sh stop-replica NAME [--yes]
                                     Stops the replica's running copy: its engine and
                                     every process under it get TERM, the processes KILL
@@ -10044,8 +10053,12 @@ JSRC
             # media_key (W19b): the key file of an encrypted medium, by the pool name of
             # dst -- known without the disk in the slot.
             local _mk="$MEDIA_KEY_DIR/${dst%%/*}.key"; [ -s "$_mk" ] || _mk=""
-            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s"}' \
-                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid"
+            # held (#D5): since when the operator holds the medium (media-attach), empty if not.
+            local _held="" _he
+            _he=$(awk 'NR==1{print $1}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.held-by-operator" 2>/dev/null)
+            case "$_he" in ''|*[!0-9]*) ;; *) _held=$(date -d "@$_he" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac
+            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s"}' \
+                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid" "$_held"
         else
             # #152 (pve1 2026-12-07): a replica with vacuum keeps its own retention, not "all"
             # of the collector's history; the column says so and the families follow below.
@@ -10198,6 +10211,71 @@ cmd_replica_restart() {
 # stop-replica NAME [--yes] -- owner note #46b (2026-11-29): the GUI button "Przerwij bieg".
 # The gate does the stop (zfs-media-gate.sh stop: what is signalled, and why, is there);
 # this verb finds the replica's pool and label and says what it would do.
+# media-attach / media-detach NAME [--yes] -- #D5 (owner 2026-12-09: "Podlaczanie dysku z
+# menu byloby przydatne np. do przegladania migawek"). A restore from a replica's medium
+# needed `zpool import` typed outside the package, and a pool imported that way was left
+# imported and written by the next scheduled copy. The gate holds the medium for the
+# operator (zfs-media-gate.sh hold/release) and attaches it with its usual checks: the
+# replica's disks by GUID, the key of an encrypted medium.
+cmd_media_hold() {
+    local how="$1"; shift
+    local name="" yes=0 config="" a
+    for a in "$@"; do
+        case "$a" in
+            --yes|-y)   yes=1 ;;
+            --config=*) config="${a#*=}" ;;
+            -*)         die "media-$how: unknown option '$a' (only --yes, --config=)" ;;
+            *)          [ -z "$name" ] || die "media-$how: takes exactly one NAME"; name="$a" ;;
+        esac
+    done
+    [ -n "$name" ] || die "usage: zfs-backup.sh media-$how NAME [--yes]"
+    local resolver_user; resolver_user="$(cron_target_user)"
+    cron_context_resolve adopt "$config" "$resolver_user" "" ""
+    config="$CRON_CTX_FILE"
+    grep -qxF "[replica:$name]" "$config" 2>/dev/null || die "media-$how: there is no [replica:$name] in $config"
+    local dst media guids
+    dst=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*dst[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    media=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*media[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    guids=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*media_guids[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
+    [ -n "$dst" ] || die "media-$how: [replica:$name] names no dst"
+    [ "$media" = removable ] || die "media-$how: '$name' is not on a removable medium -- its pool ${dst%%/*} stays imported; nothing to $how"
+    local pool="${dst%%/*}" gate="$SCRIPT_DIR/zfs-media-gate.sh" rc=0
+    if [ "$how" = attach ]; then
+        echo "media-attach '$name': import '$pool' (one of this replica's disks${guids:+, by GUID}) and load its key; scheduled copies of '$name' skip until: zfs-backup.sh media-detach $name"
+    else
+        echo "media-detach '$name': export '$pool' if media-attach imported it, then end the hold -- the next scheduled copy runs as usual"
+    fi
+    if [ "$yes" -ne 1 ]; then
+        echo "plan only. Re-run with --yes to do it. Nothing was changed."
+        return 0
+    fi
+    if [ "$how" = attach ]; then
+        bash "$gate" hold "$pool" "$name"; rc=$?
+        case "$rc" in
+            0) ;;
+            75) die "media-attach: a copy of '$name' is running now -- wait for it to end, or stop it: zfs-backup.sh stop-replica $name" ;;
+            *) die "media-attach: '$name' could not be held (gate rc=$rc) -- nothing was imported" ;;
+        esac
+        MEDIA_OPERATOR=1 bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            bash "$gate" release "$pool" "$name" --quiet || :
+            [ "$rc" -eq 1 ] && die "media-attach: the medium '$pool' of '$name' is not in the slot -- insert one of its disks and try again"
+            die "media-attach: the medium '$pool' of '$name' could not be attached (gate rc=$rc, reason above) -- nothing is held"
+        fi
+        echo "media-attach: '$pool' is attached and held. Browse or restore from it; then: zfs-backup.sh media-detach $name"
+        return 0
+    fi
+    [ -n "$(bash "$gate" status "$pool" "$name" 2>&1 | grep -F 'the operator holds')" ] \
+        || warn "media-detach: '$name' was not held by the operator -- exporting only what media-attach imported"
+    MEDIA_OPERATOR=1 bash "$gate" detach "$pool" "$name"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        die "media-detach: '$pool' was not exported (gate rc=$rc, reason above) -- the hold stays, scheduled copies still skip. Close what uses the pool (a shell inside its mount, a browse window) and run media-detach again."
+    fi
+    bash "$gate" release "$pool" "$name" || :
+    echo "media-detach: '$name' is released"
+    return 0
+}
+
 cmd_stop_replica() {
     local name="" yes=0 config="" a
     for a in "$@"; do
@@ -18217,10 +18295,20 @@ local_source_change() {   # <add|remove> <name> <dataset> <yes 0|1>
     show_activation_proposal "$cronfile" "$workfile" || { rm -f "$workfile"; die "could not render the preview -- nothing was touched"; }
     echo "Relation '$name': $([ "$how" = add ] && echo "source $ds is added" || echo "source $ds is dropped") (other sections unchanged)"
     [ "$how" = add ] || snapshots_left_say "$cronfile" "$workfile" "$name"
+    # #D7 (field, Site-X pve0 2026-12-09): a local add-source wrote sections and cron lines
+    # that run as the delegated account, but granted nothing on the new source -- its first
+    # snapshot would fail on permissions. The grant set-datasets gives an added dataset.
+    local grant_user="${CRON_CTX_USER:-}"
+    [ "$how" = add ] && [ -n "$grant_user" ] \
+        && echo "Delegation: '$grant_user' gets zfs permissions on $ds ($ZFS_PERMS_LOCAL_RECEIVE)"
     if [ "$yes" -ne 1 ]; then
         rm -f "$workfile"
         echo "plan only -- nothing installed (add --yes to install)"
         return 0
+    fi
+    if [ "$how" = add ] && [ -n "$grant_user" ]; then
+        zfs allow -u "$grant_user" "$ZFS_PERMS_LOCAL_RECEIVE" -- "$ds" \
+            || { rm -f "$workfile"; die "add-source: zfs allow on '$ds' for '$grant_user' failed -- NOTHING was changed"; }
     fi
     EDIT_RELATION_NAME="$name"
     atomic_replace_and_install "$cronfile" "$workfile" || return $?
@@ -26183,6 +26271,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         set-tiers)        shift; cmd_set_tiers "$@" ;;
         replica-restart)  shift; cmd_replica_restart "$@" ;;
         scrub-media)      shift; cmd_scrub_media "$@" ;;
+        media-attach)     shift; cmd_media_hold attach "$@" ;;
+        media-detach)     shift; cmd_media_hold detach "$@" ;;
         stop-replica)     shift; cmd_stop_replica "$@" ;;
         run-replicas)     shift; cmd_run_replicas "$@" ;;
         run-relation)     shift; cmd_run_relation "$@" ;;

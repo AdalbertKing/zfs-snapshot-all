@@ -21,11 +21,18 @@ w configu. Odpowie, czy nośnik jest i czy wolno go wypiąć.
 ## 2. Podłącz
 
 ```
-zfs-media-gate.sh attach repl weekly
+zfs-backup.sh media-attach weekly --yes
 ```
 
-Kody wyjścia znaczą trzy różne rzeczy: `0` nośnik jest, `1` **nie ma go i to nie
-jest błąd**, `2` coś jest nie tak i potrzebny człowiek.
+W GUI: **F6 Replika**, zaznacz replikę, **F9** (Podłącz/odłącz). Okno „Przywróć z dysku” (F4, F9)
+samo proponuje podłączenie, gdy nośnik repliki jest w gnieździe, a jego pula nie jest zaimportowana,
+i pyta na końcu, czy go odłączyć.
+
+`media-attach` importuje pulę nośnika (tylko dysk tej repliki, gdy jej dyski są wpisane po GUID) i ładuje klucz
+zaszyfrowanego nośnika z pliku na tym hoście. Od tej chwili **trzyma go operator**: zaplanowana kopia
+tej repliki pomija bieg (nic nie kopiuje, nic nie eksportuje), F6 pokazuje „trzyma operator”, a monitor
+wieku alarmuje jak przy każdym nośniku, który przestał dostawać kopie. Gdy kopia akurat trwa,
+`media-attach` odmawia -- poczekaj albo przerwij ją (`stop-replica`).
 
 ## 3. Zobacz, co na nim leży
 
@@ -35,8 +42,9 @@ zfs list -H -o name -r repl/replica | head -30
 
 ## 3a. Klucz nośnika zaszyfrowanego
 
-`zfs-media-gate.sh attach` importuje pulę, ale **nie ładuje klucza**. `restore --from-copy`
-robi to sam, po pytaniu o zgodę (gdy nie ma `--yes`), a przed czymkolwiek innym: najpierw z pliku klucza nośnika na tym hoście (ten, który
+`media-attach` ładuje klucz z pliku nośnika na tym hoście (ten, który zapisał `prepare-media`); gdy
+pliku nie ma, odmawia. Wtedy pulę importuje się ręcznie (`zpool import <pula>`), a `restore --from-copy`
+ładuje klucz sam, po pytaniu o zgodę (gdy nie ma `--yes`), a przed czymkolwiek innym: najpierw z pliku klucza nośnika na tym hoście (ten, który
 zapisał `prepare-media`), potem z `--key-file=ŚCIEŻKA`, a gdy nie ma żadnego -- pyta o klucz
 (wpisywany bez wyświetlania) albo o ścieżkę pliku. Klucz załadowany przez odzysk jest na końcu
 zdejmowany.
@@ -77,18 +85,20 @@ kolektora ma wtedy historię i retencja nie zaczyna się od zera.
 
 ## 4c. To samo z GUI
 
-Po `attach` (sekcja 2): **F4 Kopie**, wiersz „.. [przegląd]” na górze listy (pula spoza relacji i replik, np. dysk podłączony do tego hosta). Enter przegląda
+Po podłączeniu (sekcja 2): **F4 Kopie**, wiersz „.. [przegląd]” na górze listy (pula spoza relacji i replik, np. dysk podłączony do tego hosta). Enter przegląda
 go (migawka zamontowana tylko do odczytu, mc), F9 przywraca w tych samych oknach co kopię relacji (dataset, cel,
 migawka, plan, Uruchom). Dopóki pula nie jest zaimportowana, wiersz mówi, żeby ją najpierw zaimportować.
 
 ## 5. Odłącz
 
 ```
-zfs-media-gate.sh detach repl weekly
+zfs-backup.sh media-detach weekly --yes
 ```
 
-Eksportuje **tylko jeśli sam importował** — pula podniesiona ręcznie nie zostanie
-zabrana spod operatora.
+W GUI: **F6 Replika**, **F9**. Eksportuje **tylko jeśli `media-attach` importował** — pula podniesiona
+ręcznie nie zostanie zabrana spod operatora -- i kończy trzymanie: następna zaplanowana kopia idzie
+normalnie. Gdy eksport się nie uda (powłoka w katalogu montowania, otwarte okno przeglądu), trzymanie
+zostaje i kopie dalej czekają; zamknij to, co używa puli, i powtórz.
 
 ## Co warto wiedzieć
 

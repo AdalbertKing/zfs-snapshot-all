@@ -2346,5 +2346,21 @@
 "Kopia kolektora z pełną historią -- bez najstarszej migawki każdego datasetu": "Collector copy with full history -- without each dataset's oldest snapshot",
 "migawki kolektora z pełną historią bez najstarszej, póki kolektor je trzyma (bez własnych)": "the collector's snapshots with full history except the oldest, while the collector keeps them (none of its own)",
 "Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w następnym biegu; najstarsza pominięta": "History:    the first copy starts at each dataset's second-oldest snapshot (weekly, monthly or yearly; otherwise the newest), the rest on the next run; the oldest is left out",
-"Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk": "History:    from the first copy (from today); older snapshots of the source do not reach the disk"
+"Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk": "History:    from the first copy (from today); older snapshots of the source do not reach the disk",
+"trzyma operator": "held by operator",
+"replika %s jest na dysku wewnętrznym -- jej pula jest zawsze podłączona": "replica %s is on an internal disk -- its pool is always attached",
+"Odłączanie nośnika repliki %s": "Detaching the medium of replica %s",
+"Podłączanie nośnika repliki %s": "Attaching the medium of replica %s",
+"Podłącz/odłącz": "Attach/detach",
+"                 F9 podłącz/odłącz nośnik (przegląd, odzysk), Enter+'e' zmiana": "                 F9 attach/detach the medium (browse, restore), Enter+'e' change",
+"Nośnik repliki": "Replica medium",
+"Odłącz": "Detach",
+"Odłączyć nośnik repliki $NAME?\\n\\nZostaw = zostaje podłączony; zaplanowana kopia go pomija, dopóki F6 Replika, F9 go nie odłączy.": "Detach the medium of replica $NAME?\\n\\nKeep = it stays attached; the scheduled copy skips it until F6 Replica, F9 detaches it.",
+"Podłącz nośnik repliki $NAME (pula $POOL)": "Attach the medium of replica $NAME (pool $POOL)",
+"Pomiń": "Skip",
+"W gnieździe jest nośnik repliki, ale jego pula nie jest podłączona -- jego kopii nie ma na liście.": "A replica medium is in the slot, but its pool is not attached -- its copies are not on the list.",
+"Nośnika $NAME nie udało się podłączyć:\\n\\n$WHY": "The medium of $NAME could not be attached:\\n\\n$WHY",
+"Na tym hoście nie widać żadnego datasetu. Nośnik repliki: F6 Replika, F9 podłącza. Inny dysk: zaimportuj pulę (zpool import <pula>), potem spróbuj jeszcze raz.": "No dataset is visible on this host. A replica medium: F6 Replica, F9 attaches it. Another disk: import its pool (zpool import <pool>), then try again.",
+" [x] przywracane razem z potomnymi   dysku nie ma? F6 Replika, F9 (inny: zpool import)": " [x] restored with its children   disk missing? F6 Replica, F9 (another: zpool import)",
+"nośnik repliki: F6 Replika, F9 podłącza; inny: zpool import, potem Enter": "a replica medium: F6 Replica, F9 attaches it; another: zpool import, then Enter"
 }

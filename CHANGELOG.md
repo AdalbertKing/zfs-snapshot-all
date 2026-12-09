@@ -6,6 +6,31 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Attaching a replica medium from the menu; local add-source grants; scrub and copy logs (REV-20261209-B02)
+
+- **The operator can attach a replica's medium and hold it.** `zfs-backup.sh media-attach NAME --yes`
+  (GUI: F6 Replica, F9) imports the medium's pool -- only a disk of that replica when its disks are named by GUID -- and loads the key
+  of an encrypted medium from its file on this host. Until `media-detach NAME --yes` (F9 again), the
+  replica's scheduled copy skips its run: it copies nothing and exports nothing, so a restore or a
+  browse is never pulled from under the operator. F6 shows "held by operator"; the age monitor
+  alerts, as for any medium left without copies past its threshold. `media-attach` refuses while a copy is running.
+  `media-detach` exports only a pool `media-attach` imported; when the export fails, the hold stays.
+  The "Restore from disk" window offers to attach a replica medium that is in the slot with its pool
+  not imported, and asks at the end whether to detach it. Before, a restore from a replica needed
+  `zpool import` typed outside the package, and the next scheduled copy wrote to that pool.
+- **A local add-source grants the delegated account.** `add-source` on a local relationship run as
+  the account wrote its sections and cron lines but granted no ZFS permissions on the new source, so
+  its first snapshot failed (`permission denied`). It now grants what `set-datasets` grants an added
+  dataset, before installing; a failed grant changes nothing.
+- **A resumed scrub is not repeated every night.** A scrub paused in one run and finished after an
+  export and import ends with "in 213503982313813 days ... on Thu Jan  1 01:00:00 1970" in
+  `zpool status`. That 1970 end made the scrub due again at every copy. The gate now keeps its own
+  end per medium GUID and uses it when the pool's end is before 2000; the log line drops the false
+  duration and date.
+- **The copy log says what each dataset carried.** The engines' (snapget.sh, snapsend.sh) line "Transfer
+  completed successfully" now names the stream -- `full`, `full with history`, `incremental from <snapshot>`,
+  `incremental from bookmark <name>` -- and its size (or `size not measured` when progress is off).
+
 ## [1.0.51] — 2026-12-09
 
 ### A replica with a source that has no snapshot (REV-20261208-B18)
