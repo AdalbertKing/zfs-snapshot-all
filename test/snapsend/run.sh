@@ -537,12 +537,12 @@ check "snapget -e with no -m: the pre-existing snapshot was the one pulled" \
 # Before: the line ended at "successfully", so both greps below found 0. The line is log
 # level 1, so this run is the same pull again with -v (a no-op transfer is not a line).
 zfs destroy -r "$PULLED/$POOL/gnom2" 2>/dev/null
-run_get_out -v -e "$GNOM2" "$LOCALPULL"
+run_get_out -v 1 -e "$GNOM2" "$LOCALPULL"
 check "snapget #D6c: a first copy says full and its size" "1" \
       "$(printf '%s' "$OUT" | grep -cE 'Transfer completed successfully \(full, ([0-9.]+ [KMGTP]?i?B|size not measured)\)')"
 zfs snapshot "${GNOM2}@made_by_something_else_2"
 tick
-run_get_out -v -e "$GNOM2" "$LOCALPULL"
+run_get_out -v 1 -e "$GNOM2" "$LOCALPULL"
 check "snapget #D6c: the next copy says incremental from its base" "1" \
       "$(printf '%s' "$OUT" | grep -cF 'Transfer completed successfully (incremental from made_by_something_else,')"
 check "snapget: a doomed run does not create the local target" "no" \
