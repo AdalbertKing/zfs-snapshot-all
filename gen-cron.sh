@@ -1446,6 +1446,14 @@ trim() {
     s="${s%"${s##*[![:space:]]}"}"
     printf '%s' "$s"
 }
+# trim_v VAR STR -- the same trim into VAR, without the $(...) subshell: parse_ini ran three
+# per config line, ~1000 forks on a 300-line config (#97, lab 2026-12-09).
+trim_v() {
+    local s="$2"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf -v "$1" '%s' "$s"
+}
 ###############################################################################
 #END 2
 
@@ -1460,10 +1468,10 @@ parse_ini() {
     local file="$1" line trimmed key val hdr kind name
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%%#*}"
-        trimmed="$(trim "$line")"
+        trim_v trimmed "$line"
         [ -z "$trimmed" ] && continue
         if [[ "$trimmed" =~ ^\[(.+)\]$ ]]; then
-            hdr="$(trim "${BASH_REMATCH[1]}")"
+            trim_v hdr "${BASH_REMATCH[1]}"
             if [ "$hdr" = "defaults" ]; then
                 kind="defaults"; name=""
             else
@@ -1471,8 +1479,8 @@ parse_ini() {
                     *:*) : ;;
                     *) die "section '[$hdr]' has no type prefix (expected defaults, or template:/dataset:/prune: followed by a name)" ;;
                 esac
-                kind="$(trim "${hdr%%:*}")"
-                name="$(trim "${hdr#*:}")"
+                trim_v kind "${hdr%%:*}"
+                trim_v name "${hdr#*:}"
                 case "$kind" in
                     template|dataset|prune|prune-bookmarks|replica|excluded|relation|snaponly) : ;;
                     *) die "unknown section type '$kind' in '[$hdr]' (expected template/dataset/prune/prune-bookmarks/excluded/relation/snaponly)" ;;
@@ -1488,8 +1496,8 @@ parse_ini() {
             continue
         fi
         if [[ "$trimmed" == *"="* ]] && [ -n "$CUR_SECTION" ]; then
-            key="$(trim "${trimmed%%=*}")"
-            val="$(trim "${trimmed#*=}")"
+            trim_v key "${trimmed%%=*}"
+            trim_v val "${trimmed#*=}"
             [ -z "${INI[${CUR_SECTION}${SEP}${key}]+x}" ] || die "duplicate field '$key' in section '[$CUR_SECTION]' in $file -- the first value would be silently overwritten"
             INI["${CUR_SECTION}${SEP}${key}"]="$val"
         fi
@@ -1937,6 +1945,19 @@ validate_field_names() {
 
 # resolve_field FIELD DS TMPL DEFAULTS -- prints value, return 1 if unresolved.
 # Any of DS/TMPL/DEFAULTS may be "" to skip that layer. Each is a section header.
+# resolve_field_v VAR FIELD DS TMPL DEFAULTS -- resolve_field into VAR without a $(...)
+# subshell (#97, lab 2026-12-09: ~700 such subshells per gen-cron run). Like the assignment
+# resolve_field_v VAR ... it replaced: VAR is empty and the status is 1 when nothing has it.
+resolve_field_v() {
+    local __rf_k
+    for __rf_k in "$3" "$4" "$5"; do
+        if [ -n "$__rf_k" ] && [ -n "${INI[$__rf_k${SEP}$2]+x}" ]; then
+            printf -v "$1" '%s' "${INI[$__rf_k${SEP}$2]}"; return 0
+        fi
+    done
+    printf -v "$1" '%s' ""
+    return 1
+}
 resolve_field() {
     local field="$1" ds="$2" tmpl="$3" defaults="$4"
     if [ -n "$ds" ] && ini_has "$ds" "$field"; then ini_get "$ds" "$field"; return 0; fi
@@ -1956,12 +1977,12 @@ resolve_field() {
 # keys on it. A hand-written label that does not end in the basename is left alone.
 notify_label() {
     local sec="$1" tmpl="${2:-}" v path b o
-    v="$(resolve_field notify "$sec" "$tmpl" "")" || return 1
+    resolve_field_v v notify "$sec" "$tmpl" "" || return 1
     path="${sec##*:}"; b="${path##*/}"
     case "$v" in *"-$b") ;; *) printf '%s' "$v"; return 0 ;; esac
     for o in "${SECTION_ORDER[@]}"; do
         [ "$o" != "$sec" ] && [ "${o%%:*}" = "${sec%%:*}" ] && [ "${o##*:}" != "$path" ] || continue
-        ini_has "$o" notify && [ "$(ini_get "$o" notify)" = "$v" ] || continue
+        ini_has "$o" notify && [ "${INI[$o${SEP}notify]}" = "$v" ] || continue   # no $(...) per section (#97)
         printf '%s' "${v%-"$b"}-$(printf '%s' "$path" | tr / -)"
         return 0
     done
@@ -1982,7 +2003,7 @@ notify_label() {
 # this function.
 require_field() {
     local field="$1" ds="$2" tmpl="$3" defaults="$4" val
-    val="$(resolve_field "$field" "$ds" "$tmpl" "$defaults")" || return 1
+    resolve_field_v val "$field" "$ds" "$tmpl" "$defaults" || return 1
     [ -n "$val" ] || return 1
     printf '%s' "$val"
 }
@@ -1999,7 +2020,7 @@ require_field() {
 # require_field().
 resolve_field_or_omit() {
     local field="$1" ds="$2" tmpl="$3" defaults="$4" val
-    if val="$(resolve_field "$field" "$ds" "$tmpl" "$defaults")"; then
+    if resolve_field_v val "$field" "$ds" "$tmpl" "$defaults"; then
         [ -n "$val" ] || return 1
         printf '%s' "$val"
     fi
@@ -2283,64 +2304,46 @@ cron_max_gap_minutes() {
     if [ -n "${CRON_GAP_CACHE[$spec]+x}" ]; then printf '%s' "${CRON_GAP_CACHE[$spec]}"; return 0; fi
     local -a f=(); read -ra f <<< "$spec"
 
-    local -A mset=() hset=() domset=() monset=() dowset=()
-    local v
-    while read -r v; do [ -n "$v" ] && mset[$v]=1; done < <(_cron_expand "${f[0]}" 0 59 "")
-    while read -r v; do [ -n "$v" ] && hset[$v]=1; done < <(_cron_expand "${f[1]}" 0 23 "")
-    while read -r v; do [ -n "$v" ] && domset[$v]=1; done < <(_cron_expand "${f[2]}" 1 31 "")
-    while read -r v; do [ -n "$v" ] && monset[$v]=1; done < <(_cron_expand "${f[3]}" 1 12 "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec")
-    while read -r v; do [ -n "$v" ] && dowset[$((v % 7))]=1; done < <(_cron_expand "${f[4]}" 0 7 "sun|mon|tue|wed|thu|fri|sat")
-
-    # Fire times inside a matching day, ascending by construction.
-    local -a fires=(); local h m
-    for ((h = 0; h < 24; h++)); do
-        [ -n "${hset[$h]+x}" ] || continue
-        for ((m = 0; m < 60; m++)); do
-            [ -n "${mset[$m]+x}" ] || continue
-            fires+=($((h * 60 + m)))
-        done
-    done
-    [ "${#fires[@]}" -gt 0 ] || { CRON_GAP_CACHE[$spec]=""; return 0; }
-
-    # vixie's day rule: when BOTH day-of-month and day-of-week are restricted,
-    # a day matches if EITHER does. Otherwise both must.
-    local dom_r=1 dow_r=1
-    [ "${f[2]}" = '*' ] && dom_r=0
-    [ "${f[4]}" = '*' ] && dow_r=0
-
-    local -a mlen=(0 31 29 31 30 31 30 31 31 30 31 30 31)   # 2028 is a leap year
-    local y mo d dow=6 dayidx=0 prev_day=-1 total=0 gap max=0
-    for y in 2028 2029; do
-        [ "$y" = 2029 ] && mlen[2]=28
-        for ((mo = 1; mo <= 12; mo++)); do
-            for ((d = 1; d <= mlen[mo]; d++)); do
-                local hit=0
-                if [ -n "${monset[$mo]+x}" ]; then
-                    if [ "$dom_r" -eq 1 ] && [ "$dow_r" -eq 1 ]; then
-                        { [ -n "${domset[$d]+x}" ] || [ -n "${dowset[$dow]+x}" ]; } && hit=1
-                    else
-                        { [ -z "${domset[$d]+x}" ] || [ -z "${dowset[$dow]+x}" ]; } || hit=1
-                    fi
-                fi
-                if [ "$hit" -eq 1 ]; then
-                    if [ "$prev_day" -ge 0 ]; then
-                        gap=$(( (dayidx - prev_day) * 1440 - fires[${#fires[@]}-1] + fires[0] ))
-                        [ "$gap" -gt "$max" ] && max="$gap"
-                    fi
-                    prev_day="$dayidx"
-                    total=$((total + ${#fires[@]}))
-                fi
-                dow=$(( (dow + 1) % 7 )); dayidx=$((dayidx + 1))
-            done
-        done
-    done
-    if [ "$total" -lt 2 ]; then CRON_GAP_CACHE[$spec]=""; printf ''; return 0; fi
-    # Gaps inside one day, on any matching day they are the same.
-    local i
-    for ((i = 1; i < ${#fires[@]}; i++)); do
-        gap=$(( fires[i] - fires[i-1] ))
-        [ "$gap" -gt "$max" ] && max="$gap"
-    done
+    # #97 (lab 2026-12-09): the walk below ran in bash -- ~30k loop steps per schedule, and the
+    # cache above never kept anything because every caller is a $(...) subshell; one gen-cron
+    # run on a 300-line config took 5 s, and one edit-relation plan called it six times.
+    # The same walk, the same rules, in one awk.
+    local max
+    max=$(awk -v ml="$(_cron_expand "${f[0]}" 0 59 "" | tr '\n' ' ')" \
+              -v hl="$(_cron_expand "${f[1]}" 0 23 "" | tr '\n' ' ')" \
+              -v dl="$(_cron_expand "${f[2]}" 1 31 "" | tr '\n' ' ')" \
+              -v nl="$(_cron_expand "${f[3]}" 1 12 "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec" | tr '\n' ' ')" \
+              -v wl="$(_cron_expand "${f[4]}" 0 7 "sun|mon|tue|wed|thu|fri|sat" | tr '\n' ' ')" \
+              -v domr="$([ "${f[2]}" = '*' ] && echo 0 || echo 1)" \
+              -v dowr="$([ "${f[4]}" = '*' ] && echo 0 || echo 1)" '
+        function load(list, set,    n, a, k) { n = split(list, a, " "); for (k = 1; k <= n; k++) if (a[k] != "") set[a[k] + 0] = 1 }
+        BEGIN {
+            load(ml, M); load(hl, H); load(dl, D); load(nl, N)
+            n = split(wl, a, " "); for (k = 1; k <= n; k++) if (a[k] != "") W[(a[k] + 0) % 7] = 1
+            nf = 0
+            for (h = 0; h < 24; h++) if (h in H) for (m = 0; m < 60; m++) if (m in M) F[++nf] = h * 60 + m
+            if (nf == 0) exit
+            split("31 29 31 30 31 30 31 31 30 31 30 31", L, " ")   # 2028 is a leap year
+            dow = 6; dayidx = 0; prev = -1; total = 0; max = 0
+            for (y = 2028; y <= 2029; y++) {
+                if (y == 2029) L[2] = 28
+                for (mo = 1; mo <= 12; mo++) for (d = 1; d <= L[mo]; d++) {
+                    hit = 0
+                    if (mo in N) {
+                        if (domr && dowr) { if ((d in D) || (dow in W)) hit = 1 }
+                        else if ((d in D) && (dow in W)) hit = 1
+                    }
+                    if (hit) {
+                        if (prev >= 0) { gap = (dayidx - prev) * 1440 - F[nf] + F[1]; if (gap > max) max = gap }
+                        prev = dayidx; total += nf
+                    }
+                    dow = (dow + 1) % 7; dayidx++
+                }
+            }
+            if (total < 2) exit
+            for (k = 2; k <= nf; k++) { gap = F[k] - F[k-1]; if (gap > max) max = gap }
+            printf "%d", max
+        }')
     CRON_GAP_CACHE[$spec]="$max"
     printf '%s' "$max"
 }
@@ -2399,7 +2402,7 @@ BOOL_FIELD=0
 resolve_bool_field() {
     local field="$1" sec="$2" tmpl="$3" ctx="$4" raw
     BOOL_FIELD="$5"
-    raw="$(resolve_field "$field" "$sec" "$tmpl" "")" || return 0
+    resolve_field_v raw "$field" "$sec" "$tmpl" "" || return 0
     case "$(trim "$raw" | tr '[:upper:]' '[:lower:]')" in
         yes) BOOL_FIELD=1 ;;
         no)  BOOL_FIELD=0 ;;
@@ -2431,8 +2434,8 @@ MONITOR_SCHEDULE_DEFAULT="$(settings_interval_to_cron "$(settings_get monitor.in
 resolve_monitor() {
     local ds="$1" tmpl="$2" ctx="$3" have_warn=0 have_crit=0
     MONITOR_WARN=""; MONITOR_CRIT=""; MONITOR_SCHEDULE=""
-    if MONITOR_WARN="$(resolve_field monitor_warn "$ds" "$tmpl" "")"; then have_warn=1; fi
-    if MONITOR_CRIT="$(resolve_field monitor_crit "$ds" "$tmpl" "")"; then have_crit=1; fi
+    if resolve_field_v MONITOR_WARN monitor_warn "$ds" "$tmpl" ""; then have_warn=1; fi
+    if resolve_field_v MONITOR_CRIT monitor_crit "$ds" "$tmpl" ""; then have_crit=1; fi
     if [ "$have_warn" -eq 0 ] && [ "$have_crit" -eq 0 ]; then
         return 1
     fi
@@ -2443,7 +2446,7 @@ resolve_monitor() {
     warn_sec="$(duration_seconds "$MONITOR_WARN" "$ctx: monitor_warn")"
     crit_sec="$(duration_seconds "$MONITOR_CRIT" "$ctx: monitor_crit")"
     [ "$crit_sec" -ge "$warn_sec" ] || die "$ctx: monitor_crit ($MONITOR_CRIT) must be >= monitor_warn ($MONITOR_WARN)"
-    MONITOR_SCHEDULE="$(resolve_field monitor_schedule "$ds" "$tmpl" defaults)" || MONITOR_SCHEDULE="$MONITOR_SCHEDULE_DEFAULT"
+    resolve_field_v MONITOR_SCHEDULE monitor_schedule "$ds" "$tmpl" defaults || MONITOR_SCHEDULE="$MONITOR_SCHEDULE_DEFAULT"
     lint_cron_schedule "$MONITOR_SCHEDULE" "$ctx" monitor_schedule
     return 0
 }
@@ -2463,7 +2466,7 @@ resolve_monitor() {
 build_entities() {
     ini_has defaults host_label || die "[defaults] must set host_label (used to build notify text)"
     local host_label
-    host_label="$(resolve_field host_label "" "" defaults)"
+    resolve_field_v host_label host_label "" "" defaults
 
     declare -ga SEND_ENTITIES=()
     declare -ga INLINE_PRUNE_ENTITIES=()
@@ -2528,7 +2531,7 @@ build_dataset() {
     local ds="$1" ds_path="$2" host_label="$3"
 
     local tier_list
-    tier_list="$(resolve_field use_template "$ds" "" "")" || die "[dataset:$ds_path] has no use_template"
+    resolve_field_v tier_list use_template "$ds" "" "" || die "[dataset:$ds_path] has no use_template"
 
     # REV-20260804-045: the relationship (zfs-backup.sh client) this
     # dataset's jobs belong to. Dataset-scope only (no template/defaults
@@ -2537,7 +2540,7 @@ build_dataset() {
     # charset as the scripts' own -L, because it becomes an -L argument and
     # a state-directory name.
     local pair_label
-    pair_label="$(resolve_field pair_label "$ds" "" "")" || pair_label=""
+    resolve_field_v pair_label pair_label "$ds" "" "" || pair_label=""
     if [ -n "$pair_label" ]; then
         case "$pair_label" in
             *[!A-Za-z0-9._-]*) die "[dataset:$ds_path]: pair_label='$pair_label' -- letters, digits, dot, dash, underscore only (it becomes snapget/snapsend/check-snap-age -L and a directory name under /var/lib/zfs-snapshot-all/relationships)" ;;
@@ -2549,7 +2552,7 @@ build_dataset() {
     # an ordinary job that alerts every night the disk is out, which is the
     # exact noise this field exists to remove.
     local media
-    media="$(resolve_field media "$ds" "" "")" || media=""
+    resolve_field_v media media "$ds" "" "" || media=""
     case "$media" in
         ''|removable) ;;
         *) die "[dataset:$ds_path]: media='$media' -- the only value is 'removable' (the target is a disk that gets unplugged, so the run is bracketed by zpool import/export and an absent disk is a skip rather than a failure). Leave the field out for an ordinary target." ;;
@@ -2570,7 +2573,7 @@ build_dataset() {
     # meaning "no" is precisely the fail-open this whole review exists to
     # remove, and a blank value is a question nobody answered.
     local ds_recursive rec_raw
-    if rec_raw="$(resolve_field recursive "$ds" "" "")"; then
+    if resolve_field_v rec_raw recursive "$ds" "" ""; then
         case "$(trim "$rec_raw" | tr '[:upper:]' '[:lower:]')" in
             no)     ds_recursive=no ;;
             flat)   ds_recursive=flat ;;
@@ -2587,7 +2590,7 @@ build_dataset() {
     # for the whole section, not just for whichever tier happens to be first.
     if [ "$MIGRATE_LEGACY" -eq 1 ]; then
         local legacy_raw
-        legacy_raw="$(resolve_field flags "$ds" "" "")" || legacy_raw=""
+        resolve_field_v legacy_raw flags "$ds" "" "" || legacy_raw=""
         if [ -n "$legacy_raw" ]; then
             split_recursion_flags "$legacy_raw" || die "[dataset:$ds_path]: $SR_ERR"
             if [ -n "$SR_REC" ]; then
@@ -2621,7 +2624,7 @@ build_dataset() {
         # store_hourly) surface as a friendlier word (hourly) in alerts.
         # Never affects template lookup or the keep-retain tier letter.
         local ntier
-        ntier="$(resolve_field tier_label "$ds" "$tmpl" "")" || ntier="$tier"
+        resolve_field_v ntier tier_label "$ds" "$tmpl" "" || ntier="$tier"
 
         # ---- send ----
         # Captured for the create/prune agreement check and the monitor-vs-
@@ -2652,8 +2655,8 @@ build_dataset() {
             lint_cron_schedule "$send_schedule" "[dataset:$ds_path] tier=$tier" send_schedule
             tier_send_schedule="$send_schedule"
             local dst src prefix flags label raw_notify word notify direction remote_spec
-            dst="$(resolve_field dst "$ds" "$tmpl" defaults)" || dst=""
-            src="$(resolve_field src "$ds" "$tmpl" defaults)" || src=""
+            resolve_field_v dst dst "$ds" "$tmpl" defaults || dst=""
+            resolve_field_v src src "$ds" "$tmpl" defaults || src=""
             if [ -n "$dst" ] && [ -n "$src" ]; then
                 die "[dataset:$ds_path] tier=$tier: both 'dst' and 'src' resolved -- a dataset section pushes (dst) or pulls (src), never both. If a [defaults] dst is meant for other datasets, override it here with a blank 'dst = '."
             fi
@@ -2694,10 +2697,10 @@ build_dataset() {
             # before this function has added anything to it -- otherwise the
             # second field would collide with the first field's own rendering.
             local scope_passive="" scope_exsnap="" scope_excl="" scope_raw="$flags"
-            if scope_passive="$(resolve_field passive "$ds" "$tmpl" "")"; then
+            if resolve_field_v scope_passive passive "$ds" "$tmpl" ""; then
                 lint_scope_passive "$scope_passive" "$scope_raw" "[dataset:$ds_path] tier=$tier"
             else scope_passive=""; fi
-            if scope_exsnap="$(resolve_field exclude_family "$ds" "$tmpl" "")"; then
+            if resolve_field_v scope_exsnap exclude_family "$ds" "$tmpl" ""; then
                 lint_scope_exclude_family "$scope_exsnap" "$scope_raw" "[dataset:$ds_path] tier=$tier"
             else scope_exsnap=""; fi
             lint_scope_excludes "$ds" "$scope_raw" "[dataset:$ds_path] tier=$tier"
@@ -2731,13 +2734,13 @@ build_dataset() {
             # that does not exist. The file says so a few hundred lines up, and
             # CI caught me doing it anyway.)
             local link_bw="" link_comp="" link_ciph=""
-            if link_bw="$(resolve_field bandwidth "$ds" "" "")"; then
+            if resolve_field_v link_bw bandwidth "$ds" "" ""; then
                 lint_link_bandwidth "$link_bw" "$flags" "[dataset:$ds_path] tier=$tier"
             else link_bw=""; fi
-            if link_comp="$(resolve_field compression "$ds" "" "")"; then
+            if resolve_field_v link_comp compression "$ds" "" ""; then
                 lint_link_compression "$link_comp" "$flags" "[dataset:$ds_path] tier=$tier"
             else link_comp=""; fi
-            if link_ciph="$(resolve_field cipher "$ds" "" "")"; then
+            if resolve_field_v link_ciph cipher "$ds" "" ""; then
                 lint_link_cipher "$link_ciph" "$flags" "[dataset:$ds_path] tier=$tier" "$remote_spec"
             else link_ciph=""; fi
             flags="$(add_link_flags "$flags" "$link_bw" "$link_comp" "$link_ciph")"
@@ -2747,7 +2750,7 @@ build_dataset() {
             # no intermediate history on the target), auto:N (-T N, the engine
             # switches when the target is N of this dataset's intervals behind).
             local link_hist=""
-            if link_hist="$(resolve_field history "$ds" "" "")"; then
+            if resolve_field_v link_hist history "$ds" "" ""; then
                 case " $flags " in
                     *" -i "*|*" -T "*) die "[dataset:$ds_path] tier=$tier: history='$link_hist' and 'flags' both decide how much of the gap travels ('$flags'). Say it once -- keep 'history' and drop -i/-T from flags." ;;
                 esac
@@ -2764,7 +2767,7 @@ build_dataset() {
             # switching it on an existing copy needs a new full copy (measured
             # 2026-07-22: a raw stream onto a plain copy, or the reverse, is refused).
             local link_raw=""
-            if link_raw="$(resolve_field raw "$ds" "" "")"; then
+            if resolve_field_v link_raw raw "$ds" "" ""; then
                 case "$link_raw" in
                     yes|1|true)
                         case " $flags " in *" -w "*) die "[dataset:$ds_path] tier=$tier: raw = yes and -w in 'flags' -- say it once, keep 'raw'." ;; esac
@@ -2774,11 +2777,11 @@ build_dataset() {
                 esac
             fi
             local autotune
-            autotune="$(resolve_field autotune "$ds" "$tmpl" defaults)" || autotune=""
+            resolve_field_v autotune autotune "$ds" "$tmpl" defaults || autotune=""
             lint_autotune "$autotune" "[dataset:$ds_path] tier=$tier"
             flags="$(maybe_add_autotune "$flags" "$remote_spec" "$autotune")"
             local quiesce
-            quiesce="$(resolve_field quiesce "$ds" "$tmpl" defaults)" || quiesce=""
+            resolve_field_v quiesce quiesce "$ds" "$tmpl" defaults || quiesce=""
             # ONLY when the tier said nothing. Reviewer contract, 2026-08-26: the
             # host file is a fallback for silence, never a widening of something
             # explicit -- a tier that says `auto` keeps meaning fail-closed
@@ -2827,8 +2830,8 @@ build_dataset() {
             # have to half-skip -- and emit_send needs no change at all.
             [ -n "$pair_label" ] && flags="${flags:+$flags }-L $pair_label"
             label="$(notify_label "$ds")" || label=""
-            raw_notify="$(resolve_field notify_raw "$ds" "$tmpl" "")" || raw_notify=""
-            word="$(resolve_field notify_word "" "$tmpl" "")" || word="backup"
+            resolve_field_v raw_notify notify_raw "$ds" "$tmpl" "" || raw_notify=""
+            resolve_field_v word notify_word "" "$tmpl" "" || word="backup"
             if [ -n "$raw_notify" ]; then
                 notify="$raw_notify"
             else
@@ -2882,7 +2885,7 @@ build_dataset() {
             resolve_keep_retain "$ds" "$tmpl" "$tier" || die "[dataset:$ds_path] tier=$tier: ${KEEP_RETAIN_ERROR:-prune_schedule is set but neither 'keep' nor 'retain' resolved}"
             retain_flag="$RESOLVED_RETAIN"
             plabel="$(notify_label "$ds" "$tmpl")" || plabel=""
-            praw="$(resolve_field notify_raw_prune "" "$tmpl" "")" || praw=""
+            resolve_field_v praw notify_raw_prune "" "$tmpl" "" || praw=""
             if [ -n "$praw" ]; then pnotify="$praw"; else pnotify="$(notify_text "$host_label" "$ntier" "prune" "$plabel")"; fi
             # PER-TIER LADDER. `gfs = yes` on a tier makes THIS tier's own
             # delsnaps line carry -G, so its family is pruned by time buckets
@@ -2993,17 +2996,17 @@ build_snaponly_section() {
     [[ "$rds" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]*$ ]] || die "$ctx: '$rds' is not a dataset name"
 
     local pair_label
-    pair_label="$(resolve_field pair_label "$sec" "" "")" || pair_label=""
+    resolve_field_v pair_label pair_label "$sec" "" "" || pair_label=""
     [ -n "$pair_label" ] || die "$ctx: pair_label is required -- it is the relationship's pause (-L) and the label its pair gate knows"
     case "$pair_label" in
         *[!A-Za-z0-9._-]*) die "$ctx: pair_label='$pair_label' -- letters, digits, dot, dash, underscore only" ;;
     esac
 
     local tier_list
-    tier_list="$(resolve_field use_template "$sec" "" "")" || die "$ctx has no use_template"
+    resolve_field_v tier_list use_template "$sec" "" "" || die "$ctx has no use_template"
 
     local rec_raw rec_flag="" rec_scope=0
-    if rec_raw="$(resolve_field recursive "$sec" "" "")"; then
+    if resolve_field_v rec_raw recursive "$sec" "" ""; then
         case "$(trim "$rec_raw" | tr '[:upper:]' '[:lower:]')" in
             no)     ;;
             flat)   rec_flag="-R"; rec_scope=1 ;;
@@ -3014,7 +3017,7 @@ build_snaponly_section() {
     fi
 
     local ssh_flags
-    ssh_flags="$(resolve_field ssh_flags "$sec" "" "")" || ssh_flags=""
+    resolve_field_v ssh_flags ssh_flags "$sec" "" "" || ssh_flags=""
     lint_ssh_flags "$ssh_flags" "$ctx" "$scope"
 
     local -a tiers=()
@@ -3026,7 +3029,7 @@ build_snaponly_section() {
         [ "${SECTION_KIND[$tmpl]:-}" = "template" ] || die "$ctx references unknown template '$tier'"
         local tctx="$ctx tier=$tier"
         for f in dst src flags autotune prune_schedule keep retain gfs; do
-            if v="$(resolve_field "$f" "$sec" "$tmpl" "")" && [ -n "$v" ]; then
+            if resolve_field_v v "$f" "$sec" "$tmpl" "" && [ -n "$v" ]; then
                 die "$tctx: '$f = $v' -- a snaponly relationship transfers nothing and has no target; '$f' cannot apply, so it is refused rather than ignored. The source's retention is a [prune:$scope] section (side = source)."
             fi
         done
@@ -3034,7 +3037,7 @@ build_snaponly_section() {
             die "$tctx: flags '$v' -- snaponly takes no engine flags (recursion, quiesce and ssh have their own fields)"
         fi
         local ntier
-        ntier="$(resolve_field tier_label "$sec" "$tmpl" "")" || ntier="$tier"
+        resolve_field_v ntier tier_label "$sec" "$tmpl" "" || ntier="$tier"
 
         local send_schedule="" prefix=""
         if send_schedule="$(resolve_field_tiered send_schedule "$tier" "$sec" "$tmpl" defaults)"; then
@@ -3043,14 +3046,14 @@ build_snaponly_section() {
             # prefix makes a bare-timestamp family no retention pattern can own,
             # and a Proxmox-reserved one would be pruned or monitored as someone
             # else's (pvesr's __replicate_*, vzdump's own).
-            prefix="$(resolve_field prefix "$sec" "$tmpl" defaults)" || prefix=""
+            resolve_field_v prefix prefix "$sec" "$tmpl" defaults || prefix=""
             [ -n "$prefix" ] || die "$tctx: 'prefix' is required and must not be blank -- the snapshots are this relationship's own family"
             case "$prefix" in
                 __*|vzdump*) die "$tctx: prefix='$prefix' starts like a Proxmox-reserved family (__replicate_*, vzdump) -- pick this relationship's own" ;;
                 *[!A-Za-z0-9._-]*) die "$tctx: prefix='$prefix' -- letters, digits, dot, dash, underscore only" ;;
             esac
             local quiesce
-            quiesce="$(resolve_field quiesce "$sec" "$tmpl" defaults)" || quiesce=""
+            resolve_field_v quiesce quiesce "$sec" "$tmpl" defaults || quiesce=""
             [ -n "$quiesce" ] || quiesce="$(settings_get quiesce "")"
             lint_quiesce "$quiesce" "$tctx" pull
             local flags=""
@@ -3061,8 +3064,8 @@ build_snaponly_section() {
             flags_words_ok "$flags" "$tctx"
             local label raw_notify word notify
             label="$(notify_label "$sec")" || label=""
-            raw_notify="$(resolve_field notify_raw "$sec" "$tmpl" "")" || raw_notify=""
-            word="$(resolve_field notify_word "" "$tmpl" "")" || word="snapshot"
+            resolve_field_v raw_notify notify_raw "$sec" "$tmpl" "" || raw_notify=""
+            resolve_field_v word notify_word "" "$tmpl" "" || word="snapshot"
             if [ -n "$raw_notify" ]; then notify="$raw_notify"; else notify="$(notify_text "$host_label" "$ntier" "$word" "$label")"; fi
             pve_guard_mark "$rhost" "$rds" "$flags" "$sec" "$tmpl"
             SNAPONLY_ENTITIES+=("${scope}${SEP}${tier}${SEP}${send_schedule}${SEP}${prefix}${SEP}${flags}${SEP}${notify}")
@@ -3071,7 +3074,7 @@ build_snaponly_section() {
 
         if resolve_monitor "$sec" "$tmpl" "$tctx"; then
             local pattern
-            pattern="$(resolve_field pattern "$sec" "$tmpl" defaults)" || pattern="$prefix"
+            resolve_field_v pattern pattern "$sec" "$tmpl" defaults || pattern="$prefix"
             [ -n "$pattern" ] || die "$tctx: the monitor needs this relationship's family (pattern or prefix)"
             [ -z "$prefix" ] || [ "${prefix:0:${#pattern}}" = "$pattern" ] \
                 || die "$tctx: the monitor watches '$pattern' but this tier creates '$prefix...' -- it would judge someone else's family"
@@ -3100,7 +3103,7 @@ build_prune_section() {
     local sec="$1" scope="$2" host_label="$3"
 
     local tier_list
-    tier_list="$(resolve_field use_template "$sec" "" "")" || die "[prune:$scope] has no use_template"
+    resolve_field_v tier_list use_template "$sec" "" "" || die "[prune:$scope] has no use_template"
 
     local recursive clearcut
     resolve_bool_field recursive "$sec" "" "[prune:$scope]" 0; recursive="$BOOL_FIELD"
@@ -3114,7 +3117,7 @@ build_prune_section() {
     fi
 
     local ssh_flags
-    ssh_flags="$(resolve_field ssh_flags "$sec" "" "")" || ssh_flags=""
+    resolve_field_v ssh_flags ssh_flags "$sec" "" "" || ssh_flags=""
     lint_ssh_flags "$ssh_flags" "[prune:$scope]" "$scope"
 
     # REV-20260804-045 said this reached ONLY the staleness monitor, because the
@@ -3125,7 +3128,7 @@ build_prune_section() {
     # describing the opposite of the code is how the next reader reintroduces
     # the gap.
     local pair_label
-    pair_label="$(resolve_field pair_label "$sec" "" "")" || pair_label=""
+    resolve_field_v pair_label pair_label "$sec" "" "" || pair_label=""
     if [ -n "$pair_label" ]; then
         case "$pair_label" in
             *[!A-Za-z0-9._-]*) die "[prune:$scope]: pair_label='$pair_label' -- letters, digits, dot, dash, underscore only (it becomes check-snap-age -L and a directory name under /var/lib/zfs-snapshot-all/relationships)" ;;
@@ -3166,7 +3169,7 @@ build_prune_section() {
         [ "${SECTION_KIND[$tmpl]:-}" = "template" ] || die "[prune:$scope] references unknown template '$tier' (expected a [template:$tier] section)"
 
         local ntier
-        ntier="$(resolve_field tier_label "$sec" "$tmpl" "")" || ntier="$tier"
+        resolve_field_v ntier tier_label "$sec" "$tmpl" "" || ntier="$tier"
 
         local prune_schedule pattern retain_flag plabel praw pnotify emit_prune
         # prune=no: this section is a MONITOR carrier only. The monitor derives
@@ -3200,7 +3203,7 @@ build_prune_section() {
         # section that legitimately prunes an upstream family against it would
         # refuse correct configs.
         local _tpl_prefix
-        _tpl_prefix="$(resolve_field prefix "$sec" "$tmpl" "")" || _tpl_prefix=""
+        resolve_field_v _tpl_prefix prefix "$sec" "$tmpl" "" || _tpl_prefix=""
         if [ -n "$_tpl_prefix" ] && [ "${_tpl_prefix:0:${#pattern}}" != "$pattern" ]; then
             die "[prune:$scope] tier=$tier: this tier's template names the family 'prefix = $_tpl_prefix' but prunes 'pattern = $pattern' -- delsnaps.sh matches by literal prefix, so this prune can never touch that family. Make 'pattern' a prefix of 'prefix' (usually they are equal), or drop 'prefix' from a template that is only about pruning."
         fi
@@ -3269,7 +3272,7 @@ build_prune_section() {
             if [ "$tier_gfs" -eq 1 ] && ! [[ "$retain_flag" =~ ^-[HDWMY][0-9]+$ ]]; then
                 die "[prune:$scope] tier=$tier: gfs=yes needs a single count-based retain flag (-H/-D/-W/-M/-Y followed by a number), got '$retain_flag'"
             fi
-            praw="$(resolve_field notify_raw_prune "$sec" "$tmpl" "")" || praw=""
+            resolve_field_v praw notify_raw_prune "$sec" "$tmpl" "" || praw=""
             if [ -n "$praw" ]; then pnotify="$praw"; else pnotify="$(notify_text "$host_label" "$ntier" "prune" "$plabel")"; fi
             PRUNE_SEC_ENTITIES+=("${scope}${SEP}${tier}${SEP}${pattern}${SEP}${retain_flag}${SEP}${prune_schedule}${SEP}${pnotify}${SEP}${recursive}${SEP}${clearcut}${SEP}${ssh_flags}${SEP}${pair_label}${SEP}${tier_gfs}")
             SCOPE_PATTERNS+=("${scope}${SEP}${pattern}")
@@ -3317,7 +3320,7 @@ build_prune_section() {
         gfs_retain_parts="$(trim "$gfs_retain_parts")"
         [ -n "$gfs_retain_parts" ] || die "[prune:$scope]: gfs=yes but no tier in use_template actually contributed a retain value (all prune=no?) -- nothing for -G to build a ladder from"
         local gpraw gpnotify
-        gpraw="$(resolve_field notify_raw_prune "$sec" "" "")" || gpraw=""
+        resolve_field_v gpraw notify_raw_prune "$sec" "" "" || gpraw=""
         if [ -n "$gpraw" ]; then
             gpnotify="$gpraw"
         else
@@ -3450,7 +3453,7 @@ build_replica_section() {
     # the copy and not on the machine the data came from, so sharing the
     # incoming family's prefix would make the collector's own retention and
     # staleness reasoning answer for snapshots it never took.
-    local prefix; prefix="$(resolve_field prefix "$sec" "" "")" || prefix=""
+    local prefix; resolve_field_v prefix prefix "$sec" "" "" || prefix=""
     # PASSIVE (owner note 20, 2026-10-08): a replica of a RELATIONSHIP'S COPIES on
     # this collector must not take snapshots of its own there. Measured on pve9b:
     # replica_ snapshots on hdd/backups/192.168.28.96/... were discarded by the
@@ -3480,11 +3483,11 @@ build_replica_section() {
     # them. An on-insert replica has no rhythm to derive from, so it is watched
     # only when the section says so.
     local mwarn mcrit mon
-    mwarn="$(resolve_field monitor_warn "$sec" "" "")" || mwarn=""
-    mcrit="$(resolve_field monitor_crit "$sec" "" "")" || mcrit=""
+    resolve_field_v mwarn monitor_warn "$sec" "" "" || mwarn=""
+    resolve_field_v mcrit monitor_crit "$sec" "" "" || mcrit=""
     # `monitor = no` switches it off -- what cron2conf writes for a replica
     # recovered from a crontab that had no monitor line for it.
-    mon="$(resolve_field monitor "$sec" "" "")" || mon=""
+    resolve_field_v mon monitor "$sec" "" "" || mon=""
     case "$mon" in
         ''|yes) ;;
         no) [ -z "$mwarn$mcrit" ] || die "[replica:$name]: monitor = no together with monitor_warn/monitor_crit -- say one of them" ;;
@@ -3524,7 +3527,7 @@ build_replica_section() {
         mbroken="$(notify_text "$host_label" "replica" "monitor BROKEN" "$label")"
     fi
 
-    local media; media="$(resolve_field media "$sec" "" "")" || media=""
+    local media; resolve_field_v media media "$sec" "" "" || media=""
     case "$media" in
         ''|removable) ;;
         *) die "[replica:$name]: media='$media' -- the only value is 'removable' (the target is a disk that gets unplugged, so the run is bracketed by zpool import/export and an absent disk is a skip rather than a failure). Leave the field out for a target that is always there." ;;
@@ -3532,7 +3535,7 @@ build_replica_section() {
 
     local recursive; resolve_bool_field recursive "$sec" "" "[replica:$name]" 0; recursive="$BOOL_FIELD"
 
-    local flags; flags="$(resolve_field flags "$sec" "" "")" || flags=""
+    local flags; resolve_field_v flags flags "$sec" "" "" || flags=""
     lint_flags "$flags" "[replica:$name]"
 
     # history -- HOW MUCH OF THE GAP TRAVELS, when a common snapshot survived.
@@ -3558,7 +3561,7 @@ build_replica_section() {
     # `newest` or `auto`, the copy gets HOLES. Snapshots taken between two
     # visits of the medium never reach it. What is already on the disk stays.
     local history hist_flags=""
-    history="$(resolve_field history "$sec" "" "")" || history=""
+    resolve_field_v history history "$sec" "" "" || history=""
     case "$history" in
         ''|all)   hist_flags="" ;;
         newest)   hist_flags="-i" ;;
@@ -3583,7 +3586,7 @@ build_replica_section() {
     # THE DISKS OF THIS REPLICA BY GUID (owner 2026-10-09, P5: "po ID"). Handed to
     # the gate's attach, which refuses a disk whose pool merely has the right name.
     # Empty = the gate decides by name and base dataset, as before.
-    local guids; guids="$(resolve_field media_guids "$sec" "" "")" || guids=""
+    local guids; resolve_field_v guids media_guids "$sec" "" "" || guids=""
     guids="${guids// /}"
     case "$guids" in
         '') ;;
@@ -3603,7 +3606,7 @@ build_replica_section() {
     # pve9b the same day: without -M every run adds one snapshot, sent as an
     # increment from the collector's bookmark. Own family only -- a passive replica
     # carries the relationship's snapshots, which are not this replica's to count.
-    local keep; keep="$(resolve_field keep "$sec" "" "")" || keep=""
+    local keep; resolve_field_v keep keep "$sec" "" "" || keep=""
     case "$keep" in
         '') ;;
         *[!0-9]*|0*) die "[replica:$name]: keep='$keep' -- how many of the replica's own snapshots the medium keeps, a whole number above 0" ;;
@@ -3618,7 +3621,7 @@ build_replica_section() {
     # destroyed. Measured on pve10 the same day: the source's dropped hourlies stayed,
     # the grid pruned per family, the bookmark bridge carried a run whose base the source
     # had destroyed; passive without vacuum lost them (docs/project/DESIGN-VACUUM-REPLICA-2026-11-29.md).
-    local vacuum; vacuum="$(resolve_field vacuum "$sec" "" "")" || vacuum=""
+    local vacuum; resolve_field_v vacuum vacuum "$sec" "" "" || vacuum=""
     if [ -n "$vacuum" ]; then
         [ "$passive" = 1 ] || die "[replica:$name]: vacuum = '$vacuum' needs passive = yes -- the vacuum carries the source's own snapshot families, it takes none of its own"
         case "$history" in ''|all) ;; *) die "[replica:$name]: vacuum with history='$history' -- the vacuum collects every snapshot in between (history = all), or it has nothing to collect" ;; esac
@@ -3661,7 +3664,7 @@ build_replica_section() {
     # history". Its first copy into an empty medium starts at the second-oldest snapshot
     # (weekly, monthly or yearly), not the newest; the next run sends the rest with -I.
     # snapget.sh decides per dataset and says which (see --first-copy there).
-    local first_copy; first_copy="$(resolve_field first_copy "$sec" "" "")" || first_copy=""
+    local first_copy; resolve_field_v first_copy first_copy "$sec" "" "" || first_copy=""
     case "$first_copy" in
         ''|newest) ;;
         second-oldest)
@@ -3675,7 +3678,7 @@ build_replica_section() {
     # send of that copy fails ("dataset key must be loaded") -- the replica has to
     # send it raw too. raw = yes is the engine's -w; the wizard sets it when the
     # source is encrypted. Raw onto an encrypted medium works (measured W19, D).
-    local rraw; rraw="$(resolve_field raw "$sec" "" "")" || rraw=""
+    local rraw; resolve_field_v rraw raw "$sec" "" "" || rraw=""
     case "$rraw" in
         yes|1|true)
             case " $flags " in *" -w "*) die "[replica:$name]: raw = yes and -w in 'flags' -- say it once, keep 'raw'." ;; esac
@@ -3746,14 +3749,14 @@ build_bookmark_prune_section() {
     notify="$(notify_text "$host_label" "bookmarks" "prune" "$label")"
 
     local ssh_flags
-    ssh_flags="$(resolve_field ssh_flags "$sec" "" "")" || ssh_flags=""
+    resolve_field_v ssh_flags ssh_flags "$sec" "" "" || ssh_flags=""
     lint_ssh_flags "$ssh_flags" "[prune-bookmarks:$scope]" "$scope"
 
     # The same relationship gate as every other prune line. A bookmark is what
     # a restore falls back to when the snapshot itself is gone, so a bookmark
     # prune still running through a recovery can take the last thing standing.
     local pair_label
-    pair_label="$(resolve_field pair_label "$sec" "" "")" || pair_label=""
+    resolve_field_v pair_label pair_label "$sec" "" "" || pair_label=""
     if [ -n "$pair_label" ]; then
         case "$pair_label" in
             *[!A-Za-z0-9._-]*) die "[prune-bookmarks:$scope]: pair_label='$pair_label' -- letters, digits, dot, dash, underscore only (it becomes delsnaps -L and a directory name under /var/lib/zfs-snapshot-all/relationships)" ;;
@@ -4449,7 +4452,7 @@ pve_guard_mark() {   # <host, "" = this one> <dataset> <engine flags> <section> 
     if ! pve_guest_id "$ds" >/dev/null; then
         case " $3 " in *" -R "*|*" -r "*) ;; *) return 0 ;; esac     # a tree, see above
     fi
-    if raw="$(resolve_field pve_guest_guard "$4" "$5" defaults)"; then
+    if resolve_field_v raw pve_guest_guard "$4" "$5" defaults; then
         case "$(trim "$raw" | tr '[:upper:]' '[:lower:]')" in
             no)  return 0 ;;
             yes) ;;
@@ -4462,7 +4465,7 @@ pve_guard_mark() {   # <host, "" = this one> <dataset> <engine flags> <section> 
     # 'pve1' with a wildcard), so a collector that reaches pve1 by its address
     # names the node here; the line then carries the node instead of the address.
     local node=""
-    if [ -n "$host" ] && node="$(resolve_field pve_node "$4" "$5" "")"; then
+    if [ -n "$host" ] && resolve_field_v node pve_node "$4" "$5" ""; then
         node="$(trim "$node")"
         [[ "$node" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || die "[$4]: pve_node = '$node' is not a node name"
     fi
@@ -5809,7 +5812,7 @@ do_reconcile() {
             case " ${missing[*]-} " in *" $ds "*) ;; *) missing+=("$ds") ;; esac
             continue
         fi
-        mode="$(resolve_field recursive "dataset:$ds" "" "" || true)"
+        resolve_field_v mode recursive "dataset:$ds" "" "" || true
         case "$mode" in
             flat|atomic)
                 # -S and -X change WHICH datasets the run actually touches, so
