@@ -198,8 +198,11 @@ rm -f "$setcfg" "$setini"
 # site the test loses coverage, which is survivable -- a scraper that produced
 # FALSE failures on a reformatted line would just get muted, which is not.
 declared="$(bash "$GEN" --dump-fields | awk '{print $2}' | sort -u)"
-used="$( { grep -oE '\b(resolve_field|require_field|resolve_field_tiered|resolve_field_or_omit) +"?[a-z_]+"?' "$GEN"
-           grep -oE '\b(ini_has|ini_get) +("\$[a-z_]+"|defaults) +"?[a-z_]+"?' "$GEN"
+# Comment lines are not lookups. resolve_field_v (#97) takes the variable first and the
+# field second; without its own pattern its 64 call sites fell out of this guard.
+used="$( { grep -v '^[[:space:]]*#' "$GEN" | grep -oE '\b(resolve_field|require_field|resolve_field_tiered|resolve_field_or_omit) +"?[a-z_]+"?'
+           grep -v '^[[:space:]]*#' "$GEN" | grep -oE '\bresolve_field_v +[A-Za-z_][A-Za-z0-9_]* +"?[a-z_]+"?'
+           grep -v '^[[:space:]]*#' "$GEN" | grep -oE '\b(ini_has|ini_get) +("\$[a-z_]+"|defaults) +"?[a-z_]+"?'
          } | sed -E 's/.* +"?([a-z_]+)"?$/\1/' | sort -u )"
 missing="$(comm -13 <(printf '%s\n' "$declared") <(printf '%s\n' "$used") | tr '\n' ' ')"
 missing="$(printf '%s' "$missing" | sed 's/ *$//')"

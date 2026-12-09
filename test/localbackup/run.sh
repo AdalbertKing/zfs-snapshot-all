@@ -1826,6 +1826,7 @@ gencron_callers=$(awk '
 # gencron_as_target when a relationship is actually built from it, which is
 # where a version skew between the two copies would be caught.
 gencron_allowed="gencron_as_target
+gencron_as_target_run
 cmd_activate_client
 cmd_audit_source_retention
 cmd_remove_client

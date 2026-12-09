@@ -2362,5 +2362,17 @@
 "Nośnika $NAME nie udało się podłączyć:\\n\\n$WHY": "The medium of $NAME could not be attached:\\n\\n$WHY",
 "Na tym hoście nie widać żadnego datasetu. Nośnik repliki: F6 Replika, F9 podłącza. Inny dysk: zaimportuj pulę (zpool import <pula>), potem spróbuj jeszcze raz.": "No dataset is visible on this host. A replica medium: F6 Replica, F9 attaches it. Another disk: import its pool (zpool import <pool>), then try again.",
 " [x] przywracane razem z potomnymi   dysku nie ma? F6 Replika, F9 (inny: zpool import)": " [x] restored with its children   disk missing? F6 Replica, F9 (another: zpool import)",
-"nośnik repliki: F6 Replika, F9 podłącza; inny: zpool import, potem Enter": "a replica medium: F6 Replica, F9 attaches it; another: zpool import, then Enter"
+"nośnik repliki: F6 Replika, F9 podłącza; inny: zpool import, potem Enter": "a replica medium: F6 Replica, F9 attaches it; another: zpool import, then Enter",
+"   nikt nie sprawdza, czy migawki dalej się robią": "   nobody checks that the snapshots are still being made",
+"jeszcze nie biegło (brak wpisu w logu crona)": "has not run yet (no entry in the cron log)",
+"Obecny szablon: $(cur_words)\\nSekcje relacji zostaną wygenerowane od nowa z wybranego szablonu\\n(retencja, harmonogramy). Ten sam szablon = odświeżenie (rozrzut minut).": "Current template: $(cur_words)\\nThe relation's sections will be generated again from the chosen template\\n(retention, schedules). The same template = a refresh (minute spread).",
+"UWAGA: ma %s -- zostanie skasowany": "WARNING: has %s -- it will be erased",
+"%s dobowych, %s tygodniowych, %s miesięcznych": "%s daily, %s weekly, %s monthly",
+"Własne  %s": "Custom  %s",
+"Własne liczby…  dobowe, tygodniowe, miesięczne": "Custom numbers…  daily, weekly, monthly",
+"Własne liczby odkurzacza": "Vacuum: custom numbers",
+"Ile migawek ma zostawać na dysku: DOBOWYCH TYGODNIOWYCH MIESIĘCZNYCH,\\ntrzy liczby oddzielone spacją, np. 14 8 24. 0 = tej rodziny nie trzymać.\\nGodzinowe i roczne nie są kopiowane.": "How many snapshots stay on the disk: DAILY WEEKLY MONTHLY,\\nthree numbers separated by spaces, e.g. 14 8 24. 0 = do not keep that family.\\nHourly and yearly ones are not copied.",
+"Nieprawidłowe liczby": "Invalid numbers",
+"'$WT_OUT' -- trzy liczby całkowite 0-999999 oddzielone spacją, nie wszystkie 0.": "'$WT_OUT' -- three whole numbers 0-999999 separated by spaces, not all 0.",
+"wg wzorca -X (bez zmian): %s": "by the -X pattern (unchanged): %s"
 }

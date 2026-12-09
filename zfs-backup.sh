@@ -6417,7 +6417,33 @@ Nothing was read and nothing was changed."
 # Run gen-cron.sh as the account that owns the jobs, with ITS paths. Running it
 # as root and redirecting would install into root's crontab instead -- gen-cron
 # writes to "this user's" crontab by design.
+# #97 (lab 2026-12-09): one edit-relation plan rendered the same two configs three times each
+# (candidate check, snapshots_left, the crontab diff) -- six gen-cron runs. A pure render
+# (`-c <file>` and nothing else) is kept here, keyed by the account, the file's bytes and the
+# cron spools' listing and the environment, so an install, an edited config or another
+# account's change misses.
+# Subshells ($(...)) read what the main shell stored; what they store dies with them.
+declare -A GENCRON_MEMO=()
 gencron_as_target() {   # <args...>
+    # GEN_CRON_FOREIGN_REPORT asks gen-cron to WRITE a report: never served from memory.
+    if [ "$#" -ne 2 ] || [ "$1" != -c ] || [ ! -f "$2" ] || [ -n "${GEN_CRON_FOREIGN_REPORT:-}" ]; then
+        gencron_as_target_run "$@"; return $?
+    fi
+    local key out err rc ef
+    key="$(cron_target_user)|$2|$({ cat -- "$2"; ls -lA --full-time "${CRON_SPOOL_DIRS[@]}" 2>/dev/null; env; } | cksum)"
+    if [ -n "${GENCRON_MEMO[$key]+x}" ]; then
+        rc="${GENCRON_MEMO[$key]%%|*}"; out="${GENCRON_MEMO[$key]#*|}"
+        printf '%s' "${out%%$'\x1f'*}"; printf '%s' "${out#*$'\x1f'}" >&2
+        return "$rc"
+    fi
+    ef=$(mktemp) || { gencron_as_target_run "$@"; return $?; }
+    out=$(gencron_as_target_run "$@" 2>"$ef"; rc=$?; printf 'x'; exit "$rc"); rc=$?
+    out="${out%x}"; err=$(cat "$ef"; printf 'x'); err="${err%x}"; rm -f "$ef"
+    GENCRON_MEMO[$key]="$rc|$out"$'\x1f'"$err"
+    printf '%s' "$out"; printf '%s' "$err" >&2
+    return "$rc"
+}
+gencron_as_target_run() {   # <args...>
     local u; u=$(cron_target_user)
     # gen-cron.sh's cross-account check (REV-20261206-B02 F2) reads the SAME spool directories
     # this script's own guards read -- one list, never two that can disagree.
@@ -8008,6 +8034,9 @@ relblock_adopt_remote() {   # <workfile> <name> <rebuild 0|1>
     local RB_ENGINE_KEEP=""
     relblock_engine_keep "$wf" "$name"   # before the old block goes (edit-relation --profile= on a remote one)
     remove_config_section "$wf" "[relation:$name]" 2>/dev/null || :
+    # #96 (lab 2026-12-09): the blank line before the removed block stayed and the append
+    # below wrote another -- one more blank line per refresh. Trailing blank lines go first.
+    config_trim_trailing_blank "$wf" || :
     local hasS=0; [ -n "$(relblock_sections "$wf" "$name" source)" ] && hasS=1
     local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
     { echo; relblock_from_profile "$name" 1 "$hasS" remote; } >> "$wf"
@@ -8868,6 +8897,8 @@ cmd_prepare_media() {
     done
     if [ "$list" -eq 1 ]; then
         local n size model serial id
+        # zd* = zvols, not disks. #90 (lab 2026-12-03): a card reader with no card is a disk of
+        # 0 bytes -- nothing to format, so it is not offered.
         while read -r n size; do
             [ -n "$n" ] || continue
             media_disk_in_use "/dev/$n" >/dev/null && continue
@@ -8879,7 +8910,7 @@ cmd_prepare_media() {
             local onit
             onit=$(lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null | awk '$1 != "" {print ($1 == "zfs_member" ? "zfs:" $2 : $1)}' | sort -u | paste -sd, -)
             printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$size" "${model:--}" "${serial:--}" "${onit:--}"
-        done < <(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" && $1 !~ /^zd/ {print $1, $2}')   # zd* = zvols, not disks
+        done < <(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" && $1 !~ /^zd/ && $2 !~ /^0(B)?$/ {print $1, $2}')
         return 0
     fi
     [ -n "$pool" ] && [ -n "$dev" ] || die "usage: prepare-media POOL DEVICE [--base=BASE] [--encrypt] [--yes]   (prepare-media --list shows the free disks)"
@@ -11376,6 +11407,9 @@ Taking over older jobs (a v4 config written manually): remove their sections fir
             else schedule_take $(( _xm + 40 )); LBX_SP[$r]="$(schedule_unwrapped $(( _xm + 40 )) "$SCHEDULE_PICKED")"; fi
         done
     fi
+    # #96 (lab 2026-12-09): a refresh removes this relation's sections, which leaves the blank
+    # line that stood before them; the append below writes its own -- one more per refresh.
+    config_trim_trailing_blank "$cand" || :
     {
         if [ "$lb_block" -eq 1 ]; then
             local -a RB_TIERS=() RB_KEYS=(); local -A RB=()
@@ -18395,6 +18429,14 @@ record_replace_fields() {   # <record> <FIELD> <value> [<FIELD> <value>]... -- o
         { grep -v "^$k=" "$tmp"; printf '%s=%q\n' "$k" "$v"; } > "$(record_tmp "$tmp.n")" && mv "$tmp.n" "$tmp" || { rm -f "$tmp" "$tmp.n"; return 1; }
     done
     record_publish "$tmp" "$f"
+}
+
+config_trim_trailing_blank() {   # <file> -- drop blank lines at the end of the file, in place
+    local file="$1" tmp
+    tmp=$(mktemp) || return 1
+    awk '{ a[NR] = $0 } END { n = NR; while (n > 0 && a[n] ~ /^[ \t\r]*$/) n--; for (i = 1; i <= n; i++) print a[i] }' \
+        "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
+    cat "$tmp" > "$file"; local rc=$?; rm -f "$tmp"; return "$rc"
 }
 
 remove_config_section() {   # <file> <exact header> -- the section and its lines, nothing else

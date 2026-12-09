@@ -1083,16 +1083,17 @@ while :; do
     geom
     if [ "$step" -eq 1 ] && [ "$ACTION" = szablon ]; then
         # U25: "Harmonogram" = jedno pole jak w kreatorze -- na górze "Ręcznie…" (tabela).
-        items=(__manual__ "$(clip_label "$(printf '%-9s%s' '' "$(T 'Ręcznie…  tabela szczebli: sposób, szczeble, liczby, zamrażanie')")" $((W - 10)))")
+        items=(__manual__ "$(clip_label "$(printf '%-10s%s' '' "$(T 'Ręcznie…  tabela szczebli: sposób, szczeble, liczby, zamrażanie')")" $((W - 10)))")
         while IFS=$'\t' read -r n t; do
             [ -n "$n" ] || continue
-            mark="         "; [ "$n" = "$CUR_P" ] && mark="$(T '[bieżący]') "
+            # L2 (lab 2026-12-09): "[bieżący] " is 10 columns (and "[current] "); the blank was 9.
+            mark="          "; [ "$n" = "$CUR_P" ] && mark="$(T '[bieżący]') "
             items+=("$n" "$(clip_label "$mark$t" $((W - 10)))")
         done <"$TMPD/prof.tsv"
         def="$PROFILE"; awk -F'\t' -v n="$def" '$1==n{f=1} END{exit !f}' "$TMPD/prof.tsv" || def="${items[2]:-${items[0]}}"
         [ "$CUR_P" = "$HNAME" ] && def=__manual__
         wt --title "$(Tv 'Zmień relację $NAME -- użyj szablonu' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-           --menu "$(Tv 'Obecny szablon: $(cur_words)\nSekcje relacji zostaną wygenerowane od nowa z wybranego szablonu\n(retencja, harmonogramy). Dane nie są przenoszone, pełna kopia od nowa nie jest potrzebna.\nTen sam szablon = odświeżenie (rozrzut minut, retencja źródła per szczebel).' '$(cur_words)' "$(cur_words)")" \
+           --menu "$(if [ "$SNAPONLY" = 1 ] || [ "$NOCOPY" = 1 ]; then Tv 'Obecny szablon: $(cur_words)\nSekcje relacji zostaną wygenerowane od nowa z wybranego szablonu\n(retencja, harmonogramy). Ten sam szablon = odświeżenie (rozrzut minut).' '$(cur_words)' "$(cur_words)"; else Tv 'Obecny szablon: $(cur_words)\nSekcje relacji zostaną wygenerowane od nowa z wybranego szablonu\n(retencja, harmonogramy). Dane nie są przenoszone, pełna kopia od nowa nie jest potrzebna.\nTen sam szablon = odświeżenie (rozrzut minut, retencja źródła per szczebel).' '$(cur_words)' "$(cur_words)"; fi)" \
            "$(fit $((${#items[@]} / 2 + 5)))" "$W" "$(lhfit $((${#items[@]} / 2)) 4)" "${items[@]}" || continue 2
         if [ "$WT_OUT" = __manual__ ]; then
             # Ręcznie: tabela szczebli z configu relacji (każdy rodzaj, REV-20261104-187).

@@ -3412,7 +3412,9 @@ def rel_panel_pairs(row, data, now, ch):
     _label = _(u"Migawki") if (rel.get("mode") == "snaponly" or (rel.get("mode") == "local" and not rel.get("client_target"))) else _(u"Kopie")
     mon = row["vword"]
     if row["verdict"] == "BEZ MONITORA" and rel.get("state") == "active" and not row["reasons"]:
-        mon += _(u"   nikt nie sprawdza, czy kopia dalej się robi")
+        # L1 (lab 2026-12-09): a relation without copies said "kopia" here.
+        mon += (_(u"   nikt nie sprawdza, czy migawki dalej się robią") if _label == _(u"Migawki")
+                else _(u"   nikt nie sprawdza, czy kopia dalej się robi"))
     pairs.append((_label, mon))
     # U144 (wlasciciel 2026-11-01): KAZDY szczebel osobno -- jego stan, wiek albo pierwszy
     # termin, i jego prog. Dawniej wiek pierwszego powodu stal obok progu pierwszego monitora
@@ -3471,6 +3473,9 @@ def rel_panel_pairs(row, data, now, ch):
         # in the cron log, the same job-stats the calls line reads.
         _st = row["stats"]
         pairs.append((_(u"Ostatni przebieg"), u"%s   %s" % (rc_word(_st.get("last_rc")), _st["last_at"])))
+    elif _label == _(u"Migawki"):
+        # L1 (lab 2026-12-09): no copies, so no transfer history -- the cron log has not seen a run yet.
+        pairs.append((_(u"Ostatni przebieg"), _(u"jeszcze nie biegło (brak wpisu w logu crona)")))
     else:
         pairs.append((_(u"Ostatni przebieg"), _(u"brak wpisu w historii transferów")))
     pairs.append((_(u"Następny"), fmt_full(row["next_epoch"]) if row["next_epoch"] and not rel.get("paused_local") else row["next"]))

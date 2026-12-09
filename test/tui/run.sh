@@ -2832,8 +2832,10 @@ PYEOF3
 LOK160="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --stats "$LOKD/stats.json" --screen relacje --width 120 --height 40 2>&1)"
 LOK160N="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$LOKD/status.json" --jobs "$LOKD/list-jobs.json" --monitors "$P10/monitor.json" --screen relacje --width 120 --height 40 2>&1)"
 if hasE "$LOK160" 'Ostatni przebieg +OK   2026-12-06 09:01' && hasE "$LOK160" 'Wywołania +1, błędów 0' && ! has "$LOK160" 'brak wpisu w historii' \
-   && hasE "$LOK160N" 'Ostatni przebieg +brak wpisu w historii'; then
-    ok "#160 relacje: migawki lokalne -- ostatni przebieg z job-stats (OK, kiedy), nie 'brak wpisu w historii transferów'; bez job-stats jak dawniej"
+   && hasE "$LOK160N" 'Ostatni przebieg +jeszcze nie biegło' && ! has "$LOK160N" 'historii transferów'; then
+    # L1 (lab 2026-12-09): without job-stats a relation with no copies has no transfer history to
+    # name either -- "jeszcze nie biegło (brak wpisu w logu crona)".
+    ok "#160 relacje: migawki lokalne -- ostatni przebieg z job-stats (OK, kiedy), nie 'brak wpisu w historii transferów'; bez job-stats 'jeszcze nie biegło'"
 else
     bad "#160 relacje: ostatni przebieg migawek lokalnych" "$(printf '%s\n' "$LOK160" | grep -E 'Ostatni|Wywołania')" "bez stats: $(printf '%s\n' "$LOK160N" | grep -E 'Ostatni|Wywołania')"
 fi
@@ -8993,6 +8995,36 @@ if [ "$L8a" = "rc=0 enc=hdd/backups/sec" ] && [ "$L8b" = "rc=0 enc=" ] && [ "$L8
 else
     bad "L8: szyfrowanie w planie repliki" "a=[$L8a] b=[$L8b] c=[$L8c] katalog=$L8k"
 fi
+
+# ---- #91 / L3: replica vacuum grid and hand-written -X ----
+# The shipped functions of tui/replica.sh, cut out and run in a subshell (T and kids_count
+# stubbed): vac_counts / vac_words / vac_skip_of for the window grid, basket_from_replica /
+# basket_xargs for a -X pattern that is no basket pattern (L3: "-X /enc" was dropped).
+_v91=$( sed -n '/^vac_months()/,/^}/p; /^vac_counts()/,/^}/p; /^vac_words()/,/^}/p; /^vac_skip_of()/,/^}/p; /^basket_from_replica()/,/^}/p; /^basket_xargs()/,/^}/p' "$REPO/tui/replica.sh"
+        grep '^VAC_BASE=\|^VAC_SKIP=' "$REPO/tui/replica.sh" )
+v91() {   # <code> [args] -> output of the code, run with the cut-out functions
+    ( eval "$_v91"; T() { local f="$1"; shift; printf "$f" "$@"; }; kids_count() { echo 0; }; eval "$1" )
+}
+chk91() {   # <opis> <oczekiwane> <otrzymane>
+    if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want: [$2]" "got:  [$3]"; fi
+}
+chk91 "#91 vac_counts: the three-family grid" "10 8 12" "$(v91 'vac_counts "$2"' "automated_daily:10 automated_weekly:8 automated_monthly:12")"
+chk91 "#91 vac_counts: a missing family counts 0" "14 0 24" "$(v91 'vac_counts "$2"' "automated_daily:14 automated_monthly:24")"
+for _g91 in "automated_monthly:5 automated_daily:3" "automated_hourly:4 automated_daily:3" "automated_daily:010" "automated_daily:1234567" ""; do
+    chk91 "#91 vac_counts refuses [$_g91] (status 1)" "1" "$(v91 'vac_counts "$2" >/dev/null; echo $?' "$_g91")"
+done
+chk91 "#91 vac_words: counts in words, 0 for a missing family" "14 dobowych, 0 tygodniowych, 24 miesięcznych" "$(v91 'vac_words "$2"' "automated_daily:14 automated_monthly:24")"
+chk91 "#91 vac_skip_of: a family with no count is skipped" "automated_hourly automated_yearly automated_weekly" "$(v91 'vac_skip_of "$2"' "automated_daily:14 automated_monthly:24")"
+chk91 "#91 vac_skip_of: the full grid skips only hourly and yearly" "automated_hourly automated_yearly" "$(v91 'vac_skip_of "$2"' "automated_daily:10 automated_weekly:8 automated_monthly:12")"
+chk91 "#91 vac_skip_of: not a window grid is status 1" "1" "$(v91 'vac_skip_of "$2" >/dev/null; echo $?' "automated_hourly:3")"
+chk91 "#91/L3 basket_from_replica: a basket pattern goes to B_EXCL" "hdd/backups/x|" \
+      "$(v91 'SRCS="hdd/backups"; CURX="^hdd/backups/x\$ /enc"; basket_from_replica; printf "%s|" "${B_EXCL[@]}"')"
+chk91 "#91/L3 basket_from_replica: a hand-written -X goes to B_XRAW" "/enc|" \
+      "$(v91 'SRCS="hdd/backups"; CURX="^hdd/backups/x\$ /enc"; basket_from_replica; printf "%s|" "${B_XRAW[@]}"')"
+chk91 "#91/L3 basket_xargs: both come out as --exclude-child" '--exclude-child=^hdd/backups/x$|--exclude-child=/enc|' \
+      "$(v91 'SRCS="hdd/backups"; CURX="^hdd/backups/x\$ /enc"; basket_from_replica; basket_xargs; printf "%s|" "${XARGS[@]}"')"
+chk91 "#91/L3 basket_from_replica: a basket child pattern is not carried as raw" "0" \
+      "$(v91 'SRCS="hdd/backups"; CURX="^hdd/backups/x\$ ^hdd/backups/x/"; basket_from_replica; echo ${#B_XRAW[@]}')"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

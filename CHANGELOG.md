@@ -6,6 +6,25 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Faster plans, custom vacuum numbers, installer fixes (lab pass 2026-12-09)
+
+- **Plans are faster.** gen-cron renders a config without a subshell per line (5.4 s to 3.0 s on a
+  300-line config, the same output), and one command renders the same config once instead of up to
+  three times. An edit-relation plan on the lab collector went from 34 s to 10 s.
+- **Refreshing a relation from its own template no longer adds a blank line** to the config on every
+  refresh (local and remote relations).
+- **Vacuum: custom numbers.** The replica window's vacuum offers, next to the three variants, custom
+  daily, weekly and monthly numbers; 0 = that family is not copied. Hourly and yearly are not copied,
+  as with the variants.
+- **A hand-written `-X` pattern of a replica survives an edit in the window.** It was dropped, and the
+  edit's `add-replica --replace` went out without it.
+- **A relation without copies is not described in copy words** on F3 and in its template window.
+- **prepare-media --list** leaves out 0-byte disks (a card reader without a card); the window warns
+  that a disk holding a file system will be erased.
+- **install.sh**, when installing git fails, runs `apt-get update` and tries once more; `install.sh --check`
+  hints name `install.sh` without `--check`. **deploy.sh** numbers its phases in the order they run,
+  and leaves the account's alert scripts alone when they are already the same.
+
 ## [1.0.52] — 2026-12-09
 
 ### Attaching a replica medium from the menu; local add-source grants; scrub and copy logs (REV-20261209-B02)

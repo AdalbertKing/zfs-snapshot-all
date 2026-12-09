@@ -894,6 +894,12 @@ bb_add() {   # <stub LOCAL_USER value> [extra add-client args...]
         DEPLOY="$2"; CLIENTS_DIR="$3"
         acct="$4"; shift 4
         read_server_conf() { DEFAULT_TARGET=""; LOCAL_USER="$acct"; }
+        # #223 (2026-12-09): the named accounts must never resolve to the host'"'"'s REAL ones.
+        # On a lab host with a real bkp account, add-client refreshed /home/bkp/zfs-snapshot-all
+        # from this dev clone (fetch $SCRIPT_DIR + reset --hard) and the next release update of
+        # that host stopped on the diverged checkout. Batch B tests the pairing delegation only.
+        getent() { return 2; }
+        useradd() { return 1; }
         cmd_add_client bbc --host=10.9.9.9:22 --target=tank/bb "$@"
     ' _ "$ZFSBACKUP" "$BB/deploy.sh" "$BB/clients" "$acct" "$@" 2>&1
 }
@@ -18031,6 +18037,69 @@ if [ "$(tr '\n' ' ' < "$RDC/log.plan")" = "load:1 load:1 " ] && [ "$(tr '\n' ' '
 else
     bad "restore dispatch: --plan control-only load" "plan: $(cat "$RDC/log.plan" | tr '\n' ' ') / $(cat "$RDC/out.plan")" "real: $(cat "$RDC/log.real" | tr '\n' ' ') / $(cat "$RDC/out.real")"
 fi
+
+# ---- #96 / #97: config trim and gen-cron memo ----
+# config_trim_trailing_blank drops blank lines at the END of a file only; gencron_as_target
+# keeps a pure `-c <file>` render in memory (same shell), keyed by account, file bytes, cron
+# spools and environment. A stub gen-cron counts its runs in gc-calls. The memo part runs in
+# a subshell (GENCRON, cron_target_user and CRON_SPOOL_DIRS are overridden there only).
+B96="$WORK/b96"; mkdir -p "$B96/spool"
+printf 'a\n\nb\n\n\n \n' > "$B96/t1"; printf 'a\n\nb\n' > "$B96/t1.want"
+config_trim_trailing_blank "$B96/t1"
+if cmp -s "$B96/t1" "$B96/t1.want"; then
+    ok "#96 config_trim_trailing_blank: trailing blank lines go, the inner blank line stays"
+else
+    bad "#96 config_trim_trailing_blank: trailing blank lines" "$(od -c "$B96/t1" | head -3)"
+fi
+printf 'a\n\nb\n' > "$B96/t2"; cp "$B96/t2" "$B96/t2.want"
+config_trim_trailing_blank "$B96/t2"
+if cmp -s "$B96/t2" "$B96/t2.want"; then
+    ok "#96 config_trim_trailing_blank: a file with no trailing blank line is unchanged byte for byte"
+else
+    bad "#96 config_trim_trailing_blank: untouched file" "$(od -c "$B96/t2" | head -3)"
+fi
+printf '#!/bin/sh\necho x >> "%s/gc-calls"\necho "OUT:$(cat "$2")"\necho ERR >&2\nexit 3\n' "$B96" > "$B96/gc-stub.sh"
+_b96=$(
+    d="$B96"
+    GENCRON="$d/gc-stub.sh"; cron_target_user() { echo root; }; CRON_SPOOL_DIRS=("$d/spool")
+    declare -A GENCRON_MEMO=(); : > "$d/gc-calls"
+    nc() { wc -l < "$d/gc-calls" | tr -d ' '; }
+    echo x > "$d/c1"
+    gencron_as_target -c "$d/c1" >"$d/o1" 2>"$d/e1"; r1=$?
+    gencron_as_target -c "$d/c1" >"$d/o2" 2>"$d/e2"; r2=$?
+    echo "calls_same=$(nc)"
+    echo "out_same=$(cat "$d/o1")|$(cat "$d/o2")"
+    echo "err_same=$(cat "$d/e1")|$(cat "$d/e2")"
+    echo "rc_same=$r1|$r2"
+    echo y > "$d/c1"
+    gencron_as_target -c "$d/c1" >"$d/o3" 2>/dev/null
+    echo "calls_edit=$(nc)"
+    echo "out_edit=$(cat "$d/o3")"
+    GEN_CRON_FOREIGN_REPORT="$d/rep" gencron_as_target -c "$d/c1" >/dev/null 2>&1
+    GEN_CRON_FOREIGN_REPORT="$d/rep" gencron_as_target -c "$d/c1" >/dev/null 2>&1
+    echo "calls_report=$(nc)"
+    gencron_as_target -c "$d/c1" --install >/dev/null 2>&1
+    gencron_as_target -c "$d/c1" --install >/dev/null 2>&1
+    echo "calls_install=$(nc)"
+    echo z > "$d/spool/root"
+    gencron_as_target -c "$d/c1" >/dev/null 2>&1
+    echo "calls_spool=$(nc)"
+)
+b96() { printf '%s\n' "$_b96" | sed -n "s/^$1=//p"; }
+for _p in "calls_same:1:two identical plain renders run gen-cron once" \
+          "out_same:OUT:x|OUT:x:the memoised stdout equals the live one" \
+          "err_same:ERR|ERR:the memoised stderr equals the live one" \
+          "rc_same:3|3:the memoised status equals the live one" \
+          "calls_edit:2:an edited config misses the memo" \
+          "out_edit:OUT:y:the edited config is rendered afresh" \
+          "calls_report:4:GEN_CRON_FOREIGN_REPORT is never served from memory" \
+          "calls_install:6:a call with a third argument is never memoised" \
+          "calls_spool:7:a change in the cron spool invalidates the memo"; do
+    _k="${_p%%:*}"; _r="${_p#*:}"
+    # the middle field holds the wanted value (it may contain ':' -- the description is the last field)
+    _d="${_r##*:}"; _w="${_r%:*}"
+    if [ "$(b96 "$_k")" = "$_w" ]; then ok "#97 gencron_as_target memo: $_d"; else bad "#97 gencron_as_target memo: $_d" "want [$_w] got [$(b96 "$_k")]"; fi
+done
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

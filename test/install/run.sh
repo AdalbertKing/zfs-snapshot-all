@@ -198,6 +198,35 @@ check "fetched the main archive"     grep -q "wget .*zfsbackup/archive/refs/head
 check "deploy --check-only ran"      grep -qx "deploy --check-only" "$T/$c/log"
 check "directory not created"        [ ! -e "$D" ]
 
+# Static text checks over install.sh and deploy.sh; nothing is run.
+echo "== 12. #85 #86 #88 #89: installer and deploy text"
+DEPLOY="$REPO/deploy.sh"
+# #85: the command lines (not the say/comment text) -- install, then update, all before the die.
+l85i=$(awk '/^[[:space:]]+apt-get install -y git \|\| \{/ { print NR; exit }' "$INSTALL")
+l85u=$(awk '/^[[:space:]]+apt-get update/ { print NR; exit }' "$INSTALL")
+l85d=$(awk '/die "apt-get install git failed/ { print NR; exit }' "$INSTALL")
+if [ -n "$l85i" ] && [ -n "$l85u" ] && [ -n "$l85d" ] && [ "$l85i" -lt "$l85u" ] && [ "$l85u" -lt "$l85d" ]; then
+    ok "#85 apt-get update runs after the first apt-get install -y git and before the die"
+else
+    bad "#85 apt-get update runs after the first apt-get install -y git and before the die (install=$l85i update=$l85u die=$l85d)"
+fi
+check "#86 install.sh names its own flag for deploy.sh --check-only" \
+      grep -qF 'ZSA_NOCHECK_HINT="install.sh without --check" ./deploy.sh --check-only' "$INSTALL"
+check "#86 deploy.sh takes the hint from ZSA_NOCHECK_HINT" \
+      grep -qF 'NOCHECK_HINT="${ZSA_NOCHECK_HINT:-without --check-only}"' "$DEPLOY"
+# the comment above the default also quotes the phrase; only the code line counts
+check "#86 'without --check-only' is only the default (code lines)" \
+      [ "$(grep -v '^[[:space:]]*#' "$DEPLOY" | grep -c 'without --check-only')" = 1 ]
+check "#88 deploy.sh phase headers are in file order" \
+      [ "$(grep -oE '^log "Phase [0-9]+[a-z]?:' "$DEPLOY" | sed 's/^log "Phase //; s/:$//' | tr '\n' ' ')" = "1 1b 2 2a 2b 3 4 4a 4b 5 6 7 7a 8 " ]
+check "#88 deploy.sh has no 'Part' headers left" \
+      [ "$(grep -c 'log "Part ' "$DEPLOY")" = 0 ]
+b89=$(awk '/log "Phase 8f:/ { f = 1 } /log "Phase 8g:/ { f = 0 } f' "$DEPLOY")
+check "#89 Phase 8f compares the account's copy with root's" \
+      grep -qF 'cmp -s "/root/scripts/$s.sh" "$HOMEDIR/$s.sh"' <<<"$b89"
+check "#89 Phase 8f says when a copy is up to date" \
+      grep -qF "up to date (copy of root's)" <<<"$b89"
+
 echo
 echo "install: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
