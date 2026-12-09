@@ -16069,7 +16069,7 @@ fi
 : > "$H_LOG"; o1=$(H_ATTACH=1 uh attach hm --yes); g1=$(hlog)
 if [ "$g1" = "hold repl hm MO=0
 attach repl hm --dataset repl/replica --guids 4242,777 MO=1
-release repl hm --quiet MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'is not in the slot'; then
+release repl hm MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'is not in the slot'; then
     ok "media-attach #D5 (d): attach rc 1 -> release called, 'is not in the slot'"
 else
     bad "media-attach #D5 (d): attach rc 1" "log: $g1" "out: $o1"
