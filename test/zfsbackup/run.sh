@@ -2879,6 +2879,24 @@ for _x225 in 'photos|0|the same pattern, quoted' 'other|1|a different pattern'; 
     fi
 done
 
+# #226 (lab .96, 2026-12-09): activate-client on a LOCAL relationship (local-backup,
+# RUX_MODE=local, no peer) died on "PEER_HOST: unbound variable". It must refuse by
+# name, point at the verbs that change a local relationship, and touch nothing.
+CL6="$WORK/activate-local"; mkdir -p "$CL6/clients"
+printf 'CLIENT_NAME=fzt\nRUX_MODE=local\nSTATE=active\nCLIENT_TARGET=fz/bk\nREQUESTED_DATASETS=fz/src/data\nPROFILE=full\nLOCAL_USER=fzt\n' > "$CL6/clients/fzt.conf"
+cp "$CL6/clients/fzt.conf" "$CL6/before.conf"
+for _a226 in "--yes" "--plan"; do
+    out=$( bash -c "set -u; source '$ZFSBACKUP'; CLIENTS_DIR='$CL6/clients'; cmd_activate_client fzt $_a226" 2>&1 ); rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "is a LOCAL relationship" \
+       && printf '%s' "$out" | grep -q "edit-relation fzt" \
+       && ! printf '%s' "$out" | grep -q "unbound variable" \
+       && cmp -s "$CL6/clients/fzt.conf" "$CL6/before.conf"; then
+        ok "#226 activate-client $_a226 on a local relationship: refused by name, record untouched"
+    else
+        bad "#226 activate-client $_a226 on a local relationship: refused by name, record untouched" "rc=$rc out=$out"
+    fi
+done
+
 # THE NORMALIZER IS NARROW, and this is the claim its comment makes: a flag is
 # only a retention flag when it is a whole argument. Two datasets whose NAMES
 # contain the text -- tank/rack-D7 and tank/rack-D3 -- are different datasets,

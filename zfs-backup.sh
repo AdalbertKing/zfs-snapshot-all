@@ -15342,6 +15342,15 @@ cmd_activate_client() {
             *) die "activate-client: unknown option $a" ;;
         esac
     done
+    # #226 (lab .96, 2026-12-09): a LOCAL relationship (RUX_MODE=local, made by
+    # local-backup) has no peer. This verb loads one -- it died on
+    # "PEER_HOST: unbound variable" past the record load. A local relationship is
+    # changed by the verbs that made it; none of them re-applies the template in
+    # its record by itself (B6).
+    if [ "$regen" -eq 0 ] && [ -n "$name" ] \
+       && [ "$(record_get "$(client_conf_path "$name")" RUX_MODE 2>/dev/null)" = local ]; then
+        die "activate-client: '$name' is a LOCAL relationship (source and copy on this host) -- there is no peer to activate against. Change it with: edit-relation $name --profile=NAME (rebuild from a template), set-tiers $name, add-source/remove-source $name DATASET, or edit-config $name. Nothing was changed."
+    fi
     # snaponly's own activation has a plan mode (activate_snaponly): --plan
     # alone is its preview, not an edit.
     local _so_plan=0
