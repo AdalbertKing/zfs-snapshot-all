@@ -142,7 +142,7 @@ $(T 'pozycja „Datasety”.\n\nWskaż host, z którym nie ma jeszcze relacji.')
 
 # --- krok 3: diagnoza -------------------------------------------------------
 probe() {   # check-source -> zmienne C_*
-    C_SSH=0; C_ERR=""; C_NAME=""; C_ZFS=0; C_POOLS=""; C_PKG=0; C_REV=""; C_DIR=""; C_GIT=1; C_BLK=""; C_SUDO=1
+    C_SSH=0; C_ERR=""; C_NAME=""; C_ZFS=0; C_POOLS=""; C_PKG=0; C_REV=""; C_DIR=""; C_GIT=1; C_BLK=""; C_SUDO=1; C_SAME=""; C_MYREV=""
     # U55 (kampania 2026-10-21): 15 s czarnego okna to sufit ConnectTimeout dla crona
     # (martwy host, nazwa na obcy adres -- U56). Żywy host w sieci odpowiada w 0,2-0,4 s
     # (pve10 -> pve9, zmierzone 2026-10-23); w oknie konsoli wystarczy 5 s, jak przy
@@ -166,17 +166,20 @@ for v in (1 if ssh.get("ok") else 0, one(ssh.get("error")), one(d.get("hostname"
           one(", ".join(_(u"%s (%s, wolne %s)") % (x.get("name"), x.get("size"), x.get("free")) for x in z.get("pools") or [])),
           1 if p.get("ok") else 0, one(p.get("rev")), one(p.get("path") or d.get("repo_dir")),
           0 if d.get("git") is False else 1, one(d.get("repo_dir_blocked")),
-          0 if d.get("sudo") is False else 1):
+          0 if d.get("sudo") is False else 1,
+          {True: 1, False: 0}.get(p.get("same_as_collector"), ""), one((d.get("collector") or {}).get("rev"))):
     print(v)
 PYEOF
     { IFS= read -r C_SSH; IFS= read -r C_ERR; IFS= read -r C_NAME; IFS= read -r C_ZFS
       IFS= read -r C_POOLS; IFS= read -r C_PKG; IFS= read -r C_REV; IFS= read -r C_DIR
-      IFS= read -r C_GIT; IFS= read -r C_BLK; IFS= read -r C_SUDO; } <"$TMPD/check.vals"
+      IFS= read -r C_GIT; IFS= read -r C_BLK; IFS= read -r C_SUDO
+      IFS= read -r C_SAME; IFS= read -r C_MYREV; } <"$TMPD/check.vals"
     case "$C_SSH" in 0|1) ;; *) C_SSH=0 ;; esac
     case "$C_GIT" in 0|1) ;; *) C_GIT=1 ;; esac
     case "$C_SUDO" in 0|1) ;; *) C_SUDO=1 ;; esac
     case "$C_ZFS" in 0|1) ;; *) C_ZFS=0 ;; esac
     case "$C_PKG" in 0|1) ;; *) C_PKG=0 ;; esac
+    case "$C_SAME" in 0|1) ;; *) C_SAME="" ;; esac
     [ "$C_SSH" -eq 1 ] || [ -n "$C_ERR" ] || C_ERR="$(tail -1 "$TMPD/check.err" 2>/dev/null)"
 }
 # U56 (kampania 2026-10-21): "pve9" rozwiązało się na pve10 przez publiczny DNS
@@ -218,6 +221,13 @@ step_diag() {   # 0 = dalej, 1 = wróć do hosta
             return 1
         fi
         facts="${facts}$(T '  [+] ZFS     pule:') ${C_POOLS:-$(T 'brak')}\n"
+        if [ "$C_PKG" -eq 1 ] && [ "$C_SAME" = 0 ]; then
+            # #95 (właściciel 2026-12-09, "#95 ma ostrzegać"): pakiet źródła innej wersji
+            # niż kolektor -- ostrzeżenie, nie blokada; admin decyduje.
+            wt --title "$(title 3 "$(T 'Źródło: inna wersja pakietu')")" --yes-button "$(T Dalej)" --no-button "$(T Wstecz)" --yesno "${facts}$(Tv '  [!] Pakiet  $C_DIR, commit $C_REV -- INNA wersja niż tutaj ($C_MYREV)\n\nKolektor uruchamia pakiet źródła przy dodawaniu i usuwaniu datasetów;\ninna wersja może tam odmówić albo zrobić co innego. Zaktualizuj pakiet\nna $HOST, jako root:\n\n  /root/.zfs-snapshot-all-update-state/update-control.sh --self-update\n\nDalej: lista datasetów mimo to. Wstecz: wróć tu po aktualizacji.' '$C_DIR' "$C_DIR" '$C_REV' "$C_REV" '$C_MYREV' "$C_MYREV" '$HOST' "$HOST")" 19 "$W" || return 1
+            DIAG_OK_FOR="$(hostport)"
+            return 0
+        fi
         if [ "$C_PKG" -eq 1 ]; then
             wt --title "$(title 3 "$(T 'Źródło gotowe')")" --yes-button "$(T Dalej)" --no-button "$(T Wstecz)" --yesno "${facts}$(Tv '  [+] Pakiet  $C_DIR (commit ${C_REV:-?})\n\nWszystko jest. Dalej: lista datasetów.' '$C_DIR' "$C_DIR" '${C_REV:-?}' "${C_REV:-?}")" 13 "$W" || return 1
             DIAG_OK_FOR="$(hostport)"

@@ -5639,6 +5639,25 @@ if has "$NROUT" "CMD: --source=192.168.28.98:hdd/test-kreator --target" && grep 
 else
     bad "new-relation: instalacja pakietu" "$NROUT" "$(cat "$NR/zb.log")" "$(cat "$NR/wt.log")"
 fi
+# #95 (wlasciciel 2026-12-09, "#95 ma ostrzegac"): pakiet zrodla INNEJ wersji niz kolektor
+# -- okno ostrzega (obie wersje, polecenie aktualizacji), Dalej idzie do datasetow jak zwykle.
+# Kontrola: przypadek 5 wyzej (ta sama sonda bez same_as_collector) dalej 'Zrodlo gotowe'.
+NROUT=$(nr_run "0${T}backup
+0${T}192.168.28.98
+0${T}
+${NRT}" NR_CHECK=check-source-pkg-oldrev.json NR_TREE="$NRTK|goto:hdd/backups,enter")
+NRWARN="$(awk '/inna wersja pakietu/{f=1} f && /^--/ && !/inna wersja pakietu/{f=0} f{print}' "$NR/wt.log")"
+if has "$NROUT" "CMD: --source=192.168.28.98:hdd/test-kreator --target" \
+   && has "$NRWARN" 'commit ccb8667 -- INNA wersja niż tutaj (bab4f8a)' \
+   && has "$NRWARN" 'update-control.sh --self-update' && ! grep -qF 'Źródło gotowe' "$NR/wt.log" \
+   && grep -qF 'Źródło gotowe' <<<"$(NR_CHECK= nr_run "0${T}backup
+0${T}192.168.28.98
+0${T}
+${NRT}" NR_TREE="$NRTK|goto:hdd/backups,enter" >/dev/null; cat "$NR/wt.log")"; then
+    ok "new-relation #95: pakiet zrodla innej wersji -> ostrzezenie z obiema wersjami i poleceniem aktualizacji, Dalej -> datasety; ta sama wersja -> 'Zrodlo gotowe'"
+else
+    bad "new-relation #95: ostrzezenie o wersji pakietu zrodla" "$NROUT" "$NRWARN" "$(cat "$NR/wt.log" | head -40)"
+fi
 # 6. brak pakietu, odmowa: NIC nie jest instalowane, wraca do pytania o host
 NROUT=$(nr_run "0${T}backup
 0${T}192.168.28.98
