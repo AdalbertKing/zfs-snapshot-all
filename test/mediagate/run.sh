@@ -2272,6 +2272,8 @@ fi
 # Each case below fails on the code before #D5: `hold` is an unknown verb there (rc 2, no file)
 # and attach/detach never look at the file.
 # ---------------------------------------------------------------------------
+# The scrub section above unsets these on its way out; this one needs them again.
+export SCRUB_LOG="$TMPD/scrub.log" SCAN_STATE="$TMPD/scan"
 hd_reset() {
     : > "$IMPORTED_LOG"; : > "$EXPORTED_LOG"; : > "$SCRUB_LOG"; rm -f "$STATE/hd."* "$SCAN_STATE"
     POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd rotpool/replica tank/src tank/src/a"
