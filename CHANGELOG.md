@@ -6,6 +6,20 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### ssh failures named as such, spread remote monitors (REV-20261209-B04)
+
+- **A peer that cannot be reached, or shows a wrong host key, is reported as a connection failure.**
+  The loopback check (machine-id) ran first and reported a failed read of the id, with no word of
+  the connection. Now it says "CONNECTION-level failure" and quotes ssh's own reason (#220, #222).
+- **The age monitors of one remote peer no longer start in the same second.** 15 of them hit the
+  source's sshd at once, it throttled (MaxStartups) and some ended as UNKNOWN "could not reach".
+  A remote `*/15` monitor now takes the next minute of its window per peer: `*/15`, `1-59/15`,
+  `2-59/15`... The cadence is the same (#224).
+- **A relationship with an excluded child, installed before 2026-12-05, can be re-activated again.**
+  The generator now writes `-X "^pool/ds\$"` where an old crontab has `-X ^pool/ds$`; the install
+  guard took that for a deleted job and refused (#225).
+- test/snapsend: the four resume cases clean up their data; left in place, they filled the suite pool (#221).
+
 ## [1.0.53] — 2026-12-09
 
 ### Faster plans, custom vacuum numbers, installer fixes (lab pass 2026-12-09)

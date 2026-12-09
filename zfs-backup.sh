@@ -3585,7 +3585,14 @@ job_identity() {   # cron job lines on stdin -> identity-stripped lines on stdou
         -e 's#e=\$\(mktemp 2>/dev/null\) \|\| e=[^;]*;#e=$(mktemp);#' \
         -e 's#; echo "\$\(date -Is\) ZFS-JOB END [^"]*" >>[^;]*;#;#' \
         -e 's#/[^ ;)"]*/(snapsend|snapget|delsnaps|check-snap-age|notify-fail|notify-warn|alert-digest)\.sh#\1.sh#g' \
-        -e 's#/[^ ;)"]*/cron\.log#cron.log#g'
+        -e 's#/[^ ;)"]*/cron\.log#cron.log#g' \
+        -e ':q' -e 's# -([Xx]) "(([^"\\]|\\.)*)\\\$# -\1 "\2$#; tq' \
+        -e 's# -([Xx]) "([^" \\]*)"# -\1 \2#g'
+    # #225 (lab .96, 2026-12-09): since 73f29000 (B56 r3, 2026-12-05) gen-cron quotes a word
+    # sh would read otherwise -- `-X "^hdd/data/photos\$"`; a block installed before it holds
+    # `-X ^hdd/data/photos$`. The same word reaches the engine, yet every re-activation of
+    # such a relationship was refused as "4 job line(s) would be DELETED". The two lines above
+    # read a quoted -X/-x pattern back to its bare word, on both sides of every comparison.
 }
 managed_block_fingerprint() {   # crontab text on stdin -> sorted job identities
     sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \

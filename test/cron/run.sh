@@ -2258,6 +2258,47 @@ check "SPK1 a [prune:] with prune_schedule_<tier> renders, rc=0" "0" "$frc"
 check "SPK2 ...the hourly source prune runs at its own spread minute" "1" "$(printf '%s\n' "$fo" | grep -c '^5 \* \* \* \* .*delsnaps.sh .*"automated_hourly" -H24')"
 check "SPK3 ...the daily one, given no field, keeps its template's schedule" "1" "$(printf '%s\n' "$fo" | grep -c '^31 1 \* \* \* .*delsnaps.sh .*"automated_daily" -D7')"
 
+# #224 (Site-A pve2 -> pve1, 2026-12-09): the remote monitors of one peer no longer start in
+# the same second (the source's sshd throttled them, MaxStartups): */15, 1-59/15, 2-59/15.
+# Control: the same tiers on a LOCAL scope keep */15 on every line.
+spr_conf() {   # <scope>
+    cat > "$FOR/c.conf" <<EOF
+[defaults]
+	host_label = f
+[template:m_hourly]
+	prune_schedule = 21 * * * *
+	pattern        = automated_hourly
+	retain         = -H24
+	monitor_warn   = 2h
+	monitor_crit   = 3h
+[template:m_daily]
+	prune_schedule = 31 1 * * *
+	pattern        = automated_daily
+	retain         = -D7
+	monitor_warn   = 30h
+	monitor_crit   = 48h
+[template:m_weekly]
+	prune_schedule = 41 1 * * 0
+	pattern        = automated_weekly
+	retain         = -W4
+	monitor_warn   = 8d
+	monitor_crit   = 10d
+[prune:$1]
+	use_template   = m_hourly,m_daily,m_weekly
+	ssh_flags      = -p 22
+EOF
+}
+spr_conf "zb@10.0.0.1:rpool/vm"
+fo=$(for_run); frc=$?
+check "#224 a remote scope with three monitored tiers renders, rc=0" "0" "$frc"
+check "#224 ...its monitors start at */15, 1-59/15, 2-59/15" "*/15 1-59/15 2-59/15" \
+      "$(printf '%s\n' "$fo" | grep 'check-snap-age.sh' | awk '{print $1}' | sort -t- -k1,1n | tr '\n' ' ' | sed 's/ $//')"
+spr_conf "rpool/vm"
+sed -i '/ssh_flags/d' "$FOR/c.conf"
+fo=$(for_run)
+check "#224 control: a LOCAL scope keeps */15 on every monitor" "*/15 */15 */15" \
+      "$(printf '%s\n' "$fo" | grep 'check-snap-age.sh' | awk '{print $1}' | tr '\n' ' ' | sed 's/ $//')"
+
 # ON-INSERT (2026-10-07, owner: "replika ma swoj harmonogram ... after connect"):
 # a replica with no time renders as a COMMENT carrying the job -- cron never
 # fires it, run-replicas (the udev rule's verb) does. A real schedule keeps its

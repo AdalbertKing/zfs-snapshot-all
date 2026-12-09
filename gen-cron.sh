@@ -504,6 +504,7 @@ RECONCILE=0
 declare -a JOB_LINES=()
 declare -a RETAIN_LINES=()
 declare -a MONITOR_LINES=()
+declare -A MON_STAGGER=()   # #224: peer -> remote monitor lines emitted so far (minute offset)
 # Global -P fragment built from [excluded:] sections; empty means "defaults".
 PROTECT_FLAGS=""
 
@@ -4776,6 +4777,21 @@ emit_monitor() {
         local t try line=""
         monitor_line() {   # <comma list> -> the whole cron line in $REPLY
             local c="$REPO_DIR/check-snap-age.sh ${flag}${lflag}${xflags}${sinceflag}${sflags}\"$1\" \"$pattern\" $warn $crit"
+            # #224 (Site-A pve2 -> pve1, 2026-12-09): 15 remote monitors of one relationship
+            # started in the same second; the source's sshd (MaxStartups 10:30:100) throttled
+            # and dropped some -- "could not reach ... (exit 255)", UNKNOWN, ~1000 times. A
+            # remote line of a "*/N * * * *" schedule takes the next minute of the N-minute
+            # window per peer: */N, 1-59/N, 2-59/N... Same cadence; the first line unchanged.
+            # Only when a line is EMITTED (_mon_emit): the 990-byte split is measured on the
+            # plain schedule, so the datasets fall into the same lines as before (+5 bytes at
+            # most, under cron's 1000).
+            local schedule="$schedule" _sk _sn
+            if [ "${_mon_emit:-0}" = 1 ] && [ -n "${mssh:-}" ] && [[ "$schedule" =~ ^\*/([0-9]+)\ \*\ \*\ \*\ \*$ ]]; then
+                _sn="${BASH_REMATCH[1]}"; _sk="${pairlbl:-}|${mssh}"
+                if [ "$_sn" -ge 2 ] && [ "$_sn" -le 59 ] && [ $(( ${MON_STAGGER[$_sk]:-0} % _sn )) -gt 0 ]; then
+                    schedule="$(( ${MON_STAGGER[$_sk]:-0} % _sn ))-59/$_sn * * * *"
+                fi
+            fi
             # The verdict is CAPTURED and handed to the notify script, not just
             # appended to the log. check-snap-age.sh already prints the dataset, the
             # pattern, the newest snapshot, its real age and both thresholds -- all
@@ -4784,21 +4800,27 @@ emit_monitor() {
             # reaches cron.log too; nothing is lost.
             REPLY="$schedule d=\$($c 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 1 ] && $WARN_SCRIPT \"$warntext\" \"\$d\" 2>>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$notify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$broken\" \"\$d\" 2>>$CRON_LOG"
         }
+        monitor_push() {   # <comma list> -> MONITOR_LINES; a remote line moves its peer's next minute (#224)
+            _mon_emit=1 monitor_line "$1"
+            MONITOR_LINES+=("$REPLY")
+            [ -n "${mssh:-}" ] && MON_STAGGER["${pairlbl:-}|${mssh}"]=$(( ${MON_STAGGER["${pairlbl:-}|${mssh}"]:-0} + 1 ))
+            return 0
+        }
         monitor_line "$joined"
         if [ "${#REPLY}" -le 990 ] || [ "${#targets[@]}" -lt 2 ]; then
-            MONITOR_LINES+=("$REPLY")
+            monitor_push "$joined"
         else
             for t in "${targets[@]}"; do
                 try="$(IFS=,; printf '%s' "${chunk[*]+${chunk[*]},}$t")"
                 monitor_line "$try"
                 if [ "${#REPLY}" -gt 990 ] && [ "${#chunk[@]}" -gt 0 ]; then
-                    monitor_line "$(IFS=,; printf '%s' "${chunk[*]}")"; MONITOR_LINES+=("$REPLY")
+                    monitor_push "$(IFS=,; printf '%s' "${chunk[*]}")"
                     chunk=("$t")
                 else
                     chunk+=("$t")
                 fi
             done
-            monitor_line "$(IFS=,; printf '%s' "${chunk[*]}")"; MONITOR_LINES+=("$REPLY")
+            monitor_push "$(IFS=,; printf '%s' "${chunk[*]}")"
         fi
     done
 }
