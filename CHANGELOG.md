@@ -20,6 +20,12 @@ when they change how the tool is used.
   guard took that for a deleted job and refused (#225).
 - test/snapsend: the four resume cases clean up their data; left in place, they filled the suite pool (#221).
 
+### activate-client on a local relationship (REV-20261209-B05)
+
+- `activate-client NAME` on a local relationship (local-backup) stopped with
+  `PEER_HOST: unbound variable`. It now says that the relationship is local and names the commands
+  that change one: edit-relation, set-tiers, add-source/remove-source, edit-config (#226).
+
 ## [1.0.53] — 2026-12-09
 
 ### Faster plans, custom vacuum numbers, installer fixes (lab pass 2026-12-09)
