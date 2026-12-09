@@ -16023,9 +16023,10 @@ cat > "$MG/gh/zfs-media-gate.sh" <<'GATE'
 #!/bin/sh
 echo "$* MO=${MEDIA_OPERATOR:-0}" >> "$H_LOG"
 case "$1" in
-    hold)   exit "${H_HOLD:-0}" ;;
+    hold)   [ -n "${MEDIA_OUTCOME:-}" ] && echo "${H_HOLD_OUT:-held}" > "$MEDIA_OUTCOME"; exit "${H_HOLD:-0}" ;;
     attach) exit "${H_ATTACH:-0}" ;;
-    detach) exit "${H_DETACH:-0}" ;;
+    detach) [ -n "${MEDIA_OUTCOME:-}" ] && echo "${H_DET_OUT:-exported}" > "$MEDIA_OUTCOME"; exit "${H_DETACH:-0}" ;;
+    release) exit "${H_REL:-0}" ;;
     status) echo "2026-12-09 10:00:00 - the operator holds 'hm'" >&2; exit 0 ;;
 esac
 exit 0
@@ -16033,7 +16034,11 @@ GATE
 chmod +x "$MG/gh/zfs-media-gate.sh"
 printf '[defaults]\n\thost_label = h\n\n[replica:hm]\n\tdst = repl/replica\n\tmedia = removable\n\tmedia_guids = 4242,777\n\n[replica:hf]\n\tdst = hdd2/replica\n\tmedia = fixed\n' > "$MG/h.conf"
 export H_LOG="$MG/h.log"
-uh() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/gh"; unset MEDIA_OPERATOR
+# REV-20261209-B02 F1: the operator lock, the outcome file and the hold file live in a scratch
+# state dir; zpool is a function (H_ZPOOL_IMPORTED = rc of `zpool list`, 1 = not imported).
+HS="$MG/hs"; mkdir -p "$HS"
+uh() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/gh"; unset MEDIA_OPERATOR; export MEDIA_STATE_DIR="$HS"
+    zpool() { [ "$1" = list ] && return "${H_ZPOOL_IMPORTED:-1}"; return 1; }
     cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE="$MG/h.conf"; }
     cmd_media_hold "$@" ) 2>&1; echo "rc=$?"; }
 hlog() { grep -v '^status ' "$H_LOG"; }   # detach asks `status` first; its answer is not under test
@@ -16060,16 +16065,17 @@ if [ "$g1" = "hold repl hm MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' &&
 else
     bad "media-attach #D5 (c): hold rc 75" "log: $g1" "out: $o1"
 fi
-# (d) attach rc 1 (disk not in the slot): the hold is released again (--quiet), the message says so
+# (d) attach rc 1 (disk not in the slot): the hold is released again (it says so), the message says so
 : > "$H_LOG"; o1=$(H_ATTACH=1 uh attach hm --yes); g1=$(hlog)
 if [ "$g1" = "hold repl hm MO=0
 attach repl hm --dataset repl/replica --guids 4242,777 MO=1
-release repl hm --quiet MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'is not in the slot'; then
+release repl hm MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'is not in the slot'; then
     ok "media-attach #D5 (d): attach rc 1 -> release called, 'is not in the slot'"
 else
     bad "media-attach #D5 (d): attach rc 1" "log: $g1" "out: $o1"
 fi
 # (e) detach that fails (pool busy, rc 2): the hold STAYS -- no release call, refusal
+echo "1800000000 held-test" > "$HS/hm.held-by-operator"   # detach acts only on a hold the operator has
 : > "$H_LOG"; o1=$(H_DETACH=2 uh detach hm --yes); g1=$(hlog)
 if [ "$g1" = "detach repl hm MO=1" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'the hold stays'; then
     ok "media-detach #D5 (e): detach rc 2 -> the hold stays, no release call"
@@ -16077,12 +16083,83 @@ else
     bad "media-detach #D5 (e): detach rc 2" "log: $g1" "out: $o1"
 fi
 # (f) detach ok: detach as the operator, then release
+echo "1800000000 held-test" > "$HS/hm.held-by-operator"
 : > "$H_LOG"; o1=$(uh detach hm --yes); g1=$(hlog)
 if [ "$g1" = "detach repl hm MO=1
 release repl hm MO=0" ] && printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q "'hm' is released"; then
     ok "media-detach #D5 (f): detach with MEDIA_OPERATOR=1, then release"
 else
     bad "media-detach #D5 (f): detach ok" "log: $g1" "out: $o1"
+fi
+# (p) the hold was there before this call (outcome already_held) and the attach fails: it stays.
+#     Old code: released it -- ending a hold another operator still works under.
+: > "$H_LOG"; o1=$(H_HOLD_OUT=already_held H_ATTACH=1 uh attach hm --yes); g1=$(hlog)
+if ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'the hold from before this call stays' \
+   && ! printf '%s\n' "$g1" | grep -q '^release'; then
+    ok "media-attach #D5 (p): a hold from before + attach fails -> the hold stays, no release call"
+else
+    bad "media-attach #D5 (p): earlier hold survives" "log: $g1" "out: $o1"
+fi
+# (q) attach fails (rc 2) but the pool is imported: the hold stays. Old code: released it.
+: > "$H_LOG"; o1=$(H_ATTACH=2 H_ZPOOL_IMPORTED=0 uh attach hm --yes); g1=$(hlog)
+if ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'the pool is imported -- the hold stays' \
+   && ! printf '%s\n' "$g1" | grep -q '^release'; then
+    ok "media-attach #D5 (q): attach fails, pool imported -> the hold stays, no release call"
+else
+    bad "media-attach #D5 (q): imported pool keeps the hold" "log: $g1" "out: $o1"
+fi
+# (q2) control: the same failure with the pool NOT imported and a hold this call made -> released
+: > "$H_LOG"; o1=$(H_ATTACH=2 H_HOLD_OUT=held uh attach hm --yes); g1=$(hlog)
+if ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s\n' "$g1" | grep -q '^release repl hm' \
+   && printf '%s' "$o1" | grep -q 'nothing is held'; then
+    ok "media-attach #D5 (q2): control -- attach fails, not imported, own hold -> released, 'nothing is held'"
+else
+    bad "media-attach #D5 (q2): control" "log: $g1" "out: $o1"
+fi
+# (r) detach with no hold file: refused with no gate call at all. Old code: called gate detach, then release.
+rm -f "$HS/hm.held-by-operator"
+: > "$H_LOG"; o1=$(uh detach hm --yes); g1=$(cat "$H_LOG")
+if ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'is not held by the operator' && [ -z "$g1" ]; then
+    ok "media-detach #D5 (r): no hold file -> refused, the gate is not called"
+else
+    bad "media-detach #D5 (r): no hold file" "log: $g1" "out: $o1"
+fi
+# (s) detach rc 0 but the gate left the pool imported (busy / left_alone): the hold stays.
+#     Old code: released on rc 0.
+echo "1800000000 held-test" > "$HS/hm.held-by-operator"
+: > "$H_LOG"; o1=$(H_DET_OUT=busy uh detach hm --yes); g1=$(hlog)
+o2=$(H_DET_OUT=left_alone uh detach hm --yes); g2=$(hlog)
+if ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q "a copy of 'hm' holds" \
+   && ! printf '%s\n' "$g1" | grep -q '^release' \
+   && ! printf '%s\n' "$o2" | grep -qx 'rc=0' && printf '%s' "$o2" | grep -q 'was not imported by media-attach' \
+   && ! printf '%s\n' "$g2" | grep -q '^release'; then
+    ok "media-detach #D5 (s): outcome busy / left_alone -> refused with the reason, no release call"
+else
+    bad "media-detach #D5 (s): busy / left_alone" "log: $g2" "busy: $o1" "left_alone: $o2"
+fi
+# (t) the pool is put away but the release fails (rc 2): not "is released". Old code: `|| :` printed it.
+: > "$H_LOG"; o1=$(H_DET_OUT=exported H_REL=2 uh detach hm --yes); g1=$(hlog)
+if ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'the hold could not be ended' \
+   && ! printf '%s' "$o1" | grep -q "is released"; then
+    ok "media-detach #D5 (t): release rc 2 -> refused, 'the hold could not be ended'"
+else
+    bad "media-detach #D5 (t): release fails" "log: $g1" "out: $o1"
+fi
+rm -f "$HS/hm.held-by-operator"
+# (u) serialization: another process holds the operator lock of 'hm' for 3 s; media-attach must
+#     wait for it (>= 2 s) and then succeed. Old code took no operator lock (returned at once).
+if ! command -v flock >/dev/null 2>&1; then
+    echo "SKIP media-attach #D5 (u): no flock on this host"
+else
+    flock "$HS/hm.operator.lock" sleep 3 & H_BG=$!
+    sleep 0.5
+    : > "$H_LOG"; h_t0=$(date +%s); o1=$(uh attach hm --yes); h_t1=$(date +%s)
+    wait "$H_BG" 2>/dev/null
+    if [ $(( h_t1 - h_t0 )) -ge 2 ] && printf '%s\n' "$o1" | grep -qx 'rc=0'; then
+        ok "media-attach #D5 (u): waits for the operator lock of 'hm' (>= 2 s), then succeeds"
+    else
+        bad "media-attach #D5 (u): operator lock" "waited: $(( h_t1 - h_t0 )) s" "out: $o1"
+    fi
 fi
 # (g) a replica on a fixed disk: refused for both verbs, the gate is not called
 : > "$H_LOG"; o1=$(uh attach hf --yes); o2=$(uh detach hf --yes); g1=$(cat "$H_LOG")
@@ -16114,7 +16191,7 @@ unset H_LOG
 # set-datasets), a one-source "migawki lokalne" config, the stub log recording zfs and INSTALL.
 LS="$WORK/lsrc"; rm -rf "$LS"; mkdir -p "$LS"
 ls_conf() { printf '[defaults]\n\thost_label = h\n\n[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\tnotify       = local-a\n' > "$LS/c.conf"; : > "$LS/calls"; }
-lsrc() {   # <yes 0|1> -> output + "rc=N"; LS_USER = the delegated account ("" = root), LS_ALLOW_RC = rc of zfs allow
+lsrc() {   # <yes 0|1> -> output + "rc=N"; LS_USER = the delegated account ("" = root), LS_ALLOW_RC = rc of zfs allow, LS_INSTALL_RC = rc of the install
     ( source "$ZFSBACKUP"
       client_conf_path() { echo "$LS/lsr.rec"; }
       record_load() { STATE=active; CLIENT_TARGET=""; MANAGED_DATASETS=""; CRON_CONFIG="$LS/c.conf"; LOCAL_USER="${LS_USER:-}"; }
@@ -16124,7 +16201,7 @@ lsrc() {   # <yes 0|1> -> output + "rc=N"; LS_USER = the delegated account ("" =
       assert_no_coverage_overlap() { :; }; warn_remote_collector_scope() { :; }
       workfile_track() { :; }; gencron_as_target() { return 0; }; show_activation_proposal() { :; }
       record_replace_fields() { return 0; }
-      atomic_replace_and_install() { echo INSTALL >> "$LS/calls"; mv -f "$2" "$1"; }
+      atomic_replace_and_install() { echo INSTALL >> "$LS/calls"; [ "${LS_INSTALL_RC:-0}" -ne 0 ] && return "$LS_INSTALL_RC"; mv -f "$2" "$1"; }
       zfs() { case "$1" in list) return 0 ;; allow) echo "zfs $*" >> "$LS/calls"; return "${LS_ALLOW_RC:-0}" ;; esac; return 1; }
       local_source_change add lsr hdd/new "$1" ) 2>&1; echo "rc=$?"; }
 perms=$( source "$ZFSBACKUP"; printf '%s' "$ZFS_PERMS_LOCAL_RECEIVE" )
@@ -16139,12 +16216,12 @@ INSTALL" ] && printf '%s\n' "$i1" | grep -qx 'rc=0' && grep -qxF '[dataset:hdd/n
 else
     bad "addsource #D7 (i): delegated grant" "plan: $p1" "plan calls: $c1" "yes calls: $c2" "yes: $i1"
 fi
-# (j) the grant fails: refusal 'NOTHING was changed', no install, the config byte for byte as it was
+# (j) the grant fails: refusal 'the config and cron were not changed', no install, the config byte for byte as it was
 ls_conf; sum0=$(cksum < "$LS/c.conf")
 j1=$(LS_USER=zfsbackup LS_ALLOW_RC=1 lsrc 1); c3=$(cat "$LS/calls"); sum1=$(cksum < "$LS/c.conf")
-if ! printf '%s\n' "$j1" | grep -qx 'rc=0' && printf '%s' "$j1" | grep -q 'NOTHING was changed' \
+if ! printf '%s\n' "$j1" | grep -qx 'rc=0' && printf '%s' "$j1" | grep -q 'the config and cron were not changed' \
    && [ "$c3" = "zfs allow -u zfsbackup $perms -- hdd/new" ] && [ "$sum0" = "$sum1" ]; then
-    ok "addsource #D7 (j): zfs allow failing -> refused, NOTHING was changed, no install, the config untouched"
+    ok "addsource #D7 (j): zfs allow failing -> refused, the config and cron were not changed, no install, the config untouched"
 else
     bad "addsource #D7 (j): failing grant" "out: $j1" "calls: $c3" "cksum: $sum0 / $sum1"
 fi
@@ -16155,6 +16232,14 @@ if [ "$c4" = "INSTALL" ] && ! printf '%s' "$k1" | grep -q 'Delegation:' && print
     ok "addsource #D7 (k): a root (no account) local relation -- no zfs allow, no Delegation line, installed"
 else
     bad "addsource #D7 (k): root relation" "out: $k1" "calls: $c4"
+fi
+# (v) REV-20261209-B02 F2: the grant succeeded, the install fails -> the permissions stay and the
+#     refusal says so. Old code: the failure was not reported with the grant that was left behind.
+ls_conf; v1=$(LS_USER=zfsbackup LS_INSTALL_RC=1 lsrc 1)
+if ! printf '%s\n' "$v1" | grep -qx 'rc=0' && printf '%s' "$v1" | grep -q "keeps the zfs permissions granted on 'hdd/new'"; then
+    ok "addsource #D7 (v): install fails after the grant -> rc != 0 and 'keeps the zfs permissions granted on hdd/new'"
+else
+    bad "addsource #D7 (v): failing install" "out: $v1"
 fi
 rm -rf "$LS"
 rm -rf "$MG"

@@ -1050,6 +1050,13 @@ hold)
         say "a copy onto '$LABEL' is running since $(running_since "$_run") (pid ${_run%% *}) -- the medium is not held; wait for it to end or stop it"
         emit busy; exit 75
     fi
+    # REV-20261209-B02 F1: a hold that is there stays as it is -- a second media-attach must
+    # not take it over (and then end it on its own failure). already_held tells the caller
+    # this call did not create it.
+    if [ -e "$HELD" ]; then
+        say "the operator already holds '$LABEL' since $(held_since) -- the hold stays as it is"
+        emit already_held; exit 0
+    fi
     { printf '%s %s\n' "$(date +%s)" "${SUDO_USER:-${USER:-unknown}}" > "$HELD.tmp.$$" && mv -f "$HELD.tmp.$$" "$HELD"; } 2>/dev/null \
         || { rm -f "$HELD.tmp.$$" 2>/dev/null; say "cannot write $HELD -- '$LABEL' is not held"; emit failed; exit 2; }
     say "the operator now holds '$LABEL': scheduled copies skip it until it is released"
@@ -1057,7 +1064,21 @@ hold)
     ;;
 
 release)
+    # REV-20261209-B02 F1: under the same run lock as hold, and proved: a hold file that is
+    # still there after rm is a hold, and saying "released" over it would be false.
+    mkdir -p "$STATE_DIR" 2>/dev/null || :
+    ( : >> "$RUNNING.lock" ) 2>/dev/null || { say "cannot create $RUNNING.lock -- '$LABEL' stays held"; emit failed; exit 2; }
+    exec 8>>"$RUNNING.lock" || { say "cannot open $RUNNING.lock -- '$LABEL' stays held"; emit failed; exit 2; }
+    flock -w 30 8 || { say "could not take $RUNNING.lock in 30 s -- '$LABEL' stays held"; emit busy; exit 75; }
+    if ! [ -e "$HELD" ]; then
+        say "'$LABEL' is not held by the operator -- nothing to release"
+        emit not_held; exit 0
+    fi
     rm -f "$HELD" 2>/dev/null
+    if [ -e "$HELD" ]; then
+        say "cannot remove $HELD -- '$LABEL' is STILL held: scheduled copies keep skipping it"
+        emit failed; exit 2
+    fi
     say "the operator's hold on '$LABEL' is released: the next scheduled copy runs as usual"
     emit released; exit 0
     ;;

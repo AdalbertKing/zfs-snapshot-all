@@ -14,7 +14,11 @@ when they change how the tool is used.
   replica's scheduled copy skips its run: it copies nothing and exports nothing, so a restore or a
   browse is never pulled from under the operator. F6 shows "held by operator"; the age monitor
   alerts, as for any medium left without copies past its threshold. `media-attach` refuses while a copy is running.
-  `media-detach` exports only a pool `media-attach` imported; when the export fails, the hold stays.
+  `media-detach` exports only a pool `media-attach` imported, and ends the hold only once the pool is
+  put away: when the export fails, a copy holds the pool, or the pool was imported by hand before, the
+  hold stays (a pool imported by hand is exported by hand, then `media-detach` again). A second
+  `media-attach` keeps the first hold, and a failed one ends only a hold it made itself, never while
+  the pool is imported. Operator attach and detach of one replica run one at a time.
   The "Restore from disk" window offers to attach a replica medium that is in the slot with its pool
   not imported, and asks at the end whether to detach it. Before, a restore from a replica needed
   `zpool import` typed outside the package, and the next scheduled copy wrote to that pool.
