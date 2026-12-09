@@ -16065,7 +16065,7 @@ if [ "$g1" = "hold repl hm MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' &&
 else
     bad "media-attach #D5 (c): hold rc 75" "log: $g1" "out: $o1"
 fi
-# (d) attach rc 1 (disk not in the slot): the hold is released again (--quiet), the message says so
+# (d) attach rc 1 (disk not in the slot): the hold is released again (it says so), the message says so
 : > "$H_LOG"; o1=$(H_ATTACH=1 uh attach hm --yes); g1=$(hlog)
 if [ "$g1" = "hold repl hm MO=0
 attach repl hm --dataset repl/replica --guids 4242,777 MO=1
