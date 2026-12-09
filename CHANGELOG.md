@@ -21,7 +21,7 @@ when they change how the tool is used.
 - **A relation without copies is not described in copy words** on F3 and in its template window.
 - **prepare-media --list** leaves out 0-byte disks (a card reader without a card); the window warns
   that a disk holding a file system will be erased.
-- **install.sh** runs `apt-get update` and retries when git cannot be installed; `install.sh --check`
+- **install.sh**, when installing git fails, runs `apt-get update` and tries once more; `install.sh --check`
   hints name `install.sh` without `--check`. **deploy.sh** numbers its phases in the order they run,
   and leaves the account's alert scripts alone when they are already the same.
 

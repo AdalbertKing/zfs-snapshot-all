@@ -1943,11 +1943,9 @@ validate_field_names() {
     done
 }
 
-# resolve_field FIELD DS TMPL DEFAULTS -- prints value, return 1 if unresolved.
-# Any of DS/TMPL/DEFAULTS may be "" to skip that layer. Each is a section header.
 # resolve_field_v VAR FIELD DS TMPL DEFAULTS -- resolve_field into VAR without a $(...)
-# subshell (#97, lab 2026-12-09: ~700 such subshells per gen-cron run). Like the assignment
-# resolve_field_v VAR ... it replaced: VAR is empty and the status is 1 when nothing has it.
+# subshell (#97, lab 2026-12-09: ~700 such subshells per gen-cron run). Same contract as
+# resolve_field: VAR is empty and the status is 1 when no layer has FIELD.
 resolve_field_v() {
     local __rf_k
     for __rf_k in "$3" "$4" "$5"; do
@@ -1958,6 +1956,8 @@ resolve_field_v() {
     printf -v "$1" '%s' ""
     return 1
 }
+# resolve_field FIELD DS TMPL DEFAULTS -- prints value, return 1 if unresolved.
+# Any of DS/TMPL/DEFAULTS may be "" to skip that layer. Each is a section header.
 resolve_field() {
     local field="$1" ds="$2" tmpl="$3" defaults="$4"
     if [ -n "$ds" ] && ini_has "$ds" "$field"; then ini_get "$ds" "$field"; return 0; fi
