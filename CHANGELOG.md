@@ -26,6 +26,13 @@ when they change how the tool is used.
   `PEER_HOST: unbound variable`. It now says that the relationship is local and names the commands
   that change one: edit-relation, set-tiers, add-source/remove-source, edit-config (#226).
 
+### The wizard warns about another package version on the source (REV-20261209-B06)
+
+- **New relation, step 2:** when the package on the source is another version than the collector's,
+  the window says so, shows both commits and the command that updates the source
+  (`update-control.sh --self-update`). Next goes on as before; it is a warning, not a block.
+  `check-source --json` gains `package.release_of`, `package.same_as_collector` and `collector` (#95).
+
 ## [1.0.53] — 2026-12-09
 
 ### Faster plans, custom vacuum numbers, installer fixes (lab pass 2026-12-09)
