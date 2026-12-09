@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.51] — 2026-12-09
+
 ### A replica with a source that has no snapshot (REV-20261208-B18)
 
 - **One copied source makes the medium current.** Since 1.0.46 a replica was marked current only

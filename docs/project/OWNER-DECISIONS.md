@@ -990,3 +990,7 @@ Wykonawca: „Wydać 1.0.49 z B11?”. Właściciel: „Wydać”. B11 APPROVED 
 ## 2026-12-08 -- wydanie 1.0.50 (REV-20261208-B12, B13, B14, B15)
 
 Wykonawca: „Wydać 1.0.50?” (B12-B15 APPROVED w #1383 przed pytaniem). Właściciel: „Tak”.
+
+## 2026-12-09 -- wydanie 1.0.51 (REV-20261208-B16, B17, B18)
+
+Wykonawca: „Wydać 1.0.51 (B16–B18)?” (B16, B17, B18 APPROVED w #1383 przed pytaniem). Właściciel: „check=wydaj”.
