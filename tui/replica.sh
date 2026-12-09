@@ -112,8 +112,8 @@ rtitle() {   # <nr kroku> <tekst>
     else T 'Replika %s -- %s/6 %s' "${NAME:-}" "$1" "$2"; fi
 }
 basket_from_replica() {   # SRCS + CURX (wzorce -X) -> B_ROOT/B_EXCL; '^x$' to pominięty x, '^x/' jego dzieci
-    local r x own
-    B_ROOT=(); B_EXCL=(); B_CLOSED=""; B_XRAW=()
+    local r x e own
+    B_ROOT=(); B_EXCL=(); B_CLOSED=""; B_XRAW=(); B_XPAIR=()
     for r in ${SRCS//,/ }; do
         [ -n "$r" ] && [ "$r" != - ] || continue
         local ex=""
@@ -126,10 +126,20 @@ basket_from_replica() {   # SRCS + CURX (wzorce -X) -> B_ROOT/B_EXCL; '^x$' to p
     # L3 (lab 2026-12-09): a -X written by hand (sejf-a: "-X /enc") is no basket pattern -- it
     # was dropped here, and the edit's add-replica --replace went out without it (refused for
     # the encrypted children it had kept out). Such a pattern goes back as it stands.
+    # B03 round 2 (Reviewer F3): the basket owns a pattern only when basket_xargs writes the
+    # SAME string back -- '^x$' for a basket entry x, and '^x/' when '^x$' stands beside it
+    # (B_XPAIR keeps it even while x has no children). A prefix is no proof: '^r/private/'
+    # alone or '^r/private.*' are kept as raw, or the copy would widen to what they kept out.
     for x in ${CURX:-}; do
         [ "$x" = - ] && continue
         own=0
-        for r in "${B_ROOT[@]}"; do case "$x" in "^$r/"*) own=1; break ;; esac; done
+        for e in "${B_EXCL[@]}"; do
+            while IFS= read -r r; do
+                [ -n "$r" ] || continue
+                if [ "$x" = "^$r\$" ]; then own=1; break 2; fi
+                if [ "$x" = "^$r/" ] && [[ " ${CURX} " == *" ^$r\$ "* ]]; then own=1; B_XPAIR+=("$r"); break 2; fi
+            done <<<"$e"
+        done
         [ "$own" -eq 1 ] || B_XRAW+=("$x")
     done
 }
@@ -166,12 +176,14 @@ basket_xargs() {          # B_EXCL -> XARGS: --exclude-child=^x$ (i ^x/, gdy x m
         while IFS= read -r x; do
             [ -n "$x" ] || continue
             XARGS+=("--exclude-child=^$x\$")
-            [ "$(kids_count "$x")" -gt 0 ] && XARGS+=("--exclude-child=^$x/")
+            if [ "$(kids_count "$x")" -gt 0 ] || [[ " ${B_XPAIR[*]-} " == *" $x "* ]]; then
+                XARGS+=("--exclude-child=^$x/")
+            fi
         done <<<"${B_EXCL[$i]}"
     done
     for x in ${B_XRAW[@]+"${B_XRAW[@]}"}; do XARGS+=("--exclude-child=$x"); done
 }
-XARGS=(); B_XRAW=()
+XARGS=(); B_XRAW=(); B_XPAIR=()
 
 # PRZYGOTOWANIE NOŚNIKA (uwaga 15, 2026-10-08): pusty dysk -> pula repliki, przez wsad
 # prepare-media (zpool create -m none -o ashift=12 -o failmode=continue -O compression=zstd, zfs create POOL/BAZA, export).
