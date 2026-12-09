@@ -4268,16 +4268,18 @@ assert_target_block_not_clobbered() {   # <config whose render is about to be in
             # other line is held to the seven rules above. Speaks.
             # B16 (#197): the same monitor with its start (-S) added or moved -- a refreshed
             # snaponly relationship of an older version. Identical but for that one flag.
+            # #224: or its minute moved within the same */N window (remote monitors of one
+            # peer no longer start in the same second) -- the same N, only the start minute.
             case "$line" in
                 *check-snap-age.sh*)
                     local _sn _sp _stwin=""
-                    _sn=$(printf '%s\n' "$line" | sed -E 's/ -S [0-9]+ / /')
+                    _sn=$(printf '%s\n' "$line" | sed -E 's/ -S [0-9]+ / /; s#^(\*|[0-9]+-59)/([0-9]+) #M/\2 #')
                     while IFS= read -r _sp; do
                         [ -n "$_sp" ] || continue
-                        [ "$(printf '%s\n' "$_sp" | sed -E 's/ -S [0-9]+ / /')" = "$_sn" ] && { _stwin="$_sp"; break; }
+                        [ "$(printf '%s\n' "$_sp" | sed -E 's/ -S [0-9]+ / /; s#^(\*|[0-9]+-59)/([0-9]+) #M/\2 #')" = "$_sn" ] && { _stwin="$_sp"; break; }
                     done <<< "$proposed"
                     if [ -n "$_stwin" ]; then
-                        warn "  age monitor: its start (-S) is set or moved, the job itself stays:"
+                        warn "  age monitor: its start (-S) or its minute in the same */N window is set or moved, the job itself stays:"
                         warn "    $line"
                         continue
                     fi ;;

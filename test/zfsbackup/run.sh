@@ -2829,6 +2829,31 @@ else
     bad "clobber: a new label over a DIFFERENT dataset is still a deletion (A5 control)" "rc=$rc out=$out"
 fi
 
+# #224 (Site-A pve2 -> pve1, 2026-12-09): remote monitors of one peer are spread over the
+# minutes of their */N window. Re-rendering the block for ANOTHER relationship moves an
+# installed monitor from */15 to 3-59/15 -- the same job; it must not read as a deletion.
+# Controls: a different N, and a different dataset, are still deletions.
+CLM="$WORK/clobber-minute"; mkdir -p "$CLM/bin"; : > "$CLM/new.conf"
+cat > "$CLM/target.cron" <<'EOF'
+# BEGIN zfs-backup-managed
+*/15 * * * * d=$(/R/check-snap-age.sh -L pve1 -S 1792950987 -K /K "acct@h:hdd/a" "x_hourly_" 90m 150m 2>&1); rc=$?
+# END zfs-backup-managed
+EOF
+for _m224 in "3-59/15|0|moved" "*/15|0|same" "*/10|1|other N" "3-59/15|1|other dataset"; do
+    IFS='|' read -r _ms _mrc _mwhat <<<"$_m224"
+    _mds="hdd/a"; [ "$_mwhat" = "other dataset" ] && _mds="hdd/b"
+    printf '# BEGIN zfs-backup-managed\n%s * * * * d=$(/R/check-snap-age.sh -L pve1 -S 1792950987 -K /K "acct@h:%s" "x_hourly_" 90m 150m 2>&1); rc=$?\n# END zfs-backup-managed\n' "$_ms" "$_mds" > "$CLM/proposal.txt"
+    printf '#!/bin/bash\ncat "%s"\nexit 0\n' "$CLM/target.cron" > "$CLM/bin/crontab"; chmod +x "$CLM/bin/crontab"
+    out=$( PATH="$CLM/bin:$PATH" LOCAL_USER="zfsbackup" bash -c \
+           "source '$ZFSBACKUP'; gencron_as_target() { cat '$CLM/proposal.txt'; }; assert_target_block_not_clobbered '$CLM/new.conf'" 2>&1 ); rc=$?
+    [ "$rc" -ne 0 ] && rc=1
+    if [ "$rc" = "$_mrc" ]; then
+        ok "#224 clobber: a remote monitor $_mwhat ($_ms) -> guard rc $_mrc"
+    else
+        bad "#224 clobber: a remote monitor $_mwhat ($_ms) -> guard rc $_mrc" "rc=$rc out=$out"
+    fi
+done
+
 # THE NORMALIZER IS NARROW, and this is the claim its comment makes: a flag is
 # only a retention flag when it is a whole argument. Two datasets whose NAMES
 # contain the text -- tank/rack-D7 and tank/rack-D3 -- are different datasets,
