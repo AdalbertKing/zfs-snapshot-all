@@ -2364,6 +2364,57 @@ g hold rotpool hd >/dev/null 2>&1
 out="$(g forget rotpool hd)"; rc=$?
 check "HD6 forget: rc 0, the hold file is removed with the rest" "0|" "$rc|$([ -e "$STATE/hd.held-by-operator" ] && echo held)"
 
+# REV-20261209-B02 F1 (round 2): hold does not rewrite a hold that is there, release says what it
+# found and proves what it did, and release is ordered by the run lock like hold.
+# HD10: a second hold. rc 0, outcome already_held, the file byte for byte as it was.
+#       Old code: the file was rewritten (new epoch) and the outcome was 'held'.
+hd_reset
+g hold rotpool hd >/dev/null 2>&1
+printf '%s hd-first-holder\n' "$(( $(date +%s) - 3600 ))" > "$STATE/hd.held-by-operator"
+_hd10_before="$(cat "$STATE/hd.held-by-operator")"
+rm -f "$TMPD/hd.out"
+out="$(MEDIA_OUTCOME="$TMPD/hd.out" g hold rotpool hd)"; rc=$?
+check "HD10 second hold: rc 0, outcome already_held, the hold file untouched" "0|already_held|1" \
+      "$rc|$(head -n 1 "$TMPD/hd.out" 2>/dev/null)|$([ "$(cat "$STATE/hd.held-by-operator")" = "$_hd10_before" ] && echo 1)"
+has "already holds" "$out" && ok "HD10 ...and says the operator already holds it" || bad "HD10 ...says already holds" "$out"
+
+# HD11: release with no hold file. rc 0, outcome not_held, 'nothing to release'.
+#       Old code: no outcome word and the plain 'released' text over nothing.
+hd_reset
+rm -f "$TMPD/hd.out"
+out="$(MEDIA_OUTCOME="$TMPD/hd.out" g release rotpool hd)"; rc=$?
+check "HD11 release with no hold: rc 0, outcome not_held" "0|not_held" "$rc|$(head -n 1 "$TMPD/hd.out" 2>/dev/null)"
+has "nothing to release" "$out" && ok "HD11 ...and says there was nothing to release" || bad "HD11 ...says nothing to release" "$out"
+
+# HD12: the hold file cannot be removed (a non-empty directory of that name: rm -f fails, as root too).
+#       rc 2, outcome failed, 'STILL held', the path is still there. Old code: rc 0 and 'released'.
+hd_reset
+mkdir -p "$STATE/hd.held-by-operator"; : > "$STATE/hd.held-by-operator/x"
+rm -f "$TMPD/hd.out"
+out="$(MEDIA_OUTCOME="$TMPD/hd.out" g release rotpool hd)"; rc=$?
+check "HD12 release over a hold that cannot be removed: rc 2, outcome failed, the path remains" "2|failed|1" \
+      "$rc|$(head -n 1 "$TMPD/hd.out" 2>/dev/null)|$([ -e "$STATE/hd.held-by-operator" ] && echo 1)"
+has "STILL held" "$out" && ok "HD12 ...and says the medium is STILL held" || bad "HD12 ...says STILL held" "$out"
+rm -rf "$STATE/hd.held-by-operator"
+
+# HD13: release waits for the run lock. Another process holds hd.running.lock for 3 s; the release
+#       must take >= 2 s, then succeed and remove the file. Old code: release took no lock (~0 s).
+hd_reset
+g hold rotpool hd >/dev/null 2>&1
+if ! command -v flock >/dev/null 2>&1; then
+    echo "SKIP HD13: no flock on this host"
+else
+    flock "$STATE/hd.running.lock" sleep 3 & HD13_PID=$!
+    sleep 0.5
+    _t0=$(date +%s)
+    out="$(g release rotpool hd)"; rc=$?
+    _t1=$(date +%s)
+    wait "$HD13_PID" 2>/dev/null
+    [ $(( _t1 - _t0 )) -ge 2 ] && _hd13_slow=1 || _hd13_slow=0
+    check "HD13 release while the run lock is taken: waited >= 2 s, rc 0, the file is gone" "1|0|" \
+          "$_hd13_slow|$rc|$([ -e "$STATE/hd.held-by-operator" ] && echo held)"
+fi
+
 # ---------------------------------------------------------------------------
 # #D6b (field 2026-12-09): a resumed scrub ends "scrub repaired 0B in 213503982313813 days
 # 09:16:11 with 0 errors on Thu Jan  1 01:00:00 1970". An end before 2000 made the scrub due on
