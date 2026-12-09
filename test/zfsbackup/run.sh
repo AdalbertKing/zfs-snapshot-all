@@ -6780,7 +6780,9 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # 18/27 since 2026-11-29 (owner note #46b): stop-replica -- the same read, a READER.
 # 18/28 since 2026-12-04 (audit A-B4): save-profile --from-relation -- reads the relationship's
 # block from its own config, aimed like the others (a READER, no install).
-if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 28 ]; then
+# 18/29 since 2026-12-09 (#D5): media-attach/media-detach -- reads the replica's medium from
+# its config, aimed like scrub-media (a READER, no install).
+if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 29 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \
@@ -16013,6 +16015,148 @@ else
     bad "removereplica U169/U178" "plan: $p1" "gate1: $g1" "install: $p2" "gate2: $g2"
 fi
 unset U169_LOG
+# #D5 (owner 2026-12-09): media-attach / media-detach NAME [--yes]. The stub gate logs its
+# arguments and MEDIA_OPERATOR and answers each verb with a scripted rc. On the code before the
+# verb existed cmd_media_hold is "command not found" (rc 127): no case below can pass there.
+mkdir -p "$MG/gh"
+cat > "$MG/gh/zfs-media-gate.sh" <<'GATE'
+#!/bin/sh
+echo "$* MO=${MEDIA_OPERATOR:-0}" >> "$H_LOG"
+case "$1" in
+    hold)   exit "${H_HOLD:-0}" ;;
+    attach) exit "${H_ATTACH:-0}" ;;
+    detach) exit "${H_DETACH:-0}" ;;
+    status) echo "2026-12-09 10:00:00 - the operator holds 'hm'" >&2; exit 0 ;;
+esac
+exit 0
+GATE
+chmod +x "$MG/gh/zfs-media-gate.sh"
+printf '[defaults]\n\thost_label = h\n\n[replica:hm]\n\tdst = repl/replica\n\tmedia = removable\n\tmedia_guids = 4242,777\n\n[replica:hf]\n\tdst = hdd2/replica\n\tmedia = fixed\n' > "$MG/h.conf"
+export H_LOG="$MG/h.log"
+uh() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/gh"; unset MEDIA_OPERATOR
+    cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE="$MG/h.conf"; }
+    cmd_media_hold "$@" ) 2>&1; echo "rc=$?"; }
+hlog() { grep -v '^status ' "$H_LOG"; }   # detach asks `status` first; its answer is not under test
+# (a) no --yes: the plan only, the gate is not called (a gate call would hold or import a disk)
+: > "$H_LOG"; o1=$(uh attach hm); g1=$(cat "$H_LOG"); : > "$H_LOG"; o2=$(uh detach hm); g2=$(cat "$H_LOG")
+if printf '%s\n' "$o1" | grep -q '^plan only' && printf '%s\n' "$o1" | grep -qx 'rc=0' && [ -z "$g1" ] \
+   && printf '%s\n' "$o2" | grep -q '^plan only' && printf '%s\n' "$o2" | grep -qx 'rc=0' && [ -z "$g2" ]; then
+    ok "media-attach/detach #D5 (a): without --yes only the plan, the gate is never called"
+else
+    bad "media-attach/detach #D5 (a): plan only" "attach: $o1" "gate: $g1" "detach: $o2" "gate: $g2"
+fi
+# (b) --yes attach: hold first, then attach as the operator (MEDIA_OPERATOR=1) of the replica's dataset and GUIDs
+: > "$H_LOG"; o1=$(uh attach hm --yes); g1=$(hlog)
+if [ "$g1" = "hold repl hm MO=0
+attach repl hm --dataset repl/replica --guids 4242,777 MO=1" ] && printf '%s\n' "$o1" | grep -qx 'rc=0'; then
+    ok "media-attach #D5 (b): hold, then attach with MEDIA_OPERATOR=1 --dataset repl/replica --guids 4242,777"
+else
+    bad "media-attach #D5 (b): order and arguments" "log: $g1" "out: $o1"
+fi
+# (c) the gate refuses the hold (rc 75: a copy runs now): refusal with the reason, attach never called
+: > "$H_LOG"; o1=$(H_HOLD=75 uh attach hm --yes); g1=$(hlog)
+if [ "$g1" = "hold repl hm MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q "a copy of 'hm' is running now"; then
+    ok "media-attach #D5 (c): hold rc 75 -> refused (a copy is running now), no attach call"
+else
+    bad "media-attach #D5 (c): hold rc 75" "log: $g1" "out: $o1"
+fi
+# (d) attach rc 1 (disk not in the slot): the hold is released again (--quiet), the message says so
+: > "$H_LOG"; o1=$(H_ATTACH=1 uh attach hm --yes); g1=$(hlog)
+if [ "$g1" = "hold repl hm MO=0
+attach repl hm --dataset repl/replica --guids 4242,777 MO=1
+release repl hm --quiet MO=0" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'is not in the slot'; then
+    ok "media-attach #D5 (d): attach rc 1 -> release called, 'is not in the slot'"
+else
+    bad "media-attach #D5 (d): attach rc 1" "log: $g1" "out: $o1"
+fi
+# (e) detach that fails (pool busy, rc 2): the hold STAYS -- no release call, refusal
+: > "$H_LOG"; o1=$(H_DETACH=2 uh detach hm --yes); g1=$(hlog)
+if [ "$g1" = "detach repl hm MO=1" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q 'the hold stays'; then
+    ok "media-detach #D5 (e): detach rc 2 -> the hold stays, no release call"
+else
+    bad "media-detach #D5 (e): detach rc 2" "log: $g1" "out: $o1"
+fi
+# (f) detach ok: detach as the operator, then release
+: > "$H_LOG"; o1=$(uh detach hm --yes); g1=$(hlog)
+if [ "$g1" = "detach repl hm MO=1
+release repl hm MO=0" ] && printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q "'hm' is released"; then
+    ok "media-detach #D5 (f): detach with MEDIA_OPERATOR=1, then release"
+else
+    bad "media-detach #D5 (f): detach ok" "log: $g1" "out: $o1"
+fi
+# (g) a replica on a fixed disk: refused for both verbs, the gate is not called
+: > "$H_LOG"; o1=$(uh attach hf --yes); o2=$(uh detach hf --yes); g1=$(cat "$H_LOG")
+if [ -z "$g1" ] && ! printf '%s\n' "$o1" | grep -qx 'rc=0' && ! printf '%s\n' "$o2" | grep -qx 'rc=0' \
+   && printf '%s' "$o1" | grep -q 'is not on a removable medium' && printf '%s' "$o2" | grep -q 'is not on a removable medium'; then
+    ok "media-attach/detach #D5 (g): a fixed-disk replica is refused, the gate is not called"
+else
+    bad "media-attach/detach #D5 (g): fixed replica" "attach: $o1" "detach: $o2" "gate: $g1"
+fi
+# (h) list-replicas --json: "held" = the first field (epoch) of <MEDIA_STATE_DIR>/<name>.held-by-operator
+# as '%Y-%m-%d %H:%M'; no file -> "". (Before: the field was not in the JSON at all.)
+mkdir -p "$MG/hst"; rm -f "$MG/hst"/*
+uhl() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/gh"; export MEDIA_STATE_DIR="$MG/hst"
+    zpool() { return 1; }
+    cmd_list_replicas --json --config="$MG/c.conf" ) 2>&1; }
+l1=$(uhl); echo "1800000000 held-test" > "$MG/hst/mg.held-by-operator"; l2=$(uhl)
+want_held=$(date -d "@1800000000" '+%Y-%m-%d %H:%M')
+if printf '%s' "$l1" | grep -qE '"name":"mg"[^}]*"held":""' \
+   && [ -n "$want_held" ] && printf '%s' "$l2" | grep -qF "\"held\":\"$want_held\""; then
+    ok "listreplicas #D5 (h): held = the date of <name>.held-by-operator; no file -> empty"
+else
+    bad "listreplicas #D5 (h): held" "no file: $l1" "file: $l2" "want: $want_held"
+fi
+unset H_LOG
+# #D7 (field 2026-12-09): a LOCAL add-source of a relation run by a delegated account grants that
+# account zfs permissions on the new dataset BEFORE installing; a failing grant changes nothing.
+# No local add-source fixture lives in this suite (those are in test/localbackup), so the closest
+# one is built here: local_source_change with its collaborators stubbed (as sd_allow does for
+# set-datasets), a one-source "migawki lokalne" config, the stub log recording zfs and INSTALL.
+LS="$WORK/lsrc"; rm -rf "$LS"; mkdir -p "$LS"
+ls_conf() { printf '[defaults]\n\thost_label = h\n\n[dataset:hdd/a]\n\t# managed-by: zfs-backup.sh local-backup source=hdd/a\n\tnotify       = local-a\n' > "$LS/c.conf"; : > "$LS/calls"; }
+lsrc() {   # <yes 0|1> -> output + "rc=N"; LS_USER = the delegated account ("" = root), LS_ALLOW_RC = rc of zfs allow
+    ( source "$ZFSBACKUP"
+      client_conf_path() { echo "$LS/lsr.rec"; }
+      record_load() { STATE=active; CLIENT_TARGET=""; MANAGED_DATASETS=""; CRON_CONFIG="$LS/c.conf"; LOCAL_USER="${LS_USER:-}"; }
+      cron_context_resolve() { CRON_CTX_FILE="$LS/c.conf"; CRON_CTX_USER="${LS_USER:-}"; }
+      assert_cron_config_matches_installed() { :; }
+      tiers_side_sections() { echo '[dataset:hdd/a]'; }
+      assert_no_coverage_overlap() { :; }; warn_remote_collector_scope() { :; }
+      workfile_track() { :; }; gencron_as_target() { return 0; }; show_activation_proposal() { :; }
+      record_replace_fields() { return 0; }
+      atomic_replace_and_install() { echo INSTALL >> "$LS/calls"; mv -f "$2" "$1"; }
+      zfs() { case "$1" in list) return 0 ;; allow) echo "zfs $*" >> "$LS/calls"; return "${LS_ALLOW_RC:-0}" ;; esac; return 1; }
+      local_source_change add lsr hdd/new "$1" ) 2>&1; echo "rc=$?"; }
+perms=$( source "$ZFSBACKUP"; printf '%s' "$ZFS_PERMS_LOCAL_RECEIVE" )
+# (i) delegated relation: the plan names the grant and changes nothing; --yes grants first, installs second
+ls_conf; sum0=$(cksum < "$LS/c.conf")
+p1=$(LS_USER=zfsbackup lsrc 0); c1=$(cat "$LS/calls"); sum1=$(cksum < "$LS/c.conf")
+ls_conf; i1=$(LS_USER=zfsbackup lsrc 1); c2=$(cat "$LS/calls")
+if printf '%s' "$p1" | grep -q "Delegation: 'zfsbackup' gets zfs permissions on hdd/new" && [ -z "$c1" ] && [ "$sum0" = "$sum1" ] \
+   && [ "$c2" = "zfs allow -u zfsbackup $perms -- hdd/new
+INSTALL" ] && printf '%s\n' "$i1" | grep -qx 'rc=0' && grep -qxF '[dataset:hdd/new]' "$LS/c.conf"; then
+    ok "addsource #D7 (i): a delegated local relation -- the plan names the grant, --yes runs 'zfs allow -u <account>' on the new dataset BEFORE the install"
+else
+    bad "addsource #D7 (i): delegated grant" "plan: $p1" "plan calls: $c1" "yes calls: $c2" "yes: $i1"
+fi
+# (j) the grant fails: refusal 'NOTHING was changed', no install, the config byte for byte as it was
+ls_conf; sum0=$(cksum < "$LS/c.conf")
+j1=$(LS_USER=zfsbackup LS_ALLOW_RC=1 lsrc 1); c3=$(cat "$LS/calls"); sum1=$(cksum < "$LS/c.conf")
+if ! printf '%s\n' "$j1" | grep -qx 'rc=0' && printf '%s' "$j1" | grep -q 'NOTHING was changed' \
+   && [ "$c3" = "zfs allow -u zfsbackup $perms -- hdd/new" ] && [ "$sum0" = "$sum1" ]; then
+    ok "addsource #D7 (j): zfs allow failing -> refused, NOTHING was changed, no install, the config untouched"
+else
+    bad "addsource #D7 (j): failing grant" "out: $j1" "calls: $c3" "cksum: $sum0 / $sum1"
+fi
+# (k) control (this one passes on the old code too): a relation of root has no account -- no zfs allow, installed as before
+ls_conf; k1=$(LS_USER= lsrc 1); c4=$(cat "$LS/calls")
+if [ "$c4" = "INSTALL" ] && ! printf '%s' "$k1" | grep -q 'Delegation:' && printf '%s\n' "$k1" | grep -qx 'rc=0' \
+   && grep -qxF '[dataset:hdd/new]' "$LS/c.conf"; then
+    ok "addsource #D7 (k): a root (no account) local relation -- no zfs allow, no Delegation line, installed"
+else
+    bad "addsource #D7 (k): root relation" "out: $k1" "calls: $c4"
+fi
+rm -rf "$LS"
 rm -rf "$MG"
 
 # add-replica --passive (owner note 20, 2026-10-08): the section says passive = yes
