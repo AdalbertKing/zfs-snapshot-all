@@ -10249,29 +10249,65 @@ cmd_media_hold() {
         echo "plan only. Re-run with --yes to do it. Nothing was changed."
         return 0
     fi
+    # REV-20261209-B02 F1: one operator transition at a time per replica. Without this lock a
+    # second media-attach could take the first one's hold and end it on its own failure, while
+    # the first operator is still restoring from the pool. The gate's run lock (hold, release)
+    # still orders each step against scheduled runs; this one orders whole transitions.
+    local sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" out o mine=0
+    mkdir -p "$sd" 2>/dev/null || :
+    out="$sd/$name.operator.outcome"
+    exec 7>>"$sd/$name.operator.lock" || die "media-$how: cannot open $sd/$name.operator.lock -- nothing was changed"
+    flock -w 30 7 || die "media-$how: another media-attach or media-detach of '$name' is running -- nothing was changed; run it again when that one ends"
     if [ "$how" = attach ]; then
-        bash "$gate" hold "$pool" "$name"; rc=$?
+        : > "$out" 2>/dev/null || die "media-attach: cannot write $out -- nothing was changed"
+        MEDIA_OUTCOME="$out" bash "$gate" hold "$pool" "$name"; rc=$?
         case "$rc" in
             0) ;;
             75) die "media-attach: a copy of '$name' is running now -- wait for it to end, or stop it: zfs-backup.sh stop-replica $name" ;;
             *) die "media-attach: '$name' could not be held (gate rc=$rc) -- nothing was imported" ;;
         esac
+        o=$(head -n 1 "$out" 2>/dev/null)
+        case "$o" in
+            held) mine=1 ;;
+            already_held) ;;
+            *) die "media-attach: the gate did not say whether '$name' is held (outcome '${o:-none}') -- nothing was imported" ;;
+        esac
         MEDIA_OPERATOR=1 bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; rc=$?
         if [ "$rc" -ne 0 ]; then
-            bash "$gate" release "$pool" "$name" --quiet || :
+            # A pool that is imported after a failed attach (a key that did not load, a wrong
+            # dataset) is still a pool the operator may be working in: the hold stays.
+            if zpool list -H -o name "$pool" >/dev/null 2>&1; then
+                die "media-attach: '$pool' of '$name' could not be attached (gate rc=$rc, reason above), but the pool is imported -- the hold stays, scheduled copies of '$name' still skip it. Fix the cause and run media-attach again, or put it away: zfs-backup.sh media-detach $name"
+            fi
+            if [ "$mine" -ne 1 ]; then
+                [ "$rc" -eq 1 ] && die "media-attach: the medium '$pool' of '$name' is not in the slot -- the hold from before this call stays (media-detach ends it)"
+                die "media-attach: the medium '$pool' of '$name' could not be attached (gate rc=$rc, reason above) -- the hold from before this call stays (media-detach ends it)"
+            fi
+            bash "$gate" release "$pool" "$name" || die "media-attach: '$pool' of '$name' could not be attached (gate rc=$rc), and the hold this call made could not be ended -- scheduled copies of '$name' still skip it; run: zfs-backup.sh media-detach $name"
             [ "$rc" -eq 1 ] && die "media-attach: the medium '$pool' of '$name' is not in the slot -- insert one of its disks and try again"
             die "media-attach: the medium '$pool' of '$name' could not be attached (gate rc=$rc, reason above) -- nothing is held"
         fi
         echo "media-attach: '$pool' is attached and held. Browse or restore from it; then: zfs-backup.sh media-detach $name"
         return 0
     fi
-    [ -n "$(bash "$gate" status "$pool" "$name" 2>&1 | grep -F 'the operator holds')" ] \
-        || warn "media-detach: '$name' was not held by the operator -- exporting only what media-attach imported"
-    MEDIA_OPERATOR=1 bash "$gate" detach "$pool" "$name"; rc=$?
-    if [ "$rc" -ne 0 ]; then
-        die "media-detach: '$pool' was not exported (gate rc=$rc, reason above) -- the hold stays, scheduled copies still skip. Close what uses the pool (a shell inside its mount, a browse window) and run media-detach again."
-    fi
-    bash "$gate" release "$pool" "$name" || :
+    # media-detach ends only an operator's hold; a pool imported by hand is exported by hand.
+    [ -e "$sd/$name.held-by-operator" ] \
+        || die "media-detach: '$name' is not held by the operator -- nothing was done. A pool imported by hand is exported by hand: zpool export $pool"
+    : > "$out" 2>/dev/null || die "media-detach: cannot write $out -- nothing was changed"
+    MEDIA_OPERATOR=1 MEDIA_OUTCOME="$out" bash "$gate" detach "$pool" "$name"; rc=$?
+    [ "$rc" -eq 0 ] || die "media-detach: '$pool' was not exported (gate rc=$rc, reason above) -- the hold stays, scheduled copies still skip. Close what uses the pool (a shell inside its mount, a browse window) and run media-detach again."
+    o=$(head -n 1 "$out" 2>/dev/null)
+    # The hold ends only when the pool is put away (or already gone). Every other rc-0 answer
+    # of the gate leaves the pool imported, and ending the hold then would let the next
+    # scheduled copy write to a pool the operator may still be using.
+    case "$o" in
+        exported|already_gone|gone_while_held) ;;
+        busy)       die "media-detach: a copy of '$name' holds '$pool' -- nothing was exported and the hold stays. Run media-detach again when the copy ends." ;;
+        left_alone) die "media-detach: '$pool' was not imported by media-attach (it was imported before) -- it stays imported and the hold stays. Export it yourself (zpool export $pool), then run media-detach again." ;;
+        *)          die "media-detach: the gate gave no export result (outcome '${o:-none}') -- '$pool' may still be imported; the hold stays." ;;
+    esac
+    bash "$gate" release "$pool" "$name"; rc=$?
+    [ "$rc" -eq 0 ] || die "media-detach: '$pool' is put away, but the hold could not be ended (gate rc=$rc) -- scheduled copies of '$name' still skip it; run media-detach again"
     echo "media-detach: '$name' is released"
     return 0
 }
@@ -18308,10 +18344,18 @@ local_source_change() {   # <add|remove> <name> <dataset> <yes 0|1>
     fi
     if [ "$how" = add ] && [ -n "$grant_user" ]; then
         zfs allow -u "$grant_user" "$ZFS_PERMS_LOCAL_RECEIVE" -- "$ds" \
-            || { rm -f "$workfile"; die "add-source: zfs allow on '$ds' for '$grant_user' failed -- NOTHING was changed"; }
+            || { rm -f "$workfile"; die "add-source: zfs allow on '$ds' for '$grant_user' failed -- the config and cron were not changed"; }
     fi
     EDIT_RELATION_NAME="$name"
-    atomic_replace_and_install "$cronfile" "$workfile" || return $?
+    # REV-20261209-B02 F2: the grant is made before the install; an install that fails leaves
+    # it in place, and that is said rather than "nothing changed".
+    local _inst_rc=0
+    atomic_replace_and_install "$cronfile" "$workfile" || _inst_rc=$?
+    if [ "$_inst_rc" -ne 0 ]; then
+        [ "$how" = add ] && [ -n "$grant_user" ] && \
+            warn "add-source: the config was not installed, but '$grant_user' keeps the zfs permissions granted on '$ds' above (remove them: zfs unallow -u $grant_user $ds)"
+        return "$_inst_rc"
+    fi
     # The record follows the config: its source list, and its COPIES (MANAGED_DATASETS,
     # what delete-relation --destroy-copies destroys) -- a removed source's copy stays on
     # this host but is no longer this relationship's to destroy.
