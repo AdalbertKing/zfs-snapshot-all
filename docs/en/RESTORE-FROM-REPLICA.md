@@ -22,11 +22,18 @@ unplugged.
 ## 2. Connect
 
 ```
-zfs-media-gate.sh attach repl weekly
+zfs-backup.sh media-attach weekly --yes
 ```
 
-The exit codes mean three different things: `0` the medium is there, `1` **it is not
-there, and that is not an error**, `2` something is wrong and a human is needed.
+In the GUI: **F6 Replica**, select the replica, **F9** (Attach/detach). The "Restore from disk" window
+(F4, F9) offers the attach by itself when a replica's medium is in the slot and its pool is not
+imported, and asks at the end whether to detach it.
+
+`media-attach` imports the medium's pool (only a disk of this replica, by GUID) and loads the key of an
+encrypted medium from its file on this host. From then on **the operator holds it**: the replica's
+scheduled copy skips its run (copies nothing, exports nothing), F6 shows "held by operator", and the age
+monitor alerts as for any medium that stopped getting copies. While a copy is running, `media-attach`
+refuses -- wait for it, or stop it (`stop-replica`).
 
 ## 3. See what lies on it
 
@@ -36,8 +43,9 @@ zfs list -H -o name -r repl/replica | head -30
 
 ## 3a. The key of an encrypted medium
 
-`zfs-media-gate.sh attach` imports the pool but **does not load the key**. `restore --from-copy`
-does it itself, after the confirmation (without `--yes`) and before anything else: first from the medium's key file on this host (the one
+`media-attach` loads the key from the medium's key file on this host (the one `prepare-media` saved);
+without that file it refuses. Then import the pool by hand (`zpool import <pool>`), and
+`restore --from-copy` loads the key itself, after the confirmation (without `--yes`) and before anything else: first from the medium's key file on this host (the one
 `prepare-media` saved), then from `--key-file=PATH`, and when there is none -- it asks for the key
 (typed without echo) or for a file path. A key loaded by the restore is unloaded at the end.
 
@@ -79,18 +87,20 @@ zero.
 
 ## 4c. The same from the GUI
 
-After `attach` (section 2): **F4 Kopie** (copies), the row ".. [browse]" at the top of the list (a pool outside relations and replicas, e.g. a disk attached to this host). Enter
+After the attach (section 2): **F4 Kopie** (copies), the row ".. [browse]" at the top of the list (a pool outside relations and replicas, e.g. a disk attached to this host). Enter
 browses it (a snapshot mounted read-only, mc), F9 restores through the same windows as for a relation's copy
 (dataset, target, snapshot, plan, Run). The row says "import the pool first" until the pool is imported.
 
 ## 5. Disconnect
 
 ```
-zfs-media-gate.sh detach repl weekly
+zfs-backup.sh media-detach weekly --yes
 ```
 
-It exports **only if it imported itself** — a pool brought up manually will not be
-taken from under the operator.
+In the GUI: **F6 Replica**, **F9**. It exports **only if `media-attach` imported the pool** — a pool
+brought up manually will not be taken from under the operator -- and ends the hold: the next scheduled
+copy runs as usual. When the export fails (a shell inside the mount point, an open browse window), the
+hold stays and copies keep waiting; close what uses the pool and run it again.
 
 ## Good to know
 

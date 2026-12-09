@@ -1584,7 +1584,11 @@ guid=%s
     media_preflight new
 
     attach_pin_ok "$_ag" || attach_pin_refuse "$_ag" new
-    say "imported '$POOL' for '$LABEL' -- this run will export it again when it is done."
+    if [ "${MEDIA_OPERATOR:-0}" = 1 ]; then
+        say "imported '$POOL' for '$LABEL' -- the operator's media-detach exports it again."
+    else
+        say "imported '$POOL' for '$LABEL' -- this run will export it again when it is done."
+    fi
     publish_guid "$_ag"
     emit imported; exit 0
     ;;

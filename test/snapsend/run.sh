@@ -532,6 +532,16 @@ run_get_out -e "$GNOM2" "$LOCALPULL"
 check "snapget -e with no -m: does NOT warn" "0" "$(printf '%s' "$OUT" | grep -c 'no -m given')"
 check "snapget -e with no -m: the pre-existing snapshot was the one pulled" \
       "made_by_something_else" "$(snaps_of "$PULLED/$POOL/gnom2")"
+# #D6c (2026-12-09): the completion line names the stream kind and its size -- a replica
+# run's log said only "Transfer completed successfully" (field, a 3 h dataset unexplained).
+# Before: the line ended at "successfully", so both greps below found 0.
+check "snapget #D6c: a first copy says full and its size" "1" \
+      "$(printf '%s' "$OUT" | grep -cE 'Transfer completed successfully \(full, ([0-9.]+ [KMGTP]?i?B|size not measured)\)')"
+zfs snapshot "${GNOM2}@made_by_something_else_2"
+tick
+run_get_out -e "$GNOM2" "$LOCALPULL"
+check "snapget #D6c: the next copy says incremental from its base" "1" \
+      "$(printf '%s' "$OUT" | grep -cF 'Transfer completed successfully (incremental from made_by_something_else,')"
 check "snapget: a doomed run does not create the local target" "no" \
       "$(zfs list -H -o name "$PULLED/$POOL/pullnomatch" >/dev/null 2>&1 && echo yes || echo no)"
 
