@@ -2897,6 +2897,24 @@ for _a226 in "--yes" "--plan"; do
     fi
 done
 
+# #95 (owner 2026-12-09): the source package's revision against the collector's own.
+# Short ids at different lengths are the same commit; equal RELEASE-OF is the same code;
+# an unknown side is null (no warning), not false.
+for _c95 in "bab4f8a||bab4f8ae||true|same commit, shorter id" \
+            "ccb8667||bab4f8a|ede8735bc057|false|another commit" \
+            "1111111|ede8735bc057|2222222|ede8735bc057|true|two release commits of one dev revision" \
+            "||bab4f8a||null|source revision unknown" \
+            "bab4f8a|||  |null|own revision unknown"; do
+    IFS='|' read -r _s1 _s2 _o1 _o2 _want _what <<<"$_c95"
+    _o2="${_o2// /}"
+    _got=$(bash -c "source '$ZFSBACKUP'; pkg_rev_same '$_s1' '$_s2' '$_o1' '$_o2'" 2>&1)
+    if [ "$_got" = "$_want" ]; then
+        ok "#95 pkg_rev_same: $_what -> $_want"
+    else
+        bad "#95 pkg_rev_same: $_what -> $_want" "got=$_got"
+    fi
+done
+
 # THE NORMALIZER IS NARROW, and this is the claim its comment makes: a flag is
 # only a retention flag when it is a whole argument. Two datasets whose NAMES
 # contain the text -- tank/rack-D7 and tank/rack-D3 -- are different datasets,

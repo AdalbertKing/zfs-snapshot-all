@@ -17537,7 +17537,7 @@ apt_main_archive_pins() {
 
 source_probe() {   # <host> <port> -> sets PROBE_* ; returns 0 when ssh answered
     local host="$1" port="$2" out rc=0
-    PROBE_SSH_ERR=""; PROBE_HOSTNAME=""; PROBE_POOLS=""; PROBE_ZFS=0; PROBE_GIT=0; PROBE_APT=0; PROBE_SUDO=0; PROBE_DIR=""; PROBE_PKG=""; PROBE_REV=""
+    PROBE_SSH_ERR=""; PROBE_HOSTNAME=""; PROBE_POOLS=""; PROBE_ZFS=0; PROBE_GIT=0; PROBE_APT=0; PROBE_SUDO=0; PROBE_DIR=""; PROBE_PKG=""; PROBE_REV=""; PROBE_RELOF=""
     # DIR= is what stands in the way of a clone when there is no package: a
     # non-empty directory (old zfs-snapshot-all scripts without .git, found on
     # a first install, 2026-11-04) or a file. An empty directory is fine for git clone.
@@ -17545,7 +17545,7 @@ source_probe() {   # <host> <port> -> sets PROBE_* ; returns 0 when ssh answered
     # the scripts (zfs-backup.sh included, no .git) is not a package -- taken for
     # one, the wizard skipped the busy-directory window and the join's git init
     # failed inside it, leaving a half-created relation (install test, 2026-11-05).
-    out=$(rux_root_ssh "$host" "$port" "echo HOSTNAME=\$(hostname); command -v zfs >/dev/null 2>&1 && echo ZFS=yes; command -v git >/dev/null 2>&1 && echo GIT=yes; command -v apt-get >/dev/null 2>&1 && echo APT=yes; command -v sudo >/dev/null 2>&1 && { command -v visudo >/dev/null 2>&1 || [ -x /usr/sbin/visudo ] || [ -x /sbin/visudo ]; } && echo SUDO=yes; if [ -d '$SOURCE_REPO_DIR' ]; then [ -z \"\$(ls -A '$SOURCE_REPO_DIR' 2>/dev/null)\" ] || echo DIR=notempty; elif [ -e '$SOURCE_REPO_DIR' ]; then echo DIR=notadir; fi; zpool list -H -o name,size,free 2>/dev/null | while IFS=\$(printf '\\t') read -r n sz fr; do echo POOL=\$n,\$sz,\$fr; done; [ -x '$SOURCE_REPO_DIR/zfs-backup.sh' ] && [ -e '$SOURCE_REPO_DIR/.git' ] && { echo PKG=$SOURCE_REPO_DIR; echo REV=\$(git -C '$SOURCE_REPO_DIR' rev-parse --short HEAD 2>/dev/null); }; echo PROBE=done" 2>&1) || rc=$?
+    out=$(rux_root_ssh "$host" "$port" "echo HOSTNAME=\$(hostname); command -v zfs >/dev/null 2>&1 && echo ZFS=yes; command -v git >/dev/null 2>&1 && echo GIT=yes; command -v apt-get >/dev/null 2>&1 && echo APT=yes; command -v sudo >/dev/null 2>&1 && { command -v visudo >/dev/null 2>&1 || [ -x /usr/sbin/visudo ] || [ -x /sbin/visudo ]; } && echo SUDO=yes; if [ -d '$SOURCE_REPO_DIR' ]; then [ -z \"\$(ls -A '$SOURCE_REPO_DIR' 2>/dev/null)\" ] || echo DIR=notempty; elif [ -e '$SOURCE_REPO_DIR' ]; then echo DIR=notadir; fi; zpool list -H -o name,size,free 2>/dev/null | while IFS=\$(printf '\\t') read -r n sz fr; do echo POOL=\$n,\$sz,\$fr; done; [ -x '$SOURCE_REPO_DIR/zfs-backup.sh' ] && [ -e '$SOURCE_REPO_DIR/.git' ] && { echo PKG=$SOURCE_REPO_DIR; echo REV=\$(git -C '$SOURCE_REPO_DIR' rev-parse --short HEAD 2>/dev/null); echo RELOF=\$(head -c 12 '$SOURCE_REPO_DIR/RELEASE-OF' 2>/dev/null); }; echo PROBE=done" 2>&1) || rc=$?
     if [ "$rc" -ne 0 ] || ! printf '%s\n' "$out" | grep_q '^PROBE=done$'; then
         # OpenSSH ends its diagnostics with CR LF. A raw CR inside a JSON string
         # is INVALID JSON and json_escape (a frozen twin) does not escape it, so
@@ -17567,6 +17567,7 @@ source_probe() {   # <host> <port> -> sets PROBE_* ; returns 0 when ssh answered
             POOL=*)     PROBE_POOLS="${PROBE_POOLS}${PROBE_POOLS:+ }${line#*=}" ;;
             PKG=*)      PROBE_PKG="${line#*=}" ;;
             REV=*)      PROBE_REV="${line#*=}" ;;
+            RELOF=*)    PROBE_RELOF="${line#*=}" ;;
         esac
     done <<PRB
 $out
@@ -17594,6 +17595,25 @@ source_host_args() {   # <verb> "$@" -> sets SRC_HOST SRC_PORT SRC_JSON SRC_YES
     [ -n "$SRC_PORT" ] || SRC_PORT=22
 }
 
+# #95 (owner 2026-12-09, "#95 ma ostrzegać"): the collector runs the source's own
+# package (deploy.sh --commit-scope / --leave at add-source and removal); a package of
+# another revision was shown as "All present". pkg_rev_same <src rev> <src release-of>
+# <own rev> <own release-of> -> true | false | null (null: a side is unknown).
+# Short ids are compared as prefixes: `rev-parse --short` grows with the repository,
+# so two hosts can print the same commit at different lengths. RELEASE-OF names the
+# development revision a release was built from -- equal there is the same code.
+pkg_rev_same() {
+    local sr="$1" sl="$2" cr="$3" cl="$4"
+    { [ -n "$sr" ] && [ -n "$cr" ]; } || { echo null; return 0; }
+    case "$sr" in "$cr"*) echo true; return 0 ;; esac
+    case "$cr" in "$sr"*) echo true; return 0 ;; esac
+    if [ -n "$sl" ] && [ -n "$cl" ]; then
+        case "$sl" in "$cl"*) echo true; return 0 ;; esac
+        case "$cl" in "$sl"*) echo true; return 0 ;; esac
+    fi
+    echo false
+}
+
 cmd_check_source() {
     source_host_args check-source "$@"
     [ "$SRC_JSON" -eq 1 ] || die "check-source: this reader speaks JSON only -- pass --json"
@@ -17609,8 +17629,13 @@ cmd_check_source() {
         first=0
         printf '{"name":"%s","size":"%s","free":"%s"}' "$(json_escape "$n")" "$(json_escape "$sz")" "$(json_escape "$fr")"
     done
-    printf ']},"package":{"ok":%s,"path":"%s","rev":"%s"},"git":%s,"apt":%s,"sudo":%s,"repo_dir":"%s","repo_dir_blocked":"%s"}\n' \
+    local own_rev own_rel same=null
+    own_rev=$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null) || own_rev=""
+    own_rel=$(head -c 12 "$SCRIPT_DIR/RELEASE-OF" 2>/dev/null) || own_rel=""
+    [ -n "$PROBE_PKG" ] && same=$(pkg_rev_same "$PROBE_REV" "$PROBE_RELOF" "$own_rev" "$own_rel")
+    printf ']},"package":{"ok":%s,"path":"%s","rev":"%s","release_of":"%s","same_as_collector":%s},"collector":{"rev":"%s","release_of":"%s"},"git":%s,"apt":%s,"sudo":%s,"repo_dir":"%s","repo_dir_blocked":"%s"}\n' \
         "$([ -n "$PROBE_PKG" ] && echo true || echo false)" "$(json_escape "$PROBE_PKG")" "$(json_escape "$PROBE_REV")" \
+        "$(json_escape "$PROBE_RELOF")" "$same" "$(json_escape "$own_rev")" "$(json_escape "$own_rel")" \
         "$([ "$PROBE_GIT" -eq 1 ] && echo true || echo false)" "$([ "$PROBE_APT" -eq 1 ] && echo true || echo false)" \
         "$([ "$PROBE_SUDO" -eq 1 ] && echo true || echo false)" "$(json_escape "$SOURCE_REPO_DIR")" "$([ -z "$PROBE_PKG" ] && json_escape "$PROBE_DIR")"
 }
