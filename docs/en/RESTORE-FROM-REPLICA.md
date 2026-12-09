@@ -100,7 +100,7 @@ zfs-backup.sh media-detach weekly --yes
 In the GUI: **F6 Replica**, **F9**. It exports **only if `media-attach` imported the pool** — a pool
 brought up manually will not be taken from under the operator -- and ends the hold: the next scheduled
 copy runs as usual. When the export fails (a shell inside the mount point, an open browse window), the
-hold stays and copies keep waiting; close what uses the pool and run it again.
+hold stays and copies keep waiting; close what uses the pool and run it again. A pool imported by hand before `media-attach` also stays, and the hold with it: export it yourself (`zpool export <pool>`) and run `media-detach` again.
 
 ## Good to know
 

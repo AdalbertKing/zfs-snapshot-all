@@ -98,7 +98,7 @@ zfs-backup.sh media-detach weekly --yes
 W GUI: **F6 Replika**, **F9**. Eksportuje **tylko jeśli `media-attach` importował** — pula podniesiona
 ręcznie nie zostanie zabrana spod operatora -- i kończy trzymanie: następna zaplanowana kopia idzie
 normalnie. Gdy eksport się nie uda (powłoka w katalogu montowania, otwarte okno przeglądu), trzymanie
-zostaje i kopie dalej czekają; zamknij to, co używa puli, i powtórz.
+zostaje i kopie dalej czekają; zamknij to, co używa puli, i powtórz. Pula zaimportowana ręcznie przed `media-attach` też zostaje i trzymanie z nią: wyeksportuj ją sam (`zpool export <pula>`) i uruchom `media-detach` jeszcze raz.
 
 ## Co warto wiedzieć
 
