@@ -290,6 +290,19 @@ scan_line() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/^[[:space:]]
 # pool's end is before 2000; the printed line drops the false duration and date.
 SCRUB_EPOCH_FLOOR=946684800   # 2000-01-01: no real scrub ended before it
 scrubbed_file() { printf '%s/%s.scrubbed.%s' "$STATE_DIR" "$LABEL" "$1"; }
+# A scan line with an end before 2000 loses its false duration and date, for every message.
+scan_said() {   # <scan line>
+    local t; t="$(date -d "${1##* on }" +%s 2>/dev/null)" || t=""
+    case "$1" in
+        "scrub repaired"*" on "*)
+            if [ -n "$t" ] && [ "$t" -lt "$SCRUB_EPOCH_FLOOR" ]; then
+                printf '%s (no valid duration or end time in zpool status: a resumed scrub)' \
+                    "$(printf '%s' "$1" | sed 's/ in [0-9][0-9]* days [0-9:][0-9:]* / /; s/ on .*$//')"
+                return 0
+            fi ;;
+    esac
+    printf '%s' "$1"
+}
 scrub_due() {   # rc 0 = start or resume one now
     local s t
     s="$(scan_line)"
@@ -372,7 +385,7 @@ scrub_window() {
                 say "WARNING: could not start a scrub of '$POOL' (${s:-no scan line}) -- exporting without it."
                 scrub_record failed; emit scrub_failed; return 0
             fi
-            say "scrub of '$POOL' started (last: ${s:-unknown}); waiting $lim." ;;
+            say "scrub of '$POOL' started (last: $(scan_said "${s:-unknown}")); waiting $lim." ;;
     esac
     timeout "$MEDIA_SCRUB_WAIT" zpool wait -t scrub "$POOL" 2>/dev/null; wrc=$?
     if ! same_medium; then
@@ -393,10 +406,8 @@ scrub_window() {
             scrub_record failed "${e:--}" "${h:--}"; emit scrub_failed; return 0; }
         scrub_record done "$e" "$h"
         { mkdir -p "$STATE_DIR" && date +%s > "$(scrubbed_file "$SCRUB_GUID")"; } 2>/dev/null || :
-        local _t; _t="$(date -d "${s##* on }" +%s 2>/dev/null)" || _t=0
-        if [ "$_t" -lt "$SCRUB_EPOCH_FLOOR" ]; then
-            s="$(printf '%s' "$s" | sed 's/ in [0-9][0-9]* days [0-9:][0-9:]* / /; s/ on .*$//') -- finished $(date '+%F %T') (zpool status gives no valid duration or end time for a resumed scrub)"
-        fi
+        local _ss; _ss="$(scan_said "$s")"
+        [ "$_ss" = "$s" ] || s="$_ss -- finished $(date '+%F %T')"
         if [ "$e" != 0 ] || [ "$h" != ONLINE ]; then
             say "WARNING: the scrub of '$POOL' found $e error(s), pool $h. Run 'zpool status -v $POOL' with the disk attached before trusting the copy on it."
             emit scrub_errors
