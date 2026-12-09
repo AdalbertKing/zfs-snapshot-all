@@ -28,7 +28,7 @@ W GUI: **F6 Replika**, zaznacz replikę, **F9** (Podłącz/odłącz). Okno „Pr
 samo proponuje podłączenie, gdy nośnik repliki jest w gnieździe, a jego pula nie jest zaimportowana,
 i pyta na końcu, czy go odłączyć.
 
-`media-attach` importuje pulę nośnika (tylko dysk tej repliki, po GUID) i ładuje klucz
+`media-attach` importuje pulę nośnika (tylko dysk tej repliki, gdy jej dyski są wpisane po GUID) i ładuje klucz
 zaszyfrowanego nośnika z pliku na tym hoście. Od tej chwili **trzyma go operator**: zaplanowana kopia
 tej repliki pomija bieg (nic nie kopiuje, nic nie eksportuje), F6 pokazuje „trzyma operator”, a monitor
 wieku alarmuje jak przy każdym nośniku, który przestał dostawać kopie. Gdy kopia akurat trwa,

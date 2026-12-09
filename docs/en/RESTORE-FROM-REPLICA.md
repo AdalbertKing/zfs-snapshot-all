@@ -29,7 +29,7 @@ In the GUI: **F6 Replica**, select the replica, **F9** (Attach/detach). The "Res
 (F4, F9) offers the attach by itself when a replica's medium is in the slot and its pool is not
 imported, and asks at the end whether to detach it.
 
-`media-attach` imports the medium's pool (only a disk of this replica, by GUID) and loads the key of an
+`media-attach` imports the medium's pool (only a disk of this replica, when its disks are listed by GUID) and loads the key of an
 encrypted medium from its file on this host. From then on **the operator holds it**: the replica's
 scheduled copy skips its run (copies nothing, exports nothing), F6 shows "held by operator", and the age
 monitor alerts as for any medium that stopped getting copies. While a copy is running, `media-attach`
