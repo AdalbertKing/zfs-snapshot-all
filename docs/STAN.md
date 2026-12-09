@@ -4,7 +4,7 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-09, 1.0.52 wydane (zfsbackup 3a3f41c; lab .94-.98 na 3a3f41c: .96/.98 z publikacji, .97/.94/.95 ręcznie, .97 po #223); w toku paczka REV-20261209-B03 (1.0.53: #96 #97 #91 #90 #85 #86 #88 #89 #223, lab L1-L3; niewydana). Tabela „Hosty”: lab z wyniku publikacji 1.0.52; produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. Metropolis 08.12: lab ZSA-LAB-PVESR usunięty (pve2 `hdd/backups/lab-pvesr`, cron pve1, migawki `zsalab_`); CT 990 i jego pvesr zostają. Tabela „Hosty”: lab z wyniku publikacji 1.0.49; produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. pve2: 07.12 usunięte linie crona labu ZSA-LAB-PVESR (dane labu zostają).
+Stan na: 2026-12-09, 1.0.52 wydane (zfsbackup 3a3f41c; lab .94-.98 na 3a3f41c: .96/.98 z publikacji, .97/.94/.95 ręcznie, .97 po #223); przed publikacją 1.0.53 (REV-20261209-B03: #96 #97 #91 #90 #85 #86 #88 #89 #223, lab L1-L3; APPROVED w rundzie 2). Tabela „Hosty”: lab z wyniku publikacji 1.0.52; produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. Metropolis 08.12: lab ZSA-LAB-PVESR usunięty (pve2 `hdd/backups/lab-pvesr`, cron pve1, migawki `zsalab_`); CT 990 i jego pvesr zostają. Tabela „Hosty”: lab z wyniku publikacji 1.0.49; produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. pve2: 07.12 usunięte linie crona labu ZSA-LAB-PVESR (dane labu zostają).
 
 ## Wydanie
 

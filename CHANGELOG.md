@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.53] — 2026-12-09
+
 ### Faster plans, custom vacuum numbers, installer fixes (lab pass 2026-12-09)
 
 - **Plans are faster.** gen-cron renders a config without a subshell per line (5.4 s to 3.0 s on a
