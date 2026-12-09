@@ -669,7 +669,7 @@ medium_holds_copy() {
     [ "$_n" -gt 0 ]
 }
 # rc 0 = the medium holds a copy; otherwise says why it is not marked current.
-# #205 (A-TASSA 2026-12-08, owner: "Tak, B18 z tą regułą"): ONE source copied is enough.
+# #205 (Site-X 2026-12-08, owner: "Tak, B18 z tą regułą"): ONE source copied is enough.
 # The engine ended rc 0, so a source with nothing on the medium had nothing to send (no
 # snapshot of its own, e.g. an empty rpool/data); requiring every source left such a
 # relationship never current and its age monitor counting from the last day before it.
