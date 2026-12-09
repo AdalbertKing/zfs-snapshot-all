@@ -28,7 +28,7 @@ when they change how the tool is used.
 
 ### The wizard warns about another package version on the source (REV-20261209-B06)
 
-- **New relation, step 2:** when the package on the source is another version than the collector's,
+- **New relation, source check (step 3):** when the package on the source is another version than the collector's,
   the window says so, shows both commits and the command that updates the source
   (`update-control.sh --self-update`). Next goes on as before; it is a warning, not a block.
   `check-source --json` gains `package.release_of`, `package.same_as_collector` and `collector` (#95).
