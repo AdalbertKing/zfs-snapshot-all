@@ -2988,5 +2988,53 @@ fo=$(for_run); frc=$?
 check "PFC3 first_copy = oldest is refused, naming both values" "1:1" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c "first_copy='oldest' -- expected newest")"
 
+echo "--------------------------------------------"
+# ---- #97: gen-cron without per-line subshells ----
+# The functions are cut out of gen-cron.sh and run alone: cron_max_gap_minutes (one awk
+# walk instead of ~30k bash steps), trim_v / resolve_field_v (no $(...) per call).
+_gc_fns=$(sed -n '/^_cron_name2num()/,/^}/p; /^_cron_expand()/,/^}/p; /^declare -A CRON_GAP_CACHE/p; /^cron_max_gap_minutes()/,/^}/p; /^trim_v()/,/^}/p; /^resolve_field_v()/,/^}/p' "$GEN")
+while IFS='=' read -r _gs _gw; do
+    [ -n "$_gs" ] || continue
+    _gw="${_gw#@}"
+    _gg=$( eval "$_gc_fns"; cron_max_gap_minutes "$_gs" </dev/null )
+    check "#97 gap of '$_gs'" "$_gw" "$_gg"
+done <<'GAPS'
+0 * * * *=60
+*/15 * * * *=15
+7 3 * * *=1440
+31 3 1 * *=44640
+0 0 * * 0=10080
+0 0 1 1 *=527040
+0 0 29 2 *=@
+0 12 * * 1-5=4320
+30 2 1,15 * *=24480
+0 0 1 * 1=10080
+*/7 */3 * * *=124
+0 6 * * sun=10080
+0 6 * jan,jul *=221760
+0 0 31 * *=87840
+0 0 * * 7=10080
+10 0 1 */3 *=132480
+0 9-17 * * 1-5=3840
+0 0 13 * 5=10080
+* * * * *=1
+59 23 31 12 *=525600
+20 4 * 2 *=486720
+0 1 1-7 * 0=10080
+GAPS
+check "#97 trim_v strips both ends, keeps the inside" "[a b]" \
+      "$( eval "$_gc_fns"; trim_v x $'   a b\t '; printf '[%s]' "$x" )"
+check "#97 trim_v of an all-space input is empty" "[]" \
+      "$( eval "$_gc_fns"; trim_v x '    '; printf '[%s]' "$x" )"
+_gc_rf() {   # <field> <ds> -> "rc:value" ; v starts as "old"
+    ( eval "$_gc_fns"; SEP=$'\x1f'; declare -A INI=()
+      INI["dataset:a${SEP}f"]=1; INI["template:t${SEP}f"]=2; INI["defaults${SEP}g"]=3
+      v=old; resolve_field_v v "$1" "$2" template:t defaults; echo "$?:$v" )
+}
+check "#97 resolve_field_v: the dataset layer wins" "0:1" "$(_gc_rf f dataset:a)"
+check "#97 resolve_field_v: an empty DS skips to the template" "0:2" "$(_gc_rf f '')"
+check "#97 resolve_field_v: falls through to defaults" "0:3" "$(_gc_rf g dataset:a)"
+check "#97 resolve_field_v: unresolved is status 1 and an empty var" "1:" "$(_gc_rf h dataset:a)"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
