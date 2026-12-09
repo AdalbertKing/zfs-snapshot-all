@@ -8909,7 +8909,9 @@ cmd_prepare_media() {
             local onit
             onit=$(lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null | awk '$1 != "" {print ($1 == "zfs_member" ? "zfs:" $2 : $1)}' | sort -u | paste -sd, -)
             printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$size" "${model:--}" "${serial:--}" "${onit:--}"
-        done < <(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" && $1 !~ /^zd/ {print $1, $2}')   # zd* = zvols, not disks
+        # zd* = zvols, not disks. #90 (lab 2026-12-03): a card reader with no card is a disk of
+        # 0 bytes -- nothing to format, so it is not offered.
+        done < <(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" && $1 !~ /^zd/ && $2 !~ /^0(B)?$/ {print $1, $2}')
         return 0
     fi
     [ -n "$pool" ] && [ -n "$dev" ] || die "usage: prepare-media POOL DEVICE [--base=BASE] [--encrypt] [--yes]   (prepare-media --list shows the free disks)"

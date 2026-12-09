@@ -182,7 +182,9 @@ prep_media() {   # <pula> <baza> -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = 
     while IFS=$'\t' read -r id sz model serial onit; do
         [ -n "$id" ] || continue
         case "$onit" in zfs:*) case "$others" in *"|${onit#zfs:}|"*) continue ;; esac ;; esac
-        case "$onit" in -) onit="$(T 'pusty')" ;; zfs:*) onit="$(T 'UWAGA: ma pulę %s' "${onit#zfs:}")" ;; *) onit="$(T 'ma: %s' "$onit")" ;; esac
+        # #90 (lab 2026-12-03): a disk with a file system said only "ma: ext4" -- the same
+        # warning as a pool: formatting erases it.
+        case "$onit" in -) onit="$(T 'pusty')" ;; zfs:*) onit="$(T 'UWAGA: ma pulę %s' "${onit#zfs:}")" ;; *) onit="$(T 'UWAGA: ma %s -- zostanie skasowany' "$onit")" ;; esac
         items+=("$id" "$(clip_label "$sz  $model  $serial  ($onit)" $((W - 12)))")
     done <"$TMPD/disks.tsv"
     if [ "${#items[@]}" -eq 0 ]; then
