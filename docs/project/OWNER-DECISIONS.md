@@ -1002,3 +1002,7 @@ Wykonawca: „Robię 1.0.52 tak: „Podłącz / Odłącz” w F6 i w oknie odzys
 ## 2026-12-09 -- wydanie 1.0.52 (REV-20261209-B02)
 
 Wykonawca: „Wydać 1.0.52, a następne paczki wydawać od razu po zatwierdzeniu przez recenzenta?” (B02 APPROVED w #1383 przed pytaniem). Właściciel: „Wydaj”. Zgoda dotyczy tego wydania; reguły na kolejne paczki nie podał.
+
+## 2026-12-09 -- paczka 1.0.53 (REV-20261209-B03)
+
+Właściciel: „Rób 1.0.53” (paczka B z UWAGI: #85-#91, #95-#98, strażnik crona, #220-#223). Na dwa pytania wykonawcy (okno wyboru, 09.12) odpowiedział: #87 uprawnienia źródła -- „Zostawić pełne”; #91 odkurzacz -- „Dodać 'własne liczby'” (zmienia regułę „trzy warianty” z 30.11). Strażnik crona po tożsamości okazał się już zrobiony (S7, 637f5144, wybór „A” z 05.12).
