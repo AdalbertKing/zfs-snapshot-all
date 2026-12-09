@@ -9025,6 +9025,20 @@ chk91 "#91/L3 basket_xargs: both come out as --exclude-child" '--exclude-child=^
       "$(v91 'SRCS="hdd/backups"; CURX="^hdd/backups/x\$ /enc"; basket_from_replica; basket_xargs; printf "%s|" "${XARGS[@]}"')"
 chk91 "#91/L3 basket_from_replica: a basket child pattern is not carried as raw" "0" \
       "$(v91 'SRCS="hdd/backups"; CURX="^hdd/backups/x\$ ^hdd/backups/x/"; basket_from_replica; echo ${#B_XRAW[@]}')"
+# B03 round 2 (Reviewer F3): only a pattern basket_xargs writes back verbatim is the basket's.
+for _x91 in '^tank/data/private/' '^tank/data/private.*' '^tank/data/private' '^tank/data/p[0-9]$'; do
+    chk91 "B03r2 a prefix pattern is no basket entry: [$_x91] comes out as it stands" "--exclude-child=$_x91|" \
+          "$(v91 'SRCS="tank/data"; CURX="$2"; basket_from_replica; basket_xargs; printf "%s|" "${XARGS[@]}"' "$_x91")"
+done
+chk91 "B03r2 the exact pair is the basket's and comes back whole, even with no children now" \
+      '0 --exclude-child=^tank/data/a$|--exclude-child=^tank/data/a/|' \
+      "$(v91 'SRCS="tank/data"; CURX="^tank/data/a\$ ^tank/data/a/"; basket_from_replica; basket_xargs; printf "%s " ${#B_XRAW[@]}; printf "%s|" "${XARGS[@]}"')"
+chk91 "B03r2 a subtree-only exclusion of a basket entry's neighbour stays raw" \
+      '--exclude-child=^tank/data/a$|--exclude-child=^tank/data/b/|' \
+      "$(v91 'SRCS="tank/data"; CURX="^tank/data/a\$ ^tank/data/b/"; basket_from_replica; basket_xargs; printf "%s|" "${XARGS[@]}"')"
+chk91 "B03r2 a basket entry taken back in the GUI drops its own pair, nothing else" \
+      '--exclude-child=^tank/data/private/|' \
+      "$(v91 'SRCS="tank/data"; CURX="^tank/data/a\$ ^tank/data/a/ ^tank/data/private/"; basket_from_replica; B_EXCL=(""); basket_xargs; printf "%s|" "${XARGS[@]}"')"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
