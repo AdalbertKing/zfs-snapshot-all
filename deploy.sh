@@ -2441,7 +2441,7 @@ fi
 # undid the rollback within the hour. Reproduced live on all 4 hosts.
 #
 #  F1 -- fixed by moving the enforcement OUTSIDE the git tree: update-control.sh
-#        (repo root) is deployed by Phase 7 into $UPDATE_STATE_DIR, which is
+#        (repo root) is deployed by Phase 5 (auto-pull) into $UPDATE_STATE_DIR, which is
 #        root-private and never touched by `git reset --hard $REPO_DIR`. Once
 #        deployed, the hourly cron line and the dispatch just below both exec
 #        that copy instead of running the logic built into whatever $REPO_DIR
@@ -2946,7 +2946,7 @@ do_resume_updates() {
 # dir being group zfsalert and group-writable -- is REV-20260729-004 F1, fixed
 # above: $UPDATE_STATE_DIR is root-private now, separate from the alert dir.)
 #
-# REV-20260730-001 F1: once Phase 7 has deployed update-control.sh outside
+# REV-20260730-001 F1: once Phase 5 (auto-pull) has deployed update-control.sh outside
 # $REPO_DIR, prefer it unconditionally -- it is immune to whatever $REPO_DIR
 # was just rolled back to, which the functions above (still built INTO
 # $REPO_DIR/deploy.sh) are not. `exec` replaces this process entirely on
@@ -3569,6 +3569,9 @@ apply_recorded_grant_datasets
 # callers silence this function, and the reason belongs in their message.
 # APT_FALLBACK: "PKG=VER" when the 404 retry is what installed it -- check_dep
 # silences this function too, and lab 2026-11-05 showed the fallback unseen.
+# #86 (lab 2026-12-03): install.sh --check runs this as --check-only, and its operator was
+# told to run "without --check-only" -- a flag they never typed. install.sh names its own.
+NOCHECK_HINT="${ZSA_NOCHECK_HINT:-without --check-only}"
 APT_LAST_ERR=""
 APT_FALLBACK=""
 apt_install_with_fallback() {
@@ -4623,7 +4626,7 @@ fi
 # SAME RULE, and the reviewer's F4 decision of 2026-08-26: committing a scope is
 # a decision about PERMISSIONS. It has no business pulling the repo, rewriting
 # notify-fail.sh or installing cron lines -- and until this moved it did all
-# three, because the dispatch sat after Phase 7, near the foot of the file.
+# three, because the dispatch sat after the auto-pull phase, near the foot of the file.
 #
 # Measured that day: `deploy.sh --commit-scope=pve9`, run on a PRODUCTION host to
 # answer a permission question, added `0 8 * * * check-pool-capacity.sh` to
@@ -5753,7 +5756,7 @@ check_dep mail     mailutils        optional    "notify-fail.sh / capacity + sta
 check_dep sudo     sudo             optional    "the guest-freeze grant (--allow-quiesce) is a sudoers rule"
 
 # ------------------------------------------------------------------------------
-log "Part 1b: ZFS itself"
+log "Phase 1b: ZFS itself"
 # ------------------------------------------------------------------------------
 # Deliberately separate from the table: on a host without ZFS this is not a
 # missing utility, it is the wrong host. Installing zfsutils-linux would give a
@@ -5781,7 +5784,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         [ -n "$d" ] && warn "checkout has local modifications -- 'git pull --ff-only' will fail:
 $d"
     else
-        warn "no git checkout at $REPO_DIR -- run without --check-only to create it"
+        warn "no git checkout at $REPO_DIR -- run $NOCHECK_HINT to create it"
     fi
 else
 
@@ -5861,7 +5864,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ -r "$SETTINGS_FILE" ]; then
         log "settings present: $SETTINGS_FILE"
     else
-        warn "no $SETTINGS_FILE -- run without --check-only to write the documented default"
+        warn "no $SETTINGS_FILE -- run $NOCHECK_HINT to write the documented default"
     fi
 elif settings_write_default "$SETTINGS_FILE"; then
     log "wrote $SETTINGS_FILE (all keys commented -- built-in defaults in force)"
@@ -5892,7 +5895,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ "$(readlink "$CMD_LINK" 2>/dev/null)" = "$REPO_DIR/zfs-backup.sh" ]; then
         log "command link present: $CMD_LINK -> $REPO_DIR/zfs-backup.sh"
     else
-        warn "no command link $CMD_LINK -> $REPO_DIR/zfs-backup.sh -- run without --check-only to create it"
+        warn "no command link $CMD_LINK -> $REPO_DIR/zfs-backup.sh -- run $NOCHECK_HINT to create it"
     fi
 elif [ -e "$CMD_LINK" ] && [ ! -L "$CMD_LINK" ]; then
     warn "$CMD_LINK exists and is not a link -- left exactly as it is; the command is $REPO_DIR/zfs-backup.sh"
@@ -5905,7 +5908,7 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-log "Phase 6: verify the deployment"
+log "Phase 3: verify the deployment"
 # ------------------------------------------------------------------------------
 # --check-only on a host that has no checkout yet (the first `install.sh --check`, #81,
 # pve1 2026-12-03): Phase 2 already said so. Verify the files this deploy.sh runs from
@@ -6069,7 +6072,7 @@ cron_lock_files_audit() {   # <lock dir> <expected group>  -> 0 all usable, 1 no
     # also misconfigured.
     [ -n "$bad_grp" ] && warn "  lock files in the WRONG GROUP (expected $grp):$bad_grp -- the delegated account is not in that group, so it cannot open them whatever the mode says."
     [ -n "$bad_mode" ] && warn "  lock files NOT group-writable:$bad_mode -- whichever identity did not create them cannot write that crontab at all."
-    warn "  a normal (non --check-only) deploy.sh run repairs this."
+    warn "  a run $NOCHECK_HINT repairs this."
     return 1
 }
 
@@ -6173,7 +6176,7 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-log "Phase 4b: update-control state (rollback bookkeeping, root-private)"
+log "Phase 4a: update-control state (rollback bookkeeping, root-private)"
 # ------------------------------------------------------------------------------
 # Deliberately NOT inside $ALERT_SHARED_DIR (REV-20260729-004 F1): that
 # directory is 2775 root:$ALERT_GROUP on purpose so the delegated account above
@@ -6433,7 +6436,7 @@ host_script_ensure() {   # <name> <target> <mode> <what is lost without it> <wha
         elif [ "$current" -eq 1 ]; then
             log "  $target present (current)"
         else
-            warn "  $target present but not the checkout's copy ($outdated) -- re-run without --check-only to upgrade"
+            warn "  $target present but not the checkout's copy ($outdated) -- re-run $NOCHECK_HINT to upgrade"
         fi
         return 0
     fi
@@ -6470,12 +6473,12 @@ host_script_ensure notify-fail.sh "$NOTIFY_SCRIPT" 0755 \
 if [ -n "$SMTP_RELAY" ]; then
     if [ "$CHECK_ONLY" -eq 1 ]; then
         if smtp_port_open "${SMTP_RELAY%%:*}" "$(case "$SMTP_RELAY" in *:*) echo "${SMTP_RELAY#*:}" ;; *) echo 587 ;; esac)"; then
-            log "  mail relay $SMTP_RELAY answers on its port -- a run without --check-only would configure postfix for it"
+            log "  mail relay $SMTP_RELAY answers on its port -- a run $NOCHECK_HINT would configure postfix for it"
         else
             warn "  mail relay $SMTP_RELAY: no connection from this host (firewall, wrong port or name?)"
         fi
         if ! command -v postconf >/dev/null 2>&1 && mta_present; then
-            warn "  this host's mail goes through $(mta_name): a run without --check-only would refuse --smtp-relay (it configures postfix and does not replace another MTA)"
+            warn "  this host's mail goes through $(mta_name): a run $NOCHECK_HINT would refuse --smtp-relay (it configures postfix and does not replace another MTA)"
         fi
     elif smtp_relay_setup; then
         # A new route is exactly what the test mail is for, set up or not.
@@ -6514,7 +6517,7 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-log "Phase 4a: notify-warn.sh + alert-digest.sh (the daily digest)"
+log "Phase 4b: notify-warn.sh + alert-digest.sh (the daily digest)"
 # ------------------------------------------------------------------------------
 # Companion to notify-fail.sh: CRITICAL/BROKEN monitor findings still mail
 # immediately (rate-limited, Part 4 above). WARNING findings ("getting stale",
@@ -6610,7 +6613,7 @@ if [ -d "$REPO_DIR/.git" ] && [ -z "$(git -C "$REPO_DIR" config --get http.versi
     fi
 fi
 
-log "Phase 7: auto-pull cron line (keeps this host's copy in sync with GitHub)"
+log "Phase 5: auto-pull cron line (keeps this host's copy in sync with GitHub)"
 # ------------------------------------------------------------------------------
 # This host follows the moving `main` branch, hourly, and the backup jobs then
 # run whatever that pull brought in, as root. That is REV-20260729-001 F4, and
@@ -6631,7 +6634,7 @@ log "Phase 7: auto-pull cron line (keeps this host's copy in sync with GitHub)"
 UPDATE_CONTROL_SRC="$REPO_DIR/update-control.sh"
 UPDATE_CONTROL_DEPLOYED=0
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    [ -x "$DEPLOYED_UPDATE_CONTROL" ] || warn "update-control.sh not yet deployed to $DEPLOYED_UPDATE_CONTROL -- re-run without --check-only so rollback stays enforced across a future version-boundary rollback (REV-20260730-001 F1)"
+    [ -x "$DEPLOYED_UPDATE_CONTROL" ] || warn "update-control.sh not yet deployed to $DEPLOYED_UPDATE_CONTROL -- re-run $NOCHECK_HINT so rollback stays enforced across a future version-boundary rollback (REV-20260730-001 F1)"
 elif [ -r "$UPDATE_CONTROL_SRC" ]; then
     if ensure_update_state_dir; then
         _uc_tmp=$(mktemp "$UPDATE_STATE_DIR/.tmp.XXXXXX" 2>/dev/null)
@@ -6706,7 +6709,7 @@ elif [ "$CHECK_ONLY" -eq 1 ]; then
     elif [ "$_match_count" -eq 1 ] && [ "$_exact_count" -eq 1 ]; then
         warn "auto-update cron line is present and current but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block"
     else
-        warn "auto-update cron line needs normalization ($_match_count matching line(s) found, $_exact_count already exact) -- re-run without --check-only. Its rollback point is overwritten hourly if it is still the old bare-pull form, see REV-20260729-003."
+        warn "auto-update cron line needs normalization ($_match_count matching line(s) found, $_exact_count already exact) -- re-run $NOCHECK_HINT. Its rollback point is overwritten hourly if it is still the old bare-pull form, see REV-20260729-003."
     fi
 else
     # Every matching line (old shapes, duplicates of the current shape, or a
@@ -6771,7 +6774,7 @@ if [ -d "$REPO_DIR/.git" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-log "Phase 6a: single-instance lock sanity check (flock)"
+log "Phase 6: single-instance lock sanity check (flock)"
 # ------------------------------------------------------------------------------
 TESTLOCK="/tmp/deploy_flock_test.$$"
 ( exec 200>"$TESTLOCK"; flock 200; sleep 3 ) &
@@ -6786,7 +6789,7 @@ wait "$HOLDER" 2>/dev/null
 rm -f "$TESTLOCK"
 
 # ------------------------------------------------------------------------------
-log "Phase 5: check-pool-capacity.sh (pool/quota capacity alerting)"
+log "Phase 7: check-pool-capacity.sh (pool/quota capacity alerting)"
 # ------------------------------------------------------------------------------
 # Catches slow-fill pool/quota exhaustion BEFORE it turns into a job failure --
 # notify-fail.sh only fires after a snapsend/delsnaps job has already broken.
@@ -8782,9 +8785,9 @@ elif [ "$CHECK_ONLY" -eq 1 ]; then
         [ -r "/home/$BACKUP_USER/alert-env.sh" ] || warn "  /home/$BACKUP_USER/alert-env.sh missing -- that account's notify scripts refuse to start"
         [ -f "/etc/logrotate.d/zfs-snapshot-all-$BACKUP_USER" ] || warn "  no logrotate stanza for $BACKUP_USER"
         # Point c: a pull line from before 2026-11-04 does not see root's update hold.
-        crontab -u "$BACKUP_USER" -l 2>/dev/null | grep -F "/home/$BACKUP_USER/zfs-snapshot-all && git pull" | grep_q -F "$UPDATE_HOLD_MARKER"             || warn "  $BACKUP_USER's auto-pull line does not check $UPDATE_HOLD_MARKER -- a held host would still pull this account (re-run without --check-only)"
+        crontab -u "$BACKUP_USER" -l 2>/dev/null | grep -F "/home/$BACKUP_USER/zfs-snapshot-all && git pull" | grep_q -F "$UPDATE_HOLD_MARKER"             || warn "  $BACKUP_USER's auto-pull line does not check $UPDATE_HOLD_MARKER -- a held host would still pull this account (re-run $NOCHECK_HINT)"
     else
-        warn "  account $BACKUP_USER does not exist -- re-run without --check-only to create it"
+        warn "  account $BACKUP_USER does not exist -- re-run $NOCHECK_HINT to create it"
     fi
 elif [ "$CREATE_ACCOUNT" -eq 0 ] && ! id "$BACKUP_USER" >/dev/null 2>&1; then
     log "no delegated account to maintain -- skipping"
@@ -8947,8 +8950,16 @@ else
         # not duplicated: two digests would mean two mails per host per day.
         for s in alert-env notify-fail notify-warn; do
             if [ -f "/root/scripts/$s.sh" ]; then
-                install -o "$USERNAME" -g "$USERNAME" -m "$([ "$s" = alert-env ] && echo 0644 || echo 0755)" "/root/scripts/$s.sh" "$HOMEDIR/$s.sh" \
-                    && log "installed $HOMEDIR/$s.sh (copy of root's, same shared queue)"
+                _m="$([ "$s" = alert-env ] && echo 0644 || echo 0755)"
+                # #89 (lab 2026-12-03): every run rewrote the three copies and said "installed".
+                # Same bytes, owner and mode = nothing to do, as host_script_ensure does for root's.
+                if cmp -s "/root/scripts/$s.sh" "$HOMEDIR/$s.sh" \
+                   && [ "$(stat -c '%U:%G %a' "$HOMEDIR/$s.sh" 2>/dev/null)" = "$USERNAME:$USERNAME ${_m#0}" ]; then
+                    log "$HOMEDIR/$s.sh up to date (copy of root's)"
+                else
+                    install -o "$USERNAME" -g "$USERNAME" -m "$_m" "/root/scripts/$s.sh" "$HOMEDIR/$s.sh" \
+                        && log "installed $HOMEDIR/$s.sh (copy of root's, same shared queue)"
+                fi
             else
                 warn "/root/scripts/$s.sh not found -- $USERNAME has no way to report findings"
             fi

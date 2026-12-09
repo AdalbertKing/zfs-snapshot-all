@@ -85,7 +85,14 @@ if ! command -v git >/dev/null 2>&1; then
         NOGIT=1
     else
         say "git is missing: apt-get install -y git"
-        apt-get install -y git || die "apt-get install git failed"
+        # #85 (lab 2026-12-03): a fresh host's package lists can be stale or empty, and the
+        # plain install failed with "Unable to locate package". Retried after apt-get update,
+        # as deploy.sh's apt_install_with_fallback does (a pve-enterprise 401 there is harmless).
+        apt-get install -y git || {
+            say "apt-get install git failed -- running apt-get update and trying again"
+            apt-get update || :
+            apt-get install -y git
+        } || die "apt-get install git failed (also after apt-get update)"
         command -v git >/dev/null 2>&1 || die "git is still missing after apt-get"
     fi
 fi
@@ -120,7 +127,7 @@ if [ "$CHECK" = 1 ]; then
     else
         say "check: $DIR does not exist -- install.sh would clone there"
     fi
-    ( cd "$tmp/zfsbackup" && ./deploy.sh --check-only )
+    ( cd "$tmp/zfsbackup" && ZSA_NOCHECK_HINT="install.sh without --check" ./deploy.sh --check-only )   # #86
     exit $?
 fi
 
