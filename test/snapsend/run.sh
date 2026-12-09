@@ -2775,6 +2775,9 @@ as4_case() {   # <label> <send|get> <touch|keep>
         check "$1: untouched target resumes -- token|rc|resumed|s2" \
               "token|0|1|s2" "$([ -n "$tok" ] && [ "$tok" != - ] && echo token || echo none)|$RC|$(printf '%s\n' "$OUT" | grep -c 'Resumed transfer completed')|$(zfs list -H -o name -t snapshot "$tgt@s2" >/dev/null 2>&1 && echo s2)"
     fi
+    # #221 (lab .97, 2026-12-09): each case writes 42 MiB of random data on both sides; four
+    # of them filled the 512M pool ("out of space" in the A-S4 pull). Nothing later uses them.
+    zfs destroy -r "$tgt" 2>/dev/null; zfs destroy -r "$src" 2>/dev/null
 }
 as4_case "A-W2 push" send touch
 as4_case "A-W2 push" send keep

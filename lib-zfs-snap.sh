@@ -1732,6 +1732,13 @@ validate_remote_host() {
     if [ "$_vrc" -ne 0 ] || [ -z "$remote_machine_id" ]; then
         [ "$_verrf" != /dev/null ] && _verr=$(head -c 400 "$_verrf" 2>/dev/null | tr '\n' ' ')
         [ "$_verrf" != /dev/null ] && rm -f "$_verrf"
+        # #220 (lab 2026-12-09): ssh's own exit 255 is the connection, not the loopback check --
+        # it is named as the CONNECTION-level failure in the words probe_dataset uses, with ssh's
+        # reason, since this check now runs before (and instead of) that probe.
+        if [ "$_vrc" -eq 255 ]; then
+            log 0 "Cannot reach $remote_user@$remote_host over ssh (exit 255) while reading its machine-id (the loopback check) -- a CONNECTION-level failure (authentication, host key, network or DNS), not transferring. ssh said: ${_verr:-(ssh printed nothing)}"
+            return 1
+        fi
         log 0 "ERROR: could not read the machine-id of $remote_host over ssh (rc=$_vrc)${_verr:+: ${_verr% }} -- the loopback check is not proven, not transferring"
         return 1
     fi
