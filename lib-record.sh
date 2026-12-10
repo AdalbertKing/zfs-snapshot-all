@@ -345,21 +345,44 @@ record_access_is() {   # <path> <uid or ""> -> 0/1
 # Every reader takes the LAST assignment (record_get, record_load; deploy.sh and
 # clean-relationships.sh use tail -1), so keeping only the last line of each field
 # changes no value. Comments and blank lines stay where they are; a field keeps the
-# position of its last assignment. In place, on a file this process owns.
-record_compact() {   # <file> -> 0 compacted (or nothing to do), 1 not changed
-    local _rc_f="$1" _rc_t
+# position of its last assignment.
+#
+# REV-20261210-B04 round 2 (Reviewer):
+# - F3: a record with a line the reader refuses (a malformed value, a name this package
+#   does not write, a line that is neither a field nor a comment) is NOT compacted:
+#   dropping a malformed earlier duplicate would turn a refused record into an accepted
+#   one. It is published as written, and refused as before.
+# - F1: the compacted version is written to its own temporary and replaces the
+#   candidate by a rename only when it holds exactly the expected number of lines; a
+#   short or failed write leaves the candidate whole. Only ever called on a candidate
+#   (record_publish), never on a live record.
+record_compact() {   # <candidate> -> 0 compacted, 1 left exactly as it was
+    local _rc_f="$1" _rc_t _rc_l _rc_k _rc_n=0
+    local -A _rc_keys=()
+    while IFS= read -r _rc_l || [ -n "$_rc_l" ]; do
+        case "$_rc_l" in
+            [A-Z]*=*)
+                _rc_k="${_rc_l%%=*}"
+                record_field_name_ok "$_rc_k" && record_unquote "${_rc_l#*=}" || return 1
+                [ -n "${_rc_keys[$_rc_k]+x}" ] || { _rc_keys[$_rc_k]=1; _rc_n=$((_rc_n + 1)); } ;;
+            *)
+                _rc_k="${_rc_l#"${_rc_l%%[![:space:]]*}"}"
+                case "$_rc_k" in ''|'#'*) _rc_n=$((_rc_n + 1)) ;; *) return 1 ;; esac ;;
+        esac
+    done < "$_rc_f"
     _rc_t=$(record_tmp "$_rc_f.compact") || return 1
-    awk 'NR == FNR { if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) last[substr($0, 1, RLENGTH)] = FNR; next }
-         { if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/) && last[substr($0, 1, RLENGTH)] != FNR) next; print }' \
-        "$_rc_f" "$_rc_f" > "$_rc_t" || { rm -f "$_rc_t"; return 1; }
-    cat "$_rc_t" > "$_rc_f" || { rm -f "$_rc_t"; return 1; }
-    rm -f "$_rc_t"
+    awk 'NR == FNR { if ($0 ~ /^[A-Z][A-Za-z0-9_]*=/) { k = $0; sub(/=.*/, "", k); last[k] = FNR }; next }
+         { if ($0 ~ /^[A-Z][A-Za-z0-9_]*=/) { k = $0; sub(/=.*/, "", k); if (last[k] != FNR) next }; print }' \
+        "$_rc_f" "$_rc_f" > "$_rc_t" \
+        && [ "$(wc -l < "$_rc_t")" -eq "$_rc_n" ] \
+        && mv -f "$_rc_t" "$_rc_f" \
+        || { rm -f "$_rc_t"; return 1; }
 }
 
 # A new record version: protected while it is still the temporary file, then moved
 # into place (a rename keeps the inode, so the ACL travels with it). A temporary
 # that cannot be proved root-only is removed, never published. It is compacted first
-# (#231); a compaction that fails publishes the version as written, which reads the same.
+# (#231); a candidate record_compact leaves as it was is published as written.
 record_publish() {   # <tmp> <record> -> 0, or 1 (tmp removed)
     record_compact "$1" || :
     record_protect "$1" || { rm -f "$1"; return 1; }
@@ -375,22 +398,6 @@ record_tmp() {   # <path> -> stdout: path
     ( umask 077 && : > "$1" ) && chmod 0600 "$1" || return 1
     ! command -v setfacl >/dev/null 2>&1 || setfacl -b "$1" 2>/dev/null || :
     printf '%s' "$1"
-}
-
-# #231: every record in a directory, one line per field (deploy.sh, at each update:
-# the records written before record_publish compacted). Only *.conf -- archives stay
-# as they were. Prints how many changed. A record is rewritten through a protected
-# temporary and a rename, like any other new version.
-record_compact_all() {   # <dir> -> stdout: count changed
-    local _rca_d="$1" _rca_f _rca_t _rca_n=0
-    for _rca_f in "$_rca_d"/*.conf; do
-        [ -f "$_rca_f" ] && [ ! -L "$_rca_f" ] || continue
-        _rca_t=$(record_tmp "$_rca_f.new") || continue
-        cat "$_rca_f" > "$_rca_t" && record_compact "$_rca_t" || { rm -f "$_rca_t"; continue; }
-        if cmp -s "$_rca_t" "$_rca_f"; then rm -f "$_rca_t"; continue; fi
-        record_publish "$_rca_t" "$_rca_f" && _rca_n=$((_rca_n + 1))
-    done
-    printf '%s' "$_rca_n"
 }
 
 # The same rule over every record in a directory, in place; prints how many changed

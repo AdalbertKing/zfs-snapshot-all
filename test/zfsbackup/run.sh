@@ -9886,8 +9886,7 @@ fi
 
 # #231 (Metropolis pve2, 2026-12-10): a record grew by appended activations (135 lines,
 # 13 activations). record_publish keeps one line per field -- the LAST, which is what
-# every reader takes -- and record_compact_all does the same at each update (deploy.sh)
-# for the records written before. Values are compared through record_get, the reader.
+# every reader takes. Values are compared through record_get, the reader.
 R231="$WORK/r231"; rm -rf "$R231"; mkdir -p "$R231"
 r231_rec() {
     printf '%s\n' '# zfs-backup.sh client record' "CLIENT_NAME=pve1" "STATE=pending_enroll" "PROFILE=''" \
@@ -9905,20 +9904,42 @@ if [ "$r231_rc" = 0 ] && [ -z "$r231_dup" ] && [ "$(r231_vals "$R231/p.conf")" =
 else
     bad "#231: record_publish compacts a grown record" "rc=$r231_rc dup='$r231_dup'" "$(tr '\n' '|' < "$R231/p.conf")"
 fi
-mkdir -p "$R231/d"
-r231_rec > "$R231/d/a.conf"; printf 'CLIENT_NAME=b\nSTATE=active\n' > "$R231/d/b.conf"
-r231_rec > "$R231/d/a.conf.removed-1"; chmod 0600 "$R231/d"/*
-r231_n=$(record_compact_all "$R231/d" 2>/dev/null); r231_n2=$(record_compact_all "$R231/d" 2>/dev/null)
-if [ "$r231_n" = 1 ] && [ "$r231_n2" = 0 ] && [ "$(r231_vals "$R231/d/a.conf")" = "$r231_want" ] \
-   && [ -z "$(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$R231/d/a.conf" | sort | uniq -d)" ] \
-   && cmp -s "$R231/d/a.conf.removed-1" "$R231/want.conf" && [ "$(stat -c '%a' "$R231/d/a.conf")" = 600 ]; then
-    ok "#231: record_compact_all compacts the grown record only (1, then 0), values unchanged, archives untouched, 0600"
+# REV-20261210-B04 round 2 F1: a compaction that fails, or writes short and SAYS it
+# succeeded, must leave the candidate whole -- the published record is the full
+# version as written (10 lines), never a truncated one. awk is the writer; a function
+# named awk replaces it for the publish only.
+for r231_mode in fail short; do
+    printf 'CLIENT_NAME=live\nSTATE=active\n' > "$R231/f.conf"; chmod 0600 "$R231/f.conf"
+    r231_rec > "$(record_tmp "$R231/f.conf.new")"
+    ( awk() { head -1 "${@: -1}"; [ "$r231_mode" = short ]; }
+      record_publish "$R231/f.conf.new" "$R231/f.conf" ) 2>/dev/null; r231_rc=$?
+    if [ "$r231_rc" = 0 ] && cmp -s "$R231/f.conf" "$R231/want.conf" && [ "$(r231_vals "$R231/f.conf")" = "$r231_want" ] \
+       && [ -z "$(ls "$R231" | grep -E '\.(new|compact)$')" ]; then
+        ok "#231 F1: a compaction that $( [ "$r231_mode" = fail ] && echo fails || echo writes short and returns 0) publishes the whole candidate, no temporary left"
+    else
+        bad "#231 F1 ($r231_mode): a broken compaction published something else" "rc=$r231_rc" "$(tr '\n' '|' < "$R231/f.conf") left: $(ls "$R231" | tr '\n' ' ')"
+    fi
+done
+# F3: a malformed earlier duplicate is NOT dropped -- the record stays as written, and
+# the reader refuses it exactly as before (record_get rc 2).
+printf '%s\n' "CLIENT_NAME=m" "STATE='unterminated" "STATE=active" > "$R231/m.want"
+cp "$R231/m.want" "$(record_tmp "$R231/m.conf.new")"
+record_publish "$R231/m.conf.new" "$R231/m.conf" 2>/dev/null; r231_rc=$?
+record_get "$R231/m.conf" STATE >/dev/null 2>&1; r231_g=$?
+if [ "$r231_rc" = 0 ] && cmp -s "$R231/m.conf" "$R231/m.want" && [ "$r231_g" = 2 ]; then
+    ok "#231 F3: a record with a malformed earlier duplicate is published as written and still refused (record_get rc 2)"
 else
-    bad "#231: record_compact_all" "n=$r231_n then $r231_n2 mode=$(stat -c '%a' "$R231/d/a.conf")" "$(tr '\n' '|' < "$R231/d/a.conf")"
+    bad "#231 F3: a malformed duplicate was normalized away" "publish rc=$r231_rc record_get rc=$r231_g" "$(tr '\n' '|' < "$R231/m.conf")"
 fi
-grep -q 'record_compact_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}"' "$REPO/deploy.sh" \
-    && ok "#231: deploy.sh compacts the relationship records at each update" \
-    || bad "#231: deploy.sh does not call record_compact_all"
+# F2: no compaction outside a writer's own protected publish -- deploy.sh rewrites no
+# record (a migration racing a live activation could publish a stale copy over it).
+if ! grep -q 'record_compact' "$REPO/deploy.sh" \
+   && [ "$(grep -c 'record_compact "' "$REPO/lib-record.sh")" = 1 ] \
+   && grep -q '^    record_compact "\$1" || :$' "$REPO/lib-record.sh"; then
+    ok "#231 F2: records are compacted only inside record_publish (no online migration in deploy.sh)"
+else
+    bad "#231 F2: a record is compacted outside record_publish" "$(grep -n 'record_compact' "$REPO/deploy.sh" "$REPO/lib-record.sh" | tr '\n' ' ')"
+fi
 
 # #70: status as a non-root account lists the records it may read and COUNTS the
 # others, instead of refusing the whole answer. Needs a real non-root runner: root

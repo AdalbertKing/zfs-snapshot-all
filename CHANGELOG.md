@@ -12,7 +12,8 @@ when they change how the tool is used.
   fields to the old record, so a relationship record repeated `STATE`, `ACTIVATED_AT`,
   `MANAGED_DATASETS` and others once per activation (135 lines after 13 activations on one
   host). Every write now keeps only the last line of each field, which is the value every reader
-  already took, and each update compacts the existing records once. No value changes.
+  already took; a record is compacted the next time it is written. No value changes. A record
+  with a line the reader refuses is written as it is, and still refused.
 
 ## [1.0.55] — 2026-12-10
 
