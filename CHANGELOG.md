@@ -20,11 +20,15 @@ when they change how the tool is used.
 - **`replica-orphans NAME [--yes]`** (GUI: Enter on the replica, then `o`). Without `--yes`
   the list, each copy marked whether this replica is recorded to have written it. `--yes`
   only for a removable replica with recorded disks: the gate attaches and checks the disk
-  (also a pool already imported) and holds off the replica's runs; the GUID is read again
-  before every `zfs destroy -r`. Destroyed is only a copy recorded as written by this
-  replica on this disk (`<label>.fed`, added after each good run). Kept: anything without
-  that record, another replica's target, a copy with a held snapshot, a Proxmox snapshot or
-  bookmark, or one whose listing failed.
+  (also a pool already imported) and holds off the replica's runs; the GUID and the config
+  are read again before every `zfs destroy -r`. Destroyed is only what is proved object by
+  object. A good run records in `<label>.fed`, before the gate releases the medium, the
+  GUID of each dataset and snapshot it received; a snapshot is recorded only when its GUID
+  is the source's. Each dataset and snapshot under a destroyed root must be recorded, with
+  nothing written since the newest snapshot, no hold and no bookmark. Kept: a snapshot made
+  by hand (even with the prefix), a dataset created again under the same name, someone
+  else's dataset under a copy, a container, another replica's target, and anything whose
+  listing failed.
 
 ### The replica run log names the disk (REV-20261210-B06)
 

@@ -492,12 +492,26 @@ Only the operator removes them:
 In the GUI: Enter on the replica (F6), then `o`. `--yes` works only for a replica on a
 removable medium with recorded disks (`media_guids`): the gate attaches the medium, checks
 it against the replica's disks (a pool already imported too) and holds off the replica's runs
-meanwhile; the GUID is read again before every destroy. Only a copy the package has a record
-of this replica writing on this disk is destroyed (`<label>.fed`, added after each good run).
-A copy from before that record, someone else's dataset under the target, or another
-replica's target is kept. So is a copy with a held snapshot (`zfs holds`), a Proxmox
-snapshot or bookmark (`__replicate_`, `vzdump`, `__migration__`), or one whose listing
-failed. A source whose pool is not imported now judges nothing under it.
+meanwhile. The GUID, the config and the contents of the dataset about to be destroyed are
+read again before every destroy. Only what is proved object by object is destroyed. Each good
+run, before the gate lets go of the medium, records in `<label>.fed` the GUIDs of the snapshots
+it received and of their datasets. A snapshot is recorded only when it has the replica's prefix
+and the GUID of the source's snapshot of that name; a dataset only together with such a
+snapshot. A dataset is destroyed
+(`zfs destroy -r`) only when all of these hold:
+- it and everything below it have recorded GUIDs;
+- each of its snapshots is recorded;
+- nothing was written since the newest snapshot (`written` = 0);
+- it has no `zfs hold` and no bookmark.
+
+Kept:
+- a snapshot made by hand, even with the replica's prefix;
+- a dataset created again under the same name (it has a new GUID);
+- someone else's dataset under a copy, and the copy above it;
+- a container without a record;
+- a copy from before this record;
+- another replica's target;
+- a copy whose listing failed. A source whose pool is not imported now judges nothing under it.
 
 ## 9. Scenario B: passive chain, three hosts
 
