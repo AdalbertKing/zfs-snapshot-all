@@ -461,6 +461,29 @@ po stronie zdalnej), **nigdy 0**, żeby brak pomiaru nie czytał się jako bezcz
 zostawia zera. Rekordy są sprzątane przy każdym biegu silnika — po 7 dniach, z
 pominięciem tych w stanie `running`.
 
+**Kopie, których żadne źródło już nie zasila (#D8).** Replika kopiuje `<źródło>` do
+`<dst>/<źródło>`. Gdy źródło wypadnie z repliki (zmiana listy źródeł w GUI albo
+`add-replica`) albo dataset zniknie ze źródła, jego kopia zostaje na nośniku i żaden
+bieg jej nie odświeża ani nie usuwa. Pakiet ją pokazuje:
+
+- plan zmiany repliki mówi przy każdym usuwanym źródle, że jego kopia zostaje i ile zajmuje;
+- `list-replicas` (i panel repliki na F6, wiersze „Bez źródła”) wymienia takie kopie
+  z rozmiarem i datą ostatniej migawki; raport dzienny podaje je w „STAN BIEZACY”;
+- nośnik wymienny da się odczytać tylko, gdy jest podłączony: bramka zapisuje jego
+  zawartość przy każdym odłączeniu (`<label>.tree` w katalogu stanu bramki), a lista
+  mówi, z którego odczytu pochodzi.
+
+Usuwa je tylko operator:
+
+```bash
+./zfs-backup.sh replica-orphans usb1          # lista, nic nie zmienia
+./zfs-backup.sh replica-orphans usb1 --yes    # podłącza nośnik, czyta go ponownie, zfs destroy -r
+```
+
+W GUI: Enter na replice (F6), potem `o`. Kopia z migawką trzymaną (`zfs holds`) albo
+z migawką Proxmoxa (`__replicate_`, `vzdump`, `__migration__`) zostaje. Źródło, którego
+pula nie jest teraz zaimportowana, nie osądza niczego pod sobą.
+
 ## 9. Scenariusz B: łańcuch pasywny, trzy hosty
 
 ```
