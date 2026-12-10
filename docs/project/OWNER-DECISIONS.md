@@ -1034,3 +1034,7 @@ Właściciel: „Przejdźcie w tryb auto. Ruszaj dalej z pracami” (po scaleniu
 ## 2026-12-10 -- wydanie 1.0.55 (REV-20261210-B02) i lab pve10
 
 Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B02 APPROVED w rundzie 2 (74bd428b, PR recenzenta #1618). Lab: na „Zrób nowy lab. Szkoda czasu” wykonawca zamiast nowej maszyny pokazał konflikt adresu .97 (obce urządzenie) i zapytał o przeniesienie pve10; właściciel: „Tak, przenieś” -- VM 111 na 192.168.28.92, cloud-init w niej wyłączony. Na pytanie o zgłoszenie niedziałającego strażnika `schedule` w paczce 1.0.55: „Tak, dopisz” (UWAGI #229).
+
+## 2026-12-10 -- serwery przez VPN; #231
+
+Właściciel, przy paczce „digest + #220-#222”: „Tak, rób tę paczkę. Masz zgodę na modyfikacje na serwerach dostępnych via VPN”. Ta paczka okazała się bez zmian w kodzie (#153 #154 #162 naprawione commitami acc0b0b1 i a9ad0ee7, zawartymi w wydaniu 1.0.46 według historii git, #220-#222 nie powtarzają się na pve10 .92); zgoda nieużyta. #197 i #196 sprawdzone odczytem na produkcji jako już rozwiązane. Na wynik #231 (rekord relacji rośnie przy każdej aktywacji, wartości poprawne): „Tak, rób #231” (REV-20261210-B04).
