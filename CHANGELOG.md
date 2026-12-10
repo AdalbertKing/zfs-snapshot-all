@@ -12,15 +12,19 @@ when they change how the tool is used.
   When a source left the replica, or a dataset left the source, its copy stayed on the medium
   and nothing refreshed or named it (565G on one medium). `list-replicas`, the replica panel
   on F6 ("Bez źródła") and the daily report now list such copies with their size and newest
-  snapshot. A removable medium is read at every detach (the gate writes `<label>.tree`), so
+  snapshot. A removable medium is read at every detach that exports it (the gate writes `<label>.tree`), so
   the list exists when the disk is out, and says which reading it comes from.
 - **The plan of a replica edit says what stays.** For each source an edit drops while keeping
   the target, the plan says its copy stays on the medium, with its size when the medium is
   connected.
 - **`replica-orphans NAME [--yes]`** (GUI: Enter on the replica, then `o`). Without `--yes`
-  the list. With `--yes` the medium is attached if needed, read again, and each copy on that
-  fresh list is destroyed with `zfs destroy -r`; a copy with a held snapshot (`zfs holds`)
-  or a Proxmox snapshot is kept. A source whose pool is not imported judges nothing under it.
+  the list, each copy marked whether this replica is recorded to have written it. `--yes`
+  only for a removable replica with recorded disks: the gate attaches and checks the disk
+  (also a pool already imported) and holds off the replica's runs; the GUID is read again
+  before every `zfs destroy -r`. Destroyed is only a copy recorded as written by this
+  replica on this disk (`<label>.fed`, added after each good run). Kept: anything without
+  that record, another replica's target, a copy with a held snapshot, a Proxmox snapshot or
+  bookmark, or one whose listing failed.
 
 ### The replica run log names the disk (REV-20261210-B06)
 

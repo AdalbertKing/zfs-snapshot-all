@@ -7447,7 +7447,8 @@ class UI(object):
                 self.confirm(_(u"Usuń kopie bez źródła -- replika %s") % n, [self.zb(), "replica-orphans", n, "--yes"],
                              note_lines=[_(u"Usuwa (zfs destroy -r) kopie na nośniku, których żadne źródło tej repliki"),
                                          _(u"już nie zasila -- lista w panelu. Nośnik jest czytany ponownie przed usunięciem."),
-                                         _(u"Kopia z migawką trzymaną (zfs holds) albo z migawką Proxmoxa zostaje.")])
+                                         _(u"Kopia z migawką trzymaną (zfs holds) albo z migawką Proxmoxa zostaje."),
+                                         _(u"Usuwa tylko kopie, które ta replika zapisała na tym dysku; reszta zostaje.")])
                 return "stay"
             elif k == "d" and self.window[0] == "relacja" and self.window[1].get("kind") == "relation" \
                     and finish_argv(self.window[1].get("rel") or {}):

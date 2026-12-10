@@ -2550,9 +2550,9 @@ printf 'rotpool/replica@s1\t1700000000\nrotpool/replica@s2\t1700000500\nrotpool/
 hd_reset; hd_up
 out="$(TREE_DS="$TMPD/d8.ds" TREE_SNAPS="$TMPD/d8.snaps" g detach rotpool hd)"; rc=$?
 d8_want="$(printf 'rotpool\t1000\t0\nrotpool/replica\t900\t1700000500\nrotpool/replica/old\t500\t1600000000')"
-if [ "$rc" = 0 ] && head -n 1 "$STATE/hd.tree" 2>/dev/null | grep -Eq '^# scanned [0-9]+ pool rotpool$' \
-   && [ "$(grep -v '^#' "$STATE/hd.tree" 2>/dev/null)" = "$d8_want" ] && ! has "could not record" "$out"; then
-    ok "#D8 (a): detach writes hd.tree -- '# scanned <epoch> pool rotpool', then name, used, newest snapshot epoch per dataset"
+if [ "$rc" = 0 ] && head -n 1 "$STATE/hd.tree" 2>/dev/null | grep -Eq '^# scanned [0-9]+ pool rotpool guid [0-9]+$' \
+   && [ "$(grep -v '^#' "$STATE/hd.tree" 2>/dev/null)" = "$d8_want" ] && ! has "was not refreshed" "$out"; then
+    ok "#D8 (a): detach writes hd.tree -- '# scanned <epoch> pool rotpool guid <guid>' (B07 round 2: the disk the reading belongs to), then name, used, newest snapshot epoch per dataset"
 else
     bad "#D8 (a): detach writes hd.tree" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
 fi
@@ -2566,9 +2566,10 @@ if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && cmp -s "$TMPD/d8.before" "$STATE
 else
     bad "#D8 (b): failed record keeps the old file" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
 fi
+printf '1\trotpool/replica/old\n' > "$STATE/hd.fed"
 POOLS="hdd"; out="$(g forget rotpool hd)"; rc=$?
-if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && [ ! -e "$STATE/hd.tree" ]; then
-    ok "#D8 (c): forget removes hd.tree"
+if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && [ ! -e "$STATE/hd.tree" ] && [ ! -e "$STATE/hd.fed" ]; then
+    ok "#D8 (c): forget removes hd.tree and hd.fed (B07 round 2: the record of what the replica wrote)"
 else
     bad "#D8 (c): forget removes hd.tree" "rc=$rc left: $(ls "$STATE"/hd.* 2>/dev/null)"
 fi

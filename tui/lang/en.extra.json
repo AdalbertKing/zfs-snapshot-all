@@ -991,5 +991,6 @@
 "Usuń kopie bez źródła -- replika %s": "Remove copies with no source -- replica %s",
 "Usuwa (zfs destroy -r) kopie na nośniku, których żadne źródło tej repliki": "Destroys (zfs destroy -r) the copies on the medium that no source of this replica",
 "już nie zasila -- lista w panelu. Nośnik jest czytany ponownie przed usunięciem.": "feeds any more -- the list is in the panel. The medium is read again before anything is destroyed.",
-"Kopia z migawką trzymaną (zfs holds) albo z migawką Proxmoxa zostaje.": "A copy with a held snapshot (zfs holds) or a Proxmox snapshot is kept."
+"Kopia z migawką trzymaną (zfs holds) albo z migawką Proxmoxa zostaje.": "A copy with a held snapshot (zfs holds) or a Proxmox snapshot is kept.",
+"Usuwa tylko kopie, które ta replika zapisała na tym dysku; reszta zostaje.": "Destroys only the copies this replica wrote on this disk; the rest is kept."
 }
