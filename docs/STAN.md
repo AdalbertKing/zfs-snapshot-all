@@ -4,7 +4,7 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-10, 1.0.53 wydane (zfsbackup bab4f8a; lab .94-.98 na bab4f8a: .96/.97/.98 z publikacji, .94/.95 ręcznie; produkcja pve2 na bab4f8a, odczyt 2026-12-09 po wznowieniu aktualizacji za zgodą właściciela); przed publikacją 1.0.54 (REV-20261209-B04: #220 #221 #222 #224 #225, APPROVED w rundzie 2; REV-20261209-B05: #226, APPROVED; REV-20261209-B06: #95, APPROVED). Tabela „Hosty”: lab z wyniku publikacji 1.0.53; pozostała produkcja z odczytów sprzed 1.0.41 -- kolejne wersje przychodzą z crona aktualizacji, po wydaniu nieodczytane. Metropolis 08.12: lab ZSA-LAB-PVESR usunięty (pve2 `hdd/backups/lab-pvesr`, cron pve1, migawki `zsalab_`); CT 990 i jego pvesr zostają.
+Stan na: 2026-12-10, 1.0.54 wydane (zfsbackup 90f0d7f, dev 33e93bc2; REV-20261209-B04, B05, B06 i paczka pokrycia REV-20261210-B01 APPROVED). Lab .94-.98 na 90f0d7f, root i konta: .97/.98 z publikacji, .94/.95 ręcznie (`update-control.sh --self-update`), .96 ręcznie `deploy.sh` po zwolnieniu miejsca (#228; dysk VM 112 powiększony do 8G za zgodą właściciela). Produkcja: z crona aktualizacji, po wydaniu nieodczytana (pve2 ostatnio bab4f8a, 2026-12-09). Workflow V6.5 obowiązuje od 2026-12-10 (#1614). W toku: REV-20261210-B02 (#228 ponowne wdrożenie po nieudanym, #227 komunikat --plan). Metropolis 08.12: lab ZSA-LAB-PVESR usunięty (pve2 `hdd/backups/lab-pvesr`, cron pve1, migawki `zsalab_`); CT 990 i jego pvesr zostają.
 
 ## Wydanie
 
@@ -44,10 +44,10 @@ Lab: wynik publikacji 1.0.43 (`3c4f5cc`), 2026-12-03. site-A: odczyt 1.0.40 (`a8
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `3a3f41c` (root i konto, wynik publikacji 1.0.52) | 2026-12-09 |
-| pve10 (192.168.28.97) | lab | `3a3f41c` (root z publikacji 1.0.52; konto ręcznie po #223) | 2026-12-09 |
-| pve11 (192.168.28.96) | lab | `3a3f41c` (root i konto, wynik publikacji 1.0.52) | 2026-12-09 |
-| pve13 (192.168.28.95), pve14 (192.168.28.94) | lab od zera (Debian 10 / 12) | pve14: `main` dev; pve13: gałąź testowa; pve14 ma postfix z `relayhost` dostawcy, bez SASL (test `--smtp-relay`) | 2026-11-22 |
+| pve9b (192.168.28.98) | lab | `90f0d7f` (root i konto, wynik publikacji 1.0.54) | 2026-12-10 |
+| pve10 (192.168.28.97) | lab | `90f0d7f` (root i konto, wynik publikacji 1.0.54) | 2026-12-10 |
+| pve11 (192.168.28.96) | lab | `90f0d7f` (root z publikacji; konto ręcznie `deploy.sh` po pełnym dysku, #228; dysk / 8G od 2026-12-10) | 2026-12-10 |
+| lab-pve9 (192.168.28.95, PVE 9.3.1), lab-deb-a (192.168.28.94, Debian 13) | lab | `90f0d7f` (root i konto, ręcznie `update-control.sh --self-update`, wydanie 1.0.54) | 2026-12-10 |
 | site-A pve1, pve2 | produkcja | `a8e1bda` (root i konto, `git log`), aktualizator 13:15 deploy rc 0; pule ONLINE | 2026-12-02 |
 | Site-B pve0, pve1 | produkcja | `bc27cab5`; pvesr 100-0 i 106-0 włączone 2026-11-29 | 2026-11-30 (1.0.37: 2026-12-01) |
 | Site-X (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | `6403fa3` (root i konto zfsbackup), deploy rc 0 | 2026-12-01 |

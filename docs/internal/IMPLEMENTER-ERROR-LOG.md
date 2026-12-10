@@ -55,7 +55,7 @@ that print an error and exit 0, string replacements that match nothing, helpers
 that do not exist — all of these continue the chain. Verify the intermediate
 state, then mutate.
 
-*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1).*
+*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook).*
 
 ### R5 — Do not modify state something else is reading
 
@@ -2311,6 +2311,28 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E174 — the release PR merged with its coverage check red (2026-12-10, R4, R3; repeat of E133)
+
+**Genesis.** 1.0.54. B04, B05 and B06 were APPROVED, and I opened the release PR #1611
+(CHANGELOG, STAN, OWNER-DECISIONS). The wait script finished with
+`DONE runs=60 bad=[review coverage since the published release:failure]`, and the merge call
+ran in the same breath. The gate was right. The three packages had changed `zfs-backup.sh` on
+parallel branches, so no submitted range ended in the merged state. Nothing was published:
+`publish-via-pve9.sh` runs the same gate. The fix was a coverage batch with no code,
+REV-20261210-B01 (#1612), APPROVED the same morning.
+
+**Cause.** Two failures. (1) The merge was chained behind a wait that printed a failure and
+still exited 0: my own wait script (session scratchpad, not in the repository) reported `bad=[...]` as text, and I read "DONE" as "green".
+(2) The parallel-branch coverage gap was a known class (REV-20261206-B01, 1.0.44). I did not
+check it before opening the release PR, although the per-PR coverage preflight had existed
+since that day.
+
+**Rule.** R4, now mechanical (Workflow V6.5 S9, PR #1614). The scratchpad wait script exits 5 on any red
+check. `.claude/hooks/merge-on-green.sh` refuses a merge call unless every check on the head is
+green, the coverage check has succeeded, and the payload's sha is the head that was checked.
+R3: before a release PR, `release/coverage-preflight.sh . origin/main` (S7.3). When several
+packages touched one file on parallel branches, the coverage batch goes first.
 
 ### E173 — two lab suites at once in one clone: a mixed tree, one false failure (2026-12-08, R5)
 

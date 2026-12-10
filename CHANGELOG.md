@@ -6,6 +6,18 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A failed self-update apply is retried; a clearer activate-client --plan refusal (REV-20261210-B02)
+
+- **A self-update whose `deploy.sh` failed is applied again at the next hourly run** (#228). The
+  checkout moved, the apply failed (on lab .96 the delegated account's pull hit a full disk), and
+  every later run said "already at ... nothing to update", so the account stayed on the old
+  release. `update-control.sh` now records the revision the host was applied at
+  (`applied-revision` in its state directory) and applies again until it matches. A host without
+  that record yet re-applies once. `no-auto-apply` still means "track, do not apply".
+- **`activate-client NAME --plan` on a relationship with a copy names `--plan`** (#227). It used to
+  refuse with "--profile/--source-profile change an installed relationship", options nobody had
+  given; now it points at `edit-relation NAME --profile=NAME --plan`.
+
 ## [1.0.54] — 2026-12-10
 
 ### ssh failures named as such, spread remote monitors (REV-20261209-B04)
