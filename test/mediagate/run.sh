@@ -2541,7 +2541,7 @@ esac
 hd_reset
 
 # #D8 (REV-20261210-B07): the export records what the medium holds, <label>.tree, for the replica
-# views (copies no source feeds any more). Old code: no file is ever written, no 'could not record'.
+# views (copies no source feeds any more). Old code: no file is ever written, no 'was not refreshed'.
 # (a) the file: the header with the scan time and pool, then per dataset name, used and the creation
 # time of its NEWEST snapshot (0 = none); (b) a failing snapshot listing leaves the old file
 # byte for byte and says so; (c) forget removes it.
@@ -2561,8 +2561,8 @@ printf 'rotpool\t1\n' > "$TMPD/d8.ds2"
 hd_up
 out="$(TREE_DS="$TMPD/d8.ds2" TREE_SNAPS="$TMPD/d8.snaps" TREE_SNAP_RC=1 g detach rotpool hd)"; rc=$?
 if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && cmp -s "$TMPD/d8.before" "$STATE/hd.tree" && [ ! -e "$STATE/hd.tree.new" ] \
-   && has "note: could not record what 'rotpool' holds" "$out"; then
-    ok "#D8 (b): a failing snapshot listing keeps the old hd.tree byte for byte and says 'could not record'; the export still ran"
+   && has "note: the reading of what 'rotpool' holds was not refreshed" "$out"; then
+    ok "#D8 (b): a failing snapshot listing keeps the old hd.tree byte for byte and says 'was not refreshed'; the export still ran"
 else
     bad "#D8 (b): failed record keeps the old file" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
 fi

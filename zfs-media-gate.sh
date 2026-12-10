@@ -1813,7 +1813,7 @@ detach)
     # that nothing slow sits between the last check and the bounded export (B06 round 2 F1).
     # medium_desc is bounded and reads the GUID itself.
     say "exporting the medium in '$POOL': $(medium_desc "")"
-    record_tree || say "note: could not record what '$POOL' holds ($TREE) -- the list of copies no source feeds any more keeps its last reading."
+    record_tree || say "note: the reading of what '$POOL' holds was not refreshed ($TREE) -- the list of copies no source feeds any more keeps its last reading."
 
     # The scrub window (owner note #29): only after a good copy, only on the path that exports
     # (this run imported the pool and owns it). A failed run exports at once, as before.
