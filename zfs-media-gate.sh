@@ -270,14 +270,23 @@ pool_guid() { zpool get -H -o value guid "$POOL" 2>/dev/null; }
 # checks), and for its first device the model and serial from lsblk and the device path.
 # A file or loop device has no model or serial; then only the GUID and the path. Read-only,
 # and never a reason to fail.
-medium_desc() {   # <guid> -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"
+#
+# REV-20261210-B06 round 2 (Reviewer F1): a disk that stops answering must not hold the run
+# here -- in front of the bounded export, or of the attach's result. Every call is bounded
+# by MEDIA_DESC_TIMEOUT seconds; without `timeout` nothing is asked at all and the line
+# carries only the GUID it was given. A call that runs out leaves its part out.
+MEDIA_DESC_TIMEOUT="${MEDIA_DESC_TIMEOUT:-10}"
+medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no guid: read, bounded
     local _mg="$1" _mdev="" _mpk="" _mms=""
-    _mdev="$(zpool list -v -H -P "$POOL" 2>/dev/null | awk '$1 ~ /^\/dev\// { print $1; exit }')"
-    if [ -n "$_mdev" ] && command -v lsblk >/dev/null 2>&1; then
-        _mpk="$(lsblk -ndo PKNAME "$_mdev" 2>/dev/null | head -1)"
-        [ -z "$_mpk" ] || _mpk="/dev/$_mpk"
-        _mms="$(lsblk -ndo MODEL,SERIAL "${_mpk:-$_mdev}" 2>/dev/null | head -1 \
-            | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')"
+    if command -v timeout >/dev/null 2>&1; then
+        [ -n "$_mg" ] || _mg="$(timeout "$MEDIA_DESC_TIMEOUT" zpool get -H -o value guid "$POOL" 2>/dev/null)"
+        _mdev="$(timeout "$MEDIA_DESC_TIMEOUT" zpool list -v -H -P "$POOL" 2>/dev/null | awk '$1 ~ /^\/dev\// { print $1; exit }')"
+        if [ -n "$_mdev" ] && command -v lsblk >/dev/null 2>&1; then
+            _mpk="$(timeout "$MEDIA_DESC_TIMEOUT" lsblk -ndo PKNAME "$_mdev" 2>/dev/null | head -1)"
+            [ -z "$_mpk" ] || _mpk="/dev/$_mpk"
+            _mms="$(timeout "$MEDIA_DESC_TIMEOUT" lsblk -ndo MODEL,SERIAL "${_mpk:-$_mdev}" 2>/dev/null | head -1 \
+                | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')"
+        fi
     fi
     printf 'guid %s' "${_mg:-unreadable}"
     [ -z "$_mms" ] || printf ', disk %s' "$_mms"
@@ -1774,6 +1783,11 @@ detach)
         fi
     fi
 
+    # #R1: which disk is about to go back -- said here, BEFORE the identity checks below, so
+    # that nothing slow sits between the last check and the bounded export (B06 round 2 F1).
+    # medium_desc is bounded and reads the GUID itself.
+    say "exporting the medium in '$POOL': $(medium_desc "")"
+
     # The scrub window (owner note #29): only after a good copy, only on the path that exports
     # (this run imported the pool and owns it). A failed run exports at once, as before.
     # The identity proved by marker_is_ours above is pinned for the scrub and checked again
@@ -1797,7 +1811,6 @@ detach)
             export_record refused; emit export_refused_identity; exit 2
         fi
     fi
-    say "exporting the medium in '$POOL': $(medium_desc "$(pool_guid)")"
     bounded_export; _erc=$?
     if [ "$_erc" -eq 0 ]; then
         rm -f "$OURS" "$EXPORTREC" 2>/dev/null || :
