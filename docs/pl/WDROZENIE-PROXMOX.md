@@ -86,12 +86,25 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > checkoutu roota i konta delegowanego, więc godzinowa aktualizacja roota przepina też konto.
 > Każda inna obca historia nadal jest odrzucana.
 
+> Gdy po przesunięciu checkoutu `deploy.sh` się nie powiedzie (np. pełny dysk konta delegowanego),
+> kolejny godzinowy bieg stosuje to samo wydanie ponownie, aż się uda: `update-control.sh` zapisuje
+> wydanie, na którym host został zastosowany (`applied-revision` w `/root/.zfs-snapshot-all-update-state`).
+> Host bez tego zapisu stosuje wydanie jeszcze raz. Aktualizacje wstrzymuje ręcznie
+> `deploy.sh --hold-updates` (obejmuje też godzinowe pobranie konta delegowanego), zwalnia
+> `--resume-updates`; `--rollback` wraca do poprzedniego wydania i sam wstrzymuje aktualizacje.
+
 ---
 
 ## 3. Procedura wdrożenia
 
 Każdy krok ma wyraźnie zaznaczone, **na którym hoście** się go wykonuje.
 Kolejność jest obowiązkowa.
+
+To jest ręczna ścieżka krok po kroku. To samo robi kreator w GUI (F3 Relacje, Ins) albo jedno polecenie
+`zfs-backup.sh --source=HOST: [--install]` (zob. `zfs-backup.sh --help`): paruje źródło, źródło samo proponuje swoje
+datasety, a Ty wybierasz przed instalacją. Gdy na źródle brak pakietu, `zfs-backup.sh prepare-source HOST` go tam kładzie,
+a kreator, jeśli pakiet na źródle jest w innej wersji niż na kolektorze, ostrzega i podaje polecenie aktualizacji
+(`update-control.sh --self-update`).
 
 ### Krok 1 — przygotowanie kolektora `pve-backup`
 
@@ -112,7 +125,8 @@ Warto — to ogranicza szkody, gdyby cokolwiek poszło nie tak.
 Konto dostaje uprawnienia ZFS do datasetów hosta. Domyślnie są to `rpool/data`
 i `rpool/ROOT/pve-1`, czyli układ Proxmoksa zainstalowanego na ZFS. Jeśli system
 stoi na ext4 albo LVM, a dane są w innej puli (np. `hdd`), żadnego z nich nie ma
-i `deploy.sh` kończy się błędem (brak tylko jednego daje ostrzeżenie). Podaj wtedy
+i `deploy.sh` kończy się błędem (brak tylko jednego daje ostrzeżenie; brak `rpool/ROOT/pve-1`, gdy `/` nie leży na ZFS, jest zwykłą linią, bez
+ostrzeżenia). Podaj wtedy
 swoje datasety:
 
 ```bash
@@ -375,9 +389,9 @@ odpowiada „to normalne, ta relacja stoi" zamiast budzić Cię co 15 minut.
 
 ## 5. Co się dzieje po wdrożeniu
 
-Retencję i harmonogram wybiera **profil** (w GUI przy zakładaniu relacji:
-`default`, `full`, `d7h24`, `d30h24`, `m12w4d7h24-gfs`; pliki w `profiles/`,
-opis w `profiles/README.md`). Relacja, której nikt nie przypisał innego profilu,
+Retencję i harmonogram wybiera **profil** (w GUI przy zakładaniu relacji, np.:
+`default`, `full`, `d7h24`, `d30h24`, `m31w4d7h24`, `m12w4d7h24-gfs`; wszystkie dostarczane to pliki w `profiles/`,
+opis w `profiles/README.md`; nazwa mówi, ile się trzyma). Relacja, której nikt nie przypisał innego profilu,
 dostaje `default`, wartości z `profiles/default.conf`:
 
 | Szczebel | Prefiks snapshotów | Zostaje | Alert: ostrzeżenie / krytyczny |
@@ -396,12 +410,16 @@ wypycha z kopii. Dłuższą historię dają inne profile (np. `full` trzyma 12
 miesięcznych).
 
 **Minuty.** Wartości w rodzaju „godzinowy o :01, sprzątanie o :21" to tylko
-wartości wyjściowe szablonu. Kolektor dobiera **każdej relacji własną wolną
-minutę** (liczoną z jej nazwy, z pominięciem minut już zajętych na tym hoście):
-wysyłka idzie w tej minucie, sprzątanie kopii na celu **20 minut później**,
-sprzątanie snapshotów na źródle (przez SSH) **40 minut później**. Profil z kilkoma
-szczeblami zachowuje odstępy między nimi — każdy szczebel jest przesunięty o
-minutę relacji. Dzięki temu relacje nie startują w jednej minucie na tym samym
+wartości wyjściowe szablonu. Kolektor dobiera relacji **własną wolną minutę**
+(liczoną z jej nazwy, z pominięciem minut już zajętych na tym hoście), a w relacji
+każdemu kolejnemu datasetowi następną wolną minutę, bo datasety jednej relacji czytają
+tę samą pulę przez to samo łącze, więc idą jeden po drugim; na kolektorze jedno
+zadanie zarządzane (wysyłka, sprzątanie po którejkolwiek stronie, replika) na minutę.
+Wysyłka idzie w swojej minucie, sprzątanie kopii na celu w pierwszej wolnej minucie nie wcześniej niż
+**20 minut po niej**, sprzątanie snapshotów na źródle (przez SSH) **40 minut później**.
+Profil z kilkoma szczeblami zachowuje odstępy między nimi — każdy szczebel jest przesunięty o
+minutę relacji. Dataset, który już działa, zachowuje swoje minuty (edycja nie przesuwa
+harmonogramu). Dzięki temu zadania nie startują w jednej minucie na tym samym
 łączu i dyskach. Faktyczne godziny zobaczysz w wygenerowanych liniach crona.
 
 **Źródło, które sprzątnęło, gdy kolektora nie było.** Kolektor zostawia na źródle zakładkę `tgt-` przy najnowszej
@@ -582,18 +600,32 @@ sam. Zmienia się wyłącznie mapowanie ścieżek.
 
 Nazywamy je wprost, bo każde z nich zaskoczy Cię później, jeśli nie teraz.
 
-### 7.1. Nowy dataset NIE zostanie objęty automatycznie
+### 7.1. Nowy dataset: zależy od kształtu zakresu
 
 To najważniejszy punkt tej instrukcji.
 
-`include_children = yes` rozwija się w **konkretną listę datasetów w momencie
-wykonania `--commit-scope`** i ta lista zostaje zamrożona. Jeśli jutro
-utworzysz `rpool/data/vm-102-disk-0`, **nie trafi ona do kopii** — nie ma
+**Pełne poddrzewo** (`include_parent = yes` i `include_children = yes`, bez żadnego
+`exclude` ani `exclude_tree`) zostaje jednym korzeniem rekurencyjnym: silnik rozwija je na źródle
+**przy każdym biegu** (`snapget -R`), a uprawnienie korzenia dziedziczą potomkowie. Dataset utworzony pod takim korzeniem
+jutro dołącza przy najbliższym biegu crona, bez żadnej komendy.
+
+Zakres **zawężony ręcznie** — z wykluczeniami albo z wyłączonym `include_parent` / `include_children`,
+jak w wariantach A i B z kroku 6 — jest rozwijany w **konkretną listę datasetów w momencie aktywacji**
+(uprawnienia nadaje `--commit-scope`) i ta lista zostaje zamrożona; aktywacja mówi to w logu
+(„is hand-narrowed ..."). Jeśli jutro utworzysz `rpool/data/vm-102-disk-0`, **nie trafi ona do kopii** — nie ma
 uprawnień i nie ma jej na liście.
 
 Nie jest to błąd, tylko konsekwencja modelu: uprawnienia nadaje się świadomie,
-per dataset. Ale znaczy to, że **każda nowa maszyna wymaga dwóch komend na
-źródle**:
+per dataset. Ale znaczy to, że przy zakresie zawężonym **każda nowa maszyna wymaga jednej komendy na
+kolektorze**, która robi cały obieg po obu stronach (plik zakresu na źródle, ponowne nadanie uprawnień,
+ponowna aktywacja i pierwsza kopia nowego datasetu):
+
+```bash
+./zfs-backup.sh add-source prod01 rpool/data/vm-102-disk-0          # plan; z --yes wykonuje
+```
+
+W GUI to lista datasetów relacji (`set-datasets`). Ręcznie to dwie komendy na
+źródle:
 
 ```bash
 ./deploy.sh --draft-scope=pve-backup   # tylko gdy plik zakresu nie istnieje
@@ -610,14 +642,16 @@ a następnie na kolektorze:
 > wszyscy są przekonani, a której nikt nigdy nie skopiował, to najdroższy
 > możliwy sposób odkrycia tego ograniczenia.
 
-Automatyczne obejmowanie nowych datasetów jest w planach, ale wymaga zmiany
-modelu uprawnień — nie ma go dziś.
+Dla zakresu zawężonego automatycznego obejmowania nowych datasetów nie ma:
+uprawnienia zostają nadawane świadomie, per dataset.
 
 ### 7.2. Kopie są crash-consistent, nie application-consistent
 
-W trybie pull **domyślnie nie ma zamrażania systemu plików gościa** (quiesce) —
-maszyna wirtualna żyje na zdalnym hoście, a konto kolektora nie ma prawa jej
-zamrozić. Zamrażanie jest opcją do świadomego włączenia: na źródle
+W trybie pull konto kolektora **domyślnie nie ma prawa zamrozić systemu plików gościa** (quiesce) —
+maszyna wirtualna żyje na zdalnym hoście. Profil `default` prosi o zamrożenie (`auto,degrade`) na szczeblach
+dziennym, tygodniowym i miesięcznym (godzinowy nie zamraża). Bez prawa migawka dochodzi niezamrożona:
+nazywa się `..._crash_...`, przebieg kończy się kodem 8, a raport dzienny liczy to jako ostrzeżenie
+(stan „bez zamrożenia"), nie jako błąd. Prawo jest opcją do świadomego nadania: na źródle
 `deploy.sh --join=… --allow-quiesce` daje kontu parowanej relacji prawo
 zamrażania gości, których dyski leżą pod nadanymi datasetami (decyzja należy do
 źródła — paczka parująca o to nie prosi). Szczebel z zamrażaniem, w którego zakresie nie ma dysku gościa
@@ -679,16 +713,19 @@ relację zainstalowaną (aktywną). W GUI: Enter na relacji w F3, potem `e`.
 
 ## 9. Demontaż
 
-Na kolektorze:
+Na kolektorze całość jednym poleceniem (w GUI: Del na F3):
 
 ```bash
-./zfs-backup.sh remove-client prod01
+./zfs-backup.sh delete-relation prod01          # plan; z --yes wykonuje
 ```
 
-Usuwa zadania z crona, wpis klienta i sekcje konfiguracji. **Nie kasuje danych**
-w `rpool/backups` — jeśli mają zniknąć, robisz to osobno i świadomie.
+Robi po kolei `remove-client` tutaj, `deploy.sh --leave` na źródle (pomija je, gdy ten sam host obsługuje
+inną relację) i usuwa pozostały po relacji rekord, który trzyma jej NAZWĘ, więc „usuń i załóż od nowa" działa.
+**Nie kasuje danych** w `rpool/backups` (chyba że dodasz `--destroy-copies`) — jeśli mają zniknąć, robisz to
+świadomie.
 
-Na źródle (sprząta konto, klucz i uprawnienia ZFS tej relacji):
+Po kawałku, gdy tak wolisz: `./zfs-backup.sh remove-client prod01` (zadania z crona, wpis klienta, sekcje configu;
+rekord `removed` zostaje i trzyma nazwę), a na źródle (sprząta konto, klucz i uprawnienia ZFS tej relacji):
 
 ```bash
 ./deploy.sh --leave=pve-backup
@@ -727,7 +764,7 @@ vi /etc/zfs-snapshot-all/peers/pve-backup.scope      # wybór + wykluczenia
 | `verify-endpoint` odmawia | adres/port; komunikat rozróżnia „nie mogę się połączyć" od problemu z danymi |
 | brak wpisów w cronie | klient nie doszedł do `endpoint_verified` — sprawdź `status` |
 | nowa VM nie jest kopiowana | to punkt 7.1, nie awaria |
-| aktualizacje przestały przychodzić | `git -C /root/scripts/zfs-snapshot-all status` — brudne drzewo blokuje `--ff-only` |
+| aktualizacje przestały przychodzić | `git -C /root/scripts/zfs-snapshot-all status` — brudne drzewo blokuje `--ff-only`; sprawdź też, czy aktualizacje nie są wstrzymane (`--hold-updates`, `--rollback`: plik `update-hold` w `/root/.zfs-snapshot-all-update-state`), zwalnia `deploy.sh --resume-updates` |
 | backup działa, ale nie ma alertów | `./deploy.sh --check-only` wyda werdykt o poczcie; potem `mailq`. Na nie-Proxmoksie zwykle brak MTA (rozdz. 5) |
 | `mailq` pokazuje `alias database unavailable` | brak `/etc/aliases.db` — `newaliases` odbudowuje |
 

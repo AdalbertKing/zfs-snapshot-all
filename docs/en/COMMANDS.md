@@ -261,7 +261,7 @@ Run **as the relation's account**, not as root: `REPO_DIR` comes from
 where the script lies, so root will generate root's paths.
 
 **Always take a backup copy and a diff before installing.** The hourly self-update
-`git pull` line sits **outside** the managed block and must survive.
+line (`update-control.sh --self-update` for root, `git pull` for a delegated account) sits **outside** the managed block and must survive.
 
 ---
 
@@ -319,6 +319,10 @@ Full flags: `zfs-backup.sh --help`. Verbs without `--yes` only plan.
 | `export-relation` | write the relation's declarations out as a document (with `--json`) | `zfs-backup.sh export-relation NAME --json` |
 | `import-relation` | recreate a relation from such a file; without `--yes` it only prints the commands. Stopped half-way, it says which command to re-run; the file's own tiers and retention wait in `clients/NAME.import-pending.json` until that activation completes | `zfs-backup.sh import-relation plik.json --name=NOWA --yes` |
 | `test NAME` | trial pull (dry-run) of every dataset of the relation | `zfs-backup.sh test NAME` |
+| `set-datasets` | what a relation covers, in one call: `DS:flat` = the dataset and its children, today's and future; `DS:no` = the dataset only, its listed children are their own entries; the config is the truth (the relation's sections are rewritten to exactly this list, then the cron); without `--yes` it only plans | `zfs-backup.sh set-datasets NAME --dataset=hdd/db:flat --yes` |
+| `set-transfer` | how one relation's copies travel: `--history=all\|newest\|auto:N`, `--compression=zstd\|gzip\|none\|default`, `--cipher=`, `--autotune=yes\|no`; `default` = the factory value; without `--yes` it only plans | `zfs-backup.sh set-transfer NAME --compression=zstd --yes` |
+| `set-bandwidth` | the link cap of a pair of hosts, applied to every active relation across that link as one previewed transaction; `--bandwidth=` with no value removes the cap | `zfs-backup.sh set-bandwidth --peer=HOST --bandwidth=RATE --yes` |
+| `show-config` / `edit-config` | `show-config`: the config sections that belong to the relation; `edit-config`: like `crontab -e` for the config -- a copy in your editor, checked by gen-cron, a preview of how the cron block changes, installed on one confirmation (`--yes`: no question); the previous config stays as `<config>.edit-<time>`; exit status 3 = closed with no change | `zfs-backup.sh edit-config NAME` |
 
 ### Replicas (copies on removable disks)
 
@@ -345,7 +349,7 @@ newest snapshots), `--vacuum='family:N ...'` with `--passive` (the vacuum: no mi
 only the diff to the newest, or the engine's choice; it says nothing once the last common snapshot is
 gone and the bookmark is left). A replica's first copy starts at the newest snapshot, so older ones
 are not on the medium; later snapshots arrive with the next runs. `--first-copy=second-oldest` (with
-`--passive`; in the GUI "Kopia kolektora z pełną historią") starts it at each dataset's second-oldest
+`--passive`; in the GUI "Collector copy with full history") starts it at each dataset's second-oldest
 snapshot instead, when that one is a weekly, monthly or yearly one; the next run brings the rest, and
 only the oldest is left out. The plan says where the medium's history starts.
 `migrate-nocopy [--plan]` (root; deploy runs it at every update): a snapshots-only local relationship
@@ -365,6 +369,9 @@ the first run -- add `--raw`, leave it out with `--exclude-child`, or load the k
 | `set-tiers` | change the tiers in the config in one atomic swap; the relation then follows no template | `zfs-backup.sh set-tiers NAME --tier=TIER --keep=N --plan` |
 | `save-profile --from-relation` | save what a relation keeps now (its config) as a new template | `zfs-backup.sh save-profile --from-relation=NAME --as=NEW` |
 | `audit-source-retention` | audit: which pull sources have no bounded retention; `--apply` adds the missing ones | `zfs-backup.sh audit-source-retention` |
+| `list-profiles` / `delete-profile` | templates: the list; `delete-profile` deletes an own template (factory ones are not deleted), relations created from it keep running, and the plan says how many there are | `zfs-backup.sh delete-profile NAME` |
+| `migrate-templates` | (root; deploy runs it at every update) a relation that names a hidden template (`hidden = yes`) or a `relacja-*` one is shown as "no template", and the hidden files move to `<template dir>.retired-DATE`; `--plan` writes nothing | `zfs-backup.sh migrate-templates --plan` |
+| `monitor` | runs every monitor line of the managed block, in every account that has one; the verdict per line and the worst for the host; exit status as the engine: 0/1/2/3 | `zfs-backup.sh monitor` |
 
 ### Restore
 
@@ -379,7 +386,7 @@ the first run -- add `--raw`, leave it out with `--exclude-child`, or load the k
 
 | verb | what for | example |
 |---|---|---|
-| `gui` | the control screen (requires `python3`; F3 Relacje (relations), F6 Replika (replica)); the title bar shows the package version | `zfs-backup.sh gui` |
+| `gui` | the control screen (requires `python3`; F3 Relations, F6 Replica); the title bar shows the package version | `zfs-backup.sh gui` |
 | `settings` | host settings (`settings.ini`): list, `get KEY`, `set KEY=VALUE... --yes`, `test-mail`, `--ask` | `zfs-backup.sh settings set alerts.site=Site-A --yes` |
 
 ---

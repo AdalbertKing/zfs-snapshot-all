@@ -54,7 +54,7 @@ argumenty i robią jedną rzecz.
 funkcyjnymi: F2 Przebiegi (dwa widoki od kreski „teraz” w dół, Ctrl-K przełącza: kolejka, czyli biegi trwające nad kreską i najbliższe 6 godzin pod nią, oraz historia, czyli trwające nad kreską i zakończone z 72 godzin pod nią),
 F3 Relacje (Ins nowa, Enter okno, `e` zmień), F4 Kopie (F7 albo Enter na migawce przegląda pliki, F9 przywraca;
 wiersz „.. [przegląd]”, przypięty na górze listy, bierze pulę spoza relacji i replik, np. dysk repliki podłączony do tego hosta), F5 Szablony, F6 Replika (czy dysk jest
-podłączony, jak jest pełny, czy kopia trwa), F10 Ustawienia, F12 wyjście. To te same operacje co w CLI `zfs-backup.sh`, tylko w oknach —
+podłączony, jak jest pełny, czy kopia trwa; F9 podłącza dysk do przeglądu albo odzysku i odłącza go z powrotem), F10 Ustawienia, F12 wyjście. To te same operacje co w CLI `zfs-backup.sh`, tylko w oknach —
 GUI woła te same czasowniki, więc config i crontab wychodzą identyczne.
 
 ## Skrypt, który pisze crontab
@@ -87,14 +87,18 @@ BLOK ZARZĄDZANY (pisze go gen-cron.sh)
   po wysyłce         delsnaps             przycięcie danego tieru
 
 POZA BLOKIEM (nie tyka ich gen-cron.sh)
-  :15  co godzinę    git pull       host dociąga nową wersję skryptów
+  :15  co godzinę    self-update    host dociąga nową wersję skryptów i ją stosuje
   7:00 codziennie    alert-digest   jeden mail z podsumowaniem doby
 ```
+
+Monitory świeżości, które łączą się ze zdalnym źródłem, startują w kolejnych minutach okna `*/15` (`*/15`, `1-59/15`, `2-59/15`…), osobno dla każdego peera, żeby nie uderzały w sshd źródła w tej samej sekundzie; kadencja jest ta sama.
 
 Każda linia zapisuje początek i koniec do `cron.log` (`ZFS-JOB BEGIN` / `END`)
 i woła `notify-fail.sh`, jeśli coś zwróciło błąd.
 
-**Wdrożenie to `git pull` o :15.** Pakiet trafia na host przez `git clone`; gdy host
+**Wdrożenie to godzinna aktualizacja o :15** (minutę zmienia F10, `update.time`). Na koncie root robi ją
+`update-control.sh --self-update`: pobiera nową wersję, stosuje ją na hoście i, gdy zastosowanie się nie
+powiodło, ponawia je przy następnym biegu; konto delegowane robi `git pull --ff-only`. Pakiet trafia na host przez `git clone`; gdy host
 nie sięga repozytorium, `prepare-source` wysyła przez `scp` paczkę (bundle)
 z bieżącego checkoutu i rozpakowuje ją na hoście.
 

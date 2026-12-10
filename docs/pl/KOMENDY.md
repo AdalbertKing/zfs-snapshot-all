@@ -263,7 +263,7 @@ Uruchamiaj **jako konto relacji**, nie jako root — `REPO_DIR` bierze się z te
 gdzie leży skrypt, więc root wygeneruje ścieżki roota.
 
 **Zawsze rób kopię i diff przed instalacją.** Linia godzinnego self-update
-`git pull` siedzi **poza** zarządzanym blokiem i musi przetrwać.
+(`update-control.sh --self-update` u roota, `git pull` u konta delegowanego) siedzi **poza** zarządzanym blokiem i musi przetrwać.
 
 ---
 
@@ -321,6 +321,10 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 | `export-relation` | zapisz deklaracje relacji jako dokument (z `--json`) | `zfs-backup.sh export-relation NAZWA --json` |
 | `import-relation` | odtwórz relację z takiego pliku; bez `--yes` tylko wypisuje polecenia. Przerwany w połowie mówi, które polecenie ponowić; własne poziomy i retencja z pliku czekają w `clients/NAZWA.import-pending.json`, aż ta aktywacja się zakończy | `zfs-backup.sh import-relation plik.json --name=NOWA --yes` |
 | `test NAZWA` | próbny pull (dry-run) każdego datasetu relacji | `zfs-backup.sh test NAZWA` |
+| `set-datasets` | co obejmuje relacja, jednym wywołaniem: `DS:flat` = dataset i jego dzieci, dzisiejsze i przyszłe; `DS:no` = sam dataset, jego wymienione dzieci są osobnymi pozycjami; config jest prawdą (sekcje relacji są przepisywane do dokładnie tej listy, potem cron); bez `--yes` tylko plan | `zfs-backup.sh set-datasets NAZWA --dataset=hdd/db:flat --yes` |
+| `set-transfer` | jak jedzie kopia jednej relacji: `--history=all\|newest\|auto:N`, `--compression=zstd\|gzip\|none\|default`, `--cipher=`, `--autotune=yes\|no`; `default` = wartość fabryczna; bez `--yes` tylko plan | `zfs-backup.sh set-transfer NAZWA --compression=zstd --yes` |
+| `set-bandwidth` | limit łącza pary hostów, zastosowany do każdej aktywnej relacji na tym łączu jedną podglądaną transakcją; `--bandwidth=` bez wartości zdejmuje limit | `zfs-backup.sh set-bandwidth --peer=HOST --bandwidth=RATE --yes` |
+| `show-config` / `edit-config` | `show-config`: sekcje configu, które należą do relacji; `edit-config`: jak `crontab -e` dla configu -- kopia w edytorze, sprawdzenie przez gen-cron, podgląd zmiany bloku crona, instalacja po jednym potwierdzeniu (`--yes`: bez pytania); poprzedni config zostaje jako `<config>.edit-<czas>`; kod wyjścia 3 = zamknięto bez zmiany | `zfs-backup.sh edit-config NAZWA` |
 
 ### Repliki (kopie na wymiennych dyskach)
 
@@ -367,6 +371,9 @@ załaduj klucz. Kreator GUI dodaje `--raw` sam.
 | `set-tiers` | zmień szczeble w configu jedną atomową podmianą; relacja jest potem bez szablonu | `zfs-backup.sh set-tiers NAZWA --tier=SZCZEBEL --keep=N --plan` |
 | `save-profile --from-relation` | zapisz jako nowy szablon to, co relacja trzyma teraz (jej config) | `zfs-backup.sh save-profile --from-relation=NAZWA --as=NOWY` |
 | `audit-source-retention` | audyt: które źródła pull nie mają ograniczonej retencji; `--apply` dopisuje brakujące | `zfs-backup.sh audit-source-retention` |
+| `list-profiles` / `delete-profile` | szablony: lista; `delete-profile` kasuje własny szablon (fabrycznych nie), relacje z niego dalej chodzą, a plan mówi, ile ich jest | `zfs-backup.sh delete-profile NAZWA` |
+| `migrate-templates` | (root; deploy uruchamia ją przy każdej aktualizacji) relacja z ukrytym szablonem (`hidden = yes`) albo `relacja-*` jest pokazywana jako „bez szablonu”, a ukryte pliki lądują w `<katalog szablonów>.retired-DATA`; `--plan` nic nie zapisuje | `zfs-backup.sh migrate-templates --plan` |
+| `monitor` | uruchamia każdą linię monitora zarządzanego bloku, na każdym koncie, które go ma; werdykt na linię i najgorszy dla hosta; kod wyjścia jak silnik: 0/1/2/3 | `zfs-backup.sh monitor` |
 
 ### Odzysk
 

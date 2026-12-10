@@ -68,7 +68,7 @@ server console.
 
    Command output stays in English.
 
-3. Check after an hour: **F2 Przebiegi (runs)**. There are two views, both read downward from the `now` line; running runs stand
+3. Check after an hour: **F2 Runs**. There are two views, both read downward from the `now` line; running runs stand
    above the line. QUEUE (F2 opens on it): upcoming runs of the next 6 hours below the line, nearest first.
    HISTORY: finished runs of the last 72 hours below the line (result, time, reason for an error), newest first.
    Ctrl-K switches queue and history; after switching, the cursor is on the first running run, or, when
@@ -80,12 +80,13 @@ server console.
 
 | I want to… | where |
 |---|---|
-| see whether the copies are up to date | F3 Relacje (relations) — the "Kopie" (copies) column |
+| see whether the copies are up to date | F3 Relations — the "Copies" column |
 | change datasets, schedule, retention | F3, Enter on the relation, `e` |
-| pause a relation (e.g. server maintenance) | F3, Enter, F8 Pauza (pause) |
-| restore data | F4 Kopie (copies), F9 Przywróć (restore) |
-| browse files in a snapshot | F4 Kopie, Enter (or F4 on a run in F2) |
-| add a replica on a disk | F6 Replika (replica), Ins |
+| pause a relation (e.g. server maintenance) | F3, Enter, F8 Pause |
+| restore data | F4 Copies, F9 Restore |
+| browse files in a snapshot | F4 Copies, Enter (or F4 on a run in F2) |
+| add a replica on a disk | F6 Replica, Ins |
+| attach a replica disk to browse or restore from it, and detach it again | F6 Replica, F9 Attach/detach (the scheduled copy skips its run while the operator holds the disk) |
 | see whether a replica disk is connected, how full it is, whether a copy is running | F6: columns Disk (connected / disconnected / internal) and Used; a running copy reads `copy running since …` |
 | tell the mails apart | subject: `[ZFS][REPORT]` daily summary, `[ZFS][WARNING]` warning, pool capacity, data growth, `[ZFS][ALERT]` failed run; F10 `alerts.site` (or `deploy.sh --site=NAME`) puts the installation's name in the subject and sender of every mail; without it the host's full name stands there |
 | do the same from the command line | [COMMANDS.md](COMMANDS.md) |

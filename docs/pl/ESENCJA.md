@@ -85,6 +85,7 @@ Wszystko w bashu, zadania chodzą z crona, a do codziennej pracy jest tekstowe G
 | odzyskać dane | F4 Kopie, F9 Przywróć |
 | przejrzeć pliki z migawki | F4 Kopie, Enter (albo F4 z biegu na F2) |
 | dodać replikę na dysk | F6 Replika, Ins |
+| podłączyć dysk repliki, żeby przejrzeć migawki albo odzyskać z niego dane, i odłączyć go z powrotem | F6 Replika, F9 Podłącz/odłącz (dopóki dysk trzyma operator, zaplanowana kopia pomija bieg) |
 | zobaczyć, czy dysk repliki jest podłączony, jak jest pełny i czy kopia trwa | F6: kolumny Dysk (podłączony / odłączony / wewnętrzny) i Zajęte; trwająca kopia pokazuje `kopia trwa od …` |
 | odróżnić maile | temat: `[ZFS][REPORT]` raport dzienny, `[ZFS][WARNING]` ostrzeżenie, pojemność puli, przyrost danych, `[ZFS][ALERT]` nieudany bieg; F10 `alerts.site` (albo `deploy.sh --site=NAZWA`) wstawia nazwę instalacji do tematu i nadawcy każdego maila; bez niej stoi tam pełna nazwa hosta |
 | zrobić to samo z linii poleceń | [KOMENDY.md](KOMENDY.md) |

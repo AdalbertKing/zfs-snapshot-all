@@ -86,12 +86,25 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > checkouts, so root's hourly update re-points the account too. Any other foreign history
 > is still refused.
 
+> When `deploy.sh` fails after the checkout has moved (e.g. a full disk on the delegated account), the next
+> hourly run applies the same release again until it succeeds: `update-control.sh` records the release the host
+> was applied at (`applied-revision` in `/root/.zfs-snapshot-all-update-state`). A host with no such record
+> applies the release once more. Updates are held by hand with `deploy.sh --hold-updates` (it covers the delegated
+> account's hourly pull too) and released with `--resume-updates`; `--rollback` returns to the previous release
+> and holds updates by itself.
+
 ---
 
 ## 3. The deployment procedure
 
 Each step states clearly **on which host** it is performed. The order is
 mandatory.
+
+This is the manual, step-by-step path. The wizard in the GUI (F3 Relations, Ins) or the one command
+`zfs-backup.sh --source=HOST: [--install]` (see `zfs-backup.sh --help`) does the same: it pairs the source, the source
+proposes its own datasets, and you pick before the install. When the source has no package,
+`zfs-backup.sh prepare-source HOST` puts it there, and when the package on the source is another version than the
+collector's, the wizard warns and gives the command that updates it (`update-control.sh --self-update`).
 
 ### Step 1 — prepare the collector `pve-backup`
 
@@ -113,7 +126,8 @@ The account gets ZFS permissions on the host's datasets. By default these are
 `rpool/data` and `rpool/ROOT/pve-1`, the layout of Proxmox installed on ZFS. If
 the system is on ext4 or LVM and the data lives in another pool (e.g. `hdd`),
 neither of them exists and `deploy.sh` stops with an error (a single missing one
-only warns). Name your own datasets then:
+only warns; a missing `rpool/ROOT/pve-1`, when `/` is not on ZFS, is a plain line with no warning).
+Name your own datasets then:
 
 ```bash
 ./deploy.sh --backup-user=zfsbackup --grant-datasets=hdd
@@ -379,8 +393,8 @@ standing still" instead of waking you every 15 minutes.
 ## 5. What happens after the deployment
 
 Retention and schedule are chosen by a **profile** (in the GUI when creating a
-relation: `default`, `full`, `d7h24`, `d30h24`, `m12w4d7h24-gfs`; files in
-`profiles/`, description in `profiles/README.md`). A relation that nobody has
+relation, e.g.: `default`, `full`, `d7h24`, `d30h24`, `m31w4d7h24`, `m12w4d7h24-gfs`; all the shipped ones are files in
+`profiles/`, description in `profiles/README.md`; the name says how much is kept). A relation that nobody has
 assigned another profile gets `default`, with the values from
 `profiles/default.conf`:
 
@@ -402,10 +416,13 @@ monthly ones).
 **Minutes.** Values such as "hourly at :01, prune at :21" are only the
 template's starting values. The collector picks **its own free minute for each
 relation** (computed from its name, skipping minutes already taken on that
-host): the push runs in that minute, the prune of the copy on the target
-**20 minutes later**, the prune of the snapshots on the source (over SSH)
-**40 minutes later**. A profile with several tiers keeps the gaps between them —
-each tier is shifted by the relation's minute. Thanks to this, relations do not
+host), and within the relation the next free minute for each following dataset,
+because the datasets of one relation read the same pool over the same link and so go one
+after another; on the collector there is one managed job (a transfer, a prune on either side, a replica)
+per minute. The transfer runs in its minute, the prune of the copy on the target in the first free minute at least
+**20 minutes after it**, the prune of the snapshots on the source (over SSH) **40 minutes later**.
+A profile with several tiers keeps the gaps between them — each tier is shifted by the relation's minute.
+A dataset that already ran keeps its minutes (an edit does not move the schedule). Thanks to this, jobs do not
 start in the same minute on the same link and disks. You will see the actual
 times in the generated cron lines.
 
@@ -586,18 +603,32 @@ Only the path mapping changes.
 
 We name them plainly, because each of them will surprise you later if not now.
 
-### 7.1. A new dataset will NOT be covered automatically
+### 7.1. A new dataset: it depends on the shape of the scope
 
 This is the most important point of this guide.
 
-`include_children = yes` expands into a **concrete list of datasets at the
-moment `--commit-scope` is run**, and that list stays frozen. If you create
-`rpool/data/vm-102-disk-0` tomorrow, **it will not get into the copy** — it has
+A **full subtree** (`include_parent = yes` and `include_children = yes`, with no
+`exclude` or `exclude_tree`) stays one recursive root: the engine expands it on the source
+**at every run** (`snapget -R`), and the root's permission is inherited by its descendants. A dataset created under such a
+root tomorrow joins at the next cron run, with no command.
+
+A **hand-narrowed** scope — with exclusions, or with `include_parent` / `include_children` switched off,
+like variants A and B in step 6 — is expanded into a **concrete list of datasets at the moment of activation**
+(the permissions are granted by `--commit-scope`), and that list stays frozen; the activation says so in its log
+("is hand-narrowed ..."). If you create `rpool/data/vm-102-disk-0` tomorrow, **it will not get into the copy** — it has
 no permissions and is not on the list.
 
 This is not a bug, but a consequence of the model: permissions are granted
-consciously, per dataset. But it means that **every new machine needs two
-commands on the source**:
+consciously, per dataset. But it means that with a narrowed scope **every new machine needs one command on the
+collector**, which runs the whole round on both sides (the scope file on the source, granting the permissions again,
+activating again and the new dataset's first copy):
+
+```bash
+./zfs-backup.sh add-source prod01 rpool/data/vm-102-disk-0          # a plan; with --yes it runs
+```
+
+In the GUI this is the relation's dataset list (`set-datasets`). By hand it is two commands on the
+source:
 
 ```bash
 ./deploy.sh --draft-scope=pve-backup   # only when the scope file does not exist
@@ -614,14 +645,16 @@ and then on the collector:
 > is sure of, and which nobody ever copied, is the most expensive possible way
 > to discover this limitation.
 
-Automatic coverage of new datasets is planned, but it requires a change to the
-permission model — it does not exist today.
+For a narrowed scope there is no automatic coverage of new datasets: the
+permissions stay granted consciously, per dataset.
 
 ### 7.2. Copies are crash-consistent, not application-consistent
 
-In pull mode there is **no guest filesystem quiesce by default** — the virtual
-machine lives on a remote host, and the collector's account has no right to
-freeze it. Quiesce is an option to enable deliberately: on the source,
+In pull mode the collector's account has **no right to quiesce a guest's filesystem by default** — the virtual
+machine lives on a remote host. The `default` profile asks for a quiesce (`auto,degrade`) on the daily, weekly and
+monthly tiers (the hourly one does not quiesce). Without the right the snapshot still arrives, unquiesced:
+it is named `..._crash_...`, the run ends with code 8, and the daily report counts it as a warning
+(state "bez zamrożenia" in the mail, "not quiesced" in the GUI), not as an error. The right is an option to grant deliberately: on the source,
 `deploy.sh --join=… --allow-quiesce` gives the account of the paired relation
 the right to quiesce guests whose disks lie under the granted datasets (the
 decision belongs to the source — the pairing package does not ask for it). A quiesced tier whose scope holds
@@ -683,17 +716,20 @@ relation can be edited. In the GUI: in F3 Relacje (relations), Enter on the rela
 
 ## 9. Teardown
 
-On the collector:
+On the collector, the whole thing in one command (in the GUI: Del on F3):
 
 ```bash
-./zfs-backup.sh remove-client prod01
+./zfs-backup.sh delete-relation prod01          # a plan; with --yes it runs
 ```
 
-Removes the jobs from cron, the client entry and the configuration sections. It
-**does not delete the data** in `rpool/backups` — if it is to go, you do that
-separately and deliberately.
+It runs `remove-client` here, `deploy.sh --leave` on the source (skipped while another relation uses that
+host) and removes the record the relation leaves behind, which holds its NAME, so "delete and create again" works.
+It **does not delete the data** in `rpool/backups` (unless you add `--destroy-copies`) — if it is to go, you do that
+deliberately.
 
-On the source (cleans up the account, key and ZFS permissions of this relation):
+In pieces, if you prefer: `./zfs-backup.sh remove-client prod01` (the cron jobs, the client entry, the configuration
+sections; a `removed` record stays and holds the name), and on the source (cleans up the account, key and ZFS
+permissions of this relation):
 
 ```bash
 ./deploy.sh --leave=pve-backup
@@ -732,7 +768,7 @@ vi /etc/zfs-snapshot-all/peers/pve-backup.scope      # selection + exclusions
 | `verify-endpoint` refuses | address/port; the message distinguishes "cannot connect" from a data problem |
 | no cron entries | the client did not reach `endpoint_verified` — check `status` |
 | a new VM is not being copied | that is point 7.1, not a failure |
-| updates stopped arriving | `git -C /root/scripts/zfs-snapshot-all status` — a dirty tree blocks `--ff-only` |
+| updates stopped arriving | `git -C /root/scripts/zfs-snapshot-all status` — a dirty tree blocks `--ff-only`; also check whether updates are held (`--hold-updates`, `--rollback`: the `update-hold` file in `/root/.zfs-snapshot-all-update-state`), released by `deploy.sh --resume-updates` |
 | backup works, but there are no alerts | `./deploy.sh --check-only` gives a verdict on mail; then `mailq`. On non-Proxmox there is usually no MTA (chapter 5) |
 | `mailq` shows `alias database unavailable` | `/etc/aliases.db` is missing — `newaliases` rebuilds it |
 

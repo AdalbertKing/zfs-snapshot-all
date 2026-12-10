@@ -58,9 +58,17 @@ Ustaw je tylko na datasetach, których goście to zniosą:
 - `auto` — niech `snapsend.sh` wybierze zależnie od typu gościa;
 - brak / `no` — migawka spójna na poziomie awarii (crash-consistent), polecenie bez zmian.
 
+Po trybie można dopisać `,strict` albo `,degrade`. Domyślnie nieudane zamrożenie nadal robi migawkę
+spójną po awarii (nazwa `..._crash_...`, kod wyjścia 8, ostrzeżenie w raporcie dziennym); z `,strict` przebieg
+kończy się błędem bez migawki.
+
 Na zdalnym źródle szczebel z `quiesce`, w którego zakresie nie ma dysku gościa (`vm-N-disk-M`,
 `subvol-N-disk-M`), robi zwykłą migawkę i kończy się kodem 0, a konto nie potrzebuje do tego prawa
 zamrażania; zakres z dyskiem gościa jest sprawdzany jak dotąd.
+
+Linia dysku gościa dostaje od generatora strażnika `zfs-job.sh --pve-guests=HOST:ID`: migawka i sprzątanie
+tego dysku idą tylko na węźle, na którym gość działa (na celu replikacji pvesr zadanie kończy się kodem 76 i
+alarmem); `pve_guest_guard = no` wyłącza to w sekcji.
 
 Ponieważ te trzy datasety dają różne `-q`, zostają trzema osobnymi liniami wysyłki
 i nie łączą się w jedną. **Nie** zamrażaj bramy sieciowej ani niczego, czego
@@ -113,6 +121,10 @@ Dwustopniowa dyscyplina:
 ./gen-cron.sh -c jobs.$(hostname -s).conf --install
 ```
 
+Do edycji zainstalowanego configu służy też `zfs-backup.sh edit-config [NAZWA]`: otwiera kopię w edytorze,
+sprawdza ją generatorem, pokazuje zmianę bloku crona i instaluje po jednym potwierdzeniu; poprzedni config
+zostaje jako `<config>.edit-<czas>`.
+
 Zawsze obejrzyj diff przed `--install`, zwłaszcza na hoście z działającymi
 zadaniami — literówka w configu, która zmienia harmonogram albo ścieżkę, wychodzi
 tutaj, a nie o 03:00. Nieznane nazwy pól, pola obecne, ale puste, `-r`/`-R`
@@ -129,15 +141,16 @@ Od tej chwili config jest twój do edycji, a zwykłe operacje cyklu życia zacho
 twoje zmiany:
 
 - **reaktywacja / zmiana punktu końcowego lub transportu** odświeża w miejscu tylko
-  dwa pola należące do topologii (`src`, `flags` transportu); nie generuje polityki
+  pola wynikające z rekordu relacji, nie z polityki (`src`, `flags` transportu,
+  `bandwidth` — limit łącza, `prune_foreign`); nie generuje polityki
   na nowo z profilu. Ręcznie dostrojone `keep`, dodany szczebel czy własny
   `prune_schedule` przeżywają zmianę punktu końcowego bez zmian.
 - **addytywne TWORZENIE** drugiej, nienakładającej się relacji dopisuje jej własne
   sekcje i zostawia każdą istniejącą sekcję bajt w bajt, odmawiając, jeśli nowy
   zakres nakładałby się na już istniejący.
 - ponowne wyprowadzenie polityki z profilu następuje tylko tam, gdzie wyraźnie o to
-  poprosisz (`migrate-profile`), który pokazuje podgląd i prosi o potwierdzenie
-  przed zapisem.
+  poprosisz (`edit-relation NAZWA --profile=P`), który z `--plan` tylko pokazuje podgląd,
+  a bez niego pyta o potwierdzenie przed zapisem.
 
 Zamierzony przebieg dla niestandardowej polityki jest więc taki: pozwól profilowi
 (albo ręcznie napisanemu szkieletowi) jednorazowo wygenerować poprawny config, potem

@@ -58,9 +58,17 @@ guests can take it:
 - `auto` — let `snapsend.sh` choose per guest type;
 - absent / `no` — crash-consistent snapshot, command unchanged.
 
+A mode can be followed by `,strict` or `,degrade`. By default a failed freeze still takes a crash-consistent
+snapshot (named `..._crash_...`, exit code 8, a warning in the daily report); with `,strict` the run
+ends in an error with no snapshot.
+
 On a remote source, a quiesced tier whose scope holds no guest disk (`vm-N-disk-M`,
 `subvol-N-disk-M`) takes a plain snapshot and exits 0, and the account needs no quiesce right
 for it; a scope with a guest disk is checked as before.
+
+For a guest disk's line the generator adds a guard, `zfs-job.sh --pve-guests=HOST:ID`: the snapshot and the prune
+of that disk run only on the node where the guest runs (on a pvesr replication target the job ends with code 76
+and an alarm); `pve_guest_guard = no` turns it off for the section.
 
 Because the three datasets resolve different `-q`, they stay three separate send
 lines rather than merging. Do **not** quiesce a network gateway or anything
@@ -111,6 +119,10 @@ two-step discipline is:
 ./gen-cron.sh -c jobs.$(hostname -s).conf --install
 ```
 
+An installed config can also be edited with `zfs-backup.sh edit-config [NAME]`: it opens a copy in your editor,
+checks it with the generator, shows how the cron block changes and installs on one confirmation; the previous
+config stays as `<config>.edit-<time>`.
+
 Always look at the diff before `--install`, especially on a host with live
 jobs — a config typo that changes a schedule or a path is caught here, not at
 03:00. Unknown field names, blank-but-present fields, `-r`/`-R` smuggled into
@@ -126,15 +138,17 @@ A preset is CREATE-only: it generates a starting config and then has no further
 authority. After that the config is yours to edit, and ordinary lifecycle
 operations preserve your edits:
 
-- **reactivation / endpoint or transport change** refreshes only the two
-  topology-owned fields (`src`, transport `flags`) in place; it does not
+- **reactivation / endpoint or transport change** refreshes in place only the
+  fields that come from the relation's record, not from policy (`src`, transport `flags`,
+  `bandwidth` — the link cap, `prune_foreign`); it does not
   regenerate policy from the profile. A hand-tuned `keep`, an added tier, a
   custom `prune_schedule` survives an endpoint switch unchanged.
 - **an additive CREATE** of a second, non-overlapping relation appends its
   own sections and leaves every existing section byte-for-byte, refusing if the
   new scope would overlap one already present.
 - re-deriving policy from a profile happens only where you explicitly ask for
-  it (`migrate-profile`), which previews and confirms before it writes.
+  it (`edit-relation NAME --profile=P`), which with `--plan` only previews and without it
+  asks for confirmation before it writes.
 
 So the intended workflow for bespoke policy is: let a preset (or a hand-written
 skeleton) generate a valid config once, then edit the config directly and keep

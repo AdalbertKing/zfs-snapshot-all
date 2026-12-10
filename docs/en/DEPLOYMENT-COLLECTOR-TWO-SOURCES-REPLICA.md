@@ -299,7 +299,7 @@ now (in the background, as F7; the state is in F2).
 
 A replica source whose name holds `:` (`tank/data:part`) is copied as a local dataset.
 
-**F6 in the GUI.** Columns: Replika (replica), Disk (connected / disconnected / internal; also `WRONG DISK`, `?`), Used (how full the medium
+**F6 in the GUI.** Columns: Replica, Disk (connected / disconnected / internal; also `WRONG DISK`, `?`), Used (how full the medium
 is, while its pool is imported), Done, Run, Schedule; `list-replicas --json` carries `medium_size` and
 `medium_alloc` in bytes (empty while the pool is not imported). A running copy reads `copy running since …`
 (`running_since`) instead of the last finished run; a disk just inserted whose copy waits (`replica.insert_wait`)
@@ -309,6 +309,10 @@ when a cut-off receive left a resume token. The replica wizard shows the number 
 and, at zero, the note that a passive replica will not copy it; the panel of the dataset under the cursor
 also shows the newest snapshot: "Newest <YYYY-MM-DD HH:MM>  USED <size>  REFER <size>" (the columns named as
 `zfs list` names them).
+
+**F9 on F6 (Attach/detach)** attaches a replica's medium for the operator (`media-attach`) or detaches it
+(`media-detach`). While the operator holds the medium, F6 shows "held by operator" and the scheduled copy skips its run.
+Details: [RESTORE-FROM-REPLICA.md](RESTORE-FROM-REPLICA.md).
 
 ## 6. Scenario A: what lands in the config
 
@@ -346,7 +350,7 @@ snapshots on the source**, and without its limit the source pool grows without e
 
 A hand-written config may use templates instead of the block (`[template:]` +
 `use_template`), but inside a `[relation:]` block templates must not be mixed in.
-Relations created by the GUI (F3 Relacje (relations)) and by the CLI are always
+Relations created by the GUI (F3 Relations) and by the CLI are always
 written as a block.
 
 The replica has its own config, because it runs as **root**, while the backups run
@@ -382,6 +386,10 @@ checksum of the relation name, then takes the first minute the host does not use
 yet. The result goes into the section. The next slots are `+20` (prune of the copy)
 and `+40` (prune of the source). Sections that already exist keep their minutes, so
 adding a third relation does not touch existing lines.
+
+The age monitors (`check-snap-age.sh`, `*/15` by default) have no slots of their own in the table. Monitors that
+connect to a remote source start at successive minutes of the window, per peer: `*/15`, `1-59/15`, `2-59/15`…
+(since 1.0.54); the cadence is the same, and the source does not get a dozen ssh connections in the same second.
 
 A job line looks like this:
 
@@ -476,7 +484,7 @@ refreshes or removes it. The package shows it:
 
 - the plan of a replica edit that keeps the target says, for each source it drops, that its
   copy stays and how much space it takes;
-- `list-replicas` (and the replica panel on F6, "Bez źródła" rows) names such copies with
+- `list-replicas` (and the replica panel on F6, "No source" rows) names such copies with
   their size and newest snapshot; the daily report lists them under "STAN BIEZACY";
 - a removable medium can be read live only while it is connected, so the gate records what it
   holds at every detach that exports it (`<label>.tree` in the gate's state directory), and the list says

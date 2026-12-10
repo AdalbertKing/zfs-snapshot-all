@@ -67,6 +67,12 @@ To jest powód, dla którego ten tryb istnieje. Lądowanie na wolne miejsce (4b)
 kopii już stoi i dzieli historię z repliką.
 
 **Bez `--yes`** pokazuje zbiór strat i pyta. Odpowiedz `n`, żeby tylko zobaczyć.
+`--check` jest przygotowaniem biegu `restore RELACJA`; z `--from-copy` jest odmawiane, a podglądem jest
+bieg bez `--yes` z odpowiedzią `n`.
+
+Z `--overwrite` odzysk dla każdego celu sprawdza, zanim zapyta, czy nie niszczy tego, co żyje: dataset zamontowany
+jako `/` nie jest cofany na miejscu, tylko odbierany jako nowe środowisko startowe obok; dysk gościa, który działa na
+tym hoście (albo jest celem repliki pvesr), jest odmawiany, dopóki go nie zatrzymasz.
 
 ## 4b. Odzysk OBOK, gdy chcesz najpierw obejrzeć
 
@@ -111,7 +117,8 @@ konta i niesie inne relacje; wybór za operatora mógłby wycelować odzysk wed�
 cudzych rekordów.
 
 **Kilka datasetów naraz** przecinkiem, pary pozycyjne:
-`--from-copy a,b --onto x,y`. Listy muszą mieć równą długość.
+`--from-copy a,b --onto x,y`. Listy muszą mieć równą długość. Błąd jednej pary nie kończy biegu: próbowana jest każda,
+a wynik każdej (OK / FAILED) jest wypisany na końcu.
 
 **Pauza dzieje się sama.** Źródło relacji nie ma, ale **cel ma** — kopia
 kolektora jest zapisywana przez pull. Bieg rozpoznaje relację właściciela celu i

@@ -305,6 +305,10 @@ wznowi się`, gdy przerwany odbiór zostawił token wznowienia. Kreator repliki 
 migawek, a przy zerze uwagę, że replika pasywna go nie skopiuje; panel datasetu pod kursorem pokazuje też
 najnowszą migawkę: „Ostatnia <RRRR-MM-DD GG:MM>  USED <rozmiar>  REFER <rozmiar>” (kolumny nazwane jak w `zfs list`).
 
+**F9 na F6 (Podłącz/odłącz)** podłącza nośnik repliki dla operatora (`media-attach`) albo go odłącza
+(`media-detach`). Dopóki nośnik trzyma operator, F6 pokazuje „trzyma operator”, a zaplanowana kopia pomija bieg.
+Szczegóły: [ODZYSK-Z-REPLIKI.md](ODZYSK-Z-REPLIKI.md).
+
 ## 6. Scenariusz A: co ląduje w configu
 
 Relację zapisuje narzędzie — nie piszesz tego ręcznie. Jeden blok
@@ -376,6 +380,10 @@ kontrolnej nazwy relacji, potem pierwsza minuta, której host jeszcze nie używa
 Wynik trafia do sekcji. Kolejne sloty to `+20` (przycinanie kopii) i `+40`
 (przycinanie źródła). Sekcje, które już istnieją, zachowują swoje minuty, więc
 dodanie trzeciej relacji nie rusza istniejących linii.
+
+Monitory wieku (`check-snap-age.sh`, domyślnie `*/15`) nie mają w tabeli osobnych slotów. Monitory, które łączą się
+ze zdalnym źródłem, startują w kolejnych minutach okna, osobno dla każdego peera: `*/15`, `1-59/15`, `2-59/15`…
+(od 1.0.54); kadencja jest ta sama, a źródło nie dostaje kilkunastu połączeń ssh w tej samej sekundzie.
 
 Linia zadania wygląda tak:
 
