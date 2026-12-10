@@ -275,7 +275,8 @@ medium_desc() {   # <guid> -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"
     _mdev="$(zpool list -v -H -P "$POOL" 2>/dev/null | awk '$1 ~ /^\/dev\// { print $1; exit }')"
     if [ -n "$_mdev" ] && command -v lsblk >/dev/null 2>&1; then
         _mpk="$(lsblk -ndo PKNAME "$_mdev" 2>/dev/null | head -1)"
-        _mms="$(lsblk -ndo MODEL,SERIAL "${_mpk:+/dev/$_mpk}${_mpk:-$_mdev}" 2>/dev/null | head -1 \
+        [ -z "$_mpk" ] || _mpk="/dev/$_mpk"
+        _mms="$(lsblk -ndo MODEL,SERIAL "${_mpk:-$_mdev}" 2>/dev/null | head -1 \
             | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')"
     fi
     printf 'guid %s' "${_mg:-unreadable}"
