@@ -5114,8 +5114,8 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
     for _s in r.get("sources") or ([r["source"]] if r.get("source") else []):
         pairs.append((_(u"Źródło %s cel") % ch.right, u"%s %s %s" % (_s, ch.right, r.get("dst") or "?")))
     # #D8 (2026-12-10): kopie na nosniku, ktorych zadne zrodlo juz nie zasila (zrodlo usuniete z
-    # repliki albo dataset zniknal ze zrodla). Nic ich nie odswieza ani nie usuwa; 'o' w oknie
-    # panelu usuwa je (replica-orphans --yes), po potwierdzeniu.
+    # repliki albo dataset zniknal ze zrodla). Nic ich nie odswieza ani nie usuwa -- pakiet tylko
+    # je pokazuje; usuwa je admin recznie (wlasciciel 2026-12-10: 1.0.57 bez --yes).
     for _o in r.get("orphans") or []:
         _nt = _o.get("newest") or 0
         pairs.append((_(u"Bez źródła"), u"%s   %s, %s" % (
@@ -7438,18 +7438,6 @@ class UI(object):
                 n = self.window[1]["replica"]
                 self.window, self.scroll = None, 0
                 return self.run_dialog([self.zb(), "add-replica", n, "--ask"]) or "stay"
-            elif k == "o" and self.window[0] == "panel" and self.window[1].get("replica") and self.window[1].get("orphans"):
-                # #D8: kopie bez zrodla -- ten sam czasownik co w CLI; plan ponownie czyta nosnik
-                # (wymienny podlacza przez bramke), kopia z migawka w zfs holds albo z migawka
-                # Proxmoxa zostaje.
-                n = self.window[1]["replica"]
-                self.window, self.scroll = None, 0
-                self.confirm(_(u"Usuń kopie bez źródła -- replika %s") % n, [self.zb(), "replica-orphans", n, "--yes"],
-                             note_lines=[_(u"Usuwa (zfs destroy -r) kopie na nośniku, których żadne źródło tej repliki"),
-                                         _(u"już nie zasila -- lista w panelu. Nośnik jest czytany ponownie przed usunięciem."),
-                                         _(u"Kopia z migawką trzymaną (zfs holds) albo z migawką Proxmoxa zostaje."),
-                                         _(u"Usuwa tylko kopie, które ta replika zapisała na tym dysku; reszta zostaje.")])
-                return "stay"
             elif k == "d" and self.window[0] == "relacja" and self.window[1].get("kind") == "relation" \
                     and finish_argv(self.window[1].get("rel") or {}):
                 # DOKONCZ (paczka A finiszu, 2026-10-18): relacja, ktora nie jest aktywna,
@@ -7881,8 +7869,6 @@ def _ui_render(self, width, height):
             foot = _(u"Esc zamyka   strzałki/PgUp/PgDn przewijają")
             if obj.get("replica"):
                 foot = _(u"e zmienia replikę   Esc zamyka   strzałki/PgUp/PgDn przewijają")
-            if obj.get("replica") and obj.get("orphans"):
-                foot = _(u"e zmienia replikę   o usuwa kopie bez źródła   Esc zamyka   strzałki przewijają")
             if obj.get("template"):
                 foot = _(u"e zmienia szablon   Esc zamyka   strzałki/PgUp/PgDn przewijają")
             if obj.get("kind") == "relation":

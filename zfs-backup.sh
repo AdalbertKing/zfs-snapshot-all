@@ -504,18 +504,13 @@ as before); the GUI sends --replace with its whole form:
                                     reads was deleted and created again) starts again
                                     on the same disk: a full copy NEXT to the old one,
                                     which is destroyed only after the new one succeeded.
-  zfs-backup.sh replica-orphans NAME [--yes]
+  zfs-backup.sh replica-orphans NAME
                                     Copies on the replica's medium that no source of the
                                     replica feeds any more (a source removed from the
                                     replica, or a dataset gone from the source): name,
-                                    space, newest snapshot. Without --yes only the list
-                                    (from the medium, or from its last reading when it is
-                                    not connected). --yes (a removable medium with
-                                    recorded disks only): the gate attaches and checks the
-                                    disk, the medium is read again, and only what is proved
-                                    this replica's is destroyed: every dataset and snapshot
-                                    recorded by guid as received by it on that disk, nothing
-                                    written since, no hold, no bookmark. The rest is kept.
+                                    space, newest snapshot -- from the medium, or from its
+                                    last reading when it is not connected. Lists only:
+                                    nothing removes them; check each and remove it by hand.
   zfs-backup.sh scrub-media NAME [--yes] [--log=PATH] | NAME --new-log
                                     Scrubs the replica's removable medium now, to the
                                     end, then exports it. On its own the gate scrubs a
@@ -7644,14 +7639,12 @@ EOF
             local _irc=0; bash -c "$_c" || _irc=$?
             # #D8: after a good run, the copies on the medium no source feeds any more -- in this
             # run's log. A removable medium is exported by now: its reading is the gate's record
-            # from this detach. Said, never removed (replica-orphans --yes does that).
+            # from this detach. Said, never removed.
             if [ "$_irc" -eq 0 ]; then
                 local _isrc _idst _on _ou _ot
                 _isrc=$(awk -v w="[replica:$only]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*source[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
                 _idst=$(awk -v w="[replica:$only]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*dst[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
                 if [ -n "$_isrc" ] && [ -n "$_idst" ]; then
-                    # What this run provably received is recorded by the gate, inside the run
-                    # (zfs-media-gate.sh record_fed), not here after it.
                     replica_orphans_read "$only" "$_idst" "$_isrc" "$(replica_other_dsts "$config" "$only")"
                     while IFS="$(printf '\t')" read -r _on _ou _ot; do
                         [ -n "$_on" ] || continue
@@ -9880,7 +9873,7 @@ REPEOF
                 echo "NOTE: '$_s' leaves this replica. Its copy $dst/$_s stays on the medium (not connected now, size unknown); no run refreshes or removes it."
             fi
         done
-        echo "      To remove such copies later: zfs-backup.sh replica-orphans $name --yes (plan first without --yes)."
+        echo "      To list such copies later: zfs-backup.sh replica-orphans $name (nothing removes them; remove one by hand if it is not needed)."
     fi
     if [ "$do_install" -ne 1 ]; then
         echo
@@ -9976,8 +9969,8 @@ replica_section_excludes() {
 # #D8 (2026-12-10, Owner: "Tak, rób B07"). A replica copies <source> to <dst>/<source>
 # (snapget.sh LOCAL_BASE). When a source leaves the replica, or a dataset leaves the source,
 # its copy stays on the medium and nothing refreshes or names it: 565G on one medium.
-# These copies are found, shown (list-replicas, the GUI, the report) and destroyed only on
-# the operator's word (replica-orphans --yes) -- never by a run.
+# These copies are found and shown (list-replicas, replica-orphans, the GUI, the report). The
+# package never destroys them; the operator does, by hand (Owner 2026-12-10: no --yes in 1.0.57).
 #
 # replica_tree_live <dst> -> "name<TAB>used<TAB>0" for every filesystem and volume under dst,
 # read now -- the lines the gate records at an export (record_tree), without the snapshot
@@ -10045,19 +10038,17 @@ replica_orphans() {
 # medium never exported by this version).
 replica_orphans_read() {
     local _rn="$1" _rd="$2" _rs="$3" _rx="${4:-}" _rt _re
-    REPLICA_ORPHANS=""; REPLICA_ORPHANS_READ=""; REPLICA_ORPHANS_GUID=""
+    REPLICA_ORPHANS=""; REPLICA_ORPHANS_READ=""
     if zfs list -H -o name "$_rd" >/dev/null 2>&1; then
         _rt=$(replica_tree_live "$_rd") || return 0
         REPLICA_ORPHANS=$(printf '%s\n' "$_rt" | replica_orphans "$_rd" "$_rs" "$_rx" | replica_orphans_newest)
         REPLICA_ORPHANS_READ=now
-        REPLICA_ORPHANS_GUID=$(zpool get -H -o value guid "${_rd%%/*}" 2>/dev/null)
         return 0
     else
         _rt="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$_rn.tree"
         [ -r "$_rt" ] || return 0
         _re=$(awk 'NR == 1 && $1 == "#" && $2 == "scanned" { print $3 }' "$_rt")
         case "$_re" in ''|*[!0-9]*) return 0 ;; esac
-        REPLICA_ORPHANS_GUID=$(awk 'NR == 1 && $1 == "#" && $6 == "guid" { print $7 }' "$_rt")
         _rt=$(grep -v '^#' "$_rt")
         REPLICA_ORPHANS_READ=$(date -d "@$_re" '+%Y-%m-%d %H:%M' 2>/dev/null)
     fi
@@ -10073,65 +10064,6 @@ replica_other_dsts() {
     ' "$1" 2>/dev/null
 }
 
-# B07 round 3 (design e06a0abf, ruled ACCEPTED-WITH-CHANGE) -- PROVENANCE PER OBJECT. The gate
-# writes <name>.fed while a good run still holds the medium (zfs-media-gate.sh record_fed): a
-# dataset by its own guid, a snapshot by its own guid, each only when it carries a snapshot of
-# the source with the same name and guid. Nothing is inferred from a path, a prefix or a size.
-replica_fed_file() { printf '%s/%s.fed' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" "$1"; }
-# replica_fed_known <name> <pool guid> <dataset> -> rc 0 if the record names that dataset on that
-# disk (the plan's mark only; --yes proves every object again, live).
-replica_fed_known() {
-    awk -F'\t' -v G="$2" -v D="$3" '$1 == "D" && $2 == G && $4 == D { f = 1 } END { exit !f }' "$(replica_fed_file "$1")" 2>/dev/null
-}
-# replica_orphan_inventory <dataset> -> the LIVE inventory below (D/S/B lines); rc 1 when any of
-# the three reads fails or the dataset is not there -- a failed read proves nothing.
-replica_orphan_inventory() {
-    local _d _s _b
-    _d=$(zfs list -H -p -o name,guid,written -t filesystem,volume -r "$1" 2>/dev/null) || return 1
-    _s=$(zfs list -H -p -o name,guid,userrefs -t snapshot -r "$1" 2>/dev/null) || return 1
-    _b=$(zfs list -H -o name -t bookmark -r "$1" 2>/dev/null) || return 1
-    [ -n "$_d" ] || return 1
-    printf '%s\n' "$_d" | awk 'NF { print "D\t" $0 }'
-    [ -z "$_s" ] || printf '%s\n' "$_s" | awk 'NF { print "S\t" $0 }'
-    [ -z "$_b" ] || printf '%s\n' "$_b" | awk 'NF { print "B\t" $0 }'
-}
-# replica_fed_roots <name> <pool guid>; stdin: the LIVE inventory of one orphan's subtree,
-#   D<TAB>dataset<TAB>guid<TAB>written     every filesystem and volume, parents first
-#   S<TAB>dataset@snap<TAB>guid<TAB>userrefs   every snapshot
-#   B<TAB>dataset#bookmark                  every bookmark
-# Prints the datasets that may be destroyed with `zfs destroy -r`: the highest ones whose whole
-# subtree is PROVED -- each dataset recorded by guid and name for this disk, at least one
-# snapshot, every snapshot recorded by guid and name, no hold (userrefs 0), no bookmark, and
-# written 0 (nothing changed since the newest snapshot, which is itself a proved one). A
-# dataset that fails keeps itself and everything above it. rc 1 = the record cannot be read.
-replica_fed_roots() {
-    local _pf; _pf=$(replica_fed_file "$1")
-    if [ -e "$_pf" ]; then [ -r "$_pf" ] || return 1; fi
-    # No record (or an empty one) proves nothing. (And FNR == NR below needs a non-empty file.)
-    [ -s "$_pf" ] || { cat > /dev/null; return 0; }
-    awk -F'\t' -v G="$2" '
-        FNR == NR { if ($1 == "D" && $2 == G) rd[$3 "\t" $4] = 1
-                    if ($1 == "S" && $2 == G) rs[$4 "\t" $5] = 1; next }
-        $1 == "D" && NF == 4 { n++; d[n] = $2; g[$2] = $3; w[$2] = $4; next }
-        $1 == "S" && NF == 4 { k = index($2, "@"); x = substr($2, 1, k - 1); ns[x]++
-                               if (!(($3 "\t" $2) in rs) || $4 != "0") bad[x] = 1; next }
-        $1 == "B" { k = index($2, "#"); bad[substr($2, 1, k - 1)] = 1; next }
-        { broken = 1 }
-        END {
-            if (broken) exit 1
-            for (i = 1; i <= n; i++) {
-                x = d[i]
-                ok[x] = ((g[x] "\t" x) in rd) && w[x] == "0" && ns[x] > 0 && !(x in bad)
-            }
-            for (i = 1; i <= n; i++) {
-                x = d[i]; all = 1
-                for (j = 1; j <= n; j++) if ((d[j] == x || index(d[j], x "/") == 1) && !ok[d[j]]) { all = 0; break }
-                if (!all) continue
-                for (j = 1; j <= np; j++) if (index(x, p[j] "/") == 1) { all = 0; break }
-                if (all) { p[++np] = x; print x }
-            }
-        }' "$_pf" -
-}
 
 # bytes -> 1.2G style, for the text views
 replica_hbytes() { awk -v b="$1" 'BEGIN { split("B K M G T P", u, " "); i = 1; while (b >= 1024 && i < 6) { b /= 1024; i++ }
@@ -10489,38 +10421,33 @@ cmd_replica_restart() {
     return "$rc"
 }
 
-# replica-orphans NAME [--yes] -- #D8 (2026-12-10). The list of copies on the medium that no
-# source of the replica feeds any more (replica_orphans), and, on --yes only, their removal.
-# Nothing else destroys them: a run never does (one of them may be the only old copy somebody
-# has). Plan: the medium as it is now, or its last reading by the gate when it is not
-# connected. --yes reads the medium again (a removable one attached through the gate, as a run
-# does) and destroys exactly what that fresh reading names; a copy with a held snapshot is
-# refused and kept.
+# replica-orphans NAME -- #D8 (2026-12-10). The list of copies on the medium that no source of
+# the replica feeds any more (replica_orphans): the medium as it is now, or its last reading by
+# the gate when it is not connected. READ-ONLY. Nothing in the package destroys them -- a run
+# never does (one of them may be the only old copy somebody has), and the --yes removal was
+# taken out before 1.0.57 (Owner 2026-12-10, "Tak, bez --yes"; REV-20261210-B07 round 3):
+# the operator checks each copy and removes it by hand.
 cmd_replica_orphans() {
-    local name="" yes=0 config="" a
+    local name="" config="" a
     for a in "$@"; do
         case "$a" in
-            --yes|-y)   yes=1 ;;
+            --yes|-y)   die "replica-orphans: --yes is not available -- this command only lists. Nothing was changed. Check each copy and remove it by hand (zfs destroy -r) if it is not needed." ;;
             --config=*) config="${a#*=}" ;;
-            -*)         die "replica-orphans: unknown option '$a' (only --yes, --config=)" ;;
+            -*)         die "replica-orphans: unknown option '$a' (only --config=)" ;;
             *)          [ -z "$name" ] || die "replica-orphans: takes exactly one NAME"; name="$a" ;;
         esac
     done
-    [ -n "$name" ] || die "usage: zfs-backup.sh replica-orphans NAME [--yes]"
+    [ -n "$name" ] || die "usage: zfs-backup.sh replica-orphans NAME"
     local resolver_user; resolver_user="$(cron_target_user)"
     cron_context_resolve adopt "$config" "$resolver_user" "" ""
     config="$CRON_CTX_FILE"
     grep -qxF "[replica:$name]" "$config" 2>/dev/null || die "replica-orphans: there is no [replica:$name] in $config"
-    local src dst media guids
+    local src dst
     src=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*source[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
     dst=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*dst[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
-    media=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*media[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
-    guids=$(awk -v w="[replica:$name]" '$0==w{f=1;next} /^\[/{f=0} f&&/^[ \t]*media_guids[ \t]*=/{sub(/^[^=]*=[ \t]*/,"");print;exit}' "$config")
     [ -n "$src" ] && [ -n "$dst" ] || die "replica-orphans: [replica:$name] names no source or no dst"
-    local pool="${dst%%/*}" orph n _on _ou _ot excl _pv cgen
-    # The config as read now (B07 round 3): --yes compares it again right before every destroy.
-    cgen=$(cksum < "$config" 2>/dev/null) || die "replica-orphans: $config could not be read"
-    excl=$(replica_other_dsts "$config" "$name") || die "replica-orphans: the other replicas' targets could not be read from $config -- nothing was changed"
+    local orph _on _ou _ot excl
+    excl=$(replica_other_dsts "$config" "$name") || die "replica-orphans: the other replicas' targets could not be read from $config"
     replica_orphans_read "$name" "$dst" "$src" "$excl"; orph="$REPLICA_ORPHANS"
     echo "replica-orphans '$name' -- copies under $dst that no source of the replica ($src) feeds any more:"
     if [ -z "$REPLICA_ORPHANS_READ" ]; then
@@ -10529,96 +10456,16 @@ cmd_replica_orphans() {
         echo "  none (read $REPLICA_ORPHANS_READ)."
     else
         while IFS="$(printf '\t')" read -r _on _ou _ot; do
-            # A hint only: --yes proves every dataset and snapshot again, live, by guid.
-            _pv="no record that this replica received it -- --yes keeps it; check and remove it by hand"
-            replica_fed_known "$name" "$REPLICA_ORPHANS_GUID" "$_on" && _pv="recorded as received by this replica on this disk"
-            printf '  %s  %s, newest snapshot %s  (%s)\n' "$_on" "$(replica_hbytes "${_ou:-0}")" \
-                "$( [ "${_ot:-0}" -gt 0 ] 2>/dev/null && date -d "@$_ot" '+%Y-%m-%d %H:%M' || echo none)" "$_pv"
+            printf '  %s  %s, newest snapshot %s\n' "$_on" "$(replica_hbytes "${_ou:-0}")" \
+                "$( [ "${_ot:-0}" -gt 0 ] 2>/dev/null && date -d "@$_ot" '+%Y-%m-%d %H:%M' || echo none)"
         done <<ORPHEOF
 $orph
 ORPHEOF
         echo "  (read $REPLICA_ORPHANS_READ)"
+        echo "Nothing removes them. Check each copy (another replica, a restore or a Proxmox snapshot may live there) and remove it by hand (zfs destroy -r) if it is not needed."
     fi
-    if [ "$yes" -ne 1 ]; then
-        [ -z "$orph" ] || echo "With --yes: the medium is attached through the gate and checked against the replica's disks, read again, and destroyed (zfs destroy -r) is only what is proved to be this replica's: every dataset and snapshot recorded by guid as received by it on this disk, nothing written since, no hold, no bookmark. Everything else is kept, with what is above it."
-        echo "plan only. Re-run with --yes to do it. Nothing was changed."
-        return 0
-    fi
-    # B07 round 2 F1 -- IDENTITY AND EXCLUSION, FAIL CLOSED. Only a removable replica with recorded
-    # disks: the gate's attach is the one place that checks the disk against them (also when the
-    # pool is already imported) and claims the replica's run record, so no run, restart or
-    # operator hold works on the medium meanwhile. Its GUID is pinned here and read again before
-    # every destroy.
-    [ "$media" = removable ] || die "replica-orphans --yes: '$name' is not on a removable medium -- the package checks no disk identity for it; nothing was changed. Remove the copies by hand."
-    [ -n "$guids" ] || die "replica-orphans --yes: '$name' has no recorded disks (media_guids) -- the disk in the slot cannot be proved to be this replica's; nothing was changed."
-    local gate="$SCRIPT_DIR/zfs-media-gate.sh" rc=0 a_rc=0 g0 gnow
-    bash "$gate" attach "$pool" "$name" --dataset "$dst" --guids "$guids"; a_rc=$?
-    [ "$a_rc" -eq 0 ] || die "replica-orphans: the gate did not attach '$pool' for '$name' (rc=$a_rc; see above) -- nothing was changed"
-    g0=$(zpool get -H -o value guid "$pool" 2>/dev/null)
-    case ",$guids," in *",$g0,"*) ;; *)
-        bash "$gate" detach "$pool" "$name" || :
-        die "replica-orphans: '$pool' reads guid '${g0:-unreadable}', not one of '$name' ($guids) -- nothing was changed" ;;
-    esac
-    # Exactly what the medium holds NOW, not the plan's reading.
-    if ! orph=$(replica_tree_live "$dst" | replica_orphans "$dst" "$src" "$excl") || ! zfs list -H -o name "$dst" >/dev/null 2>&1; then
-        bash "$gate" detach "$pool" "$name" || :
-        die "replica-orphans: $dst could not be read -- nothing was changed"
-    fi
-    # B07 round 3 -- PROVED OBJECTS ONLY. Per orphan, the whole subtree is read live (datasets
-    # with guid and written, snapshots with guid and userrefs, bookmarks; every read checked) and
-    # replica_fed_roots names the highest datasets whose every object is recorded as received by
-    # this replica on this disk. Right before each destroy, under the gate's exclusion: the pool
-    # GUID, the config (cksum) and that root's own inventory are read again and must be what was
-    # proved. Intent and postcondition are logged per root. Crash: a destroy -r cut short leaves
-    # part of a proved subtree; the next --yes reads it live again and goes on from there.
-    local _inv _roots _r _rinv _rprev
-    n=0
-    while IFS="$(printf '\t')" read -r _on _ou _ot; do
-        [ -n "$_on" ] || continue
-        if ! _inv=$(replica_orphan_inventory "$_on"); then
-            warn "replica-orphans: $_on could not be listed -- kept"; rc=1; continue
-        fi
-        if ! _roots=$(printf '%s\n' "$_inv" | replica_fed_roots "$name" "$g0"); then
-            warn "replica-orphans: the record $(replica_fed_file "$name") could not be read -- $_on kept"; rc=1; continue
-        fi
-        if [ "$_roots" != "$_on" ]; then
-            warn "replica-orphans: $_on -- not every dataset and snapshot under it is proved to be received by '$name' on this disk (guid $g0), or something was written, held or bookmarked there -- kept$([ -z "$_roots" ] || printf '; only the proved parts below it go')"
-            rc=1
-        fi
-        while IFS= read -r _r; do
-            [ -n "$_r" ] || continue
-            _rprev=$(printf '%s\n' "$_inv" | awk -F'\t' -v R="$_r" '{ x = $2; sub(/[@#].*/, "", x) } x == R || index(x, R "/") == 1')
-            gnow=$(zpool get -H -o value guid "$pool" 2>/dev/null)
-            if [ "$gnow" != "$g0" ]; then
-                warn "replica-orphans: '$pool' now reads guid '${gnow:-unreadable}', not $g0 -- stopping, nothing more is destroyed"
-                rc=1; break 2
-            fi
-            if [ "$(cksum < "$config" 2>/dev/null)" != "$cgen" ]; then
-                warn "replica-orphans: $config changed or became unreadable meanwhile -- stopping, nothing more is destroyed"
-                rc=1; break 2
-            fi
-            if ! _rinv=$(replica_orphan_inventory "$_r") || [ "$_rinv" != "$_rprev" ]; then
-                warn "replica-orphans: $_r changed since it was proved (or could not be read again) -- kept"; rc=1; continue
-            fi
-            log "replica-orphans: destroying $_r (zfs destroy -r; every dataset and snapshot in it received by '$name' on disk $g0, no source of it feeds it now)"
-            if zfs destroy -r "$_r" && ! zfs list -H -o name "$_r" >/dev/null 2>&1; then
-                log "replica-orphans: $_r destroyed"
-                n=$((n + 1))
-            else
-                warn "replica-orphans: zfs destroy -r $_r failed or left it in place -- what is left stays; run again to go on"; rc=1
-            fi
-        done <<ROOTEOF
-$_roots
-ROOTEOF
-    done <<ORPHEOF
-$orph
-ORPHEOF
-    [ "$n" -gt 0 ] || [ -n "$orph" ] || echo "replica-orphans: nothing to remove under $dst."
-    # No --engine-rc: this was no copy, so the gate neither records the medium as current nor
-    # opens its scrub window. It releases the run record, exports a pool it imported (one found
-    # imported stays imported) and records the tree as it now is.
-    bash "$gate" detach "$pool" "$name" || :
-    return "$rc"
+    echo "Listed only. Nothing was changed."
+    return 0
 }
 
 # stop-replica NAME [--yes] -- owner note #46b (2026-11-29): the GUI button "Przerwij bieg".

@@ -474,37 +474,15 @@ bieg jej nie odświeża ani nie usuwa. Pakiet ją pokazuje:
   zawartość przy każdym odłączeniu z eksportem (`<label>.tree` w katalogu stanu bramki), a lista
   mówi, z którego odczytu pochodzi.
 
-Usuwa je tylko operator:
+Pakiet ich nie usuwa. Usuwa je operator, ręcznie, po sprawdzeniu:
 
 ```bash
 ./zfs-backup.sh replica-orphans usb1          # lista, nic nie zmienia
-./zfs-backup.sh replica-orphans usb1 --yes    # podłącza nośnik, czyta go ponownie, zfs destroy -r
+zfs destroy -r <pula>/<kopia>                 # ręcznie, gdy kopia jest zbędna
 ```
 
-W GUI: Enter na replice (F6), potem `o`. `--yes` działa tylko dla repliki na nośniku
-wymiennym z zapisanymi dyskami (`media_guids`): nośnik podłącza bramka, sprawdza go z
-dyskami repliki (także pulę już zaimportowaną) i blokuje bieg repliki na ten czas; GUID
-jest sprawdzany ponownie przed każdym usunięciem, tak samo konfiguracja i zawartość
-usuwanego datasetu. Usuwane jest tylko to, czego pochodzenie jest udowodnione obiekt po
-obiekcie. Każdy udany bieg, zanim bramka odda nośnik, zapisuje w `<label>.fed` GUID-y
-odebranych migawek i ich datasetów. Migawka trafia do zapisu tylko wtedy, gdy ma prefiks
-repliki i ten sam GUID co migawka o tej nazwie na źródle; dataset tylko razem z taką
-migawką. Dataset jest usuwany (`zfs destroy -r`) tylko wtedy, gdy spełnia
-wszystkie warunki:
-- on i wszystko pod nim ma zapisany GUID;
-- każda jego migawka jest w zapisie;
-- od najnowszej migawki nic nie zapisano (`written` = 0);
-- nie ma `zfs hold` ani zakładki.
-
-Zostają:
-- migawka zrobiona ręcznie, nawet z prefiksem repliki;
-- dataset odtworzony pod tą samą nazwą (ma nowy GUID);
-- obcy dataset pod kopią, a z nim kopia nad nim;
-- kontener bez zapisu;
-- kopia sprzed tego zapisu;
-- cel innej repliki;
-- kopia, której listy nie udało się odczytać. Źródło, którego pula nie jest teraz zaimportowana, nie osądza
-niczego pod sobą.
+Przed usunięciem sprawdź kopię: może tam leżeć cel innej repliki, odtworzone dane albo
+migawka Proxmoxa. Nośnik wymienny podłącz najpierw (`prepare-media` / bramka).
 
 ## 9. Scenariusz B: łańcuch pasywny, trzy hosty
 

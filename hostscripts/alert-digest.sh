@@ -632,7 +632,7 @@ LIVE_SCHED=""
 REP_PLACES=""
 # #D8 (2026-12-10): copies on a replica's medium that no source feeds any more (a source
 # removed from the replica, a dataset gone from the source). Said in STAN BIEZACY, one line
-# each, from the same inventory read; nothing removes them but replica-orphans --yes.
+# each, from the same inventory read; nothing in the package removes them (admin, by hand).
 REP_ORPH_BODY=""
 _rzb="${ZFS_DIGEST_ZB:-}"
 [ -n "$_rzb" ] || _rzb=$(command -v zfs-backup 2>/dev/null)
@@ -657,10 +657,10 @@ for r in d.get("replicas", []):
     rd = r.get("orphans_read") or ""
     for o in r.get("orphans") or []:
         t = int(o.get("newest") or 0)
-        print("O\t  replika %s: kopia bez zrodla %s, %s, ostatnia migawka %s (odczyt nosnika: %s; usun: zfs-backup replica-orphans %s --yes)" % (
+        print("O\t  replika %s: kopia bez zrodla %s, %s, ostatnia migawka %s (odczyt nosnika: %s; sprawdz i usun recznie, jesli zbedna)" % (
             r.get("name"), o.get("name"), hb(o.get("used")),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "brak",
-            "teraz" if rd == "now" else rd, r.get("name")))' 2>/dev/null)
+            "teraz" if rd == "now" else rd))' 2>/dev/null)
     REP_PLACES=$(printf '%s\n' "$_REP_ALL" | sed -n 's/^R\t//p')
     REP_ORPH_BODY=$(printf '%s\n' "$_REP_ALL" | sed -n 's/^O\t//p')
 fi

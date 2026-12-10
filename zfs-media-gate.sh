@@ -305,82 +305,18 @@ medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no
 MEDIA_TREE_TIMEOUT="${MEDIA_TREE_TIMEOUT:-30}"
 record_tree() {
     command -v timeout >/dev/null 2>&1 || return 0
-    local _tt="$TREE.new" _td _ts _tg
+    local _tt="$TREE.new" _td _ts
     mkdir -p "$STATE_DIR" 2>/dev/null || return 1
-    # B07 round 2: the disk the reading belongs to -- what a run records as fed is keyed by it.
-    _tg="$(timeout "$MEDIA_TREE_TIMEOUT" zpool get -H -o value guid "$POOL" 2>/dev/null)" || return 1
-    case "$_tg" in ''|*[!0-9]*) return 1 ;; esac
     _td="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,used -t filesystem,volume -r "$POOL" 2>/dev/null)" || return 1
     _ts="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,creation -t snapshot -r "$POOL" 2>/dev/null)" || return 1
     [ -n "$_td" ] || return 1
     {
-        printf '# scanned %s pool %s guid %s\n' "$(date +%s)" "$POOL" "$_tg"
+        printf '# scanned %s pool %s\n' "$(date +%s)" "$POOL"
         { printf '%s\n' "$_td" | sed 's/^/D\t/'; [ -z "$_ts" ] || printf '%s\n' "$_ts" | sed 's/^/S\t/'; } \
             | awk -F'\t' '$1 == "D" { n++; o[n] = $2; u[$2] = $3; next }
                           $1 == "S" { i = index($2, "@"); d = substr($2, 1, i - 1); if ($3 + 0 > s[d] + 0) s[d] = $3 }
                           END { for (i = 1; i <= n; i++) printf "%s\t%s\t%s\n", o[i], u[o[i]], s[o[i]] + 0 }'
     } > "$_tt" 2>/dev/null && mv -f "$_tt" "$TREE" 2>/dev/null || { rm -f "$_tt"; return 1; }
-}
-
-# B07 round 3 (design e06a0abf, ruled ACCEPTED-WITH-CHANGE): WHAT THIS RUN PROVABLY RECEIVED,
-# per object. Called only after a good copy, with the pool still imported and the run record
-# held -- before this run's gate lets go. For each source S its copy <dst>/S (and below) is read
-# live; a snapshot there is recorded only if the source has a snapshot of the same name with
-# the same guid (send/recv keeps a snapshot's guid -- measured, lab .92, 2026-12-10) and it
-# is of the replica's family. A dataset is recorded by its own guid, and only with such a
-# snapshot. Lines, tab-separated:
-#     D  <pool guid>  <dataset guid>  <dataset>
-#     S  <pool guid>  <dataset guid>  <snapshot guid>  <dataset>@<snapshot>
-# Records accumulate (a snapshot the source has pruned since stays proved); a record of an
-# object that is no longer on the medium is dropped when its copy is read again. Nothing is
-# inferred: a container, an operator's snapshot or a dataset that holds none of the source's
-# snapshots is never recorded. All or nothing, written by rename; any failed read = no change.
-FED="$STATE_DIR/$LABEL.fed"
-DSTREC="$STATE_DIR/$LABEL.dst"
-record_fed() {   # <pool guid>
-    command -v timeout >/dev/null 2>&1 || return 1
-    local _fg="$1" _fd="$DATASET" _src _cp _tl _sl _new="$FED.new" _nx="$FED.new2"
-    case "$_fg" in ''|*[!0-9]*) return 1 ;; esac
-    [ -n "$_fd" ] || { [ -f "$DSTREC" ] && read -r _fd < "$DSTREC"; } 2>/dev/null
-    case "$_fd" in "$POOL"|"$POOL"/*) ;; *) return 1 ;; esac
-    [ "${#SOURCES[@]}" -gt 0 ] && has_family || return 1
-    mkdir -p "$STATE_DIR" 2>/dev/null || return 1
-    if [ -e "$FED" ]; then cp -f "$FED" "$_new" 2>/dev/null || { rm -f "$_new"; return 1; }
-    else : > "$_new" 2>/dev/null || return 1; fi
-    for _src in "${SOURCES[@]}"; do
-        _cp="$_fd/$_src"
-        timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -o name "$_cp" >/dev/null 2>&1 || continue
-        _tl="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,guid -t filesystem,volume,snapshot -r "$_cp" 2>/dev/null)" \
-            || { rm -f "$_new" "$_nx"; return 1; }
-        _sl="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,guid -t snapshot -r "$_src" 2>/dev/null)" \
-            || { rm -f "$_new" "$_nx"; return 1; }
-        { sed 's/^/O\t/' "$_new"; printf '%s\n' "$_sl" | sed 's/^/R\t/'; printf '%s\n' "$_tl" | sed 's/^/T\t/'; } \
-          | awk -F'\t' -v G="$_fg" -v C="$_cp" -v S="$_src" -v P="$PREFIX" -v A="${PREFIX_ANY:-0}" '
-            function within(n) { return n == C || index(n, C "/") == 1 || index(n, C "@") == 1 }
-            $1 == "O" { no++; ol[no] = $0; next }
-            $1 == "R" && NF == 3 { rg[$2] = $3; next }
-            $1 == "T" && NF == 3 { nt++; tn[nt] = $2; tg[nt] = $3; here[$3] = 1
-                                   if (index($2, "@") == 0) dg[$2] = $3; next }
-            END {
-                for (i = 1; i <= no; i++) {      # old lines: keep, unless their object is gone
-                    split(ol[i], f, "\t")        # (from THIS disk -- a rotated one keeps its own)
-                    if (f[3] == G && f[2] == "D" && within(f[5]) && !(f[4] in here)) continue
-                    if (f[3] == G && f[2] == "S" && within(f[6]) && !(f[5] in here)) continue
-                    print substr(ol[i], 3)
-                }
-                for (i = 1; i <= nt; i++) {
-                    k = index(tn[i], "@"); if (k == 0) continue
-                    d = substr(tn[i], 1, k - 1); s = substr(tn[i], k + 1)
-                    if (!(d in dg)) continue
-                    if (A != 1 && index(s, P) != 1) continue
-                    sd = S substr(d, length(C) + 1)
-                    if (rg[sd "@" s] == "" || rg[sd "@" s] != tg[i]) continue
-                    printf "S\t%s\t%s\t%s\t%s\n", G, dg[d], tg[i], tn[i]
-                    printf "D\t%s\t%s\t%s\n", G, dg[d], d
-                }
-            }' | sort -u > "$_nx" 2>/dev/null && mv -f "$_nx" "$_new" 2>/dev/null || { rm -f "$_new" "$_nx"; return 1; }
-    done
-    mv -f "$_new" "$FED" 2>/dev/null || { rm -f "$_new"; return 1; }
 }
 
 # THE SCRUB OF THE MEDIUM (owner note #29, 2026-11-29: every 30 days by itself, after a good
@@ -1148,7 +1084,7 @@ forget)
     # (.running, .imported-by-us, the lock); an imported pool keeps the marker that
     # lets a later export call it ours.
     h=$(running_holder)
-    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" "$FED" "$DSTREC" 2>/dev/null
+    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" 2>/dev/null
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
@@ -1265,14 +1201,6 @@ attach)
         || { rm -f "$RUNNING.tmp.$$" 2>/dev/null; claim_refuse "cannot write $RUNNING"; }
     _back=""; read -r _p _s _ < "$RUNNING" 2>/dev/null && _back="$_p $_s"
     [ "$_back" = "$_me" ] || claim_refuse "$RUNNING does not read back as this run"
-    # B07 round 3: the replica's target, for this run's detach (record_fed) -- the bracket
-    # names it only on attach. Written under the claim; a failure only means no record.
-    if [ -n "$DATASET" ]; then
-        { printf '%s\n' "$DATASET" > "$DSTREC.tmp.$$" && mv -fT "$DSTREC.tmp.$$" "$DSTREC"; } 2>/dev/null \
-            || rm -f "$DSTREC.tmp.$$" "$DSTREC" 2>/dev/null
-    else
-        rm -f "$DSTREC" 2>/dev/null
-    fi
     exec 8>&-
 
     # NOTHING TO SEND MEANS NOTHING TO RISK.
@@ -1848,7 +1776,6 @@ detach)
                 if { [ -z "$_now_guid" ] || ! record_write "$_now_guid"; } && skip_record_kept; then
                     say "note: could not record what '$POOL' now holds ($SYNCED) -- the next run will copy rather than skip on a record it does not have."
                 fi
-                record_fed "$_now_guid" || say "note: could not record which copies this run received ($FED) -- replica-orphans --yes keeps what it cannot prove."
             fi
             say "leaving '$POOL' imported: this run did not import it, so putting it away is not this run's call."
             emit left_alone; exit 0 ;;
@@ -1880,7 +1807,6 @@ detach)
         if { [ -z "$_now_guid" ] || ! record_write "$_now_guid"; } && skip_record_kept; then
             say "note: could not record what '$POOL' now holds ($SYNCED) -- the next run will import it rather than skip on a record it does not have."
         fi
-        record_fed "$_now_guid" || say "note: could not record which copies this run received ($FED) -- replica-orphans --yes keeps what it cannot prove."
     fi
 
     # #R1: which disk is about to go back -- said here, BEFORE the identity checks below, so
