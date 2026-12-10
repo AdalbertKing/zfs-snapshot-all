@@ -60,6 +60,8 @@ case "$1 $2" in
           case " $* " in *" health "*) [ -n "${NO_HEALTH:-}" ] || echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done; exit 1 ;;
   "list -v")
       # #R1: `zpool list -v -H -P POOL` -- the pool line, then its device (MEDIUM_DEV).
+      # MEDIUM_STALL=N: a disk that stops answering (B06 round 2) -- the call hangs N seconds.
+      [ -z "${MEDIUM_STALL:-}" ] || sleep "$MEDIUM_STALL"
       [ -n "${MEDIUM_DEV:-}" ] || exit 0
       printf '%s\t1G\t-\n\t%s\t1G\t-\n' "$last" "$MEDIUM_DEV"; exit 0 ;;
 esac
@@ -314,6 +316,30 @@ else
     bad "#R1: a device with no model or serial" "rc=$rc out: $out"
 fi
 POOLS="hdd rotpool"; g detach rotpool rep >/dev/null 2>&1
+# REV-20261210-B06 round 2 F1: the description must never hold the run. A disk whose
+# `zpool list -v` hangs 30 s: attach still answers, detach still reaches the bounded export
+# and says the disk can be unplugged only because it was exported -- each within a few
+# seconds of MEDIA_DESC_TIMEOUT=1, never the 30 s of the hang. The line keeps the GUID.
+: > "$EXPORTED_LOG"; : > "$IMPORTED_LOG"
+POOLS="hdd"; IMPORTABLE="rotpool"
+r1_t0=$SECONDS
+out="$(MEDIUM_STALL=30 MEDIA_DESC_TIMEOUT=1 MEDIUM_DEV=/dev/sdz1 g attach rotpool rep --dataset rotpool/replica)"; rc=$?
+r1_ta=$((SECONDS - r1_t0))
+if [ "$rc" = 0 ] && [ "$r1_ta" -lt 15 ] && has "medium in 'rotpool': guid 11111111" "$out"; then
+    ok "#R1 B06r2: a hanging 'zpool list -v' does not hold the attach (${r1_ta}s, timeout 1 s); the line keeps the GUID"
+else
+    bad "#R1 B06r2: a hanging 'zpool list -v' held the attach" "rc=$rc ${r1_ta}s out: $out"
+fi
+POOLS="hdd rotpool"
+r1_t0=$SECONDS
+out="$(MEDIUM_STALL=30 MEDIA_DESC_TIMEOUT=1 MEDIUM_DEV=/dev/sdz1 g detach rotpool rep)"; rc=$?
+r1_td=$((SECONDS - r1_t0))
+if [ "$rc" = 0 ] && [ "$r1_td" -lt 15 ] && [ "$(cat "$EXPORTED_LOG")" = rotpool ] \
+   && has "exporting the medium in 'rotpool': guid 11111111" "$out" && has "can be unplugged" "$out"; then
+    ok "#R1 B06r2: a hanging 'zpool list -v' does not hold the detach (${r1_td}s): the bounded export still runs, then 'can be unplugged'"
+else
+    bad "#R1 B06r2: a hanging 'zpool list -v' held the detach" "rc=$rc ${r1_td}s exported='$(cat "$EXPORTED_LOG")' out: $out"
+fi
 
 # ---------------------------------------------------------------------------
 # 3. THE MEDIUM IS HERE -- imported by us, and given back
