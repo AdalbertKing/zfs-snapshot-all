@@ -305,13 +305,16 @@ medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no
 MEDIA_TREE_TIMEOUT="${MEDIA_TREE_TIMEOUT:-30}"
 record_tree() {
     command -v timeout >/dev/null 2>&1 || return 0
-    local _tt="$TREE.new" _td _ts
+    local _tt="$TREE.new" _td _ts _tg
     mkdir -p "$STATE_DIR" 2>/dev/null || return 1
+    # B07 round 2: the disk the reading belongs to -- what a run records as fed is keyed by it.
+    _tg="$(timeout "$MEDIA_TREE_TIMEOUT" zpool get -H -o value guid "$POOL" 2>/dev/null)" || return 1
+    case "$_tg" in ''|*[!0-9]*) return 1 ;; esac
     _td="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,used -t filesystem,volume -r "$POOL" 2>/dev/null)" || return 1
     _ts="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,creation -t snapshot -r "$POOL" 2>/dev/null)" || return 1
     [ -n "$_td" ] || return 1
     {
-        printf '# scanned %s pool %s\n' "$(date +%s)" "$POOL"
+        printf '# scanned %s pool %s guid %s\n' "$(date +%s)" "$POOL" "$_tg"
         { printf '%s\n' "$_td" | sed 's/^/D\t/'; [ -z "$_ts" ] || printf '%s\n' "$_ts" | sed 's/^/S\t/'; } \
             | awk -F'\t' '$1 == "D" { n++; o[n] = $2; u[$2] = $3; next }
                           $1 == "S" { i = index($2, "@"); d = substr($2, 1, i - 1); if ($3 + 0 > s[d] + 0) s[d] = $3 }
@@ -1084,7 +1087,7 @@ forget)
     # (.running, .imported-by-us, the lock); an imported pool keeps the marker that
     # lets a later export call it ours.
     h=$(running_holder)
-    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" 2>/dev/null
+    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" "$STATE_DIR/$LABEL.fed" 2>/dev/null
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
