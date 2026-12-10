@@ -9884,6 +9884,42 @@ else
     bad "B03 round 3: a record write outside record_tmp/record_publish" "lines: $b03_bare" "record_tmp: $b03_tmp record_publish: $b03_pub"
 fi
 
+# #231 (Metropolis pve2, 2026-12-10): a record grew by appended activations (135 lines,
+# 13 activations). record_publish keeps one line per field -- the LAST, which is what
+# every reader takes -- and record_compact_all does the same at each update (deploy.sh)
+# for the records written before. Values are compared through record_get, the reader.
+R231="$WORK/r231"; rm -rf "$R231"; mkdir -p "$R231"
+r231_rec() {
+    printf '%s\n' '# zfs-backup.sh client record' "CLIENT_NAME=pve1" "STATE=pending_enroll" "PROFILE=''" \
+        "STATE=endpoint_verified" "X=\$'a b\\nc'" "STATE=active" "ACTIVATED_AT=2026-10-25\\ 18:56:40" \
+        "PROFILE=full" "ACTIVATED_AT=2026-12-09\\ 21:13:26"
+}
+r231_vals() { local k; for k in CLIENT_NAME STATE PROFILE X ACTIVATED_AT; do printf '%s=%s|' "$k" "$(record_get "$1" "$k")"; done; }
+r231_rec > "$R231/want.conf"; r231_want=$(r231_vals "$R231/want.conf")
+r231_rec > "$(record_tmp "$R231/p.conf.new")"
+record_publish "$R231/p.conf.new" "$R231/p.conf" 2>/dev/null; r231_rc=$?
+r231_dup=$(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$R231/p.conf" | sort | uniq -d | tr '\n' ' ')
+if [ "$r231_rc" = 0 ] && [ -z "$r231_dup" ] && [ "$(r231_vals "$R231/p.conf")" = "$r231_want" ] \
+   && [ "$(grep -c . "$R231/p.conf")" = 6 ] && head -1 "$R231/p.conf" | grep -q '^# zfs-backup.sh client record'; then
+    ok "#231: record_publish keeps one line per field, the last -- every value read back the same"
+else
+    bad "#231: record_publish compacts a grown record" "rc=$r231_rc dup='$r231_dup'" "$(tr '\n' '|' < "$R231/p.conf")"
+fi
+mkdir -p "$R231/d"
+r231_rec > "$R231/d/a.conf"; printf 'CLIENT_NAME=b\nSTATE=active\n' > "$R231/d/b.conf"
+r231_rec > "$R231/d/a.conf.removed-1"; chmod 0600 "$R231/d"/*
+r231_n=$(record_compact_all "$R231/d" 2>/dev/null); r231_n2=$(record_compact_all "$R231/d" 2>/dev/null)
+if [ "$r231_n" = 1 ] && [ "$r231_n2" = 0 ] && [ "$(r231_vals "$R231/d/a.conf")" = "$r231_want" ] \
+   && [ -z "$(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$R231/d/a.conf" | sort | uniq -d)" ] \
+   && cmp -s "$R231/d/a.conf.removed-1" "$R231/want.conf" && [ "$(stat -c '%a' "$R231/d/a.conf")" = 600 ]; then
+    ok "#231: record_compact_all compacts the grown record only (1, then 0), values unchanged, archives untouched, 0600"
+else
+    bad "#231: record_compact_all" "n=$r231_n then $r231_n2 mode=$(stat -c '%a' "$R231/d/a.conf")" "$(tr '\n' '|' < "$R231/d/a.conf")"
+fi
+grep -q 'record_compact_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}"' "$REPO/deploy.sh" \
+    && ok "#231: deploy.sh compacts the relationship records at each update" \
+    || bad "#231: deploy.sh does not call record_compact_all"
+
 # #70: status as a non-root account lists the records it may read and COUNTS the
 # others, instead of refusing the whole answer. Needs a real non-root runner: root
 # reads a 0000 file, so on the lab this case cannot be built.
