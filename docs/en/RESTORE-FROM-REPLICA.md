@@ -68,6 +68,12 @@ shares history with the replica.
 
 **Without `--yes`** it shows the set of losses and asks. Answer `n` to just have a
 look.
+`--check` is the pre-flight of `restore RELATION`; with `--from-copy` it is refused, and the preview is a run
+without `--yes` answered `n`.
+
+With `--overwrite` the restore checks every destination, before it asks you, for something alive: a dataset
+mounted at `/` is not rolled back in place but received as a new boot environment beside it; the disk of a guest
+that runs on this host (or is a pvesr replica target) is refused until you stop it.
 
 ## 4b. Restore ALONGSIDE, when you want to inspect first
 
@@ -87,7 +93,7 @@ zero.
 
 ## 4c. The same from the GUI
 
-After the attach (section 2): **F4 Kopie** (copies), the row ".. [browse]" at the top of the list (a pool outside relations and replicas, e.g. a disk attached to this host). Enter
+After the attach (section 2): **F4 Copies**, the row ".. [browse]" at the top of the list (a pool outside relations and replicas, e.g. a disk attached to this host). Enter
 browses it (a snapshot mounted read-only, mc), F9 restores through the same windows as for a relation's copy
 (dataset, target, snapshot, plan, Run). The row says "import the pool first" until the pool is imported.
 
@@ -113,7 +119,8 @@ different account and carries different relations; choosing for the operator cou
 aim the restore by someone else's records.
 
 **Several datasets at once** with a comma, positional pairs:
-`--from-copy a,b --onto x,y`. The lists must be of equal length.
+`--from-copy a,b --onto x,y`. The lists must be of equal length. A failure of one pair does not end the run: every pair is tried,
+and each result (OK / FAILED) is printed at the end.
 
 **The pause happens by itself.** The source has no relation, but **the target does**
 — the collector's copy is written by pull. The run recognises the relation that owns

@@ -126,6 +126,31 @@ Kody wyjścia bramki — rozróżnialne, bo przez ssh to jedyna informacja, jaka
 
 ---
 
+## W GUI
+
+Te same polecenia są pod **F8** w oknie F3 Relacje (zaznacz relację, F8). Okno potwierdzenia opisuje skutek
+i dopiero Enter wykonuje polecenie:
+
+- relacja czynna: F8 = **Wstrzymaj** (`pause-client`, w powodzie „z TUI <data>"). Dla relacji sięgającej innego
+  hosta okno ma też przycisk `w` „wyłącz na źródle": to `disable-client`;
+- relacja wstrzymana: F8 = **Wznów** (`resume-client`);
+- relacja wyłączona: F8 = **Włącz** (`enable-client`).
+
+Stan widać w kolumnie stanu jako PAUZA albo WYŁĄCZONA. `run-relation` (F7 na F3, kopia teraz) wstrzymanej relacji odmawia.
+
+## Pauza całego hosta i pauza przy odzysku
+
+- **Okno serwisowe hosta:** `deploy.sh --pause` zakomentowuje treść zarządzanych bloków pakietu
+  (`zfs-backup-host`, `zfs-backup-managed`) w crontabie roota i konta delegowanego; własne linie crona
+  zostają i chodzą dalej. `deploy.sh --pause --fullcron` zapisuje cały crontab i zastępuje go jedną linią
+  zastępczą. `deploy.sh --resume` cofa to, co znajdzie. To jest co innego niż `pause-client`: nie zależy od etykiety
+  `-L`, a stan trzyma crontab, nie marker relacji.
+- **Odzysk:** `deploy.sh --allow-restore=ETYKIETA` wstrzymuje relacje tego hosta, które piszą do zakresu odzysku
+  (powód „restore grant ETYKIETA"), a `--deny-restore=ETYKIETA` wznawia tylko te, które sam wstrzymał. Pauza
+  nałożona wcześniej ręcznie zostaje.
+
+---
+
 ## Stan
 
 ```bash
@@ -140,11 +165,18 @@ alpha                 state=active             endpoint=10.0.0.1:22  PAUSED_LOCA
 ```text
 Client:            alpha
 State:             active
+Peer lock:         DISABLED -- the peer refuses this relation's commands, MANUAL ones too without '-L alpha'.
+                   This is a security boundary, not just a logical pause.
+                   To lift: ./zfs-backup.sh enable-client alpha
 Pause:             PAUSED_LOCAL since <data godzina> (reason: postój do odwołania)
                    jobs and manual runs WITH the label '-L alpha' are skipped;
-                   a manual run WITHOUT the label is NOT blocked (a logical pause,
-                   not a security boundary). Resume: ./zfs-backup.sh resume-client alpha
+                   Resume: ./zfs-backup.sh enable-client alpha (lifts both layers)
 ```
+
+Wiersz `Peer lock:` pyta peera o stan: `DISABLED` (jak wyżej), a gdy peera nie da się zapytać,
+`UNKNOWN -- could not ask the gate ...` (nie zakładaj wtedy, że relacja jest czynna). Przy samej
+pauzie miękkiej wiersza `DISABLED` nie ma, a `Pause:` kończy się zdaniem, że ręczne polecenie
+bez etykiety **nie** jest blokowane, i `Resume: ./zfs-backup.sh resume-client alpha`.
 
 Stan po stronie peera, gdy chcesz spytać wprost:
 
@@ -293,6 +325,7 @@ rm -f /var/lib/zfs-snapshot-all/relationships/<etykieta>/disabled
   address problem") — nie szukaj awarii sieci, tylko najpierw zdejmij blokadę.
 - **`remove-client` nie sprząta peera.** Wypisuje polecenia do wykonania tam (`deploy.sh --leave=<etykieta>`)
   i to trzeba zrobić ręcznie. Pominięcie zostawia manifest, który przy następnym `--join` pod tą
-  samą etykietą słusznie zablokuje enrolment jako kolizję.
+  samą etykietą słusznie zablokuje enrolment jako kolizję. Całe usunięcie jednym poleceniem
+  (kolektor, źródło i zwolnienie nazwy) robi `delete-relation NAZWA` (w GUI: Del na F3).
 - **Jedna relacja na parę hostów.** Drugi klient na ten sam adres peera splata stan po obu
   stronach.

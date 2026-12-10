@@ -126,6 +126,31 @@ The gate's exit codes are distinguishable, because over ssh they are the only in
 
 ---
 
+## In the GUI
+
+The same commands are under **F8** in the F3 Relations window (highlight a relation, press F8). The
+confirmation window describes the effect, and only Enter runs the command:
+
+- active relation: F8 = **Pause** (`pause-client`, with the reason "from TUI <date>"). For a relation that
+  reaches another host the window also has a `w` button, "disable on source": that is `disable-client`;
+- paused relation: F8 = **Resume** (`resume-client`);
+- disabled relation: F8 = **Enable** (`enable-client`).
+
+The state shows in the state column as PAUSE or DISABLED. `run-relation` (F7 on F3, copy now) refuses a paused relation.
+
+## Pausing a whole host, and the pause during a restore
+
+- **A host maintenance window:** `deploy.sh --pause` comments out the body of the package's managed blocks
+  (`zfs-backup-host`, `zfs-backup-managed`) in root's and the delegated account's crontab; your own
+  cron lines stay and keep running. `deploy.sh --pause --fullcron` saves the whole crontab and replaces it
+  with one placeholder line. `deploy.sh --resume` undoes whichever it finds. This is not `pause-client`: it does
+  not depend on the `-L` label, and the state is kept in the crontab, not in a relation's marker.
+- **Restore:** `deploy.sh --allow-restore=LABEL` pauses this host's relations that write into the restore scope
+  (reason "restore grant LABEL"), and `--deny-restore=LABEL` resumes only those it paused itself. A pause
+  put there earlier by hand stays.
+
+---
+
 ## State
 
 ```bash
@@ -140,11 +165,18 @@ alpha                 state=active             endpoint=10.0.0.1:22  PAUSED_LOCA
 ```text
 Client:            alpha
 State:             active
+Peer lock:         DISABLED -- the peer refuses this relation's commands, MANUAL ones too without '-L alpha'.
+                   This is a security boundary, not just a logical pause.
+                   To lift: ./zfs-backup.sh enable-client alpha
 Pause:             PAUSED_LOCAL since <date time> (reason: down until further notice)
                    jobs and manual runs WITH the label '-L alpha' are skipped;
-                   a manual run WITHOUT the label is NOT blocked (a logical pause,
-                   not a security boundary). Resume: ./zfs-backup.sh resume-client alpha
+                   Resume: ./zfs-backup.sh enable-client alpha (lifts both layers)
 ```
+
+The `Peer lock:` line asks the peer: `DISABLED` (as above), or, when the peer cannot be asked,
+`UNKNOWN -- could not ask the gate ...` (do not assume the relation is active then). With a soft pause alone
+there is no `DISABLED` line, and `Pause:` ends with the sentence that a manual run without the label is **not**
+blocked, and `Resume: ./zfs-backup.sh resume-client alpha`.
 
 The state on the peer side, when you want to ask directly:
 
@@ -292,6 +324,7 @@ rm -f /var/lib/zfs-snapshot-all/relationships/<label>/disabled
   address problem"): do not hunt for a network fault, lift the disable first.
 - **`remove-client` does not clean up the peer.** It prints the commands to run there (`deploy.sh --leave=<label>`)
   and they have to be run manually. Skipping it leaves a manifest that, at the next `--join` under the same
-  label, will rightly block enrolment as a collision.
+  label, will rightly block enrolment as a collision. The whole removal in one command (collector, source and
+  freeing the name) is `delete-relation NAME` (in the GUI: Del on F3).
 - **One relation per pair of hosts.** A second client for the same peer address interweaves the state on both
   sides.

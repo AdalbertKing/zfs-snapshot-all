@@ -26,7 +26,7 @@ apt-get install -y git      # a fresh Proxmox has no git
 git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapshot-all
 cd /root/scripts/zfs-snapshot-all
 ./deploy.sh --backup-user=zfsbackup
-zfs-backup gui          # F3 Relacje (relations), Ins: the wizard creates the first relation
+zfs-backup gui          # F3 Relations, Ins: the wizard creates the first relation
 ```
 
 Or the same in one script (git, the clone, `deploy.sh --backup-user=zfsbackup`):

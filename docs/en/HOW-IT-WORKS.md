@@ -55,7 +55,7 @@ arguments and do one thing.
 keys: F2 Runs (two views read downward from the `now` line, Ctrl-K switches: the queue, i.e. running runs above the line and the next 6 hours below it, and the history, i.e. running above the line and the finished runs of 72 hours below it), F3 Relations (Ins new, Enter window,
 `e` edit), F4 Copies (F7 or Enter on a snapshot browses files, F9 restores; the row ".. [browse]", pinned at the top of the
 list, takes a pool outside relations and replicas, e.g. a replica disk plugged into this host), F5 Templates, F6 Replica (is the disk connected, how full, is a copy
-running), F10 Settings, F12 quit. These are the same operations as in the `zfs-backup.sh` CLI, only in windows —
+running; F9 attaches the disk for browsing or restore and detaches it again), F10 Settings, F12 quit. These are the same operations as in the `zfs-backup.sh` CLI, only in windows —
 the GUI calls the same verbs, so the config and the crontab come out identical.
 
 ## The script that writes the crontab
@@ -88,14 +88,18 @@ MANAGED BLOCK (written by gen-cron.sh)
   after the push     delsnaps             pruning the given tier
 
 OUTSIDE THE BLOCK (gen-cron.sh does not touch them)
-  :15  every hour    git pull       the host fetches the new version of the scripts
+  :15  every hour    self-update    the host fetches the new version of the scripts and applies it
   7:00 every day     alert-digest   one mail summarising the day
 ```
+
+Freshness monitors that connect to a remote source start at successive minutes of the `*/15` window (`*/15`, `1-59/15`, `2-59/15`…), per peer, so they do not hit the source's sshd in the same second; the cadence is the same.
 
 Every line records its start and end in `cron.log` (`ZFS-JOB BEGIN` / `END`)
 and calls `notify-fail.sh` if anything returned an error.
 
-**Deployment is a `git pull` at :15.** The package gets onto a host through `git clone`; when the host
+**Deployment is the hourly update at :15** (F10, `update.time`, changes the minute). On the root account it is
+`update-control.sh --self-update`: it fetches the new version, applies it on the host and, when applying failed,
+retries at the next run; a delegated account runs `git pull --ff-only`. The package gets onto a host through `git clone`; when the host
 cannot reach the repository, `prepare-source` sends a bundle over `scp`
 from the current checkout and unpacks it on the host.
 

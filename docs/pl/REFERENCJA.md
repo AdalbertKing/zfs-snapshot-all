@@ -112,12 +112,13 @@ okna. Zobacz [snapsend.sh](#snapsendsh-wysyłka).
 
 | Cel | Czasowniki |
 |---|---|
-| Tworzenie | `--source=HOST:DATASET --target=DATASET [--install]` (zdalny backup; bez `--install` tylko planuje), `--mode=sync` (lustro), `--source=DATASET --target=DATASET` (kopia lokalna; źródło z dziećmi wymaga `--recursive=flat`, `atomic` albo `no`), `--target=''` (migawki lokalne), `new-relation` (kreator), `add-client`, `seed`, `activate` |
-| Zmiana | `edit-relation`, `set-tiers`, `show-tiers`, `set-transfer`, `set-bandwidth`, `add-source`, `remove-source`, `save-profile`, `list-profiles`, `delete-profile`, `edit-config` |
+| Tworzenie | `--source=HOST:DATASET --target=DATASET [--install]` (zdalny backup; bez `--install` tylko planuje), `--mode=sync` (lustro), `--source=DATASET --target=DATASET` (kopia lokalna; źródło z dziećmi wymaga `--recursive=flat`, `atomic` albo `no`), `--target=''` (migawki lokalne), `new-relation` (kreator), `add-client`, `seed`, `activate` (`activate-client` to jego krok, do wznowienia zawieszonej aktywacji) |
+| Zmiana | `edit-relation`, `set-tiers`, `show-tiers`, `set-transfer`, `set-bandwidth`, `add-source`, `remove-source`, `set-datasets`, `save-profile`, `list-profiles`, `delete-profile`, `edit-config` |
 | Stan | `pause-client` / `resume-client` (pauza logiczna, `-L` w liniach zadań), `disable-client` / `enable-client` (partner odmawia relacji), `move-to-client`, `set-endpoint`, `verify-endpoint`, `final-catchup` |
 | Usuwanie | `remove-client`, `delete-relation` (całe usunięcie jedną komendą) |
 | Podgląd | `status`, `monitor`, `list-jobs`, `job-stats`, `show-config`, `show-scope`, `pair-snapshots`, `export-relation` / `import-relation`, `list-datasets`, `check-source`, `source-pruners`, `prepare-source`, `test` |
-| Repliki (dodatkowe kopie na dyski, które się odłącza) | `add-replica`, `list-replicas`, `run-replicas`, `run-relation`, `prepare-media`, `install-media-trigger`, `remove-media-trigger`, `replica-restart`, `replica-orphans`, `remove-replica` |
+| Repliki (dodatkowe kopie na dyski, które się odłącza) | `add-replica`, `list-replicas`, `run-replicas`, `run-relation`, `prepare-media`, `install-media-trigger`, `remove-media-trigger`, `replica-restart`, `replica-orphans` (tylko wypisuje), `media-attach`, `media-detach`, `scrub-media`, `stop-replica`, `remove-replica` |
+| Migracje (`deploy.sh` uruchamia je przy każdej aktualizacji; `--plan` niczego nie zapisuje) | `migrate-templates`, `migrate-nocopy` |
 | Odzysk | `restore --plan`, `restore --dataset=D --snapshot=S` (bezpieczny odzysk obok), `browse NAME --ask` (montowanie migawki tylko do odczytu, kopiowanie plików) |
 
 Czasowniki kończące się na `-client` działają na rekordzie relacji; czasowniki bez tej końcówki
@@ -154,7 +155,7 @@ relacji, od której zaczyna się odzysk, nadal wymaga roota.
 | F6 | Replika |
 | F7 | Uruchom teraz (F2, F3, F6), Przeglądaj (F4) |
 | F8 | pauza/wznów na relacji (F3), Klucz (F6) |
-| F9 | Plik -- eksport/import (F3), Przywróć (F4) |
+| F9 | Plik -- eksport/import (F3), Przywróć (F4), podłącz/odłącz nośnik wymienny (F6) |
 | Ctrl-G | Grupuj po relacji (F2, F4; potem ramka proponuje „oś czasu” w F2, „jedna lista” w F4); w F2 grupy leżą na tej samej osi, a grupy z trwającym biegiem są pierwsze; podpis na dolnej ramce listy |
 | Ctrl-K | Przełącz kolejkę i historię (F2); ramka mówi „Ctrl-K historia” albo „Ctrl-K kolejka”, a tytuł nazywa widok; po przełączeniu kursor staje na pierwszym biegu trwającym, a gdy go nie ma, na pierwszym wierszu pod kreską |
 | F10 | Ustawienia (`settings.ini` hosta, zobacz [Alerty](#alerty)) |
@@ -250,6 +251,32 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   gotowy: czeka, aż zwykłe `zpool import` wylistuje nową pulę, a w przeciwnym razie odmawia.
 - **Zatrzymana kopia nadal odkłada dysk.** Linia crona uruchamia `detach` bramy także wtedy, gdy
   zabito całą grupę procesów zadania (TERM/INT/HUP).
+- **Dziennik biegu nazywa dysk.** Przy dwóch dyskach w rotacji dziennik mówi, który był w gnieździe:
+  jedna linia po imporcie (`medium in '<pula>': ...`) i jedna przed eksportem (`exporting the
+  medium in '<pula>': ...`), każda z GUID puli oraz, gdy system je podaje, modelem, numerem
+  seryjnym i ścieżką urządzenia dysku.
+- **Operator może przytrzymać nośnik.** `media-attach NAZWA --yes` (GUI: F6, F9) importuje pulę
+  repliki (tylko dysk tej repliki, gdy jej dyski są nazwane przez GUID) i wczytuje klucz
+  zaszyfrowanego nośnika; do `media-detach NAZWA --yes` (ponownie F9) zaplanowana kopia repliki
+  pomija bieg i niczego nie eksportuje, a monitor wieku alarmuje jak przy każdym nośniku bez kopii.
+  `media-detach` eksportuje tylko pulę zaimportowaną przez `media-attach`. `media-attach` odmawia,
+  gdy kopia trwa.
+- **Scrub i zawieszona kopia.** Po dobrej kopii brama robi scrub nośnika, którego ostatni scrub ma
+  30 dni lub więcej, a eksport czeka na jego koniec (`MEDIA_SCRUB_WAIT`, domyślnie 0 = bez limitu
+  czasu; liczba sekund przywraca limit). `scrub-media NAZWA` robi to na żądanie.
+  `stop-replica NAZWA --yes` zatrzymuje trwającą kopię zawieszonego dysku (TERM, po 10 s KILL);
+  następny bieg wznawia. Monitor robi to sam po 6 h bez zapisanych bajtów (`ZFS_STALL_STOP=0`
+  wyłącza). Szczegóły: [KOMENDY.md](KOMENDY.md).
+- **Kopie, których żadne źródło już nie zasila, są nazwane, nigdy usuwane.** Gdy źródło odchodzi
+  z repliki albo dataset ze źródła, jego kopia zostaje na nośniku. `replica-orphans NAZWA`,
+  `list-replicas`, panel F6 („Bez źródła”) i raport dzienny wymieniają takie kopie z rozmiarem
+  i najnowszą migawką (brama czyta nośnik przy każdym odłączeniu, które go eksportuje, więc lista
+  istnieje, gdy dysk jest wyjęty). `replica-orphans` tylko wypisuje i odmawia `--yes`; nic w
+  pakiecie ich nie usuwa: sprawdź każdą i usuń ręcznie przez `zfs destroy -r`.
+- **Użyta ponownie nazwa migawki nie zatrzymuje repliki biernej.** Gdy źródło kasuje migawkę
+  i robi nową pod tą samą nazwą (migawki dni tygodnia Proxmoxa), stara kopia na nośniku dostaje
+  przed odbiorem nazwę `prev_<nazwa>_<jej GUID>` i nic nie jest niszczone; replika z vacuum trzyma
+  7 takich kopii na dataset (`prev_:N` w jej polu `vacuum` ustawia inną liczbę).
 - **`remove-replica --install`** każe bramie (czasownik `forget`) usunąć pliki stanu repliki w
   `/var/lib/zfs-snapshot-all/media/`; kopia trwająca w tej chwili jest nazwana w planie i w oknie Del
   (czasownik bramy `running`) i nie jest zatrzymywana, a jej rekordy przebiegu zostają dla jej
@@ -465,7 +492,8 @@ zamiast skopiować inną.
 `zfs snapshot` przyjmuje kilka nazw tylko w obrębie jednej puli, więc datasety rozłożone na kilka
 pul dostają jedno atomowe wywołanie na pulę; każdy gość pozostaje zamrożony do powrotu ostatniego
 wywołania, więc wszystkie dyski nadal lądują w tej samej chwili. Odmrożenie gwarantuje pułapka
-`EXIT`. Zamrażanie jest ignorowane razem z `-e` (nic nowego nie powstaje) i z `-n`.
+`EXIT`, a gdy bieg ginie od `kill -9` albo OOM killera, odłączony nadzorca, który odmraża po zniknięciu procesu albo po
+`QUIESCE_LOCAL_DEADMAN` sekundach (domyślnie 120, 0 wyłącza). Zamrażanie jest ignorowane razem z `-e` (nic nowego nie powstaje) i z `-n`.
 
 **Budżet okna.** VSS ogranicza zamrożenie Windowsa do około 10 sekund i zwalnia je samodzielnie,
 więc udane `fsfreeze-freeze` niczego nie dowodzi w chwili, gdy działa `zfs snapshot`. Silnik
@@ -851,6 +879,10 @@ delsnaps.sh [options] <comma-separated datasets> <pattern> <age or count flags>
 Options:
 -R                 Recurse into every descendant dataset (each keeps its OWN retention)
 -n                 Dry-run: print what would be deleted/kept, destroy nothing
+-A                 A dataset that does not exist is nothing to prune: SKIPPED, not an error
+                   (a replica medium before its first copy)
+-S                 Only snapshots snapget renamed to prev_<name>_<own GUID> (carrying the
+                   local property zfsbackup:s1-prev); what a vacuum replica prunes by count
 -v, --verbose      Verbose tracing (also DEBUG=1)
 -F                 Clear-cut: zfs destroy -R instead of a plain destroy. Cascades to
                    same-named descendant snapshots AND dependent clones. Opt-in; dangerous.
@@ -996,7 +1028,7 @@ Tylko do odczytu, w stylu Nagiosa: dla każdego datasetu znajduje najnowszą mig
 tworzy, nie wysyła ani nie niszczy.
 
 ```
-Usage: check-snap-age.sh [-R] [-v] [-L LABEL] [-x PREFIX]... [-p PORT] [-k KNOWN_HOSTS] [-c CIPHER]
+Usage: check-snap-age.sh [-R] [-v] [-L LABEL] [-x PREFIX]... [-S EPOCH] [-W] [-p PORT] [-k KNOWN_HOSTS] [-c CIPHER]
                          [-K KEY] [-O OPTION]... <comma-separated datasets> <pattern> <warn> <crit>
 ```
 
@@ -1006,6 +1038,8 @@ Usage: check-snap-age.sh [-R] [-v] [-L LABEL] [-x PREFIX]... [-p PORT] [-k KNOWN
 | `-v`, `--verbose` | Wypisz linię stanu dla każdego datasetu, nie tylko dla tych, które przekraczają próg |
 | `-L <ETYKIETA>` | Relacja, do której należą datasety. Gdy jest spauzowana, sprawdzenie kończy się OK z sformułowaniem wskazującym pauzę: nieświeżość jest oczekiwanym stanem celowo zatrzymanego backupu |
 | `-x <PREFIKS>` | Powtarzalne. Migawki, których nazwa zaczyna się od PREFIKS, są dla strażnika niewidoczne: ani nie spełniają świeżości, ani jej nie podnoszą. Dla relacji biernych, które obserwują „cokolwiek obcy system stempluje” |
+| `-S <EPOCH>` | Początek relacji (szczebla). Wiek liczy się od późniejszego z: najnowsza pasująca migawka i ten początek, więc szczebel, który nie doczekał pierwszego biegu, nie jest spóźniony; po przekroczeniu warn/crit alarmuje jak każdy inny. Dataset, którego jeszcze nie ma, czeka, a nie jest UNKNOWN. `zfs-backup.sh` zapisuje go raz (`monitor_since`) i nigdy nie przesuwa |
+| `-W` | Wypisz linię `WAITING` (kod wyjścia bez zmian) dla każdego datasetu, który wciąż czeka na pierwszą migawkę w granicach warn. Prosi o to GUI; linia crona nie |
 | `-p -k -c -K -O` | Port ssh, przypięty plik known_hosts (ścisła kontrola klucza hosta; bez `-k`, accept-new), szyfr, plik tożsamości i dodatkowe opcje `-o`. Te same pięć co w `delsnaps.sh`, używane dla wpisów zdalnych |
 | `-V`, `--version` | Wypisz wersję i zakończ |
 
@@ -1047,7 +1081,7 @@ dla ręcznie pisanego configu. Gotowe configi dla ekspertów znajdziesz w
 ### Opcje
 
 ```
-Usage: gen-cron.sh [-c CONFIG] [--install] [--uninstall] [--reconcile] [--migrate-recursion] [-V] [-h]
+Usage: gen-cron.sh [-c CONFIG] [--install] [--uninstall] [--reconcile] [--publish-inventory] [--migrate-recursion] [-V] [-h]
 ```
 
 | Opcja | Znaczenie |
@@ -1056,6 +1090,7 @@ Usage: gen-cron.sh [-c CONFIG] [--install] [--uninstall] [--reconcile] [--migrat
 | `--install` | Zainstaluj lub zastąp zarządzany blok w crontabie tego użytkownika. Bez tej opcji blok jest wypisywany na stdout do przejrzenia |
 | `--uninstall` | Usuń zarządzany blok i zakończ. Nie wymaga `-c`: zwykle powodem jest to, że config zniknął albo jest błędny. Usuwa tylko harmonogram, nigdy config ani datasety |
 | `--reconcile` | Tylko do odczytu: porównuje to, co config zabezpiecza, z tym, co istnieje na tym hoście, i kończy się kodem różnym od zera, jeśli jakiś dataset nie ma zadania SEND. Dataset z samą regułą prune jest przycinany, a nie zabezpieczany. Odpowiada na awarię, w której gość utworzony po napisaniu configu działał bez żadnej migawki, bo nikt nie porównał jednego z drugim. Wymaga `zfs` na tym hoście |
+| `--publish-inventory` | Zapisz nazwy zadań crontaba tego konta we wspólnym spisie (`/var/lib/zfs-snapshot-all-inventory/jobs.<konto>.names`) i zakończ. Z tej listy korzysta `--install` innego konta, zob. [Co wymusza generator](#co-egzekwuje-generator); `deploy.sh` uruchamia to jako root przy każdym wdrożeniu |
 | `--migrate-recursion` | Przepisuje config, w którym rekursja była zapisana jako `-r`/`-R` wewnątrz dowolnego `flags`, na własne `recursive =` sekcji, i pokazuje crontab przed i po, żeby wynik można było porównać przed instalacją. Jednorazowa migracja |
 | `-V`, `--version` | Wypisz wersję i zakończ |
 | `-h` | Wypisz pomoc |
@@ -1143,9 +1178,14 @@ Nagłówek ma zawsze postać `[type:name]`, dzieloną na pierwszym `:`, z wyjąt
 | `[dataset:<path>]` | Dataset, którym zarządzasz od początku do końca. `use_template` lub `relation`, plus pola per dataset. Wykonuje create(+send/pull) i wbudowany self-prune ograniczony do własnej ścieżki (albo jej poddrzewa przy `recursive`). `dst` czyni z niego wysyłkę (ścieżka sekcji to lokalne źródło), `src = [user@]host:path` czyni z niego pobranie (ścieżka sekcji to lokalny cel i musi kończyć się dokładnie `path`); oba na jednej sekcji są odrzucane. Ponadto: `flags` (tylko tożsamość: `-K -k -O -p`), `flags_<tier>`, `send_schedule_<tier>`, `prune_schedule_<tier>`, `quiesce`, `autotune`, `pair_label` oraz pola łącza i zakresu `bandwidth`, `compression`, `cipher`, `history`, `raw`, `passive` (przejmij najnowszą istniejącą migawkę, `-e`), `exclude_family` (`-E`), `exclude_child_<n>` (`-X`, numerowane od 1), `media`, `prune_foreign` |
 | `[prune:<scope>]` | Samodzielny, addytywny prune dla zakresów, których lokalnie **nie** tworzysz (magazyn kopii, źródło pobrania). `recursive=`/`clear_cut=` włączają `-R`/`-F`; `prune = no` czyni z sekcji wyłącznie nośnik strażnika; `ssh_flags` dla zakresu zdalnego (`host:path`); `gfs = yes` plus `gfs_pattern` łączą wszystkie szczeble w jedną drabinę `-G`. `[prune:]` nigdy nie wysyła, więc pola transferu są odrzucane |
 | `[snaponly:<[user@]host:dataset>]` | Migawki na zdalnym źródle, robione przez `snapget.sh -s`, bez kopiowania czegokolwiek. Nazwa sekcji to źródło. Szczeble pochodzą z `use_template`; `pair_label` jest wymagane; ponadto `recursive`, `notify`, `notify_raw`, `ssh_flags`. Cel, flagi silnika i pola prune po stronie celu są odrzucane. Retencja źródła to `[prune:<scope>]` z `side = source` |
-| `[replica:<name>]` | Kolejna kopia datasetu, który ten host już ma, zwykle na dysk wymienny. `source` (lokalne datasety, lista rozdzielona przecinkami; zawsze lokalne, także nazwa z `:`, np. `tank/dane:czesc`), `dst` (bazowy dataset na nośniku, nigdy korzeń puli i nigdy zdalny), `schedule`, `prefix` lub `passive = yes`, `media = removable`, `media_guids`, `on_insert`, `recursive`, `keep`, `vacuum`, `history`, `raw`, `flags`, `notify` oraz `monitor`/`monitor_warn`/`monitor_crit`. Nazwa tylko opisuje nośnik; źródło może mieć kilka replik |
+| `[replica:<name>]` | Kolejna kopia datasetu, który ten host już ma, zwykle na dysk wymienny. `source` (lokalne datasety, lista rozdzielona przecinkami; zawsze lokalne, także nazwa z `:`, np. `tank/dane:czesc`), `dst` (bazowy dataset na nośniku, nigdy korzeń puli i nigdy zdalny), `schedule`, `prefix` lub `passive = yes`, `media = removable`, `media_guids`, `on_insert`, `recursive`, `keep`, `vacuum`, `first_copy` (domyślnie `newest`, albo `second-oldest`; wymaga `passive = yes`), `history`, `raw`, `flags`, `notify` oraz `monitor`/`monitor_warn`/`monitor_crit`. Nazwa tylko opisuje nośnik; źródło może mieć kilka replik |
 | `[excluded:<prefix>]` | Ile **najnowszych** migawek z zarezerwowanym przez Proxmoxa prefiksem chronić, per dataset: `keep = <N>` lub `keep = all`. Dokłada `-P` do każdej linii prune migawek |
 | `[prune-bookmarks:<scope>]` | Czyszczenie osieroconych bookmarków według wieku: `schedule`, `age` (surowe flagi wieku `delsnaps.sh`, wymagane), `pattern` (domyślnie `tgt-`), `recursive`, `ssh_flags` dla zakresu zdalnego, `notify` |
+
+Linie monitora szczebla biegną według `monitor_schedule` (domyślnie `*/15 * * * *`). Monitory jednego
+zdalnego peera nie startują w tej samej sekundzie: zdalna linia `*/N` bierze na peera kolejną minutę
+swojego okna (`*/15`, `1-59/15`, `2-59/15`, ...), z tą samą częstotliwością, żeby sshd źródła ich
+nie dławił (#224).
 
 Nie ma osobnej sekcji `[monitor:]`. Sprawdzenie świeżości jest wyprowadzane automatycznie wszędzie
 tam, gdzie `pattern` szczebla już się rozwiązuje na potrzeby prune, o ile ten szczebel ustawia też
@@ -1291,6 +1331,11 @@ notify       = pulled
   napisano, i nigdy nie jest rozwijane do plików katalogu, z którego działa `gen-cron.sh`. `flags`
   zawierające `;`, `&`, `|`, `<`, `>`, odwrotny apostrof, `$(` albo znak nowej linii jest odrzucane,
   bo wartość trafia do linii crontaba bez zmian.
+- **Zadanie, które inne konto już wykonuje, jest odrzucane.** `--install` odmawia, gdy crontab innego
+  konta ma to samo zadanie: ta sama relacja, szczebel, rodzaj, silnik i datasety, bez względu na
+  minutę. Root czyta cudze crontaby sam; konto delegowane porównuje z listami zadań w
+  `/var/lib/zfs-snapshot-all-inventory` (`--publish-inventory`), a bez listy roota odmawia.
+  Ręczna edycja crontaba omija tę straż.
 - **Etykiety notify pozostają unikalne.** Dwa datasety jednej relacji o tej samej nazwie bazowej
   (`hdd/data`, `rpool/data`) dostają w etykiecie całą ścieżkę (`rel-hdd-data`, `rel-rpool-data`);
   etykieta, która już była unikalna, i ręcznie napisana, niekończąca się nazwą bazową, zostają bez
@@ -1377,7 +1422,9 @@ dróg, więc nigdy nie jest zgłaszane dwa razy. Tekst maili jest po polsku.
 
 ### Wybór rytmu
 
-Jeden plik, `/etc/zfs-alert.conf`, wczytywany przez skrypty alertów jako zwykły shell (dawna
+Jeden plik, `/etc/zfs-alert.conf`, czytany przez skrypty alertów jako dane, nie wykonywany: liczą się tylko linie `ZFS_*=wartość`
+(dozwolone cudzysłowy, `export` i komentarz na końcu; wygrywa ostatnie przypisanie; `$...` w wartości
+zostaje dosłowne; pusta wartość zostaje pusta) (dawna
 lokalizacja `/root/scripts/zfs-alert.conf` jest nadal czytana jako zapasowa). **Zmienną do zmiany
 jest `ZFS_ALERT_MODE`.**
 
@@ -1460,7 +1507,7 @@ notify-fail.sh ...; [ $rc -ge 3 ] && notify-fail.sh ...`).
 |---|---|---|
 | `notify-fail.sh` | Każde zadanie zwracające kod różny od zera (awaria `snapsend`/`snapget`/`delsnaps`), `check-snap-age.sh` CRITICAL/UNKNOWN albo pulę, która nie jest ONLINE | `daily`: dopisuje `epoch<TAB>ALERT<TAB>label<TAB>detail` do kolejki i nie wysyła maila. `immediate`: wysyła mail od razu, z limitem częstotliwości per wiadomość |
 | `notify-warn.sh` | `check-snap-age.sh` WARNING (robi się nieświeże, jeszcze nie CRITICAL) | Ta sama kolejka z poziomem `WARN`, zgodnie z `ZFS_WARN_MODE` |
-| `alert-digest.sh` | | Jedyny mail o backupie, jaki host wysyła w trybie `daily`. Raz dziennie wysyła jedną wiadomość z tematem `[ZFS][REPORT] <site> <host> <dd.mm>: OK, N relacje` albo `...: N z M relacji wymaga uwagi, ...` (domyślny układ relacji; `ZFS_DIGEST_LAYOUT=jobs` zostawia dawną tabelę zadań z `STAN: OK\|UWAGA -- N alert / M warn`). Wymienia każdą relację z jej stanem, potem to, co *się wydarzyło*: najpierw ustalenia ALERT, potem WARNING, każde z tym, co mówiło. Raport okresowy w cichy dzień ma w temacie dopisek ` (raport okresowy)`. Jeśli `mail` zawiedzie, ustalenia wracają do kolejki, a skrypt kończy się kodem różnym od zera |
+| `alert-digest.sh` | | Jedyny mail o backupie, jaki host wysyła w trybie `daily`. Raz dziennie wysyła jedną wiadomość z tematem `[ZFS][REPORT] <site> <host> <dd.mm>: OK, N relacje` (relacje i repliki liczone osobno: `OK, 1 relacja, 1 replika`) albo `...: N z M relacji wymaga uwagi, ...`; znacznik to `[ZFS][ALERT]`, gdy bieg zgłosił alarm (domyślny układ relacji; `ZFS_DIGEST_LAYOUT=jobs` zostawia dawną tabelę zadań z `STAN: OK\|UWAGA -- N alert / M warn`). Wymienia każdą relację z jej stanem, potem to, co *się wydarzyło*: najpierw ustalenia ALERT, potem WARNING, każde z tym, co mówiło. Raport okresowy w cichy dzień ma w temacie dopisek ` (raport okresowy)`. Jeśli `mail` zawiedzie, ustalenia wracają do kolejki, a skrypt kończy się kodem różnym od zera |
 | `check-pool-capacity.sh` | Pulę albo dataset z refquota zbliżającą się do zapełnienia, zanim jakiekolwiek zadanie przez to zawiedzie. Zgłasza przez `notify-fail.sh`, więc trafia do tego samego digestu. Sprawdza też rekordy postępu transferów: rekord wciąż „running” bez aktualizacji od 30 minut, którego proces już nie istnieje, jest zgłaszany jako osierocony (i zamykany jako martwy), a nie jako zawieszona kopia | Cron, domyślny próg 90% (`ZFS_CAPACITY_THRESHOLD`) |
 | `capacity-guard.sh` | Opcjonalny (domyślnie `off`): gdy pula przekroczy `ZFS_GUARD_AT` (domyślnie 89%), usuwa wyłącznie migawki, które można bezpiecznie usunąć: te należące do lokalnych linii `delsnaps` tego hosta, nigdy z holdem, nigdy najnowszą migawkę datasetu. Każda wątpliwość oznacza, że nie usuwa nic | `[capacity]` w `settings.ini` |
 | `growth-guard.sh` | Opcjonalny (domyślnie `off`), tylko alert: oznacza przyrost będący wielokrotnością (`ZFS_GROWTH_FACTOR`, domyślnie 5) niedawnej normy datasetu, a przy tym słabo kompresowalny, co jest sygnaturą masowego szyfrowania plików. Niczego nie usuwa i niczego nie wstrzymuje | `[growth]` w `settings.ini` |
@@ -1512,7 +1559,7 @@ około 0,1 MB dziennie.
 Jeden skrypt na host, uruchamiany jako root, idempotentny, bezpieczny do ponownego uruchomienia.
 Obsługuje też parowanie peerów (`--pair`, `--join`, `--leave`, `--unpair`, `--draft-scope`,
 `--commit-scope` oraz czasowniki konserwacyjne `--pause`/`--resume` i
-`--self-update`/`--rollback`/`--resume-updates`); zwykle wywołuje je za ciebie `zfs-backup.sh`,
+`--self-update`/`--rollback`/`--hold-updates`/`--resume-updates`); zwykle wywołuje je za ciebie `zfs-backup.sh`,
 a opisane są w [WDROZENIE-PROXMOX.md](WDROZENIE-PROXMOX.md) i w `deploy.sh --help`.
 
 ```bash
@@ -1541,14 +1588,16 @@ konto jest nadal wykrywane automatycznie i utrzymywane w aktualnym stanie (jego 
 rotacja logów, członkostwo w grupach); o *utworzenie* trzeba poprosić. Samo `bash deploy.sh` jest
 więc właściwym poleceniem na każdym hoście we flocie, niezależnie od tego, czy ma konto.
 
-- **Kroki 1 do 7 (zawsze)** przygotowują host Proxmox/Debian jako **root**: (1) sprawdzenie lub
-  instalacja każdej zależności uruchomieniowej, (2) sklonowanie lub aktualizacja checkoutu
-  w `/root/scripts/zfs-snapshot-all`, (3) współdzielony stan alertów, (4) skrypty notify i digest,
-  (5) alerty o pojemności, (6) test dymny dostarczonych plików wykonywalnych plus próba
-  „w obie strony” żywego kompresora oraz (7) linia crona z auto-pull. Celowo **nie** rusza twoich
+- **Fazy 1 do 7 (zawsze)** przygotowują host Proxmox/Debian jako **root**; przebieg drukuje je jako
+  `>>> Phase N`: (1) sprawdzenie lub instalacja każdej zależności uruchomieniowej i samego ZFS,
+  (2) sklonowanie lub aktualizacja checkoutu w `/root/scripts/zfs-snapshot-all`, ustawień hosta
+  i dowiązania polecenia `zfs-backup`, (3) test dymny dostarczonych plików wykonywalnych plus próba
+  „w obie strony” żywego kompresora, (4) współdzielony stan alertów i `notify-fail.sh`, stan
+  update-control, `notify-warn.sh` i digest, (5) linia crona z auto-pull, (6) sprawdzenie, że `flock`
+  naprawdę blokuje, oraz (7) alerty o pojemności, potem odświeżenie bramy pary. Celowo **nie** rusza twoich
   rzeczywistych linii zadań `snapsend`/`snapget`/`delsnaps`: te są per host i należą do
   `zfs-backup.sh` albo `gen-cron.sh`.
-- **Krok 8 (opcjonalny)** przygotowuje dedykowane, delegowane konto **nie-root** (sugerowana nazwa
+- **Faza 8 (opcjonalna)** przygotowuje dedykowane, delegowane konto **nie-root** (sugerowana nazwa
   `zfsbackup`), żeby replikacja nie wymagała roota: konto z zablokowanym hasłem, tylko z kluczem
   SSH, własny lock i katalog stanu, własny checkout i własna linia crona z auto-pull oraz delegacja
   `zfs allow` na datasetach podanych przez `--grant-datasets` (alias `--datasets`; domyślnie
