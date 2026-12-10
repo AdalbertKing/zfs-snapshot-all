@@ -2376,5 +2376,15 @@
 "Ile migawek ma zostawać na dysku: DOBOWYCH TYGODNIOWYCH MIESIĘCZNYCH,\\ntrzy liczby oddzielone spacją, np. 14 8 24. 0 = tej rodziny nie trzymać.\\nGodzinowe i roczne nie są kopiowane.": "How many snapshots stay on the disk: DAILY WEEKLY MONTHLY,\\nthree numbers separated by spaces, e.g. 14 8 24. 0 = do not keep that family.\\nHourly and yearly ones are not copied.",
 "Nieprawidłowe liczby": "Invalid numbers",
 "'$WT_OUT' -- trzy liczby całkowite 0-999999 oddzielone spacją, nie wszystkie 0.": "'$WT_OUT' -- three whole numbers 0-999999 separated by spaces, not all 0.",
-"wg wzorca -X (bez zmian): %s": "by the -X pattern (unchanged): %s"
+"wg wzorca -X (bez zmian): %s": "by the -X pattern (unchanged): %s",
+"Bez źródła": "No source",
+"ostatnia migawka %s": "newest snapshot %s",
+"bez migawek": "no snapshots",
+"odczyt nośnika: teraz": "medium read: now",
+"odczyt nośnika: %s (ostatnie odłączenie)": "medium read: %s (last detach)",
+"e zmienia replikę   o usuwa kopie bez źródła   Esc zamyka   strzałki przewijają": "e changes the replica   o removes copies with no source   Esc closes   arrows scroll",
+"Usuń kopie bez źródła -- replika %s": "Remove copies with no source -- replica %s",
+"Usuwa (zfs destroy -r) kopie na nośniku, których żadne źródło tej repliki": "Destroys (zfs destroy -r) the copies on the medium that no source of this replica",
+"już nie zasila -- lista w panelu. Nośnik jest czytany ponownie przed usunięciem.": "feeds any more -- the list is in the panel. The medium is read again before anything is destroyed.",
+"Kopia z migawką trzymaną (zfs holds) albo z migawką Proxmoxa zostaje.": "A copy with a held snapshot (zfs holds) or a Proxmox snapshot is kept."
 }

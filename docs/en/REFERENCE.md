@@ -117,7 +117,7 @@ window for it. See [snapsend.sh](#snapsendsh-push-replication).
 | State | `pause-client` / `resume-client` (logical pause, `-L` on the job lines), `disable-client` / `enable-client` (the peer refuses the relation), `move-to-client`, `set-endpoint`, `verify-endpoint`, `final-catchup` |
 | Remove | `remove-client`, `delete-relation` (the whole removal as one command) |
 | Inspect | `status`, `monitor`, `list-jobs`, `job-stats`, `show-config`, `show-scope`, `pair-snapshots`, `export-relation` / `import-relation`, `list-datasets`, `check-source`, `source-pruners`, `prepare-source`, `test` |
-| Replicas (extra copies onto disks that get unplugged) | `add-replica`, `list-replicas`, `run-replicas`, `run-relation`, `prepare-media`, `install-media-trigger`, `remove-media-trigger`, `replica-restart`, `remove-replica` |
+| Replicas (extra copies onto disks that get unplugged) | `add-replica`, `list-replicas`, `run-replicas`, `run-relation`, `prepare-media`, `install-media-trigger`, `remove-media-trigger`, `replica-restart`, `replica-orphans`, `remove-replica` |
 | Restore | `restore --plan`, `restore --dataset=D --snapshot=S` (safe side restore), `browse NAME --ask` (read-only mount of a snapshot, copy files out) |
 
 Verbs that end in `-client` act on the relation record; bare verbs act on the link or the data.

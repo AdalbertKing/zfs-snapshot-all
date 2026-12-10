@@ -176,7 +176,7 @@ A guard in front of an irreversible step refuses on its own failure, and a value
 written into a cron line is checked against a whitelist of characters, from the first
 version -- not after the review.
 
-*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`), E176 (a fourth time: a Python script saved to the scratchpad and run as a file, which the hook does not see).*
+*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`), E176 (a fourth time: a Python script saved to the scratchpad and run as a file, which the hook does not see), E177 (`sed -i` on three call sites the same day).*
 
 ### R17 — On production a test has no lasting effect; on the lab it does not nest ZFS
 
@@ -2319,6 +2319,20 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E177 — `sed -i` on code, the same day as E176 (2026-12-10, R16.4, repeat)
+
+**Genesis.** REV-20261210-B07 (#D8). The lab showed that `replica_orphans_read` set
+`REPLICA_ORPHANS_READ` inside `$(...)`, where the caller never saw it. The three call sites in
+`zfs-backup.sh` were rewritten with one `sed -i` substitution instead of three Edit calls. The
+substitution was right and `bash -n` passed. A few hours earlier E176 had recorded the same rule
+broken with Python, and its rule says "however many places".
+
+**Cause.** The fix looked mechanical: one pattern, three identical lines. That made `sed` look
+safe, and I did not stop to check the rule. The hook does not refuse a `sed -i` without a
+backslash, so nothing stopped it.
+
+**Rule.** R16.4, unchanged. Three identical lines are three Edit calls.
 
 ### E176 — code patched by Python scripts again, run as files (2026-12-10, R16.4, repeat)
 

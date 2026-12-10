@@ -117,7 +117,7 @@ okna. Zobacz [snapsend.sh](#snapsendsh-wysyłka).
 | Stan | `pause-client` / `resume-client` (pauza logiczna, `-L` w liniach zadań), `disable-client` / `enable-client` (partner odmawia relacji), `move-to-client`, `set-endpoint`, `verify-endpoint`, `final-catchup` |
 | Usuwanie | `remove-client`, `delete-relation` (całe usunięcie jedną komendą) |
 | Podgląd | `status`, `monitor`, `list-jobs`, `job-stats`, `show-config`, `show-scope`, `pair-snapshots`, `export-relation` / `import-relation`, `list-datasets`, `check-source`, `source-pruners`, `prepare-source`, `test` |
-| Repliki (dodatkowe kopie na dyski, które się odłącza) | `add-replica`, `list-replicas`, `run-replicas`, `run-relation`, `prepare-media`, `install-media-trigger`, `remove-media-trigger`, `replica-restart`, `remove-replica` |
+| Repliki (dodatkowe kopie na dyski, które się odłącza) | `add-replica`, `list-replicas`, `run-replicas`, `run-relation`, `prepare-media`, `install-media-trigger`, `remove-media-trigger`, `replica-restart`, `replica-orphans`, `remove-replica` |
 | Odzysk | `restore --plan`, `restore --dataset=D --snapshot=S` (bezpieczny odzysk obok), `browse NAME --ask` (montowanie migawki tylko do odczytu, kopiowanie plików) |
 
 Czasowniki kończące się na `-client` działają na rekordzie relacji; czasowniki bez tej końcówki

@@ -469,6 +469,30 @@ read as an idle link. The observer samples **every 2 seconds**, so a transfer
 shorter than a tick leaves zeros. Records are pruned on every engine run — after 7
 days, skipping those in the `running` state.
 
+**Copies no source feeds any more (#D8).** A replica copies `<source>` to
+`<dst>/<source>`. When a source leaves the replica (the source list changed in the GUI or
+with `add-replica`) or a dataset leaves the source, its copy stays on the medium and no run
+refreshes or removes it. The package shows it:
+
+- the plan of a replica edit that keeps the target says, for each source it drops, that its
+  copy stays and how much space it takes;
+- `list-replicas` (and the replica panel on F6, "Bez źródła" rows) names such copies with
+  their size and newest snapshot; the daily report lists them under "STAN BIEZACY";
+- a removable medium can be read live only while it is connected, so the gate records what it
+  holds at every detach (`<label>.tree` in the gate's state directory), and the list says
+  which reading it comes from.
+
+Only the operator removes them:
+
+```bash
+./zfs-backup.sh replica-orphans usb1          # the list, changes nothing
+./zfs-backup.sh replica-orphans usb1 --yes    # attaches the medium, reads it again, zfs destroy -r
+```
+
+In the GUI: Enter on the replica (F6), then `o`. A copy with a held snapshot (`zfs holds`)
+or a Proxmox snapshot (`__replicate_`, `vzdump`, `__migration__`) is kept. A source whose
+pool is not imported now judges nothing under it.
+
 ## 9. Scenario B: passive chain, three hosts
 
 ```

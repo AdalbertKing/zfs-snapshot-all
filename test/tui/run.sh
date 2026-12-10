@@ -1055,6 +1055,33 @@ if [ "$(printf '%s\n' "$UXI" | sed -n 's/^parses=//p')" = "50" ] && [ "$(printf 
 else
     bad "przebiegi #192: indeks xfers" "$UXI"
 fi
+# #D8 (REV-20261210-B07): kopie na nosniku, ktorych zadne zrodlo nie zasila -- panel repliki ma pare
+# "Bez źródła" na kazda (nazwa, rozmiar, data ostatniej migawki albo "bez migawek"). Replika z
+# fikstury pve10 + pole "orphans" z list-replicas --json; kontrola: pusta lista i brak pola -> brak pary.
+UOR="$("$PY" - "$TUI" "$P10/replicas.json" <<'PYEOF'
+import importlib.util, sys, json, time
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+ch = m.Chars(False)
+base = json.load(open(sys.argv[2]))["replicas"][0]
+base.pop("orphans", None)
+orph = [{"name": "med/replica/old", "used": 5000, "newest": 1700000000}, {"name": "med/replica/gone", "used": 0, "newest": 0}]
+vals = lambda r: [v for k, v in m.replica_detail_pairs(r, ch) if k == u"Bez źródła"]
+v = vals(dict(base, orphans=orph, orphans_read="now"))
+print("n=%d" % len(v))
+print("first=%s" % (u"med/replica/old" in v[0] and m.human_bytes(5000) in v[0] and time.strftime(m.DT_FMT, time.localtime(1700000000)) in v[0]))
+print("second=%s" % (u"med/replica/gone" in v[1] and u"bez migawek" in v[1]))
+print("empty=%d" % len(vals(dict(base, orphans=[]))))
+print("absent=%d" % len(vals(base)))
+PYEOF
+)"
+UOR="$(printf '%s\n' "$UOR" | tr -d '\r')"
+uor() { printf '%s\n' "$UOR" | sed -n "s/^$1=//p"; }
+if [ "$(uor n)" = 2 ] && [ "$(uor first)" = True ] && [ "$(uor second)" = True ] && [ "$(uor empty)" = 0 ] && [ "$(uor absent)" = 0 ]; then
+    ok "repliki #D8: panel repliki -- para 'Bez źródła' na kazda kopie bez zrodla (nazwa, rozmiar, data migawki / 'bez migawek'); pusta lista i brak pola -> brak pary"
+else
+    bad "repliki #D8: pary 'Bez źródła'" "$UOR"
+fi
 # #193 (lab pve10 2026-12-08): GUI z `su` po zerwanym SSH -- get_wch od razu zwraca blad i
 # petla krecila sie 6 dni na 93% CPU. Petla glowna konczy sie po 50 szybkich pustych odczytach
 # z rzedu (kazdy jej limit czekania to >= 300 ms). Statycznie: licznik, prog i wyjscie w petli.

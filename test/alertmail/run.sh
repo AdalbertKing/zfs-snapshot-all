@@ -1272,6 +1272,31 @@ PYREL
             else
                 bad "digest U160 controls" "no sendmail: $_ra" "jobs: $(printf '%s' "$_rj" | head -5)"
             fi
+            # #D8 (REV-20261210-B07): a copy on a replica's medium that no source feeds any more is
+            # one line under STAN BIEZACY, from list-replicas --json ("orphans", "orphans_read").
+            # Controls: "orphans":[] -> no such line; an orphan with no snapshot says "brak".
+            cat > "$hb_dir/bin/zbd8" <<'ZBD8'
+#!/bin/sh
+[ "$1" = list-replicas ] && echo "{\"replicas\":[{\"name\":\"rm1\",\"source\":\"hdd/b\",\"sources\":[\"hdd/b\"],\"dst\":\"med/replica\",\"orphans\":$D8_ORPH,\"orphans_read\":\"now\"}]}"
+exit 0
+ZBD8
+            chmod +x "$hb_dir/bin/zbd8"
+            _d8run() {   # <orphans JSON array> -> the jobs mail body
+                rm -f "$hb_dir/q.processing" "$hb_dir/bin/mail.out"; _relq
+                D8_ORPH="$1" PATH="$hb_dir/bin:$PATH" ZFS_ALERT_QUEUE="$hb_dir/q" ZFS_CRON_LOGS="$_rl" ZFS_DIGEST_LAYOUT=jobs \
+                ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zbd8" bash "$hb_dir/digest.sh" >/dev/null 2>&1
+                cat "$hb_dir/bin/mail.out" 2>/dev/null
+            }
+            _d8a=$(_d8run '[{"name":"med/replica/old","used":5000,"newest":1700000000},{"name":"med/replica/gone","used":0,"newest":0}]')
+            _d8b=$(_d8run '[]')
+            _d8t=$(date -d "@1700000000" '+%Y-%m-%d %H:%M')
+            if printf '%s' "$_d8a" | grep -qF "  replika rm1: kopia bez zrodla med/replica/old, 4.9K, ostatnia migawka $_d8t (odczyt nosnika: teraz; usun: zfs-backup replica-orphans rm1 --yes)" \
+               && printf '%s' "$_d8a" | grep -qF "kopia bez zrodla med/replica/gone, 0B, ostatnia migawka brak (odczyt" \
+               && printf '%s' "$_d8b" | grep -q 'STAN BIEZACY' && ! printf '%s' "$_d8b" | grep -q 'kopia bez zrodla'; then
+                ok "digest #D8: STAN BIEZACY has one line per copy no source feeds any more (size, newest snapshot or 'brak', how to remove); none with an empty list"
+            else
+                bad "digest #D8: orphan lines" "with: $(printf '%s' "$_d8a" | head -12)" "without: $(printf '%s' "$_d8b" | head -5)"
+            fi
             # #51 (a field host, 2026-11-27): growth-guard's alarm, queued by notify-fail.sh,
             # reached only the attachment; the body said "0 błędów". It is item 1 of DO
             # ZROBIENIA and the subject says [ALERT]. The job failure in the same queue stays

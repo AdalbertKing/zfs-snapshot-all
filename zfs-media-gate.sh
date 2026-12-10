@@ -207,6 +207,7 @@ command -v zpool >/dev/null || { echo "zfs-media-gate: 'zpool' not found in PATH
 STATE_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
 SEEN="$STATE_DIR/$LABEL.last-seen"
 WATCHED="$STATE_DIR/$LABEL.watched-since"   # first age check without any copy (#104)
+TREE="$STATE_DIR/$LABEL.tree"                # what the medium holds, read at the last export (#D8)
 OURS="$STATE_DIR/$LABEL.imported-by-us"
 # #D5 (owner 2026-12-09: attach the disk from the menu, to browse its snapshots or restore
 # from it). <epoch> <who>. While it exists the medium is the operator's: a scheduled run's
@@ -291,6 +292,31 @@ medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no
     printf 'guid %s' "${_mg:-unreadable}"
     [ -z "$_mms" ] || printf ', disk %s' "$_mms"
     [ -z "$_mdev" ] || printf ' (%s)' "$_mdev"
+}
+
+# #D8 (2026-12-10): a replica's source list changed (rpool/data -> hdd/backups) and the old
+# copy stayed on the medium, 565G, refreshed by nothing and named by nothing. What is on the
+# medium can be read only while it is imported, so the export path records it here: every
+# filesystem and volume of the pool, its space used, and the creation time of its newest
+# snapshot. zfs-backup.sh compares that with the replica's sources (list-replicas, GUI,
+# report, replica-orphans) -- the gate does not know them on a passive replica's detach.
+# Bounded like medium_desc, by MEDIA_TREE_TIMEOUT (a snapshot listing of a big pool takes
+# longer than one property). A read that fails or runs out leaves the last record as it was.
+MEDIA_TREE_TIMEOUT="${MEDIA_TREE_TIMEOUT:-30}"
+record_tree() {
+    command -v timeout >/dev/null 2>&1 || return 0
+    local _tt="$TREE.new" _td _ts
+    mkdir -p "$STATE_DIR" 2>/dev/null || return 1
+    _td="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,used -t filesystem,volume -r "$POOL" 2>/dev/null)" || return 1
+    _ts="$(timeout "$MEDIA_TREE_TIMEOUT" zfs list -H -p -o name,creation -t snapshot -r "$POOL" 2>/dev/null)" || return 1
+    [ -n "$_td" ] || return 1
+    {
+        printf '# scanned %s pool %s\n' "$(date +%s)" "$POOL"
+        { printf '%s\n' "$_td" | sed 's/^/D\t/'; [ -z "$_ts" ] || printf '%s\n' "$_ts" | sed 's/^/S\t/'; } \
+            | awk -F'\t' '$1 == "D" { n++; o[n] = $2; u[$2] = $3; next }
+                          $1 == "S" { i = index($2, "@"); d = substr($2, 1, i - 1); if ($3 + 0 > s[d] + 0) s[d] = $3 }
+                          END { for (i = 1; i <= n; i++) printf "%s\t%s\t%s\n", o[i], u[o[i]], s[o[i]] + 0 }'
+    } > "$_tt" 2>/dev/null && mv -f "$_tt" "$TREE" 2>/dev/null || { rm -f "$_tt"; return 1; }
 }
 
 # THE SCRUB OF THE MEDIUM (owner note #29, 2026-11-29: every 30 days by itself, after a good
@@ -1058,7 +1084,7 @@ forget)
     # (.running, .imported-by-us, the lock); an imported pool keeps the marker that
     # lets a later export call it ours.
     h=$(running_holder)
-    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" 2>/dev/null
+    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" 2>/dev/null
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
@@ -1787,6 +1813,7 @@ detach)
     # that nothing slow sits between the last check and the bounded export (B06 round 2 F1).
     # medium_desc is bounded and reads the GUID itself.
     say "exporting the medium in '$POOL': $(medium_desc "")"
+    record_tree || say "note: the reading of what '$POOL' holds was not refreshed ($TREE) -- the list of copies no source feeds any more keeps its last reading."
 
     # The scrub window (owner note #29): only after a good copy, only on the path that exports
     # (this run imported the pool and owns it). A failed run exports at once, as before.

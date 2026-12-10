@@ -6899,7 +6899,10 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # block from its own config, aimed like the others (a READER, no install).
 # 18/29 since 2026-12-09 (#D5): media-attach/media-detach -- reads the replica's medium from
 # its config, aimed like scrub-media (a READER, no install).
-if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 29 ]; then
+# 18/30 since 2026-12-10 (#D8): replica-orphans -- reads the replica's source and medium from
+# its config, aimed like replica-restart (a READER; its --yes destroys on the medium, never
+# installs a config).
+if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 30 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \
@@ -16359,6 +16362,101 @@ else
     bad "listreplicas #D5 (h): held" "no file: $l1" "file: $l2" "want: $want_held"
 fi
 unset H_LOG
+# #D8 (REV-20261210-B07): copies on a replica's medium that no source feeds any more. On the code
+# before #D8 replica_orphans / cmd_replica_orphans do not exist (rc 127), list-replicas has no
+# "orphans" field and the add-replica plan prints no NOTE: no case below can pass there.
+OR="$WORK/orph"; rm -rf "$OR"; mkdir -p "$OR/bin" "$OR/st"
+# (a) detection: dst med/replica, source src/b; the host lists src/b only. Orphans = the topmost
+# unfed copy (src/a, not src/a/x) and a dataset under the source that left it (src/b/k); NOT the
+# container src, NOT restart-tmp. Reachable: the same tree with source gone/x (host cannot list
+# it) must not name gone/x/y; control: with no source gone/x the same lines ARE orphans.
+d8_find() { local s="$1"; shift; ( source "$ZFSBACKUP"
+    zfs() { case "$*" in "list -H -o name -r src/b") echo src/b ;; *) return 1 ;; esac; }
+    printf '%s\t10\t0\n' med/replica med/replica/src med/replica/src/a med/replica/src/a/x med/replica/src/b med/replica/src/b/k \
+        med/replica/restart-tmp med/replica/restart-tmp/src/b "$@" | replica_orphans med/replica "$s" | cut -f1 | paste -sd, - ) 2>&1; }
+o1=$(d8_find src/b); o2=$(d8_find src/b,gone/x med/replica/gone/x med/replica/gone/x/y); o3=$(d8_find src/b med/replica/gone/x med/replica/gone/x/y)
+if [ "$o1" = 'med/replica/src/a,med/replica/src/b/k' ] && [ "$o2" = "$o1" ] \
+   && [ "$o3" = 'med/replica/src/a,med/replica/src/b/k,med/replica/gone/x' ]; then
+    ok "replica-orphans #D8 (a): topmost unfed copy and a dataset gone from its source; not the container, not restart-tmp; an unreadable source judges nothing under it"
+else
+    bad "replica-orphans #D8 (a): detection" "plain: $o1" "unsure source: $o2" "control: $o3"
+fi
+# (b)(c) the verb. The stub zfs is an executable (the verb reaches zfs through xargs for `holds`):
+# src/a has no hold, src/b/k holds one. Without --yes: the list and "plan only", no destroy.
+cat > "$OR/bin/zfs" <<'ZFS'
+#!/bin/sh
+echo "$*" >> "$D8_LOG"
+case "$*" in
+    "list -H -o name med/replica") exit 0 ;;
+    "list -H -p -o name,used -t filesystem,volume -r med/replica")
+        printf '%s\t10\n' med/replica med/replica/src med/replica/src/a med/replica/src/b med/replica/src/b/k ;;
+    "list -H -o name -r src/b") echo src/b ;;
+    "list -H -o name -t snapshot -r med/replica/src/a") echo 'med/replica/src/a@s1' ;;
+    "list -H -o name -t snapshot -r med/replica/src/b/k") echo 'med/replica/src/b/k@s2' ;;
+    "holds -H med/replica/src/b/k@s2") printf 'med/replica/src/b/k@s2\tkeep\tMon Dec 10 10:00 2026\n' ;;
+    "holds -H "*) exit 0 ;;
+    "list -H -p -o creation"*) echo 1800000000 ;;
+    "destroy -r "*) exit 0 ;;
+    *) exit 1 ;;
+esac
+ZFS
+chmod +x "$OR/bin/zfs"
+printf '[defaults]\n\thost_label = h\n' > "$OR/c.conf"
+( source "$ZFSBACKUP"; replica_section_upsert "$OR/c.conf" ro "src/b" "med/replica" "0 22 * * *" "replica_" 1 fixed "" "" "" "" 0 "" "" "" ) >/dev/null 2>&1
+d8_ro() { ( source "$ZFSBACKUP"; export PATH="$OR/bin:$PATH" D8_LOG="$OR/zfs.log"
+    cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE="$OR/c.conf"; }
+    cmd_replica_orphans "$@" ) 2>&1; echo "rc=$?"; }
+want_new=$(date -d "@1800000000" '+%Y-%m-%d %H:%M')
+: > "$OR/zfs.log"; o1=$(d8_ro ro)
+if printf '%s\n' "$o1" | grep -qx 'rc=0' && printf '%s' "$o1" | grep -q "med/replica/src/a  .*newest snapshot $want_new" \
+   && printf '%s' "$o1" | grep -q 'med/replica/src/b/k  ' && printf '%s' "$o1" | grep -q '(read now)' \
+   && printf '%s' "$o1" | grep -q 'plan only. Re-run with --yes to do it. Nothing was changed.' && ! grep -q '^destroy' "$OR/zfs.log"; then
+    ok "replica-orphans #D8 (b): without --yes the orphans with size and newest snapshot, 'plan only', rc 0, no destroy"
+else
+    bad "replica-orphans #D8 (b): plan" "out: $o1" "log: $(cat "$OR/zfs.log")"
+fi
+: > "$OR/zfs.log"; o2=$(d8_ro ro --yes)
+if printf '%s\n' "$o2" | grep -qx 'rc=1' && grep -qx 'destroy -r med/replica/src/a' "$OR/zfs.log" \
+   && ! grep -q 'destroy -r med/replica/src/b/k' "$OR/zfs.log" && printf '%s' "$o2" | grep -q 'replica-orphans: med/replica/src/a destroyed' \
+   && printf '%s' "$o2" | grep -q 'med/replica/src/b/k has a held snapshot (zfs holds) -- kept'; then
+    ok "replica-orphans #D8 (c): --yes destroys the copy without a hold, keeps the one with a held snapshot (rc 1)"
+else
+    bad "replica-orphans #D8 (c): --yes with a hold" "out: $o2" "log: $(cat "$OR/zfs.log")"
+fi
+# (d) offline: dst not listable, the gate's record <name>.tree is read; "orphans_read" is its scan
+# time, not "now". Control: no record -> empty list and empty read.
+printf '# scanned 1800000000 pool med\nmed/replica\t100\t0\nmed/replica/src\t1\t0\nmed/replica/src/b\t1\t0\nmed/replica/old/gone\t5000\t1799999999\n' > "$OR/st/ro.tree"
+d8_lr() { ( source "$ZFSBACKUP"; export MEDIA_STATE_DIR="$OR/st"
+    zfs() { return 1; }; zpool() { return 1; }
+    cmd_list_replicas "$@" --config="$OR/c.conf" ) 2>&1; }
+want_read="$want_new"; want_old=$(date -d "@1799999999" '+%Y-%m-%d %H:%M')
+l1=$(d8_lr --json); lt=$(d8_lr); rm -f "$OR/st/ro.tree"; l2=$(d8_lr --json)
+if printf '%s' "$l1" | grep -qF "\"orphans\":[{\"name\":\"med/replica/old/gone\",\"used\":5000,\"newest\":1799999999}],\"orphans_read\":\"$want_read\"" \
+   && printf '%s' "$lt" | grep -qF "not fed by any source: med/replica/old/gone, 4.9K, newest snapshot $want_old (read $want_read; zfs-backup.sh replica-orphans ro)" \
+   && printf '%s' "$l2" | grep -qF '"orphans":[],"orphans_read":""'; then
+    ok "listreplicas #D8 (d): an unreachable medium is read from <name>.tree (orphans_read = the scan time, text line too); no record -> empty"
+else
+    bad "listreplicas #D8 (d): offline read" "json: $l1" "text: $lt" "no record: $l2"
+fi
+# (e) add-replica plan of an edit that drops hdd/a: the NOTE with the copy's size (medium readable)
+# or "not connected now" (zfs list of the copy fails), and the replica-orphans pointer.
+printf '[defaults]\n\thost_label = h\n' > "$OR/e.conf"
+( source "$ZFSBACKUP"; replica_section_upsert "$OR/e.conf" ed "hdd/a,hdd/b" "repl/replica" "0 22 * * *" "replica_" 1 fixed "" "" "" "" 0 "" "" "" ) >/dev/null 2>&1
+d8_edit() { ( source "$ZFSBACKUP"
+    zfs() { case "$*" in "list -H -o name hdd/b") return 0 ;;
+        "list -H -o name,encryption,keystatus -r hdd/b") printf 'hdd/b\toff\t-\n'; return 0 ;;
+        "list -H -o name repl/replica/hdd/a") return "${D8_COPY:-0}" ;;
+        "list -H -p -o used repl/replica/hdd/a") echo 2048; return 0 ;; esac; return 1; }
+    zpool() { return 1; }
+    cmd_add_replica ed --source=hdd/b --dst=repl/replica --replace --config="$OR/e.conf" ) 2>&1; }
+o1=$(D8_COPY=0 d8_edit); o2=$(D8_COPY=1 d8_edit)
+if printf '%s' "$o1" | grep -qF "NOTE: 'hdd/a' leaves this replica. Its copy repl/replica/hdd/a (2.0K) stays on the medium; no run refreshes or removes it." \
+   && printf '%s' "$o1" | grep -qF 'zfs-backup.sh replica-orphans ed --yes' \
+   && printf '%s' "$o2" | grep -qF "NOTE: 'hdd/a' leaves this replica. Its copy repl/replica/hdd/a stays on the medium (not connected now, size unknown)"; then
+    ok "addreplica #D8 (e): the plan of an edit that drops a source names its copy left on the medium (size, or not connected) and replica-orphans"
+else
+    bad "addreplica #D8 (e): NOTE" "readable: $o1" "away: $o2"
+fi
 # #D7 (field 2026-12-09): a LOCAL add-source of a relation run by a delegated account grants that
 # account zfs permissions on the new dataset BEFORE installing; a failing grant changes nothing.
 # No local add-source fixture lives in this suite (those are in test/localbackup), so the closest
