@@ -10474,7 +10474,7 @@ ORPHEOF
             rc=1; continue
         fi
         # Proxmox's own snapshots (pvesr, vzdump, migration) are never this package's to destroy.
-        if printf '%s\n' "$_snaps" | grep -qE '@(__replicate_|vzdump|__migration__)'; then
+        if printf '%s\n' "$_snaps" | grep_q -E '@(__replicate_|vzdump|__migration__)'; then
             warn "replica-orphans: $_on holds a Proxmox snapshot (__replicate_/vzdump/__migration__) -- kept"
             rc=1; continue
         fi
