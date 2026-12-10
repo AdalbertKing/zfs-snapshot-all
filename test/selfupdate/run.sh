@@ -1287,6 +1287,23 @@ if [ "$rc3" -eq 0 ] && [ "$m3" -eq 2 ] && printf '%s' "$out3" | grep -q 'nothing
 else
     bad "#228: once applied, the next run at the same revision deploys nothing" "rc3=$rc3 marks=$m3" "out3_tail=$(printf '%s' "$out3" | tail -2)"
 fi
+# REV-20261210-B02 F1 (Reviewer): the re-apply runs deploy.sh as root, so a locally modified
+# checkout must not be re-applied. Checkout already at the target, no applied-revision record
+# (a normal upgrade), deploy.sh modified locally to leave a marker: nothing runs, nothing recorded.
+pair=$(mk_scenario re228dirty); RD_CLONE=${pair#*|}
+S228d="$WORK/state-re228dirty"; mkdir -p "$S228d"; chmod 700 "$S228d"
+git -C "$RD_CLONE" pull -q --ff-only origin main >/dev/null 2>&1
+# Before the stub's own `exit`, right after the line that sets _d.
+sed -i '/^_d=/a echo UNREVIEWED >> "${_d}-unreviewed"' "$RD_CLONE/deploy.sh"
+rm -f "$RD_CLONE-applied" "$RD_CLONE-unreviewed"
+out="$(REPO_DIR="$RD_CLONE" UPDATE_STATE_DIR="$S228d" bash "$DEPLOY" --self-update 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$RD_CLONE-unreviewed" ] && [ ! -e "$RD_CLONE-applied" ] && [ ! -e "$S228d/applied-revision" ] \
+   && printf '%s' "$out" | grep -q 'refusing to re-apply'; then
+    ok "#228 F1: a locally modified checkout at the target is not re-applied -- no deploy.sh run, nothing recorded"
+else
+    bad "#228 F1: a locally modified checkout at the target is not re-applied" \
+        "rc=$rc unreviewed=$([ -e "$RD_CLONE-unreviewed" ] && echo RAN || echo no) applied=$([ -e "$S228d/applied-revision" ] && echo yes || echo no)" "out_tail=$(printf '%s' "$out" | tail -2)"
+fi
 pair=$(mk_scenario re228off); RO_CLONE=${pair#*|}
 S228o="$WORK/state-re228off"; mkdir -p "$S228o"; chmod 700 "$S228o"
 rm -f "$RO_CLONE-applied"

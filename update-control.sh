@@ -296,6 +296,12 @@ do_self_update() {
         # its meaning: the host tracks without applying.
         if [ ! -e "$UPDATE_STATE_DIR/no-auto-apply" ] \
            && [ "$(read_state_file "$APPLIED_REV_FILE" 2>/dev/null)" != "$current" ]; then
+            # REV-20261210-B02 F1: a re-apply runs deploy.sh as root, so it needs the same
+            # clean tree as an update -- never a locally modified deploy.sh.
+            if [ -n "$dirty" ]; then
+                warn "$REPO_DIR is not clean -- refusing to re-apply $(printf '%.8s' "$current"). Running a mix of reviewed and unreviewed local code as root is exactly what this check exists to prevent. Resolve manually: git -C $REPO_DIR status"
+                return 1
+            fi
             log "already at $(printf '%.8s' "$current"), but the host was not applied at it (the last deploy.sh failed, or the record predates it) -- applying again"
             apply_repo_to_host "re-apply" "$(printf '%.8s' "$current")" || return 1
             return 0
