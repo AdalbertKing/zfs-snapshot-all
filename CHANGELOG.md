@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.55] — 2026-12-10
+
 ### A failed self-update apply is retried; a clearer activate-client --plan refusal (REV-20261210-B02)
 
 - **A self-update whose `deploy.sh` failed is applied again at the next hourly run** (#228). The
