@@ -4,7 +4,7 @@ Zastępuje `docs/PROJECT_STATUS.md` (zamrożony 2026-11-13). Najwyżej 150 linii
 Odświeżany raz na wydanie (`docs/project/WORKFLOW.md` S9). Każda pozycja ma źródło;
 pozycja bez dzisiejszego sprawdzenia jest tak oznaczona.
 
-Stan na: 2026-12-10, 1.0.54 wydane (zfsbackup 90f0d7f, dev 33e93bc2; REV-20261209-B04, B05, B06 i paczka pokrycia REV-20261210-B01 APPROVED). Lab .94-.98 na 90f0d7f, root i konta: .97/.98 z publikacji, .94/.95 ręcznie (`update-control.sh --self-update`), .96 ręcznie `deploy.sh` po zwolnieniu miejsca (#228; dysk VM 112 powiększony do 8G za zgodą właściciela). Produkcja: z crona aktualizacji, po wydaniu nieodczytana (pve2 ostatnio bab4f8a, 2026-12-09). Workflow V6.5 obowiązuje od 2026-12-10 (#1614). Przed publikacją 1.0.55: REV-20261210-B02 (#228 ponowne wdrożenie po nieudanym, tylko na czystym drzewie; #227 komunikat --plan), APPROVED w rundzie 2 (74bd428b). pve10 od 2026-12-10 pod 192.168.28.92 (adres .97 zajęło obce urządzenie). Metropolis 08.12: lab ZSA-LAB-PVESR usunięty (pve2 `hdd/backups/lab-pvesr`, cron pve1, migawki `zsalab_`); CT 990 i jego pvesr zostają.
+Stan na: 2026-12-10, 1.0.55 wydane (zfsbackup 6515312, dev 1afea237; REV-20261210-B02 APPROVED w rundzie 2). Lab .92/.94/.95/.96/.98 na 6515312, root i konta (odczyt git log na hostach): .92/.96/.98 z publikacji, .94/.95 ręcznie (`/root/.zfs-snapshot-all-update-state/update-control.sh --self-update`). pve10 od 2026-12-10 pod 192.168.28.92 (adres .97 zajęło obce urządzenie). Produkcja: z crona aktualizacji, po wydaniu nieodczytana (pve2 ostatnio bab4f8a, 2026-12-09). Workflow V6.5 od 2026-12-10 (#1614). W toku: #229 (strażnik zacięć: `schedule` nie uruchomił się ani razu; wywołanie z cykli stron) i #230 (domyślna lista labu publikacji z .92). Metropolis 08.12: lab ZSA-LAB-PVESR usunięty (pve2 `hdd/backups/lab-pvesr`, cron pve1, migawki `zsalab_`); CT 990 i jego pvesr zostają.
 
 ## Wydanie
 
@@ -39,21 +39,21 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 
 ## Hosty
 
-Lab: wynik publikacji 1.0.43 (`3c4f5cc`), 2026-12-03. site-A: odczyt 1.0.40 (`a8e1bda`), 2026-12-02. Site-B i Site-X: 2026-12-02 nieodczytane -- bez VPN Site-B nie odpowiada, a pod 192.168.1.11 klucz SSH hosta nie zgadza się z zapamiętanym (połączenie przerwane, nic nie zaakceptowano). site-A pve2: od startu 26 dni temu `pve-firewall`, `pve-guests`, `pve-ha-crm`, `pve-ha-lrm` w stanie failed (przy starcie brak dostępu do konfiguracji klastra); kworum jest; poza zfsbackup, nie ruszane.
+Lab: wynik publikacji 1.0.55 (`6515312`), 2026-12-10. site-A: odczyt 1.0.40 (`a8e1bda`), 2026-12-02. Site-B i Site-X: 2026-12-02 nieodczytane -- bez VPN Site-B nie odpowiada, a pod 192.168.1.11 klucz SSH hosta nie zgadza się z zapamiętanym (połączenie przerwane, nic nie zaakceptowano). site-A pve2: od startu 26 dni temu `pve-firewall`, `pve-guests`, `pve-ha-crm`, `pve-ha-lrm` w stanie failed (przy starcie brak dostępu do konfiguracji klastra); kworum jest; poza zfsbackup, nie ruszane.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
 | pve9 (192.168.28.99) | lab, host suit | checkout deweloperski, nie wydanie | tak |
-| pve9b (192.168.28.98) | lab | `90f0d7f` (root i konto, wynik publikacji 1.0.54) | 2026-12-10 |
-| pve10 (192.168.28.92, do 2026-12-10 .97) | lab | `90f0d7f` (root i konto, wynik publikacji 1.0.54) | 2026-12-10 |
-| pve11 (192.168.28.96) | lab | `90f0d7f` (root z publikacji; konto ręcznie `deploy.sh` po pełnym dysku, #228; dysk / 8G od 2026-12-10) | 2026-12-10 |
-| lab-pve9 (192.168.28.95, PVE 9.3.1), lab-deb-a (192.168.28.94, Debian 13) | lab | `90f0d7f` (root i konto, ręcznie `update-control.sh --self-update`, wydanie 1.0.54) | 2026-12-10 |
+| pve9b (192.168.28.98) | lab | `6515312` (root i konto, wynik publikacji 1.0.55) | 2026-12-10 |
+| pve10 (192.168.28.92, do 2026-12-10 .97) | lab | `6515312` (root i konto, wynik publikacji 1.0.55; cloud-init wyłączony) | 2026-12-10 |
+| pve11 (192.168.28.96) | lab | `6515312` (root i konto, wynik publikacji 1.0.55; dysk / 8G od 2026-12-10) | 2026-12-10 |
+| lab-pve9 (192.168.28.95, PVE 9.3.1), lab-deb-a (192.168.28.94, Debian 13) | lab | `6515312` (root i konto, ręcznie `update-control.sh --self-update`, wydanie 1.0.55) | 2026-12-10 |
 | site-A pve1, pve2 | produkcja | `a8e1bda` (root i konto, `git log`), aktualizator 13:15 deploy rc 0; pule ONLINE | 2026-12-02 |
 | Site-B pve0, pve1 | produkcja | `bc27cab5`; pvesr 100-0 i 106-0 włączone 2026-11-29 | 2026-11-30 (1.0.37: 2026-12-01) |
 | Site-X (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | `6403fa3` (root i konto zfsbackup), deploy rc 0 | 2026-12-01 |
 | trzecia firma | produkcja, osobny projekt | — | nie |
 
-Wersje kont z wyniku publikacji i `lab-dev.sh off`, nie z osobnego `git log`. Blokadę aktualizacji na pve10 zdjęto 2026-11-25 (`update-control.sh --resume-updates`).
+Wersje 1.0.55: root i konta odczytane `git log` na każdym hoście labu, 2026-12-10. Blokadę aktualizacji na pve10 zdjęto 2026-11-25 (`update-control.sh --resume-updates`).
 
 ## Znane czerwone
 

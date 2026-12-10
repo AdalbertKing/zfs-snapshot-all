@@ -27,10 +27,13 @@ on:
   workflow_dispatch:
     inputs:
       reason:
-        description: why the writer runs (merge, or note -- a review-merge mailbox note)
+        description: why the writer runs (merge; note -- a review-merge mailbox note; watchdog -- a side's hourly cycle)
         required: false
         default: merge
   # Hourly, for the stall watchdog (V6.5): a stall is the absence of events, so no event starts it.
+  # Measured 2026-12-10 (#229): this schedule produced no run at all in its first hours on main, and
+  # GitHub's documentation names nothing that explains it. So each side's scheduled cycle also
+  # dispatches this workflow (reason: watchdog): each side's cycle watches the other.
   schedule:
     - cron: "23 * * * *"
   issue_comment:
@@ -105,7 +108,8 @@ jobs:
             for f in "$RUNNER_TEMP"/stall/*.md; do
               if [ -e "$f" ]; then gh issue comment 1383 --repo "$REPO" --body-file "$f"; fi
             done
+            echo "stall watchdog: ran, $(find "$RUNNER_TEMP/stall" -name '*.md' 2>/dev/null | wc -l) note(s)"
           else
-            echo "stall watchdog skipped: the mailbox or the open Pull Requests were not read whole" >> "$GITHUB_STEP_SUMMARY"
+            echo "stall watchdog skipped: the mailbox or the open Pull Requests were not read whole" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           cat "$RUNNER_TEMP/issue.md" >> "$GITHUB_STEP_SUMMARY"
