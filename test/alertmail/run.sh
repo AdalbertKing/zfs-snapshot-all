@@ -1290,7 +1290,7 @@ ZBD8
             _d8a=$(_d8run '[{"name":"med/replica/old","used":5000,"newest":1700000000},{"name":"med/replica/gone","used":0,"newest":0}]')
             _d8b=$(_d8run '[]')
             _d8t=$(date -d "@1700000000" '+%Y-%m-%d %H:%M')
-            if printf '%s' "$_d8a" | grep -qF "  replika rm1: kopia bez zrodla med/replica/old, 4.9K, ostatnia migawka $_d8t (odczyt nosnika: teraz; usun: zfs-backup replica-orphans rm1 --yes)" \
+            if printf '%s' "$_d8a" | grep -qF "  replika rm1: kopia bez zrodla med/replica/old, 4.9K, ostatnia migawka $_d8t (odczyt nosnika: teraz; sprawdz i usun recznie, jesli zbedna)" \
                && printf '%s' "$_d8a" | grep -qF "kopia bez zrodla med/replica/gone, 0B, ostatnia migawka brak (odczyt" \
                && printf '%s' "$_d8b" | grep -q 'STAN BIEZACY' && ! printf '%s' "$_d8b" | grep -q 'kopia bez zrodla'; then
                 ok "digest #D8: STAN BIEZACY has one line per copy no source feeds any more (size, newest snapshot or 'brak', how to remove); none with an empty list"
