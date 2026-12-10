@@ -45,6 +45,7 @@ UPDATE_STATE_DIR="${UPDATE_STATE_DIR:-__UPDATE_STATE_DIR__}"
 PREV_REV_FILE="$UPDATE_STATE_DIR/previous-revision"
 UPDATE_HOLD_FILE="$UPDATE_STATE_DIR/update-hold"
 GRANT_DATASETS_FILE="$UPDATE_STATE_DIR/grant-datasets"
+APPLIED_REV_FILE="$UPDATE_STATE_DIR/applied-revision"
 
 log()  { echo ">>> $*"; }
 warn() { echo "!!! $*" >&2; }
@@ -249,6 +250,10 @@ apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not appli
         return 1
     fi
     log "applied $rev to the host (deploy.sh rc=0, output in $UPDATE_STATE_DIR/last-apply.log)"
+    # The revision the host was last applied at, which the "already at" path compares (#228).
+    # A failed write costs one more deploy.sh next hour, nothing else.
+    write_state_file "$APPLIED_REV_FILE" "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" \
+        || warn "could not record the applied revision at $APPLIED_REV_FILE -- the next run applies again"
     return 0
 }
 
@@ -282,6 +287,19 @@ do_self_update() {
 
     if [ "$current" = "$target" ]; then
         [ -n "$dirty" ] && warn "$REPO_DIR has uncommitted changes -- nothing to update, but this is worth a look: git -C $REPO_DIR status"
+        # #228 (lab .96, 1.0.54, 2026-12-10): the checkout moved, deploy.sh then failed (the
+        # delegated account's pull hit a full disk), and every later hourly run stopped here
+        # with "nothing to update" -- the account stayed on the old release with no retry.
+        # A revision the host was not applied at is applied again, each hour, until deploy.sh
+        # succeeds. No record yet (a host updated before this file existed) counts as not
+        # applied: one extra deploy.sh, which is idempotent. The no-auto-apply opt-out keeps
+        # its meaning: the host tracks without applying.
+        if [ ! -e "$UPDATE_STATE_DIR/no-auto-apply" ] \
+           && [ "$(read_state_file "$APPLIED_REV_FILE" 2>/dev/null)" != "$current" ]; then
+            log "already at $(printf '%.8s' "$current"), but the host was not applied at it (the last deploy.sh failed, or the record predates it) -- applying again"
+            apply_repo_to_host "re-apply" "$(printf '%.8s' "$current")" || return 1
+            return 0
+        fi
         log "already at $(printf '%.8s' "$current") -- nothing to update"
         return 0
     fi
