@@ -15575,7 +15575,8 @@ fi
 
 # The flags belong to edit-relation: activate-client alone must not take them.
 out=$(bash "$ZFSBACKUP" activate-client x --profile=d30 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'that is edit-relation NAME'; then
+# #227 (2026-12-10): the refusal now names the relationship instead of the word NAME.
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'that is edit-relation x\.'; then
     ok "editrel: activate-client --profile without edit-relation is refused before anything is read"
 else
     bad "editrel: activate-client accepted --profile" "rc=$rc" "$out"
