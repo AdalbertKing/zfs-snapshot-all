@@ -39,7 +39,7 @@ Kto ma ruch: NIE ten plik (odświeżany raz na wydanie). Tylko issue #1383 „Re
 
 ## Hosty
 
-Lab: wynik publikacji 1.0.43 (`3c4f5cc`), 2026-12-03. site-A: odczyt 1.0.40 (`a8e1bda`), 2026-12-02. Site-B i Site-X: 2026-12-02 nieodczytane -- bez VPN Site-B nie odpowiada, a pod 192.168.1.11 klucz SSH hosta nie zgadza się z zapamiętanym (połączenie przerwane, nic nie zaakceptowano). site-A pve2: od startu 26 dni temu `pve-firewall`, `pve-guests`, `pve-ha-crm`, `pve-ha-lrm` w stanie failed (przy starcie brak dostępu do konfiguracji klastra); kworum jest; poza zfsbackup, nie ruszane.
+Lab: wynik publikacji 1.0.55 (`6515312`), 2026-12-10. site-A: odczyt 1.0.40 (`a8e1bda`), 2026-12-02. Site-B i Site-X: 2026-12-02 nieodczytane -- bez VPN Site-B nie odpowiada, a pod 192.168.1.11 klucz SSH hosta nie zgadza się z zapamiętanym (połączenie przerwane, nic nie zaakceptowano). site-A pve2: od startu 26 dni temu `pve-firewall`, `pve-guests`, `pve-ha-crm`, `pve-ha-lrm` w stanie failed (przy starcie brak dostępu do konfiguracji klastra); kworum jest; poza zfsbackup, nie ruszane.
 
 | host | rola | wersja | sprawdzone |
 |---|---|---|---|
@@ -53,7 +53,7 @@ Lab: wynik publikacji 1.0.43 (`3c4f5cc`), 2026-12-03. site-A: odczyt 1.0.40 (`a8
 | Site-X (192.168.1.11) | produkcja, PVE 6.4 / ZFS 2.0.7 | `6403fa3` (root i konto zfsbackup), deploy rc 0 | 2026-12-01 |
 | trzecia firma | produkcja, osobny projekt | — | nie |
 
-Wersje kont z wyniku publikacji i `lab-dev.sh off`, nie z osobnego `git log`. Blokadę aktualizacji na pve10 zdjęto 2026-11-25 (`update-control.sh --resume-updates`).
+Wersje 1.0.55: root i konta odczytane `git log` na każdym hoście labu, 2026-12-10. Blokadę aktualizacji na pve10 zdjęto 2026-11-25 (`update-control.sh --resume-updates`).
 
 ## Znane czerwone
 
