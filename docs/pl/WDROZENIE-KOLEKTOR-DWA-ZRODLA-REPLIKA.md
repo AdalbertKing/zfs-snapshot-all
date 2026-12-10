@@ -471,7 +471,7 @@ bieg jej nie odświeża ani nie usuwa. Pakiet ją pokazuje:
 - `list-replicas` (i panel repliki na F6, wiersze „Bez źródła”) wymienia takie kopie
   z rozmiarem i datą ostatniej migawki; raport dzienny podaje je w „STAN BIEZACY”;
 - nośnik wymienny da się przeczytać na żywo tylko, gdy jest podłączony, więc bramka zapisuje jego
-  zawartość przy każdym odłączeniu (`<label>.tree` w katalogu stanu bramki), a lista
+  zawartość przy każdym odłączeniu z eksportem (`<label>.tree` w katalogu stanu bramki), a lista
   mówi, z którego odczytu pochodzi.
 
 Usuwa je tylko operator:
@@ -481,9 +481,16 @@ Usuwa je tylko operator:
 ./zfs-backup.sh replica-orphans usb1 --yes    # podłącza nośnik, czyta go ponownie, zfs destroy -r
 ```
 
-W GUI: Enter na replice (F6), potem `o`. Kopia z migawką trzymaną (`zfs holds`) albo
-z migawką Proxmoxa (`__replicate_`, `vzdump`, `__migration__`) zostaje. Źródło, którego
-pula nie jest teraz zaimportowana, nie osądza niczego pod sobą.
+W GUI: Enter na replice (F6), potem `o`. `--yes` działa tylko dla repliki na nośniku
+wymiennym z zapisanymi dyskami (`media_guids`): nośnik podłącza bramka, sprawdza go z
+dyskami repliki (także pulę już zaimportowaną) i blokuje bieg repliki na ten czas; GUID
+jest sprawdzany ponownie przed każdym usunięciem. Usuwana jest tylko kopia, o której
+pakiet ma zapis, że ta replika ją napisała na tym dysku (`<label>.fed`, dopisywany po
+każdym udanym biegu). Kopia sprzed tego zapisu, cudzy dataset pod celem albo cel innej
+repliki zostają. Zostaje też kopia z migawką trzymaną (`zfs holds`), z migawką lub
+zakładką Proxmoxa (`__replicate_`, `vzdump`, `__migration__`) i taka, której listy nie
+udało się odczytać. Źródło, którego pula nie jest teraz zaimportowana, nie osądza
+niczego pod sobą.
 
 ## 9. Scenariusz B: łańcuch pasywny, trzy hosty
 

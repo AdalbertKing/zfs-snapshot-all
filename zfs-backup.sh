@@ -510,9 +510,11 @@ as before); the GUI sends --replace with its whole form:
                                     replica, or a dataset gone from the source): name,
                                     space, newest snapshot. Without --yes only the list
                                     (from the medium, or from its last reading when it is
-                                    not connected). --yes attaches a removable medium,
-                                    reads it again and destroys those copies; a copy with
-                                    a held snapshot (zfs holds) is refused and kept.
+                                    not connected). --yes (a removable medium with
+                                    recorded disks only): the gate attaches and checks the
+                                    disk, the medium is read again, and only copies this
+                                    replica is recorded to have written on that disk are
+                                    destroyed; held, Proxmox or unlisted ones are kept.
   zfs-backup.sh scrub-media NAME [--yes] [--log=PATH] | NAME --new-log
                                     Scrubs the replica's removable medium now, to the
                                     end, then exports it. On its own the gate scrubs a

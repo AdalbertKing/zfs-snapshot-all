@@ -479,7 +479,7 @@ refreshes or removes it. The package shows it:
 - `list-replicas` (and the replica panel on F6, "Bez źródła" rows) names such copies with
   their size and newest snapshot; the daily report lists them under "STAN BIEZACY";
 - a removable medium can be read live only while it is connected, so the gate records what it
-  holds at every detach (`<label>.tree` in the gate's state directory), and the list says
+  holds at every detach that exports it (`<label>.tree` in the gate's state directory), and the list says
   which reading it comes from.
 
 Only the operator removes them:
@@ -489,9 +489,15 @@ Only the operator removes them:
 ./zfs-backup.sh replica-orphans usb1 --yes    # attaches the medium, reads it again, zfs destroy -r
 ```
 
-In the GUI: Enter on the replica (F6), then `o`. A copy with a held snapshot (`zfs holds`)
-or a Proxmox snapshot (`__replicate_`, `vzdump`, `__migration__`) is kept. A source whose
-pool is not imported now judges nothing under it.
+In the GUI: Enter on the replica (F6), then `o`. `--yes` works only for a replica on a
+removable medium with recorded disks (`media_guids`): the gate attaches the medium, checks
+it against the replica's disks (a pool already imported too) and holds off the replica's runs
+meanwhile; the GUID is read again before every destroy. Only a copy the package has a record
+of this replica writing on this disk is destroyed (`<label>.fed`, added after each good run).
+A copy from before that record, someone else's dataset under the target, or another
+replica's target is kept. So is a copy with a held snapshot (`zfs holds`), a Proxmox
+snapshot or bookmark (`__replicate_`, `vzdump`, `__migration__`), or one whose listing
+failed. A source whose pool is not imported now judges nothing under it.
 
 ## 9. Scenario B: passive chain, three hosts
 
