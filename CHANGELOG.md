@@ -14,8 +14,9 @@ when they change how the tool is used.
   on F6 ("Bez źródła") and the daily report now list such copies with their size and newest
   snapshot. A removable medium is read at every detach (the gate writes `<label>.tree`), so
   the list exists when the disk is out, and says which reading it comes from.
-- **The plan of a replica edit says what stays.** A source the edit drops: its copy stays on
-  the medium, with its size when the medium is connected.
+- **The plan of a replica edit says what stays.** For each source an edit drops while keeping
+  the target, the plan says its copy stays on the medium, with its size when the medium is
+  connected.
 - **`replica-orphans NAME [--yes]`** (GUI: Enter on the replica, then `o`). Without `--yes`
   the list. With `--yes` the medium is attached if needed, read again, and each copy on that
   fresh list is destroyed with `zfs destroy -r`; a copy with a held snapshot (`zfs holds`)

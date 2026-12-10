@@ -466,10 +466,11 @@ pominięciem tych w stanie `running`.
 `add-replica`) albo dataset zniknie ze źródła, jego kopia zostaje na nośniku i żaden
 bieg jej nie odświeża ani nie usuwa. Pakiet ją pokazuje:
 
-- plan zmiany repliki mówi przy każdym usuwanym źródle, że jego kopia zostaje i ile zajmuje;
+- plan zmiany repliki (przy tym samym celu) mówi przy każdym usuwanym źródle, że jego kopia
+  zostaje i ile zajmuje;
 - `list-replicas` (i panel repliki na F6, wiersze „Bez źródła”) wymienia takie kopie
   z rozmiarem i datą ostatniej migawki; raport dzienny podaje je w „STAN BIEZACY”;
-- nośnik wymienny da się odczytać tylko, gdy jest podłączony: bramka zapisuje jego
+- nośnik wymienny da się przeczytać na żywo tylko, gdy jest podłączony, więc bramka zapisuje jego
   zawartość przy każdym odłączeniu (`<label>.tree` w katalogu stanu bramki), a lista
   mówi, z którego odczytu pochodzi.
 

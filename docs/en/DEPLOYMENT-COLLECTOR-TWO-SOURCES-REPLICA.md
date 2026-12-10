@@ -474,11 +474,11 @@ days, skipping those in the `running` state.
 with `add-replica`) or a dataset leaves the source, its copy stays on the medium and no run
 refreshes or removes it. The package shows it:
 
-- the plan of a replica edit says, for each source it drops, that its copy stays and how
-  much space it takes;
+- the plan of a replica edit that keeps the target says, for each source it drops, that its
+  copy stays and how much space it takes;
 - `list-replicas` (and the replica panel on F6, "Bez źródła" rows) names such copies with
   their size and newest snapshot; the daily report lists them under "STAN BIEZACY";
-- a removable medium can be read only while it is connected: the gate records what it
+- a removable medium can be read live only while it is connected, so the gate records what it
   holds at every detach (`<label>.tree` in the gate's state directory), and the list says
   which reading it comes from.
 
