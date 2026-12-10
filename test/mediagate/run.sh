@@ -121,6 +121,10 @@ if [ -n "${SWAP_AT_CHECK:-}" ] && [ -n "${GUID_FILE:-}" ] && [ "$*" = "list -H -
     printf '%s\n' "$SWAP_AT_CHECK" > "$GUID_FILE"
 fi
 case "$*" in
+  # #D8: what the gate records at an export (record_tree). TREE_DS / TREE_SNAPS = files holding
+  # the two listings (unset = nothing printed); TREE_SNAP_RC makes the snapshot listing fail.
+  *"list -H -p -o name,used -t filesystem,volume -r"*) [ -n "${TREE_DS:-}" ] && cat "$TREE_DS"; exit 0 ;;
+  *"list -H -p -o name,creation -t snapshot -r"*) [ -n "${TREE_SNAPS:-}" ] && cat "$TREE_SNAPS"; exit "${TREE_SNAP_RC:-0}" ;;
   # The pre-check walks the subtree, finds each dataset's newest snapshot of the
   # replica family, and asks how much has been written since it. SRC_TREE lists
   # the subtree, SRC_SNAP is the family snapshot (empty = none, the first-seed
@@ -2534,6 +2538,40 @@ case "$_h9" in ''|*[!0-9]*) bad "HD9 ...the end is recorded in hd.scrubbed.<guid
     *) [ $(( $(date +%s) - _h9 )) -lt 120 ] && ok "HD9 ...the end is recorded in hd.scrubbed.<guid> (epoch)" \
                                             || bad "HD9 ...the end is recorded in hd.scrubbed.<guid> (epoch)" "[$_h9]" ;;
 esac
+hd_reset
+
+# #D8 (REV-20261210-B07): the export records what the medium holds, <label>.tree, for the replica
+# views (copies no source feeds any more). Old code: no file is ever written, no 'could not record'.
+# (a) the file: the header with the scan time and pool, then per dataset name, used and the creation
+# time of its NEWEST snapshot (0 = none); (b) a failing snapshot listing leaves the old file
+# byte for byte and says so; (c) forget removes it.
+printf 'rotpool\t1000\nrotpool/replica\t900\nrotpool/replica/old\t500\n' > "$TMPD/d8.ds"
+printf 'rotpool/replica@s1\t1700000000\nrotpool/replica@s2\t1700000500\nrotpool/replica/old@a\t1600000000\n' > "$TMPD/d8.snaps"
+hd_reset; hd_up
+out="$(TREE_DS="$TMPD/d8.ds" TREE_SNAPS="$TMPD/d8.snaps" g detach rotpool hd)"; rc=$?
+d8_want="$(printf 'rotpool\t1000\t0\nrotpool/replica\t900\t1700000500\nrotpool/replica/old\t500\t1600000000')"
+if [ "$rc" = 0 ] && head -n 1 "$STATE/hd.tree" 2>/dev/null | grep -Eq '^# scanned [0-9]+ pool rotpool$' \
+   && [ "$(grep -v '^#' "$STATE/hd.tree" 2>/dev/null)" = "$d8_want" ] && ! has "could not record" "$out"; then
+    ok "#D8 (a): detach writes hd.tree -- '# scanned <epoch> pool rotpool', then name, used, newest snapshot epoch per dataset"
+else
+    bad "#D8 (a): detach writes hd.tree" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
+fi
+cp "$STATE/hd.tree" "$TMPD/d8.before" 2>/dev/null
+printf 'rotpool\t1\n' > "$TMPD/d8.ds2"
+hd_up
+out="$(TREE_DS="$TMPD/d8.ds2" TREE_SNAPS="$TMPD/d8.snaps" TREE_SNAP_RC=1 g detach rotpool hd)"; rc=$?
+if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && cmp -s "$TMPD/d8.before" "$STATE/hd.tree" && [ ! -e "$STATE/hd.tree.new" ] \
+   && has "note: could not record what 'rotpool' holds" "$out"; then
+    ok "#D8 (b): a failing snapshot listing keeps the old hd.tree byte for byte and says 'could not record'; the export still ran"
+else
+    bad "#D8 (b): failed record keeps the old file" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
+fi
+POOLS="hdd"; out="$(g forget rotpool hd)"; rc=$?
+if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && [ ! -e "$STATE/hd.tree" ]; then
+    ok "#D8 (c): forget removes hd.tree"
+else
+    bad "#D8 (c): forget removes hd.tree" "rc=$rc left: $(ls "$STATE"/hd.* 2>/dev/null)"
+fi
 hd_reset
 
 echo "--------------------------------------------"
