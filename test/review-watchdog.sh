@@ -11,7 +11,7 @@
 # A row that is somebody's move (Reviewer or Claude) STALLS when nothing has named its REV for
 # WATCHDOG_HOURS (default 2, two hourly runs): no trusted mailbox note naming it in its first
 # two lines (a checkpoint, a verdict note, an earlier stall note), no change on main to its REV
-# or response file, no open Pull Request naming it. activity.tsv holds the last two: one line
+# or response file, no open Pull Request naming it. activity.tsv holds the main changes and open PRs: one line
 # per item, `<ISO time>\t<text naming REVs>`, built by ledger-issue.yml from git and the open
 # Pull Requests. comments.tsv is the mailbox as ledger-issue.sh reads it.
 #

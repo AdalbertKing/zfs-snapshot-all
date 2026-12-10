@@ -76,7 +76,7 @@
   one `To: Reviewer -- ANSWER-NEEDED` note (REV, SHA); its verdict PR's note acknowledges it. An
   `ANSWER-NEEDED` or `INCOMPLETE` note (since 2026-12-05) stays an open order in #1383 until a
   later note of a trusted account has the line `Ack <order link> <Pull Request link>`.
-- **Stall watchdog** (hourly, S9): a move's row unnamed for 2 h gets `STALL` to its owner twice, then Owner.
+- **Stall watchdog** (hourly, S9): a move's row no note, `main` change or PR named for 2 h: two `STALL` notes, then one to the Owner.
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
@@ -168,7 +168,7 @@ challenges the boundary in the **first** verdict.
 
 Evidence belongs to a **code tree**, not to a commit: the tree without the docs and Markdown
 that no suite reads (`test/code-tree.sh`; a docs path the graph maps to a suite counts as code).
-A suite result for the same code tree is never produced twice: a merge commit, a response, a
+A suite result for the same code tree is never produced twice, at release neither: a merge commit, a response, a
 verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 
 **Green for a Pull Request head** is both of:
@@ -216,8 +216,8 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
    no GitHub credentials). rc 0 = published and lab hosts updated; rc 1 = not published; rc 3 =
    published, a lab host not proven updated (named); rc 4 = unknown, read the release `main` by
    hand before any retry. `--accept-open-review=REV-...` is passed only when the Owner names
-   those REVs. Before a release PR: `release/coverage-preflight.sh . origin/main`; rc 1 = first a
-   coverage batch (no code, published release..`main`).
+   those REVs. Before a release PR: `release/coverage-preflight.sh . origin/main`; rc 1 = first submit
+   what it names (for merged parallel packages: a batch, no code, published release..`main`).
 4. Lab hosts update at once; production follows its update cron. The host read-back goes into
    `docs/STAN.md` with the next package.
 
