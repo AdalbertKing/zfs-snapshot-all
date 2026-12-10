@@ -1,6 +1,6 @@
 # Reviewer instructions
 
-**Read `docs/project/WORKFLOW.md` (Workflow V6.4), whole, at the start of every work cycle.** It is
+**Read `docs/project/WORKFLOW.md` (Workflow V6.5), whole, at the start of every work cycle.** It is
 the one procedure for the Owner, the Implementer (Claude) and the Reviewer, and it is the only
 text that states rules. This file adds what the Reviewer needs to carry it out. `PROTOCOL.md`,
 `AI_PROJECT_RULES.md` and `reviews/README.md` are reference for header syntax and `reviewctl`

@@ -1319,6 +1319,53 @@ mbox "$inc" "9101${T}2026-12-06T10:40:00Z${T}https://x/c101${T}1${T}To: Claude -
 case "$("$LI" "$LED" "$sha2" "" "$MB" 37)" in *"[9100]"*) ok "issue V6.4: a later note without the Ack line leaves the checkpoint listed" ;;
   *) bad "issue V6.4: a later note without the Ack line leaves the checkpoint listed" "" ;; esac
 
+
+# ---- test/review-watchdog.sh: the stall watchdog (Workflow V6.5 S3) ----
+# Reviewer, #1383 2026-12-10: eight scheduled cycles in one night were "completed" and wrote
+# nothing. A row that is somebody's move and that nothing names for two hourly runs gets a
+# note; the third goes to the Owner; then silence. Activity = a trusted note naming the REV,
+# a main change to its files, an open Pull Request naming it (the activity file).
+WD="$(dirname "$CTL")/review-watchdog.sh"; WDD="$(mktemp -d)"; WNOW=2099-12-01T12:00:00Z
+WR=REV-20991201-B01; WS=abcdef12
+printf '%s\n' '| REV | State | Owner | Implementation | Base | Verdict | Action |' '|---|---|---|---|---|---|---|' \
+    "| $WR | IMPLEMENTED | Reviewer | ${WS}34567890 | x | - | verify |" \
+    '| REV-20991201-B02 | APPROVED | - | 1111111122222222 | x | APPROVED | - |' > "$WDD/led.md"
+wdc() { local i=0 l; : > "$WDD/c.tsv"; for l in "$@"; do i=$((i + 1)); printf '%s\t%s\thttps://x/c%s\t%s\n' "$i" "${l%%"$T"*}" "$i" "${l#*"$T"}" >> "$WDD/c.tsv"; done; }   # <at><TAB><rest>: the url goes third
+wcase() {   # <label> <want: none|text> <activity line or ""> ; mailbox from the last wdc
+    rm -rf "$WDD/out"; printf '%s' "$3" > "$WDD/a.tsv"; [ -z "$3" ] || echo >> "$WDD/a.tsv"
+    "$WD" "$WDD/led.md" "$WDD/c.tsv" "$WDD/a.tsv" "$WNOW" "$WDD/out" >/dev/null 2>&1
+    local got; got=$(cat "$WDD"/out/*.md 2>/dev/null)
+    case "$2:$got" in none:) ok "watchdog V6.5: $1" ;; none:*) bad "watchdog V6.5: $1" "$got" ;;
+        *) case "$got" in *"$2"*) ok "watchdog V6.5: $1" ;; *) bad "watchdog V6.5: $1" "$got" ;; esac ;; esac
+}
+wdc
+wcase "a submission untouched for 4 h -> note 1 of 2 to the row's owner" "To: Reviewer -- ANSWER-NEEDED
+STALL $WR $WS: no move for 2 h" "2099-12-01T08:00:00Z${T}$WR"
+[ "$(ls "$WDD/out")" = "$WR.md" ] && ok "watchdog V6.5: ...one file, for the stalled row only, none for the approved one" \
+    || bad "watchdog V6.5: ...one file, for the stalled row only, none for the approved one" "$(ls "$WDD/out")"
+wcase "a main change to its files 1 h ago -> no note" none "2099-12-01T11:00:00Z${T}$WR"
+wcase "an open Pull Request naming it, updated 1 h ago -> no note" none "2099-12-01T11:00:00Z${T}Review B01 $WR verdict"
+wdc "2099-12-01T11:30:00Z${T}1${T}To: Reviewer -- INCOMPLETE${T}$WR $WS review: next write the verdict${T}"
+wcase "a trusted checkpoint naming it 30 min ago -> no note" none "2099-12-01T08:00:00Z${T}$WR"
+wdc "2099-12-01T11:30:00Z${T}0${T}To: Reviewer -- INCOMPLETE${T}$WR $WS review${T}"
+wcase "the same checkpoint from an untrusted author does not count" "note 1 of 2" "2099-12-01T08:00:00Z${T}$WR"
+wdc "2099-12-01T11:30:00Z${T}1${T}To: Claude -- FYI${T}REV-20991201-B011 approved${T}"
+wcase "a note naming another REV that starts the same does not count" "note 1 of 2" "2099-12-01T08:00:00Z${T}$WR"
+wdc "2099-12-01T09:00:00Z${T}1${T}To: Reviewer -- ANSWER-NEEDED${T}STALL $WR $WS: no move${T}"
+wcase "one stall note 3 h ago -> note 2 of 2" "note 2 of 2 to Reviewer" "2099-12-01T08:00:00Z${T}$WR"
+wdc "2099-12-01T08:00:00Z${T}1${T}To: Reviewer -- ANSWER-NEEDED${T}STALL $WR $WS: no move${T}" \
+    "2099-12-01T09:00:00Z${T}1${T}To: Reviewer -- ANSWER-NEEDED${T}STALL $WR $WS: no move${T}"
+wcase "two stall notes without a move -> the third tells the Owner" "To: Owner -- FYI
+STALL $WR $WS: two watchdog notes to Reviewer brought no move" "2099-12-01T07:00:00Z${T}$WR"
+wdc "2099-12-01T08:00:00Z${T}1${T}To: Reviewer -- ANSWER-NEEDED${T}STALL $WR $WS: a${T}" \
+    "2099-12-01T09:00:00Z${T}1${T}To: Reviewer -- ANSWER-NEEDED${T}STALL $WR $WS: b${T}" \
+    "2099-12-01T09:30:00Z${T}1${T}To: Owner -- FYI${T}STALL $WR $WS: c${T}"
+wcase "after three notes for the same REV and SHA -> silence" none "2099-12-01T07:00:00Z${T}$WR"
+wdc "2099-12-01T08:00:00Z${T}1${T}To: Reviewer -- ANSWER-NEEDED${T}STALL $WR 99999999: old SHA${T}"
+wcase "a stall note for an older submitted SHA does not count toward this one" "note 1 of 2" "2099-12-01T07:00:00Z${T}$WR"
+"$WD" "$WDD/led.md" "$WDD/c.tsv" "$WDD/a.tsv" "not a time" "$WDD/out" >/dev/null 2>&1
+[ "$?" = 2 ] && ok "watchdog V6.5: an unusable time is rc 2, no note" || bad "watchdog V6.5: an unusable time is rc 2, no note" ""
+rm -rf "$WDD"
 # ---- test/review-merge.sh: a verdict reaches main without waiting (Workflow V6 S3) ----
 # Over a stand-in `gh` and a scratch origin. The controls the Reviewer asked for on PR
 # #1387: only reviewer-owned files land, and what lands is the tree the gates ran on, on
