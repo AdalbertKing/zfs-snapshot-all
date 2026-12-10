@@ -11,11 +11,13 @@
 # its own merge commit, which carries no checks (#1400).
 #
 # A command that names `pulls/<n>/merge` passes only when ALL of these hold (Reviewer, PR
-# #1614 review):
-#   - it names exactly one such endpoint (a command with two is refused, not half-checked);
-#   - a payload file the command names (a *.json argument) carries "sha", and that sha is the
-#     head that was checked: GitHub then refuses the merge itself if the head moved after the
-#     check, so the checked commit is the merged commit;
+# #1614 reviews, rounds 1 and 2):
+#   - it is exactly the canonical call, nothing before or after it but an optional
+#     `timeout <seconds>`: `test/gh-api.sh PUT pulls/<n>/merge <payload file>` -- no second
+#     command, no pipe, redirection, quote, variable or substitution. So the payload checked is
+#     the one gh-api.sh sends (its third argument), and one call merges one Pull Request;
+#   - that payload carries "sha", and that sha is the head that was checked: GitHub then
+#     refuses the merge itself if the head moved after the check;
 #   - the coverage check on that head is completed with SUCCESS (skipped or neutral is not
 #     coverage), and every other check run is completed with success, skipped or neutral.
 # Fails closed: an API read that fails, more check runs than one page holds, or no coverage
@@ -23,25 +25,23 @@
 # session. MERGE_GUARD_API (default test/gh-api.sh) is a stand-in for the suite.
 in=$(cat)
 cmd=$(printf '%s' "$in" | python -c 'import sys,json; print(json.load(sys.stdin).get("tool_input",{}).get("command",""))' 2>/dev/null) || cmd=$in
-eps=$(printf '%s' "$cmd" | grep -oE 'pulls/[0-9]+/merge' | sort -u)
-[ -n "$eps" ] || exit 0
+printf '%s' "$cmd" | grep -qE 'pulls/[0-9]+/merge' || exit 0
 api="${MERGE_GUARD_API:-${CLAUDE_PROJECT_DIR:-.}/test/gh-api.sh}"
 COV="review coverage since the published release"
-pr=$(printf '%s\n' "$eps" | head -1 | grep -oE '[0-9]+')
+pr=$(printf '%s' "$cmd" | grep -oE 'pulls/[0-9]+/merge' | head -1 | grep -oE '[0-9]+')
 refuse() {
     echo "REFUSED (.claude/hooks/merge-on-green.sh, WORKFLOW S9): Pull Request #$pr: $1. Merge one Pull Request per call, with a payload file carrying the checked head's \"sha\", only when the coverage check succeeded and every other check is green; a red check is diagnosed, never merged over." >&2
     exit 2
 }
-[ "$(printf '%s\n' "$eps" | wc -l)" -eq 1 ] || refuse "the command names more than one merge endpoint"
+# The canonical call: [timeout N] [./]test/gh-api.sh PUT pulls/<n>/merge <payload>, one line.
+CANON='^(timeout [0-9]+ )?(\./)?test/gh-api\.sh PUT pulls/[0-9]+/merge [A-Za-z0-9_./:~-]+$'
+[ "$(printf '%s\n' "$cmd" | wc -l)" -eq 1 ] && printf '%s' "$cmd" | grep -qE "$CANON" \
+    || refuse "not the canonical call alone ([timeout N] ./test/gh-api.sh PUT pulls/<n>/merge <payload file>, nothing else in the command)"
+payload=${cmd##* }
 sha=$(bash "$api" GET "pulls/$pr" 2>/dev/null | python -c 'import sys,json; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)
 [ -n "$sha" ] || refuse "its head could not be read"
-want=""
-for f in $cmd; do
-    f=${f%\"}; f=${f#\"}; f=${f%\'}; f=${f#\'}
-    case "$f" in *.json) [ -r "$f" ] || continue
-        want=$(python -c 'import sys,json; print(json.load(open(sys.argv[1])).get("sha",""))' "$f" 2>/dev/null) ;; esac
-done
-[ -n "$want" ] || refuse "no payload file with \"sha\" in the command: the merge would not be bound to the checked head"
+want=$(python -c 'import sys,json; print(json.load(open(sys.argv[1])).get("sha",""))' "$payload" 2>/dev/null)
+[ -n "$want" ] || refuse "the payload '$payload' has no \"sha\": the merge would not be bound to the checked head"
 [ "$want" = "$sha" ] || refuse "the payload sha ${want:0:8} is not the head ${sha:0:8}"
 verdict=$(bash "$api" GET "commits/$sha/check-runs?per_page=100" 2>/dev/null | python -c '
 import sys, json

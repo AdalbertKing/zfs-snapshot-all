@@ -383,6 +383,15 @@ check "merge hook: no payload file with a sha -> refused" "2:2" \
 check "merge hook: a payload sha that is not the checked head -> refused" "2" "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/old.json\"")"
 check "merge hook: two merge endpoints in one command -> refused" "2" \
       "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json; ./test/gh-api.sh PUT pulls/1612/merge $HM/m.json\"")"
+# Round 2: the payload checked must be the one gh-api.sh sends (its third argument), and one
+# call merges one Pull Request -- so only the canonical call, alone, passes.
+check "merge hook: a second .json after the payload (gh-api.sh sends the first) -> refused" "2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/nosha.json $HM/m.json\"")"
+check "merge hook: the SAME endpoint twice in one command -> refused" "2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json; ./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\"")"
+check "merge hook: the canonical call piped or chained -> refused" "2:2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json | head -1\""):$(mg_rc "\"cd x && ./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\"")"
+check "merge hook: the canonical call with a timeout prefix -> allowed" "0" "$(mg_rc "\"timeout 90 ./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\"")"
 mg_runs 2 "syntax:completed:success" "$MCOV:completed:failure"
 check "merge hook: the coverage check red -> refused (the #1611 case)" "2" "$(mg_rc "$MCMD")"
 mg_runs 2 "syntax:completed:success" "$MCOV:completed:skipped"
