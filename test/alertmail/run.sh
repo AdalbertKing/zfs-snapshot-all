@@ -1732,9 +1732,17 @@ echo '30 1 * * * /x/zfs-job.sh "h daily snapshot (daily1)" -- /x/snapget.sh -s -
 echo '30 2 * * 0 /x/zfs-job.sh "h weekly snapshot (daily1)" -- /x/snapget.sh -s -m "h_automated_weekly_" "hdd/data"'
 CT102
             printf '#!/bin/sh\necho %s\n' "'{\"relations\":[],\"monitors\":[]}'" > "$hb_dir/bin/zb"
+            # #R1 (2026-12-10): the gate's two "medium in" lines are reports too. rep2's cause
+            # matches no FAIL_LINE word, so the LAST line is taken -- it must not be the gate's
+            # "exporting the medium in ..." line.
             {   for _j in "replica copy (rep1)" "replica copy (rep2)"; do
                     printf '%sT13:00:00+00:00 ZFS-JOB BEGIN h %s\n' "$_yd" "$_j"
-                    printf '%s 13:00:01 - No matching family anywhere under the requested root(s) -- nothing was adopted (-e -R found only scaffolding)\n' "$_yd"
+                    printf "%s 13:00:00 - medium in 'rp': guid 11111111, disk KINGSTON SXS1000 5002 (/dev/sdz1)\n" "$_yd"
+                    case "$_j" in
+                        *rep1*) printf '%s 13:00:01 - No matching family anywhere under the requested root(s) -- nothing was adopted (-e -R found only scaffolding)\n' "$_yd" ;;
+                        *) printf '%s 13:00:01 - the copy of hdd/data stopped after 3 GB: ssh closed the connection\n' "$_yd" ;;
+                    esac
+                    printf "%s 13:00:02 - exporting the medium in 'rp': guid 11111111, disk KINGSTON SXS1000 5002 (/dev/sdz1)\n" "$_yd"
                     printf "%s 13:00:02 - exported 'rp' -- the disk can be unplugged.\n" "$_yd"
                     printf '%sT13:00:03+00:00 ZFS-JOB END h %s rc=1\n' "$_yd" "$_j"
                 done
@@ -1754,9 +1762,10 @@ for p in m.walk():
         for r in re.findall(r"bez biegu w oknie[^<]*",t): print("IDLE:",r)
         for r in re.findall(r"okno: [^<]*",t): print("FOOT:",html.unescape(r))' "$hb_dir/bin/sm.eml" 2>&1)
             if printf '%s' "$_r102" | grep -E '^ROW: .*rep1/copy' | grep -q 'No matching family anywhere' \
-               && printf '%s' "$_r102" | grep -E '^ROW: .*rep2/copy' | grep -q 'No matching family anywhere' \
-               && ! printf '%s' "$_r102" | grep -q 'disk can be unplugged'; then
-                ok "digest #102: 'ostatni błąd' of a replica is the engine's cause, not the gate's 'exported ... can be unplugged' after it (a past and a current failure)"
+               && printf '%s' "$_r102" | grep -E '^ROW: .*rep2/copy' | grep -q 'stopped after 3 GB' \
+               && ! printf '%s' "$_r102" | grep -q 'disk can be unplugged' \
+               && ! printf '%s' "$_r102" | grep -q 'medium in'; then
+                ok "digest #102, #R1: 'ostatni błąd' of a replica is the engine's cause, not the gate's 'exported ... can be unplugged' or 'medium in' lines around it (a past and a current failure; the current one matched by position)"
             else
                 bad "digest #102: the cause of a failed replica" "$(printf '%s' "$_r102" | grep -E '^ROW.*rep[12]/copy')" "stderr: $(head -5 "$hb_dir/r102.err")"
             fi
