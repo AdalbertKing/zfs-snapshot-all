@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.57] — 2026-12-10
+
 ### Copies on a replica's medium that no source feeds any more (REV-20261210-B07)
 
 - **Named, never removed by a run** (#D8). A replica copies `<source>` to `<dst>/<source>`.

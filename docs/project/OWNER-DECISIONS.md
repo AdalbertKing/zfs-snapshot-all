@@ -1042,3 +1042,7 @@ Właściciel, przy paczce „digest + #220-#222”: „Tak, rób tę paczkę. Ma
 ## 2026-12-10 -- wydanie 1.0.56 (REV-20261210-B04)
 
 Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B04 (#231) APPROVED w rundzie 2 (c88f769b, PR recenzenta #1625). Runda 1 zwijała istniejące rekordy przy każdej aktualizacji; recenzent to odrzucił (wyścig z aktywacją), więc rozrośnięty rekord zwija się dopiero przy najbliższym zapisie.
+
+## 2026-12-10 -- wydanie 1.0.57 (REV-20261210-B06, REV-20261210-B07)
+
+Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B06 (log repliki podaje dysk) APPROVED. B07 runda 3 odrzucona (S1); na ten przypadek właściciel zdecydował z góry: „Tak, bez --yes” -- `replica-orphans` tylko wypisuje, kasowania nie ma ani w CLI, ani w GUI. Runda 4 APPROVED (82c196bc). Właściciel, ten sam wieczór: „Wgrażamy poprawki i koniec”; „#195 zrób i ACL wpierw wytestuj, potem włącz (zrób snapshot of root), wydawaj 1.0.57 i koniec pracy nad pakietem”.
