@@ -404,6 +404,11 @@ hard: cron accepts a command of up to **1000 bytes**.
 ./zfs-backup.sh list-replicas     # 'available' = connected, not imported
 ```
 
+With two disks in rotation, the run log says which one took the copy. After the import it has
+the line `medium in '<pool>': guid <guid>, disk <model> <serial> (/dev/…)`. Before the export it
+has the same description as `exporting the medium in '<pool>': …`. A file or loop device has no
+model or serial; the line then gives only the GUID and the path.
+
 After disk B is connected (a different GUID, the same pool name), the first run
 **pulls it in**, because the gate compares the GUID with the record and finds it is
 a different medium. The record keeps one line per source:

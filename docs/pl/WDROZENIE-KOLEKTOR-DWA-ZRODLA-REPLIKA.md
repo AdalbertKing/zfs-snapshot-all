@@ -398,6 +398,11 @@ jest twardy: cron przyjmuje polecenie do **1000 bajtów**.
 ./zfs-backup.sh list-replicas     # 'available' = podłączony, nie zaimportowany
 ```
 
+Przy dwóch dyskach w rotacji log biegu mówi, który dysk dostał kopię. Po imporcie jest linia
+`medium in '<pula>': guid <guid>, disk <model> <numer seryjny> (/dev/…)`. Przed eksportem ten
+sam opis pojawia się jako `exporting the medium in '<pula>': …`. Plik albo urządzenie loop nie
+mają modelu ani numeru seryjnego; wtedy linia podaje tylko GUID i ścieżkę.
+
 Po podłączeniu dysku B (inny GUID, ta sama nazwa puli) pierwszy bieg go **wciągnie**,
 bo bramka porówna GUID z zapisem i stwierdzi, że to inny nośnik. Zapis trzyma
 jedną linię na źródło:

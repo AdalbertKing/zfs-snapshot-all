@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The replica run log names the disk (REV-20261210-B06)
+
+- **Which disk took the copy** (#R1). With two disks in rotation the run log did not say which
+  one was in the slot. It now has two lines, one after the import (`medium in '<pool>': ...`)
+  and one before the export (`exporting the medium in '<pool>': ...`). Both give the pool GUID
+  and, where the system reports them, the disk model, serial and device path. The
+  `exported '<pool>' -- the disk can be unplugged.` line is unchanged. The alert digest treats
+  the new lines as reports, never as the cause of a failed run.
+
 ## [1.0.56] — 2026-12-10
 
 ### A relationship record keeps one line per field (REV-20261210-B04)

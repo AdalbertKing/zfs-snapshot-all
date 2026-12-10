@@ -58,6 +58,10 @@ case "$1 $2" in
   "list -H")
       for p in $POOLS; do [ "$p" = "$last" ] || continue
           case " $* " in *" health "*) [ -n "${NO_HEALTH:-}" ] || echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done; exit 1 ;;
+  "list -v")
+      # #R1: `zpool list -v -H -P POOL` -- the pool line, then its device (MEDIUM_DEV).
+      [ -n "${MEDIUM_DEV:-}" ] || exit 0
+      printf '%s\t1G\t-\n\t%s\t1G\t-\n' "$last" "$MEDIUM_DEV"; exit 0 ;;
 esac
 # #29 scrub. The scan line is SCAN_LINE, or what the last `zpool scrub` left in SCAN_STATE
 # (SCAN_AFTER). Default: a scrub that finished today -- not due -- so no other case scrubs.
@@ -202,7 +206,18 @@ case "$*" in
 esac
 exit 0
 ZF
-chmod +x "$BIN/zpool" "$BIN/zfs"
+# #R1: lsblk names the disk under MEDIUM_DEV: its parent, then that parent's model and serial.
+cat > "$BIN/lsblk" <<'LB'
+#!/bin/sh
+for a in "$@"; do last="$a"; done
+echo "lsblk $*" >> "${LSBLK_LOG:-/dev/null}"
+case "$*" in
+  *PKNAME*) [ "$last" = "${MEDIUM_DEV:-}" ] && echo "${MEDIUM_PARENT:-}"; exit 0 ;;
+  *MODEL,SERIAL*) [ "$last" = "/dev/${MEDIUM_PARENT:-}" ] && printf '%s\n' "${MEDIUM_MODEL_SERIAL:-}"; exit 0 ;;
+esac
+exit 0
+LB
+chmod +x "$BIN/zpool" "$BIN/zfs" "$BIN/lsblk"
 
 export IMPORTED_LOG="$TMPD/imported" EXPORTED_LOG="$TMPD/exported"
 export POOLS IMPORTABLE DATASETS EXPORT_FAILS="" POOL_GUID POOL_FAILMODE EXPORT_HANGS SRC_TREE SRC_SNAP SRC_WRITTEN
@@ -265,6 +280,40 @@ check "away: detach exits 0" "0" "$rc"
 check "away: nothing was exported by detach either" "" "$(cat "$EXPORTED_LOG")"
 has "not imported" "$out" && ok "AWAY: DETACH SAYS THE POOL IS NOT IMPORTED" || bad "AWAY: DETACH SAYS THE POOL IS NOT IMPORTED" "$out"
 has "leaving" "$out" && bad "AWAY: AND DOES NOT CLAIM IT LEFT ONE IMPORTED" "$out" || ok "AWAY: AND DOES NOT CLAIM IT LEFT ONE IMPORTED"
+
+# #R1 (2026-12-10, two disks in rotation): the log names WHICH disk took the copy -- after
+# the import and before the export, the pool GUID and the disk's model, serial and device.
+# The 'exported ... can be unplugged.' line itself stays as it was (alert-digest matches it).
+# Section 3 below resets every log and variable these cases touch.
+: > "$EXPORTED_LOG"; : > "$IMPORTED_LOG"
+POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd rotpool/replica"
+out="$(MEDIUM_DEV=/dev/sdz1 MEDIUM_PARENT=sdz MEDIUM_MODEL_SERIAL="KINGSTON SXS1000 50026B7686B1D2C3" \
+       g attach rotpool rep --dataset rotpool/replica)"; rc=$?
+r1_want="medium in 'rotpool': guid 11111111, disk KINGSTON SXS1000 50026B7686B1D2C3 (/dev/sdz1)"
+if [ "$rc" = 0 ] && has "$r1_want" "$out"; then
+    ok "#R1: attach names the medium -- guid, model, serial, device"
+else
+    bad "#R1: attach names the medium -- guid, model, serial, device" "rc=$rc out: $out"
+fi
+POOLS="hdd rotpool"
+out="$(MEDIUM_DEV=/dev/sdz1 MEDIUM_PARENT=sdz MEDIUM_MODEL_SERIAL="KINGSTON SXS1000 50026B7686B1D2C3" \
+       g detach rotpool rep)"; rc=$?
+r1_ex="exporting the medium in 'rotpool': guid 11111111, disk KINGSTON SXS1000 50026B7686B1D2C3 (/dev/sdz1)"
+if [ "$rc" = 0 ] && has "$r1_ex" "$out" && printf '%s\n' "$out" | tail -1 | grep -q "exported 'rotpool' -- the disk can be unplugged\.$"; then
+    ok "#R1: detach names the medium before the export; 'exported ... can be unplugged.' is still the last line, unchanged"
+else
+    bad "#R1: detach names the medium before the export" "rc=$rc out: $out"
+fi
+# A device lsblk knows nothing about (a file or loop vdev): the GUID and the path, no error.
+: > "$EXPORTED_LOG"; : > "$IMPORTED_LOG"
+POOLS="hdd"; IMPORTABLE="rotpool"
+out="$(MEDIUM_DEV=/dev/loop7 g attach rotpool rep --dataset rotpool/replica)"; rc=$?
+if [ "$rc" = 0 ] && has "medium in 'rotpool': guid 11111111 (/dev/loop7)" "$out"; then
+    ok "#R1: a device with no model or serial -- the GUID and the path, attach still 0"
+else
+    bad "#R1: a device with no model or serial" "rc=$rc out: $out"
+fi
+POOLS="hdd rotpool"; g detach rotpool rep >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------
 # 3. THE MEDIUM IS HERE -- imported by us, and given back
