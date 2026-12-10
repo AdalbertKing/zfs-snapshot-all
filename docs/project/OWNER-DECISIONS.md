@@ -1038,3 +1038,7 @@ Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B02 APPROVED 
 ## 2026-12-10 -- serwery przez VPN; #231
 
 Właściciel, przy paczce „digest + #220-#222”: „Tak, rób tę paczkę. Masz zgodę na modyfikacje na serwerach dostępnych via VPN”. Ta paczka okazała się bez zmian w kodzie (#153 #154 #162 naprawione commitami acc0b0b1 i a9ad0ee7, zawartymi w wydaniu 1.0.46 według historii git, #220-#222 nie powtarzają się na pve10 .92); zgoda nieużyta. #197 i #196 sprawdzone odczytem na produkcji jako już rozwiązane. Na wynik #231 (rekord relacji rośnie przy każdej aktywacji, wartości poprawne): „Tak, rób #231” (REV-20261210-B04).
+
+## 2026-12-10 -- wydanie 1.0.56 (REV-20261210-B04)
+
+Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B04 (#231) APPROVED w rundzie 2 (c88f769b, PR recenzenta #1625). Runda 1 zwijała istniejące rekordy przy każdej aktualizacji; recenzent to odrzucił (wyścig z aktywacją), więc rozrośnięty rekord zwija się dopiero przy najbliższym zapisie.

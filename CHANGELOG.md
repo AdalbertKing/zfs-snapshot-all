@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.56] — 2026-12-10
+
 ### A relationship record keeps one line per field (REV-20261210-B04)
 
 - **Records no longer grow with every activation** (#231). Most writers appended the changed
