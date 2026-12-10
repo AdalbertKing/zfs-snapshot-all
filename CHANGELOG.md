@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.54] — 2026-12-10
+
 ### ssh failures named as such, spread remote monitors (REV-20261209-B04)
 
 - **A peer that cannot be reached, or shows a wrong host key, is reported as a connection failure.**

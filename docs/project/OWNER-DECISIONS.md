@@ -1010,3 +1010,15 @@ Właściciel: „Rób 1.0.53” (paczka B z UWAGI: #85-#91, #95-#98, strażnik c
 ## 2026-12-09 -- wydanie 1.0.53 (REV-20261209-B03)
 
 Wykonawca: „Wydać 1.0.53, gdy recenzent da APPROVED?” (B03 wtedy u recenzenta). Właściciel: „Tak, po APPROVED”. B03 APPROVED w rundzie 2 (cb839197, PR #1603 recenzenta). Zgoda dotyczy tego wydania.
+
+## 2026-12-09 -- produkcja pve2: wznowione aktualizacje, activate-client pve1
+
+Na pve2 aktualizacje były wstrzymane ręcznie od 08.12 18:59 (kto wstrzymał -- nieustalone). Wykonawca pytał o wznowienie i pokazanie planu activate-client pve1; właściciel: „Tak”. Po planie wykonawca pytał o --yes; właściciel: „Tak”. Wynik: pve2 na 1.0.53 (bab4f8a); do 5 poziomów dopisane monitor_since, do 15 linii monitora dopisane -S; kopia przed zmianą w /root/przed-activate-pve1-20261209. ACL na rpool/ROOT/pve-1 (acltype=off): właściciel „Sam nie wiem. To jednak produkcja” -- zostaje bez zmian.
+
+## 2026-12-09 -- #95 i tryb auto
+
+Właściciel: „#95 ma ostrzegać” (kreator ostrzega o innej wersji pakietu na źródle; REV-20261209-B06). Właściciel: „Przejdź w tryb auto. APPROVED oznacza zgodę na publikację” -- werdykt APPROVED paczki jest słowem wydania (S7.2) dla wersji, która ją zawiera.
+
+## 2026-12-10 -- wydanie 1.0.54 (REV-20261209-B04, B05, B06)
+
+Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B04 APPROVED w rundzie 2 (87ea5dbb), B05 APPROVED (78bab4aa), B06 APPROVED (e2765a82), PR-y recenzenta #1607 i #1610.
