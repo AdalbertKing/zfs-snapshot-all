@@ -76,7 +76,7 @@
   one `To: Reviewer -- ANSWER-NEEDED` note (REV, SHA); its verdict PR's note acknowledges it. An
   `ANSWER-NEEDED` or `INCOMPLETE` note (since 2026-12-05) stays an open order in #1383 until a
   later note of a trusted account has the line `Ack <order link> <Pull Request link>`.
-- **Stall watchdog** (hourly, S9): a move or open order without progress for 2 h (a repeated note is none): two `STALL` notes, then one to the Owner.
+- **Stall watchdog** (hourly: `schedule`, and a `workflow_dispatch` from each side's scheduled cycle, #229; S9): a move or open order without progress for 2 h (a repeated note is none): two `STALL` notes, then one to the Owner.
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 

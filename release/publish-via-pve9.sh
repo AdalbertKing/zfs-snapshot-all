@@ -33,7 +33,7 @@ HOST="${PUBLISH_HOST:-192.168.28.99}"
 DEV_URL="${PUBLISH_DEV_URL:-https://github.com/AdalbertKing/zfs-snapshot-all.git}"
 REL_URL="${PUBLISH_REL_URL:-https://github.com/AdalbertKing/zfsbackup.git}"
 DL="${ZFS_NAME_DENYLIST:-/d/projekty/zfs-cron-configs/release-name-denylist.txt}"
-LAB_HOSTS="${PUBLISH_LAB_HOSTS:-192.168.28.98 192.168.28.96 192.168.28.97}"
+LAB_HOSTS="${PUBLISH_LAB_HOSTS:-192.168.28.98 192.168.28.96 192.168.28.92}"  # pve10 moved from .97, 2026-12-10 (#230)
 STAGE="${PUBLISH_STAGE:-/root/relstage}"
 
 ref="origin/main" dry=0 lab=1 acc=""
