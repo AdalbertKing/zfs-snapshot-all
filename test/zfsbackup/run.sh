@@ -9884,7 +9884,7 @@ else
     bad "B03 round 3: a record write outside record_tmp/record_publish" "lines: $b03_bare" "record_tmp: $b03_tmp record_publish: $b03_pub"
 fi
 
-# #231 (Metropolis pve2, 2026-12-10): a record grew by appended activations (135 lines,
+# #231 (site-A pve2, 2026-12-10): a record grew by appended activations (135 lines,
 # 13 activations). record_publish keeps one line per field -- the LAST, which is what
 # every reader takes. Values are compared through record_get, the reader.
 R231="$WORK/r231"; rm -rf "$R231"; mkdir -p "$R231"

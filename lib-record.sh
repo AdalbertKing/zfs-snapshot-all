@@ -341,7 +341,7 @@ record_access_is() {   # <path> <uid or ""> -> 0/1
 
 # #231 (2026-12-10): one line per field. Most writers build the new version as
 # `cat "$cpath"` plus the changed fields, so every activation appended another
-# STATE/ACTIVATED_AT/MANAGED_*/... (a Metropolis record: 135 lines after 13 activations).
+# STATE/ACTIVATED_AT/MANAGED_*/... (a site-A record: 135 lines after 13 activations).
 # Every reader takes the LAST assignment (record_get, record_load; deploy.sh and
 # clean-relationships.sh use tail -1), so keeping only the last line of each field
 # changes no value. Comments and blank lines stay where they are; a field keeps the
