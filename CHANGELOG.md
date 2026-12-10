@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.58] — 2026-12-10
+
+### Documentation and the interactive tutorial brought to 1.0.57
+
+No code change. `docs/pl` and `docs/en` describe the commands and behaviour added since 1.0.26,
+use the English GUI labels in English, and correct statements that no longer held (the hourly
+update is `update-control.sh --self-update`; `migrate-profile` is `edit-relation --profile`;
+a full-subtree relation takes new datasets by itself). The tutorial (`docs/tutorial/index.html`)
+shows screens recorded on 1.0.57, including the "snapshots of our family" step of the backup,
+mirror and remote-snapshots wizards.
+
 ## [1.0.57] — 2026-12-10
 
 ### Copies on a replica's medium that no source feeds any more (REV-20261210-B07)

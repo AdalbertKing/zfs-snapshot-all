@@ -1046,3 +1046,7 @@ Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B04 (#231) AP
 ## 2026-12-10 -- wydanie 1.0.57 (REV-20261210-B06, REV-20261210-B07)
 
 Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B06 (log repliki podaje dysk) APPROVED. B07 runda 3 odrzucona (S1); na ten przypadek właściciel zdecydował z góry: „Tak, bez --yes” -- `replica-orphans` tylko wypisuje, kasowania nie ma ani w CLI, ani w GUI. Runda 4 APPROVED (82c196bc). Właściciel, ten sam wieczór: „Wgrażamy poprawki i koniec”; „#195 zrób i ACL wpierw wytestuj, potem włącz (zrób snapshot of root), wydawaj 1.0.57 i koniec pracy nad pakietem”.
+
+## 2026-12-10 -- wydanie 1.0.58 (dokumentacja i tutorial)
+
+Właściciel: „Przejzyj i popraw dokumentacje - dociagnij ja do aktualnego wydania. W obu wariantach językowych. uaktualnij też inteaktywny html na stronie projektu bedacy demo”; zakres demo: „Tylko zmienione okna”; po scaleniu #1644: „Wydaj 1.0.58”. Bez zmian w kodzie; docs/ nie podlega bramce pokrycia (release/coverage-gate.sh NOT_RUNTIME).
