@@ -6156,6 +6156,9 @@ else
     # REV-20261202-B03 round 3), so that account's GUI and `status` see its
     # relations. Every deploy runs this: it drops the group grant of rounds 1-2 and
     # any stale entry, and a record it cannot grant stays root-only, said on stderr.
+    # #231: records grown by appended activations, one line per field (lib-record.sh).
+    _rc_n=$(record_compact_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}")
+    [ "${_rc_n:-0}" -eq 0 ] || log "relationship records: $_rc_n compacted to one line per field (#231; no value changed)"
     _rp_n=$(record_protect_all "${CLIENTS_DIR:-/etc/zfs-snapshot-all/clients}")
     [ "${_rp_n:-0}" -eq 0 ] || log "relationship records: $_rp_n changed (ACL for the account each one names, or root-only)"
 
