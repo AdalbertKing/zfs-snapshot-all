@@ -484,12 +484,26 @@ Usuwa je tylko operator:
 W GUI: Enter na replice (F6), potem `o`. `--yes` działa tylko dla repliki na nośniku
 wymiennym z zapisanymi dyskami (`media_guids`): nośnik podłącza bramka, sprawdza go z
 dyskami repliki (także pulę już zaimportowaną) i blokuje bieg repliki na ten czas; GUID
-jest sprawdzany ponownie przed każdym usunięciem. Usuwana jest tylko kopia, o której
-pakiet ma zapis, że ta replika ją napisała na tym dysku (`<label>.fed`, dopisywany po
-każdym udanym biegu). Kopia sprzed tego zapisu, cudzy dataset pod celem albo cel innej
-repliki zostają. Zostaje też kopia z migawką trzymaną (`zfs holds`), z migawką lub
-zakładką Proxmoxa (`__replicate_`, `vzdump`, `__migration__`) i taka, której listy nie
-udało się odczytać. Źródło, którego pula nie jest teraz zaimportowana, nie osądza
+jest sprawdzany ponownie przed każdym usunięciem, tak samo konfiguracja i zawartość
+usuwanego datasetu. Usuwane jest tylko to, czego pochodzenie jest udowodnione obiekt po
+obiekcie. Każdy udany bieg, zanim bramka odda nośnik, zapisuje w `<label>.fed` GUID-y
+odebranych migawek i ich datasetów. Migawka trafia do zapisu tylko wtedy, gdy ma prefiks
+repliki i ten sam GUID co migawka o tej nazwie na źródle; dataset tylko razem z taką
+migawką. Dataset jest usuwany (`zfs destroy -r`) tylko wtedy, gdy spełnia
+wszystkie warunki:
+- on i wszystko pod nim ma zapisany GUID;
+- każda jego migawka jest w zapisie;
+- od najnowszej migawki nic nie zapisano (`written` = 0);
+- nie ma `zfs hold` ani zakładki.
+
+Zostają:
+- migawka zrobiona ręcznie, nawet z prefiksem repliki;
+- dataset odtworzony pod tą samą nazwą (ma nowy GUID);
+- obcy dataset pod kopią, a z nim kopia nad nim;
+- kontener bez zapisu;
+- kopia sprzed tego zapisu;
+- cel innej repliki;
+- kopia, której listy nie udało się odczytać. Źródło, którego pula nie jest teraz zaimportowana, nie osądza
 niczego pod sobą.
 
 ## 9. Scenariusz B: łańcuch pasywny, trzy hosty

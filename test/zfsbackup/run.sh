@@ -16391,20 +16391,30 @@ case "$*" in
     "list -H -p -o name,used -t filesystem,volume -r med/replica")
         printf '%s\t10\n' med/replica med/replica/src med/replica/src/a med/replica/src/b med/replica/src/b/k ;;
     "list -H -o name -r src/b") echo src/b ;;
-    "list -H -o name -t snapshot,bookmark -r med/replica/src/a") echo 'med/replica/src/a@s1' ;;
-    "list -H -o name -t snapshot,bookmark -r med/replica/src/b/k") echo 'med/replica/src/b/k@s2' ;;
-    "list -H -p -o name,usedbydataset -t filesystem,volume -r med/replica/src/a") printf 'med/replica/src/a\t100\n' ;;
-    "list -H -p -o name,usedbydataset -t filesystem,volume -r med/replica/src/b/k") printf 'med/replica/src/b/k\t100\n' ;;
-    "holds -H med/replica/src/b/k@s2") printf 'med/replica/src/b/k@s2\tkeep\tMon Dec 10 10:00 2026\n' ;;
-    "holds -H "*) exit 0 ;;
+    "list -H -p -o name,guid,written -t filesystem,volume -r med/replica/src/a") printf 'med/replica/src/a\t5\t%s\n' "${D8_W:-0}" ;;
+    "list -H -p -o name,guid,userrefs -t snapshot -r med/replica/src/a") printf 'med/replica/src/a@replica_1\t50\t0\n' ;;
+    "list -H -p -o name,guid,written -t filesystem,volume -r med/replica/src/b/k") printf 'med/replica/src/b/k\t7\t0\n' ;;
+    "list -H -p -o name,guid,userrefs -t snapshot -r med/replica/src/b/k") printf 'med/replica/src/b/k@replica_2\t70\t1\n' ;;
+    "list -H -o name -t bookmark -r "*) exit 0 ;;
+    "list -H -o name med/replica/src/"*) grep -qxF "${*##* }" "$D8_LOG.gone" 2>/dev/null && exit 1; exit 0 ;;
     "list -H -p -o creation"*) echo 1800000000 ;;
-    "destroy -r "*) exit 0 ;;
+    "destroy -r "*) echo "${*##* }" >> "$D8_LOG.gone"; exit 0 ;;
     *) exit 1 ;;
 esac
 ZFS
 chmod +x "$OR/bin/zfs"
-# B07 round 2: the pool's GUID (D8_GUID) and a gate that only logs its calls.
-printf '#!/bin/sh\necho "zpool $*" >> "$D8_LOG"\ncase "$*" in "get -H -o value guid med") echo "${D8_GUID:-111}" ;; *) exit 1 ;; esac\n' > "$OR/bin/zpool"
+# The pool's GUID (D8_GUID) and a gate that only logs its calls. D8_CFGCHG=1: the config changes
+# between the proof and the destroy (the second GUID read is the one right before it).
+cat > "$OR/bin/zpool" <<'ZPOOL'
+#!/bin/sh
+echo "zpool $*" >> "$D8_LOG"
+case "$*" in
+    "get -H -o value guid med")
+        if [ "${D8_CFGCHG:-0}" = 1 ]; then echo x >> "$D8_LOG.n"; [ "$(wc -l < "$D8_LOG.n")" -eq 2 ] && echo '# changed' >> "$D8_CONF"; fi
+        echo "${D8_GUID:-111}" ;;
+    *) exit 1 ;;
+esac
+ZPOOL
 mkdir -p "$OR/sd"; printf '#!/bin/sh\necho "gate $*" >> "$D8_LOG"\nexit "${D8_GATE_RC:-0}"\n' > "$OR/sd/zfs-media-gate.sh"
 chmod +x "$OR/bin/zpool" "$OR/sd/zfs-media-gate.sh"
 d8_conf() {   # <media> <guids>
@@ -16413,8 +16423,11 @@ d8_conf() {   # <media> <guids>
 }" "${2:+	media_guids = $2
 }" > "$OR/c.conf"; }
 d8_conf removable 111
-printf '111\tmed/replica/src/a\n111\tmed/replica/src/b/k\n' > "$OR/st/ro.fed"
-d8_ro() { ( source "$ZFSBACKUP"; export PATH="$OR/bin:$PATH" D8_LOG="$OR/zfs.log" MEDIA_STATE_DIR="$OR/st"; SCRIPT_DIR="$OR/sd"
+d8_fed() {   # <pool guid of src/a's lines>
+    printf 'D\t%s\t5\tmed/replica/src/a\nS\t%s\t5\t50\tmed/replica/src/a@replica_1\nD\t111\t7\tmed/replica/src/b/k\nS\t111\t7\t70\tmed/replica/src/b/k@replica_2\n' "$1" "$1" > "$OR/st/ro.fed"; }
+d8_fed 111
+d8_ro() { local _l="${D8_LOG:-$OR/zfs.log}"; rm -f "$_l.gone" "$_l.n"
+    ( source "$ZFSBACKUP"; export PATH="$OR/bin:$PATH" D8_LOG="$_l" D8_CONF="$OR/c.conf" MEDIA_STATE_DIR="$OR/st"; SCRIPT_DIR="$OR/sd"
     cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE="$OR/c.conf"; }
     cmd_replica_orphans "$@" ) 2>&1; echo "rc=$?"; }
 want_new=$(date -d "@1800000000" '+%Y-%m-%d %H:%M')
@@ -16429,8 +16442,8 @@ fi
 : > "$OR/zfs.log"; o2=$(d8_ro ro --yes)
 if printf '%s\n' "$o2" | grep -qx 'rc=1' && grep -qx 'destroy -r med/replica/src/a' "$OR/zfs.log" \
    && ! grep -q 'destroy -r med/replica/src/b/k' "$OR/zfs.log" && printf '%s' "$o2" | grep -q 'replica-orphans: med/replica/src/a destroyed' \
-   && printf '%s' "$o2" | grep -q 'med/replica/src/b/k has a held snapshot (zfs holds) -- kept'; then
-    ok "replica-orphans #D8 (c): --yes destroys the copy without a hold, keeps the one with a held snapshot (rc 1)"
+   && printf '%s' "$o2" | grep -q "med/replica/src/b/k -- not every dataset and snapshot under it is proved .* -- kept"; then
+    ok "replica-orphans #D8 (c): --yes destroys the proved copy, keeps the one with a held snapshot (userrefs 1; rc 1)"
 else
     bad "replica-orphans #D8 (c): --yes with a hold" "out: $o2" "log: $(cat "$OR/zfs.log")"
 fi
@@ -16443,14 +16456,24 @@ if grep -qx 'gate attach med ro --dataset med/replica --guids 111' "$OR/zfs.log"
 else
     bad "replica-orphans #D8 (c1): attach/detach" "log: $(grep gate "$OR/zfs.log")"
 fi
-printf '111\tmed/replica/src/b/k\n222\tmed/replica/src/a\n' > "$OR/st/ro.fed"
+d8_fed 222
 : > "$OR/zfs.log"; o2=$(d8_ro ro --yes)
-if ! grep -q '^destroy' "$OR/zfs.log" && printf '%s' "$o2" | grep -q "med/replica/src/a -- no record that 'ro' wrote it on this disk (guid 111) -- kept"; then
+if ! grep -q '^destroy' "$OR/zfs.log" && printf '%s' "$o2" | grep -q "med/replica/src/a -- not every dataset and snapshot under it is proved to be received by 'ro' on this disk (guid 111)"; then
     ok "replica-orphans #D8 (c2): a copy recorded only for ANOTHER disk is kept -- nothing destroyed"
 else
     bad "replica-orphans #D8 (c2): no provenance" "out: $o2" "log: $(cat "$OR/zfs.log")"
 fi
-printf '111\tmed/replica/src/a\n' > "$OR/st/ro.fed"
+d8_fed 111
+# B07 round 3: (c7) written > 0 since the newest proved snapshot: kept. (c8) the config changes
+# between the proof and the destroy: stopped, nothing destroyed.
+: > "$OR/zfs.log"; o2=$(D8_W=4096 d8_ro ro --yes)
+: > "$OR/zfs.log.c8"; o3=$(D8_CFGCHG=1 D8_LOG="$OR/zfs.log.c8" d8_ro ro --yes); d8_conf removable 111
+if ! grep -q '^destroy' "$OR/zfs.log" && printf '%s' "$o2" | grep -q "med/replica/src/a -- not every dataset" \
+   && ! grep -q '^destroy' "$OR/zfs.log.c8" && printf '%s' "$o3" | grep -q 'changed or became unreadable meanwhile -- stopping'; then
+    ok "replica-orphans #D8 (c7/c8): data written since the newest proved snapshot keeps the copy; a config changed before the destroy stops it"
+else
+    bad "replica-orphans #D8 (c7/c8)" "written: $o2" "config: $o3" "log: $(cat "$OR/zfs.log.c8")"
+fi
 : > "$OR/zfs.log"; o2=$(D8_GUID=999 d8_ro ro --yes)
 if ! grep -q '^destroy' "$OR/zfs.log" && printf '%s' "$o2" | grep -q "reads guid '999', not one of 'ro' (111) -- nothing was changed" \
    && grep -qx 'gate detach med ro' "$OR/zfs.log"; then
@@ -16466,23 +16489,28 @@ if ! grep -q '^destroy' "$OR/zfs.log" && printf '%s' "$o3" | grep -q 'the gate d
 else
     bad "replica-orphans #D8 (c4): refusals" "gate: $o3" "fixed: $o4" "no guids: $o5" "log: $(cat "$OR/zfs.log")"
 fi
-# (c5) another replica's target is never named; (c6) the provenance rule itself: a container above
-# a recorded copy (no snapshot, <= 1 MiB) goes with it; a container with its own snapshot or
-# data, a record for another disk, or no record: refused.
+# (c5) another replica's target is never named; (c6) the proof rule itself (replica_fed_roots,
+# B07 round 3): x and x/c are recorded by guid with their snapshots. Whole subtree proved -> x.
+# An operator snapshot (prefix and all), an unrelated child, a recreated x (other guid) or a
+# bookmark on x keep x; x/c alone is still proved -> x/c. Another disk: nothing. An unrecorded
+# container above x is never destroyed -> x.
 o1=$( ( source "$ZFSBACKUP"
     zfs() { case "$*" in "list -H -o name -r src/b") echo src/b ;; *) return 1 ;; esac; }
     printf '%s\t10\t0\n' med/replica med/replica/src med/replica/src/a med/replica/src/b | replica_orphans med/replica src/b med/replica/src/a | cut -f1 | paste -sd, - ) 2>&1)
-printf 'G1\tmed/replica/rpool/data\n' > "$OR/st/pv.fed"
-d8_pv() { ( source "$ZFSBACKUP"; export MEDIA_STATE_DIR="$OR/st"; printf "$2" | replica_fed_proves pv "$1" ) >/dev/null 2>&1; echo $?; }
-p1=$(d8_pv G1 'D\tmed/replica/rpool\t49152\nD\tmed/replica/rpool/data\t9000000\nS\tmed/replica/rpool/data@x\n')
-p2=$(d8_pv G1 'D\tmed/replica/rpool\t49152\nD\tmed/replica/rpool/data\t9000000\nS\tmed/replica/rpool@mine\n')
-p3=$(d8_pv G1 'D\tmed/replica/rpool\t5000000\nD\tmed/replica/rpool/data\t9000000\n')
-p4=$(d8_pv G2 'D\tmed/replica/rpool/data\t9000000\n')
-p5=$(d8_pv G1 'D\tmed/replica/rpool\t49152\nD\tmed/replica/rpool/data\t9000000\nD\tmed/replica/rpool/restored\t100\n')
-if [ "$o1" = '' ] && [ "$p1$p2$p3$p4$p5" = 01111 ]; then
-    ok "replica-orphans #D8 (c5/c6): another replica's target is not named; provenance: container + recorded copy 0, own snapshot / own data / other disk / unrecorded sibling 1"
+printf 'D\t1\t10\tm/x\nS\t1\t10\t100\tm/x@replica_1\nD\t1\t11\tm/x/c\nS\t1\t11\t110\tm/x/c@replica_1\n' > "$OR/st/pv.fed"
+d8_pv() { ( source "$ZFSBACKUP"; export MEDIA_STATE_DIR="$OR/st"; printf "$2" | replica_fed_roots pv "$1" | paste -sd, - ) 2>&1; }
+pX='D\tm/x\t10\t0\nS\tm/x@replica_1\t100\t0\n'; pC='D\tm/x/c\t11\t0\nS\tm/x/c@replica_1\t110\t0\n'
+p1=$(d8_pv 1 "$pX$pC")
+p2=$(d8_pv 1 "${pX}S\tm/x@replica_byhand\t999\t0\n$pC")
+p3=$(d8_pv 1 "$pX${pC}D\tm/x/restored\t12\t0\nS\tm/x/restored@replica_1\t120\t0\n")
+p4=$(d8_pv 1 "D\tm/x\t99\t0\nS\tm/x@replica_1\t100\t0\n$pC")
+p5=$(d8_pv 1 "$pX${pC}B\tm/x#bm\n")
+p6=$(d8_pv 2 "$pX$pC")
+p7=$(d8_pv 1 "D\tm\t3\t0\n$pX$pC")
+if [ "$o1" = '' ] && [ "$p1|$p2|$p3|$p4|$p5|$p6|$p7" = 'm/x|m/x/c|m/x/c|m/x/c|m/x/c||m/x' ]; then
+    ok "replica-orphans #D8 (c5/c6): another replica's target is not named; proof per object: operator snapshot, unrelated child, recreated dataset, bookmark, other disk and an unrecorded container are kept"
 else
-    bad "replica-orphans #D8 (c5/c6)" "excl: '$o1'" "proves: $p1 $p2 $p3 $p4 $p5 (want 0 1 1 1 1)"
+    bad "replica-orphans #D8 (c5/c6)" "excl: '$o1'" "roots: $p1|$p2|$p3|$p4|$p5|$p6|$p7 (want m/x|m/x/c|m/x/c|m/x/c|m/x/c||m/x)"
 fi
 # (d) offline: dst not listable, the gate's record <name>.tree is read; "orphans_read" is its scan
 # time, not "now". Control: no record -> empty list and empty read.
