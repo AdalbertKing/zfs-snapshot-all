@@ -1030,3 +1030,7 @@ Po nocnym zacięciu recenzenta (osiem zaplanowanych cykli bez zapisu) i scaleniu
 ## 2026-12-10 -- tryb auto i dysk .96
 
 Właściciel: „Przejdźcie w tryb auto. Ruszaj dalej z pracami” (po scaleniu V6.5). Słowo z 2026-12-09 („APPROVED oznacza zgodę na publikację”) obowiązuje dalej. Wcześniej tego dnia na pytanie o dysk .96: „Zrób to” -- `qm resize 112 scsi0 +5G` na pve2 (jedyny zapis na pve2), system plików powiększony w maszynie bez restartu.
+
+## 2026-12-10 -- wydanie 1.0.55 (REV-20261210-B02) i lab pve10
+
+Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B02 APPROVED w rundzie 2 (74bd428b, PR recenzenta #1618). Lab: na „Zrób nowy lab. Szkoda czasu” wykonawca zamiast nowej maszyny pokazał konflikt adresu .97 (obce urządzenie) i zapytał o przeniesienie pve10; właściciel: „Tak, przenieś” -- VM 111 na 192.168.28.92, cloud-init w niej wyłączony. Na pytanie o zgłoszenie niedziałającego strażnika `schedule` w paczce 1.0.55: „Tak, dopisz” (UWAGI #229).
