@@ -360,6 +360,52 @@ case "$(uname -s)" in
 esac
 rm -rf "$HK"
 
+# .claude/hooks/merge-on-green.sh (Workflow V6.5 S9): the release PR #1611 was merged with the
+# coverage check red. A merge call passes only for one endpoint, bound to the checked head by
+# the payload's sha, with coverage SUCCESS and every other check green (PR #1614 review).
+MGH="$REPO/.claude/hooks/merge-on-green.sh"; HM="$(mktemp -d)"
+printf '#!/bin/bash\ncase "$2" in pulls/*) cat "%s/pr.json" ;; *check-runs*) cat "%s/runs.json" ;; esac\n' "$HM" "$HM" > "$HM/api"
+echo '{"head":{"sha":"5eedf00d"}}' > "$HM/pr.json"; echo '{"merge_method":"merge","sha":"5eedf00d"}' > "$HM/m.json"
+echo '{"merge_method":"merge","sha":"0ldhead0"}' > "$HM/old.json"; echo '{"merge_method":"merge"}' > "$HM/nosha.json"
+mg_runs() {   # <total_count> <name:status:conclusion>...
+    local t=$1 sep="" x; shift; printf '{"total_count":%s,"check_runs":[' "$t" > "$HM/runs.json"
+    for x in "$@"; do printf '%s{"name":"%s","status":"%s","conclusion":%s}' "$sep" "${x%%:*}" "$(echo "$x" | cut -d: -f2)" \
+        "$(c=$(echo "$x" | cut -d: -f3); [ "$c" = null ] && echo null || echo "\"$c\"")" >> "$HM/runs.json"; sep=,; done
+    echo ']}' >> "$HM/runs.json"
+}
+mg_rc() { printf '{"tool_input":{"command":%s}}' "$1" | MERGE_GUARD_API="$HM/api" bash "$MGH" >/dev/null 2>&1; echo $?; }
+MCOV="review coverage since the published release"; MCMD="\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\""
+mg_runs 3 "syntax:completed:success" "$MCOV:completed:success" "suite tui:completed:skipped"
+check "merge hook: every check green, coverage success, payload bound to the head -> allowed" "0" "$(mg_rc "$MCMD")"
+check "merge hook: a command that merges nothing is not looked at" "0" "$(mg_rc '"./test/gh-api.sh GET pulls/1611"')"
+check "merge hook: no payload file with a sha -> refused" "2:2" \
+      "$(mg_rc '"./test/gh-api.sh PUT pulls/1611/merge"'):$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/nosha.json\"")"
+check "merge hook: a payload sha that is not the checked head -> refused" "2" "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/old.json\"")"
+check "merge hook: two merge endpoints in one command -> refused" "2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json; ./test/gh-api.sh PUT pulls/1612/merge $HM/m.json\"")"
+# Round 2: the payload checked must be the one gh-api.sh sends (its third argument), and one
+# call merges one Pull Request -- so only the canonical call, alone, passes.
+check "merge hook: a second .json after the payload (gh-api.sh sends the first) -> refused" "2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/nosha.json $HM/m.json\"")"
+check "merge hook: the SAME endpoint twice in one command -> refused" "2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json; ./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\"")"
+check "merge hook: the canonical call piped or chained -> refused" "2:2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json | head -1\""):$(mg_rc "\"cd x && ./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\"")"
+check "merge hook: the canonical call with a timeout prefix -> allowed" "0" "$(mg_rc "\"timeout 90 ./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\"")"
+mg_runs 2 "syntax:completed:success" "$MCOV:completed:failure"
+check "merge hook: the coverage check red -> refused (the #1611 case)" "2" "$(mg_rc "$MCMD")"
+mg_runs 2 "syntax:completed:success" "$MCOV:completed:skipped"
+check "merge hook: the coverage check skipped is not coverage -> refused" "2" "$(mg_rc "$MCMD")"
+mg_runs 2 "syntax:in_progress:null" "$MCOV:completed:success"
+check "merge hook: a check still running -> refused" "2" "$(mg_rc "$MCMD")"
+mg_runs 1 "syntax:completed:success"
+check "merge hook: no coverage check yet (CI not scheduled) -> refused" "2" "$(mg_rc "$MCMD")"
+mg_runs 120 "syntax:completed:success" "$MCOV:completed:success"
+check "merge hook: more check runs than one page -> refused" "2" "$(mg_rc "$MCMD")"
+: > "$HM/pr.json"
+check "merge hook: the Pull Request cannot be read -> refused" "2" "$(mg_rc "$MCMD")"
+rm -rf "$HM"
+
 # --- summary -----------------------------------------------------------------
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

@@ -1,4 +1,4 @@
-# Workflow V6.4 — one procedure for Owner, Implementer and Reviewer
+# Workflow V6.5 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, least Owner involvement, no needless test runs,
 "ale najważniejsze jest przywrócenie komunikacji". History: `OWNER-DECISIONS.md` (2026-11-28).
@@ -17,8 +17,7 @@
   as one S8 question. Of two readings, the one with fewer steps that keeps S1 is right (noted in
   the mailbox, never asked).
 - Terms: **ledger** = the review states `test/reviewctl.sh` derives from `main`; **mailbox** = the
-  comments of issue #1383 (S3); **package** = one batch under one REV (S5); **code tree** = the
-  tree without the docs and Markdown that no suite reads, as `test/code-tree.sh` prints it (S6).
+  comments of issue #1383 (S3); **package** = one batch under one REV (S5); **code tree**: S6.
 
 ## S1. Not negotiable (product safety)
 
@@ -33,8 +32,7 @@
   operations, each with its own Owner authorisation.
 - Config, manifest, host and dataset names are data: never `eval`, never `source`.
 - Backward compatibility of deployed configs and crontabs.
-- No suite on the Windows box. `test/run.sh --bless` only after the output diff was read as an
-  intended contract change.
+- No suite on the Windows box. `test/run.sh --bless` only after its diff was read as intended.
 
 ## S2. Who decides what
 
@@ -78,14 +76,17 @@
   one `To: Reviewer -- ANSWER-NEEDED` note (REV, SHA); its verdict PR's note acknowledges it. An
   `ANSWER-NEEDED` or `INCOMPLETE` note (since 2026-12-05) stays an open order in #1383 until a
   later note of a trusted account has the line `Ack <order link> <Pull Request link>`.
+- **Stall watchdog** (hourly, S9): a move or open order without progress for 2 h (a repeated note is none): two `STALL` notes, then one to the Owner.
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
 1. Fetch `main`; read #1383 (table, SHA check of S3, open orders, **every page** of comments:
    `./test/gh-api.sh GET --all`), then every open Pull Request: merge each reviewer-only one green
    on that head, diagnose a red or skipped one. Then the rows. An unmerged verdict authorises no release.
-2. Resume an `INCOMPLETE` checkpoint addressed to you first, if #1383 lists one. Then do every row that is
-   yours, oldest first, to the end of the move (merged, read back in #1383).
+2. Resume first an `INCOMPLETE` checkpoint addressed to you: by its SHA, on its branch or PR (never
+   a second one), reusing its evidence. Then every row of yours, oldest first, to the end of the move
+   (merged, read back in #1383). **Before work on a REV**, write its checkpoint: `To: <you> --
+   INCOMPLETE`, line 2 `<REV> <sha8> <phase>: <next step>`; edit it only on a phase change or stop.
 3. No row of yours:
    - **Implementer:** finish what the Owner ordered, then **stop: the code is frozen.** Work
      starts only from an item the Owner named, a reproduced blocker (`OPEN -> Claude`), or a failure
@@ -94,16 +95,14 @@
    - **Reviewer:** nothing to review; say so with the `main` SHA read.
 4. Answer the mailbox notes addressed to you.
 5. A cycle **executes**; it ends in exactly one of: **DONE**, a fresh ledger shows no row of
-   yours; **PENDING-MERGE**, your move's Pull Request is open with CI running (the next cycle
-   finishes it; no second PR, no second verdict); **INCOMPLETE**, stopped before the move ends
-   (call budget, a hard limit, a failed tool): one note `To: <you> -- INCOMPLETE` with the reason,
-   REV/SHA and the next exact step; or the one S8 question. Your own work is never reported to
-   the Owner as a to-do. **Budget:** keep calls for the write and its read-back; read in batches
-   with bounded output, the oldest REV first in small pieces; reuse the evidence that exists.
+   yours; **PENDING-MERGE**, your move's PR open with CI running (the next cycle finishes it; no
+   second PR or verdict); **INCOMPLETE**, stopped before the move ends (budget, a limit, a failed
+   tool): the checkpoint (S4.2) updated with the reason; or the one S8 question. Only GitHub shows
+   the end (ledger, PR, Ack, CI), never a scheduler's "completed"; a scheduled prompt names no REV.
+   Own work is never an Owner to-do. **Budget:** calls kept for the write and its read-back;
+   bounded reads, oldest REV first, existing evidence reused.
 6. Report once, at the end: the outcome, one line per REV touched, `REV | SHA | state | whose
-   move`, the evidence links, then `Owner: nothing needed` or the S8 question.
-
-The Owner starts cycles and answers S8 questions. Nothing else is asked; no report proposes work.
+   move`, the evidence links, then `Owner: nothing needed` or the S8 question. No report proposes work.
 
 ## S5. A package: at most two moves when it is right
 
@@ -169,7 +168,7 @@ challenges the boundary in the **first** verdict.
 
 Evidence belongs to a **code tree**, not to a commit: the tree without the docs and Markdown
 that no suite reads (`test/code-tree.sh`; a docs path the graph maps to a suite counts as code).
-A suite result for the same code tree is never produced twice: a merge commit, a response, a
+A suite result for the same code tree is never produced twice, at release neither: a merge commit, a response, a
 verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 
 **Green for a Pull Request head** is both of:
@@ -200,7 +199,6 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
   blocks only as a named impacted suite with no result for this code tree, or a named
   `MANUAL / NOT RUN` item that S1 requires.
 - **Zero failures.** A known failure is fixed in the package or expected-fail with a backlog number.
-- No suite, battery or dry-run is repeated at release for a code tree that is already green.
 
 ## S7. Release
 
@@ -218,7 +216,8 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
    no GitHub credentials). rc 0 = published and lab hosts updated; rc 1 = not published; rc 3 =
    published, a lab host not proven updated (named); rc 4 = unknown, read the release `main` by
    hand before any retry. `--accept-open-review=REV-...` is passed only when the Owner names
-   those REVs.
+   those REVs. Before a release PR: `release/coverage-preflight.sh . origin/main`; rc 1 = first submit
+   what it names (for merged parallel packages: a batch, no code, published release..`main`).
 4. Lab hosts update at once; production follows its update cron. The host read-back goes into
    `docs/STAN.md` with the next package.
 
@@ -234,7 +233,8 @@ work. Routing, merges, repairs, test selection and readings of this file are nev
 
 - A written rule broken twice becomes a mechanism that refuses the wrong action in seconds: a
   hook in `.claude/hooks/`, a preflight in the tool, a CI check. It gets a regression test.
-- In force: the ledger and its one issue writer (`test/reviewctl.sh`, `test/ledger-issue.sh`,
-  `ledger-issue.yml`); `test/review-merge.sh`; the impacted-only matrix (`test/ci-suites.sh`);
-  the lab-only battery; the code-tree cache (`test/code-tree.sh`); the release gates and their
-  per-PR coverage preflight (`release/coverage-preflight.sh`); the line cap; the suites hook.
+- In force: the ledger, its one issue writer and stall watchdog (`test/reviewctl.sh`,
+  `test/ledger-issue.sh`, `test/review-watchdog.sh`, `ledger-issue.yml`); `test/review-merge.sh`;
+  the impacted-only matrix (`test/ci-suites.sh`); the lab-only battery; the code-tree cache
+  (`test/code-tree.sh`); the release gates and their per-PR coverage preflight
+  (`release/coverage-preflight.sh`); the line cap; the suites hook; the merge-on-green hook (session-local).

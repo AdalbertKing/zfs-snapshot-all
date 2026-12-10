@@ -30,12 +30,16 @@ on:
         description: why the writer runs (merge, or note -- a review-merge mailbox note)
         required: false
         default: merge
+  # Hourly, for the stall watchdog (V6.5): a stall is the absence of events, so no event starts it.
+  schedule:
+    - cron: "23 * * * *"
   issue_comment:
     types: [created]
 
 permissions:
   contents: read
   issues: write
+  pull-requests: read
 
 concurrency:
   group: ledger-issue
@@ -70,11 +74,38 @@ jobs:
               (if ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]") then "1" else "0" end),
               ((.body | split("\n"))[0] // "" | rtrimstr("\r")),
               ((.body | split("\n"))[1] // "" | rtrimstr("\r")),
-              ([.body | split("\n")[] | rtrimstr("\r") | select(startswith("Ack "))] | join(" "))
+              ([.body | split("\n")[] | rtrimstr("\r") | select(startswith("Ack "))] | join(" ")),
+              .updated_at
             ] | @tsv' > "$RUNNER_TEMP/comments.tsv" || : > "$RUNNER_TEMP/comments.tsv"
           ACK_REPO="$REPO" ./test/ledger-issue.sh "$RUNNER_TEMP/ledger.md" "$sha" \
             "$(date -u '+%Y-%m-%d %H:%M UTC'), run $RUN" "$RUNNER_TEMP/comments.tsv" "$count" > "$RUNNER_TEMP/issue.md"
           # An empty or cut-off body must never replace the table.
           grep -q '^<details><summary>Full ledger</summary>$' "$RUNNER_TEMP/issue.md"
           gh issue edit 1383 --repo "$REPO" --body-file "$RUNNER_TEMP/issue.md"
+          # The stall watchdog (WORKFLOW S3, V6.5; Reviewer, #1383 2026-12-10 and PR #1614): a move
+          # or an open order with no PROGRESS for two hourly runs gets a note. Progress besides the
+          # mailbox: a change on main to the REV's files, a new head commit of an open Pull Request
+          # naming it (the head's commit time, not the PR's updated_at, which any comment moves).
+          # A mailbox or Pull Request read that is not whole skips it: no false stall.
+          if [ "$(awk 'END { print NR }' "$RUNNER_TEMP/comments.tsv")" = "$count" ] \
+             && gh api --paginate "repos/$REPO/pulls?state=open" --jq '.[] | [.head.sha,
+                  ((.title + " " + .head.ref + " " + (.body // "")) | gsub("[\t\r\n]"; " "))] | @tsv' > "$RUNNER_TEMP/prs.tsv" \
+             && ( while IFS=$'\t' read -r hsha text; do
+                  t=$(gh api "repos/$REPO/commits/$hsha" --jq '.commit.committer.date') || exit 1
+                  printf '%s\t%s\n' "$t" "$text"
+                done ) < "$RUNNER_TEMP/prs.tsv" > "$RUNNER_TEMP/activity.tsv"; then
+            awk -F'|' '/^\| REV-/ { o = $4; gsub(/ /, "", o); if (o == "Reviewer" || o == "Claude") { r = $2; gsub(/ /, "", r); print r } }' \
+                "$RUNNER_TEMP/ledger.md" | while read -r rev; do
+              t=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd -- \
+                  "docs/internal/reviews/$rev.md" "docs/internal/reviews/responses/$rev.md")
+              [ -z "$t" ] || printf '%s\t%s\n' "$t" "$rev"
+            done >> "$RUNNER_TEMP/activity.tsv"
+            ./test/review-watchdog.sh "$RUNNER_TEMP/ledger.md" "$RUNNER_TEMP/comments.tsv" "$RUNNER_TEMP/activity.tsv" \
+                "$RUNNER_TEMP/issue.md" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$RUNNER_TEMP/stall"
+            for f in "$RUNNER_TEMP"/stall/*.md; do
+              if [ -e "$f" ]; then gh issue comment 1383 --repo "$REPO" --body-file "$f"; fi
+            done
+          else
+            echo "stall watchdog skipped: the mailbox or the open Pull Requests were not read whole" >> "$GITHUB_STEP_SUMMARY"
+          fi
           cat "$RUNNER_TEMP/issue.md" >> "$GITHUB_STEP_SUMMARY"
