@@ -1711,9 +1711,7 @@ STAMP = re.compile(r"^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d\S*\s+(-\s+)?")
 FAIL_LINE = re.compile(r"Refusing|ERROR|FATAL|[Ee]rror:|cannot |No matching family")
 # #102 (owner 2026-12-04): the media gate exports the disk after a failed copy too, and its
 # "exported ... can be unplugged" is then the run's last line -- a report, never the cause.
-# #R1 (2026-12-10): the gate's "medium in '<pool>': guid ..." after the import and
-# "exporting the medium in '<pool>': guid ..." before the export name the disk -- reports too.
-BENIGN = re.compile(r"^(exported '[^']*' -- the disk can be unplugged\.|(exporting the )?medium in '[^']*': guid .*)$")
+BENIGN = re.compile(r"^exported '[^']*' -- the disk can be unplugged\.$")
 def log_causes(keys):
     found, past = {}, {}
     files = [f for f in (E.get("DG_LOGS") or "").split() if os.path.isfile(f)]
