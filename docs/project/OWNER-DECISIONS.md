@@ -1022,3 +1022,11 @@ Właściciel: „#95 ma ostrzegać” (kreator ostrzega o innej wersji pakietu n
 ## 2026-12-10 -- wydanie 1.0.54 (REV-20261209-B04, B05, B06)
 
 Słowo z 2026-12-09: „APPROVED oznacza zgodę na publikację”. B04 APPROVED w rundzie 2 (87ea5dbb), B05 APPROVED (78bab4aa), B06 APPROVED (e2765a82), PR-y recenzenta #1607 i #1610.
+
+## 2026-12-10 -- Workflow V6.5 i ochrona gałęzi
+
+Po nocnym zacięciu recenzenta (osiem zaplanowanych cykli bez zapisu) i scaleniu #1611 przy czerwonej kontroli pokrycia (E174) właściciel: „Wpierw protokół” (V6.5 według propozycji recenzenta z #1383). Pytanie wykonawcy o wymaganą kontrolę pokrycia w ochronie gałęzi main: najpierw „Tak”, po wyjaśnieniu, że zadanie review-merge wpycha własny commit scalenia bez kontroli (#1400), na pytanie „Zostajemy przy hooku i skrypcie czekania, bez ochrony gałęzi?” -- „Tak”. Ochrony gałęzi nie ma; scalenia sesji pilnuje hook `merge-on-green.sh`. V6.5 scalone jako #1614 po trzech rundach kontroli recenzenta.
+
+## 2026-12-10 -- tryb auto i dysk .96
+
+Właściciel: „Przejdźcie w tryb auto. Ruszaj dalej z pracami” (po scaleniu V6.5). Słowo z 2026-12-09 („APPROVED oznacza zgodę na publikację”) obowiązuje dalej. Wcześniej tego dnia na pytanie o dysk .96: „Zrób to” -- `qm resize 112 scsi0 +5G` na pve2 (jedyny zapis na pve2), system plików powiększony w maszynie bez restartu.

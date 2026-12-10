@@ -2459,6 +2459,7 @@ UPDATE_STATE_DIR="${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}"
 PREV_REV_FILE="$UPDATE_STATE_DIR/previous-revision"
 UPDATE_HOLD_FILE="$UPDATE_STATE_DIR/update-hold"
 GRANT_DATASETS_FILE="$UPDATE_STATE_DIR/grant-datasets"
+APPLIED_REV_FILE="$UPDATE_STATE_DIR/applied-revision"
 
 # Fails closed: a symlinked or group/world-writable state directory is treated
 # as untrustworthy and stops the caller rather than being used anyway. Every
@@ -2751,6 +2752,10 @@ apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not appli
         return 1
     fi
     log "applied $rev to the host (deploy.sh rc=0, output in $UPDATE_STATE_DIR/last-apply.log)"
+    # The revision the host was last applied at, which the "already at" path compares (#228).
+    # A failed write costs one more deploy.sh next hour, nothing else.
+    write_state_file "$APPLIED_REV_FILE" "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" \
+        || warn "could not record the applied revision at $APPLIED_REV_FILE -- the next run applies again"
     return 0
 }
 
@@ -2790,6 +2795,13 @@ do_self_update() {
     # not a failure (acceptance criterion: report, don't overwrite state).
     if [ "$current" = "$target" ]; then
         [ -n "$dirty" ] && warn "$REPO_DIR has uncommitted changes -- nothing to update, but this is worth a look: git -C $REPO_DIR status"
+        # #228: a revision the host was not applied at is applied again (see update-control.sh).
+        if [ ! -e "$UPDATE_STATE_DIR/no-auto-apply" ] \
+           && [ "$(read_state_file "$APPLIED_REV_FILE" 2>/dev/null)" != "$current" ]; then
+            log "already at $(printf '%.8s' "$current"), but the host was not applied at it (the last deploy.sh failed, or the record predates it) -- applying again"
+            apply_repo_to_host "re-apply" "$(printf '%.8s' "$current")" || return 1
+            return 0
+        fi
         log "already at $(printf '%.8s' "$current") -- nothing to update"
         return 0
     fi

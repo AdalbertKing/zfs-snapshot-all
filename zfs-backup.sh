@@ -15361,7 +15361,12 @@ cmd_activate_client() {
     [ "$plan_only" -eq 1 ] && [ "$regen" -eq 0 ] && [ "$edit_profile_given" -eq 0 ] && [ "$edit_src_given" -eq 0 ] \
         && [ "$(record_get "$(client_conf_path "$name")" RUX_MODE 2>/dev/null)" = snaponly ] && _so_plan=1
     if [ "$regen" -eq 0 ] && [ "$_so_plan" -eq 0 ] && { [ "$edit_profile_given" -eq 1 ] || [ "$edit_src_given" -eq 1 ] || [ "$plan_only" -eq 1 ]; }; then
-        die "activate-client: --profile/--source-profile change an installed relationship -- that is edit-relation NAME"
+        # #227 (lab, 2026-12-09): --plan alone was answered with "--profile/--source-profile
+        # change ...", naming options nobody had given. Name what was given.
+        if [ "$edit_profile_given" -eq 0 ] && [ "$edit_src_given" -eq 0 ]; then
+            die "activate-client: --plan has no preview for a relationship with a copy -- a change of an installed relationship is previewed with: edit-relation ${name:-NAME} --profile=NAME --plan. Nothing was changed."
+        fi
+        die "activate-client: --profile/--source-profile change an installed relationship -- that is edit-relation ${name:-NAME}. Nothing was changed."
     fi
     local cpath; cpath=$(client_conf_path "$name")
     [ -r "$cpath" ] || die "no client '$name' -- run add-client first"

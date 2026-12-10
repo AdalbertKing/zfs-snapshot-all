@@ -1260,5 +1260,43 @@ else
     bad "deploy.sh #165: missing rpool/ROOT/pve-1 on an ext4 root" "ext4: $o165e" "zfs: $o165z"
 fi
 
+
+# --- #228. A FAILED APPLY IS RETRIED AT THE SAME REVISION ---------------------
+#
+# Lab .96, 1.0.54 (2026-12-10): the checkout moved, deploy.sh failed (the delegated account's
+# pull hit a full disk), and every later hourly run said "already at ... nothing to update" --
+# the account stayed on the old release with no retry. The revision the host was APPLIED at is
+# now recorded, and the "already at" path applies again until it matches.
+pair=$(mk_scenario re228); R_CLONE=${pair#*|}
+S228="$WORK/state-re228"; mkdir -p "$S228"; chmod 700 "$S228"
+rm -f "$R_CLONE-applied"
+REPO_DIR="$R_CLONE" UPDATE_STATE_DIR="$S228" STUB_DEPLOY_RC=7 bash "$DEPLOY" --self-update >/dev/null 2>&1; rc1=$?
+out2="$(REPO_DIR="$R_CLONE" UPDATE_STATE_DIR="$S228" bash "$DEPLOY" --self-update 2>&1)"; rc2=$?
+m2=$(wc -l < "$R_CLONE-applied" 2>/dev/null || echo 0)
+out3="$(REPO_DIR="$R_CLONE" UPDATE_STATE_DIR="$S228" bash "$DEPLOY" --self-update 2>&1)"; rc3=$?
+m3=$(wc -l < "$R_CLONE-applied" 2>/dev/null || echo 0)
+if [ "$rc1" -ne 0 ] && [ "$rc2" -eq 0 ] && [ "$m2" -eq 2 ] && printf '%s' "$out2" | grep -q 'not applied at it.*applying again' \
+   && [ "$(cat "$S228/applied-revision" 2>/dev/null)" = "$(head_of "$R_CLONE")" ]; then
+    ok "#228: deploy.sh failed after the checkout moved -> the next run at the same revision applies again and records it"
+else
+    bad "#228: deploy.sh failed after the checkout moved -> the next run at the same revision applies again and records it" \
+        "rc1=$rc1 rc2=$rc2 marks=$m2 applied=$(cat "$S228/applied-revision" 2>/dev/null)" "out2_tail=$(printf '%s' "$out2" | tail -2)"
+fi
+if [ "$rc3" -eq 0 ] && [ "$m3" -eq 2 ] && printf '%s' "$out3" | grep -q 'nothing to update'; then
+    ok "#228: once applied, the next run at the same revision deploys nothing"
+else
+    bad "#228: once applied, the next run at the same revision deploys nothing" "rc3=$rc3 marks=$m3" "out3_tail=$(printf '%s' "$out3" | tail -2)"
+fi
+pair=$(mk_scenario re228off); RO_CLONE=${pair#*|}
+S228o="$WORK/state-re228off"; mkdir -p "$S228o"; chmod 700 "$S228o"
+rm -f "$RO_CLONE-applied"
+REPO_DIR="$RO_CLONE" UPDATE_STATE_DIR="$S228o" STUB_DEPLOY_RC=7 bash "$DEPLOY" --self-update >/dev/null 2>&1
+: > "$S228o/no-auto-apply"
+out="$(REPO_DIR="$RO_CLONE" UPDATE_STATE_DIR="$S228o" bash "$DEPLOY" --self-update 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(wc -l < "$RO_CLONE-applied")" -eq 1 ] && printf '%s' "$out" | grep -q 'nothing to update'; then
+    ok "#228: with no-auto-apply the failed revision is not re-applied (the opt-out keeps its meaning)"
+else
+    bad "#228: with no-auto-apply the failed revision is not re-applied" "rc=$rc marks=$(wc -l < "$RO_CLONE-applied")" "out_tail=$(printf '%s' "$out" | tail -2)"
+fi
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]

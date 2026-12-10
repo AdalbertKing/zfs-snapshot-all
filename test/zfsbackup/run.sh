@@ -2903,6 +2903,25 @@ for _a226 in "--yes" "--plan"; do
     fi
 done
 
+# #227 (lab, 2026-12-09): activate-client NAME --plan on a relationship with a copy was refused
+# with "--profile/--source-profile change ...", naming options nobody had given. --plan alone
+# names --plan and points at edit-relation NAME --profile=NAME --plan; --profile keeps its line.
+CL7="$WORK/activate-plan"; mkdir -p "$CL7/clients"
+printf 'CLIENT_NAME=fzr\nRUX_MODE=pull\nSTATE=active\nCLIENT_TARGET=fz/bk\nREQUESTED_DATASETS=fz/src/data\nPROFILE=full\n' > "$CL7/clients/fzr.conf"
+out=$( bash -c "set -u; source '$ZFSBACKUP'; CLIENTS_DIR='$CL7/clients'; cmd_activate_client fzr --plan" 2>&1 ); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "\-\-plan has no preview" \
+   && printf '%s' "$out" | grep -q "edit-relation fzr --profile=NAME --plan" && ! printf '%s' "$out" | grep -q "\-\-source-profile"; then
+    ok "#227 activate-client --plan alone: the refusal names --plan, not --profile"
+else
+    bad "#227 activate-client --plan alone: the refusal names --plan, not --profile" "rc=$rc out=$out"
+fi
+out=$( bash -c "set -u; source '$ZFSBACKUP'; CLIENTS_DIR='$CL7/clients'; flag_profile() { :; }; cmd_activate_client fzr --profile=full" 2>&1 ); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "change an installed relationship -- that is edit-relation fzr"; then
+    ok "#227 activate-client --profile: still refused toward edit-relation NAME"
+else
+    bad "#227 activate-client --profile: still refused toward edit-relation NAME" "rc=$rc out=$out"
+fi
+
 # #95 (owner 2026-12-09): the source package's revision against the collector's own.
 # Short ids at different lengths are the same commit; equal RELEASE-OF is the same code;
 # an unknown side is null (no warning), not false.
@@ -15556,7 +15575,8 @@ fi
 
 # The flags belong to edit-relation: activate-client alone must not take them.
 out=$(bash "$ZFSBACKUP" activate-client x --profile=d30 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'that is edit-relation NAME'; then
+# #227 (2026-12-10): the refusal now names the relationship instead of the word NAME.
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'that is edit-relation x\.'; then
     ok "editrel: activate-client --profile without edit-relation is refused before anything is read"
 else
     bad "editrel: activate-client accepted --profile" "rc=$rc" "$out"
