@@ -265,6 +265,24 @@ bounded_export() {
 }
 pool_guid() { zpool get -H -o value guid "$POOL" 2>/dev/null; }
 
+# #R1 (2026-12-10): with two disks in rotation the run log must say WHICH disk took the copy.
+# One line, as much as the system can tell: the pool GUID (the identity the gate already
+# checks), and for its first device the model and serial from lsblk and the device path.
+# A file or loop device has no model or serial; then only the GUID and the path. Read-only,
+# and never a reason to fail.
+medium_desc() {   # <guid> -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"
+    local _mg="$1" _mdev="" _mpk="" _mms=""
+    _mdev="$(zpool list -v -H -P "$POOL" 2>/dev/null | awk '$1 ~ /^\/dev\// { print $1; exit }')"
+    if [ -n "$_mdev" ] && command -v lsblk >/dev/null 2>&1; then
+        _mpk="$(lsblk -ndo PKNAME "$_mdev" 2>/dev/null | head -1)"
+        _mms="$(lsblk -ndo MODEL,SERIAL "${_mpk:+/dev/$_mpk}${_mpk:-$_mdev}" 2>/dev/null | head -1 \
+            | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')"
+    fi
+    printf 'guid %s' "${_mg:-unreadable}"
+    [ -z "$_mms" ] || printf ', disk %s' "$_mms"
+    [ -z "$_mdev" ] || printf ' (%s)' "$_mdev"
+}
+
 # THE SCRUB OF THE MEDIUM (owner note #29, 2026-11-29: every 30 days by itself, after a good
 # copy; since #191 the export waits for the scrub to end -- the 60-minute limit with a pause
 # lost the progress of a long scrub every night). docs/project/DESIGN-MEDIA-SCRUB-2026-11-29.md. Lab the same day (ZFS 2.1.11 and
@@ -438,9 +456,12 @@ scan_guid() {
         inpool && $1=="id:" { print $2; exit }'
 }
 
-# The newest snapshot of the replica family on the source root. This is what a
-# successful run has just put on the medium, and what a later run compares
-# against to decide whether that medium is still current.
+# The newest snapshot of the replica family on the source root, read after a successful
+# run, and what a later run compares against to decide whether that medium is still
+# current. It is a point on the SOURCE, not a list of what was sent (#R2, 2026-12-10): the
+# engine's -E/-X filters are not applied here, so with an empty prefix (a passive replica)
+# it can name a snapshot the engine excluded. Only the skip check reads it, and a passive
+# replica never skips (skip_record_kept).
 newest_source_snap() {   # [dataset] -- defaults to the first source
     local _nds="${1:-$SOURCE}"
     [ -n "$_nds" ] && has_family || return 1
@@ -1621,6 +1642,7 @@ guid=%s
     else
         say "imported '$POOL' for '$LABEL' -- this run will export it again when it is done."
     fi
+    say "medium in '$POOL': $(medium_desc "$_ag")"
     publish_guid "$_ag"
     emit imported; exit 0
     ;;
@@ -1774,6 +1796,7 @@ detach)
             export_record refused; emit export_refused_identity; exit 2
         fi
     fi
+    say "exporting the medium in '$POOL': $(medium_desc "$(pool_guid)")"
     bounded_export; _erc=$?
     if [ "$_erc" -eq 0 ]; then
         rm -f "$OURS" "$EXPORTREC" 2>/dev/null || :
