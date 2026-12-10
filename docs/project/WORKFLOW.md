@@ -76,7 +76,7 @@
   one `To: Reviewer -- ANSWER-NEEDED` note (REV, SHA); its verdict PR's note acknowledges it. An
   `ANSWER-NEEDED` or `INCOMPLETE` note (since 2026-12-05) stays an open order in #1383 until a
   later note of a trusted account has the line `Ack <order link> <Pull Request link>`.
-- **Stall watchdog** (hourly, S9): a move's row no note, `main` change or PR named for 2 h: two `STALL` notes, then one to the Owner.
+- **Stall watchdog** (hourly, S9): a move or open order without progress for 2 h (a repeated note is none): two `STALL` notes, then one to the Owner.
 
 ## S4. The work cycle (what "sprawdź", "check", "dalej" or a schedule means)
 
@@ -237,4 +237,4 @@ work. Routing, merges, repairs, test selection and readings of this file are nev
   `test/ledger-issue.sh`, `test/review-watchdog.sh`, `ledger-issue.yml`); `test/review-merge.sh`;
   the impacted-only matrix (`test/ci-suites.sh`); the lab-only battery; the code-tree cache
   (`test/code-tree.sh`); the release gates and their per-PR coverage preflight
-  (`release/coverage-preflight.sh`); the line cap; the suites hook; the merge-on-green hook.
+  (`release/coverage-preflight.sh`); the line cap; the suites hook; the merge-on-green hook (session-local).

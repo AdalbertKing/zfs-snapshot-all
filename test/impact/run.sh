@@ -361,11 +361,12 @@ esac
 rm -rf "$HK"
 
 # .claude/hooks/merge-on-green.sh (Workflow V6.5 S9): the release PR #1611 was merged with the
-# coverage check red. A command naming pulls/<n>/merge passes only when the head's every check
-# run is green and the coverage check is among them. Over a stand-in API (MERGE_GUARD_API).
+# coverage check red. A merge call passes only for one endpoint, bound to the checked head by
+# the payload's sha, with coverage SUCCESS and every other check green (PR #1614 review).
 MGH="$REPO/.claude/hooks/merge-on-green.sh"; HM="$(mktemp -d)"
 printf '#!/bin/bash\ncase "$2" in pulls/*) cat "%s/pr.json" ;; *check-runs*) cat "%s/runs.json" ;; esac\n' "$HM" "$HM" > "$HM/api"
-echo '{"head":{"sha":"5eedf00d"}}' > "$HM/pr.json"
+echo '{"head":{"sha":"5eedf00d"}}' > "$HM/pr.json"; echo '{"merge_method":"merge","sha":"5eedf00d"}' > "$HM/m.json"
+echo '{"merge_method":"merge","sha":"0ldhead0"}' > "$HM/old.json"; echo '{"merge_method":"merge"}' > "$HM/nosha.json"
 mg_runs() {   # <total_count> <name:status:conclusion>...
     local t=$1 sep="" x; shift; printf '{"total_count":%s,"check_runs":[' "$t" > "$HM/runs.json"
     for x in "$@"; do printf '%s{"name":"%s","status":"%s","conclusion":%s}' "$sep" "${x%%:*}" "$(echo "$x" | cut -d: -f2)" \
@@ -373,12 +374,19 @@ mg_runs() {   # <total_count> <name:status:conclusion>...
     echo ']}' >> "$HM/runs.json"
 }
 mg_rc() { printf '{"tool_input":{"command":%s}}' "$1" | MERGE_GUARD_API="$HM/api" bash "$MGH" >/dev/null 2>&1; echo $?; }
-MCOV="review coverage since the published release"; MCMD='"./test/gh-api.sh PUT pulls/1611/merge m.json"'
+MCOV="review coverage since the published release"; MCMD="\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\""
 mg_runs 3 "syntax:completed:success" "$MCOV:completed:success" "suite tui:completed:skipped"
-check "merge hook: every check green, coverage included -> allowed" "0" "$(mg_rc "$MCMD")"
+check "merge hook: every check green, coverage success, payload bound to the head -> allowed" "0" "$(mg_rc "$MCMD")"
 check "merge hook: a command that merges nothing is not looked at" "0" "$(mg_rc '"./test/gh-api.sh GET pulls/1611"')"
+check "merge hook: no payload file with a sha -> refused" "2:2" \
+      "$(mg_rc '"./test/gh-api.sh PUT pulls/1611/merge"'):$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/nosha.json\"")"
+check "merge hook: a payload sha that is not the checked head -> refused" "2" "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/old.json\"")"
+check "merge hook: two merge endpoints in one command -> refused" "2" \
+      "$(mg_rc "\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json; ./test/gh-api.sh PUT pulls/1612/merge $HM/m.json\"")"
 mg_runs 2 "syntax:completed:success" "$MCOV:completed:failure"
 check "merge hook: the coverage check red -> refused (the #1611 case)" "2" "$(mg_rc "$MCMD")"
+mg_runs 2 "syntax:completed:success" "$MCOV:completed:skipped"
+check "merge hook: the coverage check skipped is not coverage -> refused" "2" "$(mg_rc "$MCMD")"
 mg_runs 2 "syntax:in_progress:null" "$MCOV:completed:success"
 check "merge hook: a check still running -> refused" "2" "$(mg_rc "$MCMD")"
 mg_runs 1 "syntax:completed:success"
