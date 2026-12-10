@@ -1293,7 +1293,8 @@ fi
 pair=$(mk_scenario re228dirty); RD_CLONE=${pair#*|}
 S228d="$WORK/state-re228dirty"; mkdir -p "$S228d"; chmod 700 "$S228d"
 git -C "$RD_CLONE" pull -q --ff-only origin main >/dev/null 2>&1
-printf 'echo UNREVIEWED >> "${_d}-unreviewed"\n' >> "$RD_CLONE/deploy.sh"
+# Before the stub's own `exit`, right after the line that sets _d.
+sed -i '/^_d=/a echo UNREVIEWED >> "${_d}-unreviewed"' "$RD_CLONE/deploy.sh"
 rm -f "$RD_CLONE-applied" "$RD_CLONE-unreviewed"
 out="$(REPO_DIR="$RD_CLONE" UPDATE_STATE_DIR="$S228d" bash "$DEPLOY" --self-update 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ] && [ ! -e "$RD_CLONE-unreviewed" ] && [ ! -e "$RD_CLONE-applied" ] && [ ! -e "$S228d/applied-revision" ] \
