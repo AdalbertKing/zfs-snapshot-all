@@ -125,6 +125,10 @@ case "$*" in
   # the two listings (unset = nothing printed); TREE_SNAP_RC makes the snapshot listing fail.
   *"list -H -p -o name,used -t filesystem,volume -r"*) [ -n "${TREE_DS:-}" ] && cat "$TREE_DS"; exit 0 ;;
   *"list -H -p -o name,creation -t snapshot -r"*) [ -n "${TREE_SNAPS:-}" ] && cat "$TREE_SNAPS"; exit "${TREE_SNAP_RC:-0}" ;;
+  # B07 round 3: record_fed's two reads -- the copy (datasets and snapshots, with guid) and the
+  # source's snapshots with guid. FED_COPY / FED_SRC = files; FED_SRC_RC makes the second fail.
+  *"list -H -p -o name,guid -t filesystem,volume,snapshot -r"*) [ -n "${FED_COPY:-}" ] && cat "$FED_COPY"; exit 0 ;;
+  *"list -H -p -o name,guid -t snapshot -r"*) [ -n "${FED_SRC:-}" ] && cat "$FED_SRC"; exit "${FED_SRC_RC:-0}" ;;
   # The pre-check walks the subtree, finds each dataset's newest snapshot of the
   # replica family, and asks how much has been written since it. SRC_TREE lists
   # the subtree, SRC_SNAP is the family snapshot (empty = none, the first-seed
@@ -2572,6 +2576,33 @@ if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && [ ! -e "$STATE/hd.tree" ] && [ !
     ok "#D8 (c): forget removes hd.tree and hd.fed (B07 round 2: the record of what the replica wrote)"
 else
     bad "#D8 (c): forget removes hd.tree" "rc=$rc left: $(ls "$STATE"/hd.* 2>/dev/null)"
+fi
+hd_reset
+# B07 round 3 (design e06a0abf, ruled ACCEPTED-WITH-CHANGE): a good copy's detach records, while
+# the pool is imported and the run record held, what it provably received -- per object. The copy
+# rotpool/replica/tank/src holds: replica_s1 (the source's guid: recorded), replica_s2 (another
+# guid than the source's: not), @mine (not the family: not) and a child x with no snapshot (not).
+# (d) exactly D + S of replica_s1; (e) a failing source read leaves hd.fed as it was and says so;
+# (f) a failed copy records nothing. Old code: no hd.fed is ever written by the gate.
+printf 'rotpool/replica/tank/src\t500\nrotpool/replica/tank/src@replica_s1\t901\nrotpool/replica/tank/src@replica_s2\t902\nrotpool/replica/tank/src@mine\t903\nrotpool/replica/tank/src/x\t501\n' > "$TMPD/fed.copy"
+printf 'tank/src@replica_s1\t901\ntank/src@replica_s2\t999\ntank/src@mine\t903\n' > "$TMPD/fed.src"
+fed_want="$(printf 'D\t11111111\t500\trotpool/replica/tank/src\nS\t11111111\t500\t901\trotpool/replica/tank/src@replica_s1')"
+hd_reset; DATASETS="$DATASETS rotpool/replica/tank/src"; hd_up
+FED_COPY="$TMPD/fed.copy" FED_SRC="$TMPD/fed.src" hd_det
+if [ "$rc" = 0 ] && [ "$(cat "$STATE/hd.fed" 2>/dev/null)" = "$fed_want" ] && [ "$(cat "$STATE/hd.dst" 2>/dev/null)" = rotpool/replica ]; then
+    ok "B07 r3 (d): a good copy's detach records per object what it received -- the dataset by guid and only the snapshot whose guid is the source's"
+else
+    bad "B07 r3 (d): record_fed" "rc=$rc fed: $(cat "$STATE/hd.fed" 2>/dev/null) dst: $(cat "$STATE/hd.dst" 2>/dev/null) out: $out"
+fi
+cp "$STATE/hd.fed" "$TMPD/fed.before" 2>/dev/null
+hd_up; FED_COPY="$TMPD/fed.copy" FED_SRC="$TMPD/fed.src" FED_SRC_RC=1 hd_det
+r_e="$rc"; cmp -s "$TMPD/fed.before" "$STATE/hd.fed"; c_e=$?
+hd_reset; DATASETS="$DATASETS rotpool/replica/tank/src"; hd_up
+out="$(FED_COPY="$TMPD/fed.copy" FED_SRC="$TMPD/fed.src" g detach rotpool hd --source tank/src --prefix replica_ --engine-rc 1)"
+if [ "$r_e" = 0 ] && [ "$c_e" = 0 ] && [ ! -e "$STATE/hd.fed.new" ] && [ ! -e "$STATE/hd.fed" ]; then
+    ok "B07 r3 (e)(f): a failing source read keeps hd.fed byte for byte; a failed copy records nothing"
+else
+    bad "B07 r3 (e)(f)" "rc=$r_e same=$c_e left: $(ls "$STATE"/hd.* 2>/dev/null)"
 fi
 hd_reset
 
