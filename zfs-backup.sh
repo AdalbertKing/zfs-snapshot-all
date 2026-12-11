@@ -8209,6 +8209,11 @@ snaponly_tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_
                         case "$v" in ''|*[!0-9]*|0*) fail "--keep='$v' -- a whole number above 0 (a snaponly tier has no copy elsewhere)" ;; esac
                         r=$(tiers_sec_field "$wf" "$hp" retain)
                         [ -n "$r" ] || fail "tier '$key' has no retention line in $hp -- nothing to set a number on"
+                        # #D10 (site-B 2026-12-11): an AGE tier (-h768, the short source retention)
+                        # kept its letter -- --keep=1 became -h1. Refused, as in tiers_apply_ops.
+                        case "${r:1:1}" in
+                            [hdwmy]) fail "tier '$key' holds an AGE ($r), not a count -- --keep=$v would make it -${r:1:1}$v. Say which: --retain=-$(printf '%s' "${r:1:1}" | tr 'hdwmy' 'HDWMY')$v (count) or --retain=-${r:1:1}$v (age)" ;;
+                        esac
                         sec="$hp"; field=retain; v="-${r:1:1}$v" ;;
                     --retain=*)
                         case "$v" in -[HDWMYhdwmy][0-9]*) ;; *) fail "--retain='$v' -- like -D7 (count) or -d14 (age)" ;; esac
