@@ -11,7 +11,7 @@ when they change how the tool is used.
 - `set-tiers --keep=N` on a tier holding an age in another unit (yearly `-h768` under the short
   source retention) made it `-h1`: the yearly tier pruned after an hour. Refused now, naming
   `--retain=-Y1` (count) and `--retain=-h1` (age); the tier's own unit (`-w4` -> `-w6`) is unchanged.
-- Change relationship: under the short source retention, Schedule -> Manual no longer opens the
+- Change relationship: under the short source retention, Schedule -> Set manually no longer opens the
   count table (it says N h and how to return to counts); changing N is refused when a dataset of
   the relationship has no archive, by name. The new-relationship plan names each such dataset.
 - A passive relationship has no source retention: no "Retencja źródła" row or window in the GUI,
