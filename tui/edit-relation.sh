@@ -374,6 +374,14 @@ harm_flow() {
     # Pseudoszablony "@rel" (cel) i "@rel-src" (źródło) w kształcie, który czytają tabela i
     # okno źródła: rel_tiers pisze je z configu (rt.json) i zsumowanych zmian tabeli.
     : >"$TMPD/rargs"; printf '%s\n' ${P_RARGS[@]+"${P_RARGS[@]}"} | grep . >"$TMPD/rargs.acc"; rel_tiers
+    # #D10 (site-B 2026-12-11): przy krótkiej retencji źródła każdy szczebel trzyma WIEK (-h<N>).
+    # Tabela pokazywała "PŁASKI, roczne 1" i zapisywała liczbę przez --keep, z której wychodziło
+    # -h1 (roczne kasowane po godzinie). Tu tabela się nie otwiera: liczbę godzin zmienia pozycja
+    # "Krótka retencja źródła", powrót do liczb sztuk -- wybór szablonu.
+    if [ "$SNAPONLY" -eq 1 ] && [ -n "$FP_CUR_N" ]; then
+        wt --title "$(T 'Harmonogram i retencja')" --msgbox "$(Tv 'Źródło ma krótką retencję: $FP_CUR_N h na wszystkich szczeblach (każda migawka żyje tyle godzin).\n\nLiczbę godzin zmienisz w pozycji "Krótka retencja źródła".\nPowrót do liczb sztuk (godzinowe 24, dobowe 7...): Harmonogram -> wybierz szablon; retencja szczebli wróci do liczb szablonu.' '$FP_CUR_N' "$FP_CUR_N")" 13 "$W"
+        return 0
+    fi
     local SAVE_P="${PROFILE:-}" SAVE_S="${CUR_S:-}"
     PROFILE="@rel"; CUR_S="@rel-src"; SRCKEEP=""
     local nsrc; nsrc=$("$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1],encoding="utf-8")).get("source",[])))' "$TMPD/rt.json")
@@ -1108,12 +1116,19 @@ while :; do
         if [ -z "$FP_ANS" ] || [ "$FP_ANS" = "$FP_CUR_N" ]; then
             if [ -n "$P_FP" ]; then P_TIERS=(); P_FP=""; fi     # cofnij czekającą zmianę N
             if [ -z "$FP_ANS" ] && [ -n "$FP_CUR_N" ]; then
-                wt --title "$(T 'Krótka retencja źródła')" --msgbox "$(T 'Puste pole nie zmienia retencji. Inną retencję źródła ustawisz w Harmonogram -> Ręcznie (liczby szczebli) albo wybierając szablon.')" 10 "$W"
+                wt --title "$(T 'Krótka retencja źródła')" --msgbox "$(T 'Puste pole nie zmienia retencji. Żeby wyłączyć krótką retencję i wrócić do liczb sztuk, wybierz szablon (Harmonogram -> szablon): retencja szczebli wróci do liczb szablonu.')" 10 "$W"
             fi
             continue 2
         fi
         "$ZB" show-tiers "$NAME" --json >"$TMPD/fp.json" 2>"$TMPD/fp.err" || {
             wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(tail -3 "$TMPD/fp.err")" 10 "$W"; continue 2; }
+        # #D10 (site-B 2026-12-11): krótka retencja jest na całą relację. Dataset bez archiwum
+        # (kopii pasywnej na tym hoście) zostałby z N godzinami historii -- odmowa z nazwą.
+        _fpun="$(fp_unarchived "$(cut -f5 "$TMPD/st.tsv" | tr ',' ' ')")"
+        if [ -n "$_fpun" ]; then
+            wt --title "$(T 'Krótka retencja źródła -- odmowa')" --msgbox "$(Tv 'Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\n\n  $_fpun\n\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.' '$_fpun' "$_fpun" '$FP_ANS' "$FP_ANS")" 14 "$W"
+            continue 2
+        fi
         mapfile -t RARGS < <(fp_ops "$TMPD/fp.json" "$FP_ANS")
         if [ "${#RARGS[@]}" -eq 0 ]; then
             wt --title "$(T 'Krótka retencja źródła')" --msgbox "$(T 'Relacja nie ma szczebla z migawkami -- nic do zmiany.')" 8 "$W"; continue 2

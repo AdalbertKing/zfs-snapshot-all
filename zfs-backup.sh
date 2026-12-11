@@ -8402,6 +8402,13 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
                             ''|*[!0-9]*|0*) fail "--keep='$v' -- a whole number above 0 (0 only at the source)" ;;
                         esac
                         r=$(rb_get "$key" "$side" retain 2>/dev/null) || fail "tier '$key' counts nothing on the $side side -- nothing to set a number on"
+                        # #D10 (site-B 2026-12-11): --keep is a COUNT. A tier that holds an AGE
+                        # (-h768: the short source retention) kept its letter, so --keep=1 became
+                        # -h1 -- the yearly tier pruned after one hour. Refused: the caller says
+                        # which it means, --retain=-Y1 (count) or --retain=-h72 (age).
+                        case "${r:1:1}" in
+                            [hdwmy]) fail "tier '$key' on the $side side holds an AGE ($r), not a count -- --keep=$v would make it -${r:1:1}$v. Say which: --retain=-$(printf '%s' "${r:1:1}" | tr 'hdwmy' 'HDWMY')$v (count) or --retain=-${r:1:1}$v (age)" ;;
+                        esac
                         rb_set "$key" "$side" retain "-${r:1:1}$v" ;;
                     --retain=*)
                         case "$v" in -[HDWMYhdwmy][0-9]*) ;; *) fail "--retain='$v' -- like -D7 (count) or -d14 (age)" ;; esac

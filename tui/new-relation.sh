@@ -1495,9 +1495,11 @@ summary_text() {
         echo "$(Tv 'Źródło: krótka retencja $FASTPRUNE h -- każda migawka żyje tyle godzin, czyszczenie co godzinę; bez monitorów szczebli rzadszych niż $FASTPRUNE h -- ich wiek pilnuje archiwum. Bez kopii pasywnej na kolektorze starszych migawek nie będzie nigdzie.' '$FASTPRUNE' "$FASTPRUNE")"
         # Warunek uczciwości (projekt fastprune): archiwum = kopia pasywna NA TYM HOŚCIE, której
         # źródło obejmuje te datasety (replika pvesr ląduje pod tą samą nazwą).
-        local _arc; _arc="$(fp_archives)"
-        if [ -n "$_arc" ]; then echo "$(Tv 'Archiwum na tym hoście: $_arc (kopia pasywna).' '$_arc' "$_arc")"
-        else echo "$(Tv 'UWAGA: na tym hoście NIE MA kopii pasywnej z ${B_ROOT[*]} -- załóż ją (kopia lokalna, Pasywnie), zanim migawki starsze niż $FASTPRUNE h znikną.' '${B_ROOT[*]}' "${B_ROOT[*]}" '$FASTPRUNE' "$FASTPRUNE")"; fi
+        local _arc _un; _arc="$(fp_archives)"; _un="$(fp_unarchived "${B_ROOT[*]}")"
+        [ -z "$_arc" ] || echo "$(Tv 'Archiwum na tym hoście: $_arc (kopia pasywna).' '$_arc' "$_arc")"
+        # #D10: per dataset -- przy mieszanej relacji (rpool/data z archiwum, rpool/ROOT bez) plan
+        # mówił "Archiwum: ..." i milczał o tym, który dataset zostanie z N godzinami historii.
+        [ -z "$_un" ] || echo "$(Tv 'UWAGA: bez archiwum (kopii pasywnej na tym hoście): $_un -- załóż ją (kopia lokalna, Pasywnie), zanim migawki starsze niż $FASTPRUNE h znikną; inaczej tych datasetów nie będzie nigdzie starszych niż $FASTPRUNE h.' '$_un' "$_un" '$FASTPRUNE' "$FASTPRUNE")"
     fi
     if [ "$MODE" = snaponly ] || [ "$NOCOPY" -eq 1 ]; then :    # bez kopii: prefiksy nie dotyczą
     elif [ -n "$EXFAM" ]; then echo "$(T 'Pomijane migawki z prefiksami:') ${EXFAM//,/, }."
