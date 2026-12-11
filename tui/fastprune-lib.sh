@@ -17,7 +17,7 @@
 fp_ask() {
     local v="$1" ask bad
     if [ "${2:-}" = edit ]; then
-        ask="$(T 'Ile godzin żyje na źródle każda migawka (wszystkie szczeble). Puste = bez zmiany.\nCzyszczenie co godzinę; monitor zostaje tylko szczeblom częstszym niż ta liczba --\nwieku rzadszych pilnuje archiwum (kopia pasywna z repliki na kolektorze).')"
+        ask="$(T 'Ile godzin żyje na źródle każda migawka (wszystkie szczeble). Puste = bez zmiany.\nCzyszczenie co godzinę; monitor zostaje tylko szczeblom częstszym niż ta liczba --\nwieku rzadszych pilnuje archiwum (kopia pasywna z repliki na kolektorze).\nWyłączenie: Harmonogram -> szablon (liczby sztuk z szablonu).')"
         bad="$(T 'Liczba godzin: same cyfry, puste = bez zmiany.')"
     else
         ask="$(T 'Ile godzin żyje na źródle każda migawka (wszystkie szczeble). Puste = wyłączone.\nCzyszczenie co godzinę; monitor zostaje tylko szczeblom częstszym niż ta liczba --\nwieku rzadszych pilnuje archiwum (kopia pasywna z repliki na kolektorze).')"
@@ -44,6 +44,28 @@ fp_ask() {
     done
 }
 
+
+# #D10 (site-B 2026-12-11): fp_unarchived "<dataset> <dataset>..." -> te z nich (przecinek+spacja),
+# których nie obejmuje żadna aktywna kopia pasywna na tym hoście (archiwum krótkiej retencji:
+# replika pvesr ląduje pod tą samą nazwą, kopia pasywna bierze ją dalej). Obejmuje = źródło kopii
+# to ten dataset albo jego przodek. rpool/data z archiwum -- tak; rpool/ROOT bez -- wypisany.
+# Nieczytelny status: wszystkie wypisane (bez dowodu archiwum nie ma).
+fp_unarchived() {
+    "$ZB" status --json 2>/dev/null | "$PY" -c '
+import sys, json
+want = [d for d in sys.argv[1].split() if d and d != "-"]
+try:
+    rels = json.load(sys.stdin).get("relations", [])
+except Exception:
+    rels = None
+src = []
+for r in rels or []:
+    if r.get("state") == "removed" or str(r.get("passive") or "") != "1" or (r.get("peer_host") or "-") not in ("", "-"):
+        continue
+    src += [s.rsplit(":", 1)[-1] for s in (r.get("sources") or [])]
+out = [d for d in want if rels is None or not any(d == s or d.startswith(s + "/") for s in src)]
+print(", ".join(out))' "$1" 2>/dev/null | tr -d '\r'
+}
 
 # U136 / REV-20261104-187 runda 3: krótka retencja źródła czytana z CONFIGU relacji (show-tiers),
 # nie z ukrytego szablonu: N, gdy każdy szczebel z migawkami trzyma `retain = -h<N>` (to samo N)

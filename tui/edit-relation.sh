@@ -64,12 +64,14 @@ try:
 except Exception:
     st = {}
 with open(tmpd + "/st.tsv", "w", encoding="utf-8", newline="\n") as f:
-    f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (st.get("state") or "-", st.get("profile") or "-", st.get("source_profile") or "-",
+    f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (st.get("state") or "-", st.get("profile") or "-", st.get("source_profile") or "-",
                                         st.get("peer_host") or "-",
                                         # "konto@host:dataset" -> "dataset" (sam dataset do drzewa)
                                         ",".join(x.rsplit(":", 1)[-1] for x in (st.get("sources") or [])) or "-",
                                         "1" if (str(st.get("passive") or "") == "1" or st.get("mode") == "sync") else "0",
-                                        st.get("client_target") or "-", st.get("mode") or "-", st.get("local_user") or "-"))
+                                        st.get("client_target") or "-", st.get("mode") or "-", st.get("local_user") or "-",
+                                        # #D10-2: sama pasywność (MIRROR obejmuje też lustro sync)
+                                        "1" if str(st.get("passive") or "") == "1" else "0"))
 d = json.load(open(sys.argv[2], encoding="utf-8"))
 rows = []
 with open(tmpd + "/prof.json.tiers", "w", encoding="utf-8", newline="\n") as tf, \
@@ -103,7 +105,7 @@ geom
 info "$T_CHG" "$(T 'Czytam relację i szablony...')"
 "$ZB" status "$NAME" --json >"$TMPD/st.json" 2>/dev/null
 load_lists || { wt --title "$(T 'Szablony niedostępne')" --msgbox "$(T 'Lista szablonów nie odpowiedziała:\n')$(tail -3 "$TMPD/prof.err")" 12 "$W"; exit 1; }
-IFS=$'\t' read -r STATE CUR_P CUR_S PEER SRCS MIRROR TGT RMODE ACCT_U <"$TMPD/st.tsv" || { STATE=-; CUR_P=-; CUR_S=-; PEER=-; SRCS=-; MIRROR=0; TGT=-; RMODE=-; ACCT_U=-; }
+IFS=$'\t' read -r STATE CUR_P CUR_S PEER SRCS MIRROR TGT RMODE ACCT_U PASV <"$TMPD/st.tsv" || { STATE=-; CUR_P=-; CUR_S=-; PEER=-; SRCS=-; MIRROR=0; TGT=-; RMODE=-; ACCT_U=-; PASV=0; }
 ACCT_U="${ACCT_U%$'\r'}"
 # MIGAWKI ZDALNIE (snaponly, REV-20261017-152 runda 3; właściciel 2026-10-18: ta sama
 # ścieżka 'e' co każda relacja). Szablon JEST tu retencją źródła (celu nie ma), więc
@@ -374,10 +376,19 @@ harm_flow() {
     # Pseudoszablony "@rel" (cel) i "@rel-src" (źródło) w kształcie, który czytają tabela i
     # okno źródła: rel_tiers pisze je z configu (rt.json) i zsumowanych zmian tabeli.
     : >"$TMPD/rargs"; printf '%s\n' ${P_RARGS[@]+"${P_RARGS[@]}"} | grep . >"$TMPD/rargs.acc"; rel_tiers
+    # #D10 (site-B 2026-12-11): przy krótkiej retencji źródła każdy szczebel trzyma WIEK (-h<N>).
+    # Tabela pokazywała "PŁASKI, roczne 1" i zapisywała liczbę przez --keep, z której wychodziło
+    # -h1 (roczne kasowane po godzinie). Tu tabela się nie otwiera: liczbę godzin zmienia pozycja
+    # "Krótka retencja źródła", powrót do liczb sztuk -- wybór szablonu.
+    if [ "$SNAPONLY" -eq 1 ] && [ -n "$FP_CUR_N" ]; then
+        wt --title "$(T 'Harmonogram i retencja')" --msgbox "$(Tv 'Źródło ma krótką retencję: $FP_CUR_N h na wszystkich szczeblach (każda migawka żyje tyle godzin).\n\nLiczbę godzin zmienisz w pozycji "Krótka retencja źródła".\nPowrót do liczb sztuk (godzinowe 24, dobowe 7...): Harmonogram -> wybierz szablon; retencja szczebli wróci do liczb szablonu.' '$FP_CUR_N' "$FP_CUR_N")" 13 "$W"
+        return 0
+    fi
     local SAVE_P="${PROFILE:-}" SAVE_S="${CUR_S:-}"
     PROFILE="@rel"; CUR_S="@rel-src"; SRCKEEP=""
     local nsrc; nsrc=$("$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1],encoding="utf-8")).get("source",[])))' "$TMPD/rt.json")
     [ "$NOCOPY" -eq 1 ] && nsrc=0   # #78: szczeble źródła SĄ tabelą, drugiego okna nie ma
+    [ "${PASV:-0}" = 1 ] && nsrc=0   # #D10-2: pasywna -- źródła nie czyści, retencji źródła nie ma
     if [ -n "$only_src" ]; then
         if [ "$nsrc" -eq 0 ]; then
             wt --title "$(T 'Retencja źródła')" --msgbox "$(T 'Źródło tej relacji nie ma własnej retencji (czyści je tylko cel).')" 8 "$W"
@@ -421,7 +432,7 @@ harm_flow() {
         # gdy tabela celu je zmieniała (cel 14, źródło dalej 30). MIRR = te same liczby dla źródła
         # w szczeblach, w których źródło trzymało dziś tyle samo co cel; okno źródła (SARGS) po nich.
         local -a MIRR=()
-        [ "$SNAPONLY" -eq 1 ] || [ "$NOCOPY" -eq 1 ] || [ "${#RARGS[@]}" -eq 0 ] \
+        [ "$SNAPONLY" -eq 1 ] || [ "$NOCOPY" -eq 1 ] || [ "${PASV:-0}" = 1 ] || [ "${#RARGS[@]}" -eq 0 ] \
             || mapfile -t MIRR < <(mirror_src_ops "$TMPD/rt.json" "${RARGS[@]}" ${SARGS[@]+"${SARGS[@]}"})
         ARGV=("$ZB" set-tiers "$NAME" ${RARGS[@]+"${RARGS[@]}"} ${MIRR[@]+"${MIRR[@]}"} ${SARGS[@]+"${SARGS[@]}"})
         info "$T_CHG" "$(T 'Liczę plan (cały config przez generator)...')"
@@ -932,7 +943,9 @@ while :; do
     if [ "$PEER" != - ]; then er_row adres "$(T Źródło)" "$_ep${P_HOST:+ -> $P_HOST $_zm}" "$([ -n "$P_HOST" ] && echo 1 || echo 0)"; fi
     er_row dane "$(T Datasety)" "$_ds$_dsp" "$([ -n "$_dsp" ] && echo 1 || echo 0)"
     er_row harmon "$(T Harmonogram)" "$_sz" "$({ [ "${#P_EDIT[@]}" -gt 0 ] && [ -z "$P_FP" ]; } || [ "${#P_RARGS[@]}" -gt 0 ] && echo 1 || echo 0)"
-    case "$_rodzaj" in backup|"kopia lokalna")
+    # #D10-2 (właściciel 2026-12-11): relacja pasywna (PASV=1) nie robi i nie czyści migawek
+    # źródła -- retencji "u źródła" nie ma, więc i wiersza nie ma (set-tiers też odmawia).
+    [ "${PASV:-0}" = 1 ] || case "$_rodzaj" in backup|"kopia lokalna")
         er_row srcret "$(T 'Retencja źródła')" "$_sr" "$([ "${#P_SARGS[@]}" -gt 0 ] && echo 1 || echo 0)" ;; esac
     # U136: fastprune migawek zdalnych -- N i szablon bazowy ze znacznika w opisie szablonu relacji.
     if [ "$SNAPONLY" -eq 1 ]; then
@@ -1108,12 +1121,19 @@ while :; do
         if [ -z "$FP_ANS" ] || [ "$FP_ANS" = "$FP_CUR_N" ]; then
             if [ -n "$P_FP" ]; then P_TIERS=(); P_FP=""; fi     # cofnij czekającą zmianę N
             if [ -z "$FP_ANS" ] && [ -n "$FP_CUR_N" ]; then
-                wt --title "$(T 'Krótka retencja źródła')" --msgbox "$(T 'Puste pole nie zmienia retencji. Inną retencję źródła ustawisz w Harmonogram -> Ręcznie (liczby szczebli) albo wybierając szablon.')" 10 "$W"
+                wt --title "$(T 'Krótka retencja źródła')" --msgbox "$(T 'Puste pole nie zmienia retencji. Żeby wyłączyć krótką retencję i wrócić do liczb sztuk, wybierz szablon (Harmonogram -> szablon): retencja szczebli wróci do liczb szablonu.')" 10 "$W"
             fi
             continue 2
         fi
         "$ZB" show-tiers "$NAME" --json >"$TMPD/fp.json" 2>"$TMPD/fp.err" || {
             wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(tail -3 "$TMPD/fp.err")" 10 "$W"; continue 2; }
+        # #D10 (site-B 2026-12-11): krótka retencja jest na całą relację. Dataset bez archiwum
+        # (kopii pasywnej na tym hoście) zostałby z N godzinami historii -- odmowa z nazwą.
+        _fpun="$(fp_unarchived "$(cut -f5 "$TMPD/st.tsv" | tr ',' ' ')")"
+        if [ -n "$_fpun" ]; then
+            wt --title "$(T 'Krótka retencja źródła -- odmowa')" --msgbox "$(Tv 'Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\n\n  $_fpun\n\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.' '$_fpun' "$_fpun" '$FP_ANS' "$FP_ANS")" 14 "$W"
+            continue 2
+        fi
         mapfile -t RARGS < <(fp_ops "$TMPD/fp.json" "$FP_ANS")
         if [ "${#RARGS[@]}" -eq 0 ]; then
             wt --title "$(T 'Krótka retencja źródła')" --msgbox "$(T 'Relacja nie ma szczebla z migawkami -- nic do zmiany.')" 8 "$W"; continue 2
@@ -1136,7 +1156,7 @@ while :; do
         P_TIERS=("${RARGS[@]}"); P_RARGS=(); P_SARGS=(); P_EDIT=(); P_FP="$FP_ANS"
         continue 2
     fi
-    if [ "$step" -eq 2 ] && { [ "$SNAPONLY" -eq 1 ] || [ "$NOCOPY" -eq 1 ]; }; then
+    if [ "$step" -eq 2 ] && { [ "$SNAPONLY" -eq 1 ] || [ "$NOCOPY" -eq 1 ] || [ "${PASV:-0}" = 1 ]; }; then
         # Bez okna "w źródle kopii": szablon relacji snaponly sam jest retencją źródła.
         # #158 (lab 2026-12-06): migawki lokalne (bez celu) też -- źródło jest jedyną stroną,
         # więc okno "TUTAJ (cel) / U ŹRÓDŁA" i ostrzeżenie "nadpisze liczby w źródle" nie mają

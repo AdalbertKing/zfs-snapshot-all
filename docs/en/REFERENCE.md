@@ -1150,6 +1150,15 @@ The rules:
   prunes run send minute + 20 and source prunes send minute + 40. Per-section
   `send_schedule_<tier>` and `prune_schedule_<tier>` override the block's values.
 - `zfs-backup.sh show-tiers NAME`, `set-tiers` and `edit-relation` read and change these blocks.
+- `set-tiers --keep=N` changes the number and keeps the retention letter (`-w4` with `--keep=6` gives
+  `-w6`). It refuses when the tier holds an age in another unit (yearly `-h768` from the short
+  source retention: `--keep=1` would give `-h1`); say `--retain=-Y1` (count) or `--retain=-h1` (age).
+- A passive relationship (`PASSIVE=1`, `snapget -e`) neither makes nor prunes the source's snapshots:
+  `set-tiers` refuses `--src-tier`, `--add-src-tier` and `--drop-src-tier`, and the GUI shows no
+  "Source retention" for it.
+- The short source retention (GUI, remote snapshots) covers every dataset of the relationship.
+  Changing N is refused when a dataset has no archive (a passive copy on this host); the window
+  names it. Back to counts: Schedule -> choose a template.
 
 ### Section types
 

@@ -833,7 +833,6 @@
 "Ile godzin żyje na źródle każda migawka (wszystkie szczeble). Puste = wyłączone.\\nCzyszczenie co godzinę; monitor zostaje tylko szczeblom częstszym niż ta liczba --\\nwieku rzadszych pilnuje archiwum (kopia pasywna z repliki na kolektorze).": "How many hours every snapshot lives on the source (all tiers). Empty = off.\\nPruning every hour; only tiers more frequent than this keep their monitor --\\nthe age of the rarer ones is watched by the archive (a passive copy of the replica on the collector).",
 "Liczba godzin: same cyfry, puste = wyłączone.": "Number of hours: digits only, empty = off.",
 "Liczba godzin: same cyfry, puste = bez zmiany.": "Number of hours: digits only, empty = no change.",
-"Ile godzin żyje na źródle każda migawka (wszystkie szczeble). Puste = bez zmiany.\\nCzyszczenie co godzinę; monitor zostaje tylko szczeblom częstszym niż ta liczba --\\nwieku rzadszych pilnuje archiwum (kopia pasywna z repliki na kolektorze).": "How many hours every snapshot lives on the source (all tiers). Empty = no change.\\nPruning every hour; only tiers more frequent than this keep their monitor --\\nthe age of the rarer ones is watched by the archive (a passive copy of the replica on the collector).",
 "Za mało": "Too few",
 "Najmniej 4 godziny: replika pvesr co 2 h musi zdążyć przenieść migawkę dwa razy.": "At least 4 hours: a pvesr replica every 2 h must get to carry the snapshot twice.",
 "Mniej niż doba": "Less than a day",
@@ -850,7 +849,6 @@
 "Nowe zadania tej relacji (dotychczasowe zostają bez zmian):": "New jobs of this relation (the existing ones stay unchanged):",
 "Nie mogę zrobić kopii obecnego szablonu $PROFILE -- nic nie zmieniono.": "Cannot back up the current template $PROFILE -- nothing was changed.",
 "Archiwum na tym hoście: $_arc (kopia pasywna).": "Archive on this host: $_arc (passive copy).",
-"UWAGA: na tym hoście NIE MA kopii pasywnej z ${B_ROOT[*]} -- załóż ją (kopia lokalna, Pasywnie), zanim migawki starsze niż $FASTPRUNE h znikną.": "WARNING: this host has NO passive copy of ${B_ROOT[*]} -- create one (local copy, Passive) before snapshots older than $FASTPRUNE h are gone.",
 "Na $HOST są już migawki naszej rodziny:\\n$facts\\n\\nSkąd się tu wzięły? Najczęściej przynosi je replikacja Proxmox (pvesr)\\nz drugiego węzła, rzadziej robi je inna relacja. Świeże (sprzed 1-2 godz.)\\nznaczą, że ktoś je wciąż robi.\\n\\nPrzyjmuję: kopia bierze te migawki; na źródle nic nie tworzy ani nie kasuje.\\nResztki: nikt ich już nie robi -- kopia robi własne; stare z czasem znikną.": "$HOST already has snapshots of our family:\\n$facts\\n\\nWhere do they come from? Most often a Proxmox replica (pvesr) brings them\\nfrom the other node; less often another relation makes them. Fresh ones\\n(1-2 h old) mean someone still makes them.\\n\\nTake them: the copy takes these snapshots; it creates or deletes nothing.\\nLeftovers: nobody makes them any more -- the copy makes its own,\\nthe old ones age out.",
 "Przynosi je pvesr albo robi inna relacja -- przyjmuję je": "A pvesr replica brings them or another relation makes them -- take them",
 "Nikt ich już nie robi (resztki) -- robię własne": "Nobody makes them any more (leftovers) -- make our own",
@@ -925,7 +923,6 @@
 "Relacja '$RNAME' wycofana (rc=0).": "Relation '$RNAME' undone (rc=0).",
 "Relacja '$RNAME' NIE wycofana do końca -- co zostało, mówi dziennik.": "Relation '$RNAME' NOT fully undone -- the log says what is left.",
 "%s. Krótka retencja źródła:": "%s. Short source retention:",
-"Puste pole nie zmienia retencji. Inną retencję źródła ustawisz w Harmonogram -> Ręcznie (liczby szczebli) albo wybierając szablon.": "An empty field does not change the retention. Set a different source retention in Schedule -> Manual (the tier numbers) or by choosing a template.",
 "Relacja nie ma szczebla z migawkami -- nic do zmiany.": "The relationship has no tier that takes snapshots -- nothing to change.",
 "Enter okno   ": "Enter window   ",
 "Tak, teraz": "Yes, now",
@@ -986,5 +983,11 @@
 "ostatnia migawka %s": "newest snapshot %s",
 "bez migawek": "no snapshots",
 "odczyt nośnika: teraz": "medium read: now",
-"odczyt nośnika: %s (ostatnie odłączenie)": "medium read: %s (last detach)"
+"odczyt nośnika: %s (ostatnie odłączenie)": "medium read: %s (last detach)",
+"Ile godzin żyje na źródle każda migawka (wszystkie szczeble). Puste = bez zmiany.\\nCzyszczenie co godzinę; monitor zostaje tylko szczeblom częstszym niż ta liczba --\\nwieku rzadszych pilnuje archiwum (kopia pasywna z repliki na kolektorze).\\nWyłączenie: Harmonogram -> szablon (liczby sztuk z szablonu).": "How many hours every snapshot lives on the source (all tiers). Empty = no change.\\nPruning every hour; only tiers more frequent than this keep their monitor --\\nthe age of the rarer ones is watched by the archive (a passive copy of the replica on the collector).\\nTo turn it off: Schedule -> template (counts from the template).",
+"Puste pole nie zmienia retencji. Żeby wyłączyć krótką retencję i wrócić do liczb sztuk, wybierz szablon (Harmonogram -> szablon): retencja szczebli wróci do liczb szablonu.": "An empty field changes nothing. To turn the short retention off and go back to counts, choose a template (Schedule -> template): the tiers' retention returns to the template's counts.",
+"UWAGA: bez archiwum (kopii pasywnej na tym hoście): $_un -- załóż ją (kopia lokalna, Pasywnie), zanim migawki starsze niż $FASTPRUNE h znikną; inaczej tych datasetów nie będzie nigdzie starszych niż $FASTPRUNE h.": "WARNING: no archive (passive copy on this host) for: $_un -- create one (local copy, Passive) before snapshots older than $FASTPRUNE h disappear; otherwise nothing of these datasets older than $FASTPRUNE h will exist anywhere.",
+"Źródło ma krótką retencję: $FP_CUR_N h na wszystkich szczeblach (każda migawka żyje tyle godzin).\\n\\nLiczbę godzin zmienisz w pozycji \"Krótka retencja źródła\".\\nPowrót do liczb sztuk (godzinowe 24, dobowe 7...): Harmonogram -> wybierz szablon; retencja szczebli wróci do liczb szablonu.": "The source has a short retention: $FP_CUR_N h on every tier (each snapshot lives that many hours).\\n\\nChange the hours in \"Short source retention\".\\nBack to counts (hourly 24, daily 7...): Schedule -> choose a template; the tiers' retention returns to the template's counts.",
+"Krótka retencja źródła -- odmowa": "Short source retention -- refused",
+"Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\\n\\n  $_fpun\\n\\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.": "The short retention applies to every dataset of the relationship, and these have no archive (passive copy on this host):\\n\\n  $_fpun\\n\\nThey would keep $FP_ANS h of history and have no copy anywhere. Nothing was changed. Create a copy for them first, or remove them from this relationship."
 }

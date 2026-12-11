@@ -4340,8 +4340,8 @@ d["relations"].append({"name": "arch-hdd", "state": "active", "peer_host": "", "
 json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
 FPO2=$(nr_run "$FPA" NR_TREE="$NRTK|goto:hdd/backups,enter" NR_STATUS="$FPST"); FPW2="$(cat "$NR/wt.log")"; rm -f "$FPST"
-if has "$FPW" 'UWAGA: na tym hoście NIE MA kopii pasywnej z hdd/test-kreator' && ! has "$FPW" 'Archiwum na tym hoście:' \
-   && has "$FPW2" 'Archiwum na tym hoście: arch-hdd (kopia pasywna).' && ! has "$FPW2" 'NIE MA kopii pasywnej'; then
+if has "$FPW" 'UWAGA: bez archiwum (kopii pasywnej na tym hoście): hdd/test-kreator' && ! has "$FPW" 'Archiwum na tym hoście:' \
+   && has "$FPW2" 'Archiwum na tym hoście: arch-hdd (kopia pasywna).' && ! has "$FPW2" 'bez archiwum'; then
     ok "new-relation U136: plan fastprune mowi, czy na tym hoscie jest archiwum (kopia pasywna obejmujaca datasety) -- nazywa ja albo ostrzega"
 else
     bad "new-relation U136: archiwum w planie" "$(printf '%s' "$FPW" | grep -oE '(UWAGA: na tym|Archiwum na tym)[^~]{0,120}' | head -2)" "$(printf '%s' "$FPW2" | grep -oE '(UWAGA: na tym|Archiwum na tym)[^~]{0,120}' | head -2)"
@@ -7021,7 +7021,7 @@ cat > "$ER/bin/zb" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "${NR_DIR:?}/zb.log"
 case "$1" in
-    status)         echo '{"relations":[{"name":"r1","state":"'"${ER_STATE:-active}"'","mode":"'"${ER_MODE:-}"'","profile":"'"${ER_PROFILE:-d7h24}"'","source_profile":"","peer_host":"'"${ER_PEER-192.168.28.99}"'","active_endpoint":"'"${ER_EP:-192.168.28.99:22}"'","installed_endpoint":"192.168.28.99:22","passive":"'"${ER_MIRROR:-0}"'","sources":["root@192.168.28.99:hdd/data"]}]}' ;;
+    status)         echo '{"relations":[{"name":"r1","state":"'"${ER_STATE:-active}"'","mode":"'"${ER_MODE:-}"'","profile":"'"${ER_PROFILE:-d7h24}"'","source_profile":"","peer_host":"'"${ER_PEER-192.168.28.99}"'","active_endpoint":"'"${ER_EP:-192.168.28.99:22}"'","installed_endpoint":"192.168.28.99:22","passive":"'"${ER_MIRROR:-0}"'","client_target":"'"${ER_TGT:-}"'","sources":["root@192.168.28.99:hdd/data"]}'"${ER_ARC:+,{\"name\":\"arc\",\"state\":\"active\",\"peer_host\":\"\",\"passive\":\"1\",\"sources\":[\"$ER_ARC\"]\}}"']}' ;;
     activate)       echo ">>> atrapa: activate" ;;
     list-profiles)  cat "${ER_PROFILES:-${NR_FIX:?}/list-profiles.json}" ;;
     save-profile)   [ -n "${ER_FPFILE:-}" ] && echo "nadpisany (atrapa save-profile)" > "$ER_FPFILE"; echo "save-profile: ok (atrapa)" ;;
@@ -7436,7 +7436,8 @@ json.dump({"name": "r1", "mode": "remote", "config": "/x.conf", "source": [],
           open(sys.argv[2] + "/st.json", "w", encoding="utf-8"))
 PYEOF
 ERFPW='set-tiers r1 --tier=hourly --retain=-h24 --prune-schedule=7 * * * * --tier=daily --retain=-h24 --prune-schedule=7 * * * * --monitor-warn= --monitor-crit='
-erfp() { ER_MODE=snaponly ER_ST_JSON="$ERFP/st.json" ER_FPFILE="$ERFP/fp.conf" er_run "$@"; }
+# #D10: archiwum hdd/data (kopia pasywna na tym hoscie) -- bez niego zmiana N jest odmawiana.
+erfp() { ER_ARC="${ER_ARC-hdd/data}" ER_MODE=snaponly ER_ST_JSON="$ERFP/st.json" ER_FPFILE="$ERFP/fp.conf" er_run "$@"; }
 ERFPA=$(ER_PROFILE=relacja-r1-fastprune ER_PROFILES="$ERFP/profiles.json" erfp "0${T}fastprune
 0${T}24
 0${T}wykonaj
@@ -7476,7 +7477,39 @@ if has "$ERFPAW" '48 godz. -- wszystkie szczeble' && has "$ERFPAW" 'Puste = bez 
 else
     bad "edit-relation U136/REV-187 r3 fastprune z configu" "A: $(grep -E '^(set-tiers|save-profile|delete-profile|edit-relation)' <<<"$ERFPAZ" | cut -c1-300)" "A2: $(grep -E '^(set-tiers|save-profile|edit-relation)' <<<"$ERFPA2Z" | cut -c1-200)" "B: $(grep -E '^(set-tiers|save-profile)' <<<"$ERFPBZ")" "C: $(grep -E -- '--yes' <<<"$ERFPCZ")" "E: $(grep -E '^set-tiers' <<<"$ERFPEZ") / $(printf '%s' "$ERFPEW" | grep -c 'gen-cron.sh refused')" "plik: $(cat "$ERFP/fp.conf")" "D: $(printf '%s' "$ERFPDW" | grep -c 'Krótka retencja źródła')"
 fi
+# #D10 (site-B 2026-12-11): (F) archiwum obejmuje inny dataset (hdd/other), nie hdd/data -- zmiana N
+# odmowiona, okno nazywa hdd/data, zadnego set-tiers. (G) Harmonogram -> Recznie przy krotkiej
+# retencji (48 h): zamiast tabeli liczb (z ktorej wychodzilo --keep=1 -> -h1) okno mowi "48 h"
+# i jak wrocic do liczb; zadnej tabeli, zadnego set-tiers. Kontrola: na main F robi set-tiers,
+# G otwiera tabele.
+ERFPF=$(ER_ARC=hdd/other erfp "0${T}fastprune
+0${T}24
+0${T}
+1${T}
+"); ERFPFW="$(cat "$ER/wt.log")"; ERFPFZ="$(cat "$ER/zb.log")"
+ERFPG=$(erfp "0${T}harmon
+0${T}__manual__
+0${T}
+1${T}
+"); ERFPGW="$(cat "$ER/wt.log")"; ERFPGZ="$(cat "$ER/zb.log")"
+if has "$ERFPFW" 'Krótka retencja źródła -- odmowa' && has "$ERFPFW" '  hdd/data' && ! grep -q '^set-tiers' <<<"$ERFPFZ" \
+   && has "$ERFPGW" 'Źródło ma krótką retencję: 48 h' && ! has "$ERFPGW" 'MIGAWKI NA ŹRÓDLE' && ! grep -q '^set-tiers' <<<"$ERFPGZ"; then
+    ok "edit-relation #D10: krotka retencja -- dataset bez archiwum = odmowa z nazwa; Harmonogram->Recznie nie otwiera tabeli liczb (48 h i droga powrotu do liczb)"
+else
+    bad "edit-relation #D10 krotka retencja: archiwum / tabela liczb" "F: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPFW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPFZ" | cut -c1-120)" "G: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPGW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPGZ" | cut -c1-120)"
+fi
 rm -rf "$ERFP"
+# #D10-2 (wlasciciel 2026-12-11): kopia lokalna PASYWNA (passive=1) nie robi i nie czysci migawek
+# zrodla -- karta nie ma wiersza "Retencja źródła"; kontrola: ta sama kopia niepasywna go ma.
+ERPV=$(ER_PEER=- ER_TGT=hdd/kopie ER_MIRROR=1 er_run "1${T}
+"); ERPVW="$(grep -F 'Co zmienić?' "$ER/wt.log" | head -1)"
+ERPN=$(ER_PEER=- ER_TGT=hdd/kopie er_run "1${T}
+"); ERPNW="$(grep -F 'Co zmienić?' "$ER/wt.log" | head -1)"
+if [ -n "$ERPVW" ] && ! has "$ERPVW" 'Retencja źródła' && has "$ERPNW" 'Retencja źródła'; then
+    ok "edit-relation #D10-2: kopia lokalna pasywna -- karta bez 'Retencja źródła'; niepasywna (kontrola) ja ma"
+else
+    bad "edit-relation #D10-2 pasywna: wiersz retencji zrodla" "pasywna: $(printf '%s' "$ERPVW" | cut -c1-400)" "niepasywna: $(printf '%s' "$ERPNW" | cut -c1-400)"
+fi
 # U65: 'c' w oknie relacji (EDIT_DO=config) = od razu edit-config, bez karty zmian.
 EROUT=$(EDIT_DO=config er_run ""); ERRC=$?
 if grep -qx 'edit-config r1' "$ER/zb.log" && ! grep -qF 'Co zmienić?' "$ER/wt.log"; then

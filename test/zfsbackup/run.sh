@@ -18230,6 +18230,24 @@ if [ -z "$fp_r" ]; then
 else
     bad "REV-187 r3 short source retention from the config" "$fp_r"
 fi
+# #D10 (site-B 2026-12-11): --keep=N on a tier that holds an AGE in ANOTHER unit kept the letter --
+# under the short retention (-h24) the GUI's "monthly 1" became -h1, pruned after an hour. Now
+# refused, naming both readings; the config stays byte for byte. --retain=-M1 (a count) still goes
+# through. The tier's own unit (weekly -w4, --keep=6 -> -w6) stays allowed: REV-187 above.
+# Negative control: on main the --keep=1 run succeeds and monthly reads -h1.
+d10_r=""
+cp "$ED/vt.nostale" "$ED/vt.conf"
+if so_st_run --tier=monthly --keep=1 --yes > "$ED/vt.out" 2>&1; then d10_r="$d10_r [--keep=1 on -h24 accepted: monthly=$(f_src monthly retain)]"; fi
+grep -q "holds an AGE in another unit (-h24).*--retain=-M1 (count) or --retain=-h1 (age)" "$ED/vt.out" || d10_r="$d10_r [refusal text: $(grep -m1 FATAL "$ED/vt.out")]"
+cmp -s "$ED/vt.nostale" "$ED/vt.conf" || d10_r="$d10_r [the refusal changed the config]"
+if so_st_run --tier=monthly --retain=-M1 --yes > "$ED/vt.out" 2>&1; then
+    [ "$(f_src monthly retain)" = "-M1" ] || d10_r="$d10_r [--retain=-M1 gave $(f_src monthly retain)]"
+else d10_r="$d10_r [--retain=-M1 refused: $(tail -1 "$ED/vt.out")]"; fi
+if [ -z "$d10_r" ]; then
+    ok "#D10 set-tiers --keep on an age tier (-h24): refused with both readings, config unchanged; --retain=-M1 sets the count"
+else
+    bad "#D10 set-tiers --keep on an age tier" "$d10_r"
+fi
 # EXPORT / IMPORT (owner campaign 2026-10-18: export refused "not supported yet").
 # The replay is add-client --snaponly with the host and the source datasets, then
 # activate -- never --mode=snaponly (add-client refuses it beside --snaponly), never

@@ -8186,6 +8186,20 @@ snaponly_show_tiers_json() {   # <config> <name> -> the "target":[...],"source":
 # same tier. --method, --add-tier and --drop-tier work as on a copy relationship, in these
 # sections (REV-20261104-187 round 1): the config is the policy, no template is read.
 # Dies (working copy removed) on a refusal.
+# #D10 (site-B 2026-12-11): --keep=N sets the NUMBER of the tier's retention and keeps its
+# letter. On weekly -w4 that is right (--keep=6 -> -w6, six weeks). Under the short source
+# retention every tier holds hours (-h768), and the GUI's "yearly 1" became -h1 -- the yearly
+# tier pruned after one hour. Refused when the age unit is not the tier's own (yearly with h,
+# daily with w...): the caller says which it means. A tier of another name: as before.
+tiers_keep_unit_guard() {   # <tier> <current retain> <N> -> rc 1 + TKU_MSG when refused
+    local own="" l="${2:1:1}"
+    case "$1" in hourly) own=h ;; daily) own=d ;; weekly) own=w ;; monthly) own=m ;; yearly) own=y ;; esac
+    TKU_MSG=""
+    case "$l" in [hdwmy]) ;; *) return 0 ;; esac
+    [ -z "$own" ] || [ "$l" = "$own" ] && return 0
+    TKU_MSG="tier '$1' holds an AGE in another unit ($2) -- --keep=$3 would make it -$l$3. Say which: --retain=-$(printf '%s' "$own" | tr 'hdwmy' 'HDWMY')$3 (count) or --retain=-$l$3 (age)"
+    return 1
+}
 snaponly_tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES
     local wf="$1" name="$2"; shift 2
     fail() { rm -f "$wf"; die "set-tiers: $* -- nothing was changed"; }
@@ -8209,6 +8223,8 @@ snaponly_tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_
                         case "$v" in ''|*[!0-9]*|0*) fail "--keep='$v' -- a whole number above 0 (a snaponly tier has no copy elsewhere)" ;; esac
                         r=$(tiers_sec_field "$wf" "$hp" retain)
                         [ -n "$r" ] || fail "tier '$key' has no retention line in $hp -- nothing to set a number on"
+                        # #D10 (site-B 2026-12-11): see tiers_keep_unit_guard.
+                        tiers_keep_unit_guard "$key" "$r" "$v" || fail "$TKU_MSG"
                         sec="$hp"; field=retain; v="-${r:1:1}$v" ;;
                     --retain=*)
                         case "$v" in -[HDWMYhdwmy][0-9]*) ;; *) fail "--retain='$v' -- like -D7 (count) or -d14 (age)" ;; esac
@@ -8402,6 +8418,8 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
                             ''|*[!0-9]*|0*) fail "--keep='$v' -- a whole number above 0 (0 only at the source)" ;;
                         esac
                         r=$(rb_get "$key" "$side" retain 2>/dev/null) || fail "tier '$key' counts nothing on the $side side -- nothing to set a number on"
+                        # #D10 (site-B 2026-12-11): see tiers_keep_unit_guard.
+                        tiers_keep_unit_guard "$key" "$r" "$v" || fail "$TKU_MSG"
                         rb_set "$key" "$side" retain "-${r:1:1}$v" ;;
                     --retain=*)
                         case "$v" in -[HDWMYhdwmy][0-9]*) ;; *) fail "--retain='$v' -- like -D7 (count) or -d14 (age)" ;; esac
@@ -8659,6 +8677,18 @@ cmd_set_tiers() {
     [ -f "$cronfile" ] || die "set-tiers: no config $cronfile for '$name'"
     assert_cron_config_matches_installed "$cronfile"
     snaponly_is || relblock_require "$cronfile" "$name" set-tiers
+    # #D10-2 (owner 2026-12-11): a PASSIVE relationship (snapget -e: the source's snapshots
+    # are somebody else's, e.g. the pvesr replica) neither makes nor prunes anything on the
+    # source, so a source-side retention is a number nobody applies. The GUI offered the
+    # window and this verb took it. Refused, before any change.
+    if [ "${PASSIVE:-0}" = 1 ]; then
+        local _po
+        for _po in "${ops[@]}"; do
+            case "$_po" in --src-tier=*|--add-src-tier=*|--drop-src-tier=*)
+                die "set-tiers: '$name' is PASSIVE -- the source's snapshots belong to whoever makes them (e.g. the pvesr replica); this relationship neither makes nor prunes them, so it has no source retention ('$_po'). Nothing was changed." ;;
+            esac
+        done
+    fi
     # MIGAWKI LOKALNE (a local relationship with a blank target): the source is its
     # only side, so a copy-side tier op means the source one. Left as it was, --tier
     # changed a target side no line is rendered from -- rc 0, "hourly: keep=12" in
