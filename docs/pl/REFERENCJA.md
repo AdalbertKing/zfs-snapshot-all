@@ -1165,6 +1165,14 @@ Zasady:
   idzie o minutę wysyłki + 20, a prune źródła o minutę wysyłki + 40. `send_schedule_<tier>` i
   `prune_schedule_<tier>` ustawione w sekcji nadpisują wartości bloku.
 - `zfs-backup.sh show-tiers NAME`, `set-tiers` i `edit-relation` czytają i zmieniają te bloki.
+- `set-tiers --keep=N` zmienia liczbę i zostawia literę retencji (`-w4` z `--keep=6` daje `-w6`). Odmawia,
+  gdy szczebel trzyma wiek w obcej jednostce (roczne `-h768` z krótkiej retencji źródła: `--keep=1`
+  dałoby `-h1`); wtedy trzeba powiedzieć `--retain=-Y1` (liczba) albo `--retain=-h1` (wiek).
+- Relacja pasywna (`PASSIVE=1`, `snapget -e`) nie robi i nie czyści migawek źródła: `set-tiers` odmawia
+  `--src-tier`, `--add-src-tier` i `--drop-src-tier`, a GUI nie pokazuje dla niej „Retencja źródła”.
+- Krótka retencja źródła (GUI, migawki zdalne) obejmuje wszystkie datasety relacji. Zmiana N jest
+  odmawiana, gdy któryś dataset nie ma archiwum (kopii pasywnej na tym hoście); okno go nazywa.
+  Powrót do liczb sztuk: Harmonogram -> wybór szablonu.
 
 ### Typy sekcji
 
