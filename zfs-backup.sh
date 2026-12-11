@@ -8666,6 +8666,18 @@ cmd_set_tiers() {
     [ -f "$cronfile" ] || die "set-tiers: no config $cronfile for '$name'"
     assert_cron_config_matches_installed "$cronfile"
     snaponly_is || relblock_require "$cronfile" "$name" set-tiers
+    # #D10-2 (owner 2026-12-11): a PASSIVE relationship (snapget -e: the source's snapshots
+    # are somebody else's, e.g. the pvesr replica) neither makes nor prunes anything on the
+    # source, so a source-side retention is a number nobody applies. The GUI offered the
+    # window and this verb took it. Refused, before any change.
+    if [ "${PASSIVE:-0}" = 1 ]; then
+        local _po
+        for _po in "${ops[@]}"; do
+            case "$_po" in --src-tier=*|--add-src-tier=*|--drop-src-tier=*)
+                die "set-tiers: '$name' is PASSIVE -- the source's snapshots belong to whoever makes them (e.g. the pvesr replica); this relationship neither makes nor prunes them, so it has no source retention ('$_po'). Nothing was changed." ;;
+            esac
+        done
+    fi
     # MIGAWKI LOKALNE (a local relationship with a blank target): the source is its
     # only side, so a copy-side tier op means the source one. Left as it was, --tier
     # changed a target side no line is rendered from -- rc 0, "hourly: keep=12" in

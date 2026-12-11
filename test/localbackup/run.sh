@@ -1425,6 +1425,22 @@ if [ "$(printf '%s\n' "$got" | grep '^OP ' | tr '\n' ' ')" = 'OP --src-tier=hour
 else
     bad "migawki lokalne: set-tiers side" "$got"
 fi
+# #D10-2 (owner 2026-12-11): a PASSIVE relationship makes and prunes nothing on the source --
+# a source-side tier op is refused before any change; a copy-side op still passes (control).
+# Negative control: on main the --src-tier op reaches tiers_apply_ops (OP line, rc 0).
+ln_rec; ln_conf; echo 'PASSIVE=1' >> "$LN/clients/ln.conf"
+d10p() { ( CLIENTS_DIR="$LN/clients"
+         cron_context_resolve() { CRON_CTX_FILE="$LN/c.conf"; }; assert_cron_config_matches_installed() { :; }; relblock_require() { :; }
+         tiers_apply_ops() { shift 2; printf 'OP %s\n' "$@"; exit 0; }
+         cmd_set_tiers ln "$@" --yes ) 2>&1; }
+got=$(d10p --src-tier=hourly --keep=5); got2=$(d10p --tier=hourly --keep=5)
+if grep -q "'ln' is PASSIVE.*no source retention ('--src-tier=hourly')" <<<"$got" && ! grep -q '^OP ' <<<"$got" \
+   && grep -q '^OP --keep=5' <<<"$got2"; then
+    ok "#D10-2 set-tiers on a PASSIVE relationship: a source-side op is refused before any change; a tier op without --src-tier still goes through"
+else
+    bad "#D10-2 set-tiers on a PASSIVE relationship" "src: $got" "tier: $got2"
+fi
+ln_rec; ln_conf
 # #78 (pve1 + pve10, 2026-12-03): the same ops through the REAL tiers_apply_ops on a local
 # relationship without a target. Before, --add-tier became --add-src-tier and was refused
 # for a tier the relationship lacked ("no tier 'yearly'"); --drop-tier became

@@ -7021,7 +7021,7 @@ cat > "$ER/bin/zb" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "${NR_DIR:?}/zb.log"
 case "$1" in
-    status)         echo '{"relations":[{"name":"r1","state":"'"${ER_STATE:-active}"'","mode":"'"${ER_MODE:-}"'","profile":"'"${ER_PROFILE:-d7h24}"'","source_profile":"","peer_host":"'"${ER_PEER-192.168.28.99}"'","active_endpoint":"'"${ER_EP:-192.168.28.99:22}"'","installed_endpoint":"192.168.28.99:22","passive":"'"${ER_MIRROR:-0}"'","sources":["root@192.168.28.99:hdd/data"]}'"${ER_ARC:+,{\"name\":\"arc\",\"state\":\"active\",\"peer_host\":\"\",\"passive\":\"1\",\"sources\":[\"$ER_ARC\"]\}}"']}' ;;
+    status)         echo '{"relations":[{"name":"r1","state":"'"${ER_STATE:-active}"'","mode":"'"${ER_MODE:-}"'","profile":"'"${ER_PROFILE:-d7h24}"'","source_profile":"","peer_host":"'"${ER_PEER-192.168.28.99}"'","active_endpoint":"'"${ER_EP:-192.168.28.99:22}"'","installed_endpoint":"192.168.28.99:22","passive":"'"${ER_MIRROR:-0}"'","client_target":"'"${ER_TGT:-}"'","sources":["root@192.168.28.99:hdd/data"]}'"${ER_ARC:+,{\"name\":\"arc\",\"state\":\"active\",\"peer_host\":\"\",\"passive\":\"1\",\"sources\":[\"$ER_ARC\"]\}}"']}' ;;
     activate)       echo ">>> atrapa: activate" ;;
     list-profiles)  cat "${ER_PROFILES:-${NR_FIX:?}/list-profiles.json}" ;;
     save-profile)   [ -n "${ER_FPFILE:-}" ] && echo "nadpisany (atrapa save-profile)" > "$ER_FPFILE"; echo "save-profile: ok (atrapa)" ;;
@@ -7499,6 +7499,17 @@ else
     bad "edit-relation #D10 krotka retencja: archiwum / tabela liczb" "F: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPFW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPFZ" | cut -c1-120)" "G: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPGW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPGZ" | cut -c1-120)"
 fi
 rm -rf "$ERFP"
+# #D10-2 (wlasciciel 2026-12-11): kopia lokalna PASYWNA (passive=1) nie robi i nie czysci migawek
+# zrodla -- karta nie ma wiersza "Retencja źródła"; kontrola: ta sama kopia niepasywna go ma.
+ERPV=$(ER_PEER=- ER_TGT=hdd/kopie ER_MIRROR=1 er_run "1${T}
+"); ERPVW="$(grep -F 'Co zmienić?' "$ER/wt.log" | head -1)"
+ERPN=$(ER_PEER=- ER_TGT=hdd/kopie er_run "1${T}
+"); ERPNW="$(grep -F 'Co zmienić?' "$ER/wt.log" | head -1)"
+if [ -n "$ERPVW" ] && ! has "$ERPVW" 'Retencja źródła' && has "$ERPNW" 'Retencja źródła'; then
+    ok "edit-relation #D10-2: kopia lokalna pasywna -- karta bez 'Retencja źródła'; niepasywna (kontrola) ja ma"
+else
+    bad "edit-relation #D10-2 pasywna: wiersz retencji zrodla" "pasywna: $(printf '%s' "$ERPVW" | cut -c1-400)" "niepasywna: $(printf '%s' "$ERPNW" | cut -c1-400)"
+fi
 # U65: 'c' w oknie relacji (EDIT_DO=config) = od razu edit-config, bez karty zmian.
 EROUT=$(EDIT_DO=config er_run ""); ERRC=$?
 if grep -qx 'edit-config r1' "$ER/zb.log" && ! grep -qF 'Co zmienić?' "$ER/wt.log"; then
