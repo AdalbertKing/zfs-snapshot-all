@@ -8186,6 +8186,20 @@ snaponly_show_tiers_json() {   # <config> <name> -> the "target":[...],"source":
 # same tier. --method, --add-tier and --drop-tier work as on a copy relationship, in these
 # sections (REV-20261104-187 round 1): the config is the policy, no template is read.
 # Dies (working copy removed) on a refusal.
+# #D10 (site-B 2026-12-11): --keep=N sets the NUMBER of the tier's retention and keeps its
+# letter. On weekly -w4 that is right (--keep=6 -> -w6, six weeks). Under the short source
+# retention every tier holds hours (-h768), and the GUI's "yearly 1" became -h1 -- the yearly
+# tier pruned after one hour. Refused when the age unit is not the tier's own (yearly with h,
+# daily with w...): the caller says which it means. A tier of another name: as before.
+tiers_keep_unit_guard() {   # <tier> <current retain> <N> -> rc 1 + TKU_MSG when refused
+    local own="" l="${2:1:1}"
+    case "$1" in hourly) own=h ;; daily) own=d ;; weekly) own=w ;; monthly) own=m ;; yearly) own=y ;; esac
+    TKU_MSG=""
+    case "$l" in [hdwmy]) ;; *) return 0 ;; esac
+    [ -z "$own" ] || [ "$l" = "$own" ] && return 0
+    TKU_MSG="tier '$1' holds an AGE in another unit ($2) -- --keep=$3 would make it -$l$3. Say which: --retain=-$(printf '%s' "$own" | tr 'hdwmy' 'HDWMY')$3 (count) or --retain=-$l$3 (age)"
+    return 1
+}
 snaponly_tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES
     local wf="$1" name="$2"; shift 2
     fail() { rm -f "$wf"; die "set-tiers: $* -- nothing was changed"; }
@@ -8209,11 +8223,8 @@ snaponly_tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_
                         case "$v" in ''|*[!0-9]*|0*) fail "--keep='$v' -- a whole number above 0 (a snaponly tier has no copy elsewhere)" ;; esac
                         r=$(tiers_sec_field "$wf" "$hp" retain)
                         [ -n "$r" ] || fail "tier '$key' has no retention line in $hp -- nothing to set a number on"
-                        # #D10 (site-B 2026-12-11): an AGE tier (-h768, the short source retention)
-                        # kept its letter -- --keep=1 became -h1. Refused, as in tiers_apply_ops.
-                        case "${r:1:1}" in
-                            [hdwmy]) fail "tier '$key' holds an AGE ($r), not a count -- --keep=$v would make it -${r:1:1}$v. Say which: --retain=-$(printf '%s' "${r:1:1}" | tr 'hdwmy' 'HDWMY')$v (count) or --retain=-${r:1:1}$v (age)" ;;
-                        esac
+                        # #D10 (site-B 2026-12-11): see tiers_keep_unit_guard.
+                        tiers_keep_unit_guard "$key" "$r" "$v" || fail "$TKU_MSG"
                         sec="$hp"; field=retain; v="-${r:1:1}$v" ;;
                     --retain=*)
                         case "$v" in -[HDWMYhdwmy][0-9]*) ;; *) fail "--retain='$v' -- like -D7 (count) or -d14 (age)" ;; esac
@@ -8407,13 +8418,8 @@ tiers_apply_ops() {   # <config working copy> <name> <ops...> -> TIERS_CHANGES; 
                             ''|*[!0-9]*|0*) fail "--keep='$v' -- a whole number above 0 (0 only at the source)" ;;
                         esac
                         r=$(rb_get "$key" "$side" retain 2>/dev/null) || fail "tier '$key' counts nothing on the $side side -- nothing to set a number on"
-                        # #D10 (site-B 2026-12-11): --keep is a COUNT. A tier that holds an AGE
-                        # (-h768: the short source retention) kept its letter, so --keep=1 became
-                        # -h1 -- the yearly tier pruned after one hour. Refused: the caller says
-                        # which it means, --retain=-Y1 (count) or --retain=-h72 (age).
-                        case "${r:1:1}" in
-                            [hdwmy]) fail "tier '$key' on the $side side holds an AGE ($r), not a count -- --keep=$v would make it -${r:1:1}$v. Say which: --retain=-$(printf '%s' "${r:1:1}" | tr 'hdwmy' 'HDWMY')$v (count) or --retain=-${r:1:1}$v (age)" ;;
-                        esac
+                        # #D10 (site-B 2026-12-11): see tiers_keep_unit_guard.
+                        tiers_keep_unit_guard "$key" "$r" "$v" || fail "$TKU_MSG"
                         rb_set "$key" "$side" retain "-${r:1:1}$v" ;;
                     --retain=*)
                         case "$v" in -[HDWMYhdwmy][0-9]*) ;; *) fail "--retain='$v' -- like -D7 (count) or -d14 (age)" ;; esac
