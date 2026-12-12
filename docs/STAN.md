@@ -61,7 +61,12 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 
 ## Otwarte
 
-- Backlog: `docs/project/FINISZ-BACKLOG.md`.
+- To jest lista właściciela (WORKFLOW S4.3): nowe pozycje tylko tutaj, jedna linia każda. Starszy backlog
+  trybu FINISZ (10.2026): `docs/project/FINISZ-BACKLOG.md`.
+- `deploy.sh --leave` nie usuwa `/etc/logrotate.d/zfs-snapshot-all-<konto>` (robi to tylko `--uninstall`,
+  deploy.sh:5538); brak wykrywania osieroconych wpisów.
+- ZFS na czystym Debianie nie jest automatyzowany: `deploy.sh` próbuje tylko `zfsutils-linux` (deploy.sh:5784);
+  bez `contrib`, `zfs-dkms`, `linux-headers`, kontroli Secure Boot.
 - Site-B: pvesr 100-0 i 106-0 włączone ponownie 2026-11-29 po końcu pierwszej kopii repliki `weekly-rotate`
   (blokada celu pvesr; poprawka silnika wydana w 1.0.32). Sprzątanie `@recv-…` w tym odświeżeniu niesprawdzone.
 - Site-B 2026-12-02: `rpool/data` wyjęte ze źródeł repliki `weekly-rotate` (za zgodą właściciela, #46c). Stare

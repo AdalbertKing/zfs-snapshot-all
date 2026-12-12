@@ -30,6 +30,9 @@ should trigger it and watch it trigger.
 Applies to: `if` conditions, loop shapes that decide whether a case is ever
 constructed, assertion helpers, and error paths.
 
+*Also:* a hard refusal is a curtain: what lies behind it never ran. After lifting one, render
+and COUNT (sends, prunes, ranges) against an invariant; "now rc=0" says nothing.
+
 *Evidence: E1, E2, E3, E9, E30, E46, E47, E49, E56, E63, E93, E96.*
 
 ### R2 — A fact is true on ONE side of a boundary until measured on the other
@@ -37,6 +40,11 @@ constructed, assertion helpers, and error paths.
 Boundaries in this project: local vs remote host, branch vs `main`, index vs
 working tree, my lab residue vs the estate's real state, this process vs another.
 State the side you measured on. Never carry a conclusion across.
+
+*Also:* a runbook written by a thread with no host access is a hypothesis about the hosts.
+Before its first command check that each flag exists in the script, each assumed state is real
+and each step can run at all; a wrong form can silently do something else (a flag without its
+required `--pair` fell through to a full host deploy). A departure from it is named as one.
 
 *Evidence: E172 (2026-12-08, the stale checkout again, read by the session itself), E160 (a stale local checkout handed to three readers as `main`), E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
 
@@ -55,6 +63,11 @@ that print an error and exit 0, string replacements that match nothing, helpers
 that do not exist — all of these continue the chain. Verify the intermediate
 state, then mutate.
 
+*Also:* a probe's status is its own. Capture `rc=$?` on the next line and check it BEFORE the
+content; never behind a pipe (`| tail` reports `tail`'s status, `| tr` hides `zpool`'s). "Empty
+with rc=0" and "probe failed" are two findings, and `for x in $(cmd)` over a failed `cmd` runs
+zero times, which reads as "all fine".
+
 *Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook).*
 
 ### R5 — Do not modify state something else is reading
@@ -62,6 +75,13 @@ state, then mutate.
 Bash reads a script incrementally while executing it. Editing a suite mid-run
 corrupts it from that offset. The same holds for a config another process is
 sourcing, and for a branch a running job has checked out.
+
+*Also:* a host's checkout belongs to its hourly `git pull`. After a live test restore `main` in
+the same command block (a host left on a throwaway branch stops following deployment, silently),
+and set `update-hold` before detaching the head. A verb run from a clone bakes the clone's path
+into the live crontab: `crontab -l | grep -c <clone path>` must be 0 before the clone goes. A
+background helper started by a lock holder closes the lock fd first (`exec 200>&-`), or it
+holds the lock after the engine exits.
 
 *Evidence: E11, E20, E33, E81, E89, E91 (2026-10-19: the same shortcut the day after E89), E100, E101 (the day after E100), E135 (2026-11-16, parallel suites in one test clone), E173 (2026-12-08, the same with remote-suite on one lab clone).*
 
@@ -71,8 +91,13 @@ Count the assertions you expect by name and compare against the output. A total
 that only goes up cannot tell you an assertion never ran.
 
 The same holds for the delivery: a green run is evidence for the SHA it ran on. The SHA
-in a response is the head which has its own green CI run. (The status digest this rule
-used to name was removed on 2026-11-13, WORKFLOW W8.)
+in a response is the head which has its own green CI run.
+
+*Also:* a test renders its input with the real tool or asks the real parser (`ssh-keygen -F`,
+`gen-cron.sh`); a hand-typed fixture pins a spelling the product may have stopped emitting. Assert
+the premise too, give every normalizer an "is it alive" case, never pin line numbers. And a
+commit title is not evidence: quote the reviewer's predicate and the line that implements it, and
+grep the diff for what the finding says must go.
 
 *Evidence: E3, E9, E15, E24, E25, E28, E52, E92, E112, E114, E116 (the rule known and not
 applied to a "comment-only" commit), E138 (gate-only CI read as the suites).*
@@ -82,6 +107,12 @@ applied to a "comment-only" commit), E138 (gate-only CI read as the suites).*
 Every fix ships with the failing control against the exact prior SHA. If the
 control cannot be built, the fix is not understood well enough to ship.
 
+*Also:* a control counts only if it fails for the property under test. After it runs ask what
+else could produce this result, and check the counts on both sides (all cases failing is the
+harness). "The attack had no effect" needs a positive control showing the lever works without
+the fence, and a "never widens" test needs a case that the operation DOES take effect. Probe in
+the fail-closed direction (an empty whitelist, not a wide one).
+
 *Evidence: applies to every entry; enforced by the review protocol.*
 
 ### R8 — Prefer the tool's own helper over a fresh implementation, and check it exists first
@@ -89,6 +120,9 @@ control cannot be built, the fix is not understood well enough to ship.
 Before adding a flag, a parser or a knob: grep for one. Before using a test
 helper, confirm the suite defines it. Before writing a resolver, check what the
 renderer already uses.
+
+*Also:* before naming a new suffix, field or file, grep the directory's README and the owner
+decisions: the convention may already exist, merely without an inhabitant yet.
 
 *Evidence: E7, E3, E12, E29, E32, E34, E40, E55, E86, E111 (2026-11-03, a hand-rolled remote snapshot probe beside `source_family_newest`), E107 (2026-10-29, a global replace and a `sed` regex where an exact-string edit with a count check was the established helper), E108 (2026-10-29, new browsing windows one by one instead of the agreed single design, U68/U121).*
 
@@ -114,6 +148,10 @@ second. And an alarm that vanished on a manual rerun is not "cause unknown,
 watch it": the rerun left out the condition the alarm ran under. Reproduce it
 under that condition (the same minute, every job of that minute at once) before
 it is parked.
+
+"Nothing uses it", checked on ONE host, is not proof: the collector owns the relationship, and a
+source host cannot see its consumers. Before destroying a dataset that ever served a relationship,
+check every known collector's `clients/*.conf` for a `src` naming this host.
 
 *Evidence: E13, E22, E57, E67, E72, E78, E79, E80, E97, E117, E119, E140 (no install from zero in any matrix), E142 (the from-zero lab typed a flag an operator would not), E143 (the from-zero test ran the job by hand, not from cron), E161 (a rewrite tested with the refusing function stubbed out; every GUI window walked by scenario, none opened and saved unchanged), E170 (a "no dst" test run only on a config with no `[defaults] dst`), E171 (a cut-out case without the caller's EXIT trap).*
 
@@ -164,9 +202,9 @@ Owner, 2026-11-06 ("100 linii kodu i 3 godziny -- niedopuszczalne"). Order, no l
    answering is said at once and waited for, not worked around.
 2. The fix; the edited suites on pve9 until green, and every suite that greps a message the
    change rewrites (`grep -rn` the old text in `test/`).
-3. Only then: text-checker on the response, a single commit for the response, views and
-   status, `reviewctl --generate` / `impact.sh --refresh-status` / `--verify` run on pve9 with
-   `REVIEWCTL_PUBREF=HEAD`, not here (5+ min on this box). One push, one CI read.
+3. Only then: text-checker on the response, a single commit for the response, then
+   `./test/ship.sh` (`impact.sh --verify` runs on pve9, not here: 5+ min on this box) and the
+   green of WORKFLOW S6 once, on the final head. One push, one CI read.
 4. Code edits through the Edit tool only; never a Python/heredoc patch or sed replacement with a backslash in it (E53, E122, E124, E128, E159: a text-mode rewrite also turns a raw CR into a line break).
 5. A suite slower than its checks explain is a defect: time one engine call first. While
    working, run `only=<word>` sections. The whole suite runs once, on the final head. A
@@ -189,6 +227,49 @@ never a file that itself lives on that host's ZFS. The file's directory is ext4 
 
 *Evidence: E125, E126, E151 (a file in a ZFS-backed `/var/tmp`), E162 (a hermetic suite run as root on a lab host wrote its stubs into `/usr/bin`), E166 (records cleared on pve2 before the code that reads them), E167 (a backup that copied a media key).*
 
+*Also:* a VM's QMP socket serves one client. From outside, one call (`screendump`), never a
+`qm sendkey` loop, never right after `qm reset`: a hung session blocks the owner's console and
+only a VM stop/start frees it.
+
+### R18 — Measure before you reason: one call, in isolation, with a control
+
+- A stated cause ("X is slow because Y") may be wrong on both halves: wrap a real timer around
+  ONE suspected call on the real target platform. This box lies in both directions.
+- Measure in a clone nobody else touches (one private clone per session): a shared clone changes
+  branch under you and the number is silently false.
+- A clean number needs a control that fails: the same harness must report the broken case as
+  broken, and one visible assertion must show the fixture body really ran (an unexported
+  `TMPDIR`, a helper without `shift`: every case PASSed doing nothing).
+- Before calling a difference a regression, prove the measurement works: bytes or lines on BOTH
+  sides, both values printed. One side empty is the harness, not the product.
+
+### R19 — A stub is a contract; the operator's path is the test
+
+- A stub has the control flow of what it stands for: list every way out of the original
+  (`return N`, `exit` through `die`, a signal) and let the stub do each. Then `grep` the callers
+  of what you wrapped: zero callers is dead code under test. A stub that always succeeds cannot
+  reproduce the failure its test is named after.
+- A second entry into an existing engine gets ONE test through both entries with no stub between
+  them; each half correct on its own says nothing about the coupling.
+- A GUI or wizard stub answers from a script and never looks at what the window OFFERS: the live
+  run on the lab is the test. "Tested" is not written for a stub-only run.
+- Walk the path the operator types. A gap found on the first command is the result of the run:
+  report it and ask. A workaround is named as one, with "so I did not test what I was to test".
+
+### R20 — Shell editing traps
+
+- Anchor an insertion on the whole tail of the structure (`bad "..."` and its `fi`), insert
+  after the `fi`, never between. `bash -n` before the run, as its own command: `a && b > f`
+  hides a failed `bash -n` behind a stale `$?`.
+- `local a="$1" b="$a"` leaves `b` empty (every word expands before any assignment). Two
+  statements. Check: `git diff -U0 | grep -E '^\+.*local .*="\$[A-Za-z_]'`. A parser's test table
+  carries the plain input that "obviously works".
+- Deleting code: sweep `test/**` twice, by symbol and by distinctive strings of the deleted body
+  (message text, flag literals): source-grep contract tests pin lines. Sweep help texts too.
+- Live diff `main` vs branch: `gen-cron` pastes the absolute tree path into cron lines. Normalize
+  both sides with one stated substitution (longer path first), and report the raw difference and
+  the line count on both sides. `local` outside a function empties an extraction.
+
 ### R9, R10, R11 — on running suites
 
 Stated with their measurements in section 2b, because the case for them is the
@@ -198,7 +279,7 @@ cost data rather than an argument:
   `bash -n` and the new cases cut out and run alone; the edited suite runs on pve9 or in CI. A whole
   `reviewctl --derive` took 11.5 minutes here and 31 s on pve9 (E130); `--generate` and `--verify`
   run the same generator, so all three go to pve9 (`remote-suite.sh derive`) or CI. A battery's base is
-  `origin/main` before the merge (W2): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook), on any host: a session without a lab runs one named suite and asks for the CI dispatch. *(E120, E130, E139, E148, E149, E153, E169)*
+  `origin/main` before the merge (WORKFLOW S6): the change's own delta, not the start of the batch. Lab suites only through `remote-battery.sh` / `remote-suite.sh`, never a hand-written loop (hook), on any host: a session without a lab runs one named suite and asks for the CI dispatch. *(E120, E130, E139, E148, E149, E153, E169)*
 - **R10** — verify a suite's targeted mode works before paying for the full run.
 - **R11** — never edit a suite that is running, or run one you are still editing. *(E11, E61, E81)*
 

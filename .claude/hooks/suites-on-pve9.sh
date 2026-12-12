@@ -19,7 +19,7 @@ cmd=$(printf '%s' "$in" | python -c 'import sys,json; print(json.load(sys.stdin)
 # (./test/<suite>/run.sh) stays allowed off Windows: that is the targeted local check.
 LOOP_RE='test/(\\?"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\\?"?|\{\})/run\.sh'   # \\? = a quote still escaped in raw JSON
 loop_refuse() {
-    echo "REFUSED (owner rule 2026-11-28, .claude/hooks/suites-on-pve9.sh, WORKFLOW S6): $1. Many suites at once run only as the dispatched CI matrix (tests.yml) or ./test/remote-battery.sh <head> origin/main; here run ONE named suite, ./test/<suite>/run.sh. No hand-written suite loops, on any host." >&2
+    echo "REFUSED (owner rule 2026-11-28, .claude/hooks/suites-on-pve9.sh, CLAUDE.md "SUITES"): $1. Many suites at once run only as the dispatched CI matrix (tests.yml) or ./test/remote-battery.sh <head> origin/main; here run ONE named suite, ./test/<suite>/run.sh. No hand-written suite loops, on any host." >&2
     exit 2
 }
 printf '%s' "$cmd" | grep -Eq "$LOOP_RE" && loop_refuse "a loop over suites in the command"
@@ -47,7 +47,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) exit 0 ;; esac
 # Only the manual second-host campaign test/remote/run.sh is run by hand.
 SUITE_RE='test/(run\.sh|[A-Za-z0-9_-]+/run\.sh|[A-Za-z0-9_-]+/\$|\$[A-Za-z_]+/)|for[[:space:]]+[a-z_]+[[:space:]]+in[^;]*(alertmail|cron|tui|zfsbackup|snapsend|scenarios|mediagate)'
 lab_refuse() {
-    echo "REFUSED (owner rule 2026-11-28, .claude/hooks/suites-on-pve9.sh, WORKFLOW W2): $1. A lab suite runs only through ./test/remote-battery.sh <head> origin/main (battery) or ./test/remote-suite.sh <suite> <ref> (one suite); test/remote/run.sh by hand. No hand-written suite loops." >&2
+    echo "REFUSED (owner rule 2026-11-28, .claude/hooks/suites-on-pve9.sh, CLAUDE.md "SUITES"): $1. A lab suite runs only through ./test/remote-battery.sh <head> origin/main (battery) or ./test/remote-suite.sh <suite> <ref> (one suite); test/remote/run.sh by hand. No hand-written suite loops." >&2
     exit 2
 }
 if printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])pscp[[:space:]]'; then
@@ -61,7 +61,7 @@ if printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])(plink|ssh)[[:space:]]'; the
     exit 0
 fi
 refuse() {
-    echo "REFUSED (owner rule, .claude/hooks/suites-on-pve9.sh): $1 does not run on this Windows box. Run it on the pve9 clone (plink root@192.168.28.99 ...) or let CI run it. Here: bash -n, cut-out cases." >&2
+    echo "REFUSED (owner rule, .claude/hooks/suites-on-pve9.sh): $1 does not run on this Windows box. Run it through ./test/remote-suite.sh <suite> <ref> or ./test/remote-battery.sh <head> origin/main, or let CI run it. Here: bash -n, cut-out cases." >&2
     exit 2
 }
 RUN='(^|[;&|(][[:space:]]*)(timeout[[:space:]]+[0-9]+[[:space:]]+)?(bash[[:space:]]+)?(\./)?'

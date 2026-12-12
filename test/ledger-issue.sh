@@ -54,7 +54,7 @@ if [ -n "$moves" ]; then
     echo '|---|---|---|---|---|'
     printf '%s\n' "$moves"
 else
-    echo '**Nobody has a review move.** Claude: continue the current package or the backlog. Reviewer: nothing to review.'
+    echo '**Nobody has a review move.** Claude: only what the Owner named; the code is frozen (WORKFLOW S4.3). Reviewer: nothing to review.'
 fi
 echo
 echo "Approved or risk-accepted (finished, nobody's move): $done_n."
