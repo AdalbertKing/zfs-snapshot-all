@@ -3615,10 +3615,13 @@ job_identity() {   # cron job lines on stdin -> identity-stripped lines on stdou
         -e 's#^([0-9*][^ ]* [^ ]+ [^ ]+ [^ ]+ [^ ]+) echo "\$\(date -Is\) ZFS-JOB BEGIN [^"]*" >>[^;]*; #\1 #' \
         -e 's#e=\$\(mktemp 2>/dev/null\) \|\| e=[^;]*;#e=$(mktemp);#' \
         -e 's#; echo "\$\(date -Is\) ZFS-JOB END [^"]*" >>[^;]*;#;#' \
-        -e 's#/[^ ;)"]*/(snapsend|snapget|delsnaps|check-snap-age|notify-fail|notify-warn|alert-digest)\.sh#\1.sh#g' \
-        -e 's#/[^ ;)"]*/cron\.log#cron.log#g' \
+        -e 's#(^|[ =>"'"'"'(;|&])/[^ ;)"]*/(snapsend|snapget|delsnaps|check-snap-age|notify-fail|notify-warn|alert-digest)\.sh#\1\2.sh#g' \
+        -e 's#(^|[ =>"'"'"'(;|&])/[^ ;)"]*/cron\.log#\1cron.log#g' \
         -e 's# -([Xx]) "([A-Za-z0-9._/@:=,+^-]*)\\\$"# -\1 \2$#g' \
         -e 's# -([Xx]) "([A-Za-z0-9._/@:=,+^-]*)"# -\1 \2#g'
+    # The two path lines strip only a path that STARTS a word (after a space, =, >, a quote, (, ;,
+    # | or &): unanchored, a dataset `tank/a/cron.log` became `tankcron.log`, the same as
+    # `tank/b/cron.log` (REV-20261212-B13 round 2, the adversarial pass).
     # #225 (lab .96, 2026-12-09): since 73f29000 (B56 r3, 2026-12-05) gen-cron quotes a word
     # sh would read otherwise -- `-X "^hdd/data/photos\$"`; a block installed before it holds
     # `-X ^hdd/data/photos$`. The same word reaches the engine, yet every re-activation of
