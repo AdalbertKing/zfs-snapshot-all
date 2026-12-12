@@ -107,8 +107,8 @@
    the end (ledger, PR, Ack, CI), never a scheduler's "completed"; no Owner to-do.
    **Budget:** calls kept for the write and its read-back.
 6. Report once, at the end: `System: Workflow V6.7 + PROTOCOL V4.4`, the outcome, one line per REV
-   touched (`REV | SHA | state | whose move`), the evidence links, then `Owner: nothing needed` or
-   the S8 question. No report proposes work.
+   touched (`REV | SHA | state | whose move`, copied from its #1383 row read after your last merge,
+   never from memory), evidence links, then `Owner: nothing needed` or the S8 question; no proposals.
 
 ## S5. A package: at most two moves when it is right
 
