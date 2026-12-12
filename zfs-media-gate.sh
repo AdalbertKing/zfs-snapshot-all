@@ -61,7 +61,7 @@ source "$_GATE_DIR/lib-backup-common.sh"
 
 usage() {
     cat >&2 <<'EOF'
-Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrub|stop|hold|release> <pool> <label> [--dataset D] [--dir DIR]...
+Usage: zfs-media-gate.sh <attach|detach|status|age|forget|running|scrub|stop|hold|release> <pool> <label> [--dataset D] [--dir DIR]...
                          [--source DS]... [--prefix P|-] [--stats FILE] [--quiet]
 
   --prefix - means ANY snapshot: a passive replica takes none of its own.
@@ -80,13 +80,6 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrub
            proved current. 0 ok, 1 warning, 2 critical, 3 cannot tell --
            the exit codes of check-snap-age, so a monitor line reads it the
            same way.
-  rotation --every D (e.g. 7d): has the disk been swapped within D? A monitor
-           verb, run every quarter of an hour like `age`. It looks for this
-           replica's disk WITHOUT importing it (imported, or in the slot), and
-           records which disk is in use since when. Swapped = a different disk
-           (several in --guids), or for a single disk: taken out and put back.
-           A disk kept outside the server is fine. 0 ok, 2 not swapped within D,
-           3 cannot tell (bad --every, the record cannot be written).
   running  is a copy of this replica running now? 0 yes (says since when),
            1 no. Changes nothing.
   forget   remove this replica's state files (remove-replica). 0 done; 75 a
@@ -119,7 +112,7 @@ EOF
 VERB=""; POOL=""; LABEL=""; DATASET=""; STATS=""; QUIET=0; _own=0; _erc=0; _fm=""
 _skip=no; _rec_guid=""; _rec_snap=""; _now_guid=""; _new_snap=""; _src=""
 RECURSIVE=0; _need=0; _new=""; _ok=""; _b=""; _free=""
-SOURCE=""; PREFIX=""; ENGINE_RC=""; AGE_WARN=""; AGE_CRIT=""; ROT_EVERY=""; STOP_PIN=""
+SOURCE=""; PREFIX=""; ENGINE_RC=""; AGE_WARN=""; AGE_CRIT=""; STOP_PIN=""
 # --prefix - : ANY snapshot (a passive replica, which takes none of its own and
 # carries every family already there -- owner note 20, 2026-10-08). PREFIX is
 # then empty, so "@${PREFIX}" matches every snapshot name; has_family says the
@@ -186,8 +179,6 @@ while [ "$#" -gt 0 ]; do
         --warn=*)     AGE_WARN="${1#--warn=}"; shift ;;
         --crit)       AGE_CRIT="${2:-}"; shift 2 ;;
         --crit=*)     AGE_CRIT="${1#--crit=}"; shift ;;
-        --every)      ROT_EVERY="${2:-}"; shift 2 ;;
-        --every=*)    ROT_EVERY="${1#--every=}"; shift ;;
         -*)           echo "unknown option: $1" >&2; usage ;;
         *)            if   [ -z "$VERB" ];  then VERB="$1"
                       elif [ -z "$POOL" ];  then POOL="$1"
@@ -198,7 +189,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$PREFIX" = "-" ] && { PREFIX=""; PREFIX_ANY=1; }
 [ -n "$VERB" ] && [ -n "$POOL" ] && [ -n "$LABEL" ] || usage
-case "$VERB" in attach|detach|status|age|rotation|forget|running|scrub|stop|hold|release) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
+case "$VERB" in attach|detach|status|age|forget|running|scrub|stop|hold|release) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
 
 # SOURCE is the first one, for the messages that name a dataset.
 [ "${#SOURCES[@]}" -gt 0 ] && SOURCE="${SOURCES[0]}"
@@ -815,66 +806,6 @@ if [ "$VERB" = scrub ]; then
     exit 2
 fi
 
-# ROTATION (owner 2026-12-12: "definicja czasu w replice, po którym dysk nie zmieniany staje
-# się nieświeży"). The age check above the copy says nothing about a disk that is copied every
-# night and never leaves the server: fresh copy, one disk, one fire. `rotate_every = D` on the
-# replica asks the other question -- has the disk been swapped within D?
-#
-# <label>.rotation, one line: <guid> <since epoch> <here|away>. The disk is looked for without
-# importing it: imported (its guid), or in the slot (`zpool import` scan, as attach does).
-# Away = kept outside the server, which is what rotation wants: nothing to say. In the slot:
-# - another disk than the recorded one (rotation over several disks)   -> in use since now;
-# - the same one back after it was away, and the replica has ONE disk   -> since now (that is
-#   its swap: out and in again);
-# - otherwise the recorded "since" stands, and D past it is CRITICAL (rc 2, the "stale" mail).
-# A disk that is not one of --guids is not this replica's and counts as away. The monitor runs
-# every quarter of an hour, so a swap faster than that is not seen for a single disk: the
-# alarm then says since when, and the next out-and-in clears it.
-if [ "$VERB" = rotation ]; then
-    case "${ROT_EVERY:-}" in
-        [1-9]*h|[1-9]*d|[1-9]*w) ;;
-        *) echo "UNKNOWN replica=$LABEL -- --every needs a duration like 7d, 36h or 2w (got '${ROT_EVERY:-}')"; exit 3 ;;
-    esac
-    case "${ROT_EVERY%?}" in *[!0-9]*) echo "UNKNOWN replica=$LABEL -- --every needs a duration like 7d, 36h or 2w (got '$ROT_EVERY')"; exit 3 ;; esac
-    case "$ROT_EVERY" in
-        *h) _rev=$(( ${ROT_EVERY%h} * 3600 )) ;; *d) _rev=$(( ${ROT_EVERY%d} * 86400 )) ;; *w) _rev=$(( ${ROT_EVERY%w} * 604800 )) ;;
-    esac
-    ROTREC="$STATE_DIR/$LABEL.rotation"
-    _now=$(date +%s)
-    _rg=""
-    if imported; then _rg=$(pool_guid); else _rg=$(scan_guid); fi
-    [ -z "$_rg" ] || [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_rg" || _rg=""
-    _og=""; _os=""; _ow=""
-    [ -r "$ROTREC" ] && read -r _og _os _ow < "$ROTREC" 2>/dev/null
-    case "$_og" in ''|*[!0-9]*) _og=""; _os="" ;; esac
-    case "$_os" in ''|*[!0-9]*) _og=""; _os="" ;; esac
-    rot_write() {   # guid since here|away
-        { mkdir -p "$STATE_DIR" && printf '%s %s %s\n' "$1" "$2" "$3" > "$ROTREC.tmp.$$" && mv -f "$ROTREC.tmp.$$" "$ROTREC"; } 2>/dev/null \
-            || { rm -f "$ROTREC.tmp.$$" 2>/dev/null; echo "UNKNOWN replica=$LABEL pool=$POOL -- cannot write $ROTREC: which disk is in use since when is not recorded (rotate_every=$ROT_EVERY)"; exit 3; }
-    }
-    if [ -z "$_rg" ]; then
-        [ -z "$_og" ] || [ "$_ow" = away ] || rot_write "$_og" "$_os" away
-        echo "OK replica=$LABEL pool=$POOL -- no disk of this replica in the server (rotate_every=$ROT_EVERY)"
-        exit 0
-    fi
-    _single=1; case "$ALLOWED_GUIDS" in *,*) _single=0 ;; esac
-    if [ -z "$_og" ] || [ "$_og" != "$_rg" ]; then
-        _os=$_now
-    elif [ "$_ow" = away ] && [ "$_single" -eq 1 ]; then
-        _os=$_now
-    fi
-    [ "$_og $_os $_ow" = "$_rg $_os here" ] || rot_write "$_rg" "$_os" here
-    _ra=$(( _now - _os )); [ "$_ra" -ge 0 ] || _ra=0
-    _rsince=$(date -d "@$_os" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$_os")
-    _rtxt="$(( _ra / 86400 ))d$(( _ra % 86400 / 3600 ))h"
-    if [ "$_ra" -ge "$_rev" ]; then
-        echo "CRITICAL replica=$LABEL pool=$POOL -- the disk (guid $_rg) has been in use since $_rsince ($_rtxt) without a swap; swap it at least every $ROT_EVERY (rotate_every)"
-        exit 2
-    fi
-    echo "OK replica=$LABEL pool=$POOL -- disk guid $_rg in use since $_rsince ($_rtxt; swap every $ROT_EVERY)"
-    exit 0
-fi
-
 if [ "$VERB" = age ]; then
     to_sec() {   # 90m / 36h / 9d / 2w -> seconds; empty on anything else
         case "$1" in
@@ -1153,7 +1084,7 @@ forget)
     # (.running, .imported-by-us, the lock); an imported pool keeps the marker that
     # lets a later export call it ours.
     h=$(running_holder)
-    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" "$STATE_DIR/$LABEL.rotation" 2>/dev/null
+    rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" 2>/dev/null
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
@@ -1233,12 +1164,7 @@ status)
         emit present; exit 0
     fi
     last="never"; [ -r "$SEEN" ] && last="$(cat "$SEEN" 2>/dev/null)"
-    # 1.1 lab (2026-12-12): a disk left in the slot after its run is not "away".
-    if [ -n "$(scan_guid)" ]; then
-        say "medium '$POOL' for '$LABEL' is in the slot but not imported (last copy window: $last) -- SAFE TO UNPLUG."
-    else
-        say "medium '$POOL' for '$LABEL' is away (last seen: $last) -- SAFE TO UNPLUG: the pool is not imported."
-    fi
+    say "medium '$POOL' for '$LABEL' is away (last seen: $last) -- SAFE TO UNPLUG: the pool is not imported."
     emit absent; exit 1
     ;;
 
