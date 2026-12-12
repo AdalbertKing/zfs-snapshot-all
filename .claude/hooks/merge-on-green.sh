@@ -6,9 +6,9 @@
 # refuses the call in seconds.
 #
 # SCOPE: local. It guards the merge calls of a Claude session in this repository and nothing
-# else -- not the web UI, not another tool, not the review-merge job. The repository has no
-# required-check branch protection, by the Owner's decision (2026-12-10): review-merge pushes
-# its own merge commit, which carries no checks (#1400).
+# else -- not the web UI, not another tool, not the review-merge job. `main`'s ruleset requires
+# some checks (GET rules/branches/main), but not the coverage check, by the Owner's decision
+# (2026-12-10): review-merge pushes its own merge commit, which carries no checks (#1400).
 #
 # A command that names `pulls/<n>/merge` passes only when ALL of these hold (Reviewer, PR
 # #1614 reviews, rounds 1 and 2):

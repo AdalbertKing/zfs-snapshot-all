@@ -1,33 +1,9 @@
 # Owner decisions
 
-This file is the escalation queue for decisions that Claude and the Reviewer cannot resolve technically between themselves.
-It is **not** a review-state ledger and must never duplicate `REVIEW_LEDGER.md`.
-
-## Escalation rule
-
-A disagreement between Claude and the Reviewer is not automatically an Owner question.
-
-Before escalation, both agents must use the existing REV/response discussion channel to:
-
-1. state the disputed claim precisely;
-2. provide code, tests, documentation, operational evidence or a reproducible counterexample;
-3. answer the other side's strongest argument;
-4. identify whether the disagreement can be decided by repository facts, tests, existing architecture, safety policy or project goals already recorded in the repo.
-
-If evidence resolves the disagreement, the agents record the consensus in the existing artifact and continue. The Owner is not asked to arbitrate ordinary technical review.
-
-Escalate here only when a real choice remains that requires Owner authority, for example:
-
-- product or architecture direction with two technically valid alternatives;
-- priority or scope trade-off;
-- acceptance of operational/security/compatibility risk;
-- intentional breaking change;
-- defer-versus-fix decision;
-- release/deployment timing where evidence alone cannot decide.
-
-An escalation entry must be short and decision-ready: the question, Claude's preferred option, Reviewer's preferred option, agreed facts, material consequences of each option, and a recommended default if the Owner chooses not to expand the discussion.
-
-Transient disagreement, wording disputes, review bookkeeping, or lack of synchronization must never be escalated to the Owner.
+This file records the Owner's decisions, each with its quote and date, and the `risk-accepted:`
+lines. It states no rule of procedure: what may be asked of the Owner, and how, is WORKFLOW S8.
+It is not review state (the ledger is derived by `test/reviewctl.sh` and shown in issue #1383).
+Agents read the entries newer than their last cycle (WORKFLOW S4.1).
 
 ## Open decisions
 
@@ -1058,3 +1034,15 @@ Wykonawca, po scaleniu #1646: „Wydać 1.0.59 z tą poprawką, gdy recenzent da
 ## 2026-12-12 -- wydanie 1.0.59 (REV-20261211-B08, REV-20261212-B09, REV-20261212-B10)
 
 Słowo z wpisu wyżej ("Tak, po APPROVED"); wszystkie trzy APPROVED na `main` f5113730 (#1654). Wydanie: #D10 (krótka retencja źródła i relacje pasywne w GUI) i #D11 (replika z pełną historią kompletna po pierwszym biegu; odmowa `-i`/`-f`).
+
+## 2026-12-12 -- Workflow V6.6 (wpis uzupełniony)
+
+Właściciel: „Wszystko teraz” (po dwóch incydentach tego dnia): nagłówki odpowiedzi tylko przez `reviewctl respond`; jedno ponowne uruchomienie zadania CI, które padło przed pierwszym testem; PROTOCOL.md przycięty do referencji (commit e888035d). Wpis brakował do dziś.
+
+## 2026-12-12 -- Workflow V6.7: repo jedynym źródłem reguł
+
+Właściciel zlecił spójny zestaw reguł dla obu agentów: „repo ma być jedynym źródłem reguł, pamięć Claude'a tylko stanem bieżącym”. Po raporcie sprzeczności między plikami reguł i przeglądzie notatek pamięci właściciel napisał „Akceptuję”, a na cztery pytania odpowiedział:
+- tryb auto: „Obowiązuje” -- `APPROVED` paczki jest słowem wydania wersji, która ją niesie (WORKFLOW S7.2), do odwołania;
+- zgoda na zmiany na serwerach dostępnych przez VPN (udzielona 2026-12-10): „Stała” (WORKFLOW S1);
+- lista właściciela: `docs/STAN.md`, sekcja `Otwarte` (WORKFLOW S4.3);
+- zalecenie zamrożenia zmian protokołu (#1383, komentarz 177): PR porządkujący wchodzi „Tak, teraz”, jako jedna zmiana procedury tego wydania.

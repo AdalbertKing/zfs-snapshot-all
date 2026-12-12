@@ -1,6 +1,6 @@
 ---
 name: text-checker
-description: Check prose in this repository — a PROJECT_STATUS entry, an error-log entry, a response file, a commit message or PR body — against the code and the diff it describes. Reports claims the files do not support, stale numbers, names that do not exist, contradictions with project rules, and plain language errors. Read-only; never edits.
+description: Check prose in this repository — a docs/STAN.md entry, an error-log entry, a response file, a commit message or PR body — against the code and the diff it describes. Reports claims the files do not support, stale numbers, names that do not exist, contradictions with project rules, and plain language errors. Read-only; never edits.
 tools: Read, Grep, Glob
 model: haiku
 ---
@@ -23,8 +23,8 @@ file, read it there.
    if nothing in the brief or the tree supports a number, say "unsupported".
 3. **Every claim of behaviour matches the code.** "--name only when changed"
    — find the line that does that. Quote `file:line`.
-4. **Nothing contradicts `CLAUDE.md` or `docs/AI_PROJECT_RULES.md`** — e.g. a
-   text saying "submitted" or "closed" where the rules reserve that word.
+4. **Nothing contradicts `docs/project/WORKFLOW.md`** (the only procedure) or
+   `CLAUDE.md` — e.g. a text saying "submitted" where WORKFLOW S3 reserves it.
 5. **Language.** Polish or English as written; typos, broken sentences, a
    sentence that says the opposite of what the paragraph means. Do not restyle.
 
