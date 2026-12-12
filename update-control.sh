@@ -231,9 +231,12 @@ refresh_crons() {   # <revision-8>
         return 0
     fi
     local rc
-    bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
+    # Bounded: a stuck lock must not hold the hourly update (60 s per lock and account inside).
+    timeout 1800 bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
     rc=$?
     case "$rc" in
+        124) remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+            warn "crontabs: the comparison with $1 did not finish within 30 minutes and was stopped (log: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
         0)  remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
             log "crontabs: every managed block is in $1's form (details: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
         2|3)
@@ -289,11 +292,12 @@ apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not appli
         return 1
     fi
     log "applied $rev to the host (deploy.sh rc=0, output in $UPDATE_STATE_DIR/last-apply.log)"
-    refresh_crons "$rev"
     # The revision the host was last applied at, which the "already at" path compares (#228).
     # A failed write costs one more deploy.sh next hour, nothing else.
     write_state_file "$APPLIED_REV_FILE" "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" \
         || warn "could not record the applied revision at $APPLIED_REV_FILE -- the next run applies again"
+    # After the record: a comparison stopped half way never makes the next hour run deploy.sh again.
+    refresh_crons "$rev"
     return 0
 }
 

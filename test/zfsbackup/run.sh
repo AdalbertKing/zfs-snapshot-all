@@ -18529,8 +18529,10 @@ cr_run() {   # <args> [extra stub definitions] -> out, rc
         cron_known_accounts() { echo root; }
         cron_source_for_user() { if [ \"\$1\" = root ]; then echo '$CR/jobs.conf'; else echo \"$CR/jobs-\$1.conf\"; fi; }
         crontab_for_target() { cat '$CR/installed.cron'; }
-        gencron_as_target() { cat '$CR/render.cron'; }
-        atomic_replace_and_install() { echo call >> '$CR/installs'; cp '$CR/render.cron' '$CR/installed.cron'; }
+        cron_read() { cp '$CR/installed.cron' \"\$2\"; }
+        assert_block_runnable_by() { :; }
+        flock() { :; }
+        gencron_as_target() { if [ \"\$3\" = --install ]; then echo call >> '$CR/installs'; cp '$CR/render.cron' '$CR/installed.cron'; else cat '$CR/render.cron'; fi; }
         _restore_target_crontab() { echo restore >> '$CR/restores'; cp \"\$1\" '$CR/installed.cron'; }
         ${2:-:}
         cmd_cron_refresh $1" 2>&1 ); rc=$?
@@ -18622,18 +18624,18 @@ else
     bad "B13 cron-refresh: a monitor line with another command (--warn 4d) -> key differs, rc 1, no install" "rc=$rc installs=$(cr_n installs) out=$out"
 fi
 
-# i. the door refuses
+# i. gen-cron --install refuses: the crontab read under the lock is put back, mailed
 cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la41"
-cr_run --yes "atomic_replace_and_install() { echo call >> '$CR/installs'; return 1; }"
-if [ "$rc" -eq 1 ] && grep -q 'refused or failed' <<<"$out" && [ "$(cr_n notified)" -eq 1 ]; then
-    ok "B13 cron-refresh: the install refuses -> rc 1, 'refused or failed', mailed"
+cr_run --yes "gencron_as_target() { if [ \"\$3\" = --install ]; then echo call >> '$CR/installs'; echo 'refused here' >&2; return 1; else cat '$CR/render.cron'; fi; }"
+if [ "$rc" -eq 1 ] && grep -q 'install failed: refused here' <<<"$out" && [ "$(cr_n restores)" -eq 1 ] && [ "$(cr_n notified)" -eq 1 ]; then
+    ok "B13 cron-refresh: the install refuses -> rc 1, the reason named, the crontab put back, mailed"
 else
-    bad "B13 cron-refresh: the install refuses -> rc 1, 'refused or failed', mailed" "rc=$rc notified=$(cr_n notified) out=$out"
+    bad "B13 cron-refresh: the install refuses -> rc 1, the reason named, the crontab put back, mailed" "rc=$rc restores=$(cr_n restores) notified=$(cr_n notified) out=$out"
 fi
 
 # j. the install lands other jobs than approved: the old crontab is put back
 cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la41"; cr_block "$CR/other.cron" "$cr_lb"
-cr_run --yes "atomic_replace_and_install() { echo call >> '$CR/installs'; cp '$CR/other.cron' '$CR/installed.cron'; }"
+cr_run --yes "gencron_as_target() { if [ \"\$3\" = --install ]; then echo call >> '$CR/installs'; cp '$CR/other.cron' '$CR/installed.cron'; else cat '$CR/render.cron'; fi; }"
 if [ "$rc" -eq 1 ] && [ "$(cr_n restores)" -eq 1 ] && cmp -s "$CR/installed.cron" "$CR/installed.orig" && grep -q 'previous crontab is back' <<<"$out"; then
     ok "B13 cron-refresh: the install lands other jobs -> rc 1, crontab restored to the original"
 else
@@ -18706,6 +18708,50 @@ if [ "$rc" -eq 1 ] && [ "$(cr_n installs)" -eq 0 ] && grep -q 'hdd/fz0b' <<<"$ou
     ok "B13 cron-refresh: only the source dataset changed -> another job: alarm, no install (job_key keeps the source)"
 else
     bad "B13 cron-refresh: only the source dataset changed -> another job: alarm, no install (job_key keeps the source)" "rc=$rc installs=$(cr_n installs) out=$out"
+fi
+
+# r-u: the adversarial pass (2026-12-12).
+# r. a crontab that cannot be read is not "no block": an alarm, not "nothing to compare"
+cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la31"
+cr_run --yes "cron_read() { CRON_ERR='spool says no'; return 1; }"
+if [ "$rc" -eq 1 ] && grep -q 'could not be read (spool says no)' <<<"$out" && ! grep -q 'nothing to compare' <<<"$out" && [ "$(cr_n notified)" -eq 1 ]; then
+    ok "B13 cron-refresh: an unreadable crontab -> rc 1 and an alarm, not 'nothing to compare'"
+else
+    bad "B13 cron-refresh: an unreadable crontab -> rc 1 and an alarm, not 'nothing to compare'" "rc=$rc notified=$(cr_n notified) out=$out"
+fi
+# s. the config is never touched by a rewrite: same inode, same mode 0600, same bytes
+cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la41"; chmod 0600 "$CR/jobs.conf"
+_cr_before=$(stat -c '%i %a' "$CR/jobs.conf"; cksum < "$CR/jobs.conf")
+cr_run --yes
+_cr_after=$(stat -c '%i %a' "$CR/jobs.conf"; cksum < "$CR/jobs.conf")
+if [ "$rc" -eq 0 ] && [ "$(cr_n installs)" -eq 1 ] && [ "$_cr_before" = "$_cr_after" ]; then
+    ok "B13 cron-refresh: a rewrite leaves the config alone (inode, mode 0600, bytes)"
+else
+    bad "B13 cron-refresh: a rewrite leaves the config alone (inode, mode 0600, bytes)" "rc=$rc before=$_cr_before after=$_cr_after out=$out"
+fi
+chmod 0644 "$CR/jobs.conf"
+# t. the crontab changed between the comparison and the lock: nothing installed
+cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la41"; cr_block "$CR/other.cron" "$cr_lb"; : > "$CR/reads"
+cr_run --yes "crontab_for_target() { echo r >> '$CR/reads'; if [ \$(grep -c '' '$CR/reads') -ge 2 ]; then cat '$CR/other.cron'; else cat '$CR/installed.cron'; fi; }"
+if [ "$rc" -eq 1 ] && [ "$(cr_n installs)" -eq 0 ] && grep -q 'changed (or could not be read) while this ran' <<<"$out"; then
+    ok "B13 cron-refresh: the crontab changed before the lock -> rc 1, nothing installed"
+else
+    bad "B13 cron-refresh: the crontab changed before the lock -> rc 1, nothing installed" "rc=$rc installs=$(cr_n installs) out=$out"
+fi
+# u. an account pending for over a day is an alarm too (rc 3: still retried)
+cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la31"; mkdir -p "$CR/state"; echo $(( $(date +%s) - 90000 )) > "$CR/state/cron-refresh.pending-acct"
+cr_run --yes "$_cr_pend"
+if [ "$rc" -eq 3 ] && [ "$(cr_n notified)" -eq 1 ] && grep -q 'over a day' "$CR/notified"; then
+    ok "B13 cron-refresh: an account pending for over a day -> rc 3, one alarm"
+else
+    bad "B13 cron-refresh: an account pending for over a day -> rc 3, one alarm" "rc=$rc notified=$(cr_n notified) out=$out"
+fi
+cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la31"; mkdir -p "$CR/state"; echo $(( $(date +%s) - 600 )) > "$CR/state/cron-refresh.pending-acct"
+cr_run --yes "$_cr_pend"
+if [ "$rc" -eq 2 ] && [ "$(cr_n notified)" -eq 0 ]; then
+    ok "B13 cron-refresh: pending for ten minutes -> rc 2, no alarm (control)"
+else
+    bad "B13 cron-refresh: pending for ten minutes -> rc 2, no alarm (control)" "rc=$rc notified=$(cr_n notified) out=$out"
 fi
 
 # ---- #96 / #97: config trim and gen-cron memo ----
