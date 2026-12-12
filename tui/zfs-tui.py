@@ -3776,7 +3776,7 @@ def top_bar(data, width, now, ascii_only, err_count):
     mid = _("%s%s | konto %s%s") % (host, (" " + ip) if ip else "", acct,
                                   _(u"   ! bez odpowiedzi: %d") % err_count if err_count else "")
     # F10 Poczta pkt 5 (B12): poczta nie wychodzi -- przed faktami hosta, więc nie odpada, gdy
-    # ciasno; na czerwono (BAR_ALARM_WORDS). Szczegóły i przyczyna: F10 -> Poczta.
+    # ciasno; na czerwono (mail_alarm_word, kolorowane w paint). Szczegóły i przyczyna: F10 -> Poczta.
     mh = getattr(data, "mailhealth", None)
     if isinstance(mh, dict) and mh.get("state") in ("bounced", "waiting"):
         mid = mail_alarm_word() + u" " + mid

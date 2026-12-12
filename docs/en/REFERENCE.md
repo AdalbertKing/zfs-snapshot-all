@@ -1429,7 +1429,7 @@ test mail"), or with `zfs-backup.sh mail`:
   `smtp_generic_maps`; "-" = `root@<host>`), **relay server** (`HOST:PORT` of your mail provider;
   587 STARTTLS, 465 TLS from the first byte; "-" = straight to the recipient's server on port 25,
   which many providers block) and **account** with its password (a password box; it is never shown,
-  never on the command line or in the plan, and goes only into `/etc/postfix/sasl_passwd`, mode 600).
+  never on the command line or in the plan; it is written to `/etc/postfix/sasl_passwd`, mode 600, and copied with it into the backup directory below).
 - **Save changes** shows the plan (`zfs-backup.sh mail set ...`); **Run** copies `main.cf`,
   `sasl_passwd(.db)` and `smtp_generic` to `/etc/postfix/zfs-backup-relay.bak-<time>` first, puts
   them back if any step, `postfix check` or the reload fails, and then sends a test mail. The window
@@ -1437,8 +1437,8 @@ test mail"), or with `zfs-backup.sh mail`:
   thing to change), or still waiting (the reason from the queue).
 - **State** and the top bar: a mail refused (`status=bounced`) since the last one that got out, in
   the last 24 hours, or a mail waiting in the queue over an hour, puts a red
-  **POCZTA NIE WYCHODZI (F10)** on the GUI's top bar (`zfs-backup.sh mail health`: rc 0 fine, 1 not
-  getting out, 3 cannot tell -- not postfix). Postfix's log is read from the journal, else
+  **MAIL IS NOT GETTING OUT (F10)** (Polish GUI: POCZTA NIE WYCHODZI) on the GUI's top bar (`zfs-backup.sh mail health`: rc 0 fine, 1 not
+  getting out, 3 cannot tell -- not postfix). Postfix's log is read from the journal; when that has no delivery lines,
   `/var/log/mail.log`.
 - The relay code is the one `deploy.sh --smtp-relay` runs (`lib-mail.sh`). `relay=-` also sets TLS
   back to opportunistic (`smtp_tls_security_level = may`). The window needs postfix; a host without

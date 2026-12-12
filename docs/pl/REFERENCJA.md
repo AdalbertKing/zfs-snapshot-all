@@ -1447,7 +1447,7 @@ pośredniczący, mail próbny”) albo poleceniem `zfs-backup.sh mail`:
   postfixa; „-” = `root@<host>`), **serwer pośredniczący** (`HOST:PORT` dostawcy poczty; 587 STARTTLS,
   465 TLS od pierwszego bajtu; „-” = prosto do serwera odbiorcy na porcie 25, u wielu operatorów
   zablokowanym) i **konto** z hasłem (okno hasła; hasło nie jest pokazywane, nie trafia do linii
-  poleceń ani do planu, tylko do `/etc/postfix/sasl_passwd` z prawami 600).
+  poleceń ani do planu; trafia do `/etc/postfix/sasl_passwd` z uprawnieniami 600 i razem z nim do kopii niżej).
 - **Zapisz zmiany** pokazuje plan (`zfs-backup.sh mail set ...`); **Uruchom** najpierw kopiuje
   `main.cf`, `sasl_passwd(.db)` i `smtp_generic` do `/etc/postfix/zfs-backup-relay.bak-<czas>`,
   przywraca je, gdy zawiedzie którykolwiek krok, `postfix check` albo przeładowanie, a potem wysyła
@@ -1456,7 +1456,7 @@ pośredniczący, mail próbny”) albo poleceniem `zfs-backup.sh mail`:
 - **Stan** i górny pasek: mail odrzucony (`status=bounced`) po ostatnim, który wyszedł, w ciągu
   24 godzin, albo mail czekający w kolejce ponad godzinę, daje na górnym pasku GUI czerwone
   **POCZTA NIE WYCHODZI (F10)** (`zfs-backup.sh mail health`: rc 0 dobrze, 1 nie wychodzi, 3 nie
-  wiadomo -- to nie postfix). Log postfixa jest czytany z dziennika systemd, a gdy go tam nie ma, z
+  wiadomo -- to nie postfix). Log postfixa jest czytany z dziennika systemd, a gdy nie ma tam linii doręczeń, z
   `/var/log/mail.log`.
 - Kod serwera pośredniczącego to ten sam, który wykonuje `deploy.sh --smtp-relay` (`lib-mail.sh`).
   `relay=-` przestawia też TLS z powrotem na „gdy się da” (`smtp_tls_security_level = may`). Okno
