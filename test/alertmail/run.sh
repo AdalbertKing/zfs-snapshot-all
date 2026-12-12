@@ -4134,8 +4134,8 @@ fi
 # F1 of the B12 review: a queue or a log that cannot be read is "cannot tell" (rc 3), never OK.
 b12_h2() {   # <postqueue body> <journalctl body> <mail log path> -> B12_H, B12_RC
     B12_H=$( (
-        postqueue() { eval "$1"; }
-        journalctl() { eval "$2"; }
+        _pq="$1"; _jr="$2"; postqueue() { eval "$_pq"; }
+        journalctl() { eval "$_jr"; }
         ZFS_MAIL_LOG="$3" mail_health; echo "rc=$?"
     ) 2>&1 )
     B12_RC=$(printf '%s\n' "$B12_H" | sed -n 's/^rc=//p' | tail -1); B12_H=$(printf '%s\n' "$B12_H" | head -1)
