@@ -3653,12 +3653,9 @@ job_key() {   # identity-stripped job lines on stdin -> "label|script|datasets",
         rest = substr($0, i + 4)
         scr = rest; sub(/ .*/, "", scr); sub(/.*\//, "", scr)
         n = 0
-        # Every quoted word in order, then those with a "/" (B13: matching /"[^"]*\/[^"]*"/
-        # directly paired the closing quote of `-m "automated_daily_"` with the next opening
-        # one, so the flags between became a "dataset" and the source dataset fell out).
-        while (match(rest, /"[^"]*"/)) {
-            w = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
-            if (index(w, "/")) { a[++n] = w; sub(/^[^@:\/]*@/, "", a[n]) }
+        while (match(rest, /"[^"]*\/[^"]*"/)) {
+            a[++n] = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+            sub(/^[^@:\/]*@/, "", a[n])
         }
         for (x = 1; x <= n; x++) for (y = x + 1; y <= n; y++) if (a[y] < a[x]) { t = a[x]; a[x] = a[y]; a[y] = t }
         ds = ""; for (x = 1; x <= n; x++) ds = ds (x > 1 ? "," : "") a[x]
@@ -19649,10 +19646,7 @@ refresh_one() {   # <account> <root head> <yes 0|1> <alarm file>
     if ! ( CRON_CTX_FILE="$src"; CRON_CTX_USER="$LOCAL_USER"; cron_context_assert_file_owner ) >/dev/null 2>&1; then
         alarm "$src also drives another account's block -- nothing installed"; return 1
     fi
-    local pin; pin=$(cksum < "$src") || { alarm "$src could not be read -- nothing installed"; return 1; }
-    cur=$(mktemp) || { alarm "mktemp failed"; return 1; }
-    rend=$(mktemp) || { rm -f "$cur"; alarm "mktemp failed"; return 1; }
-    after=$(mktemp) || { rm -f "$cur" "$rend"; alarm "mktemp failed"; return 1; }
+    cur=$(mktemp) && rend=$(mktemp) && after=$(mktemp) || { alarm "mktemp failed"; return 1; }
     if ! crontab_for_target > "$cur" 2>/dev/null; then alarm "its crontab could not be read"; rm -f "$cur" "$rend" "$after"; return 1; fi
     if ! gencron_as_target -c "$src" > "$rend" 2>/dev/null; then
         alarm "this release cannot render $src (gen-cron.sh -c $src as $acct) -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
@@ -19680,49 +19674,24 @@ $(diff <(printf '%s\n' "$kc") <(printf '%s\n' "$kr") | sed -n 's/^< /    removed
     log "$acct: the same $nr job(s), ${#diffl[@]} line(s) differ ($src):"
     printf '    %s\n' "${diffl[@]}"
     if [ "$yes" -ne 1 ]; then rm -f "$cur" "$rend" "$after"; log "$acct: plan only -- --yes rewrites it"; return 0; fi
-    # The install. Not through atomic_replace_and_install: that door swaps the config file in
-    # (a new inode, mode 0644) and this verb never touches a config (B13 adversarial pass). The
-    # same commit lock as every writer of this config; under it the config must still be the
-    # one rendered and the crontab still the one compared (another writer may have come
-    # between), then the runnability guard, gen-cron --install as the account, the keys read
-    # back. Any failure puts the crontab read under the lock back.
-    local lk lkf now
-    lkf="$(dirname "$src")/.zfsbackup-commit.lock"
-    if ! { { [ -e "$lkf" ] || ( umask 022; : >> "$lkf" ); } && exec {lk}<"$lkf"; }; then
-        alarm "could not open the commit lock $lkf -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    local work pin
+    pin=$(cksum < "$src") && work=$(mktemp "$(dirname "$src")/.zfsbackup-refresh.XXXXXX") && cp -p "$src" "$work" \
+        || { alarm "could not stage $src for the install -- nothing installed"; rm -f "$cur" "$rend" "$after" "${work:-}"; return 1; }
+    workfile_track "$work"
+    if ! ( ARI_PIN="$pin" atomic_replace_and_install "$src" "$work" ) >/dev/null 2>"$after"; then
+        workfile_release_tmp
+        alarm "the install refused or failed ($(tail -1 "$after")) -- the door restores the config and the crontab on failure"; rm -f "$cur" "$rend" "$after"; return 1
     fi
-    if ! flock -w 60 "$lk"; then
-        exec {lk}<&-; alarm "another change to $src is being installed (lock held 60 s) -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
-    fi
-    now=$(cksum < "$src" 2>/dev/null)
-    if [ "$now" != "$pin" ]; then
-        exec {lk}<&-; alarm "$src changed while this ran -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
-    fi
-    if ! crontab_for_target > "$after" 2>/dev/null || [ "$(refresh_lines < "$after")" != "$(refresh_lines < "$cur")" ]; then
-        exec {lk}<&-; alarm "its crontab changed (or could not be read) while this ran -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
-    fi
-    cp "$after" "$cur"
-    if ! ( assert_block_runnable_by "$(cron_target_user)" "$rend" ) >/dev/null 2>"$after"; then
-        exec {lk}<&-; alarm "the rendered block is not runnable by $acct ($(tail -1 "$after")) -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
-    fi
-    local why=""
-    if ! gencron_as_target -c "$src" --install >/dev/null 2>"$after"; then
-        why="gen-cron.sh --install failed: $(tail -1 "$after")"
-    elif ! crontab_for_target > "$after" 2>/dev/null; then
-        why="its crontab could not be read back"
-    elif [ "$(refresh_keys < "$after")" != "$kr" ]; then
-        why="the installed jobs are not the approved ones"
-    fi
-    if [ -n "$why" ]; then
+    workfile_untrack
+    if ! crontab_for_target > "$after" 2>/dev/null || [ "$(refresh_keys < "$after")" != "$kr" ]; then
         if _restore_target_crontab "$cur"; then
-            alarm "$why -- the previous crontab is back"
+            alarm "after the install its jobs were not the approved ones -- the previous crontab is back"
         else
-            alarm "$why AND the previous crontab could not be put back ($CRON_ERR) -- restore by hand as $acct from: $cur"
-            exec {lk}<&-; rm -f "$rend" "$after"; return 1
+            alarm "after the install its jobs were not the approved ones AND the previous crontab could not be put back ($CRON_ERR) -- restore by hand as $acct from a copy of: $cur"
+            rm -f "$rend" "$after"; return 1
         fi
-        exec {lk}<&-; rm -f "$cur" "$rend" "$after"; return 1
+        rm -f "$cur" "$rend" "$after"; return 1
     fi
-    exec {lk}<&-
     log "$acct: rewritten -- the same $nr job(s) in this release's form"
     rm -f "$cur" "$rend" "$after"
     return 0
@@ -19740,38 +19709,13 @@ cmd_cron_refresh() {
     # from a clone, which is not the release the accounts pull).
     local head; head=${CRON_REFRESH_HEAD:-$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null)} || die "cannot read the head of $SCRIPT_DIR"
     [ -n "$head" ] || die "cannot read the head of $SCRIPT_DIR"
-    local alarms acct r any=0 rc=0 pending=0 t first pf
+    local alarms acct r any=0 rc=0 pending=0
     alarms=$(mktemp) || die "mktemp failed"
-    local sdir; sdir=$(dirname "$CRON_REFRESH_STATE")
     while IFS= read -r acct; do
-        # "Could not read it" is not "no block" (adversarial pass): only an account that does
-        # not exist any more is passed over; a crontab that cannot be read is an alarm.
-        id "$acct" >/dev/null 2>&1 || { log "$acct: no such account any more -- passed over"; continue; }
-        t=$(mktemp) || die "mktemp failed"
-        if ! cron_read "$acct" "$t"; then
-            printf '%s: its crontab could not be read (%s) -- not compared\n' "$acct" "$CRON_ERR" >> "$alarms"
-            warn "$acct: its crontab could not be read ($CRON_ERR)"; rm -f "$t"; rc=1; continue
-        fi
-        grep -q '^# BEGIN zfs-backup-managed' "$t" || { rm -f "$t"; continue; }
-        rm -f "$t"
+        cron_source_for_user "$acct" >/dev/null 2>&1 || continue
         any=1
         refresh_one "$acct" "$head" "$yes" "$alarms"; r=$?
-        pf="$sdir/cron-refresh.pending-$acct"
-        case "$r" in
-            0|1) [ "$yes" -eq 1 ] && rm -f "$pf" 2>/dev/null; [ "$r" -eq 1 ] && rc=1 ;;
-            2)  pending=1
-                # A checkout that never reaches the release (its pull failing) is not left to
-                # wait in silence: after a day it is an alarm too.
-                if [ "$yes" -eq 1 ]; then
-                    first=$(cat "$pf" 2>/dev/null)
-                    case "$first" in ''|*[!0-9]*) mkdir -p "$sdir" 2>/dev/null; date +%s > "$pf" 2>/dev/null; first=$(date +%s) ;; esac
-                    if [ $(( $(date +%s) - first )) -gt 86400 ]; then
-                        printf '%s: its checkout has not reached root'"'"'s release %s for over a day (its own git pull: see its git-pull.log) -- its cron block is not compared\n' "$acct" "${head:0:8}" >> "$alarms"
-                        rc=1
-                    fi
-                fi ;;
-            *) rc=1 ;;
-        esac
+        case "$r" in 0) ;; 2) pending=1 ;; *) rc=1 ;; esac
     done < <(cron_known_accounts)
     LOCAL_USER=""
     [ "$any" -eq 1 ] || log "no account on this host has a managed cron block -- nothing to compare"
