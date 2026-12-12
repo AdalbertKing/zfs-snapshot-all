@@ -46,10 +46,12 @@ shown() {   # <klucz> -> wartość do wiersza menu
 }
 
 ask() {   # <klucz> <tytuł> <opis>
-    local k="$1" v
+    local k="$1" v init
+    # Puste pole, nie „-”: admin wpisujący od razu dostawał „-labuser” (lab 2026-12-12).
+    init="$(cur "$k")"; [ "$init" = - ] && init=""
     geom
-    wt --title "$2" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --inputbox "$3" 12 "$W" "$(cur "$k")" || return 0
-    v="$WT_OUT"; [ -n "$v" ] || v="-"
+    wt --title "$2" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --inputbox "$3" 12 "$W" "$init" || return 0
+    v="$(printf '%s' "$WT_OUT" | tr -d '[:space:]')"; [ -n "$v" ] || v="-"
     if [ "$v" = "${VAL[$k]}" ]; then unset "NEW[$k]"; else NEW[$k]="$v"; fi
 }
 
@@ -110,7 +112,7 @@ while :; do
            zapisz "$(Tv 'Zapisz zmiany ($n) -- plan, Uruchom, mail próbny' '$n' "$n")")
     wt --title "$(T 'Poczta hosta')" --ok-button "$(T Wybierz)" --cancel-button "$(T Wstecz)" --notags --default-item "$LAST" \
        --menu "$(T 'Dokąd i jak ten host wysyła maile o kopiach. Nic nie zostanie zmienione, dopóki nie wybierzesz „Zapisz zmiany” i Uruchom.')" \
-       "$(fit 20)" "$W" 10 "${items[@]}" || exit 0
+       "$(fit 16)" "$W" 9 "${items[@]}" || exit 0
     LAST="$WT_OUT"
     case "$WT_OUT" in
         \#*) ;;
