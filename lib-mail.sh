@@ -216,30 +216,8 @@ mail_queue_reasons() {
         | sed -n 's/^[[:space:]]*(\(.*\))[[:space:]]*$/\1/p' | sort -u | head -3
 }
 
-# mail_reason_hint REASON -- the remedy for a known cause, or nothing. MAIL_HINT_TOOL=window
-# (zfs-backup.sh mail, the F10 window) names the window's fields instead of deploy.sh options.
+# mail_reason_hint REASON -- the remedy for a known cause, or nothing.
 mail_reason_hint() {
-    if [ "${MAIL_HINT_TOOL:-}" = window ]; then
-        case "$1" in
-            *"connect to "*":25: "*|*"connect to "*":25:"*)
-                echo "outbound port 25 is blocked or unreachable from here -- send through your mail provider: F10 -> Poczta -> relay SERVER:587 and the login of a sending mailbox" ;;
-            *"Sender address rejected"*|*"sender address rejected"*|*"5.7.1"*[Ss]"ender"*)
-                echo "the server refuses the sender address of this host (root@<host>) -- F10 -> Poczta -> sender: an address that server accepts" ;;
-            *"DMARC"*|*"SPF"*|*"not authorized to send"*)
-                echo "the server will not accept mail from this host's domain -- F10 -> Poczta: relay and login of a sending mailbox, sender = that mailbox's address" ;;
-            *"Relay access denied"*|*"relay access denied"*|*"Authentication required"*|*"authentication required"*|*"5.7.0"*|*"not permitted to relay"*)
-                echo "the server relays only for logged-in users -- F10 -> Poczta -> login (and its password)" ;;
-            *"SASL authentication failed"*|*"authentication failed"*|*" 535 "*|*" 535-"*)
-                echo "the mail server rejected the login -- F10 -> Poczta -> login: type the password again" ;;
-            *"must issue a STARTTLS"*|*"TLS is required"*|*"Cannot start TLS"*|*"TLS handshake"*)
-                echo "TLS with the mail server failed -- port 465 needs TLS from the first byte (relay SERVER:465), 587 uses STARTTLS" ;;
-            *"Host or domain name not found"*|*"Name service error"*|*"No address associated"*)
-                echo "a host name in the route does not resolve -- check DNS on this host (getent hosts NAME)" ;;
-            *"Connection timed out"*|*"Connection refused"*|*"Network is unreachable"*|*"No route to host"*)
-                echo "this host cannot reach the mail server -- a firewall, a wrong port, or no route" ;;
-        esac
-        return 0
-    fi
     case "$1" in
         *"connect to "*":25: "*|*"connect to "*":25:"*)
             echo "outbound port 25 is blocked or unreachable from here -- send through your mail provider instead: deploy.sh --smtp-relay=SMTP-SERVER:587 --smtp-user=ACCOUNT" ;;
@@ -604,16 +582,13 @@ mail_sender_set() {
 
 # mail_relay_off -- straight from this host again: no relayhost, no login. The sender
 # rewrite and sasl_passwd's backup stay; sasl_passwd itself is emptied (it holds a password).
-mail_relay_off() {   # [FROM|-]  also the sender, in the same transaction
+mail_relay_off() {
     local pd="${SMTP_POSTFIX_DIR:-/etc/postfix}"
-    # TLS back to opportunistic (Debian's default): "encrypt" was for the relay; straight to
-    # the recipients' servers it would refuse every one without TLS (lab 2026-12-12).
-    postconf -e "relayhost =" "smtp_sasl_auth_enable = no" "smtp_tls_security_level = may" "smtp_tls_wrappermode = no" || return 1
+    postconf -e "relayhost =" "smtp_sasl_auth_enable = no" || return 1
     if [ -e "$pd/sasl_passwd" ]; then
         : > "$pd/sasl_passwd" && postmap "hash:$pd/sasl_passwd" || return 1
     fi
     log "  no mail relay: postfix delivers straight to each recipient's mail server (port 25)"
-    [ -z "${1:-}" ] || mail_sender_set "$1"
 }
 
 # mail_health -- one line; rc 0 fine, 1 mail is not getting out, 3 cannot tell.
@@ -627,19 +602,14 @@ mail_health() {
         n=$((n + 1)); [ $((now - t)) -ge 3600 ] && old=$((old + 1))
     done < <(postqueue -j 2>/dev/null | sed -n 's/.*"arrival_time": *\([0-9][0-9]*\).*/\1/p')
     if command -v journalctl >/dev/null 2>&1; then
-        b=$(journalctl -u 'postfix*' --since "$(date -d '-24 hours' '+%F %T')" -o cat 2>/dev/null | grep -E 'status=(bounced|sent)')
+        b=$(journalctl --since "$(date -d '-24 hours' '+%F %T')" -o cat 2>/dev/null | grep 'status=bounced')
     fi
     if [ -z "$b" ] && [ -r "$ml" ]; then
-        b=$(tail -n 5000 "$ml" 2>/dev/null | awk -v d1="$(LC_ALL=C date '+%b %e')" -v d2="$(LC_ALL=C date -d '-1 day' '+%b %e')" 'index($0, d1)==1 || index($0, d2)==1' | grep -E 'status=(bounced|sent)')
+        b=$(tail -n 5000 "$ml" 2>/dev/null | awk -v d1="$(LC_ALL=C date '+%b %e')" -v d2="$(LC_ALL=C date -d '-1 day' '+%b %e')" 'index($0, d1)==1 || index($0, d2)==1' | grep 'status=bounced')
     fi
-    # Refusals AFTER the last message that did leave (sent, not local): a route fixed and
-    # proved by a delivered mail clears the mark, a day-long stale one would teach the
-    # operator to ignore it.
-    local nb
-    nb=$(printf '%s\n' "$b" | awk '/status=sent/ && !/relay=local/ {n=0; next} /status=bounced/ {n++; l=$0} END {print n + 0}')
-    if [ "${nb:-0}" -gt 0 ]; then
-        bl=$(printf '%s\n' "$b" | grep 'status=bounced' | tail -1); why="${bl#*status=bounced }"; why="${why#(}"; why="${why%)}"
-        echo "BOUNCED: $nb mail(s) refused in 24 h since the last one that got out, last: $why"
+    if [ -n "$b" ]; then
+        bl=$(printf '%s\n' "$b" | tail -1); why="${bl#*status=bounced }"
+        echo "BOUNCED: $(printf '%s\n' "$b" | grep -c .) mail(s) refused in 24 h, last: $why"
         return 1
     fi
     if [ "$old" -gt 0 ]; then
