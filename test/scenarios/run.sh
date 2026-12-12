@@ -793,6 +793,12 @@ check "#D11 one run: the first copy starts at the second-oldest (a weekly) and i
 "$SNAPGET" -v 1 -e -M --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8brep" >>"$TMPD/s8b.log" 2>&1
 check "...the next run has nothing left to carry and makes no second pass" "0:automated_weekly_1 automated_daily_1 automated_daily_2:1" \
       "$?:$(s8b_list "$S8B"):$(grep -c 'second pass: the rest with -I up to the newest' "$TMPD/s8b.log")"
+# #D11 round 2: -i (newest only) or -f (full resend) with --first-copy=second-oldest would end
+# rc 0 without the history it promises -- refused before anything is sent.
+"$SNAPGET" -v 1 -e -M -i --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8bi" >"$TMPD/s8bi.log" 2>&1; _ri=$?
+"$SNAPGET" -v 1 -e -M -f --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8bi" >>"$TMPD/s8bi.log" 2>&1; _rf=$?
+check "#D11 r2: -i or -f with --first-copy=second-oldest is refused, nothing received" "1:1:2:0" \
+      "$_ri:$_rf:$(grep -c 'it takes neither -i (newest only) nor -f (full resend)' "$TMPD/s8bi.log"):$(zfs list -H -o name -r "$ROOT/s8bi" 2>/dev/null | wc -l)"
 # #D11 as on site-B: -R over a parent whose child carries the history (the replica line
 # is "-e -M -R --first-copy=second-oldest"). The child ends the run at its newest too.
 S8R="$ROOT/s8rsrc"

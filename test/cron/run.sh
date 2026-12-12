@@ -3028,6 +3028,16 @@ printf '[defaults]\n\thost_label = f\n[replica:fc4]\n\tsource = tank/a\n\tdst = 
 fo=$(for_run); frc=$?
 check "PFC3 first_copy = oldest is refused, naming both values" "1:1" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c "first_copy='oldest' -- expected newest")"
+# #D11 round 2: first_copy = second-oldest carries the whole history, so a replica that sends
+# only its newest (history = newest -> -i) is refused at install; history = all renders.
+printf '[defaults]\n\thost_label = f\n[replica:fc5]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\thistory = newest\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
+fo=$(for_run); frc=$?
+check "PFC4 first_copy = second-oldest with history = newest is refused" "1:1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'first_copy = second-oldest carries the whole history to the medium')"
+printf '[defaults]\n\thost_label = f\n[replica:fc6]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\thistory = all\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
+fo=$(for_run); frc=$?
+check "PFC5 ...with history = all it renders, no -i" "0:1:0" \
+      "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (fc6)' | grep -c -- '--first-copy=second-oldest'):$(printf '%s\n' "$fo" | grep 'replica copy (fc6)' | grep -c -- ' -i ')"
 
 echo "--------------------------------------------"
 # ---- #97: gen-cron without per-line subshells ----
