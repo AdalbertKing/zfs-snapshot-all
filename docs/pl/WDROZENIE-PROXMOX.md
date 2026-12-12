@@ -95,8 +95,8 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 
 > **Crony nadążają za wydaniem (1.1).** Po każdym zastosowanym wydaniu (po cofnięciu też, jeśli wydanie, do którego wraca, ma to polecenie) aktualizacja
 > uruchamia `zfs-backup.sh cron-refresh --yes`: blok crona każdego konta jest porównywany z tym, co to
-> wydanie generuje z tej samej konfiguracji. Te same zadania -- każde słowo polecenia, datasety i końcówki
-> w swojej kolejności, razem z kontami -- o innej porze albo ze wzorcem `-X` inaczej ujętym w cudzysłów są
+> wydanie generuje z tej samej konfiguracji. Te same zadania -- każde słowo polecenia poza ścieżką kopii kodu silnika,
+> datasety i końcówki w swojej kolejności, razem z kontami -- o innej porze albo ze wzorcem `-X` inaczej ujętym w cudzysłów są
 > przepisywane; każda inna różnica (zadanie dodane, usunięte albo z innymi argumentami) niczego nie
 > zmienia i wysyła jeden mail alarmowy („cron po aktualizacji”) z ich listą -- zainstaluj to sam po
 > przeczytaniu. Konto, którego kopia kodu nie pobrała jeszcze wydania, jest porównywane w następnym

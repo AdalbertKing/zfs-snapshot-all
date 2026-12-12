@@ -95,8 +95,8 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 
 > **Crontabs follow the release (1.1).** After each applied release (a rollback too, if the release it returns to has this verb) the update runs
 > `zfs-backup.sh cron-refresh --yes`: every account's managed cron block is compared with what this release
-> renders from the same config. The same jobs -- every word of the command, datasets and endpoints in their
-> order, accounts included -- at other times or with a `-X` pattern quoted differently are rewritten; any other
+> renders from the same config. The same jobs -- every word of the command apart from the engines' checkout
+> path, datasets and endpoints in their order, accounts included -- at other times or with a `-X` pattern quoted differently are rewritten; any other
 > difference (a job added, removed or with other arguments) changes nothing and sends one alarm mail
 > ("cron po aktualizacji") listing them -- install it yourself after reading it. An account whose own checkout
 > has not pulled the release yet is compared at the next hourly run; after a day still behind it is an alarm too.
