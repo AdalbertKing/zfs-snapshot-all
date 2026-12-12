@@ -6,6 +6,9 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+
+## [1.0.59] — 2026-12-12
+
 ### A replica "with full history" is complete after its first run (#D11, REV-20261212-B09)
 
 - A replica with `first_copy = second-oldest` (GUI: "Collector copy with full history") copied

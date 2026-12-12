@@ -1054,3 +1054,7 @@ Właściciel: „Przejzyj i popraw dokumentacje - dociagnij ja do aktualnego wyd
 ## 2026-12-12 -- słowo wydania 1.0.59 (REV-20261211-B08, REV-20261212-B09)
 
 Wykonawca, po scaleniu #1646: „Wydać 1.0.59 z tą poprawką, gdy recenzent da APPROVED?”. Właściciel: „Tak, po APPROVED”. Tego samego dnia doszło #D11 (REV-20261212-B09, #1649) i runda 2 B08 (#1648); zakres podany właścicielowi w raporcie: „1.0.59 wydam, gdy B08 i B09 dostaną APPROVED”. Słowo wydania dla B08 + B09; publikacja po APPROVED obu. Do 2026-12-12 zapisane tylko w pamięci wykonawcy, wbrew S7.2 -- dopisane tu tego samego dnia.
+
+## 2026-12-12 -- wydanie 1.0.59 (REV-20261211-B08, REV-20261212-B09, REV-20261212-B10)
+
+Słowo z wpisu wyżej ("Tak, po APPROVED"); wszystkie trzy APPROVED na `main` f5113730 (#1654). Wydanie: #D10 (krótka retencja źródła i relacje pasywne w GUI) i #D11 (replika z pełną historią kompletna po pierwszym biegu; odmowa `-i`/`-f`).
