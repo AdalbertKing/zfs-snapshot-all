@@ -12,6 +12,9 @@ when they change how the tool is used.
   only each dataset's second-oldest snapshot on its first run and left the rest for the next run,
   while its status already said OK. The same run now makes a second pass with `-I` up to the
   newest snapshot, so the medium ends the job current. A failed second pass fails the job.
+- `first_copy = second-oldest` is refused together with `history = newest` (or `keep` without
+  `history`), and the engine refuses `--first-copy=second-oldest` with `-i` or `-f`: either would
+  have ended without the history it promises.
 
 ### Short source retention and passive relationships vs the GUI (#D10, REV-20261211-B08)
 
