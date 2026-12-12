@@ -19600,7 +19600,7 @@ settings_rewrite_host_line() {   # <match> <5-field schedule>
 cmd_mail() {
     local sub="${1:-}" to from relay login
     # What lib-mail.sh reads from deploy.sh's globals: the recipient is the host setting.
-    NOTIFY_EMAIL_GIVEN=0; REPO_DIR="$SCRIPT_DIR"; NOTIFY_EMAIL=root
+    NOTIFY_EMAIL_GIVEN=0; REPO_DIR="$SCRIPT_DIR"; NOTIFY_EMAIL=root; MAIL_HINT_TOOL=window
     SMTP_RELAY=""; SMTP_USER=""; SMTP_FROM=""; SMTP_PASSWORD=""; SMTP_PASSWORD_FILE=""
     case "$sub" in
         ""|--tsv)
