@@ -5131,8 +5131,17 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
              (_(u"Nośnik"), media_state_line(r, MEDIA_STATES.get(r.get("present", "unknown"), MEDIA_STATES["unknown"]))),
              (_(u"Kiedy"), when),
              (_(u"Dyski"), replica_disks_words(r)),
-             (_(u"Ostatnio podłączony"), dshow(r.get("last_seen")) or _(u"nigdy (brak pliku last-seen bramy)")),
-             group(ch, _(u"Zdrowie"))]
+             (_(u"Ostatnio podłączony"), dshow(r.get("last_seen")) or _(u"nigdy (brak pliku last-seen bramy)"))]
+    # rotate_every (wlasciciel 2026-12-12): co ile dysk ma byc wymieniony; od kiedy obecny w uzyciu.
+    if r.get("media") == "removable":
+        _rv = (r.get("rotate_every") or "").strip()
+        if not _rv:
+            pairs.append((_(u"Wymiana dysku"), _(u"nie pilnowana")))
+        else:
+            _rs = r.get("rotation_since") or ""
+            pairs.append((_(u"Wymiana dysku"), (_(u"co %s; obecny dysk w użyciu od %s") % (_rv, dshow(_rs))) if _rs
+                          else (_(u"co %s; jeszcze nie sprawdzona") % _rv)))
+    pairs.append(group(ch, _(u"Zdrowie")))
     if stats_failed:
         pairs.append((_(u"Ostatni przebieg"), _(u"? (job-stats nie odpowiedział)")))
     elif srow:
