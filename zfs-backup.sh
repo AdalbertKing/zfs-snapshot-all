@@ -19615,7 +19615,15 @@ cmd_mail() {
                     "$( [ "$relay" = - ] && echo "- (straight to the recipient's server, port 25)" || echo "$relay")" "$login" "$h"
             fi
             return 0 ;;
-        health) mail_health; return $? ;;
+        health)
+            if [ "${2:-}" = --json ]; then
+                # The GUI's top bar (F10 point 5): state ok|bounced|waiting|unknown and the line.
+                local hl hrc st; hl=$(mail_health 2>/dev/null); hrc=$?
+                case "$hrc:$hl" in 0:*) st=ok ;; 1:BOUNCED*) st=bounced ;; 1:*) st=waiting ;; *) st=unknown ;; esac
+                printf '{"state":"%s","text":"%s"}\n' "$st" "$(printf '%s' "$hl" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\037')"
+                return 0
+            fi
+            mail_health; return $? ;;
         test)
             to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
             command -v mail >/dev/null 2>&1 || die "mail test: no 'mail' command on this host -- alerts will not get out either"

@@ -627,7 +627,7 @@ mail_health() {
         n=$((n + 1)); [ $((now - t)) -ge 3600 ] && old=$((old + 1))
     done < <(postqueue -j 2>/dev/null | sed -n 's/.*"arrival_time": *\([0-9][0-9]*\).*/\1/p')
     if command -v journalctl >/dev/null 2>&1; then
-        b=$(journalctl --since "$(date -d '-24 hours' '+%F %T')" -o cat 2>/dev/null | grep -E 'status=(bounced|sent)')
+        b=$(journalctl -u 'postfix*' --since "$(date -d '-24 hours' '+%F %T')" -o cat 2>/dev/null | grep -E 'status=(bounced|sent)')
     fi
     if [ -z "$b" ] && [ -r "$ml" ]; then
         b=$(tail -n 5000 "$ml" 2>/dev/null | awk -v d1="$(LC_ALL=C date '+%b %e')" -v d2="$(LC_ALL=C date -d '-1 day' '+%b %e')" 'index($0, d1)==1 || index($0, d2)==1' | grep -E 'status=(bounced|sent)')
