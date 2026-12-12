@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A replica's disk that is not swapped is reported (1.1, owner 2026-12-12)
+
+- New replica setting `rotate_every` (CLI `add-replica --rotate-every=7d`, GUI F6 "Disk swap"): the
+  disk must be swapped at least this often, or the monitor mails "disk not swapped". With several disks
+  a swap is a different disk; with one, taking it out and putting it back. The age monitor alone did
+  not see a disk copied every night and never taken out of the server.
+- `zfs-media-gate.sh status` says "in the slot but not imported" for a disk left in the server after
+  its run (it said "away").
+- An edit of a replica with `first_copy = second-oldest` (GUI: "Collector copy with full history") was
+  refused ("first_copy is not a replica field"); the field is read and kept now.
+- `restore --from-copy` is in the general `--help`.
 
 ## [1.0.59] — 2026-12-12
 

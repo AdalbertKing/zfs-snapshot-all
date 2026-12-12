@@ -354,6 +354,9 @@ na nośniku nie ma; migawki późniejsze przychodzą z kolejnymi biegami. `--fir
 `--passive`; w GUI „Kopia kolektora z pełną historią”) zaczyna ją od drugiej najstarszej migawki każdego
 datasetu, gdy ta jest tygodniowa, miesięczna lub roczna; drugi przebieg w tym samym biegu przynosi resztę, pominięta zostaje
 tylko najstarsza. Plan mówi, od kiedy zaczyna się historia na nośniku.
+`--rotate-every=7d|no` (nośnik wymienny): dysk ma być wymieniany co najmniej tak często (h, d albo w);
+po tym czasie monitor wysyła mail „disk not swapped” -- przy kilku dyskach wymiana to inny dysk, przy
+jednym wyjęcie i ponowne włożenie. Edycja bez tej opcji zostawia wartość; `no` ją usuwa.
 `migrate-nocopy [--plan]` (root; deploy uruchamia ją przy każdej aktualizacji): relacja lokalna „tylko
 migawki” założona przed 1.0.48 dostaje puste `dst =` i przeliczony cron, więc `[defaults] dst` nie zrobi
 z niej kopii.

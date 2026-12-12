@@ -212,6 +212,15 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   OK. Alarm „kopia stoi” (STALLED): postęp kopii (zapisane bajty, z rekordów postępu silników)
   niezmieniony przez 1 h daje WARNING, przez 6 h CRITICAL; brak widocznego rekordu postępu nie jest
   liczony jako zastój.
+- **Dysk niewymieniany jest zgłaszany** (`rotate_every = 7d`, `add-replica --rotate-every=7d`, GUI F6
+  „Wymiana dysku”; 1.1). Monitor wieku wyżej pilnuje kopii; dysk kopiowany co noc i nigdy niewyjmowany
+  z serwera jest dla niego świeży. Z `rotate_every` linia monitora (`zfs-media-gate.sh rotation`) co
+  kwadrans szuka dysku repliki bez importu (zaimportowany albo w slocie: skan `zpool import`) i zapisuje,
+  który dysk jest w użyciu od kiedy (`<etykieta>.rotation`). Po tym czasie bez wymiany wysyła mail
+  „disk not swapped” (rc 2). Wymiana to inny dysk, gdy replika ma kilka (`media_guids`); przy jednym
+  dysku -- wyjęcie i ponowne włożenie. Dysk trzymany poza serwerem jest w porządku. Wymiany szybszej
+  niż kwadrans przy jednym dysku nie widać. Tylko nośnik wymienny; brak pola = bez pilnowania.
+  `zfs-media-gate.sh status` mówi „in the slot but not imported” o dysku zostawionym w serwerze po biegu.
 - **Pierwsza kopia, która się nie zmieści, jest odrzucana.** Przed zapisem brama sumuje źródła, które
   nie mają jeszcze kopii na nośniku (`zfs used` na źródle) i porównuje z wolnym miejscem; gdy go
   brakuje, odmawia z rc 2 (alert) i eksportuje dysk. Liczba, której nie da się odczytać, pomija
