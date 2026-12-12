@@ -18,6 +18,18 @@ when they change how the tool is used.
   refused ("first_copy is not a replica field"); the field is read and kept now.
 - `restore --from-copy` is in the general `--help`.
 
+### Mail is set up and watched from the GUI: F10 -> Mail (1.1, owner 2026-12-07, #181)
+
+- A Mail window (F10, item "Mail: recipient, sender, relay server, test mail"; CLI `zfs-backup.sh mail`): recipient, sender, the relay server of
+  your mail provider and its account with a password box. Save shows the plan; Run saves the postfix
+  files first, puts them back on any failure, and sends a test mail whose result from the postfix log
+  is shown: delivered, refused with the server's reason and what to change, or waiting. Until now a
+  relay needed `deploy.sh --smtp-relay` on a terminal.
+- A red "MAIL IS NOT GETTING OUT (F10)" (Polish: "POCZTA NIE WYCHODZI") on the GUI's top bar when a mail was refused since the last one
+  that got out (24 h) or waits in the queue over an hour (`zfs-backup.sh mail health`).
+- `deploy.sh`'s mail checks and `--smtp-relay` moved to `lib-mail.sh`, shared with the window;
+  unchanged for `deploy.sh`. A relay switched off (`relay=-`) also puts TLS back to opportunistic.
+
 ## [1.0.59] — 2026-12-12
 
 ### A replica "with full history" is complete after its first run (#D11, REV-20261212-B09)

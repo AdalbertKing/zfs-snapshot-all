@@ -1200,6 +1200,7 @@ class Data(object):
         self.read_at = 0
         self.host_ip = None   # R3-1: adres IP hosta do paska tytulu; None = nieznany/offline
         self.guards = None    # stan strażników hosta (U35/U50) do paska tytułu
+        self.mailhealth = None   # `mail health --json` (F10 Poczta, B12): znak na pasku tytułu
         self.pending = set()  # czytniki drugiego etapu, ktore jeszcze nie odpowiedzialy (start)
 
     def failed(self, key):
@@ -1233,7 +1234,9 @@ def collect(repo, files, only=None):
     files["_data"] = data
     plan = [("status", ["status", "--json"]), ("jobs", ["list-jobs", "--json"]),
             ("monitors", ["monitor", "--json"]), ("progress", ["progress", "--json"]),
-            ("replicas", ["list-replicas", "--json"]), ("stats", ["job-stats", "--json", "--vol-cache=300", "--runs=%d" % PRZ_RUNS_H])]
+            ("replicas", ["list-replicas", "--json"]), ("stats", ["job-stats", "--json", "--vol-cache=300", "--runs=%d" % PRZ_RUNS_H]),
+            # F10 Poczta pkt 5 (właściciel 2026-12-07): mail odbity albo stojący > 1 h = znak na pasku.
+            ("mailhealth", ["mail", "health", "--json"])]
     # RÓWNOLEGLE (P2, właściciel 2026-10-15: powrót z okna do GUI > 5 s). Pełne odświeżenie
     # zostaje (decyzja 2026-10-09: powrót zawsze odświeża), ale sześć czasowników tylko do
     # odczytu szło PO KOLEI -- zmierzone na pve10: list-jobs 6,0 s + monitor 5,6 s +
@@ -1241,6 +1244,10 @@ def collect(repo, files, only=None):
     if isinstance(only, str):
         only = (only,)
     want = [(key, args) for key, args in plan if only is None or key in only]
+    # Dane z plików (testy, podgląd): poczta tylko z --mailhealth, nigdy z hosta, na którym
+    # akurat biegnie test -- inaczej obraz zależałby od jego poczty.
+    if not files.get("mailhealth") and any(files.get(k) for k in ("status", "jobs", "monitors")):
+        want = [(key, args) for key, args in want if key != "mailhealth"]
     live = [(key, args) for key, args in want if not files.get(key) and not files.get("offline")]
     got = {}
     if len(live) > 1:
@@ -3752,6 +3759,11 @@ def pkg_version(changelog=None):
     return ver
 
 
+def mail_alarm_word():
+    """Znak na pasku tytułu, gdy poczta hosta nie wychodzi (F10 Poczta, B12)."""
+    return _(u" POCZTA NIE WYCHODZI (F10) ")
+
+
 def top_bar(data, width, now, ascii_only, err_count):
     host = (data.jobs or {}).get("host") or "(host?)"
     ip = getattr(data, "host_ip", None)
@@ -3763,6 +3775,11 @@ def top_bar(data, width, now, ascii_only, err_count):
     left = " zfs-snapshot-all" + (" " + ver if ver else "")
     mid = _("%s%s | konto %s%s") % (host, (" " + ip) if ip else "", acct,
                                   _(u"   ! bez odpowiedzi: %d") % err_count if err_count else "")
+    # F10 Poczta pkt 5 (B12): poczta nie wychodzi -- przed faktami hosta, więc nie odpada, gdy
+    # ciasno; na czerwono (mail_alarm_word, kolorowane w paint). Szczegóły i przyczyna: F10 -> Poczta.
+    mh = getattr(data, "mailhealth", None)
+    if isinstance(mh, dict) and mh.get("state") in ("bounced", "waiting"):
+        mid = mail_alarm_word() + u" " + mid
     right = _(u"odczyt %s ") % time.strftime("%H:%M:%S", time.localtime(data.read_at or now))
     # Stan strażników hosta przed czasem odczytu -- odpada pierwszy, gdy ciasno.
     guards = guard_label(getattr(data, "guards", None) or guard_states()) + u"   "
@@ -7994,6 +8011,15 @@ def curses_loop(ui):
                     stdscr.addstr(y, a, line[a:b], attr)
                 except curses.error:
                     pass
+            # Alarm na pasku (F10 Poczta, B12): biały na czerwonym, także w wierszu-pasku.
+            if y in scr.bars and curses.has_colors():
+                aw = mail_alarm_word()
+                i = line.find(aw)
+                if i >= 0:
+                    try:
+                        stdscr.addstr(y, i, aw, curses.color_pair(9) | curses.A_BOLD)
+                    except curses.error:
+                        pass
             if y in scr.bars or y == scr.cursor_y or not curses.has_colors():
                 continue
             for word, pair in cwords:
@@ -8024,6 +8050,10 @@ def curses_loop(ui):
             try:
                 curses.init_pair(7, curses.COLOR_YELLOW, curses.COLOR_BLUE)   # aktywne okno na pasku F
                 curses.init_pair(8, curses.COLOR_WHITE, curses.COLOR_BLACK)   # cyfra w zapisie skroconym
+            except curses.error:
+                pass
+            try:
+                curses.init_pair(9, curses.COLOR_WHITE, curses.COLOR_RED)     # alarm na pasku (poczta, B12)
             except curses.error:
                 pass
             try:
@@ -8301,6 +8331,7 @@ def main(argv):
     ap.add_argument("--monitors", help="czytaj monitor --json z pliku")
     ap.add_argument("--progress", help="czytaj progress --json z pliku")
     ap.add_argument("--replicas", help="czytaj list-replicas --json z pliku")
+    ap.add_argument("--mailhealth", help="czytaj mail health --json z pliku (znak poczty na pasku, B12)")
     ap.add_argument("--stats", help="czytaj job-stats --json z pliku (czasy i wolumen jak w digescie)")
     ap.add_argument("--config", help="czytaj show-config --json z pliku (okno relacji)")
     ap.add_argument("--profiles", help="czytaj list-profiles --json --no-render z pliku (kreator)")
@@ -8320,7 +8351,8 @@ def main(argv):
     files = {"status": a.status, "jobs": a.jobs, "monitors": a.monitors, "progress": a.progress,
              "replicas": a.replicas, "stats": a.stats, "config": a.config, "profiles": a.profiles, "offline": a.offline,
              "datasets_local": a.datasets_local, "datasets_remote": a.datasets_remote, "check_source": a.check_source,
-             "zfs_tree": a.zfs_tree, "zfs_snapshots": a.zfs_snapshots, "host_ip": a.host_ip}
+             "zfs_tree": a.zfs_tree, "zfs_snapshots": a.zfs_snapshots, "host_ip": a.host_ip,
+             "mailhealth": a.mailhealth}
     ch = Chars(want_ascii(a))
     # START BEZ PUSTEGO EKRANU (kampania 2026-10-26, pve9: ~20 s czarnego terminala): pierwszy
     # odczyt danych biegnie przed curses -- terminal mówi, co się dzieje.

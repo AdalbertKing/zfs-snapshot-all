@@ -5360,13 +5360,21 @@ SOUT=$( export NR_DIR="$SD" WHIPTAIL="$NR/bin/whiptail" ZFS_BACKUP="$NR/bin/zb-s
 SMENU="$(grep -F -- '--menu' "$SD/wt.log" | head -1)"
 # Prawdziwy whiptail odrzuca znacznik pozycji zaczynający się od '-' jako nieznaną opcję i
 # okno znika (pve10, 2026-10-19 -- atrapa tego nie robiła): żaden znacznik nie może tak wyglądać.
-if has "$SMENU" '── Alerty ──' && has "$SMENU" '── GUI ──' && has "$SMENU" 'root  (zfs-alert.conf)' && has "$SMENU" 'Wyślij mail próbny' \
+if has "$SMENU" '── Alerty ──' && has "$SMENU" '── GUI ──' && has "$SMENU" 'root  (zfs-alert.conf)' && has "$SMENU" 'Poczta: odbiorca' \
    && ! printf '%s' "$SMENU" | grep -qE ' ~ -[^ ~]* ~ ── ' \
    && grep -qx 'settings set alerts.digest_time=06:30' "$SD/argv" && grep -qx 'settings set alerts.digest_time=06:30 --yes' "$SD/argv" \
    && [ "$(printf '%s\n' "$SOUT" | grep -cx 'Zapisano\.')" -eq 1 ] && ! grep -qF 'Zapisano.' "$SD/wt.log"; then   # 2026-10-29: jednozdaniowy sukces = wt_end na stdout, bez msgboxa
     ok "F10 okno ustawien: sekcje i zrodla wartosci z czasownika, zmiana jednej pozycji, Zapisz = plan i Uruchom (settings set K=V --yes), 'Zapisano.' na ekranie (wt_end), bez okna"
 else
     bad "F10 okno ustawien" "menu: $(printf '%s' "$SMENU" | cut -c1-300)" "argv: $(cat "$SD/argv" 2>/dev/null)" "$SOUT" "$(cut -c1-200 "$SD/err")"
+fi
+
+# B12 Poczta (REV-20261212-B12): pozycja "mail" okna ustawien ma nowy opis (otwiera okno Poczta,
+# nie sam mail probny). SMENU = menu z pierwszego przebiegu wyzej (zb-set, odpowiedzi do konca).
+if has "$SMENU" ' ~ mail ~ Poczta: odbiorca, nadawca, serwer pośredniczący, mail próbny ~ '; then
+    ok "B12 Poczta: pozycja 'mail' okna ustawien to 'Poczta: odbiorca, nadawca, serwer posredniczacy, mail probny'"
+else
+    bad "B12 Poczta: opis pozycji 'mail' w oknie ustawien" "menu: $(printf '%s' "$SMENU" | cut -c1-400)"
 fi
 
 # U53 + U54 (wlasciciel, A.4 2026-10-21): sekcje oddzielone pusta linia, opis klucza jako trzecia
@@ -5429,6 +5437,72 @@ if has "$SMENU" 'jawnego wzorca retencji KONIEC' && has "$SMENU" ' ~ 146 ~ '; th
 else
     bad "F10 U120: szerokosc okna ustawien" "menu: $(printf '%s' "$SMENU" | cut -c1-400)" "$(cut -c1-200 "$SD/err")"
 fi
+
+# B12 Poczta (REV-20261212-B12): okno tui/mail.sh nad czasownikiem `mail`. Atrapa zb-mail
+# odpowiada na `mail --tsv` pieciu wierszami i loguje kazde `mail set` do argv; whiptail to ta
+# sama atrapa co wyzej (odpowiedzi kolejno). Scenariusz: wybor "relay", wpisanie serwera,
+# "zapisz", plan -> tak/nie, wynik. To NIE jest dowod wygladu (R19): ten idzie jazda na zywo.
+cat > "$NR/bin/zb-mail" <<'EOF'
+#!/bin/bash
+case "$1:${2:-}" in
+    settings:--tsv) printf 'alerts.email\troot\tzfs-alert.conf\temail\tkto dostaje maile\n'; exit 0 ;;
+    settings:get)   echo root; exit 0 ;;
+    mail:--tsv)     printf 'to\troot\nfrom\t-\nrelay\t-\nlogin\t-\nhealth\tOK: fine\n'; exit 0 ;;
+    mail:set)       printf '%s\n' "$*" >> "$NR_DIR/argv"
+                    case " $* " in *" --yes "*) echo ">>> postfix log: status=sent (250 ok)"; exit 0 ;; esac
+                    echo "  relay      - -> smtp.x.example:587"; echo "plan only -- nothing changed; add --yes to apply"; exit 0 ;;
+esac
+printf '%s\n' "$*" >> "$NR_DIR/other.log"
+exit 9
+EOF
+chmod +x "$NR/bin/zb-mail"
+MD="$NR/md"; rm -rf "$MD"; mkdir -p "$MD"
+printf '0\trelay\n0\tsmtp.x.example:587\n0\tzapisz\n0\t\n0\t\n1\t\n' > "$MD/answers"   # menu, pole, menu, TAK na planie, okno wyniku, Wstecz
+MOUT=$( export NR_DIR="$MD" WHIPTAIL="$NR/bin/whiptail" ZFS_BACKUP="$NR/bin/zb-mail"
+        bash "$REPO/tui/mail.sh" ) 2>"$MD/err" </dev/null
+if [ "$(wc -l < "$MD/argv" 2>/dev/null)" -eq 2 ] && [ "$(sed -n 1p "$MD/argv")" = 'mail set relay=smtp.x.example:587' ] \
+   && [ "$(sed -n 2p "$MD/argv")" = 'mail set relay=smtp.x.example:587 --yes' ] \
+   && grep -qF 'relay      - -> smtp.x.example:587' "$MD/wt.log" && ! grep -qF 'plan only' "$MD/wt.log" \
+   && grep -qF 'smtp.x.example:587  (było -)' "$MD/wt.log" && grep -qF 'Zapisz zmiany (1)' "$MD/wt.log" \
+   && grep -qF 'status=sent (250 ok)' "$MD/wt.log" && [ ! -e "$MD/other.log" ]; then
+    ok "B12 Poczta: relay -> zapisz = plan (mail set relay=...) z okna, TAK = ten sam zestaw z --yes; plan bez linii 'plan only'; wynik z logu postfixa w oknie sukcesu"
+else
+    bad "B12 Poczta: okno mail.sh, relay -> zapisz -> plan -> Uruchom" "argv: $(cat "$MD/argv" 2>/dev/null)" "other: $(cat "$MD/other.log" 2>/dev/null)" "err: $(cut -c1-200 "$MD/err")" "wt.log (tail): $(tail -n 12 "$MD/wt.log" | cut -c1-300)"
+fi
+# kontrola: NIE na planie -> zadnego --yes (plan poszedl, wykonanie nie)
+MD="$NR/md2"; rm -rf "$MD"; mkdir -p "$MD"
+printf '0\trelay\n0\tsmtp.x.example:587\n0\tzapisz\n1\t\n1\t\n' > "$MD/answers"
+( export NR_DIR="$MD" WHIPTAIL="$NR/bin/whiptail" ZFS_BACKUP="$NR/bin/zb-mail"
+  bash "$REPO/tui/mail.sh" ) >/dev/null 2>"$MD/err" </dev/null
+if [ "$(cat "$MD/argv" 2>/dev/null)" = 'mail set relay=smtp.x.example:587' ] && ! grep -q -- '--yes' "$MD/argv"; then
+    ok "B12 Poczta: kontrola -- NIE na planie: tylko plan, bez --yes"
+else
+    bad "B12 Poczta: kontrola NIE na planie" "argv: $(cat "$MD/argv" 2>/dev/null)" "err: $(cut -c1-200 "$MD/err")"
+fi
+# Okno ustawien -> "mail" otwiera okno Poczta (tytul 'Poczta hosta'), Wstecz wraca do ustawien.
+MD="$NR/md3"; rm -rf "$MD"; mkdir -p "$MD"
+printf '0\tmail\n1\t\n1\t\n' > "$MD/answers"   # ustawienia: mail; Poczta: Wstecz; ustawienia: Wyjdz
+( export NR_DIR="$MD" WHIPTAIL="$NR/bin/whiptail" ZFS_BACKUP="$NR/bin/zb-mail"
+  bash "$REPO/tui/settings.sh" ) >/dev/null 2>"$MD/err" </dev/null
+if grep -qF -- '--title ~ Poczta hosta ~' "$MD/wt.log" && [ "$(grep -c -- '--title ~ Ustawienia hosta ~' "$MD/wt.log")" -eq 2 ]; then
+    ok "B12 Poczta: pozycja 'mail' okna ustawien otwiera okno Poczta i po Wstecz wraca do ustawien"
+else
+    bad "B12 Poczta: ustawienia -> mail -> okno Poczta" "err: $(cut -c1-200 "$MD/err")" "wt.log (tail): $(tail -n 8 "$MD/wt.log" | cut -c1-300)"
+fi
+# Pasek tytulu GUI: znak poczty tylko dla stanu bounced/waiting. --mailhealth to plik tak jak
+# --status itd.; ta sama sciezka render-once co testy paska wyzej (screen relacje).
+MH_BAD="$(mktemp)"; MH_OK="$(mktemp)"; MH_WAIT="$(mktemp)"
+printf '{"state":"bounced","text":"BOUNCED: 1"}\n' > "$MH_BAD"
+printf '{"state":"ok","text":"OK"}\n' > "$MH_OK"
+printf '{"state":"waiting","text":"WAITING: 1 mail(s)"}\n' > "$MH_WAIT"
+SMB="$(screen relacje "" --mailhealth "$MH_BAD")"; SMO="$(screen relacje "" --mailhealth "$MH_OK")"; SMW="$(screen relacje "" --mailhealth "$MH_WAIT")"; SM0="$(screen relacje "")"
+if has "$SMB" 'POCZTA NIE WYCHODZI (F10)' && has "$SMW" 'POCZTA NIE WYCHODZI (F10)' \
+   && ! has "$SMO" 'POCZTA NIE WYCHODZI' && ! has "$SM0" 'POCZTA NIE WYCHODZI' && has "$SM0" 'pve10 | konto root' && has "$SMB" 'pve10 | konto root'; then
+    ok "B12 Poczta: pasek tytulu -- 'POCZTA NIE WYCHODZI (F10)' przy stanie bounced i waiting, brak przy ok i bez --mailhealth; fakty hosta zostaja"
+else
+    bad "B12 Poczta: pasek tytulu a stan poczty" "bounced: $(printf '%s\n' "$SMB" | head -3)" "ok: $(printf '%s\n' "$SMO" | head -3)"
+fi
+rm -f "$MH_BAD" "$MH_OK" "$MH_WAIT"
 
 # 3i. KROK 9 TO CHECKLISTA, NIE EDYTOR Z WIERSZEM-WYJSCIEM.
 #

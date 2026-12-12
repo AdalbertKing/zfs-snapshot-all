@@ -40,10 +40,13 @@ bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }
 
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../harness.sh"
+# lib-mail.sh (2026-12-12, B12): the mail functions left deploy.sh; an older tree still has them there.
+MAIL_SRC="${MAIL_SRC:-$(dirname "$DEPLOY_SRC")/lib-mail.sh}"; [ -r "$MAIL_SRC" ] || MAIL_SRC="$DEPLOY_SRC"
 for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe \
           smtp_relay_args_check mail_queue_reasons mail_reason_hint mail_queue_explain mail_dispatch_result \
-          smtp_port_open smtp_read_password smtp_relay_preflight smtp_relay_setup mail_effective_recipient smtp_sender_rewrite; do
-    eval "$(product_fn "$DEPLOY_SRC" "$fn")"
+          smtp_port_open smtp_read_password smtp_relay_preflight smtp_relay_setup mail_effective_recipient smtp_sender_rewrite \
+          mail_route_read mail_postfix_saved mail_sender_set mail_relay_off mail_health; do
+    eval "$(product_fn "$MAIL_SRC" "$fn")"
 done
 
 # deploy.sh's own log/warn, verbatim: warn() must keep incrementing PROBLEMS,
@@ -786,10 +789,10 @@ fi
 # strings" rule would need a list of every retired message, which nobody
 # would maintain.
 # ---------------------------------------------------------------------------
-verdict_line=$(sed -n 's/.*log "  \(alert delivery: \$(mta_name) present, no queued mail[^"]*\)".*/\1/p' "$DEPLOY_SRC" | head -1)
+verdict_line=$(sed -n 's/.*log "  \(alert delivery: \$(mta_name) present, no queued mail[^"]*\)".*/\1/p' "$MAIL_SRC" | head -1)
 verdict_doc=${verdict_line/\$(mta_name)/postfix}
 if [ -z "$verdict_line" ]; then
-    bad "the healthy verdict line can be located in deploy.sh" "sed pattern no longer matches -- update this check with the wording"
+    bad "the healthy verdict line can be located in lib-mail.sh (deploy.sh before B12)" "sed pattern no longer matches -- update this check with the wording"
 else
     for guide in "$REPO/docs/pl/WDROZENIE-PROXMOX.md" "$REPO/docs/en/DEPLOYMENT-PROXMOX.md"; do
         name=$(basename "$guide")
@@ -3972,7 +3975,7 @@ rm -rf "$E54D"
 # smtp_confirm_host names the host (FQDN, addresses, firm) before the password; without
 # a terminal it only prints. Cut out and run with no terminal (setsid, stdin closed).
 E55D="$(mktemp -d)"
-e55_fn=$(sed -n '/^smtp_confirm_host() {/,/^}$/p' "$REPO/deploy.sh")
+e55_fn=$(sed -n '/^smtp_confirm_host() {/,/^}$/p' "$MAIL_SRC")
 printf '#!/bin/bash\n[ "$1 $2 $3" = "settings get alerts.site" ] && echo Firma-X\n' > "$E55D/zfs-backup.sh"; chmod +x "$E55D/zfs-backup.sh"
 e55_out=$(setsid bash -c 'log() { echo "LOG $*"; }; die() { echo "DIE $*"; exit 1; }
 SMTP_RELAY=relay.example.org:587 SMTP_PASSWORD_FILE="" REPO_DIR='"$E55D"'
@@ -4018,6 +4021,185 @@ else
     bad "D2/B75: empty values stay empty" "$d2_out"
 fi
 rm -rf "$d2_dir"
+
+# ---------------------------------------------------------------------------
+# B12 (REV-20261212-B12): the mail window's functions in lib-mail.sh -- mail_route_read,
+# mail_health, the window variant of mail_reason_hint, mail_relay_off, mail_postfix_saved.
+# Every stub lives in a ( ... ) subshell, so none leaks into a later case. Fake postfix
+# directory: $B12D/pd (recreated per case). PROBLEMS=0 in each subshell: warn() counts.
+# ---------------------------------------------------------------------------
+B12D="$TMPD/b12"; mkdir -p "$B12D"
+b12_pd() { rm -rf "$B12D/pd"; mkdir -p "$B12D/pd"; }
+
+b12_route() {   # RELAYHOST SASL_ENABLE GENERIC_MAPS -- postconf answers fixed, files from $B12D/pd
+    (
+        PROBLEMS=0
+        SMTP_POSTFIX_DIR="$B12D/pd"
+        B12_RELAY="$1"; B12_SASL="$2"; B12_GEN="$3"
+        postconf() {
+            [ "$1" = -h ] || return 0
+            case "$2" in
+                relayhost)           printf '%s\n' "$B12_RELAY" ;;
+                smtp_sasl_auth_enable) printf '%s\n' "$B12_SASL" ;;
+                smtp_generic_maps)   printf '%s\n' "$B12_GEN" ;;
+            esac
+            return 0
+        }
+        mail_route_read
+    )
+}
+
+# a: relay, login and sender are read; the password is not
+b12_pd
+printf '%s\n' '[smtp.x.example]:587 acct@x.example:secretpw' > "$B12D/pd/sasl_passwd"
+printf '%s\n' '/@h\.lab$/ zfs@x.example' > "$B12D/pd/smtp_generic"
+B12_R=$(b12_route '[smtp.x.example]:587' yes "regexp:$B12D/pd/smtp_generic")
+B12_WANT=$'smtp.x.example:587\nacct@x.example\nzfs@x.example'
+case "$B12_R" in *secretpw*) B12_LEAK=1 ;; *) B12_LEAK=0 ;; esac
+if [ "$B12_R" = "$B12_WANT" ] && [ "$B12_LEAK" = 0 ] && grep -q secretpw "$B12D/pd/sasl_passwd"; then
+    ok "B12 mail_route_read: relay, login and sender read; the password never appears in the output"
+else
+    bad "B12 mail_route_read: relay, login and sender read; the password never appears in the output" "got: $B12_R" "leak=$B12_LEAK"
+fi
+
+# b: nothing configured -> three dashes
+b12_pd
+B12_R=$(b12_route "" no "")
+if [ "$B12_R" = $'-\n-\n-' ]; then
+    ok "B12 mail_route_read: no relay, no login, no sender rewrite -> three dashes"
+else
+    bad "B12 mail_route_read: no relay, no login, no sender rewrite -> three dashes" "got: $B12_R"
+fi
+
+b12_health() {   # reads $B12D/queue.json (postqueue -j) and $B12D/journal; leaves $B12D/hout, $B12D/hrc
+    (
+        PROBLEMS=0
+        : > "$B12D/empty.log"
+        ZFS_MAIL_LOG="$B12D/empty.log"
+        postqueue() { case "$1" in -j) cat "$B12D/queue.json" ;; esac; return 0; }
+        journalctl() { cat "$B12D/journal"; }
+        mail_health > "$B12D/hout" 2>&1
+        echo "$?" > "$B12D/hrc"
+    )
+    B12_H=$(head -1 "$B12D/hout"); B12_RC=$(cat "$B12D/hrc")
+}
+B12_NOW=$(date +%s)
+B12_BOUNCE="Dec 12 10:00:00 pve postfix/smtp[1]: A1: to=<a@b.example>, relay=smtp.x.example[1.2.3.4]:587, delay=1, status=bounced (host x said: 550 5.7.1 rejected by DMARC)"
+B12_SENT="Dec 12 10:05:00 pve postfix/smtp[2]: A2: to=<a@b.example>, relay=smtp.x.example[1.2.3.4]:587, delay=1, status=sent (250 ok)"
+B12_LOCAL="Dec 12 10:05:00 pve postfix/local[2]: A3: to=<root@pve>, relay=local, delay=1, status=sent (delivered to mailbox)"
+
+# c: two messages in the queue, one over an hour old, nothing in the journal -> WAITING: 1
+{ printf '{"queue_name": "deferred", "queue_id": "A1", "arrival_time": %s, "message_size": 100}\n' "$((B12_NOW - 7200))"
+  printf '{"queue_name": "deferred", "queue_id": "A2", "arrival_time": %s, "message_size": 100}\n' "$((B12_NOW - 60))"; } > "$B12D/queue.json"
+: > "$B12D/journal"
+b12_health
+case "$B12_H" in "WAITING: 1 mail(s)"*) B12_OKH=1 ;; *) B12_OKH=0 ;; esac
+if [ "$B12_RC" = 1 ] && [ "$B12_OKH" = 1 ]; then
+    ok "B12 mail_health: one of two queued mails over an hour old -> rc 1, 'WAITING: 1 mail(s)'"
+else
+    bad "B12 mail_health: one of two queued mails over an hour old -> rc 1, 'WAITING: 1 mail(s)'" "rc=$B12_RC line: $B12_H"
+fi
+
+# d: empty queue, one refusal in the journal -> BOUNCED: 1 with the server's words
+: > "$B12D/queue.json"
+printf '%s\n' "$B12_BOUNCE" > "$B12D/journal"
+b12_health
+case "$B12_H" in "BOUNCED: 1"*"550 5.7.1"*) B12_OKH=1 ;; *) B12_OKH=0 ;; esac
+if [ "$B12_RC" = 1 ] && [ "$B12_OKH" = 1 ]; then
+    ok "B12 mail_health: a refusal in the journal -> rc 1, 'BOUNCED: 1' with the server's reason"
+else
+    bad "B12 mail_health: a refusal in the journal -> rc 1, 'BOUNCED: 1' with the server's reason" "rc=$B12_RC line: $B12_H"
+fi
+
+# e: the refusal is followed by a mail that left through the relay -> cleared
+printf '%s\n%s\n' "$B12_BOUNCE" "$B12_SENT" > "$B12D/journal"
+b12_health
+case "$B12_H" in "OK:"*) B12_OKH=1 ;; *) B12_OKH=0 ;; esac
+if [ "$B12_RC" = 0 ] && [ "$B12_OKH" = 1 ]; then
+    ok "B12 mail_health: a refusal followed by a delivered mail (relay=host) -> rc 0, 'OK:'"
+else
+    bad "B12 mail_health: a refusal followed by a delivered mail (relay=host) -> rc 0, 'OK:'" "rc=$B12_RC line: $B12_H"
+fi
+
+# f: the refusal is followed only by a LOCAL delivery -> still red
+printf '%s\n%s\n' "$B12_BOUNCE" "$B12_LOCAL" > "$B12D/journal"
+b12_health
+case "$B12_H" in "BOUNCED: 1"*) B12_OKH=1 ;; *) B12_OKH=0 ;; esac
+if [ "$B12_RC" = 1 ] && [ "$B12_OKH" = 1 ]; then
+    ok "B12 mail_health: a refusal followed by a local delivery (relay=local) stays BOUNCED"
+else
+    bad "B12 mail_health: a refusal followed by a local delivery (relay=local) stays BOUNCED" "rc=$B12_RC line: $B12_H"
+fi
+
+# g: the window's wording names F10; the default wording is unchanged
+B12_HW=$( unset MAIL_HINT_TOOL; MAIL_HINT_TOOL=window; mail_reason_hint "SASL authentication failed" )
+B12_HD=$( unset MAIL_HINT_TOOL; mail_reason_hint "SASL authentication failed" )
+case "$B12_HW" in *F10*) B12_G1=1 ;; *) B12_G1=0 ;; esac
+case "$B12_HW" in *deploy.sh*) B12_G2=1 ;; *) B12_G2=0 ;; esac
+case "$B12_HD" in *deploy.sh*) B12_G3=1 ;; *) B12_G3=0 ;; esac
+if [ "$B12_G1" = 1 ] && [ "$B12_G2" = 0 ] && [ "$B12_G3" = 1 ]; then
+    ok "B12 mail_reason_hint: MAIL_HINT_TOOL=window names F10 and not deploy.sh; without it deploy.sh as before"
+else
+    bad "B12 mail_reason_hint: MAIL_HINT_TOOL=window names F10 and not deploy.sh; without it deploy.sh as before" "window: $B12_HW" "default: $B12_HD"
+fi
+
+# h: relay off -- postconf -e arguments, and sasl_passwd emptied (it holds a password)
+b12_pd
+printf '%s\n' '[smtp.x.example]:587 acct@x.example:secretpw' > "$B12D/pd/sasl_passwd"
+B12_PRE=0; [ -s "$B12D/pd/sasl_passwd" ] && B12_PRE=1
+: > "$B12D/pc.rec"; : > "$B12D/postmap.rec"
+(
+    PROBLEMS=0
+    SMTP_POSTFIX_DIR="$B12D/pd"
+    postconf() { if [ "$1" = -e ]; then shift; printf '%s\n' "$@" >> "$B12D/pc.rec"; fi; return 0; }
+    postmap() { echo "postmap $1" >> "$B12D/postmap.rec"; return 0; }
+    mail_relay_off >/dev/null 2>&1
+    echo "$?" > "$B12D/off.rc"
+)
+B12_WHY=""
+[ "$B12_PRE" = 1 ] || B12_WHY="$B12_WHY premise: sasl_passwd was empty before;"
+[ "$(cat "$B12D/off.rc" 2>/dev/null)" = 0 ] || B12_WHY="$B12_WHY rc;"
+for B12_A in "relayhost =" "smtp_sasl_auth_enable = no" "smtp_tls_security_level = may"; do
+    grep -qxF "$B12_A" "$B12D/pc.rec" || B12_WHY="$B12_WHY missing '$B12_A';"
+done
+{ [ -e "$B12D/pd/sasl_passwd" ] && [ ! -s "$B12D/pd/sasl_passwd" ]; } || B12_WHY="$B12_WHY sasl_passwd not emptied;"
+grep -qF "hash:$B12D/pd/sasl_passwd" "$B12D/postmap.rec" || B12_WHY="$B12_WHY postmap not run;"
+if [ -z "$B12_WHY" ]; then
+    ok "B12 mail_relay_off: relayhost empty, SASL off, TLS back to may; sasl_passwd emptied and re-hashed"
+else
+    bad "B12 mail_relay_off: relayhost empty, SASL off, TLS back to may; sasl_passwd emptied and re-hashed" "wrong:$B12_WHY" "$(cat "$B12D/pc.rec")"
+fi
+
+# i: mail_postfix_saved -- a failing step puts the files back; a succeeding one keeps them
+b12_changer() { printf '%s\n' changed > "$SMTP_POSTFIX_DIR/main.cf"; printf '%s\n' pw > "$SMTP_POSTFIX_DIR/sasl_passwd"; return "${1:-0}"; }
+b12_fail() { b12_changer 1; }
+b12_pass() { b12_changer 0; }
+b12_saved() {   # FUNCTION -- postfix tools stubbed to succeed; rc in $B12D/saved.rc
+    (
+        PROBLEMS=0
+        SMTP_POSTFIX_DIR="$B12D/pd"
+        postconf() { return 0; }
+        postfix() { return 0; }
+        systemctl() { return 0; }
+        mail_postfix_saved "$1" >/dev/null 2>&1
+        echo "$?" > "$B12D/saved.rc"
+    )
+}
+b12_pd; printf '%s\n' orig > "$B12D/pd/main.cf"
+b12_saved b12_fail
+if [ "$(cat "$B12D/saved.rc")" = 1 ] && [ "$(cat "$B12D/pd/main.cf")" = orig ] && [ ! -e "$B12D/pd/sasl_passwd" ]; then
+    ok "B12 mail_postfix_saved: a failing step -> rc 1, main.cf back to its content, a file it created removed"
+else
+    bad "B12 mail_postfix_saved: a failing step -> rc 1, main.cf back to its content, a file it created removed" "rc=$(cat "$B12D/saved.rc")" "main.cf: $(cat "$B12D/pd/main.cf")" "sasl_passwd exists: $([ -e "$B12D/pd/sasl_passwd" ] && echo yes || echo no)"
+fi
+# control: the same call with a succeeding step keeps the change (the restore above is not a no-op harness)
+b12_pd; printf '%s\n' orig > "$B12D/pd/main.cf"
+b12_saved b12_pass
+if [ "$(cat "$B12D/saved.rc")" = 0 ] && [ "$(cat "$B12D/pd/main.cf")" = changed ] && [ -e "$B12D/pd/sasl_passwd" ]; then
+    ok "B12 mail_postfix_saved: a succeeding step -> rc 0, the change stays (control)"
+else
+    bad "B12 mail_postfix_saved: a succeeding step -> rc 0, the change stays (control)" "rc=$(cat "$B12D/saved.rc")" "main.cf: $(cat "$B12D/pd/main.cf")"
+fi
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

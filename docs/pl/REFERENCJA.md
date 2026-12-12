@@ -158,7 +158,7 @@ relacji, od której zaczyna się odzysk, nadal wymaga roota.
 | F9 | Plik -- eksport/import (F3), Przywróć (F4), podłącz/odłącz nośnik wymienny (F6) |
 | Ctrl-G | Grupuj po relacji (F2, F4; potem ramka proponuje „oś czasu” w F2, „jedna lista” w F4); w F2 grupy leżą na tej samej osi, a grupy z trwającym biegiem są pierwsze; podpis na dolnej ramce listy |
 | Ctrl-K | Przełącz kolejkę i historię (F2); ramka mówi „Ctrl-K historia” albo „Ctrl-K kolejka”, a tytuł nazywa widok; po przełączeniu kursor staje na pierwszym biegu trwającym, a gdy go nie ma, na pierwszym wierszu pod kreską |
-| F10 | Ustawienia (`settings.ini` hosta, zobacz [Alerty](#alerty)) |
+| F10 | Ustawienia (`settings.ini` hosta, zobacz [Alerty](#alerty)); pozycja „Poczta” otwiera okno poczty (odbiorca, nadawca, serwer pośredniczący, mail próbny) |
 | F12 | Wyjście |
 
 Odzysk z dysku (dawne okno F11 Odzysk) jest od 2026-10-27 w F4 Kopie: wiersz dysku, F9. F11 jest wolne.
@@ -1437,6 +1437,38 @@ z `prune = no` jest pomijany w połączonej drabinie, ale zachowuje swojego stra
 a `alert-digest.sh` raz dziennie wysyła jedno zgrupowane podsumowanie; jeśli o to poprosisz, każde
 ustalenie przychodzi mailem w chwili, gdy się pojawi. Ustalenie idzie dokładnie jedną z tych dwóch
 dróg, więc nigdy nie jest zgłaszane dwa razy. Tekst maili jest po polsku.
+
+### Droga poczty: F10 -> Poczta (`zfs-backup.sh mail`)
+
+Dokąd i jak host wysyła, w jednym oknie (F10, pozycja „Poczta: odbiorca, nadawca, serwer
+pośredniczący, mail próbny”) albo poleceniem `zfs-backup.sh mail`:
+
+- **Odbiorca** (`alerts.email`), **nadawca** (adres, jakim wychodzi `root@<host>`: `smtp_generic_maps`
+  postfixa; „-” = `root@<host>`), **serwer pośredniczący** (`HOST:PORT` dostawcy poczty; 587 STARTTLS,
+  465 TLS od pierwszego bajtu; „-” = prosto do serwera odbiorcy na porcie 25, u wielu operatorów
+  zablokowanym) i **konto** z hasłem (okno hasła; hasło nie jest pokazywane, nie trafia do linii
+  poleceń ani do planu; trafia do `/etc/postfix/sasl_passwd` z uprawnieniami 600 i razem z nim do kopii niżej).
+- **Zapisz zmiany** pokazuje plan (`zfs-backup.sh mail set ...`); **Uruchom** najpierw kopiuje
+  `main.cf`, `sasl_passwd(.db)` i `smtp_generic` do `/etc/postfix/zfs-backup-relay.bak-<czas>`,
+  przywraca je, gdy zawiedzie którykolwiek krok, `postfix check` albo przeładowanie, a potem wysyła
+  mail próbny. Okno pokazuje, co postfix z nim zrobił: doręczył (linia z logu), serwer odrzucił
+  (przyczyna i jedna rzecz do zmiany) albo mail czeka (przyczyna z kolejki).
+- **Stan** i górny pasek: mail odrzucony (`status=bounced`) po ostatnim, który wyszedł, w ciągu
+  24 godzin, albo mail czekający w kolejce ponad godzinę, daje na górnym pasku GUI czerwone
+  **POCZTA NIE WYCHODZI (F10)** (`zfs-backup.sh mail health`: rc 0 dobrze, 1 nie wychodzi, 3 nie
+  wiadomo -- to nie postfix). Log postfixa jest czytany z dziennika systemd, a gdy nie ma tam linii doręczeń, z
+  `/var/log/mail.log`.
+- Kod serwera pośredniczącego to ten sam, który wykonuje `deploy.sh --smtp-relay` (`lib-mail.sh`).
+  `relay=-` przestawia też TLS z powrotem na „gdy się da” (`smtp_tls_security_level = may`). Okno
+  wymaga postfixa; host bez niego dostaje go raz z `deploy.sh --smtp-relay`.
+
+```bash
+zfs-backup.sh mail                                   # odbiorca, nadawca, serwer, konto, stan
+zfs-backup.sh mail test                              # mail próbny i co postfix z nim zrobił
+zfs-backup.sh mail set relay=smtp.firma.pl:587 login=kopie@firma.pl \
+    from=kopie@firma.pl --password-file=/root/pw     # plan; --yes go wykonuje
+zfs-backup.sh mail set relay=- --yes                 # znów prosto, bez logowania
+```
 
 ### Wybór rytmu
 
