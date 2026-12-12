@@ -19620,6 +19620,9 @@ refresh_keys() {   # crontab text on stdin -> one key per job line of the manage
     } | LC_ALL=C sort
     rm -f "$t"
 }
+refresh_lines() {   # crontab text on stdin -> the managed block's job lines, exact text, sorted
+    sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' | grep -E '^[0-9*@]' | LC_ALL=C sort
+}
 refresh_count() {   # crontab text on stdin -> number of job lines in the managed block
     sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' | grep -cE '^[0-9*@]'
 }
@@ -19652,7 +19655,9 @@ refresh_one() {   # <account> <root head> <yes 0|1> <alarm file>
     if [ "$nr" -eq 0 ] && [ "$nc" -gt 0 ]; then
         alarm "this release renders no job from $src, $nc are installed -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
     fi
-    if [ "$(managed_block_fingerprint < "$cur")" = "$(managed_block_fingerprint < "$rend")" ] && [ "$nc" -eq "$nr" ]; then
+    # "Current" is the exact text: job_identity treats a quoted and a bare -X, or two checkout
+    # paths of an engine, as one job -- right for "which job", wrong for "is it this release's".
+    if [ "$(refresh_lines < "$cur")" = "$(refresh_lines < "$rend")" ]; then
         log "$acct: current ($nc job line(s), $src)"; rm -f "$cur" "$rend" "$after"; return 0
     fi
     kc=$(refresh_keys < "$cur"); kr=$(refresh_keys < "$rend")
@@ -19660,7 +19665,7 @@ refresh_one() {   # <account> <root head> <yes 0|1> <alarm file>
     if [ "$(printf '%s\n' "$kc" | grep -c .)" -ne "$nc" ] || [ "$(printf '%s\n' "$kr" | grep -c .)" -ne "$nr" ]; then
         alarm "a job line of $src has no identity this check can read -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
     fi
-    local -a diffl; mapfile -t diffl < <(diff <(managed_block_fingerprint < "$cur") <(managed_block_fingerprint < "$rend") | grep '^[<>]')
+    local -a diffl; mapfile -t diffl < <(diff <(refresh_lines < "$cur") <(refresh_lines < "$rend") | grep '^[<>]')
     if [ "$kc" != "$kr" ]; then
         alarm "this release changes WHICH jobs run (config $src) -- nothing installed; review and install it yourself (zfs-backup.sh activate / edit the relation, or gen-cron.sh -c $src --install as $acct):
 $(diff <(printf '%s\n' "$kc") <(printf '%s\n' "$kr") | sed -n 's/^< /    removed: /p; s/^> /    added:   /p')"
