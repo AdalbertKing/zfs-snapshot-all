@@ -3653,9 +3653,12 @@ job_key() {   # identity-stripped job lines on stdin -> "label|script|datasets",
         rest = substr($0, i + 4)
         scr = rest; sub(/ .*/, "", scr); sub(/.*\//, "", scr)
         n = 0
-        while (match(rest, /"[^"]*\/[^"]*"/)) {
-            a[++n] = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
-            sub(/^[^@:\/]*@/, "", a[n])
+        # Every quoted word in order, then those with a "/" (B13: matching /"[^"]*\/[^"]*"/
+        # directly paired the closing quote of `-m "automated_daily_"` with the next opening
+        # one, so the flags between became a "dataset" and the source dataset fell out).
+        while (match(rest, /"[^"]*"/)) {
+            w = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+            if (index(w, "/")) { a[++n] = w; sub(/^[^@:\/]*@/, "", a[n]) }
         }
         for (x = 1; x <= n; x++) for (y = x + 1; y <= n; y++) if (a[y] < a[x]) { t = a[x]; a[x] = a[y]; a[y] = t }
         ds = ""; for (x = 1; x <= n; x++) ds = ds (x > 1 ? "," : "") a[x]
