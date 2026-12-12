@@ -373,6 +373,11 @@ Usage:
                                     under the target that the copy does not have (left
                                     alone). Pauses the relationship for the read; changes
                                     nothing. The GUI shows it before "Run".
+  zfs-backup.sh restore --from-copy=COPY[,COPY] --onto=DATASET[,DATASET] [--snapshot=S]
+                        [--with-history] [--overwrite] [--yes]
+                                    restore from a copy on a pool of this host (e.g. a
+                                    replica disk, attached with media-attach) when the
+                                    relation records are gone; see RESTORE-FROM-REPLICA.md.
   zfs-backup.sh restore --dataset=D --snapshot=S [--yes]
                                     SAFE restore into the derived restore namespace. The
                                     original path is never the target.
@@ -444,6 +449,10 @@ as before); the GUI sends --replace with its whole form:
                                     derived from the schedule (daily 2d/4d, weekly
                                     9d/14d, monthly 35d/45d); an on-insert replica
                                     is watched only when these are given.
+                                    [--rotate-every=7d|no] (removable) -- swap the disk
+                                    at least this often (h, d or w), or the monitor
+                                    mails "disk not swapped": with several disks, a
+                                    different one; with one, taken out and put back.
                                     Plans by default; --install swaps the config and
                                     the crontab together. --removable (the default)
                                     brackets the run in zpool import/export, so a
@@ -7436,7 +7445,7 @@ floor_rank() {   # <keep value> -> comparable integer on stdout
 # other people's sections and comments somebody wrote by hand.
 replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> <recursive 0|1> <media> <notify> <history> [warn] [crit] [passive 0|1]
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
-    local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}" fcopy="${21:-}"
+    local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}" fcopy="${21:-}" rotate="${22:-}"
     local tmp; tmp=$(mktemp) || return 1
     # REV-20261202-B04 round 3: the header as gen-cron reads it ('#' ends the line,
     # trimmed, kind and name trimmed around ':') -- "[replica: x]" or a CR at the end
@@ -7480,6 +7489,7 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         [ -n "$vacuum" ] && printf '\tvacuum    = %s\n' "$vacuum"
         # 'newest' is gen-cron's default; only the other choice is written.
         [ "$fcopy" = second-oldest ] && printf '\tfirst_copy = second-oldest\n'
+        [ -n "$rotate" ] && printf '\trotate_every = %s\n' "$rotate"
         [ "$rraw" = 1 ] && printf '\traw       = yes\n'
         :
     } >> "$tmp" || { rm -f "$tmp"; return 1; }
@@ -9279,6 +9289,7 @@ replica_carry_installed() {
             keep)         _rcg --keep || { keep="$_rcv"; _rcn="$_rcn keep"; } ;;
             vacuum)       _rcg --vacuum || { vacuum="$_rcv"; _rcn="$_rcn vacuum"; } ;;
             first_copy)   _rcg --first-copy || { first_copy="$_rcv"; _rcn="$_rcn first_copy"; } ;;
+            rotate_every) _rcg --rotate-every || { rotate="$_rcv"; _rcn="$_rcn rotate_every"; } ;;
             flags)        replica_carry_flags "$_rcv" || exit 1; _rcn="$_rcn flags" ;;
             on_insert)    _rcoi="$_rcv" ;;
             media_guids)  _rcmg="$_rcv" ;;
@@ -9308,6 +9319,11 @@ replica_carry_installed() {
         if [ "$media" = removable ] || [ "$_rcmedia" = 1 ]; then IFS=',' read -ra mguids <<< "$_rcmg"; _rcn="$_rcn media_guids"
         else _rcd="$_rcd media_guids"; fi
     fi
+    # rotate_every is tied to the removable medium the same way (fresh-context 6): carried into a
+    # fixed one, gen-cron would refuse the section.
+    if [ -n "${rotate:-}" ] && ! _rcg --rotate-every && [ "$media" != removable ] && [ "$_rcmedia" != 1 ]; then
+        rotate=""; _rcd="$_rcd rotate_every"
+    fi
     if [ "$_rcmode" = 0 ] && [ -n "$keep" ] && ! _rcg --keep && [ "$passive" = 1 ]; then keep=""; _rcd="$_rcd keep"; fi
     if [ -n "$vacuum" ] && ! _rcg --vacuum && { [ "$_rcmode" = 0 ] || _rcg --history; }; then
         if [ "$passive" != 1 ]; then vacuum=""; _rcd="$_rcd vacuum"
@@ -9328,7 +9344,7 @@ replica_carry_installed() {
 # replica (gen-cron.sh:1653 and :1764 refuse both), then a lone TAB when the section
 # exists. Nothing at all = no such section.
 replica_section_read() {   # <file> <name> -> stdout
-    awk -v want="replica:$2" -v allow=" source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum " '
+    awk -v want="replica:$2" -v allow=" source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum first_copy rotate_every " '
         function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
         { line = $0; sub(/#.*/, "", line); t = trim(line); if (t == "") next }
         t ~ /^\[.+\]$/ {
@@ -9424,9 +9440,9 @@ replica_effective() {   # <pairs> -> stdout
         [ -n "$_k" ] && [ "${_k#!}" = "$_k" ] && _E[$_k]="$_v"
     done <<< "$1"
     _rebool() { local _l; _l=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]'); case "$_l" in ''|no) echo no ;; yes) echo yes ;; *) printf '%s' "$1" ;; esac; }
-    for _f in source dst schedule prefix notify media media_guids monitor_warn monitor_crit keep vacuum; do
+    for _f in source dst schedule prefix notify media media_guids monitor_warn monitor_crit keep vacuum first_copy rotate_every; do
         printf '%s\t%s\n' "$_f" "${_E[$_f]:-}"
-    done
+    done | sed 's/^first_copy\tnewest$/first_copy\t/'   # newest = the default, never written (fresh-context 5)
     printf 'passive\t%s\n' "$(_rebool "${_E[passive]:-}")"
     printf 'recursive\t%s\n' "$(_rebool "${_E[recursive]:-}")"
     if [ "${_E[schedule]:-}" = on-insert ]; then printf 'on_insert\tyes\n'
@@ -9451,7 +9467,7 @@ replica_lossless_gate() {   # <old pairs> <new pairs>  (cmd_add_replica's scope:
     case "$_given" in *" --schedule "*) _skip="$_skip schedule "; [ "$sched" = on-insert ] && _skip="$_skip on_insert " ;; esac
     case "$_given" in *" --passive "*|*" --prefix "*) _skip="$_skip passive prefix keep vacuum flags.E " ;; esac
     case "$_given" in *" --notify "*)  _skip="$_skip notify " ;; esac
-    case "$_given" in *" --fixed "*|*" --removable "*) _skip="$_skip media media_guids " ;; esac
+    case "$_given" in *" --fixed "*|*" --removable "*) _skip="$_skip media media_guids rotate_every " ;; esac
     case "$_given" in *" --recursive "*) _skip="$_skip recursive " ;; esac
     case "$_given" in *" --exclude-child "*) _skip="$_skip flags.X " ;; esac
     case "$_given" in *" --exclude-family "*) _skip="$_skip flags.E " ;; esac
@@ -9463,6 +9479,8 @@ replica_lossless_gate() {   # <old pairs> <new pairs>  (cmd_add_replica's scope:
     case "$_given" in *" --on-insert "*) _skip="$_skip on_insert " ;; esac
     case "$_given" in *" --keep "*)    _skip="$_skip keep " ;; esac
     case "$_given" in *" --vacuum "*)  _skip="$_skip vacuum " ;; esac
+    case "$_given" in *" --first-copy "*) _skip="$_skip first_copy " ;; esac
+    case "$_given" in *" --rotate-every "*) _skip="$_skip rotate_every " ;; esac
     _o=$(replica_effective "$1") || exit 1
     _n=$(replica_effective "$2") || exit 1
     while IFS=$'\t' read -r _f _v; do [ -n "$_f" ] && _O[$_f]="$_v"; done <<< "$_o"
@@ -9496,7 +9514,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
         return $?
     fi
     local name="" source="" dst="" sched="" pref="replica_" rec=1 media="removable" notify="" history=""
-    local mon_warn="" mon_crit="" passive=0 _prefset=0 on_insert="" keep="" rraw=0 vacuum="" first_copy=""
+    local mon_warn="" mon_crit="" passive=0 _prefset=0 on_insert="" keep="" rraw=0 vacuum="" first_copy="" rotate=""
     local -a xchild=() mguids=()
     local config="" do_install=0 assume_yes=0 a _ans xfam="" xother="" xverbatim="" mon_off=""
     # --source IS REPEATABLE, and also takes a comma list, so a front end can
@@ -9573,6 +9591,14 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
                            case "$first_copy" in
                                newest|second-oldest) ;;
                                *) die "add-replica: --first-copy=$first_copy -- expected 'newest' (the default: the medium's history starts at the first copy) or 'second-oldest' (the source's history except its oldest snapshot)" ;;
+                           esac ;;
+            # rotate_every (owner 2026-12-12): swap the removable disk at least this often, or the
+            # monitor mails "disk not swapped". no = no such check.
+            --rotate-every=*) rotate="${a#*=}"
+                           case "$rotate" in
+                               no) rotate="" ;;
+                               [1-9]*[hdw]) case "${rotate%?}" in *[!0-9]*) die "add-replica: --rotate-every=$rotate -- a number and ONE unit: h, d or w (e.g. 7d), or no" ;; esac ;;
+                               *) die "add-replica: --rotate-every=$rotate -- a number and ONE unit: h, d or w (e.g. 7d), or no" ;;
                            esac ;;
             --config=*)    config="${a#*=}" ;;
             --recursive=*) case "${a#*=}" in yes|1|true) rec=1 ;; no|0|false) rec=0 ;; *) die "add-replica: --recursive takes yes or no" ;; esac ;;
@@ -9862,7 +9888,7 @@ REPEOF
             || { rm -f "$cand"; die "could not create the candidate config"; }
     fi
     replica_section_upsert "$cand" "$name" "$source" "$dst" "$sched" "$pref" "$rec" "$media" "$notify" "$history" "$mon_warn" "$mon_crit" "$passive" "$xflags" \
-        "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" "$first_copy" \
+        "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off" "$first_copy" "$rotate" \
         || { rm -f "$cand"; die "could not compose the [replica:$name] section"; }
     # THE GATE (REV-20261202-B04 round 3): an edit without --replace changes only
     # what it names. The old section is the one in the pinned copy -- or, when the
@@ -10126,11 +10152,11 @@ cmd_list_replicas() {
     # Parsed with awk rather than sourced: a config is data, never a program.
     local rows; rows=$(awk '
         /^\[replica:/ {
-            if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc
+            if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc "|" ro
             name=$0; sub(/^\[replica:/,"",name); sub(/\]$/,"",name)
-            src=""; dst=""; sched=""; pref=""; media=""; rec="no"; hist=""; mw=""; mc=""; mg=""; oi=""; kp=""; rw=""; vc=""; fc=""; next
+            src=""; dst=""; sched=""; pref=""; media=""; rec="no"; hist=""; mw=""; mc=""; mg=""; oi=""; kp=""; rw=""; vc=""; fc=""; ro=""; next
         }
-        /^\[/ { if (name != "") { print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc; name="" } next }
+        /^\[/ { if (name != "") { print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc "|" ro; name="" } next }
         name != "" {
             line=$0; sub(/^[ \t]+/,"",line)
             k=line; sub(/[ \t]*=.*$/,"",k)
@@ -10150,9 +10176,10 @@ cmd_list_replicas() {
             else if (k=="keep") kp=v
             else if (k=="vacuum") vc=v
             else if (k=="first_copy") fc=v
+            else if (k=="rotate_every") ro=v
             else if (k=="raw" && v ~ /^(yes|1|true)$/) rw="yes"
         }
-        END { if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc }
+        END { if (name != "") print name "|" src "|" dst "|" sched "|" pref "|" media "|" rec "|" (hist==""?"all":hist) "|" mw "|" mc "|" mg "|" oi "|" kp "|" rw "|" vc "|" fc "|" ro }
     ' "$config")
 
     local gate="$SCRIPT_DIR/zfs-media-gate.sh"
@@ -10168,7 +10195,7 @@ cmd_list_replicas() {
     # in the recursive slot: every field after the empty one shifted left.
     # Measured 2026-09-09 on pve9 with a temporary config. `|` cannot occur in a
     # dataset name, a cron schedule or a prefix.
-    while IFS='|' read -r name src dst sched pref media rec hist mw mc mg oi kp rw vc fc; do
+    while IFS='|' read -r name src dst sched pref media rec hist mw mc mg oi kp rw vc fc ro; do
         [ -n "$name" ] || continue
         pool="${dst%%/*}"
         present="unknown"; last=""
@@ -10277,7 +10304,11 @@ JSRC
             # dst -- known without the disk in the slot.
             local _mk="$MEDIA_KEY_DIR/${dst%%/*}.key"; [ -s "$_mk" ] || _mk=""
             # held (#D5): since when the operator holds the medium (media-attach), empty if not.
-            local _held="" _he
+            local _held="" _he _rots="" _rote
+            # rotate_every: since when the disk now in use has been in use (zfs-media-gate.sh
+            # rotation keeps <label>.rotation: <guid> <since> <here|away>), empty if not known.
+            _rote=$(awk 'NR==1{print $2}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.rotation" 2>/dev/null)
+            case "$_rote" in ''|*[!0-9]*) ;; *) _rots=$(date -d "@$_rote" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac
             _he=$(awk 'NR==1{print $1}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.held-by-operator" 2>/dev/null)
             case "$_he" in ''|*[!0-9]*) ;; *) _held=$(date -d "@$_he" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac
             # #D8: copies on the medium no source of this replica feeds any more.
@@ -10289,8 +10320,8 @@ JSRC
             done <<ORPHEOF
 $_orph
 ORPHEOF
-            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s","orphans":[%s],"orphans_read":"%s"}' \
-                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid" "$_held" "$_oarr" "$REPLICA_ORPHANS_READ"
+            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s","rotate_every":"%s","rotation_since":"%s","orphans":[%s],"orphans_read":"%s"}' \
+                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid" "$_held" "$ro" "$_rots" "$_oarr" "$REPLICA_ORPHANS_READ"
         else
             # #152 (pve1 2026-12-07): a replica with vacuum keeps its own retention, not "all"
             # of the collector's history; the column says so and the families follow below.

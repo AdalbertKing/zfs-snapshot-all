@@ -38,16 +38,17 @@ for r in d.get("replicas", []):
                      r.get("dst") or "-", r.get("schedule") or "-", r.get("media") or "-", r.get("recursive") or "-",
                      r.get("monitor_warn") or "-", r.get("prefix") or "-", " ".join(r.get("exclude_child") or []) or "-",
                      r.get("media_guids") or "-", r.get("on_insert") or "no", r.get("keep") or "-", r.get("raw") or "no", r.get("history") or "all",
-                     r.get("exclude_family") or "-", r.get("vacuum") or "-", r.get("first_copy") or "newest"]))
+                     r.get("exclude_family") or "-", r.get("vacuum") or "-", r.get("first_copy") or "newest",
+                     r.get("rotate_every") or "-"]))
 PYEOF
 SRCS=""; DST=""; SCHED="auto"; MEDIA=removable; REC=yes; TRIG=no; UNTRIG=no; MONDAYS=""; PASSIVE=""
-GUIDS=""; ONINS=no; CURGUIDS=""; KEEP=""; RAW=no; HIST=all; ENGINE_ONLY=0; VAC=""; VAC_WAS=""; FCOPY=newest
+GUIDS=""; ONINS=no; CURGUIDS=""; KEEP=""; RAW=no; HIST=all; ENGINE_ONLY=0; VAC=""; VAC_WAS=""; FCOPY=newest; ROT=""
 # A22 (teren 2026-11-06): pasywna replika pomija te rodziny jak relacja (exclude_family);
 # __replicate_ pvesr wymienia co kilka godzin i przemianowuje przy odbiorze.
 EXFAM="__replicate_,vzdump,__migration__"
 RULES="${ZFS_REPLICA_RULES:-/etc/udev/rules.d/90-zfs-replica.rules}"
 if [ "$EDIT" -eq 1 ]; then
-    if ! IFS=$'\t' read -r _n SRCS DST SCHED MEDIA REC CURWARN CURPFX CURX CURGUIDS ONINS KEEP RAW HIST EXFAM VAC FCOPY < <(awk -F'\t' -v n="$NAME" '$1==n' "$TMPD/rep.tsv"); then
+    if ! IFS=$'\t' read -r _n SRCS DST SCHED MEDIA REC CURWARN CURPFX CURX CURGUIDS ONINS KEEP RAW HIST EXFAM VAC FCOPY ROT < <(awk -F'\t' -v n="$NAME" '$1==n' "$TMPD/rep.tsv"); then
         _rerr="$(tail -1 "$TMPD/rep.err" 2>/dev/null)"
         wt --title "$(Tv 'Nie ma repliki '\''$NAME'\''' '$NAME' "$NAME")" --msgbox "$(Tv 'W configu tego kolektora nie ma [replica:$NAME].\n(list-replicas: $_rerr)' '$NAME' "$NAME" '$_rerr' "$_rerr")" 10 "$W"
         exit 1
@@ -62,6 +63,7 @@ if [ "$EDIT" -eq 1 ]; then
     [ "${RAW:-}" = yes ] || RAW=no
     case "${HIST:-}" in ''|-) HIST=all ;; esac
     [ "${FCOPY:-}" = second-oldest ] || FCOPY=newest
+    [ "${ROT:-}" = - ] && ROT=""
     # replika sprzed A22 nie ma listy: dostaje tę samą, plan ją pokazuje przed instalacją
     [ "${EXFAM:--}" = - ] && EXFAM="__replicate_,vzdump,__migration__"
     VAC_WAS="$VAC"
@@ -550,6 +552,31 @@ sched_words() {
         *) echo "cron: $1" ;;
     esac
 }
+# rotate_every (właściciel 2026-12-12): "czas, po którym dysk nie zmieniany staje się
+# nieświeży". Puste = bez pilnowania wymiany. Liczba = dni; 36h / 2w też przyjęte.
+rot_words() {
+    case "$1" in
+        '') T 'nie pilnowana' ;;
+        *d) Tv 'co $n dni (potem mail: dysk nie wymieniony)' '$n' "${1%d}" ;;
+        *h) Tv 'co $n h (potem mail: dysk nie wymieniony)' '$n' "${1%h}" ;;
+        *w) Tv 'co $n tyg. (potem mail: dysk nie wymieniony)' '$n' "${1%w}" ;;
+        *)  printf '%s' "$1" ;;
+    esac
+}
+rot_ask() {   # -> ROT; 1 = Wstecz
+    local _d="${ROT%d}"
+    while :; do
+        wt --title "$(Tv 'Replika $NAME -- wymiana dysku' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+           --inputbox "$(T 'Co ile dni dysk ma być wymieniony (wyjęty z serwera)?\nPo tym czasie bez wymiany przyjdzie mail „dysk nie wymieniony”.\nKilka dysków: wymiana = inny dysk. Jeden dysk: wyjęty i włożony ponownie.\nPuste = bez pilnowania wymiany.')" 13 "$W" "$_d" || return 1
+        _d="${WT_OUT// /}"
+        case "$_d" in
+            '') ROT=""; return 0 ;;
+            [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ROT="${_d}d"; return 0 ;;
+            [1-9]*[hdw]) case "${_d%?}" in *[!0-9]*) ;; *) ROT="$_d"; return 0 ;; esac ;;
+        esac
+        wt --title "$(T 'Zła wartość')" --msgbox "$(T 'Podaj liczbę dni od 1 do 999 (np. 7), 36h albo 2w, albo zostaw puste.')" 8 "$W"
+    done
+}
 one_allows() {   # <krok> -> 0, gdy krok należy do pozycji wybranej z listy
     case "$ONE:$1" in
         zrodla:2|dysk:25|dysk:26|dysk:27|nosnik:3|nosnik:4|kiedy:5|zapisz:6) return 0 ;;
@@ -564,9 +591,9 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
     sig() { case "$1" in
         zrodla) printf '%s|%s' "$SRCS" "${XARGS[*]-}" ;; dysk) printf '%s|%s|%s' "$PASSIVE" "$KEEP" "$VAC" ;;
         nosnik) printf '%s|%s|%s' "$DST" "$MEDIA" "$GUIDS" ;; kiedy) printf '%s' "$SCHED" ;;
-        onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; esac; }
+        onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; wymiana) printf '%s' "$ROT" ;; esac; }
     if [ -z "${O_SIG_SET:-}" ]; then
-        for n in zrodla dysk nosnik kiedy onins silnik; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
+        for n in zrodla dysk nosnik kiedy onins silnik wymiana; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
         O_SIG_SET=1
     fi
     ch() { local o="O_SIG_$1"; [ "$(sig "$1")" != "${!o}" ]; }
@@ -586,6 +613,8 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         if [ "$MEDIA" = removable ] && [ "$SCHED" != on-insert ]; then
             rp_row onins "$(T 'Po podłączeniu')" "$([ "$ONINS" = yes ] && T 'kopia minutę po podłączeniu dysku' || T 'nic, tylko wg harmonogramu')"
         elif ch onins; then np=$((np + 1)); fi
+        if [ "$MEDIA" = removable ]; then rp_row wymiana "$(T 'Wymiana dysku')" "$(rot_words "$ROT")"
+        elif ch wymiana; then np=$((np + 1)); fi
         rp_row silnik "$(T 'Silnik')" "$(T 'historia: %s' "$(eng_hist_words "$HIST")")"
         CARD_ACT_TAGS=(zapisz restart)
         if [ "$np" -gt 0 ]; then CARD_ACT_LABELS=("$(Tv 'ZAPISZ ZMIANY ($np) -- najpierw plan do potwierdzenia' '$np' "$np")")
@@ -615,6 +644,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             kiedy)  ONE=kiedy; step=5; return 0 ;;
             zapisz) ONE=zapisz; trig_calc; step=6; return 0 ;;
             onins)  [ "$ONINS" = yes ] && ONINS=no || ONINS=yes ;;
+            wymiana) rot_ask || : ;;
             silnik) replica_engine || : ;;
             restart)
             # W18 (właściciel 2026-10-12): gdy łańcuch repliki się zerwał (relację usunięto
@@ -990,6 +1020,7 @@ PYEOF
                 if wt --title "$(Tv 'Replika $NAME -- także po podłączeniu?' '$NAME' "$NAME")" --yes-button "$(T Tak)" --no-button "$(T Nie)" $_dn \
                    --yesno "$(T 'Uruchamiać kopię także po podłączeniu dysku tej repliki?\n\nTak: podłączony dysk -- kopia minutę po podłączeniu (czas na wyjęcie złego dysku),\npotem dalej wg harmonogramu.\nNie: tylko wg harmonogramu. Inny dysk -- nic się nie dzieje.')" 12 "$W"; then ONINS=yes; else ONINS=no; fi
             fi
+            rot_ask || continue
         fi
         trig_calc
         step=6 ;;
@@ -1006,6 +1037,7 @@ PYEOF
         [ "$RAW" = yes ] && ARGV+=(--raw)
         [ "$HIST" != all ] && ARGV+=("--history=$HIST")
         [ "$PASSIVE" = yes ] && ARGV+=("--first-copy=$FCOPY")
+        [ "$MEDIA" = removable ] && [ -n "$ROT" ] && ARGV+=("--rotate-every=$ROT")
         if [ "$MEDIA" = removable ]; then
             [ -n "$GUIDS" ] && ARGV+=("--media-guid=$GUIDS")
             [ "$SCHED" != on-insert ] && ARGV+=("--on-insert=$ONINS")
@@ -1080,6 +1112,7 @@ PYEOF
             if [ -n "$MONDAYS" ]; then echo "$(Tv 'Ostrzeżenie: po $MONDAYS dniach bez kopii, krytyczny po $_crit' '$MONDAYS' "$MONDAYS" '$_crit' "$(( (MONDAYS * 3 + 1) / 2 ))")"
             elif [ "$SCHED" = on-insert ]; then echo "$(T 'Ostrzeżenie: brak (replika po podłączeniu bez progu)')"
             else echo "$(T 'Ostrzeżenie: z harmonogramu (dobowo 2/4 dni, tygodniowo 9/14, miesięcznie 35/45)')"; fi
+            [ "$MEDIA" = removable ] && echo "$(T 'Wymiana:    ')$(rot_words "$ROT")"
             if [ "$MEDIA" = removable ]; then
                 if [ "$SCHED" = on-insert ] || [ "$ONINS" = yes ]; then
                     if [ "$TRIG" = yes ]; then
@@ -1101,7 +1134,7 @@ PYEOF
             echo
             echo "$(T 'Zadanie w cronie:')"
             sed -n '/what will change in the crontab/,$p' "$TMPD/plan.txt" | grep -E "^\s+\+\S" | grep -F "replica" \
-                | sed -E 's/^\s+\+//' | awk -v oi="$(T 'po podłączeniu')" -v mon="$(T 'monitor: wiek kopii na nośniku')" '{w=($1=="#on-insert")?oi:$1" "$2" "$3" "$4" "$5; m=match($0,/zfs-job\.sh "[^"]*"/); l=m?substr($0,RSTART+12,RLENGTH-13):(/zfs-media-gate\.sh age|check-snap-age\.sh/?mon:"?"); print "  + " w "   " l}' | head -6
+                | sed -E 's/^\s+\+//' | awk -v oi="$(T 'po podłączeniu')" -v mon="$(T 'monitor: wiek kopii na nośniku')" -v rot="$(T 'monitor: wymiana dysku')" '{w=($1=="#on-insert")?oi:$1" "$2" "$3" "$4" "$5; m=match($0,/zfs-job\.sh "[^"]*"/); l=m?substr($0,RSTART+12,RLENGTH-13):(/zfs-media-gate\.sh age|check-snap-age\.sh/?mon:(/zfs-media-gate\.sh rotation/?rot:"?")); print "  + " w "   " l}' | head -6
             if [ "$EDIT" -eq 1 ]; then
                 echo
                 echo "$(T 'Źródło usunięte z listy zostawia swoją kopię na nośniku (wyczyścić dysk: Dodaj dysk = formatowanie).')"

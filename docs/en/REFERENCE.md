@@ -213,6 +213,16 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   STALLED (the copy has stopped): the copy's progress (bytes written, from the engines' progress records)
   unchanged for 1 h gives WARNING, for 6 h CRITICAL; no visible progress record is not counted as
   stalled.
+- **A disk that is not swapped is reported** (`rotate_every = 7d`, `add-replica --rotate-every=7d`,
+  GUI F6 "Disk swap"; 1.1). The age monitor above watches the copy; a disk copied every night and
+  never taken out of the server stays fresh for it. With `rotate_every`, a monitor line
+  (`zfs-media-gate.sh rotation`) looks for the replica's disk every quarter of an hour without importing
+  it (imported, or in the slot: the `zpool import` scan) and records which disk is in use since when
+  (`<label>.rotation`). Past the time without a swap it mails "disk not swapped" (rc 2). A swap is a
+  different disk when the replica has several (`media_guids`); with one disk, taking it out and putting it
+  back. A disk kept outside the server is fine. A disk counts as taken out after two looks in a row
+  did not see it, so a single disk out for less than about half an hour is not a swap. Only for a removable medium; absent = not watched. `zfs-media-gate.sh status` says "in
+  the slot but not imported" for a disk left in the server after its run.
 - **A first copy that cannot fit is refused.** Before writing, the gate adds up the sources that have
   no copy on the medium yet (`zfs used` on the source) and compares that with the free space; when it
   is short it refuses with rc 2 (an alert) and exports the disk. A number that cannot be read skips

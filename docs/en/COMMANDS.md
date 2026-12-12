@@ -352,6 +352,9 @@ are not on the medium; later snapshots arrive with the next runs. `--first-copy=
 `--passive`; in the GUI "Collector copy with full history") starts it at each dataset's second-oldest
 snapshot instead, when that one is a weekly, monthly or yearly one; a second pass in the same run brings the rest, and
 only the oldest is left out. The plan says where the medium's history starts.
+`--rotate-every=7d|no` (removable): the disk must be swapped at least this often (h, d or w); past it the
+monitor mails "disk not swapped" -- with several disks a different one, with one disk taken out and put
+back. An edit without it keeps the value; `no` removes it.
 `migrate-nocopy [--plan]` (root; deploy runs it at every update): a snapshots-only local relationship
 installed before 1.0.48 gets a blank `dst =` and a re-rendered cron, so a `[defaults] dst` cannot turn
 it into a copy.

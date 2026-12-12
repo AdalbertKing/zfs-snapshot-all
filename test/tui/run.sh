@@ -5902,6 +5902,7 @@ RPOUT=$(rp_run "0${T}usb2
 0${T}30 21 * * 1-5
 0${T}
 0${T}
+0${T}
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
 # Kampania pve10 2026-10-29: po bledzie okno wraca DO POLA (bylo: do menu z "auto" -- Enter dawal
 # auto po cichu), a "61 25 * * *" (poza zakresem) tez jest odrzucane.
@@ -5919,6 +5920,7 @@ RPOUT=$(rp_run "0${T}usb2
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
+0${T}
 0${T}
 0${T}
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
@@ -5943,6 +5945,7 @@ RPOUT=$(rp_run "0${T}usb2
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
+0${T}
 0${T}
 0${T}
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
@@ -6017,6 +6020,7 @@ RPOUT=$(rp_run "0${T}usb2e
 0${T}0 22 * * 5
 0${T}
 0${T}
+0${T}
 " RP_ENC=1 RP_TREE='goto:hdd/backups,space,enter')
 if grep -q '^add-replica usb2e .* --passive .*--raw .*--install --yes$' "$RP/zb.log" && grep -qF 'Szyfrowane: hdd/backups/192.168.28.96/hdd/vm -- idą zaszyfrowane (raw)' "$RP/wt.log"; then
     # L8 (lab pve10 2026-11-25): zaszyfrowane jest tylko dziecko -- plan je wymienia, nie "zrodlo".
@@ -6036,6 +6040,7 @@ RPOUT=$(rp_run "0${T}usb2f
 0${T}0 22 * * 5
 0${T}
 0${T}
+0${T}
 " RP_TREE='goto:hdd/backups,space,enter')
 F1C_ZB="$(cat "$RP/zb.log")"; F1C_WT="$(cat "$RP/wt.log")"
 rm -f "$RP/rules"
@@ -6044,6 +6049,7 @@ RPOUT=$(rp_run "0${T}usb2g
 0${T}removable
 0${T}repl
 0${T}0 22 * * 5
+0${T}
 0${T}
 0${T}
 " RP_TREE='goto:hdd/backups,space,enter')
@@ -6084,6 +6090,7 @@ rp_vac() {   # <wariant z menu> <harmonogram> [ENV=...] -> nowa replika "odkurza
 0${T}removable
 0${T}repl
 0${T}$s
+0${T}
 0${T}
 0${T}
 " "$@")
@@ -6203,6 +6210,7 @@ RPOUT=$(rp_run "0${T}usb3
 0${T}on-insert
 0${T}
 0${T}
+0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --replace --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --keep=12 --media-guid=4242 --install --yes$' "$RP/zb.log" \
    && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ keep ~' \
@@ -6225,6 +6233,7 @@ RPOUT=$(rp_run "0${T}usb4
 0${T}0 22 * * *
 1${T}
 0${T}
+0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -qF 'także po podłączeniu' "$RP/wt.log" && ! grep -q '^install-media-trigger' "$RP/zb.log" \
    && grep -q -- '--on-insert=no --install --yes$' "$RP/zb.log" && grep -qF 'Po podłączeniu: nic -- kopia tylko wg harmonogramu' "$RP/wt.log" \
@@ -6243,6 +6252,7 @@ RPOUT=$(rp_run "0${T}usb5
 0${T}auto
 1${T}
 0${T}
+0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q -- '--schedule=auto' "$RP/zb.log" && grep -qF 'codziennie w nocy, o wolnej godzinie' "$RP/wt.log" \
    && grep -q -- '--default-item ~ auto' "$RP/wt.log"; then
@@ -6259,6 +6269,7 @@ RPOUT=$(rp_run "0${T}usb4
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
+0${T}
 0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
@@ -6281,6 +6292,7 @@ RPOUT=$(rp_run "0${T}usb4
 0${T}0 22 * * *
 0${T}
 0${T}
+0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -qF 'reguła udev ZOSTANIE ODNOWIONA' "$RP/wt.log" && grep -q '^install-media-trigger --install$' "$RP/zb.log"; then
     ok "replica: regula lamana na dwie linie (do 1.0.15, odrzucana przez udev) jest odnawiana"
@@ -6297,6 +6309,7 @@ RPOUT=$(rp_run "0${T}usb4
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
+0${T}
 0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
@@ -6319,6 +6332,7 @@ RPOUT=$(rp_run "0${T}usb5
 0${T}
 0${T}0 22 * * *
 1${T}
+0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^prepare-media --list$' "$RP/zb.log" \
@@ -6359,6 +6373,7 @@ RPOUT=$(rp_run "0${T}usb6
 0${T}repl
 0${T}0 22 * * *
 1${T}
+0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,goto:hdd/data/mail,space,enter'); RPRC=$?
 # X12: koszyk to drzewo (tree.log): tytul kroku 2/6 i brak 'Sposób:' sprawdza jego ekran, nie whiptail.
@@ -6509,6 +6524,60 @@ if grep -q '^add-replica usb13 --replace --source=hdd/data --dst=repl/replica .*
     ok "replica: U8/E-1 -- karta jak przy relacji (nagłówek, '*' i [zmiana], licznik przy zapisie); 'Po włożeniu' przełącza od razu, Zapisz = --on-insert=yes + reguła, bez innych kroków"
 else
     bad "replica: U8 lista zmiany" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP13" | cut -c1-400)" "$(printf '%s' "$RP13B" | cut -c1-400)"
+fi
+# rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
+#      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).
+#      Kontrola: replika bez rotate_every nie dostaje --rotate-every.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb14","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb14); RPRC=$?
+if [ "$RPRC" -eq 0 ] && [ "$(grep -c -e '--rotate-every=' "$RP/zb.log")" = 2 ] \
+   && grep -q '^add-replica usb14 --replace --source=hdd/data --dst=repl/replica .*--rotate-every=7d --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log"; then
+    ok "replica rotate_every: zmiana bez zmian niesie --rotate-every=7d (--replace go nie gubi)"
+else
+    bad "replica rotate_every: Zapisz bez zmian" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+fi
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb14b","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb14b); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb14b --replace .*--install --yes$' "$RP/zb.log" && ! grep -q -e '--rotate-every' "$RP/zb.log"; then
+    ok "replica rotate_every: kontrola -- replika bez rotate_every nie dostaje --rotate-every"
+else
+    bad "replica rotate_every: kontrola bez pola" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+fi
+# rotate_every (owner 2026-12-12) (15): pozycja "Wymiana dysku" (tag wymiana) otwiera okno z liczba dni;
+#      14 -> --rotate-every=14d w poleceniu zapisu.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}wymiana
+0${T}14
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb15","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb15); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb15 --replace --source=hdd/data --dst=repl/replica .*--rotate-every=14d --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
+   && grep -qF 'wymiana dysku' "$RP/wt.log" && grep -qF 'co 14 dni' "$RP/wt.log"; then
+    ok "replica rotate_every: wiersz 'Wymiana dysku' -> okno, 14 -> --rotate-every=14d, karta mowi 'co 14 dni'"
+else
+    bad "replica rotate_every: wiersz wymiana" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# rotate_every (owner 2026-12-12) (16): kreator pyta o wymiane. Nowa replika na nosniku wymiennym z
+#      harmonogramem: po oknie B ("takze po podlaczeniu?") jedno pole z liczba dni; 7 -> --rotate-every=7d.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}usb16
+0${T}collector
+0${T}removable
+0${T}repl
+0${T}0 22 * * 5
+0${T}
+0${T}7
+0${T}
+" RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb16 --replace .* --rotate-every=7d .*--install --yes$' "$RP/zb.log" \
+   && grep -qF 'wymiana dysku' "$RP/wt.log" && grep -qF 'Co ile dni dysk ma być wymieniony' "$RP/wt.log"; then
+    ok "replica rotate_every: kreator (wymienny + harmonogram) pyta o wymiane, 7 -> --rotate-every=7d"
+else
+    bad "replica rotate_every: kreator pyta o wymiane" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
 fi
 rm -rf "$RP"
 
