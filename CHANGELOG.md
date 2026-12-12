@@ -18,6 +18,16 @@ when they change how the tool is used.
   refused ("first_copy is not a replica field"); the field is read and kept now.
 - `restore --from-copy` is in the general `--help`.
 
+### Crontabs follow a release (1.1, owner 2026-12-10)
+
+- After every applied release the hourly self-update runs `zfs-backup.sh cron-refresh --yes`: each
+  account's managed cron block is compared with what the release renders from the same config, as
+  that account. The same jobs (relation, tier, kind, datasets) at another time or in another
+  spelling are rewritten through the usual install (lock, rollback, read-back); jobs added or
+  removed change nothing and send one alarm mail listing them. Until now an installed block kept
+  the old form until a relation was edited (a lab collector still ran `-X ^.../photos$`, the form
+  before #225's quoting). Configs are never touched. `cron-refresh` without `--yes` only shows it.
+
 ### Mail is set up and watched from the GUI: F10 -> Mail (1.1, owner 2026-12-07, #181)
 
 - A Mail window (F10, item "Mail: recipient, sender, relay server, test mail"; CLI `zfs-backup.sh mail`): recipient, sender, the relay server of

@@ -93,6 +93,15 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > account's hourly pull too) and released with `--resume-updates`; `--rollback` returns to the previous release
 > and holds updates by itself.
 
+> **Crontabs follow the release (1.1).** After each applied release (also after a rollback) the update runs
+> `zfs-backup.sh cron-refresh --yes`: every account's managed cron block is compared with what this release
+> renders from the same config. The same jobs (relation, tier, kind, datasets) at other times or in another
+> spelling are rewritten; a release that would add or remove jobs changes nothing and sends one alarm mail
+> ("cron po aktualizacji") listing them -- install it yourself after reading it. An account whose own checkout
+> has not pulled the release yet is compared at the next hourly run. Configs are never changed. The result is in
+> `/root/.zfs-snapshot-all-update-state/last-cron-refresh.log`; `zfs-backup.sh cron-refresh` without `--yes`
+> shows the same comparison and changes nothing.
+
 ---
 
 ## 3. The deployment procedure

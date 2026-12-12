@@ -93,6 +93,15 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > `deploy.sh --hold-updates` (obejmuje też godzinowe pobranie konta delegowanego), zwalnia
 > `--resume-updates`; `--rollback` wraca do poprzedniego wydania i sam wstrzymuje aktualizacje.
 
+> **Crony nadążają za wydaniem (1.1).** Po każdym zastosowanym wydaniu (także po cofnięciu) aktualizacja
+> uruchamia `zfs-backup.sh cron-refresh --yes`: blok crona każdego konta jest porównywany z tym, co to
+> wydanie generuje z tej samej konfiguracji. Te same zadania (relacja, szczebel, rodzaj, datasety) o innej
+> porze albo w innym zapisie są przepisywane; wydanie, które dodałoby albo usunęło zadania, niczego nie
+> zmienia i wysyła jeden mail alarmowy („cron po aktualizacji”) z ich listą -- zainstaluj to sam po
+> przeczytaniu. Konto, którego kopia kodu nie pobrała jeszcze wydania, jest porównywane w następnym
+> godzinowym biegu. Konfiguracje nie są zmieniane. Wynik: `/root/.zfs-snapshot-all-update-state/last-cron-refresh.log`;
+> `zfs-backup.sh cron-refresh` bez `--yes` pokazuje to samo porównanie i niczego nie zmienia.
+
 ---
 
 ## 3. Procedura wdrożenia

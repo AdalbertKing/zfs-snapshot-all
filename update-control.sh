@@ -223,6 +223,13 @@ refresh_crons() {   # <revision-8>
         warn "$REPO_DIR/zfs-backup.sh is missing -- the crontabs were not compared with $1"
         return 0
     fi
+    # A rollback to a release from before this verb: its zfs-backup.sh would answer "unknown
+    # command" with rc 2, which reads as "pending" and would be retried every hour.
+    if ! grep -q '^ *cron-refresh)' "$REPO_DIR/zfs-backup.sh"; then
+        remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+        log "crontabs: $1 has no cron-refresh -- not compared"
+        return 0
+    fi
     local rc
     bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
     rc=$?
