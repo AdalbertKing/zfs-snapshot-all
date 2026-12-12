@@ -470,6 +470,16 @@ as before); the GUI sends --replace with its whole form:
                                     What the disk holds under ROOT (snapshot count, newest)
                                     and one dataset's snapshots as `zfs list -t snapshot -d1`
                                     (name, used, refer, written, creation). Read-only (F4 Kopie).
+  zfs-backup.sh cron-refresh [--yes]
+                                    Root. Every account's managed cron block against what
+                                    this release renders from its own config. The same
+                                    jobs (relation, tier, kind, datasets) at other times
+                                    or in another spelling: shown, and with --yes
+                                    rewritten. Jobs added or removed: an alarm, nothing
+                                    installed -- the admin decides (activate, edit).
+                                    The hourly self-update runs it with --yes after a
+                                    new release. rc 0 all current, 1 an alarm, 2 an
+                                    account's checkout is not at this release yet, 3 both.
   zfs-backup.sh list-replicas [--json]
                                     Inventory plus live medium state: here (imported),
                                     available (in the slot, not imported), away (in a
@@ -3643,9 +3653,12 @@ job_key() {   # identity-stripped job lines on stdin -> "label|script|datasets",
         rest = substr($0, i + 4)
         scr = rest; sub(/ .*/, "", scr); sub(/.*\//, "", scr)
         n = 0
-        while (match(rest, /"[^"]*\/[^"]*"/)) {
-            a[++n] = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
-            sub(/^[^@:\/]*@/, "", a[n])
+        # Every quoted word in order, then those with a "/" (B13: matching /"[^"]*\/[^"]*"/
+        # directly paired the closing quote of `-m "automated_daily_"` with the next opening
+        # one, so the flags between became a "dataset" and the source dataset fell out).
+        while (match(rest, /"[^"]*"/)) {
+            w = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+            if (index(w, "/")) { a[++n] = w; sub(/^[^@:\/]*@/, "", a[n]) }
         }
         for (x = 1; x <= n; x++) for (y = x + 1; y <= n; y++) if (a[y] < a[x]) { t = a[x]; a[x] = a[y]; a[y] = t }
         ds = ""; for (x = 1; x <= n; x++) ds = ds (x > 1 ? "," : "") a[x]
@@ -19585,6 +19598,209 @@ settings_rewrite_host_line() {   # <match> <5-field schedule>
 }
 
 # ---------------------------------------------------------------------------
+# cron-refresh -- crontabs follow a release (owner 2026-12-10, scope 1.1 point 3; REV-20261212-B13)
+#
+# A release can change what gen-cron renders for an unchanged config (#225: a quoted -X), and
+# nothing re-rendered the installed blocks: they kept the old shape until somebody edited a
+# relation. For every account with a managed block this renders its own config with its own
+# checkout and compares with what is installed:
+#   - the same job lines                      -> current;
+#   - the same jobs (refresh_keys: job_key, or the command without its schedule for a line
+#     with no zfs-job wrapper), other lines   -> shown; --yes installs through the one door
+#     (atomic_replace_and_install, config unchanged) and reads the keys back;
+#   - jobs added or removed                   -> an alarm listing them, nothing installed;
+#   - the account's checkout not at root's    -> pending (rc 2), retried by the self-update.
+# An alarm for the same difference is mailed once (cron-refresh.alarm keeps its checksum).
+# ---------------------------------------------------------------------------
+CRON_REFRESH_STATE="${CRON_REFRESH_STATE:-/var/lib/zfs-snapshot-all/cron-refresh.alarm}"
+refresh_keys() {   # crontab text on stdin -> one key per job line of the managed block, sorted, repeats kept
+    local t; t=$(mktemp) || return 1
+    sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
+        | grep -E '^[0-9*@]' | job_identity > "$t"
+    {
+        grep -F 'zfs-job.sh "' "$t" | job_key
+        grep -vF 'zfs-job.sh "' "$t" | sed -E 's/^@[^ ]+ +//; t; s/^([^ ]+ +){5}//' | sed 's/^/line|/'
+    } | LC_ALL=C sort
+    rm -f "$t"
+}
+refresh_lines() {   # crontab text on stdin -> the managed block's job lines, exact text, sorted
+    sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' | grep -E '^[0-9*@]' | LC_ALL=C sort
+}
+refresh_count() {   # crontab text on stdin -> number of job lines in the managed block
+    sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' | grep -cE '^[0-9*@]'
+}
+# One account. Prints what it found; returns 0 current or rewritten (or would be, without
+# --yes), 1 an alarm (its text appended to the file $4), 2 pending.
+refresh_one() {   # <account> <root head> <yes 0|1> <alarm file>
+    local acct="$1" head="$2" yes="$3" alarms="$4" src u_head home cur rend after kc kr ka nc nr
+    LOCAL_USER="$acct"; [ "$acct" = root ] && LOCAL_USER=""
+    alarm() { printf '%s: %s\n' "$acct" "$*" >> "$alarms"; warn "$acct: $*"; }
+    src=$(cron_source_for_user "$acct") || { alarm "its crontab could not be read, or its managed block names no config"; return 1; }
+    if [ "$acct" != root ]; then
+        home=$(getent passwd "$acct" | cut -d: -f6)
+        u_head=$(runuser -u "$acct" -- git -C "$home/zfs-snapshot-all" rev-parse HEAD 2>/dev/null)
+        [ -n "$u_head" ] || { alarm "the head of its checkout $home/zfs-snapshot-all could not be read"; return 1; }
+        if [ "$u_head" != "$head" ]; then
+            log "$acct: its checkout is at ${u_head:0:8}, root's at ${head:0:8} -- not compared yet (its own hourly pull; the self-update tries again)"
+            return 2
+        fi
+    fi
+    [ -f "$src" ] && [ -r "$src" ] || { alarm "its block was written from $src, which is not a readable file -- nothing installed"; return 1; }
+    if ! ( CRON_CTX_FILE="$src"; CRON_CTX_USER="$LOCAL_USER"; cron_context_assert_file_owner ) >/dev/null 2>&1; then
+        alarm "$src also drives another account's block -- nothing installed"; return 1
+    fi
+    local pin; pin=$(cksum < "$src") || { alarm "$src could not be read -- nothing installed"; return 1; }
+    cur=$(mktemp) || { alarm "mktemp failed"; return 1; }
+    rend=$(mktemp) || { rm -f "$cur"; alarm "mktemp failed"; return 1; }
+    after=$(mktemp) || { rm -f "$cur" "$rend"; alarm "mktemp failed"; return 1; }
+    if ! crontab_for_target > "$cur" 2>/dev/null; then alarm "its crontab could not be read"; rm -f "$cur" "$rend" "$after"; return 1; fi
+    if ! gencron_as_target -c "$src" > "$rend" 2>/dev/null; then
+        alarm "this release cannot render $src (gen-cron.sh -c $src as $acct) -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    nc=$(refresh_count < "$cur"); nr=$(refresh_count < "$rend")
+    if [ "$nr" -eq 0 ] && [ "$nc" -gt 0 ]; then
+        alarm "this release renders no job from $src, $nc are installed -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    # "Current" is the exact text: job_identity treats a quoted and a bare -X, or two checkout
+    # paths of an engine, as one job -- right for "which job", wrong for "is it this release's".
+    if [ "$(refresh_lines < "$cur")" = "$(refresh_lines < "$rend")" ]; then
+        log "$acct: current ($nc job line(s), $src)"; rm -f "$cur" "$rend" "$after"; return 0
+    fi
+    kc=$(refresh_keys < "$cur"); kr=$(refresh_keys < "$rend")
+    # job_key skips a wrapped line it cannot parse: one key per line, or no automatic rewrite.
+    if [ "$(printf '%s\n' "$kc" | grep -c .)" -ne "$nc" ] || [ "$(printf '%s\n' "$kr" | grep -c .)" -ne "$nr" ]; then
+        alarm "a job line of $src has no identity this check can read -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    local -a diffl; mapfile -t diffl < <(diff <(refresh_lines < "$cur") <(refresh_lines < "$rend") | grep '^[<>]')
+    if [ "$kc" != "$kr" ]; then
+        alarm "this release changes WHICH jobs run (config $src) -- nothing installed; review and install it yourself (zfs-backup.sh activate / edit the relation, or gen-cron.sh -c $src --install as $acct):
+$(diff <(printf '%s\n' "$kc") <(printf '%s\n' "$kr") | sed -n 's/^< /    removed: /p; s/^> /    added:   /p')"
+        rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    log "$acct: the same $nr job(s), ${#diffl[@]} line(s) differ ($src):"
+    printf '    %s\n' "${diffl[@]}"
+    if [ "$yes" -ne 1 ]; then rm -f "$cur" "$rend" "$after"; log "$acct: plan only -- --yes rewrites it"; return 0; fi
+    # The install. Not through atomic_replace_and_install: that door swaps the config file in
+    # (a new inode, mode 0644) and this verb never touches a config (B13 adversarial pass). The
+    # same commit lock as every writer of this config; under it the config must still be the
+    # one rendered and the crontab still the one compared (another writer may have come
+    # between), then the runnability guard, gen-cron --install as the account, the keys read
+    # back. Any failure puts the crontab read under the lock back.
+    local lk lkf now
+    lkf="$(dirname "$src")/.zfsbackup-commit.lock"
+    if ! { { [ -e "$lkf" ] || ( umask 022; : >> "$lkf" ); } && exec {lk}<"$lkf"; }; then
+        alarm "could not open the commit lock $lkf -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    if ! flock -w 60 "$lk"; then
+        exec {lk}<&-; alarm "another change to $src is being installed (lock held 60 s) -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    now=$(cksum < "$src" 2>/dev/null)
+    if [ "$now" != "$pin" ]; then
+        exec {lk}<&-; alarm "$src changed while this ran -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    if ! crontab_for_target > "$after" 2>/dev/null || [ "$(refresh_lines < "$after")" != "$(refresh_lines < "$cur")" ]; then
+        exec {lk}<&-; alarm "its crontab changed (or could not be read) while this ran -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    cp "$after" "$cur"
+    if ! ( assert_block_runnable_by "$(cron_target_user)" "$rend" ) >/dev/null 2>"$after"; then
+        exec {lk}<&-; alarm "the rendered block is not runnable by $acct ($(tail -1 "$after")) -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    local why=""
+    if ! gencron_as_target -c "$src" --install >/dev/null 2>"$after"; then
+        why="gen-cron.sh --install failed: $(tail -1 "$after")"
+    elif ! crontab_for_target > "$after" 2>/dev/null; then
+        why="its crontab could not be read back"
+    elif [ "$(refresh_keys < "$after")" != "$kr" ]; then
+        why="the installed jobs are not the approved ones"
+    fi
+    if [ -n "$why" ]; then
+        if _restore_target_crontab "$cur"; then
+            alarm "$why -- the previous crontab is back"
+        else
+            alarm "$why AND the previous crontab could not be put back ($CRON_ERR) -- restore by hand as $acct from: $cur"
+            exec {lk}<&-; rm -f "$rend" "$after"; return 1
+        fi
+        exec {lk}<&-; rm -f "$cur" "$rend" "$after"; return 1
+    fi
+    exec {lk}<&-
+    log "$acct: rewritten -- the same $nr job(s) in this release's form"
+    rm -f "$cur" "$rend" "$after"
+    return 0
+}
+cmd_cron_refresh() {
+    local yes=0 a
+    for a in "$@"; do
+        case "$a" in
+            --yes|-y) yes=1 ;;
+            *) die "usage: zfs-backup.sh cron-refresh [--yes]" ;;
+        esac
+    done
+    [ "$(id -u)" -eq 0 ] || die "cron-refresh reads every account's crontab: run it as root"
+    # The release the accounts' checkouts must be at: root's own (CRON_REFRESH_HEAD for a test run
+    # from a clone, which is not the release the accounts pull).
+    local head; head=${CRON_REFRESH_HEAD:-$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null)} || die "cannot read the head of $SCRIPT_DIR"
+    [ -n "$head" ] || die "cannot read the head of $SCRIPT_DIR"
+    local alarms acct r any=0 rc=0 pending=0 t first pf
+    alarms=$(mktemp) || die "mktemp failed"
+    local sdir; sdir=$(dirname "$CRON_REFRESH_STATE")
+    while IFS= read -r acct; do
+        # "Could not read it" is not "no block" (adversarial pass): only an account that does
+        # not exist any more is passed over; a crontab that cannot be read is an alarm.
+        id "$acct" >/dev/null 2>&1 || { log "$acct: no such account any more -- passed over"; continue; }
+        t=$(mktemp) || die "mktemp failed"
+        if ! cron_read "$acct" "$t"; then
+            printf '%s: its crontab could not be read (%s) -- not compared\n' "$acct" "$CRON_ERR" >> "$alarms"
+            warn "$acct: its crontab could not be read ($CRON_ERR)"; rm -f "$t"; rc=1; continue
+        fi
+        grep -q '^# BEGIN zfs-backup-managed' "$t" || { rm -f "$t"; continue; }
+        rm -f "$t"
+        any=1
+        refresh_one "$acct" "$head" "$yes" "$alarms"; r=$?
+        pf="$sdir/cron-refresh.pending-$acct"
+        case "$r" in
+            0|1) [ "$yes" -eq 1 ] && rm -f "$pf" 2>/dev/null; [ "$r" -eq 1 ] && rc=1 ;;
+            2)  pending=1
+                # A checkout that never reaches the release (its pull failing) is not left to
+                # wait in silence: after a day it is an alarm too.
+                if [ "$yes" -eq 1 ]; then
+                    first=$(cat "$pf" 2>/dev/null)
+                    case "$first" in ''|*[!0-9]*) mkdir -p "$sdir" 2>/dev/null; date +%s > "$pf" 2>/dev/null; first=$(date +%s) ;; esac
+                    if [ $(( $(date +%s) - first )) -gt 86400 ]; then
+                        printf '%s: its checkout has not reached root'"'"'s release %s for over a day (its own git pull: see its git-pull.log) -- its cron block is not compared\n' "$acct" "${head:0:8}" >> "$alarms"
+                        rc=1
+                    fi
+                fi ;;
+            *) rc=1 ;;
+        esac
+    done < <(cron_known_accounts)
+    LOCAL_USER=""
+    [ "$any" -eq 1 ] || [ "$rc" -ne 0 ] || log "no account on this host has a managed cron block -- nothing to compare"
+    if [ -s "$alarms" ] && [ "$yes" -eq 1 ]; then
+        local sum last=""; sum=$(cksum < "$alarms")
+        [ -r "$CRON_REFRESH_STATE" ] && last=$(cat "$CRON_REFRESH_STATE" 2>/dev/null)
+        if [ "$sum" = "$last" ]; then
+            log "the same alarm was mailed before -- not again"
+        else
+            local notify="${ZFS_NOTIFY_SCRIPT:-/root/scripts/notify-fail.sh}"
+            if [ -x "$notify" ] && "$notify" "cron po aktualizacji: $(hostname -s)" "$(cat "$alarms")"; then
+                mkdir -p "$(dirname "$CRON_REFRESH_STATE")" 2>/dev/null
+                printf '%s\n' "$sum" > "$CRON_REFRESH_STATE" || warn "could not record the alarm at $CRON_REFRESH_STATE -- it is mailed again next time"
+            else
+                warn "the alarm could not be handed to $notify -- it stays in this log only"
+            fi
+        fi
+    elif [ ! -s "$alarms" ] && [ "$yes" -eq 1 ]; then
+        rm -f "$CRON_REFRESH_STATE" 2>/dev/null
+    fi
+    rm -f "$alarms"
+    # 3 = an alarm AND an account still pending: the self-update keeps trying the pending one.
+    [ "$rc" -ne 0 ] && [ "$pending" -ne 0 ] && return 3
+    [ "$rc" -ne 0 ] && return 1
+    [ "$pending" -ne 0 ] && return 2
+    return 0
+}
+
+# ---------------------------------------------------------------------------
 # mail -- the mail route of this host (F10 Poczta, #181; owner 2026-12-07; REV-20261212-B12)
 #
 #   mail [--tsv]                 recipient, sender, relay, login, health
@@ -26823,6 +27039,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         run-relation)     shift; cmd_run_relation "$@" ;;
         settings)         shift; cmd_settings "$@" ;;
         mail)             shift; cmd_mail "$@" ;;
+        cron-refresh)     shift; cmd_cron_refresh "$@" ;;
         install-media-trigger) shift; cmd_install_media_trigger "$@" ;;
         prepare-media)    shift; cmd_prepare_media "$@" ;;
         remove-media-trigger)  shift; cmd_remove_media_trigger "$@" ;;

@@ -1315,5 +1315,115 @@ if [ "$rc" -eq 0 ] && [ "$(wc -l < "$RO_CLONE-applied")" -eq 1 ] && printf '%s' 
 else
     bad "#228: with no-auto-apply the failed revision is not re-applied" "rc=$rc marks=$(wc -l < "$RO_CLONE-applied")" "out_tail=$(printf '%s' "$out" | tail -2)"
 fi
+
+# --- B13: crontabs follow a release (REV-20261212-B13) ------------------------
+# After a successful apply update-control.sh runs `zfs-backup.sh cron-refresh --yes` from the
+# checkout; rc 2/3 leave $UPDATE_STATE_DIR/cron-refresh-pending, which makes the next hourly run
+# (nothing to update) compare again. These run the DEPLOYED wrapper (deploy_wrapper), because
+# deploy.sh's bootstrap twin has no refresh_crons. The stub zfs-backup.sh sits next to the stub
+# deploy.sh, git-ignored through .git/info/exclude (an untracked file would make the checkout
+# dirty and the update would refuse), records "$@" OUTSIDE the checkout and exits with
+# $STUB_CR_RC. "with" has the `cron-refresh)` line refresh_crons greps for, "without" has not.
+write_stub_zfsbackup() {   # <dir> <with|without>
+    if [ "$2" = with ]; then
+        cat > "$1/zfs-backup.sh" <<'STUB'
+#!/bin/bash
+_d=$(cd "$(dirname "$0")" && pwd)
+echo "$*" >> "${_d}-cronrefresh"
+case "${1:-}" in
+    cron-refresh) exit ${STUB_CR_RC:-0} ;;
+esac
+exit 99
+STUB
+    else
+        cat > "$1/zfs-backup.sh" <<'STUB'
+#!/bin/bash
+_d=$(cd "$(dirname "$0")" && pwd)
+echo "$*" >> "${_d}-cronrefresh"
+exit 0
+STUB
+    fi
+    chmod +x "$1/zfs-backup.sh"
+}
+cr_scenario() {   # <tag> <with|without> -> CRS_CLONE, CRS_STATE
+    local pair; pair=$(mk_scenario "$1"); CRS_CLONE=${pair#*|}
+    CRS_STATE="$WORK/state-$1"; mkdir -p "$CRS_STATE"; chmod 700 "$CRS_STATE"
+    deploy_wrapper "$CRS_CLONE" "$CRS_STATE"
+    echo zfs-backup.sh >> "$CRS_CLONE/.git/info/exclude"
+    write_stub_zfsbackup "$CRS_CLONE" "$2"
+    rm -f "$CRS_CLONE-cronrefresh" "$CRS_CLONE-applied"
+}
+cr_update() {   # <stub rc> -> out, rc
+    out="$(REPO_DIR="$CRS_CLONE" UPDATE_STATE_DIR="$CRS_STATE" STUB_CR_RC="$1" bash "$CRS_STATE/update-control.sh" --self-update 2>&1)"; rc=$?
+}
+cr_calls() { if [ -f "$CRS_CLONE-cronrefresh" ]; then grep -c '' "$CRS_CLONE-cronrefresh"; else echo 0; fi; }
+
+# s1 (+ s5): a successful apply runs cron-refresh --yes once; rc 0 leaves no marker; a second run
+# with nothing to update and no marker does not call it again.
+cr_scenario b13s1 with
+cr_update 0
+if [ "$rc" -eq 0 ] && [ -s "$CRS_CLONE-applied" ] && [ "$(cr_calls)" -eq 1 ] \
+   && [ "$(cat "$CRS_CLONE-cronrefresh")" = "cron-refresh --yes" ] \
+   && [ ! -e "$CRS_STATE/cron-refresh-pending" ] && [ -e "$CRS_STATE/last-cron-refresh.log" ]; then
+    ok "B13 s1: a successful apply runs 'cron-refresh --yes' once; rc 0 -> no pending marker, last-cron-refresh.log written"
+else
+    bad "B13 s1: a successful apply runs 'cron-refresh --yes' once; rc 0 -> no pending marker, last-cron-refresh.log written" \
+        "rc=$rc calls=$(cr_calls) marker=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+cr_update 0
+if [ "$rc" -eq 0 ] && grep -q 'nothing to update' <<<"$out" && [ "$(cr_calls)" -eq 1 ]; then
+    ok "B13 s5: nothing to update and no marker -> cron-refresh is not called"
+else
+    bad "B13 s5: nothing to update and no marker -> cron-refresh is not called" "rc=$rc calls=$(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
+# s2: rc 2 leaves the marker; the next run (nothing to update) calls it again because of the marker;
+# rc 0 then removes it.
+cr_scenario b13s2 with
+cr_update 2
+_m1=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no); _c1=$(cr_calls)
+cr_update 0
+if [ "$_m1" = yes ] && [ "$_c1" -eq 1 ] && [ "$rc" -eq 0 ] && grep -q 'nothing to update' <<<"$out" \
+   && [ "$(cr_calls)" -eq 2 ] && [ ! -e "$CRS_STATE/cron-refresh-pending" ]; then
+    ok "B13 s2: rc 2 -> pending marker; the next run with nothing to update calls it again; rc 0 -> marker removed"
+else
+    bad "B13 s2: rc 2 -> pending marker; the next run with nothing to update calls it again; rc 0 -> marker removed" \
+        "marker after rc2: $_m1, calls then: $_c1, calls now: $(cr_calls), rc=$rc" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
+# s3: rc 1 -> no marker, the apply is still a success, the warning is in the log
+cr_scenario b13s3 with
+cr_update 1
+if [ "$rc" -eq 0 ] && [ -s "$CRS_CLONE-applied" ] && [ "$(cr_calls)" -eq 1 ] && [ ! -e "$CRS_STATE/cron-refresh-pending" ] \
+   && grep -q 'not every block was rewritten' <<<"$out" && [ -s "$CRS_STATE/applied-revision" ]; then
+    ok "B13 s3: cron-refresh rc 1 -> no marker, the apply stays a success (rc 0, revision recorded), the log says 'not every block was rewritten'"
+else
+    bad "B13 s3: cron-refresh rc 1 -> no marker, the apply stays a success (rc 0, revision recorded), the log says 'not every block was rewritten'" \
+        "rc=$rc calls=$(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
+# s4: the no-auto-apply opt-out: neither deploy.sh nor cron-refresh runs
+cr_scenario b13s4 with
+: > "$CRS_STATE/no-auto-apply"
+cr_update 0
+if [ "$rc" -eq 0 ] && [ "$(cr_calls)" -eq 0 ] && [ ! -e "$CRS_CLONE-applied" ] && grep -q 'no-auto-apply' <<<"$out"; then
+    ok "B13 s4: no-auto-apply present -> cron-refresh is not called"
+else
+    bad "B13 s4: no-auto-apply present -> cron-refresh is not called" "rc=$rc calls=$(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
+# s6: a checkout whose zfs-backup.sh has no cron-refresh verb (a rollback to an older release):
+# not called, said so, and an old pending marker is dropped (it would be retried every hour).
+cr_scenario b13s6 without
+printf 'old\n' > "$CRS_STATE/cron-refresh-pending"
+cr_update 0
+if [ "$rc" -eq 0 ] && [ -s "$CRS_CLONE-applied" ] && [ "$(cr_calls)" -eq 0 ] && grep -q 'has no cron-refresh' <<<"$out" \
+   && [ ! -e "$CRS_STATE/cron-refresh-pending" ]; then
+    ok "B13 s6: a zfs-backup.sh without cron-refresh -> not called, 'has no cron-refresh', the pending marker removed"
+else
+    bad "B13 s6: a zfs-backup.sh without cron-refresh -> not called, 'has no cron-refresh', the pending marker removed" \
+        "rc=$rc calls=$(cr_calls) marker=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]
