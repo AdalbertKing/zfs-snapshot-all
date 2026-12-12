@@ -152,7 +152,7 @@ while :; do
         [ "$first" = 1 ] && items+=("$k" "$c1    $c2")
     done
     n=0; for k in "${KEYS[@]}"; do [ -n "${NEW[$k]+x}" ] && n=$((n + 1)); done
-    items+=("#_" " " mail "$(T 'Wyślij mail próbny (na obecny adres)')" zapisz "$(Tv 'Zapisz zmiany ($n) -- plan, Uruchom' '$n' "$n")")
+    items+=("#_" " " mail "$(T 'Poczta: odbiorca, nadawca, serwer pośredniczący, mail próbny')" zapisz "$(Tv 'Zapisz zmiany ($n) -- plan, Uruchom' '$n' "$n")")
     wt --title "$(T 'Ustawienia hosta')" --ok-button "$(T Wybierz)" --cancel-button "$(T Wyjdź)" --notags --default-item "$LAST" \
        --menu "$(T 'Wybierz pozycję, aby zmienić jej wartość. Nic nie zostanie zapisane, dopóki nie wybierzesz „Zapisz zmiany” i Uruchom. Nawias przy wartości mówi, skąd ona pochodzi, jeśli nie ma jej w pliku ustawień.')" \
        "$H" "$W" "$(lhfit $((${#items[@]} / 2)) 3)" "${items[@]}" \
@@ -162,9 +162,10 @@ while :; do
         \#*) ;;
         +*) LAST="$(printf '%s' "$WT_OUT" | sed 's/^+[0-9]*//')"; edit_key "$LAST" ;;   # dalszy ciąg opisu = to samo ustawienie
         mail)
-            clear 2>/dev/null
-            "$ZB" settings test-mail 2>&1; echo; echo "$(T 'Enter = powrót do ustawień')"
-            read -r _ </dev/tty 2>/dev/null || true ;;
+            # F10 Poczta (#181, B12): osobne okno nad `zfs-backup.sh mail`. Odbiorca może się
+            # tam zmienić -- jego wartość jest potem czytana na nowo.
+            ZFS_BACKUP="$ZB" bash "$HERE/tui/mail.sh" || :
+            _v="$("$ZB" settings get alerts.email 2>/dev/null | tail -1)"; [ -n "$_v" ] && VAL[alerts.email]="$_v" ;;
         zapisz) save || : ;;
         *) edit_key "$WT_OUT" ;;
     esac
