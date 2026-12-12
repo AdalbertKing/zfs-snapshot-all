@@ -160,6 +160,11 @@ source "$LIBSCOPE"
 [ -r "$LIBPROFILE" ] || { echo "cannot read $LIBPROFILE -- the checkout is incomplete" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$LIBPROFILE"
+# The mail route and its checks (F10 Poczta, REV-20261212-B12): the same code as
+# deploy.sh --smtp-relay, so the window and the installer cannot disagree.
+[ -r "$SCRIPT_DIR/lib-mail.sh" ] || { echo "cannot read $SCRIPT_DIR/lib-mail.sh -- the checkout is incomplete" >&2; exit 1; }
+# shellcheck disable=SC1090
+source "$SCRIPT_DIR/lib-mail.sh"
 
 # PEER_STATE_DIR/PEER_KEY_DIR and the pairing-state path helpers come from
 # lib-pairing.sh (through lib-backup-common.sh), the same definition deploy.sh
@@ -19579,6 +19584,117 @@ settings_rewrite_host_line() {   # <match> <5-field schedule>
     fi
 }
 
+# ---------------------------------------------------------------------------
+# mail -- the mail route of this host (F10 Poczta, #181; owner 2026-12-07; REV-20261212-B12)
+#
+#   mail [--tsv]                 recipient, sender, relay, login, health
+#   mail health                  one line; rc 0 fine, 1 mail is not getting out, 3 cannot tell
+#   mail test                    a test mail to the recipient, then what postfix did with it
+#   mail set [to=ADDR] [from=ADDR|-] [relay=HOST[:PORT]|-] [login=ACCOUNT|-]
+#            [--password-file=F] [--yes]
+#                                plan; --yes applies it (postfix files saved first, put back
+#                                on any failure), then a test mail when the route changed
+# The relay code is deploy.sh's (lib-mail.sh); the password is read from a file and never
+# printed. relay=- sends straight again; from=- removes this program's sender rewrite.
+# ---------------------------------------------------------------------------
+cmd_mail() {
+    local sub="${1:-}" to from relay login
+    # What lib-mail.sh reads from deploy.sh's globals: the recipient is the host setting.
+    NOTIFY_EMAIL_GIVEN=0; REPO_DIR="$SCRIPT_DIR"; NOTIFY_EMAIL=root
+    SMTP_RELAY=""; SMTP_USER=""; SMTP_FROM=""; SMTP_PASSWORD=""; SMTP_PASSWORD_FILE=""
+    case "$sub" in
+        ""|--tsv)
+            to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
+            { read -r relay; read -r login; read -r from; } < <(mail_route_read)
+            local h; h=$(mail_health 2>/dev/null)
+            if [ "$sub" = --tsv ]; then
+                printf 'to\t%s\nfrom\t%s\nrelay\t%s\nlogin\t%s\nhealth\t%s\n' "$to" "$from" "$relay" "$login" "$h"
+            else
+                printf '  recipient  %s\n  sender     %s\n  relay      %s\n  login      %s\n  health     %s\n' \
+                    "$to" "$( [ "$from" = - ] && echo "- (root@$(hostname -f 2>/dev/null || hostname))" || echo "$from")" \
+                    "$( [ "$relay" = - ] && echo "- (straight to the recipient's server, port 25)" || echo "$relay")" "$login" "$h"
+            fi
+            return 0 ;;
+        health) mail_health; return $? ;;
+        test)
+            to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
+            command -v mail >/dev/null 2>&1 || die "mail test: no 'mail' command on this host -- alerts will not get out either"
+            MAIL_PROBE_WAIT="${MAIL_PROBE_WAIT:-30}" alert_delivery_probe "$to"; return $? ;;
+        set) shift ;;
+        *) die "usage: zfs-backup.sh mail [--tsv | health | test | set [to=ADDR] [from=ADDR|-] [relay=HOST[:PORT]|-] [login=ACCOUNT|-] [--password-file=F] [--yes]]" ;;
+    esac
+    local yes=0 pwf="" a k v n_to="" n_from="" n_relay="" n_login="" given=""
+    for a in "$@"; do
+        case "$a" in
+            --yes) yes=1 ;;
+            --password-file=*) pwf="${a#*=}" ;;
+            to=*|from=*|relay=*|login=*)
+                k="${a%%=*}"; v="${a#*=}"
+                case " $given " in *" $k "*) die "mail set: $k given twice" ;; esac
+                given="$given $k"
+                case "$k" in to) n_to="$v" ;; from) n_from="$v" ;; relay) n_relay="$v" ;; login) n_login="$v" ;; esac ;;
+            *) die "mail set: unknown argument '$a'" ;;
+        esac
+    done
+    [ -n "$given" ] || die "mail set: nothing to change (to=, from=, relay=, login=)"
+    { read -r relay; read -r login; read -r from; } < <(mail_route_read)
+    # Validation: the same checks as deploy.sh --smtp-relay (data, never evaluated).
+    local why
+    if [ -n "$n_to" ]; then settings_validate alerts.email "$n_to" >/dev/null || die "mail set: to='$n_to' -- $(settings_validate alerts.email "$n_to" 2>&1 | tail -1)"; fi
+    [ "$n_relay" = - ] && [ -n "$n_login" ] && [ "$n_login" != - ] && die "mail set: login=$n_login needs a relay (relay=- sends straight, without a login)"
+    local e_relay="${n_relay:-$relay}" e_login="${n_login:-$login}" e_from="${n_from:-$from}"
+    [ "$e_login" = - ] && e_login=""; [ "$e_from" = - ] && e_from=""
+    case "$e_from" in "("*) e_from="" ;; esac
+    if [ -n "$n_login" ] && [ "$n_login" != - ] && [ "$e_relay" = - ]; then die "mail set: login=$n_login needs a relay -- give relay=HOST[:PORT] too"; fi
+    if [ "$e_relay" != - ]; then
+        why=$(smtp_relay_args_check "$e_relay" "$e_login" "$e_from") || die "mail set: ${why#--smtp-}"
+    elif [ -n "$n_from" ] && [ "$n_from" != - ]; then
+        why=$(smtp_relay_args_check "localhost" "" "$n_from") || die "mail set: ${why#--smtp-}"
+    fi
+    # A login (new, or a relay change that keeps one) needs its password now.
+    local need_pw=0
+    { [ -n "$n_login" ] && [ "$n_login" != - ]; } && need_pw=1
+    { [ -n "$n_relay" ] && [ "$n_relay" != - ] && [ -n "$e_login" ]; } && need_pw=1
+    if [ "$need_pw" = 1 ] && [ -z "$pwf" ]; then die "mail set: the login $e_login needs its password: --password-file=FILE (first line)"; fi
+    echo "Mail of $(hostname -f 2>/dev/null || hostname) -- plan:"
+    [ -n "$n_to" ]    && echo "  recipient  ${to:-?} -> $n_to"
+    [ -n "$n_from" ]  && echo "  sender     $from -> $n_from"
+    [ -n "$n_relay" ] && echo "  relay      $relay -> $n_relay"
+    [ -n "$n_login" ] && echo "  login      $login -> $n_login"
+    [ "$need_pw" = 1 ] && echo "  password   from the file given (not shown)"
+    { [ -n "$n_relay" ] || [ -n "$n_login" ] || [ -n "$n_from" ]; } \
+        && echo "  postfix files are copied to /etc/postfix/zfs-backup-relay.bak-<time> first and put back if any step fails"
+    if [ "$yes" != 1 ]; then echo "plan only -- nothing changed; add --yes to apply"; return 0; fi
+    [ "$(id -u)" -eq 0 ] || die "mail set: changing the mail route and the host settings requires root"
+
+    local rc=0 route=0
+    if [ -n "$n_to" ]; then settings_set alerts.email "$n_to" || { warn "could not write alerts.email"; return 1; }; log "recipient: $n_to"; fi
+    if [ -n "$n_relay" ] || [ -n "$n_login" ]; then
+        route=1
+        if [ "$e_relay" = - ]; then
+            mail_postfix_saved mail_relay_off || rc=1
+        else
+            command -v postconf >/dev/null 2>&1 || die "mail set: postfix is not installed here -- run deploy.sh --smtp-relay=$e_relay once (it installs postfix); nothing changed"
+            SMTP_RELAY="$e_relay"; SMTP_USER="$e_login"; SMTP_FROM="$e_from"; SMTP_PASSWORD=""
+            if [ -n "$SMTP_USER" ]; then
+                IFS= read -r SMTP_PASSWORD < "$pwf" 2>/dev/null || [ -n "$SMTP_PASSWORD" ] || die "mail set: cannot read the password from $pwf"
+                case "$SMTP_PASSWORD" in *[[:cntrl:]]*) die "mail set: the password contains a control character" ;; esac
+            fi
+            smtp_relay_setup || rc=1
+            SMTP_PASSWORD=""
+        fi
+    elif [ -n "$n_from" ]; then
+        route=1
+        mail_postfix_saved mail_sender_set "$n_from" || rc=1
+    fi
+    [ "$rc" = 0 ] || { warn "mail set: the mail route was NOT changed"; return 1; }
+    if [ "$route" = 1 ] || [ -n "$n_to" ]; then
+        to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
+        command -v mail >/dev/null 2>&1 && { MAIL_PROBE_WAIT=30 alert_delivery_probe "$to" || rc=1; }
+    fi
+    return "$rc"
+}
+
 cmd_settings() {
     local sub="${1:-}"
     case "$sub" in
@@ -26693,6 +26809,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         run-replicas)     shift; cmd_run_replicas "$@" ;;
         run-relation)     shift; cmd_run_relation "$@" ;;
         settings)         shift; cmd_settings "$@" ;;
+        mail)             shift; cmd_mail "$@" ;;
         install-media-trigger) shift; cmd_install_media_trigger "$@" ;;
         prepare-media)    shift; cmd_prepare_media "$@" ;;
         remove-media-trigger)  shift; cmd_remove_media_trigger "$@" ;;

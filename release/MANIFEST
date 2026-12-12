@@ -12,6 +12,7 @@ install.sh
 gen-cron.sh
 lib-backup-common.sh
 lib-cron.sh
+lib-mail.sh
 lib-pairing.sh
 lib-profile.sh
 lib-record.sh

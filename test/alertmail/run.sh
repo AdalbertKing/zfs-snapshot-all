@@ -40,10 +40,12 @@ bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }
 
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../harness.sh"
+# lib-mail.sh (2026-12-12, B12): the mail functions left deploy.sh; an older tree still has them there.
+MAIL_SRC="${MAIL_SRC:-$(dirname "$DEPLOY_SRC")/lib-mail.sh}"; [ -r "$MAIL_SRC" ] || MAIL_SRC="$DEPLOY_SRC"
 for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe \
           smtp_relay_args_check mail_queue_reasons mail_reason_hint mail_queue_explain mail_dispatch_result \
           smtp_port_open smtp_read_password smtp_relay_preflight smtp_relay_setup mail_effective_recipient smtp_sender_rewrite; do
-    eval "$(product_fn "$DEPLOY_SRC" "$fn")"
+    eval "$(product_fn "$MAIL_SRC" "$fn")"
 done
 
 # deploy.sh's own log/warn, verbatim: warn() must keep incrementing PROBLEMS,
@@ -3972,7 +3974,7 @@ rm -rf "$E54D"
 # smtp_confirm_host names the host (FQDN, addresses, firm) before the password; without
 # a terminal it only prints. Cut out and run with no terminal (setsid, stdin closed).
 E55D="$(mktemp -d)"
-e55_fn=$(sed -n '/^smtp_confirm_host() {/,/^}$/p' "$REPO/deploy.sh")
+e55_fn=$(sed -n '/^smtp_confirm_host() {/,/^}$/p' "$MAIL_SRC")
 printf '#!/bin/bash\n[ "$1 $2 $3" = "settings get alerts.site" ] && echo Firma-X\n' > "$E55D/zfs-backup.sh"; chmod +x "$E55D/zfs-backup.sh"
 e55_out=$(setsid bash -c 'log() { echo "LOG $*"; }; die() { echo "DIE $*"; exit 1; }
 SMTP_RELAY=relay.example.org:587 SMTP_PASSWORD_FILE="" REPO_DIR='"$E55D"'
