@@ -18532,7 +18532,7 @@ cr_run() {   # <args> [extra stub definitions] -> out, rc
         cron_read() { cp '$CR/installed.cron' \"\$2\"; }
         assert_block_runnable_by() { :; }
         flock() { :; }
-        gencron_as_target() { if [ \"\$3\" = --install ]; then echo call >> '$CR/installs'; cp '$CR/render.cron' '$CR/installed.cron'; else cat '$CR/render.cron'; fi; }
+        gencron_as_target() { if [ \"\${3:-}\" = --install ]; then echo call >> '$CR/installs'; cp '$CR/render.cron' '$CR/installed.cron'; else cat '$CR/render.cron'; fi; }
         _restore_target_crontab() { echo restore >> '$CR/restores'; cp \"\$1\" '$CR/installed.cron'; }
         ${2:-:}
         cmd_cron_refresh $1" 2>&1 ); rc=$?
@@ -18626,7 +18626,7 @@ fi
 
 # i. gen-cron --install refuses: the crontab read under the lock is put back, mailed
 cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la41"
-cr_run --yes "gencron_as_target() { if [ \"\$3\" = --install ]; then echo call >> '$CR/installs'; echo 'refused here' >&2; return 1; else cat '$CR/render.cron'; fi; }"
+cr_run --yes "gencron_as_target() { if [ \"\${3:-}\" = --install ]; then echo call >> '$CR/installs'; echo 'refused here' >&2; return 1; else cat '$CR/render.cron'; fi; }"
 if [ "$rc" -eq 1 ] && grep -q 'install failed: refused here' <<<"$out" && [ "$(cr_n restores)" -eq 1 ] && [ "$(cr_n notified)" -eq 1 ]; then
     ok "B13 cron-refresh: the install refuses -> rc 1, the reason named, the crontab put back, mailed"
 else
@@ -18635,7 +18635,7 @@ fi
 
 # j. the install lands other jobs than approved: the old crontab is put back
 cr_reset; cr_inst "$cr_la31"; cr_rend "$cr_la41"; cr_block "$CR/other.cron" "$cr_lb"
-cr_run --yes "gencron_as_target() { if [ \"\$3\" = --install ]; then echo call >> '$CR/installs'; cp '$CR/other.cron' '$CR/installed.cron'; else cat '$CR/render.cron'; fi; }"
+cr_run --yes "gencron_as_target() { if [ \"\${3:-}\" = --install ]; then echo call >> '$CR/installs'; cp '$CR/other.cron' '$CR/installed.cron'; else cat '$CR/render.cron'; fi; }"
 if [ "$rc" -eq 1 ] && [ "$(cr_n restores)" -eq 1 ] && cmp -s "$CR/installed.cron" "$CR/installed.orig" && grep -q 'previous crontab is back' <<<"$out"; then
     ok "B13 cron-refresh: the install lands other jobs -> rc 1, crontab restored to the original"
 else

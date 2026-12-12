@@ -19774,7 +19774,7 @@ cmd_cron_refresh() {
         esac
     done < <(cron_known_accounts)
     LOCAL_USER=""
-    [ "$any" -eq 1 ] || log "no account on this host has a managed cron block -- nothing to compare"
+    [ "$any" -eq 1 ] || [ "$rc" -ne 0 ] || log "no account on this host has a managed cron block -- nothing to compare"
     if [ -s "$alarms" ] && [ "$yes" -eq 1 ]; then
         local sum last=""; sum=$(cksum < "$alarms")
         [ -r "$CRON_REFRESH_STATE" ] && last=$(cat "$CRON_REFRESH_STATE" 2>/dev/null)
