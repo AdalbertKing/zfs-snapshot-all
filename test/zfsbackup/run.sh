@@ -15164,14 +15164,18 @@ printf '[alerts]\nemail = a@b.pl\n' > "$ST/mail.ini"
 MAIL_ROOT=0
 mail_run() {   # <args...> -> output, then a line rc=N
     local o rc
-    o=$( ( SETTINGS_FILE="$ST/mail.ini" CLIENTS_DIR="$DR/clients"
+    mkdir -p "$ST/pf"
+    o=$( ( SETTINGS_FILE="$ST/mail.ini" CLIENTS_DIR="$DR/clients" SMTP_POSTFIX_DIR="$ST/pf"
            . "$ZFSBACKUP"
            if [ "$MAIL_ROOT" = 1 ]; then id() { [ "${1:-}" = -u ] && { echo 0; return 0; }; command id "$@"; }; fi
            mail_route_read() { printf -- '-\n-\n-\n'; }
            mail_health() { echo "OK: x"; return 0; }
            postconf() { return 0; }
+           systemctl() { return 0; }
            alert_delivery_probe() { return 0; }
-           smtp_relay_setup() { : > "$ST/relay-setup.called"; return 0; }
+           smtp_port_open() { [ "${MAIL_PORT_OPEN:-1}" = 1 ]; }
+           smtp_relay_setup() { : > "$ST/relay-setup.called"; echo "relay $SMTP_RELAY" > "$ST/pf/main.cf"; [ "${MAIL_SETUP_RC:-0}" = 0 ]; }
+           [ "${MAIL_SET_FAIL:-0}" = 1 ] && settings_set() { return 1; }
            cmd_mail "$@" ) 2>&1 ); rc=$?
     printf '%s\nrc=%s\n' "$o" "$rc"
 }
@@ -15215,6 +15219,63 @@ if printf '%s' "$BM5" | grep -qF 'given twice' && printf '%s' "$BM5" | grep -qx 
 else
     bad "B12 mail set: the same key twice is refused" "$BM5"
 fi
+# F2 of the B12 review: one transaction -- a refused route never leaves a changed recipient.
+bm_state() { printf '%s|%s' "$(grep '^email' "$ST/mail.ini")" "$(cat "$ST/pf/main.cf" 2>/dev/null)"; }
+bm_reset() { printf '[alerts]\nemail = a@b.pl\n' > "$ST/mail.ini"; mkdir -p "$ST/pf"; rm -rf "$ST/pf"/zfs-backup-relay.bak-*; echo orig > "$ST/pf/main.cf"; rm -f "$ST/relay-setup.called"; }
+MAIL_ROOT=1
+# a. the reviewer's case: to= plus a relay whose port is closed
+bm_reset; _bm0=$(bm_state)
+BMT=$(MAIL_PORT_OPEN=0 mail_run set to=other@example.org relay=127.0.0.1:1 --yes)
+if printf '%s' "$BMT" | grep -qx 'rc=1' && printf '%s' "$BMT" | grep -qF 'nothing changed' && [ "$(bm_state)" = "$_bm0" ] \
+   && [ ! -e "$ST/relay-setup.called" ] && ! ls -d "$ST/pf"/zfs-backup-relay.bak-* >/dev/null 2>&1; then
+    ok "B12 F2 mail set: to= with a closed relay port -> rc 1, recipient and postfix unchanged, nothing staged"
+else
+    bad "B12 F2 mail set: to= with a closed relay port -> rc 1, recipient and postfix unchanged, nothing staged" "$BMT" "state: $(bm_state)"
+fi
+# b. a login whose password file is missing: refused before anything is written
+bm_reset; _bm0=$(bm_state)
+BMT=$(mail_run set to=other@example.org relay=smtp.x.example:587 login=acct@x.example --password-file="$ST/no-such" --yes)
+if printf '%s' "$BMT" | grep -qx 'rc=1' && printf '%s' "$BMT" | grep -qF 'cannot read the password' && [ "$(bm_state)" = "$_bm0" ]; then
+    ok "B12 F2 mail set: a missing password file -> rc 1, recipient unchanged"
+else
+    bad "B12 F2 mail set: a missing password file -> rc 1, recipient unchanged" "$BMT" "state: $(bm_state)"
+fi
+# c. the route step fails after writing: the recipient is not written, main.cf is put back
+bm_reset; _bm0=$(bm_state)
+BMT=$(MAIL_SETUP_RC=1 mail_run set to=other@example.org relay=smtp.x.example:587 --yes)
+if printf '%s' "$BMT" | grep -qx 'rc=1' && [ -e "$ST/relay-setup.called" ] && [ "$(bm_state)" = "$_bm0" ]; then
+    ok "B12 F2 mail set: the relay step fails -> rc 1, the recipient untouched, main.cf put back"
+else
+    bad "B12 F2 mail set: the relay step fails -> rc 1, the recipient untouched, main.cf put back" "$BMT" "state: $(bm_state)"
+fi
+# d. the route succeeds but the recipient cannot be written: the route is put back
+bm_reset; _bm0=$(bm_state)
+BMT=$(MAIL_SET_FAIL=1 mail_run set to=other@example.org relay=smtp.x.example:587 --yes)
+if printf '%s' "$BMT" | grep -qx 'rc=1' && printf '%s' "$BMT" | grep -qF 'route is back as it was' && [ "$(bm_state)" = "$_bm0" ]; then
+    ok "B12 F2 mail set: the recipient write fails after the route -> rc 1, the route put back"
+else
+    bad "B12 F2 mail set: the recipient write fails after the route -> rc 1, the route put back" "$BMT" "state: $(bm_state)"
+fi
+# e. control: the combined change succeeds -- both written
+bm_reset
+BMT=$(mail_run set to=other@example.org relay=smtp.x.example:587 --yes)
+if printf '%s' "$BMT" | grep -qx 'rc=0' && grep -qx 'email = other@example.org' "$ST/mail.ini" && grep -qx 'relay smtp.x.example:587' "$ST/pf/main.cf"; then
+    ok "B12 F2 mail set: control -- recipient and relay together succeed, both written"
+else
+    bad "B12 F2 mail set: control -- recipient and relay together succeed, both written" "$BMT" "state: $(bm_state)"
+fi
+MAIL_ROOT=0
+# NOTE: two snapshots in one second are two directories; an .absent marker of the first is not in the second
+bm_reset; rm -f "$ST/pf/smtp_generic"
+_bm_s=$( ( SMTP_POSTFIX_DIR="$ST/pf"; . "$ZFSBACKUP"; a=$(mail_postfix_snapshot); echo x > "$ST/pf/smtp_generic"; b=$(mail_postfix_snapshot); echo "$a"; echo "$b" ) 2>/dev/null )
+_bm_a=$(sed -n 1p <<<"$_bm_s"); _bm_b=$(sed -n 2p <<<"$_bm_s")
+if [ -n "$_bm_a" ] && [ -n "$_bm_b" ] && [ "$_bm_a" != "$_bm_b" ] && [ -e "$_bm_a/smtp_generic.absent" ] && [ ! -e "$_bm_b/smtp_generic.absent" ] && [ -e "$_bm_b/smtp_generic" ]; then
+    ok "B12 NOTE: two postfix snapshots are two directories; the first's .absent marker is not in the second"
+else
+    bad "B12 NOTE: two postfix snapshots are two directories; the first's .absent marker is not in the second" "a=$_bm_a b=$_bm_b"
+fi
+rm -f "$ST/pf/smtp_generic"; bm_reset
+
 BM6=$(mail_run --tsv)
 if [ "$(printf '%s\n' "$BM6" | grep -v '^rc=' | grep -c .)" = 5 ] \
    && [ "$(printf '%s\n' "$BM6" | grep -v '^rc=' | cut -f1 | paste -sd, -)" = "to,from,relay,login,health" ] \
