@@ -19638,6 +19638,7 @@ cmd_mail() {
     done
     [ -n "$given" ] || die "mail set: nothing to change (to=, from=, relay=, login=)"
     { read -r relay; read -r login; read -r from; } < <(mail_route_read)
+    to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
     # Validation: the same checks as deploy.sh --smtp-relay (data, never evaluated).
     local why
     if [ -n "$n_to" ]; then settings_validate alerts.email "$n_to" >/dev/null || die "mail set: to='$n_to' -- $(settings_validate alerts.email "$n_to" 2>&1 | tail -1)"; fi
