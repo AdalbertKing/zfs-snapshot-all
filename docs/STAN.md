@@ -63,6 +63,9 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 
 - To jest lista właściciela (WORKFLOW S4.3): nowe pozycje tylko tutaj, jedna linia każda. Starszy backlog
   trybu FINISZ (10.2026): `docs/project/FINISZ-BACKLOG.md`.
+- `rotate_every` (B11, uwaga recenzenta 2026-12-12): nieudany skan `zpool import` bez przekroczenia czasu jest
+  czytany jak brak dysku; po dwóch takich odczytach jeden dysk liczy się jako wyjęty. Do odróżnienia „nie wiadomo”
+  od „nie ma” (najpierw zmierzyć na labie rc `zpool import` przy braku pul i przy błędzie).
 - `deploy.sh --leave` nie usuwa `/etc/logrotate.d/zfs-snapshot-all-<konto>` (robi to tylko `--uninstall`,
   deploy.sh:5538); brak wykrywania osieroconych wpisów.
 - ZFS na czystym Debianie nie jest automatyzowany: `deploy.sh` próbuje tylko `zfsutils-linux` (deploy.sh:5784);

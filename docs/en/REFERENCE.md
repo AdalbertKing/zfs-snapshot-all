@@ -159,7 +159,7 @@ one line, `status --json` in `not_readable`. Pausing a relation, which a restore
 | F9 | File export/import (F3), Restore (F4), attach/detach the removable medium (F6) |
 | Ctrl-G | Group by relation (F2, F4; the frame then offers "one timeline" in F2, "one list" in F4); in F2 the groups lie on the same axis and groups with a running run come first; labelled on the list's bottom frame |
 | Ctrl-K | Switch queue / history (F2); the frame says "Ctrl-K history" or "Ctrl-K queue" and the title names the view; after switching, the cursor is on the first running run, or, when there is none, on the first row under the line |
-| F10 | Settings: host settings (`settings.ini`, see [Alerting](#alerting)) |
+| F10 | Settings: host settings (`settings.ini`, see [Alerting](#alerting)); the item "Mail" opens the mail window (recipient, sender, relay server, test mail) |
 | F12 | Quit |
 
 Restore from a disk (the former F11 Restore window) has been inside F4 Copies since 2026-10-27: the disk's row, F9. F11 is free.
@@ -1419,6 +1419,38 @@ combined ladder but keeps its monitor.
 `alert-digest.sh` mails a single grouped summary once a day; if you ask for it, each finding mails
 the moment it happens instead. A finding travels exactly one of the two paths, so it is never
 reported twice. The mail text is in Polish.
+
+### The mail route: F10 -> Mail (`zfs-backup.sh mail`)
+
+Where and how the host sends, in one window (F10, the item "Mail: recipient, sender, relay server,
+test mail"), or with `zfs-backup.sh mail`:
+
+- **Recipient** (`alerts.email`), **sender** (the address `root@<host>` leaves as: postfix's
+  `smtp_generic_maps`; "-" = `root@<host>`), **relay server** (`HOST:PORT` of your mail provider;
+  587 STARTTLS, 465 TLS from the first byte; "-" = straight to the recipient's server on port 25,
+  which many providers block) and **account** with its password (a password box; it is never shown,
+  never on the command line or in the plan, and goes only into `/etc/postfix/sasl_passwd`, mode 600).
+- **Save changes** shows the plan (`zfs-backup.sh mail set ...`); **Run** copies `main.cf`,
+  `sasl_passwd(.db)` and `smtp_generic` to `/etc/postfix/zfs-backup-relay.bak-<time>` first, puts
+  them back if any step, `postfix check` or the reload fails, and then sends a test mail. The window
+  shows what postfix did with it: delivered (the log line), refused (the server's reason and the one
+  thing to change), or still waiting (the reason from the queue).
+- **State** and the top bar: a mail refused (`status=bounced`) since the last one that got out, in
+  the last 24 hours, or a mail waiting in the queue over an hour, puts a red
+  **POCZTA NIE WYCHODZI (F10)** on the GUI's top bar (`zfs-backup.sh mail health`: rc 0 fine, 1 not
+  getting out, 3 cannot tell -- not postfix). Postfix's log is read from the journal, else
+  `/var/log/mail.log`.
+- The relay code is the one `deploy.sh --smtp-relay` runs (`lib-mail.sh`). `relay=-` also sets TLS
+  back to opportunistic (`smtp_tls_security_level = may`). The window needs postfix; a host without
+  it gets it from `deploy.sh --smtp-relay` once.
+
+```bash
+zfs-backup.sh mail                                   # recipient, sender, relay, account, state
+zfs-backup.sh mail test                              # a test mail and what postfix did with it
+zfs-backup.sh mail set relay=smtp.firm.com:587 login=backups@firm.com \
+    from=backups@firm.com --password-file=/root/pw   # plan; --yes applies it
+zfs-backup.sh mail set relay=- --yes                 # straight again, no login
+```
 
 ### Choosing the cadence
 
