@@ -197,7 +197,8 @@ A suite result for a code tree is produced once, at release too; the gates rerun
   isolated counterexample. "Not independently verified" is not a finding. Missing evidence blocks
   only as a named impacted suite with no result, or a named `MANUAL / NOT RUN` item S1 requires.
 - **GUI:** a screen or wizard change is proved live, in a real terminal on a lab collector (tmux),
-  walking the operator's path as an indecisive admin would; a stubbed screen proves nothing.
+  walking the operator's path as an indecisive admin would; a stubbed screen proves nothing. The
+  walk covers the screens the change affects; an approved package's GUI is not walked again.
 - **Zero failures.** A known failure is fixed in the package or expected-fail with a backlog number.
 - A job that died **before any test ran** (image pull, network: its log shows it) is re-run once,
   named in one PR line. Failing again, or after a test started, it is red.
@@ -211,7 +212,8 @@ A suite result for a code tree is produced once, at release too; the gates rerun
 2. **The Owner's word** names a version ("publikuj 1.0.35") or a stage, may be given in advance and
    holds, for an unchanged scope, until used or revoked; recorded with the quote in
    `OWNER-DECISIONS.md`. **Standing word** (2026-12-09, confirmed 2026-12-10 and 2026-12-12): a
-   package's `APPROVED` is the word for the version that carries it. Without a word: ask once, stop.
+   package's `APPROVED` is the word for the version that carries it. It authorises the release
+   only: it does not resume a paused scheduled task of either agent. Without a word: ask once, stop.
 3. With the word, every REV in the range `APPROVED`, `RISK-ACCEPTED` or (older) `CLOSED`, and
    `main` green (after a `review-merge` landing: `main`'s tree is the tree that job's run tested,
    never a newer unrelated `main`): `release/coverage-preflight.sh . origin/main` before the
