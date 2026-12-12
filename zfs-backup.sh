@@ -19673,7 +19673,9 @@ cmd_mail() {
     if [ -n "$n_relay" ] || [ -n "$n_login" ]; then
         route=1
         if [ "$e_relay" = - ]; then
-            mail_postfix_saved mail_relay_off || rc=1
+            # One transaction: the relay off and, when given, the sender (lab 2026-12-12:
+            # relay=- from=- left the sender behind).
+            mail_postfix_saved mail_relay_off "$n_from" || rc=1
         else
             command -v postconf >/dev/null 2>&1 || die "mail set: postfix is not installed here -- run deploy.sh --smtp-relay=$e_relay once (it installs postfix); nothing changed"
             SMTP_RELAY="$e_relay"; SMTP_USER="$e_login"; SMTP_FROM="$e_from"; SMTP_PASSWORD=""
@@ -19683,6 +19685,8 @@ cmd_mail() {
             fi
             smtp_relay_setup || rc=1
             SMTP_PASSWORD=""
+            # smtp_relay_setup only ever SETS a sender; from=- removes it after.
+            [ "$rc" = 0 ] && [ "$n_from" = - ] && { mail_postfix_saved mail_sender_set - || rc=1; }
         fi
     elif [ -n "$n_from" ]; then
         route=1

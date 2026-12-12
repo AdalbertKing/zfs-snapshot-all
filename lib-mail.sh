@@ -604,13 +604,16 @@ mail_sender_set() {
 
 # mail_relay_off -- straight from this host again: no relayhost, no login. The sender
 # rewrite and sasl_passwd's backup stay; sasl_passwd itself is emptied (it holds a password).
-mail_relay_off() {
+mail_relay_off() {   # [FROM|-]  also the sender, in the same transaction
     local pd="${SMTP_POSTFIX_DIR:-/etc/postfix}"
-    postconf -e "relayhost =" "smtp_sasl_auth_enable = no" || return 1
+    # TLS back to opportunistic (Debian's default): "encrypt" was for the relay; straight to
+    # the recipients' servers it would refuse every one without TLS (lab 2026-12-12).
+    postconf -e "relayhost =" "smtp_sasl_auth_enable = no" "smtp_tls_security_level = may" "smtp_tls_wrappermode = no" || return 1
     if [ -e "$pd/sasl_passwd" ]; then
         : > "$pd/sasl_passwd" && postmap "hash:$pd/sasl_passwd" || return 1
     fi
     log "  no mail relay: postfix delivers straight to each recipient's mail server (port 25)"
+    [ -z "${1:-}" ] || mail_sender_set "$1"
 }
 
 # mail_health -- one line; rc 0 fine, 1 mail is not getting out, 3 cannot tell.
