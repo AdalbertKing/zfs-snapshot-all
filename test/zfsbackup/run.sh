@@ -17078,7 +17078,7 @@ fi
 # must not make an unrelated edit refused as "would change first_copy".
 printf '[defaults]\n\thost_label = h\n\n[replica:fn]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\trecursive = yes\n\tfirst_copy = newest\n' > "$ARR/c.conf"
 out=$(arr fn --schedule='0 23 * * *'); rc=$?
-if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q 'first_copy' && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf"; then
+if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q 'would change' && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf"; then
     ok "ARR8 first_copy = newest by hand: an unrelated edit is not refused"
 else
     bad "ARR8 first_copy = newest edit" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"

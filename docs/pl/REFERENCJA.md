@@ -218,8 +218,9 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   kwadrans szuka dysku repliki bez importu (zaimportowany albo w slocie: skan `zpool import`) i zapisuje,
   który dysk jest w użyciu od kiedy (`<etykieta>.rotation`). Po tym czasie bez wymiany wysyła mail
   „disk not swapped” (rc 2). Wymiana to inny dysk, gdy replika ma kilka (`media_guids`); przy jednym
-  dysku -- wyjęcie i ponowne włożenie. Dysk trzymany poza serwerem jest w porządku. Wymiany szybszej
-  niż kwadrans przy jednym dysku nie widać. Tylko nośnik wymienny; brak pola = bez pilnowania.
+  dysku -- wyjęcie i ponowne włożenie. Dysk trzymany poza serwerem jest w porządku. Dysk uznaje się za
+  wyjęty, gdy dwa kolejne sprawdzenia go nie widziały, więc jeden dysk wyjęty na krócej niż ok. pół
+  godziny to nie wymiana. Tylko nośnik wymienny; brak pola = bez pilnowania.
   `zfs-media-gate.sh status` mówi „in the slot but not imported” o dysku zostawionym w serwerze po biegu.
 - **Pierwsza kopia, która się nie zmieści, jest odrzucana.** Przed zapisem brama sumuje źródła, które
   nie mają jeszcze kopii na nośniku (`zfs used` na źródle) i porównuje z wolnym miejscem; gdy go

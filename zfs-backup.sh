@@ -9321,7 +9321,7 @@ replica_carry_installed() {
     fi
     # rotate_every is tied to the removable medium the same way (fresh-context 6): carried into a
     # fixed one, gen-cron would refuse the section.
-    if [ -n "$rotate" ] && ! _rcg --rotate-every && [ "$media" != removable ] && [ "$_rcmedia" != 1 ]; then
+    if [ -n "${rotate:-}" ] && ! _rcg --rotate-every && [ "$media" != removable ] && [ "$_rcmedia" != 1 ]; then
         rotate=""; _rcd="$_rcd rotate_every"
     fi
     if [ "$_rcmode" = 0 ] && [ -n "$keep" ] && ! _rcg --keep && [ "$passive" = 1 ]; then keep=""; _rcd="$_rcd keep"; fi
