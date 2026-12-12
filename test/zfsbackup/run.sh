@@ -16991,6 +16991,80 @@ if [ -n "$b04_g" ] && [ -n "$b04_s" ] && [ "$b04_g" -lt "$b04_s" ] \
 else
     bad "B04 round 3: gate/pin wiring in cmd_add_replica" "gate line $b04_g, plan line $b04_s"
 fi
+# rotate_every (owner 2026-12-12): add-replica --rotate-every=N[hdw]|no, written as
+# `rotate_every = <v>`, kept by an edit that does not name it, removed by `no`, refused when
+# malformed; list-replicas --json reads it back with rotation_since from <label>.rotation.
+# first_copy edit (B17 defect): a section with first_copy = second-oldest was refused on edit
+# ("first_copy is not a replica field"). The driver runs the whole cmd_add_replica to the
+# install, the installer stubbed to `cp` (as the 57b step-5 driver does).
+ARR="$WORK/arrotate"; rm -rf "$ARR"; mkdir -p "$ARR/state"
+TAB=$(printf '\t')
+arr() {   # <name> [options...] -> the command's output; the config is $ARR/c.conf
+    ( source "$ZFSBACKUP" >/dev/null 2>&1
+      SCHEDULE_CONF_GLOB="$ARR/none"
+      zfs() { case "$*" in
+          "list -H -o name hdd/data") return 0 ;;
+          "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
+      esac; return 1; }
+      zpool() { return 1; }
+      cron_target_user() { echo root; }
+      cron_context_resolve() { CRON_CTX_FILE="$ARR/c.conf"; }
+      show_activation_proposal() { return 0; }
+      atomic_replace_and_install() { cp "$2" "$1"; }
+      cmd_add_replica "$@" --source=hdd/data --dst=repl/replica --config="$ARR/c.conf" --install --yes ) 2>&1
+}
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
+out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(grep -c "^${TAB}rotate_every = 7d\$" "$ARR/c.conf")" = 1 ]; then
+    ok "ARR1 rotate_every (owner 2026-12-12): add-replica --removable --rotate-every=7d writes 'rotate_every = 7d'"
+else
+    bad "ARR1 add-replica --rotate-every=7d" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+out=$(arr rr --schedule='0 23 * * *'); rc=$?
+if [ "$rc" -eq 0 ] && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf" && [ "$(grep -c "^${TAB}rotate_every = 7d\$" "$ARR/c.conf")" = 1 ]; then
+    ok "ARR2 rotate_every (owner 2026-12-12): an edit that does not name --rotate-every keeps it (the schedule did change)"
+else
+    bad "ARR2 an edit keeps rotate_every" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+cp "$ARR/c.conf" "$ARR/keep.conf"
+out=$(arr rr --rotate-every=no); rc=$?
+if [ "$rc" -eq 0 ] && ! grep -q 'rotate_every' "$ARR/c.conf" && grep -q '^\[replica:rr\]$' "$ARR/c.conf"; then
+    ok "ARR3 rotate_every (owner 2026-12-12): --rotate-every=no removes the line, the replica stays"
+else
+    bad "ARR3 --rotate-every=no" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+cp "$ARR/keep.conf" "$ARR/c.conf"
+out=$(arr rr --rotate-every=7x); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'add-replica: --rotate-every=7x' && cmp -s "$ARR/keep.conf" "$ARR/c.conf"; then
+    ok "ARR4 rotate_every (owner 2026-12-12): --rotate-every=7x dies with 'add-replica: --rotate-every=7x', the config untouched"
+else
+    bad "ARR4 --rotate-every=7x" "rc=$rc" "$out"
+fi
+# first_copy edit (B17 defect): the section carries first_copy = second-oldest; an edit that names
+# only the schedule must neither be refused nor drop it.
+printf '[defaults]\n\thost_label = h\n\n[replica:fc]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\trecursive = yes\n\tfirst_copy = second-oldest\n' > "$ARR/c.conf"
+out=$(arr fc --schedule='0 23 * * *'); rc=$?
+if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q 'not a replica field' \
+   && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf" && [ "$(grep -c "^${TAB}first_copy = second-oldest\$" "$ARR/c.conf")" = 1 ]; then
+    ok "ARR5 first_copy edit (B17 defect): a passive replica with first_copy = second-oldest is edited without refusal and keeps first_copy"
+else
+    bad "ARR5 first_copy section edit" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+# rotate_every (owner 2026-12-12): list-replicas --json -- rotate_every, and rotation_since from
+# <label>.rotation (2nd field, YYYY-MM-DD HH:MM), empty when there is no record.
+printf '[defaults]\n\thost_label = h\n\n[replica:rr]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tprefix    = replica_\n\tmedia     = removable\n\trotate_every = 7d\n' > "$ARR/c.conf"
+arr_lr() { ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; MEDIA_STATE_DIR="$ARR/state"; export MEDIA_STATE_DIR
+             cmd_list_replicas --json --config="$ARR/c.conf" ) 2>&1; }
+lr0=$(arr_lr)
+printf '123 1700000000 here\n' > "$ARR/state/rr.rotation"
+lr1=$(arr_lr)
+if printf '%s' "$lr0" | grep -q '"rotate_every":"7d","rotation_since":""' \
+   && printf '%s' "$lr1" | grep -qE '"rotate_every":"7d","rotation_since":"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}"'; then
+    ok "ARR6 rotate_every (owner 2026-12-12): list-replicas --json shows rotate_every 7d, rotation_since empty without a record and a date with one"
+else
+    bad "ARR6 list-replicas rotate_every / rotation_since" "no record: $lr0" "with record: $lr1"
+fi
+rm -rf "$ARR"
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---
 

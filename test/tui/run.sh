@@ -6510,6 +6510,42 @@ if grep -q '^add-replica usb13 --replace --source=hdd/data --dst=repl/replica .*
 else
     bad "replica: U8 lista zmiany" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP13" | cut -c1-400)" "$(printf '%s' "$RP13B" | cut -c1-400)"
 fi
+# rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
+#      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).
+#      Kontrola: replika bez rotate_every nie dostaje --rotate-every.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb14","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb14); RPRC=$?
+if [ "$RPRC" -eq 0 ] && [ "$(grep -c -e '--rotate-every=' "$RP/zb.log")" = 1 ] \
+   && grep -q '^add-replica usb14 --replace --source=hdd/data --dst=repl/replica .*--rotate-every=7d --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log"; then
+    ok "replica rotate_every: zmiana bez zmian niesie --rotate-every=7d (--replace go nie gubi)"
+else
+    bad "replica rotate_every: Zapisz bez zmian" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+fi
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb14b","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb14b); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb14b --replace .*--install --yes$' "$RP/zb.log" && ! grep -q -e '--rotate-every' "$RP/zb.log"; then
+    ok "replica rotate_every: kontrola -- replika bez rotate_every nie dostaje --rotate-every"
+else
+    bad "replica rotate_every: kontrola bez pola" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+fi
+# rotate_every (owner 2026-12-12) (15): pozycja "Wymiana dysku" (tag wymiana) otwiera okno z liczba dni;
+#      14 -> --rotate-every=14d w poleceniu zapisu.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}wymiana
+0${T}14
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb15","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb15); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb15 --replace --source=hdd/data --dst=repl/replica .*--rotate-every=14d --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
+   && grep -qF 'wymiana dysku' "$RP/wt.log" && grep -qF 'co 14 dni' "$RP/wt.log"; then
+    ok "replica rotate_every: wiersz 'Wymiana dysku' -> okno, 14 -> --rotate-every=14d, karta mowi 'co 14 dni'"
+else
+    bad "replica rotate_every: wiersz wymiana" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
 rm -rf "$RP"
 
 # ============================================================================

@@ -2396,6 +2396,31 @@ rm_conf wk "30 3 * * 0" "" "	monitor = no
 fo=$(for_run); frc=$?
 check "RMON11 ...and refuses to be combined with thresholds" "1" "$([ "$frc" -ne 0 ] && echo 1 || echo 0)"
 
+# rotate_every (owner 2026-12-12): a removable replica whose disk must be swapped within D
+# gets a monitor line of its own (zfs-media-gate.sh rotation), mail "disk not swapped".
+rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_every = 7d
+	media_guids = 1234567890,987654321"
+fo=$(for_run); frc=$?
+check "RROT1 rotate_every = 7d on a removable replica renders the rotation line with --every 7d --guids <G>" "0:1" \
+      "$frc:$(printf '%s\n' "$fo" | grep -c -- 'zfs-media-gate\.sh rotation "usb" "mo" --every 7d --guids 1234567890,987654321')"
+check "RROT1b ...rc 2 mails 'disk not swapped'" "1" \
+      "$(printf '%s\n' "$fo" | grep 'zfs-media-gate\.sh rotation' | grep -c '\[ \$rc -eq 2 \] && /N "f replica disk not swapped (mo)"')"
+# rotate_every (owner 2026-12-12): a fixed medium is never swapped -- refused where written.
+rm_conf wk "30 3 * * 0" "" "	rotate_every = 7d"
+fo=$(for_run); frc=$?
+check "RROT2 rotate_every on a FIXED medium is refused, saying why" "1:1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'rotate_every only means something for a REMOVABLE medium')"
+# rotate_every (owner 2026-12-12): a number and ONE unit.
+rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_every = 7x"
+fo=$(for_run); frc=$?
+check "RROT3 rotate_every = 7x is refused, saying a number and ONE unit" "1:1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c -- "rotate_every='7x' -- a number and ONE unit")"
+# rotate_every (owner 2026-12-12): control -- the field absent, no rotation line at all.
+rm_conf mo "30 4 1 * *" "	media    = removable" ""
+fo=$(for_run); frc=$?
+check "RROT4 no rotate_every: no 'zfs-media-gate.sh rotation' anywhere in the output" "0:0" \
+      "$frc:$(printf '%s\n' "$fo" | grep -c 'zfs-media-gate\.sh rotation')"
+
 # PASSIVE REPLICA (owner note 20, 2026-10-08): a replica of a relationship's
 # copies takes no snapshots of its own -- replica_ on a landing was discarded by
 # the next pull (P-0). passive = yes: snapget -e (no -m), the gate's family and

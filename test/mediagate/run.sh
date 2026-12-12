@@ -1498,6 +1498,108 @@ check "AG8: the no-work skip still skips" "1" "$rc"
                             || bad "AG8: ...and records the medium as proved current (.current)" "$(ls "$STATE")"
 SRC_TREE=""; SRC_SNAP=""; SRC_WRITTEN=""; POOL_GUID=11111111
 
+# RT. ROTATION (rotate_every, owner 2026-12-12): has the disk been swapped within D? The
+# record is <label>.rotation = "<guid> <since epoch> <here|away>". The disk is in the slot
+# (IMPORTABLE, not imported) or imported (POOLS); POOL_GUID is its guid.
+POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd"; POOL_GUID=11111111
+RTREC="$STATE/rtrep.rotation"
+rt_read() { _rg=""; _rs=""; _rw=""; read -r _rg _rs _rw < "$RTREC" 2>/dev/null; }
+rm -f "$RTREC"
+
+# rotate_every (owner 2026-12-12) RT1: a disk in the slot, no record yet -- in use since now.
+RT_T0=$(date +%s)
+out="$(g rotation rotpool rtrep --every 1h)"; rc=$?
+check "RT1: a disk in the slot with no record is OK (rc 0), in use since now" "0" "$rc"
+rt_read
+check "RT1: ...and the record is '<guid> <epoch> here'" "11111111|here|ok" \
+      "$_rg|$_rw|$([ "${_rs:-0}" -ge "$RT_T0" ] 2>/dev/null && [ "${_rs:-0}" -le $(( $(date +%s) + 1 )) ] && echo ok || echo "since=$_rs")"
+
+# rotate_every (owner 2026-12-12) RT2: the same disk recorded two hours ago, 1h allowed.
+RT_T1=$(( $(date +%s) - 7200 ))
+echo "11111111 $RT_T1 here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 1h)"; rc=$?
+check "RT2: the same disk since 2 h against --every 1h is CRITICAL (rc 2)" "2" "$rc"
+case "$out" in CRITICAL\ replica=rtrep*) ok "RT2: ...the line starts CRITICAL replica=rtrep" ;; *) bad "RT2: ...the line starts CRITICAL replica=rtrep" "$out" ;; esac
+has "without a swap" "$out" && ok "RT2: ...and says 'without a swap'" || bad "RT2: ...and says 'without a swap'" "$out"
+rt_read
+check "RT2: ...and the recorded since stands" "$RT_T1" "$_rs"
+
+# rotate_every (owner 2026-12-12) RT3: no disk in the server -- nothing to say, the record turns 'away'.
+POOLS="hdd"; IMPORTABLE=""
+echo "11111111 $RT_T1 here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 1h)"; rc=$?
+check "RT3: no disk of the replica in the server is OK (rc 0)" "0" "$rc"
+has "no disk of this replica" "$out" && ok "RT3: ...and says so" || bad "RT3: ...and says so" "$out"
+rt_read
+check "RT3: ...the record is now away, guid and since unchanged" "11111111|$RT_T1|away" "$_rg|$_rs|$_rw"
+POOLS="hdd"; IMPORTABLE="rotpool"
+
+# rotate_every (owner 2026-12-12) RT4: ONE disk (--guids has one guid) back after it was away
+# is its swap: since is reset. Without the reset 30 days against 7d would be CRITICAL.
+RT_T30=$(( $(date +%s) - 30 * 86400 ))
+echo "11111111 $RT_T30 away" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 7d --guids 11111111)"; rc=$?
+check "RT4: a single disk back after away is OK (rc 0), not 30 days old" "0" "$rc"
+rt_read
+check "RT4: ...since is reset to now, and the record says here" "ok|here" \
+      "$([ "${_rs:-0}" -ge $(( $(date +%s) - 5 )) ] && echo ok || echo "since=$_rs")|$_rw"
+
+# rotate_every (owner 2026-12-12) RT5: TWO disks (--guids G,111) -- the same disk back after
+# away is not a swap by itself (the other one was meant to come): since stands.
+RT_T2=$(( $(date +%s) - 7200 ))
+echo "11111111 $RT_T2 away" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 1h --guids 11111111,111)"; rc=$?
+check "RT5: two disks, the same one back after away, 2 h against 1h is CRITICAL (rc 2)" "2" "$rc"
+rt_read
+check "RT5: ...since is kept, the record says here" "$RT_T2|here" "$_rs|$_rw"
+
+# rotate_every (owner 2026-12-12) RT6: another disk than the recorded one -- in use since now.
+echo "22222222 $RT_T30 here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 7d --guids 11111111,22222222)"; rc=$?
+check "RT6: a different disk than the recorded one is OK (rc 0)" "0" "$rc"
+rt_read
+check "RT6: ...the record is the new guid, since reset" "11111111|ok" \
+      "$_rg|$([ "${_rs:-0}" -ge $(( $(date +%s) - 5 )) ] && echo ok || echo "since=$_rs")"
+
+# rotate_every (owner 2026-12-12) RT7: the disk in the slot is not one of --guids -- not this
+# replica's, counts as no disk.
+echo "11111111 $RT_T2 here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 1h --guids 99999999)"; rc=$?
+check "RT7: a disk whose guid is not in --guids is OK (rc 0), however old the record" "0" "$rc"
+has "no disk of this replica" "$out" && ok "RT7: ...and says no disk of this replica" || bad "RT7: ...and says no disk of this replica" "$out"
+
+# rotate_every (owner 2026-12-12) RT8: a duration that is not N[hdw] is UNKNOWN.
+for _v in 7x 0d ""; do
+    out="$(g rotation rotpool rtrep --every "$_v")"; rc=$?
+    check "RT8: --every '$_v' is UNKNOWN (rc 3)" "3" "$rc"
+    case "$out" in UNKNOWN*) ok "RT8: ...'$_v' says UNKNOWN" ;; *) bad "RT8: ...'$_v' says UNKNOWN" "$out" ;; esac
+done
+
+# rotate_every (owner 2026-12-12) RT9: the record cannot be written (a path under a regular file).
+: > "$TMPD/rtnofile"
+out="$(PATH="$BIN:$PATH" MEDIA_STATE_DIR="$TMPD/rtnofile/deeper" bash "$GATE" rotation rotpool rtrep --every 7d 2>&1)"; rc=$?
+check "RT9: a record that cannot be written is UNKNOWN (rc 3), not OK" "3" "$rc"
+has "cannot write" "$out" && ok "RT9: ...and says cannot write" || bad "RT9: ...and says cannot write" "$out"
+
+# rotate_every (owner 2026-12-12) ST1: status tells a disk left in the slot from one that is away.
+POOLS="hdd"; IMPORTABLE="rotpool"
+out="$(g status rotpool rtrep)"; rc=$?
+check "ST1: status, disk in the slot but not imported: rc 1" "1" "$rc"
+has "in the slot but not imported" "$out" && ok "ST1: ...says 'in the slot but not imported'" || bad "ST1: ...says 'in the slot but not imported'" "$out"
+has "is away" "$out" && bad "ST1: ...and not 'is away'" "$out" || ok "ST1: ...and not 'is away'"
+IMPORTABLE=""
+out="$(g status rotpool rtrep)"; rc=$?
+check "ST1: status, no disk at all: rc 1" "1" "$rc"
+has "is away" "$out" && ok "ST1: ...says 'is away'" || bad "ST1: ...says 'is away'" "$out"
+has "in the slot but not imported" "$out" && bad "ST1: ...and not 'in the slot'" "$out" || ok "ST1: ...and not 'in the slot'"
+
+# rotate_every (owner 2026-12-12) FG1: forget removes <label>.rotation with the other records.
+echo "11111111 $RT_T2 here" > "$RTREC"
+out="$(g forget rotpool rtrep)"; rc=$?
+check "FG1: forget is rc 0 and removes rtrep.rotation" "0|" "$rc|$([ -e "$RTREC" ] && echo left)"
+rm -f "$STATE"/rtrep.* "$TMPD/rtnofile"
+POOLS="hdd"; IMPORTABLE=""; DATASETS="hdd"; POOL_GUID=11111111
+
 # RU. ONE REPLICA, ONE RUN AT A TIME (A11/A13, SITE-C 2026-11-06). A live
 # process holds the medium (its pid and start time in rep.running, as attach
 # writes them); every gate call here runs under a DIFFERENT parent.
