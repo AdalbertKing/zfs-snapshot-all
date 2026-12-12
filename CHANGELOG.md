@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.60] — 2026-12-12
+
 ### A replica's disk that is not swapped is reported (1.1, owner 2026-12-12)
 
 - New replica setting `rotate_every` (CLI `add-replica --rotate-every=7d`, GUI F6 "Disk swap"): the

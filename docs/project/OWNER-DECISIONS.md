@@ -1046,3 +1046,7 @@ Właściciel zlecił spójny zestaw reguł dla obu agentów: „repo ma być jed
 - zgoda na zmiany na serwerach dostępnych przez VPN (udzielona 2026-12-10): „Stała” (WORKFLOW S1);
 - lista właściciela: `docs/STAN.md`, sekcja `Otwarte` (WORKFLOW S4.3);
 - zalecenie zamrożenia zmian protokołu (#1383, komentarz 177): PR porządkujący wchodzi „Tak, teraz”, jako jedna zmiana procedury tego wydania.
+
+## 2026-12-12 -- wydanie 1.0.60 (REV-20261212-B11, REV-20261212-B12, REV-20261212-B13)
+
+Słowo stałe (WORKFLOW S7.2, wpis „Workflow V6.7” wyżej: „Obowiązuje”): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. Wszystkie trzy APPROVED na `main` 8868d966 (#1669). Wydanie: B11 przeterminowana wymiana dysku repliki (`rotate_every`), B12 poczta F10 (monitor bez fałszywego OK, `mail set` jedną transakcją), B13 crony nadążają za wydaniem (`cron-refresh`).
