@@ -19605,8 +19605,8 @@ settings_rewrite_host_line() {   # <match> <5-field schedule>
 # relation. For every account with a managed block this renders its own config with its own
 # checkout and compares with what is installed:
 #   - the same job lines                      -> current;
-#   - the same jobs (refresh_keys: job_key, or the command without its schedule for a line
-#     with no zfs-job wrapper), other lines   -> shown; --yes installs through the one door
+#   - the same jobs (refresh_keys: each command without its schedule, after job_identity),
+#     other lines                             -> shown; --yes installs through the one door
 #     (atomic_replace_and_install, config unchanged) and reads the keys back;
 #   - jobs added or removed                   -> an alarm listing them, nothing installed;
 #   - the account's checkout not at root's    -> pending (rc 2), retried by the self-update.
@@ -19614,14 +19614,14 @@ settings_rewrite_host_line() {   # <match> <5-field schedule>
 # ---------------------------------------------------------------------------
 CRON_REFRESH_STATE="${CRON_REFRESH_STATE:-/var/lib/zfs-snapshot-all/cron-refresh.alarm}"
 refresh_keys() {   # crontab text on stdin -> one key per job line of the managed block, sorted, repeats kept
-    local t; t=$(mktemp) || return 1
+    # The key is the whole command without its schedule, after job_identity (witness markers,
+    # checkout paths, a quoted -X read back to its bare word: #225). Not job_key: that one keeps
+    # only slashed words, sorted, account dropped -- right for the S7 overlap guard, too weak to
+    # prove "the same job" before an automatic rewrite (REV-20261212-B13 F1: a root pool, swapped
+    # source/destination, another account). Any other difference in a job's words is an alarm.
     sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' \
-        | grep -E '^[0-9*@]' | job_identity > "$t"
-    {
-        grep -F 'zfs-job.sh "' "$t" | job_key
-        grep -vF 'zfs-job.sh "' "$t" | sed -E 's/^@[^ ]+ +//; t; s/^([^ ]+ +){5}//' | sed 's/^/line|/'
-    } | LC_ALL=C sort
-    rm -f "$t"
+        | grep -E '^[0-9*@]' | job_identity \
+        | sed -E 's/^@[^ ]+ +//; t; s/^([^ ]+ +){5}//' | sed 's/^/line|/' | LC_ALL=C sort
 }
 refresh_lines() {   # crontab text on stdin -> the managed block's job lines, exact text, sorted
     sed -n '/^# BEGIN zfs-backup-managed/,/^# END zfs-backup-managed/p' | grep -E '^[0-9*@]' | LC_ALL=C sort
@@ -19667,7 +19667,7 @@ refresh_one() {   # <account> <root head> <yes 0|1> <alarm file>
         log "$acct: current ($nc job line(s), $src)"; rm -f "$cur" "$rend" "$after"; return 0
     fi
     kc=$(refresh_keys < "$cur"); kr=$(refresh_keys < "$rend")
-    # job_key skips a wrapped line it cannot parse: one key per line, or no automatic rewrite.
+    # One key per job line, or no automatic rewrite.
     if [ "$(printf '%s\n' "$kc" | grep -c .)" -ne "$nc" ] || [ "$(printf '%s\n' "$kr" | grep -c .)" -ne "$nr" ]; then
         alarm "a job line of $src has no identity this check can read -- nothing installed"; rm -f "$cur" "$rend" "$after"; return 1
     fi
