@@ -22,9 +22,9 @@ when they change how the tool is used.
 
 - After every applied release the hourly self-update runs `zfs-backup.sh cron-refresh --yes`: each
   account's managed cron block is compared with what the release renders from the same config, as
-  that account. The same jobs (relation, tier, kind, datasets) at another time or in another
-  spelling are rewritten by gen-cron --install as that account under the config's commit lock (the config file itself is not replaced; any failure puts the crontab back); jobs added or
-  removed change nothing and send one alarm mail listing them (once per distinct alarm); an account whose checkout stays behind the release for over a day is an alarm too, and the whole comparison is bounded at 30 minutes. Until now an installed block kept
+  that account. The same jobs (every word of the command: datasets and endpoints in order, accounts
+  included) at another time or with a `-X` pattern quoted differently are rewritten by gen-cron --install as that account under the config's commit lock (the config file itself is not replaced; any failure puts the crontab back); any other difference (jobs added,
+  removed or with other arguments) changes nothing and send one alarm mail listing them (once per distinct alarm); an account whose checkout stays behind the release for over a day is an alarm too, and the whole comparison is bounded at 30 minutes (one stopped there is not retried hourly; the next release compares again). Until now an installed block kept
   the old form until a relation was edited (a lab collector still ran `-X ^.../photos$`, the form
   before #225's quoting). Configs are never touched. `cron-refresh` without `--yes` only shows it.
 
