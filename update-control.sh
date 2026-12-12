@@ -208,6 +208,38 @@ do_hold_updates() {
 # OPT-OUT: create $UPDATE_STATE_DIR/no-auto-apply. The host then tracks the
 # repository without applying it -- which is exactly the state this function
 # exists to end, so the file's own content says so.
+# CRONTABS FOLLOW THE RELEASE (owner 2026-12-10, scope 1.1 point 3; REV-20261212-B13). deploy.sh
+# writes no managed cron block, so a release that renders a config differently (#225, a quoted
+# -X) left every installed block in the old form until somebody edited a relation. After every
+# successful apply: `zfs-backup.sh cron-refresh --yes` -- the same jobs in a new form are
+# rewritten, a change in WHICH jobs run is an alarm and waits for the admin. An account whose
+# own checkout has not pulled this release yet (its pull runs at the same minute) is pending:
+# the marker below makes the next hourly run, which has nothing to update, compare again.
+# Never fatal to the update: the release is applied either way, the log and the alarm say what.
+CRON_REFRESH_PENDING="$UPDATE_STATE_DIR/cron-refresh-pending"
+refresh_crons() {   # <revision-8>
+    [ -e "$UPDATE_STATE_DIR/no-auto-apply" ] && return 0
+    if [ ! -f "$REPO_DIR/zfs-backup.sh" ]; then
+        warn "$REPO_DIR/zfs-backup.sh is missing -- the crontabs were not compared with $1"
+        return 0
+    fi
+    local rc
+    bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
+    rc=$?
+    case "$rc" in
+        0)  remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+            log "crontabs: every managed block is in $1's form (details: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
+        2|3)
+            write_state_file "$CRON_REFRESH_PENDING" "$1" \
+                || warn "could not record $CRON_REFRESH_PENDING -- an account's crontab is compared again only at the next release"
+            log "crontabs: an account's checkout is not at $1 yet -- compared again at the next hourly run"
+            [ "$rc" -eq 3 ] && warn "crontabs: not every block was rewritten at $1 -- the alarm mail says which (log: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
+        *)  remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+            warn "crontabs: not every block was rewritten at $1 (cron-refresh rc=$rc) -- the alarm mail says which (log: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
+    esac
+    return 0
+}
+
 apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not applied
     local what="$1" rev="$2" rc cron_before cron_after stamp pre
     if [ -e "$UPDATE_STATE_DIR/no-auto-apply" ]; then
@@ -250,6 +282,7 @@ apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not appli
         return 1
     fi
     log "applied $rev to the host (deploy.sh rc=0, output in $UPDATE_STATE_DIR/last-apply.log)"
+    refresh_crons "$rev"
     # The revision the host was last applied at, which the "already at" path compares (#228).
     # A failed write costs one more deploy.sh next hour, nothing else.
     write_state_file "$APPLIED_REV_FILE" "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" \
@@ -307,6 +340,7 @@ do_self_update() {
             return 0
         fi
         log "already at $(printf '%.8s' "$current") -- nothing to update"
+        [ -e "$CRON_REFRESH_PENDING" ] && refresh_crons "$(printf '%.8s' "$current")"
         return 0
     fi
 
