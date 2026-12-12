@@ -3663,13 +3663,16 @@ build_replica_section() {
     [ -n "$keep" ] && [ -z "$history" ] && [ -z "$hist_flags" ] && hist_flags="-i"
     # B17 (#204, owner 2026-12-08): first_copy = second-oldest -- the replica "with full
     # history". Its first copy into an empty medium starts at the second-oldest snapshot
-    # (weekly, monthly or yearly), not the newest; the next run sends the rest with -I.
-    # snapget.sh decides per dataset and says which (see --first-copy there).
+    # (weekly, monthly or yearly), not the newest; a second pass of the same run sends the
+    # rest with -I (#D11). snapget.sh decides per dataset and says which (see --first-copy).
+    # #D11 round 2: it carries the whole history, so it refuses -i (history = newest, or
+    # keep without history, which implies it) -- the engine refuses the same pair.
     local first_copy; resolve_field_v first_copy first_copy "$sec" "" "" || first_copy=""
     case "$first_copy" in
         ''|newest) ;;
         second-oldest)
             [ "$passive" = 1 ] || die "[replica:$name]: first_copy = second-oldest needs passive = yes -- only a passive replica copies the snapshots that are already on the source"
+            case " $hist_flags " in *" -i "*) die "[replica:$name]: first_copy = second-oldest carries the whole history to the medium, but this replica sends only its newest snapshot (history = newest, or keep without history) -- set history = all, or drop first_copy" ;; esac
             hist_flags="${hist_flags:+$hist_flags }--first-copy=second-oldest" ;;
         *)  die "[replica:$name]: first_copy='$first_copy' -- expected newest (the default: the first copy is the newest snapshot) or second-oldest (the first copy starts at the second-oldest, the history follows)" ;;
     esac
