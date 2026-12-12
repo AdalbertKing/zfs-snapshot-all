@@ -45,7 +45,7 @@ MAIL_SRC="${MAIL_SRC:-$(dirname "$DEPLOY_SRC")/lib-mail.sh}"; [ -r "$MAIL_SRC" ]
 for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe \
           smtp_relay_args_check mail_queue_reasons mail_reason_hint mail_queue_explain mail_dispatch_result \
           smtp_port_open smtp_read_password smtp_relay_preflight smtp_relay_setup mail_effective_recipient smtp_sender_rewrite \
-          mail_route_read mail_postfix_saved mail_sender_set mail_relay_off mail_health; do
+          mail_route_read mail_postfix_snapshot mail_postfix_restore mail_postfix_saved mail_sender_set mail_relay_off mail_health; do
     eval "$(product_fn "$MAIL_SRC" "$fn")"
 done
 
