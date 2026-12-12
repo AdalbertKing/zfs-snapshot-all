@@ -45,7 +45,7 @@ set -o pipefail
 #                    monthly or yearly only), not the newest; a second pass of
 #                    the same run sends the rest with -I (#D11), so the target
 #                    ends the run at the newest. The oldest is left out (B17
-#                    #204). Not with -r or -H; -i and -f are refused. Default: newest.
+#                    #204). Not with -r or -H. Default: newest.
 #   --source-keep=N  After a SUCCESSFUL non-recursive pull of a snapshot this run
 #                    made with -m, destroy on the SOURCE this job's own older
 #                    snapshots (-m prefix + this engine's timestamp, or its
@@ -3223,14 +3223,6 @@ if [ "$SOURCE_KEEP" -gt 0 ] && [ $SKIP_INTERMEDIATES -ne 1 ]; then
     echo "Error: --source-keep needs -i (one new snapshot per run on each medium)" >&2
     exit 1
 fi
-# #D11 round 2 (fresh-context check, 2026-12-12): --first-copy=second-oldest promises the
-# history from the second-oldest to the newest. -i sends only the newest (what lies between
-# never arrives, rc 0); -f destroys the target the first pass just filled and resends the
-# newest alone. Refused rather than half-honoured.
-if [ "$FIRST_COPY" = second-oldest ] && { [ $SKIP_INTERMEDIATES -eq 1 ] || [ $FORCE_FULL_SEND -eq 1 ]; }; then
-    echo "Error: --first-copy=second-oldest carries the history from the second-oldest to the newest; it takes neither -i (newest only) nor -f (full resend)" >&2
-    exit 1
-fi
 # W5 (2026-11-12): under a DECLARED -e the Proxmox-reserved families are never adopted.
 # Added here, before the quiesce paths below switch USE_EXISTING_SNAPSHOT on for their
 # own snapshots, so only the operator's -e gets it. An -m that itself names a reserved
@@ -3969,7 +3961,6 @@ for src_path in "${DATASETS[@]}"; do
            && pvesr_planned_gone "$PD_FAILED_SEND" "$REMOTE_USER" "$REMOTE_HOST"; then
             log 0 "'$src_path' is a Proxmox replication (pvesr) target and a snapshot this run planned is gone from it -- pvesr's receive destroys what its own source pruned, and none are held there (a hold wedges pvesr). Planning it again once, after that receive ends."
             pvesr_retry_wait "$src_path" "$REMOTE_USER" "$REMOTE_HOST"
-            FC_SECOND_PASS=0
             process_dataset "$src_path" "$dataset" "$REMOTE_USER" "$REMOTE_HOST" && _pd_ok=1
         fi
         # #D11 (owner 2026-12-12: "dwa przebiegi jeden po drugim"): a first copy that
