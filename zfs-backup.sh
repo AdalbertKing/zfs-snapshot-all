@@ -9319,6 +9319,11 @@ replica_carry_installed() {
         if [ "$media" = removable ] || [ "$_rcmedia" = 1 ]; then IFS=',' read -ra mguids <<< "$_rcmg"; _rcn="$_rcn media_guids"
         else _rcd="$_rcd media_guids"; fi
     fi
+    # rotate_every is tied to the removable medium the same way (fresh-context 6): carried into a
+    # fixed one, gen-cron would refuse the section.
+    if [ -n "$rotate" ] && ! _rcg --rotate-every && [ "$media" != removable ] && [ "$_rcmedia" != 1 ]; then
+        rotate=""; _rcd="$_rcd rotate_every"
+    fi
     if [ "$_rcmode" = 0 ] && [ -n "$keep" ] && ! _rcg --keep && [ "$passive" = 1 ]; then keep=""; _rcd="$_rcd keep"; fi
     if [ -n "$vacuum" ] && ! _rcg --vacuum && { [ "$_rcmode" = 0 ] || _rcg --history; }; then
         if [ "$passive" != 1 ]; then vacuum=""; _rcd="$_rcd vacuum"
@@ -9437,7 +9442,7 @@ replica_effective() {   # <pairs> -> stdout
     _rebool() { local _l; _l=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]'); case "$_l" in ''|no) echo no ;; yes) echo yes ;; *) printf '%s' "$1" ;; esac; }
     for _f in source dst schedule prefix notify media media_guids monitor_warn monitor_crit keep vacuum first_copy rotate_every; do
         printf '%s\t%s\n' "$_f" "${_E[$_f]:-}"
-    done
+    done | sed 's/^first_copy\tnewest$/first_copy\t/'   # newest = the default, never written (fresh-context 5)
     printf 'passive\t%s\n' "$(_rebool "${_E[passive]:-}")"
     printf 'recursive\t%s\n' "$(_rebool "${_E[recursive]:-}")"
     if [ "${_E[schedule]:-}" = on-insert ]; then printf 'on_insert\tyes\n'
@@ -9462,7 +9467,7 @@ replica_lossless_gate() {   # <old pairs> <new pairs>  (cmd_add_replica's scope:
     case "$_given" in *" --schedule "*) _skip="$_skip schedule "; [ "$sched" = on-insert ] && _skip="$_skip on_insert " ;; esac
     case "$_given" in *" --passive "*|*" --prefix "*) _skip="$_skip passive prefix keep vacuum flags.E " ;; esac
     case "$_given" in *" --notify "*)  _skip="$_skip notify " ;; esac
-    case "$_given" in *" --fixed "*|*" --removable "*) _skip="$_skip media media_guids " ;; esac
+    case "$_given" in *" --fixed "*|*" --removable "*) _skip="$_skip media media_guids rotate_every " ;; esac
     case "$_given" in *" --recursive "*) _skip="$_skip recursive " ;; esac
     case "$_given" in *" --exclude-child "*) _skip="$_skip flags.X " ;; esac
     case "$_given" in *" --exclude-family "*) _skip="$_skip flags.E " ;; esac

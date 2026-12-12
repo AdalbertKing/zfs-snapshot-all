@@ -17064,6 +17064,25 @@ if printf '%s' "$lr0" | grep -q '"rotate_every":"7d","rotation_since":""' \
 else
     bad "ARR6 list-replicas rotate_every / rotation_since" "no record: $lr0" "with record: $lr1"
 fi
+# fresh-context 6 (2026-12-12): --fixed on a replica with rotate_every drops it (tied to the
+# removable medium, as media_guids is) instead of a section gen-cron refuses.
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
+arr rr --removable --schedule='0 22 * * *' --rotate-every=7d >/dev/null 2>&1
+out=$(arr rr --fixed); rc=$?
+if [ "$rc" -eq 0 ] && ! grep -q 'rotate_every' "$ARR/c.conf" && grep -q "^${TAB}media .*= fixed\$\|^\[replica:rr\]\$" "$ARR/c.conf"; then
+    ok "ARR7 rotate_every: --fixed drops a carried rotate_every (gen-cron refuses it on a fixed medium)"
+else
+    bad "ARR7 --fixed with rotate_every" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+# fresh-context 5 (2026-12-12): a hand-written first_copy = newest (the default, never written)
+# must not make an unrelated edit refused as "would change first_copy".
+printf '[defaults]\n\thost_label = h\n\n[replica:fn]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\trecursive = yes\n\tfirst_copy = newest\n' > "$ARR/c.conf"
+out=$(arr fn --schedule='0 23 * * *'); rc=$?
+if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q 'first_copy' && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf"; then
+    ok "ARR8 first_copy = newest by hand: an unrelated edit is not refused"
+else
+    bad "ARR8 first_copy = newest edit" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
 rm -rf "$ARR"
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---

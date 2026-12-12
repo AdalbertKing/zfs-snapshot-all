@@ -84,9 +84,10 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrub
            verb, run every quarter of an hour like `age`. It looks for this
            replica's disk WITHOUT importing it (imported, or in the slot), and
            records which disk is in use since when. Swapped = a different disk
-           (several in --guids), or for a single disk: taken out and put back.
-           A disk kept outside the server is fine. 0 ok, 2 not swapped within D,
-           3 cannot tell (bad --every, the record cannot be written).
+           (several in --guids), or for a single disk: taken out (not seen by two
+           looks in a row) and put back. A disk kept outside the server is fine.
+           0 ok, 2 not swapped within D, 3 cannot tell (bad --every, the record
+           cannot be written, zpool did not answer in MEDIA_ROT_TIMEOUT s).
   running  is a copy of this replica running now? 0 yes (says since when),
            1 no. Changes nothing.
   forget   remove this replica's state files (remove-replica). 0 done; 75 a
@@ -827,9 +828,10 @@ fi
 # - the same one back after it was away, and the replica has ONE disk   -> since now (that is
 #   its swap: out and in again);
 # - otherwise the recorded "since" stands, and D past it is CRITICAL (rc 2, the "stale" mail).
-# A disk that is not one of --guids is not this replica's and counts as away. The monitor runs
-# every quarter of an hour, so a swap faster than that is not seen for a single disk: the
-# alarm then says since when, and the next out-and-in clears it.
+# A disk that is not one of --guids is not this replica's and counts as away. A disk is away
+# only when two looks in a row (the monitor runs every quarter of an hour) did not see it, so a
+# single disk out for less than about half an hour is not a swap: the alarm says since when,
+# and a real out-and-in clears it. Record states: here, gone (one empty look), away.
 if [ "$VERB" = rotation ]; then
     case "${ROT_EVERY:-}" in
         [1-9]*h|[1-9]*d|[1-9]*w) ;;
@@ -841,19 +843,45 @@ if [ "$VERB" = rotation ]; then
     esac
     ROTREC="$STATE_DIR/$LABEL.rotation"
     _now=$(date +%s)
+    # Fresh-context check (2026-12-12): every zpool call is bounded -- a hung disk must give
+    # "cannot tell" (rc 3, the BROKEN mail), not a monitor that never returns.
+    ROT_TMO="${MEDIA_ROT_TIMEOUT:-60}"
+    rz() { if command -v timeout >/dev/null 2>&1; then timeout "$ROT_TMO" "$@"; else "$@"; fi; }
+    rot_unknown() { echo "UNKNOWN replica=$LABEL pool=$POOL -- $1 (rotate_every=$ROT_EVERY)"; exit 3; }
     _rg=""
-    if imported; then _rg=$(pool_guid); else _rg=$(scan_guid); fi
-    [ -z "$_rg" ] || [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_rg" || _rg=""
+    rz zpool list -H -o name "$POOL" >/dev/null 2>&1; _rl=$?
+    [ "$_rl" -eq 124 ] && rot_unknown "zpool list did not answer in ${ROT_TMO}s"
+    if [ "$_rl" -eq 0 ]; then
+        _rg=$(rz zpool get -H -o value guid "$POOL" 2>/dev/null); [ $? -eq 124 ] && rot_unknown "zpool get did not answer in ${ROT_TMO}s"
+        [ -z "$_rg" ] || [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_rg" || _rg=""
+    else
+        # Every importable pool of this name, not only the first: with a foreign disk of the
+        # same pool name in the slot, the listing order must not decide (fresh-context 1a).
+        _sc=$(rz zpool import ${IMPORT_DIRS[@]+"${IMPORT_DIRS[@]}"} 2>/dev/null); [ $? -eq 124 ] && rot_unknown "the zpool import scan did not answer in ${ROT_TMO}s"
+        for _cg in $(printf '%s\n' "$_sc" | awk -v p="$POOL" '$1=="pool:" { inp = ($2==p) } inp && $1=="id:" { print $2 }'); do
+            if [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_cg"; then _rg="$_cg"; break; fi
+        done
+    fi
     _og=""; _os=""; _ow=""
     [ -r "$ROTREC" ] && read -r _og _os _ow < "$ROTREC" 2>/dev/null
     case "$_og" in ''|*[!0-9]*) _og=""; _os="" ;; esac
     case "$_os" in ''|*[!0-9]*) _og=""; _os="" ;; esac
-    rot_write() {   # guid since here|away
+    case "$_ow" in here|gone|away) ;; *) _ow=here ;; esac
+    rot_write() {   # guid since here|gone|away
         { mkdir -p "$STATE_DIR" && printf '%s %s %s\n' "$1" "$2" "$3" > "$ROTREC.tmp.$$" && mv -f "$ROTREC.tmp.$$" "$ROTREC"; } 2>/dev/null \
-            || { rm -f "$ROTREC.tmp.$$" 2>/dev/null; echo "UNKNOWN replica=$LABEL pool=$POOL -- cannot write $ROTREC: which disk is in use since when is not recorded (rotate_every=$ROT_EVERY)"; exit 3; }
+            || { rm -f "$ROTREC.tmp.$$" 2>/dev/null; rot_unknown "cannot write $ROTREC: which disk is in use since when is not recorded"; }
     }
+    # A clock that went back must not hold the alarm off until it catches up.
+    [ -z "$_os" ] || [ "$_os" -le "$_now" ] || { _os=$_now; rot_write "$_og" "$_os" "$_ow"; }
     if [ -z "$_rg" ]; then
-        [ -z "$_og" ] || [ "$_ow" = away ] || rot_write "$_og" "$_os" away
+        # Away only on the SECOND empty look in a row (fresh-context 1b): one empty look can be
+        # a copy importing or exporting the medium between our two zpool calls; taken as
+        # "away" it would count the next look as a swap of a single disk that never left.
+        if [ -n "$_og" ] && [ "$_ow" = here ]; then
+            rot_write "$_og" "$_os" gone
+        elif [ -n "$_og" ] && [ "$_ow" = gone ]; then
+            rot_write "$_og" "$_os" away
+        fi
         echo "OK replica=$LABEL pool=$POOL -- no disk of this replica in the server (rotate_every=$ROT_EVERY)"
         exit 0
     fi

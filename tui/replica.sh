@@ -574,7 +574,7 @@ rot_ask() {   # -> ROT; 1 = Wstecz
             [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ROT="${_d}d"; return 0 ;;
             [1-9]*[hdw]) case "${_d%?}" in *[!0-9]*) ;; *) ROT="$_d"; return 0 ;; esac ;;
         esac
-        wt --title "$(T 'To nie liczba')" --msgbox "$(T 'Podaj liczbę dni (np. 7), albo zostaw puste.')" 8 "$W"
+        wt --title "$(T 'Zła wartość')" --msgbox "$(T 'Podaj liczbę dni od 1 do 999 (np. 7), 36h albo 2w, albo zostaw puste.')" 8 "$W"
     done
 }
 one_allows() {   # <krok> -> 0, gdy krok należy do pozycji wybranej z listy
@@ -1134,7 +1134,7 @@ PYEOF
             echo
             echo "$(T 'Zadanie w cronie:')"
             sed -n '/what will change in the crontab/,$p' "$TMPD/plan.txt" | grep -E "^\s+\+\S" | grep -F "replica" \
-                | sed -E 's/^\s+\+//' | awk -v oi="$(T 'po podłączeniu')" -v mon="$(T 'monitor: wiek kopii na nośniku')" '{w=($1=="#on-insert")?oi:$1" "$2" "$3" "$4" "$5; m=match($0,/zfs-job\.sh "[^"]*"/); l=m?substr($0,RSTART+12,RLENGTH-13):(/zfs-media-gate\.sh age|check-snap-age\.sh/?mon:"?"); print "  + " w "   " l}' | head -6
+                | sed -E 's/^\s+\+//' | awk -v oi="$(T 'po podłączeniu')" -v mon="$(T 'monitor: wiek kopii na nośniku')" -v rot="$(T 'monitor: wymiana dysku')" '{w=($1=="#on-insert")?oi:$1" "$2" "$3" "$4" "$5; m=match($0,/zfs-job\.sh "[^"]*"/); l=m?substr($0,RSTART+12,RLENGTH-13):(/zfs-media-gate\.sh age|check-snap-age\.sh/?mon:(/zfs-media-gate\.sh rotation/?rot:"?")); print "  + " w "   " l}' | head -6
             if [ "$EDIT" -eq 1 ]; then
                 echo
                 echo "$(T 'Źródło usunięte z listy zostawia swoją kopię na nośniku (wyczyścić dysk: Dodaj dysk = formatowanie).')"

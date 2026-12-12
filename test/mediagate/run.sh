@@ -1531,8 +1531,32 @@ out="$(g rotation rotpool rtrep --every 1h)"; rc=$?
 check "RT3: no disk of the replica in the server is OK (rc 0)" "0" "$rc"
 has "no disk of this replica" "$out" && ok "RT3: ...and says so" || bad "RT3: ...and says so" "$out"
 rt_read
-check "RT3: ...the record is now away, guid and since unchanged" "11111111|$RT_T1|away" "$_rg|$_rs|$_rw"
+check "RT3: ...one empty look only marks it gone (a copy may be importing it), guid and since unchanged" "11111111|$RT_T1|gone" "$_rg|$_rs|$_rw"
+g rotation rotpool rtrep --every 1h >/dev/null; rt_read
+check "RT3: ...the second empty look in a row makes it away" "11111111|$RT_T1|away" "$_rg|$_rs|$_rw"
 POOLS="hdd"; IMPORTABLE="rotpool"
+
+# rotate_every, fresh-context 1b (2026-12-12) RT4b: ONE disk seen again after a single empty look
+# (gone) was never out -- since stands, 30 days against 7d stays CRITICAL.
+echo "11111111 $(( $(date +%s) - 30 * 86400 )) gone" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 7d --guids 11111111)"; rc=$?
+check "RT4b: a single disk back after ONE empty look is not a swap (rc 2)" "2" "$rc"
+
+# rotate_every, fresh-context 1a (2026-12-12) RT4d: a FOREIGN disk of the same pool name listed
+# before ours -- ours is still found (it was "no disk", then a false swap of a single disk).
+echo "11111111 $(( $(date +%s) - 30 * 86400 )) here" > "$RTREC"
+IMPORTABLE="rotpool:99999999 rotpool:11111111"
+out="$(g rotation rotpool rtrep --every 7d --guids 11111111)"; rc=$?
+rt_read
+check "RT4d: our disk behind a foreign one of the same name is found: still here, 30 days -> rc 2" "2|here" "$rc|$_rw"
+IMPORTABLE="rotpool"
+
+# rotate_every, fresh-context 3 (2026-12-12) RT4c: a since in the future (the clock went back)
+# is pulled to now -- not an alarm held off until the clock catches up.
+echo "11111111 $(( $(date +%s) + 30 * 86400 )) here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 7d)"; rc=$?
+rt_read
+check "RT4c: a since in the future becomes now" "0|ok" "$rc|$([ "${_rs:-0}" -le $(( $(date +%s) + 1 )) ] && echo ok || echo "since=$_rs")"
 
 # rotate_every (owner 2026-12-12) RT4: ONE disk (--guids has one guid) back after it was away
 # is its swap: since is reset. Without the reset 30 days against 7d would be CRITICAL.
