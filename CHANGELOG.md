@@ -6,6 +6,13 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A replica "with full history" is complete after its first run (#D11, REV-20261212-B09)
+
+- A replica with `first_copy = second-oldest` (GUI: "Collector copy with full history") copied
+  only each dataset's second-oldest snapshot on its first run and left the rest for the next run,
+  while its status already said OK. The same run now makes a second pass with `-I` up to the
+  newest snapshot, so the medium ends the job current. A failed second pass fails the job.
+
 ### Short source retention and passive relationships vs the GUI (#D10, REV-20261211-B08)
 
 - `set-tiers --keep=N` on a tier holding an age in another unit (yearly `-h768` under the short
