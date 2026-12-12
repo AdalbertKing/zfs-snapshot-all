@@ -1,4 +1,4 @@
-# Workflow V6.5 — one procedure for Owner, Implementer and Reviewer
+# Workflow V6.6 — one procedure for Owner, Implementer and Reviewer
 
 **Owner direction, 2026-11-28:** fewer steps, least Owner involvement, no needless test runs,
 "ale najważniejsze jest przywrócenie komunikacji". History: `OWNER-DECISIONS.md` (2026-11-28).
@@ -8,8 +8,8 @@
 - This file is the whole procedure for **both** agents and the Owner. Each agent reads it, whole,
   at the start of a work cycle. `CLAUDE.md` and `AGENTS.md` add only what one role needs to carry
   it out; they state no rule of procedure of their own.
-- `PROTOCOL.md`, `AI_PROJECT_RULES.md` and `reviews/README.md` are **reference** for header syntax
-  and `reviewctl` usage. A rule of procedure found there is history and binds nobody.
+- `PROTOCOL.md` (headers, `reviewctl` derivation, release gates), `AI_PROJECT_RULES.md` and
+  `reviews/README.md` are **reference**; protocol history is `docs/archive/PROTOCOL-HISTORY.md`.
 - A rule is changed **in place**. Nothing is appended as an amendment, and the story of an incident
   goes to the error log or the commit message, not here. CI refuses this file above 240 lines.
 - The procedure changes at most once per release, in one Pull Request, unless the Owner orders
@@ -120,7 +120,8 @@ defect found there blocks the merge.
    together. `reviewctl respond --implementation=<last code commit> --base=<start>` writes the
    headers; the response commit sits on top. The merge is the submission (`IMPLEMENTED ->
    Reviewer`). The response per finding or group: change, evidence (S6), remaining risk; a
-   resubmission adds a delta of at most 40 lines.
+   resubmission adds a delta of at most 40 lines. Headers only through `reviewctl respond` (it keeps
+   the earlier range); a hand-written header broke the coverage gate (B08 round 2).
 2. **Verdict (Reviewer), one Pull Request, one verdict for the whole submitted SHA:** `APPROVED`
    or `CHANGES-REQUIRED` in the REV file. It lists every blocker known at that time.
    - A **BLOCKER** names the broken contract and carries a reproduction that fails on the
@@ -141,17 +142,16 @@ defect found there blocks the merge.
    step 2 again, on the delta: a new blocker in code the fix did not touch needs a failing
    reproduction and is marked as missed before.
 
-**Convergence.** A class rejected once gets one fix round. Rejected again ("class repeated"),
-the code stops: the Implementer submits a design of at most 20 lines (invariant plus path map)
-with `reviewctl design REV --design=<commit>`, the Reviewer rules with `reviewctl design-ruling
-REV --ruling=ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED --design=<commit>`, the ledger routes both,
-and one more code round follows the accepted design. After that, a
-finding in the same class is one of two things. A repair inside the contract with a failing
-reproduction is an ordinary fix. A residual the platform cannot close (two calls of a
-name-based CLI such as `zfs`, whatever happened behind an ssh 255), or a trade of one safety
-property for another, is **one** S8 question; the Owner's acceptance is the line
-`<!-- risk-accepted: REV-... <sha> -->` in `OWNER-DECISIONS.md`, written only on the Owner's word,
-with one backlog line for the residual. No further round is added for it. A reproduced
+**Convergence.** A class rejected once gets one fix round. Rejected again ("class repeated"), the
+code stops: the Implementer submits a design of at most 20 lines (invariant plus path map) with
+`reviewctl design REV --design=<commit>`, the Reviewer rules with `reviewctl design-ruling REV
+--ruling=ACCEPTED|ACCEPTED-WITH-CHANGE|REJECTED --design=<commit>`, the ledger routes both, and one
+more code round follows the accepted design. After that, a finding in the same class is one of two
+things. A repair inside the contract with a failing reproduction is an ordinary fix. A residual the
+platform cannot close (two calls of a name-based CLI such as `zfs`, whatever happened behind an ssh
+255), or a trade of one safety property for another, is **one** S8 question; the Owner's acceptance
+is the line `<!-- risk-accepted: REV-... <sha> -->` in `OWNER-DECISIONS.md`, written only on the
+Owner's word, with one backlog line for the residual. No further round is added for it. A reproduced
 violation of S1 is never a risk question: it is fixed.
 
 **Lane D, before the code.** The response carries a path map of at most 15 lines:
@@ -175,8 +175,7 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
 
 1. the CI gates: every job a push starts (syntax, graph, ledger, coverage, release, awk;
    `review-merge` does not wait for coverage: a verdict never waits on an implementer's gap);
-2. every suite `test/impact.sh` selects for `origin/main...<head>`, run once on the final code
-   tree:
+2. every suite `test/impact.sh` selects for `origin/main...<head>`, run once on the final code tree:
    - those CI can run: the matrix of `tests.yml` on the Pull Request (a dispatch on the head
      branch while the repository is private), impacted suites only (all when the graph or the CI
      plumbing changed); its summary names candidate, base, code tree, what ran, what the lab owes;
@@ -199,6 +198,8 @@ verdict or a CHANGELOG edit reruns no suite. The gates rerun on every push.
   blocks only as a named impacted suite with no result for this code tree, or a named
   `MANUAL / NOT RUN` item that S1 requires.
 - **Zero failures.** A known failure is fixed in the package or expected-fail with a backlog number.
+- A job that died **before any test ran** (image pull, network: its log shows it) is re-run once,
+  named in one PR line. Failing again, or after a test started, it is red.
 
 ## S7. Release
 
@@ -233,8 +234,7 @@ work. Routing, merges, repairs, test selection and readings of this file are nev
 
 - A written rule broken twice becomes a mechanism that refuses the wrong action in seconds: a
   hook in `.claude/hooks/`, a preflight in the tool, a CI check. It gets a regression test.
-- In force: the ledger, its one issue writer and stall watchdog (`test/reviewctl.sh`,
-  `test/ledger-issue.sh`, `test/review-watchdog.sh`, `ledger-issue.yml`); `test/review-merge.sh`;
-  the impacted-only matrix (`test/ci-suites.sh`); the lab-only battery; the code-tree cache
-  (`test/code-tree.sh`); the release gates and their per-PR coverage preflight
-  (`release/coverage-preflight.sh`); the line cap; the suites hook; the merge-on-green hook (session-local).
+- In force: ledger, issue writer, watchdog (`test/reviewctl.sh`, `test/ledger-issue.sh`,
+  `test/review-watchdog.sh`, `ledger-issue.yml`), `test/review-merge.sh`, `test/ci-suites.sh`, the
+  lab battery, `test/code-tree.sh`, release gates + `release/coverage-preflight.sh`, the line cap,
+  the suites and merge-on-green hooks (session-local).
