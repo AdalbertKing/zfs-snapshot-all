@@ -1067,7 +1067,7 @@ PYEOF
             # co naprawdę idzie, a nie wartość, której silnik nie użyje.
             if [ -n "$VAC" ]; then echo "$(T 'Historia:   pierwsza kopia = najnowsza migawka, potem wszystkie; skasowane na źródle zostają na dysku')"
             elif [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)')"
-            elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w następnym biegu; najstarsza pominięta')"
+            elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w tym samym biegu; najstarsza pominięta')"
             elif [ "$PASSIVE" = yes ]; then echo "$(T 'Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk')"
             elif [ -n "$KEEP" ]; then echo "$(T 'Historia:   tylko najnowsza migawka replica_ (pośrednie nie trafiają)')"
             else echo "$(T 'Historia:   ')$(eng_hist_words "$HIST")"; fi
