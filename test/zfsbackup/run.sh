@@ -18778,7 +18778,8 @@ cr_ss='31 * * * * /root/scripts/zfs-snapshot-all/zfs-job.sh "pve10 daily backup 
 cr_ssw='31 * * * * /root/scripts/zfs-snapshot-all/zfs-job.sh "pve10 daily backup (lab-s)" --log=/root/scripts/cron.log -- /root/scripts/zfs-snapshot-all/snapsend.sh -m "automated_daily_" "root@10.0.0.1:hdd/lab/b" "hdd/lab/a"'
 for _cr in "v|root pool only (tank -> other)|$cr_rt|${cr_rt/:tank/:other}" \
            "w|source and destination swapped|$cr_ss|$cr_ssw" \
-           "x|another account on the same endpoint|$cr_la31|${cr_la31/root@10.0.0.1/zfsbackup@10.0.0.1}"; do
+           "x|another account on the same endpoint|$cr_la31|${cr_la31/root@10.0.0.1/zfsbackup@10.0.0.1}" \
+           "y|a dataset path ending in /cron.log (a -> b)|${cr_la31/hdd\/lab\/a/hdd/a/cron.log}|${cr_la31/hdd\/lab\/a/hdd/b/cron.log}"; do
     IFS='|' read -r _crn _crd _cri _crr <<<"$_cr"
     cr_reset; cr_inst "$_cri"; cr_rend "$_crr"
     cr_run --yes
