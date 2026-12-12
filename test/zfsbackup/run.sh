@@ -18770,6 +18770,24 @@ if [ "$rc" -eq 1 ] && [ "$(cr_n installs)" -eq 0 ] && grep -q 'hdd/fz0b' <<<"$ou
 else
     bad "B13 cron-refresh: only the source dataset changed -> another job: alarm, no install (job_key keeps the source)" "rc=$rc installs=$(cr_n installs) out=$out"
 fi
+# v-x (REV-20261212-B13 round 1, F1): job_key keeps only slashed words, sorted, account dropped --
+# right for the S7 overlap guard, too weak for an automatic rewrite. Each pair below had EQUAL
+# job_key and is another job: alarm, nothing installed. (Positive controls: c and the #225 pair.)
+cr_rt='31 * * * * /root/scripts/zfs-snapshot-all/zfs-job.sh "pve10 hourly backup (lab-a)" --log=/root/scripts/cron.log -- /root/scripts/zfs-snapshot-all/snapget.sh -m "" -L lab "root@10.0.0.1:tank" ""'
+cr_ss='31 * * * * /root/scripts/zfs-snapshot-all/zfs-job.sh "pve10 daily backup (lab-s)" --log=/root/scripts/cron.log -- /root/scripts/zfs-snapshot-all/snapsend.sh -m "automated_daily_" "hdd/lab/a" "root@10.0.0.1:hdd/lab/b"'
+cr_ssw='31 * * * * /root/scripts/zfs-snapshot-all/zfs-job.sh "pve10 daily backup (lab-s)" --log=/root/scripts/cron.log -- /root/scripts/zfs-snapshot-all/snapsend.sh -m "automated_daily_" "root@10.0.0.1:hdd/lab/b" "hdd/lab/a"'
+for _cr in "v|root pool only (tank -> other)|$cr_rt|${cr_rt/:tank/:other}" \
+           "w|source and destination swapped|$cr_ss|$cr_ssw" \
+           "x|another account on the same endpoint|$cr_la31|${cr_la31/root@10.0.0.1/zfsbackup@10.0.0.1}"; do
+    IFS='|' read -r _crn _crd _cri _crr <<<"$_cr"
+    cr_reset; cr_inst "$_cri"; cr_rend "$_crr"
+    cr_run --yes
+    if [ "$rc" -eq 1 ] && [ "$(cr_n installs)" -eq 0 ] && grep -q 'changes WHICH jobs run' <<<"$out"; then
+        ok "B13 cron-refresh $_crn: $_crd -> another job: alarm, no install"
+    else
+        bad "B13 cron-refresh $_crn: $_crd -> another job: alarm, no install" "rc=$rc installs=$(cr_n installs) out=$out"
+    fi
+done
 
 # r-u: the adversarial pass (2026-12-12).
 # r. a crontab that cannot be read is not "no block": an alarm, not "nothing to compare"
