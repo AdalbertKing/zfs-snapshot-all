@@ -91,7 +91,10 @@ save() {
     RC=0; run_progress "$(T Poczta)" "$TMPD/run.log" "$ZB" mail set "${args[@]}" "${pwa[@]}" --yes || RC=$?
     rm -f "$TMPD/pw"; PW=""
     [ -n "${ZFS_TUI_LOG:-}" ] && { cat "$TMPD/run.log"; echo "rc=$RC"; } >>"$ZFS_TUI_LOG" 2>/dev/null
-    if [ "$RC" -eq 0 ]; then result_box "$(T 'Poczta: GOTOWE')" 0 "$TMPD/run.log" "$(T 'Zapisano. Wynik maila próbnego jest w ostatnich liniach.')"
+    # Sukces pokazuje, co postfix zrobił z mailem próbnym (live 2026-12-12: jedna linia
+    # „Zapisano” szła tylko na pasek komunikatu, a wynik testu ginął).
+    local r; r="$(grep -E 'postfix log:|hand-over UNKNOWN|delivered on this host|NOT independently verified' "$TMPD/run.log" | tail -2 | sed 's/^>>> *//; s/\\/\\\\/g')"
+    if [ "$RC" -eq 0 ]; then result_box "$(T 'Poczta: GOTOWE')" 0 "$TMPD/run.log" "$(T 'Zapisano. Mail próbny -- co zrobił z nim postfix:')\n\n${r:-$(T '(brak linii w logu postfixa -- sprawdź skrzynkę odbiorcy)')}"
     else result_box "$(T Poczta)" "$RC" "$TMPD/run.log" "" "$(T 'Nie zapisano albo mail próbny nie przeszedł -- przyczyna w ostatnich liniach.')"; fi
     NEW=(); read_state || :
     return 0
