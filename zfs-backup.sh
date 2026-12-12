@@ -19672,7 +19672,7 @@ $(diff <(printf '%s\n' "$kc") <(printf '%s\n' "$kr") | sed -n 's/^< /    removed
         rm -f "$cur" "$rend" "$after"; return 1
     fi
     log "$acct: the same $nr job(s), ${#diffl[@]} line(s) differ ($src):"
-    printf '    %s\n' "${diffl[@]}" | cut -c1-400
+    printf '    %s\n' "${diffl[@]}"
     if [ "$yes" -ne 1 ]; then rm -f "$cur" "$rend" "$after"; log "$acct: plan only -- --yes rewrites it"; return 0; fi
     local work pin
     pin=$(cksum < "$src") && work=$(mktemp "$(dirname "$src")/.zfsbackup-refresh.XXXXXX") && cp -p "$src" "$work" \
