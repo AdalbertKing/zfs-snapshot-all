@@ -2443,6 +2443,7 @@ PREV_REV_FILE="$UPDATE_STATE_DIR/previous-revision"
 UPDATE_HOLD_FILE="$UPDATE_STATE_DIR/update-hold"
 GRANT_DATASETS_FILE="$UPDATE_STATE_DIR/grant-datasets"
 APPLIED_REV_FILE="$UPDATE_STATE_DIR/applied-revision"
+CRON_REFRESH_PENDING="$UPDATE_STATE_DIR/cron-refresh-pending"
 
 # Fails closed: a symlinked or group/world-writable state directory is treated
 # as untrustworthy and stops the caller rather than being used anyway. Every
@@ -2693,6 +2694,37 @@ do_hold_updates() {
 # No recursion: a bare deploy.sh run does not self-update (do_self_update is
 # reached only from --self-update and --resume-updates), so this nests exactly
 # one level deep.
+# Bootstrap-fallback twin of update-control.sh:refresh_crons (crontabs follow the release,
+# REV-20261212-B13; the reason is written there).
+refresh_crons() {   # <revision-8>
+    [ -e "$UPDATE_STATE_DIR/no-auto-apply" ] && return 0
+    if [ ! -f "$REPO_DIR/zfs-backup.sh" ]; then
+        warn "$REPO_DIR/zfs-backup.sh is missing -- the crontabs were not compared with $1"
+        return 0
+    fi
+    # A rollback to a release from before this verb: its zfs-backup.sh would answer "unknown
+    # command" with rc 2, which reads as "pending" and would be retried every hour.
+    if ! grep -q '^ *cron-refresh)' "$REPO_DIR/zfs-backup.sh"; then
+        remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+        log "crontabs: $1 has no cron-refresh -- not compared"
+        return 0
+    fi
+    local rc
+    bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
+    rc=$?
+    case "$rc" in
+        0)  remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+            log "crontabs: every managed block is in $1's form (details: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
+        2|3)
+            write_state_file "$CRON_REFRESH_PENDING" "$1" \
+                || warn "could not record $CRON_REFRESH_PENDING -- an account's crontab is compared again only at the next release"
+            log "crontabs: an account's checkout is not at $1 yet -- compared again at the next hourly run"
+            [ "$rc" -eq 3 ] && warn "crontabs: not every block was rewritten at $1 -- the alarm mail says which (log: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
+        *)  remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
+            warn "crontabs: not every block was rewritten at $1 (cron-refresh rc=$rc) -- the alarm mail says which (log: $UPDATE_STATE_DIR/last-cron-refresh.log)" ;;
+    esac
+    return 0
+}
 apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not applied
     local what="$1" rev="$2" rc cron_before cron_after stamp pre
     if [ -e "$UPDATE_STATE_DIR/no-auto-apply" ]; then
@@ -2735,6 +2767,7 @@ apply_repo_to_host() {   # <what> <revision-8> -> 0 applied/skipped, 1 not appli
         return 1
     fi
     log "applied $rev to the host (deploy.sh rc=0, output in $UPDATE_STATE_DIR/last-apply.log)"
+    refresh_crons "$rev"
     # The revision the host was last applied at, which the "already at" path compares (#228).
     # A failed write costs one more deploy.sh next hour, nothing else.
     write_state_file "$APPLIED_REV_FILE" "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" \
@@ -2792,6 +2825,7 @@ do_self_update() {
             return 0
         fi
         log "already at $(printf '%.8s' "$current") -- nothing to update"
+        [ -e "$CRON_REFRESH_PENDING" ] && refresh_crons "$(printf '%.8s' "$current")"
         return 0
     fi
 
