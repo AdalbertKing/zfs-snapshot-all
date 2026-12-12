@@ -429,13 +429,7 @@ smtp_relay_setup() {
             || { warn "  libsasl2-modules could not be installed -- postfix could not log in; the mail configuration is unchanged"; return 1; }
     fi
 
-    ts=$(date +%Y%m%d-%H%M%S)
-    bak="$pd/zfs-backup-relay.bak-$ts"
-    ( umask 077; mkdir -p "$bak" ) || { warn "  cannot create $bak -- mail is unchanged"; return 1; }
-    for f in main.cf sasl_passwd sasl_passwd.db smtp_generic; do
-        if [ -e "$pd/$f" ]; then cp -p "$pd/$f" "$bak/$f" || { warn "  cannot save $pd/$f -- mail is unchanged"; return 1; }
-        else : > "$bak/$f.absent"; fi
-    done
+    bak=$(mail_postfix_snapshot) || return 1
     old=$(postconf -h relayhost 2>/dev/null)
     [ -n "$old" ] && [ "$old" != "$hp" ] && log "  replacing relayhost $old (saved in $bak)"
 
@@ -472,11 +466,11 @@ smtp_relay_setup() {
         warn "  postconf reads relayhost as '$(postconf -h relayhost 2>/dev/null)', not $hp"; rc=1
     fi
     if [ "$rc" != 0 ]; then
-        for f in main.cf sasl_passwd sasl_passwd.db smtp_generic; do
-            if [ -e "$bak/$f.absent" ]; then rm -f "$pd/$f"; else cp -p "$bak/$f" "$pd/$f"; fi
-        done
-        systemctl reload-or-restart postfix >/dev/null 2>&1 || postfix reload >/dev/null 2>&1 || true
-        warn "  the mail relay was NOT configured; the postfix files are put back from $bak (packages installed by this run stay installed)"
+        if mail_postfix_restore "$bak"; then
+            warn "  the mail relay was NOT configured; the postfix files are put back from $bak (packages installed by this run stay installed)"
+        else
+            warn "  the mail relay was NOT configured AND the postfix files could not all be put back -- restore them by hand from $bak"
+        fi
         return 1
     fi
     log "  postfix now sends through $hp (previous files in $bak)"
@@ -561,26 +555,50 @@ mail_route_read() {
     printf '%s\n%s\n%s\n' "$r" "$l" "$s"
 }
 
+# mail_postfix_snapshot -- copy the postfix files this program writes into a NEW directory
+# and print its path; rc 1 (and nothing printed) if any copy fails. The directory is
+# mktemp'd: two transactions in one second never share it, and an ".absent" marker of an
+# earlier one can never stand in this one (REV-20261212-B12 NOTE).
+mail_postfix_snapshot() {
+    local pd="${SMTP_POSTFIX_DIR:-/etc/postfix}" bak f
+    bak=$(umask 077; mktemp -d "$pd/zfs-backup-relay.bak-$(date +%Y%m%d-%H%M%S).XXXXXX" 2>/dev/null) \
+        || { warn "  cannot create a backup directory in $pd -- mail is unchanged"; return 1; }
+    for f in main.cf sasl_passwd sasl_passwd.db smtp_generic; do
+        if [ -e "$pd/$f" ]; then cp -p "$pd/$f" "$bak/$f" || { warn "  cannot save $pd/$f -- mail is unchanged"; return 1; }
+        else : > "$bak/$f.absent" || { warn "  cannot write $bak -- mail is unchanged"; return 1; }; fi
+    done
+    printf '%s\n' "$bak"
+}
+
+# mail_postfix_restore DIR -- put the files of a snapshot back and reload postfix.
+# rc 1 when any file could not be put back: the caller says so, never "nothing changed".
+mail_postfix_restore() {
+    local pd="${SMTP_POSTFIX_DIR:-/etc/postfix}" bak="$1" f rc=0
+    for f in main.cf sasl_passwd sasl_passwd.db smtp_generic; do
+        if [ -e "$bak/$f.absent" ]; then rm -f "$pd/$f" || rc=1
+        elif [ -e "$bak/$f" ]; then cp -p "$bak/$f" "$pd/$f" || rc=1
+        else rc=1; fi
+    done
+    systemctl reload-or-restart postfix >/dev/null 2>&1 || postfix reload >/dev/null 2>&1 \
+        || warn "  postfix did not reload after the files were put back"
+    return "$rc"
+}
+
 # mail_postfix_saved FUNCTION [ARGS] -- run FUNCTION between a copy of the postfix files and
 # their restore on failure; reload postfix on success. rc of the whole: 0 or 1.
 mail_postfix_saved() {
-    local pd="${SMTP_POSTFIX_DIR:-/etc/postfix}" bak f rc=0
+    local bak rc=0
     command -v postconf >/dev/null 2>&1 || { warn "  postfix is not installed here -- nothing was changed (deploy.sh --smtp-relay installs it)"; return 1; }
-    bak="$pd/zfs-backup-relay.bak-$(date +%Y%m%d-%H%M%S)"
-    ( umask 077; mkdir -p "$bak" ) || { warn "  cannot create $bak -- mail is unchanged"; return 1; }
-    for f in main.cf sasl_passwd sasl_passwd.db smtp_generic; do
-        if [ -e "$pd/$f" ]; then cp -p "$pd/$f" "$bak/$f" || { warn "  cannot save $pd/$f -- mail is unchanged"; return 1; }
-        else : > "$bak/$f.absent"; fi
-    done
+    bak=$(mail_postfix_snapshot) || return 1
     "$@" || rc=1
     [ "$rc" = 0 ] && { postfix check >/dev/null 2>&1 || { warn "  'postfix check' failed on the new configuration"; rc=1; }; }
     [ "$rc" = 0 ] && { systemctl reload-or-restart postfix >/dev/null 2>&1 || postfix reload >/dev/null 2>&1 || { warn "  postfix did not reload"; rc=1; }; }
     if [ "$rc" != 0 ]; then
-        for f in main.cf sasl_passwd sasl_passwd.db smtp_generic; do
-            if [ -e "$bak/$f.absent" ]; then rm -f "$pd/$f"; else cp -p "$bak/$f" "$pd/$f"; fi
-        done
-        systemctl reload-or-restart postfix >/dev/null 2>&1 || postfix reload >/dev/null 2>&1 || true
-        warn "  nothing changed: the postfix files are put back from $bak"
+        if mail_postfix_restore "$bak"; then
+            warn "  nothing changed: the postfix files are put back from $bak"
+        else
+            warn "  the change failed AND the postfix files could not all be put back -- restore them by hand from $bak"
+        fi
         return 1
     fi
     log "  postfix reloaded (previous files in $bak)"
@@ -623,13 +641,27 @@ mail_health() {
     local now old=0 n=0 b="" bl="" why ml="${ZFS_MAIL_LOG:-/var/log/mail.log}" t
     command -v postqueue >/dev/null 2>&1 || { echo "UNKNOWN: this host runs $(mta_name), not postfix -- only postfix is watched"; return 3; }
     now=$(date +%s)
+    # The queue is read whole and its exit status kept (REV-20261212-B12 F1): a queue that
+    # cannot be read, or a line of it without an arrival time, is "cannot tell", never an
+    # empty queue. An empty queue is postqueue -j printing nothing with rc 0.
+    local q qn
+    if ! q=$(postqueue -j 2>/dev/null); then
+        echo "UNKNOWN: the mail queue could not be read (postqueue -j failed)"; return 3
+    fi
+    qn=$(printf '%s\n' "$q" | grep -c '[^[:space:]]')
     while IFS= read -r t; do
         n=$((n + 1)); [ $((now - t)) -ge 3600 ] && old=$((old + 1))
-    done < <(postqueue -j 2>/dev/null | sed -n 's/.*"arrival_time": *\([0-9][0-9]*\).*/\1/p')
-    if command -v journalctl >/dev/null 2>&1; then
-        b=$(journalctl -u 'postfix*' --since "$(date -d '-24 hours' '+%F %T')" -o cat 2>/dev/null | grep -E 'status=(bounced|sent)')
+    done < <(printf '%s\n' "$q" | sed -n 's/.*"arrival_time": *\([0-9][0-9]*\).*/\1/p')
+    if [ "$n" -ne "$qn" ]; then
+        echo "UNKNOWN: $qn queue entr(ies), $n with an arrival time -- postqueue -j output not understood"; return 3
+    fi
+    # Refusals: the journal, else the mail log. Neither readable is "cannot tell".
+    local src=0 jo
+    if command -v journalctl >/dev/null 2>&1 && jo=$(journalctl -u 'postfix*' --since "$(date -d '-24 hours' '+%F %T')" -o cat 2>/dev/null); then
+        src=1; b=$(printf '%s\n' "$jo" | grep -E 'status=(bounced|sent)')
     fi
     if [ -z "$b" ] && [ -r "$ml" ]; then
+        src=1
         b=$(tail -n 5000 "$ml" 2>/dev/null | awk -v d1="$(LC_ALL=C date '+%b %e')" -v d2="$(LC_ALL=C date -d '-1 day' '+%b %e')" 'index($0, d1)==1 || index($0, d2)==1' | grep -E 'status=(bounced|sent)')
     fi
     # Refusals AFTER the last message that did leave (sent, not local): a route fixed and
@@ -646,6 +678,9 @@ mail_health() {
         why=$(mail_queue_reasons | head -1)
         echo "WAITING: $old mail(s) in the queue over 1 h${why:+ -- $why}"
         return 1
+    fi
+    if [ "$src" -eq 0 ]; then
+        echo "UNKNOWN: neither the postfix journal nor $ml could be read -- refusals cannot be checked"; return 3
     fi
     echo "OK: nothing refused in 24 h, ${n} in the queue, none over 1 h"
     return 0

@@ -19892,31 +19892,58 @@ cmd_mail() {
     if [ "$yes" != 1 ]; then echo "plan only -- nothing changed; add --yes to apply"; return 0; fi
     [ "$(id -u)" -eq 0 ] || die "mail set: changing the mail route and the host settings requires root"
 
-    local rc=0 route=0
-    if [ -n "$n_to" ]; then settings_set alerts.email "$n_to" || { warn "could not write alerts.email"; return 1; }; log "recipient: $n_to"; fi
-    if [ -n "$n_relay" ] || [ -n "$n_login" ]; then
-        route=1
-        if [ "$e_relay" = - ]; then
-            # One transaction: the relay off and, when given, the sender (lab 2026-12-12:
-            # relay=- from=- left the sender behind).
-            mail_postfix_saved mail_relay_off "$n_from" || rc=1
-        else
-            command -v postconf >/dev/null 2>&1 || die "mail set: postfix is not installed here -- run deploy.sh --smtp-relay=$e_relay once (it installs postfix); nothing changed"
-            SMTP_RELAY="$e_relay"; SMTP_USER="$e_login"; SMTP_FROM="$e_from"; SMTP_PASSWORD=""
-            if [ -n "$SMTP_USER" ]; then
-                IFS= read -r SMTP_PASSWORD < "$pwf" 2>/dev/null || [ -n "$SMTP_PASSWORD" ] || die "mail set: cannot read the password from $pwf"
-                case "$SMTP_PASSWORD" in *[[:cntrl:]]*) die "mail set: the password contains a control character" ;; esac
-            fi
-            smtp_relay_setup || rc=1
-            SMTP_PASSWORD=""
-            # smtp_relay_setup only ever SETS a sender; from=- removes it after.
-            [ "$rc" = 0 ] && [ "$n_from" = - ] && { mail_postfix_saved mail_sender_set - || rc=1; }
-        fi
-    elif [ -n "$n_from" ]; then
-        route=1
-        mail_postfix_saved mail_sender_set "$n_from" || rc=1
+    # One transaction (REV-20261212-B12 F2). First everything that can refuse, before anything
+    # is written: postfix present, the password readable, the relay reachable. Then one copy of
+    # the postfix files, the route, and the recipient LAST; any failure after the copy puts the
+    # files back, so a refused route never leaves a changed recipient behind.
+    local rc=0 route=0 txn=""
+    { [ -n "$n_relay" ] || [ -n "$n_login" ] || [ -n "$n_from" ]; } && route=1
+    local relay_on=0; [ "$route" = 1 ] && { [ -n "$n_relay" ] || [ -n "$n_login" ]; } && [ "$e_relay" != - ] && relay_on=1
+    if [ "$route" = 1 ]; then
+        command -v postconf >/dev/null 2>&1 || die "mail set: postfix is not installed here -- run deploy.sh --smtp-relay=$e_relay once (it installs postfix); nothing changed"
     fi
-    [ "$rc" = 0 ] || { warn "mail set: the mail route was NOT changed"; return 1; }
+    SMTP_PASSWORD=""
+    if [ "$relay_on" = 1 ]; then
+        if [ -n "$e_login" ]; then
+            IFS= read -r SMTP_PASSWORD < "$pwf" 2>/dev/null || [ -n "$SMTP_PASSWORD" ] || die "mail set: cannot read the password from $pwf -- nothing changed"
+            case "$SMTP_PASSWORD" in *[[:cntrl:]]*) die "mail set: the password contains a control character -- nothing changed" ;; esac
+        fi
+        local r_host="${e_relay%%:*}" r_port=587
+        case "$e_relay" in *:*) r_port="${e_relay#*:}" ;; esac
+        smtp_port_open "$r_host" "$r_port" || die "mail set: cannot open a connection to $r_host:$r_port from this host (firewall, wrong port or name?) -- nothing changed"
+    fi
+    if [ "$route" = 1 ]; then
+        txn=$(mail_postfix_snapshot) || { SMTP_PASSWORD=""; warn "mail set: nothing changed"; return 1; }
+        if [ -n "$n_relay" ] || [ -n "$n_login" ]; then
+            if [ "$e_relay" = - ]; then
+                # The relay off and, when given, the sender (lab 2026-12-12: relay=- from=- left
+                # the sender behind).
+                mail_postfix_saved mail_relay_off "$n_from" || rc=1
+            else
+                SMTP_RELAY="$e_relay"; SMTP_USER="$e_login"; SMTP_FROM="$e_from"
+                smtp_relay_setup || rc=1
+                # smtp_relay_setup only ever SETS a sender; from=- removes it after.
+                [ "$rc" = 0 ] && [ "$n_from" = - ] && { mail_postfix_saved mail_sender_set - || rc=1; }
+            fi
+        else
+            mail_postfix_saved mail_sender_set "$n_from" || rc=1
+        fi
+    fi
+    SMTP_PASSWORD=""
+    if [ "$rc" = 0 ] && [ -n "$n_to" ]; then
+        if settings_set alerts.email "$n_to"; then log "recipient: $n_to"
+        else warn "could not write alerts.email"; rc=1; fi
+    fi
+    if [ "$rc" != 0 ]; then
+        if [ -z "$txn" ]; then
+            warn "mail set: nothing changed"
+        elif mail_postfix_restore "$txn"; then
+            warn "mail set: nothing changed -- the mail route is back as it was (files from $txn); the recipient was not changed"
+        else
+            warn "mail set: FAILED, and the postfix files could not all be put back -- restore them by hand from $txn; the recipient was not changed"
+        fi
+        return 1
+    fi
     if [ "$route" = 1 ] || [ -n "$n_to" ]; then
         to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
         command -v mail >/dev/null 2>&1 && { MAIL_PROBE_WAIT=30 alert_delivery_probe "$to" || rc=1; }

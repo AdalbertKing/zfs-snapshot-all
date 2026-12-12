@@ -45,7 +45,7 @@ MAIL_SRC="${MAIL_SRC:-$(dirname "$DEPLOY_SRC")/lib-mail.sh}"; [ -r "$MAIL_SRC" ]
 for fn in mta_present mta_name mail_queue_depth alert_delivery_verdict alert_delivery_probe \
           smtp_relay_args_check mail_queue_reasons mail_reason_hint mail_queue_explain mail_dispatch_result \
           smtp_port_open smtp_read_password smtp_relay_preflight smtp_relay_setup mail_effective_recipient smtp_sender_rewrite \
-          mail_route_read mail_postfix_saved mail_sender_set mail_relay_off mail_health; do
+          mail_route_read mail_postfix_snapshot mail_postfix_restore mail_postfix_saved mail_sender_set mail_relay_off mail_health; do
     eval "$(product_fn "$MAIL_SRC" "$fn")"
 done
 
@@ -4129,6 +4129,49 @@ if [ "$B12_RC" = 1 ] && [ "$B12_OKH" = 1 ]; then
     ok "B12 mail_health: a refusal followed by a local delivery (relay=local) stays BOUNCED"
 else
     bad "B12 mail_health: a refusal followed by a local delivery (relay=local) stays BOUNCED" "rc=$B12_RC line: $B12_H"
+fi
+
+# F1 of the B12 review: a queue or a log that cannot be read is "cannot tell" (rc 3), never OK.
+b12_h2() {   # <postqueue body> <journalctl body> <mail log path> -> B12_H, B12_RC
+    B12_H=$( (
+        _pq="$1"; _jr="$2"; postqueue() { eval "$_pq"; }
+        journalctl() { eval "$_jr"; }
+        ZFS_MAIL_LOG="$3" mail_health; echo "rc=$?"
+    ) 2>&1 )
+    B12_RC=$(printf '%s\n' "$B12_H" | sed -n 's/^rc=//p' | tail -1); B12_H=$(printf '%s\n' "$B12_H" | head -1)
+}
+# the reviewer's reproduction: postqueue and journalctl fail, no log
+b12_h2 'return 1' 'return 1' /nonexistent
+if [ "$B12_RC" = 3 ] && case "$B12_H" in UNKNOWN:*) true ;; *) false ;; esac; then
+    ok "B12 F1 mail_health: postqueue fails -> rc 3 'UNKNOWN', not OK"
+else
+    bad "B12 F1 mail_health: postqueue fails -> rc 3 'UNKNOWN', not OK" "rc=$B12_RC line: $B12_H"
+fi
+b12_h2 ':' 'return 1' /nonexistent
+if [ "$B12_RC" = 3 ] && case "$B12_H" in *"refusals cannot be checked"*) true ;; *) false ;; esac; then
+    ok "B12 F1 mail_health: empty queue but neither journal nor log readable -> rc 3"
+else
+    bad "B12 F1 mail_health: empty queue but neither journal nor log readable -> rc 3" "rc=$B12_RC line: $B12_H"
+fi
+b12_h2 "echo '{\"queue_name\": \"deferred\", \"queue_id\": \"A1\"}'" ':' /nonexistent
+if [ "$B12_RC" = 3 ] && case "$B12_H" in *"not understood"*) true ;; *) false ;; esac; then
+    ok "B12 F1 mail_health: a queue line without arrival_time -> rc 3 'not understood'"
+else
+    bad "B12 F1 mail_health: a queue line without arrival_time -> rc 3 'not understood'" "rc=$B12_RC line: $B12_H"
+fi
+# controls: a valid empty queue with a readable (empty) journal stays OK; an old mail with no
+# log is still WAITING (rc 1), not hidden behind "cannot tell"
+b12_h2 ':' ':' /nonexistent
+if [ "$B12_RC" = 0 ] && case "$B12_H" in OK:*) true ;; *) false ;; esac; then
+    ok "B12 F1 mail_health: control -- an empty queue and a readable journal -> rc 0 OK"
+else
+    bad "B12 F1 mail_health: control -- an empty queue and a readable journal -> rc 0 OK" "rc=$B12_RC line: $B12_H"
+fi
+b12_h2 "echo '{\"queue_id\": \"A1\", \"arrival_time\": $((B12_NOW - 7200))}'" 'return 1' /nonexistent
+if [ "$B12_RC" = 1 ] && case "$B12_H" in WAITING:*) true ;; *) false ;; esac; then
+    ok "B12 F1 mail_health: control -- an old mail with no log readable -> rc 1 WAITING"
+else
+    bad "B12 F1 mail_health: control -- an old mail with no log readable -> rc 1 WAITING" "rc=$B12_RC line: $B12_H"
 fi
 
 # g: the window's wording names F10; the default wording is unchanged

@@ -36,7 +36,12 @@ when they change how the tool is used.
   is shown: delivered, refused with the server's reason and what to change, or waiting. Until now a
   relay needed `deploy.sh --smtp-relay` on a terminal.
 - A red "MAIL IS NOT GETTING OUT (F10)" (Polish: "POCZTA NIE WYCHODZI") on the GUI's top bar when a mail was refused since the last one
-  that got out (24 h) or waits in the queue over an hour (`zfs-backup.sh mail health`).
+  that got out (24 h) or waits in the queue over an hour (`zfs-backup.sh mail health`). A queue that
+  cannot be read, or a host where neither postfix's journal nor the mail log can be read, is
+  "cannot tell" (rc 3), never "fine".
+- A change of recipient and relay is one step: the password, postfix and the relay's port are
+  checked before anything is written, the recipient is written last, and any failure puts the
+  postfix files back, so a refused relay never leaves alerts going to a new address.
 - `deploy.sh`'s mail checks and `--smtp-relay` moved to `lib-mail.sh`, shared with the window;
   unchanged for `deploy.sh`. A relay switched off (`relay=-`) also puts TLS back to opportunistic.
 

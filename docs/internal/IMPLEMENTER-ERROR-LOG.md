@@ -214,7 +214,7 @@ A guard in front of an irreversible step refuses on its own failure, and a value
 written into a cron line is checked against a whitelist of characters, from the first
 version -- not after the review.
 
-*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`), E176 (a fourth time: a Python script saved to the scratchpad and run as a file, which the hook does not see), E177 (`sed -i` on three call sites the same day).*
+*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`), E176 (a fourth time: a Python script saved to the scratchpad and run as a file, which the hook does not see), E177 (`sed -i` on three call sites the same day), E178 (whole suites after every edit of one section; `sed -i` on tests).*
 
 ### R17 — On production a test has no lasting effect; on the lab it does not nest ZFS
 
@@ -2400,6 +2400,25 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E178 — whole suites in every round of B13 and B12; `sed -i` on tests again (2026-12-12, R5 of section 1, R16.4, repeat)
+
+**Genesis.** In B13 and the B12 round 2, every fix was followed by a full `zfsbackup` suite run
+(about 1290 cases, 10-25 min) and a full `alertmail` run. The edit touched one section each time
+(`only=B13`, `only=B12` would have done). Two of these reruns were spent on my own test-stub
+bugs (`$3` under `set -u`; `$1` inside a stub), and a cut-out would have caught both in seconds.
+A redundant full run on a second host was started to look into two `delrel` failures that the
+diff does not touch. The Owner: "naprawdę każda poprawka wymaga armii suit, które nic nie
+wnoszą?" Also `sed -i` was used on `test/*/run.sh` three times (stub quoting, a load list, a
+helper).
+
+**Cause.** "Green" was treated as "the whole suite after every edit" instead of the rule:
+`only=<word>` while working, and the dependency graph (the dispatched matrix) once on the final
+head. Each failure got its own full rerun instead of a cut-out first.
+
+**Rule.** Section 1, R5, unchanged: run the cut-out locally first, then `only=<word>` on the lab,
+then the matrix once. A failure in a section the diff does not touch goes to the matrix and the PR
+note, not to another full run. R16.4: test files are code; use Edit.
 
 ### E177 — `sed -i` on code, the same day as E176 (2026-12-10, R16.4, repeat)
 
