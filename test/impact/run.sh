@@ -364,14 +364,28 @@ rm -rf "$HK"
 # coverage check red. A merge call passes only for one endpoint, bound to the checked head by
 # the payload's sha, with coverage SUCCESS and every other check green (PR #1614 review).
 MGH="$REPO/.claude/hooks/merge-on-green.sh"; HM="$(mktemp -d)"
-printf '#!/bin/bash\ncase "$2" in pulls/*) cat "%s/pr.json" ;; *check-runs*) cat "%s/runs.json" ;; esac\n' "$HM" "$HM" > "$HM/api"
+# The stand-in serves check runs page by page (`?page=N`, 30 a page, as GitHub); a page with
+# no file is a failed read.
+printf '#!/bin/bash\ncase "$2" in pulls/*) cat "%s/pr.json" ;; *check-runs*page=*) cat "%s/runs${2##*page=}.json" ;; *) exit 1 ;; esac\n' "$HM" "$HM" > "$HM/api"
 echo '{"head":{"sha":"5eedf00d"}}' > "$HM/pr.json"; echo '{"merge_method":"merge","sha":"5eedf00d"}' > "$HM/m.json"
 echo '{"merge_method":"merge","sha":"0ldhead0"}' > "$HM/old.json"; echo '{"merge_method":"merge"}' > "$HM/nosha.json"
-mg_runs() {   # <total_count> <name:status:conclusion>...
-    local t=$1 sep="" x; shift; printf '{"total_count":%s,"check_runs":[' "$t" > "$HM/runs.json"
-    for x in "$@"; do printf '%s{"name":"%s","status":"%s","conclusion":%s}' "$sep" "${x%%:*}" "$(echo "$x" | cut -d: -f2)" \
-        "$(c=$(echo "$x" | cut -d: -f3); [ "$c" = null ] && echo null || echo "\"$c\"")" >> "$HM/runs.json"; sep=,; done
-    echo ']}' >> "$HM/runs.json"
+mg_runs() {   # <total_count> <name:status:conclusion>...  -> runs1.json.. (30 a page) + one empty page
+    local t=$1 sep="" x i=0 p=1; shift; rm -f "$HM"/runs*.json
+    printf '{"total_count":%s,"check_runs":[' "$t" > "$HM/runs1.json"
+    for x in "$@"; do
+        if [ "$i" -gt 0 ] && [ $((i % 30)) -eq 0 ]; then
+            echo ']}' >> "$HM/runs$p.json"; p=$((p + 1)); sep=""
+            printf '{"total_count":%s,"check_runs":[' "$t" > "$HM/runs$p.json"
+        fi
+        i=$((i + 1))
+        printf '%s{"id":%s,"head_sha":"5eedf00d","name":"%s","status":"%s","conclusion":%s}' "$sep" "$i" "${x%%:*}" \
+            "$(echo "$x" | cut -d: -f2)" "$(c=$(echo "$x" | cut -d: -f3); [ "$c" = null ] && echo null || echo "\"$c\"")" >> "$HM/runs$p.json"; sep=,
+    done
+    echo ']}' >> "$HM/runs$p.json"; printf '{"total_count":%s,"check_runs":[]}\n' "$t" > "$HM/runs$((p + 1)).json"
+}
+mg_many() {   # <n green> <last run>: n "suite k" runs, then the given one (a push + a matrix)
+    local k a=(); for k in $(seq 1 "$1"); do a+=("suite $k:completed:success"); done
+    mg_runs $(( $1 + 1 )) "${a[@]}" "$2"
 }
 mg_rc() { printf '{"tool_input":{"command":%s}}' "$1" | MERGE_GUARD_API="$HM/api" bash "$MGH" >/dev/null 2>&1; echo $?; }
 MCOV="review coverage since the published release"; MCMD="\"./test/gh-api.sh PUT pulls/1611/merge $HM/m.json\""
@@ -400,8 +414,29 @@ mg_runs 2 "syntax:in_progress:null" "$MCOV:completed:success"
 check "merge hook: a check still running -> refused" "2" "$(mg_rc "$MCMD")"
 mg_runs 1 "syntax:completed:success"
 check "merge hook: no coverage check yet (CI not scheduled) -> refused" "2" "$(mg_rc "$MCMD")"
+# #1659 (2026-12-12): push gates + a dispatched matrix = 120 runs, all green, refused because
+# only the first page was read. Every page is read now; a hole in the pages still refuses.
+mg_many 119 "$MCOV:completed:success"
+check "merge hook: 120 runs on 4 pages, all green, coverage on the last page -> allowed (#1659)" "0" "$(mg_rc "$MCMD")"
+mg_many 119 "late:completed:failure"
+check "merge hook: 120 runs, coverage nowhere, a red run on page 4 -> refused" "2" "$(mg_rc "$MCMD")"
+mg_runs 120 $(for k in $(seq 1 89); do printf 'suite%s:completed:success ' "$k"; done) "late:in_progress:null" \
+    $(for k in $(seq 1 29); do printf 'more%s:completed:success ' "$k"; done) "$MCOV:completed:success"
+check "merge hook: 120 runs, one still running on page 3 -> refused" "2" "$(mg_rc "$MCMD")"
+mg_many 119 "$MCOV:completed:failure"
+check "merge hook: 120 runs, the coverage check red on page 4 -> refused" "2" "$(mg_rc "$MCMD")"
+mg_many 119 "$MCOV:completed:success"; rm "$HM/runs3.json"
+check "merge hook: page 3 of 4 cannot be read -> refused" "2" "$(mg_rc "$MCMD")"
+mg_many 119 "$MCOV:completed:success"; cp "$HM/runs1.json" "$HM/runs2.json"
+check "merge hook: page 2 repeats page 1 (ids twice) -> refused" "2" "$(mg_rc "$MCMD")"
+mg_many 119 "$MCOV:completed:success"; sed -i 's/"total_count":120/"total_count":121/' "$HM/runs2.json"
+check "merge hook: the pages disagree on total_count -> refused" "2" "$(mg_rc "$MCMD")"
+mg_many 119 "$MCOV:completed:success"; sed -i 's/"head_sha":"5eedf00d"/"head_sha":"0ldhead0"/' "$HM/runs2.json"
+check "merge hook: page 2 holds runs of another head -> refused" "2" "$(mg_rc "$MCMD")"
 mg_runs 120 "syntax:completed:success" "$MCOV:completed:success"
-check "merge hook: more check runs than one page -> refused" "2" "$(mg_rc "$MCMD")"
+check "merge hook: total_count 120 but 2 runs listed (pages missing) -> refused" "2" "$(mg_rc "$MCMD")"
+mg_many 119 "$MCOV:completed:success"; echo 'not json' > "$HM/runs2.json"
+check "merge hook: a page that is not JSON -> refused" "2" "$(mg_rc "$MCMD")"
 : > "$HM/pr.json"
 check "merge hook: the Pull Request cannot be read -> refused" "2" "$(mg_rc "$MCMD")"
 rm -rf "$HM"
