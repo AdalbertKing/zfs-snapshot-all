@@ -350,7 +350,7 @@ only the diff to the newest, or the engine's choice; it says nothing once the la
 gone and the bookmark is left). A replica's first copy starts at the newest snapshot, so older ones
 are not on the medium; later snapshots arrive with the next runs. `--first-copy=second-oldest` (with
 `--passive`; in the GUI "Collector copy with full history") starts it at each dataset's second-oldest
-snapshot instead, when that one is a weekly, monthly or yearly one; the next run brings the rest, and
+snapshot instead, when that one is a weekly, monthly or yearly one; a second pass in the same run brings the rest, and
 only the oldest is left out. The plan says where the medium's history starts.
 `migrate-nocopy [--plan]` (root; deploy runs it at every update): a snapshots-only local relationship
 installed before 1.0.48 gets a blank `dst =` and a re-rendered cron, so a `[defaults] dst` cannot turn

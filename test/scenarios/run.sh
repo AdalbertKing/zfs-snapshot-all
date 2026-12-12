@@ -774,9 +774,11 @@ check "parent without -r/-R: by hand a WARNING, in a job a note" "1 0|0 1" \
 #     Contract: hold-tag.
 # ============================================================================
 # B17 (#204, owner 2026-12-08): --first-copy=second-oldest -- the first copy starts
-# at the second-oldest snapshot when it is a weekly/monthly/yearly one; the next run
-# carries the rest with -I; the oldest never reaches the target. A daily second-oldest
-# keeps the newest-first rule (S8).
+# at the second-oldest snapshot when it is a weekly/monthly/yearly one; a second pass
+# of the SAME run carries the rest with -I (#D11, owner 2026-12-12: "dwa przebiegi jeden
+# po drugim" -- before, the medium held only the second-oldest until the next run while
+# the replica's status said OK); the oldest never reaches the target. A daily
+# second-oldest keeps the newest-first rule (S8).
 # ============================================================================
 scenario "S8b a replica with full history starts at the second-oldest snapshot" "passive pickup -e -M --first-copy=second-oldest"
 
@@ -785,9 +787,21 @@ mk "$S8B"
 s8b_list() { zfs list -H -o name -t snapshot -s createtxg -d1 "$ROOT/s8brep/$1" 2>/dev/null | sed 's/.*@//' | xargs; }
 for _s in automated_monthly_1 automated_weekly_1 automated_daily_1 automated_daily_2; do zfs snapshot "$S8B@$_s"; done
 "$SNAPGET" -v 1 -e -M --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8brep" >"$TMPD/s8b.log" 2>&1
-check "the first copy succeeds and holds only the second-oldest (a weekly)" "0:automated_weekly_1" "$?:$(s8b_list "$S8B")"
+check "#D11 one run: the first copy starts at the second-oldest (a weekly) and its second pass carries the rest; the oldest never arrives" \
+      "0:automated_weekly_1 automated_daily_1 automated_daily_2:1" \
+      "$?:$(s8b_list "$S8B"):$(grep -c 'second pass: the rest with -I up to the newest' "$TMPD/s8b.log")"
 "$SNAPGET" -v 1 -e -M --first-copy=second-oldest -E __replicate_ "$S8B" "$ROOT/s8brep" >>"$TMPD/s8b.log" 2>&1
-check "...the next run carries the rest; the oldest never arrives" "0:automated_weekly_1 automated_daily_1 automated_daily_2" "$?:$(s8b_list "$S8B")"
+check "...the next run has nothing left to carry and makes no second pass" "0:automated_weekly_1 automated_daily_1 automated_daily_2:1" \
+      "$?:$(s8b_list "$S8B"):$(grep -c 'second pass: the rest with -I up to the newest' "$TMPD/s8b.log")"
+# #D11 as on site-B: -R over a parent whose child carries the history (the replica line
+# is "-e -M -R --first-copy=second-oldest"). The child ends the run at its newest too.
+S8R="$ROOT/s8rsrc"
+mk "$S8R"; mk "$S8R/vm"
+for _s in automated_monthly_1 automated_weekly_1 automated_daily_1 automated_daily_2; do zfs snapshot "$S8R/vm@$_s"; done
+"$SNAPGET" -v 1 -e -M -R --first-copy=second-oldest -E __replicate_ "$S8R" "$ROOT/s8rrep" >"$TMPD/s8r.log" 2>&1
+check "#D11 -R: the child's one run ends at its newest; the oldest never arrives" \
+      "0:automated_weekly_1 automated_daily_1 automated_daily_2" \
+      "$?:$(zfs list -H -o name -t snapshot -s createtxg -d1 "$ROOT/s8rrep/$S8R/vm" 2>/dev/null | sed 's/.*@//' | xargs)"
 S8C="$ROOT/s8csrc"
 mk "$S8C"
 for _s in automated_daily_1 automated_daily_2 automated_daily_3; do zfs snapshot "$S8C@$_s"; done

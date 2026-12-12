@@ -437,7 +437,7 @@ as before); the GUI sends --replace with its whole form:
                                     never reach it. second-oldest ("with full history"):
                                     the first copy starts at each dataset's second-
                                     oldest snapshot (weekly, monthly or yearly; else the
-                                    newest), the rest follows on the next run; the
+                                    newest), the rest follows in the same run; the
                                     oldest is left out (B17, #204).
                                     [--notify=TEXT] [--plan|--install] [--yes]
                                     [--monitor-warn=9d --monitor-crit=14d] -- by default
@@ -9568,7 +9568,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
                                *) die "add-replica: --history=$history -- expected 'all' (every snapshot in between, the default), 'newest' (only the diff to the newest) or 'auto:N' (let the engine decide, measured in this dataset's own snapshot intervals). It only matters when a common snapshot survived: once retention has eaten it, the bookmark anchors a single diff whatever this says." ;;
                            esac ;;
             # B17 (#204): the replica "with full history" -- its first copy starts at the
-            # second-oldest snapshot, the history follows on the next run (snapget.sh).
+            # second-oldest snapshot, the history follows in a second pass of the same run (snapget.sh, #D11).
             --first-copy=*) first_copy="${a#*=}"
                            case "$first_copy" in
                                newest|second-oldest) ;;
@@ -9806,7 +9806,7 @@ cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [.
                 END { print n, d, o }')
         done
         if [ "$first_copy" = second-oldest ]; then
-            echo ">>> history: each dataset's first copy starts at its second-oldest snapshot (a weekly, monthly or yearly one; otherwise the newest). Its oldest is left out; the rest of its history follows on the next run."
+            echo ">>> history: each dataset's first copy starts at its second-oldest snapshot (a weekly, monthly or yearly one; otherwise the newest). Its oldest is left out; the rest of its history follows in a second pass of the same run."
         elif [ "$(( _hn - _hd ))" -gt 0 ] && [ -n "$_ho" ]; then
             echo ">>> history: the first copy is each dataset's newest snapshot -- the history on the medium starts there. The $(( _hn - _hd )) older snapshot(s) on the source (the oldest from $(date -d "@$_ho" '+%Y-%m-%d' 2>/dev/null)) do not reach it. --first-copy=second-oldest takes them, except each dataset's oldest."
         fi
