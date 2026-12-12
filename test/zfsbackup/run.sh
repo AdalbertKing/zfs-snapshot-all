@@ -15155,6 +15155,75 @@ if [ "$AE" = "new@x.pl immediate 7200 80" ] && [ "$AE2" = "env@x.pl" ]; then
 else
     bad "settings: alert-env.sh precedence" "got: $AE / $AE2"
 fi
+# B12 (REV-20261212-B12): `mail set` argument handling and the plan. Without --yes nothing
+# runs and no root is needed; the route reader and the health line are stubbed. die exits
+# the subshell, so the output is captured with 2>&1 and the rc is printed after it.
+# smtp_relay_setup is stubbed to leave a marker: the plan must not call it; the control
+# (root stubbed, --yes) shows the marker CAN appear, so its absence in the plan means something.
+printf '[alerts]\nemail = a@b.pl\n' > "$ST/mail.ini"
+MAIL_ROOT=0
+mail_run() {   # <args...> -> output, then a line rc=N
+    local o rc
+    o=$( ( SETTINGS_FILE="$ST/mail.ini" CLIENTS_DIR="$DR/clients"
+           . "$ZFSBACKUP"
+           if [ "$MAIL_ROOT" = 1 ]; then id() { [ "${1:-}" = -u ] && { echo 0; return 0; }; command id "$@"; }; fi
+           mail_route_read() { printf -- '-\n-\n-\n'; }
+           mail_health() { echo "OK: x"; return 0; }
+           postconf() { return 0; }
+           alert_delivery_probe() { return 0; }
+           smtp_relay_setup() { : > "$ST/relay-setup.called"; return 0; }
+           cmd_mail "$@" ) 2>&1 ); rc=$?
+    printf '%s\nrc=%s\n' "$o" "$rc"
+}
+rm -f "$ST/relay-setup.called"
+BM1=$(mail_run set login=acct@x.example)
+if printf '%s' "$BM1" | grep -qF 'needs a relay' && printf '%s' "$BM1" | grep -qx 'rc=1'; then
+    ok "B12 mail set: a login without a relay is refused ('needs a relay')"
+else
+    bad "B12 mail set: a login without a relay is refused" "$BM1"
+fi
+BM2=$(mail_run set relay=smtp.x.example:587 login=acct@x.example)
+if printf '%s' "$BM2" | grep -qF -- '--password-file' && printf '%s' "$BM2" | grep -qx 'rc=1'; then
+    ok "B12 mail set: a login without --password-file is refused"
+else
+    bad "B12 mail set: a login without --password-file is refused" "$BM2"
+fi
+BM3=$(mail_run set 'relay=bad host')
+if printf '%s' "$BM3" | grep -qF 'is not a host name' && printf '%s' "$BM3" | grep -qx 'rc=1'; then
+    ok "B12 mail set: relay='bad host' is refused ('is not a host name')"
+else
+    bad "B12 mail set: relay='bad host' is refused" "$BM3"
+fi
+BM4=$(mail_run set relay=smtp.x.example:587 from=zfs@x.example)
+if printf '%s' "$BM4" | grep -qF 'plan only' && printf '%s' "$BM4" | grep -qF 'relay      - -> smtp.x.example:587' \
+   && printf '%s' "$BM4" | grep -qx 'rc=0' && [ ! -e "$ST/relay-setup.called" ]; then
+    ok "B12 mail set: a plan without --yes prints the relay change and does not call smtp_relay_setup"
+else
+    bad "B12 mail set: a plan without --yes prints the relay change and does not call smtp_relay_setup" "$BM4" "marker: $(ls "$ST" | grep relay-setup)"
+fi
+# control: the same arguments with --yes (root stubbed) DO reach smtp_relay_setup
+MAIL_ROOT=1; BM4C=$(mail_run set relay=smtp.x.example:587 from=zfs@x.example --yes); MAIL_ROOT=0
+if [ -e "$ST/relay-setup.called" ]; then
+    ok "B12 mail set: control -- with --yes (root stubbed) smtp_relay_setup is called, so the plan's absence of it is real"
+else
+    bad "B12 mail set: control -- with --yes smtp_relay_setup is called" "$BM4C"
+fi
+rm -f "$ST/relay-setup.called"
+BM5=$(mail_run set to=a@b.example to=c@d.example)
+if printf '%s' "$BM5" | grep -qF 'given twice' && printf '%s' "$BM5" | grep -qx 'rc=1'; then
+    ok "B12 mail set: the same key twice is refused ('given twice')"
+else
+    bad "B12 mail set: the same key twice is refused" "$BM5"
+fi
+BM6=$(mail_run --tsv)
+if [ "$(printf '%s\n' "$BM6" | grep -v '^rc=' | grep -c .)" = 5 ] \
+   && [ "$(printf '%s\n' "$BM6" | grep -v '^rc=' | cut -f1 | paste -sd, -)" = "to,from,relay,login,health" ] \
+   && printf '%s\n' "$BM6" | grep -qxF "$(printf 'to\ta@b.pl')" \
+   && printf '%s\n' "$BM6" | grep -qxF "$(printf 'health\tOK: x')" && printf '%s' "$BM6" | grep -qx 'rc=0'; then
+    ok "B12 mail --tsv: five rows -- to, from, relay, login, health -- with the recipient from the settings and the health line"
+else
+    bad "B12 mail --tsv: five rows -- to, from, relay, login, health" "$BM6"
+fi
 rm -rf "$ST"
 # U20 (owner 2026-10-19, g3-bc): add-source on a MIRROR -- activation measures the
 # committed scope against RUX_SOURCE's dataset list, so the list must follow the scope
