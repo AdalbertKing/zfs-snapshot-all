@@ -1129,7 +1129,12 @@ while :; do
             wt --title "$(T 'Polecenie odmówiło -- nic nie zmieniono')" --msgbox "$(tail -3 "$TMPD/fp.err")" 10 "$W"; continue 2; }
         # #D10 (site-B 2026-12-11): krótka retencja jest na całą relację. Dataset bez archiwum
         # (kopii pasywnej na tym hoście) zostałby z N godzinami historii -- odmowa z nazwą.
-        _fpun="$(fp_unarchived "$(cut -f5 "$TMPD/st.tsv" | tr ',' ' ')")"
+        # REV-20261211-B08 F3: bez dowodu (rc != 0) odmowa, zanim cokolwiek trafi do set-tiers.
+        _fprc=0; _fpun="$(fp_unarchived "$(cut -f5 "$TMPD/st.tsv" | tr ',' ' ')")" || _fprc=$?
+        if [ "$_fprc" -ne 0 ]; then
+            wt --title "$(T 'Krótka retencja źródła -- odmowa')" --msgbox "$(T 'Nie da się sprawdzić, czy datasety relacji mają archiwum (status --json nieczytelny albo niepełny). Bez tego dowodu krótka retencja mogłaby skasować jedyną historię. Nic nie zmieniono.')" 10 "$W"
+            continue 2
+        fi
         if [ -n "$_fpun" ]; then
             wt --title "$(T 'Krótka retencja źródła -- odmowa')" --msgbox "$(Tv 'Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\n\n  $_fpun\n\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.' '$_fpun' "$_fpun" '$FP_ANS' "$FP_ANS")" 14 "$W"
             continue 2

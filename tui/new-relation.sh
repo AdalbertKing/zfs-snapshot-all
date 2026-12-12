@@ -1495,7 +1495,8 @@ summary_text() {
         echo "$(Tv 'Źródło: krótka retencja $FASTPRUNE h -- każda migawka żyje tyle godzin, czyszczenie co godzinę; bez monitorów szczebli rzadszych niż $FASTPRUNE h -- ich wiek pilnuje archiwum. Bez kopii pasywnej na kolektorze starszych migawek nie będzie nigdzie.' '$FASTPRUNE' "$FASTPRUNE")"
         # Warunek uczciwości (projekt fastprune): archiwum = kopia pasywna NA TYM HOŚCIE, której
         # źródło obejmuje te datasety (replika pvesr ląduje pod tą samą nazwą).
-        local _arc _un; _arc="$(fp_archives)"; _un="$(fp_unarchived "${B_ROOT[*]}")"
+        # REV-20261211-B08 F3: archiwum nieudowodnione (rc != 0) = żadnego -- wszystkie wypisane.
+        local _arc _un; _arc="$(fp_archives)"; _un="$(fp_unarchived "${B_ROOT[*]}")" || { _un="${B_ROOT[*]}"; _un="${_un// /, }"; }
         [ -z "$_arc" ] || echo "$(Tv 'Archiwum na tym hoście: $_arc (kopia pasywna).' '$_arc' "$_arc")"
         # #D10: per dataset -- przy mieszanej relacji (rpool/data z archiwum, rpool/ROOT bez) plan
         # mówił "Archiwum: ..." i milczał o tym, który dataset zostanie z N godzinami historii.
