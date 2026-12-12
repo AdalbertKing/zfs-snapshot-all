@@ -185,9 +185,9 @@ A suite result for a code tree is produced once, at release too; the gates rerun
      = `remote` owed: run `test/remote/run.sh` by hand, its result line in the PR body);
    - a diff that selects no suite is green on the gates alone: no dispatch, no battery.
 
-- **During a round** only the edited suite runs, or its sections
-  (`./test/remote-suite.sh <suite> <ref> [only=<word>]`). The whole selection runs once, on the
-  final head. `SLOW` (over 600 s) is a defect to measure, not to wait on.
+- **During a round:** the cut-out case first, then only the edited sections (`remote-suite.sh
+  <suite> <ref> only=<word>`); the whole selection once, on the final head. A failure the diff does
+  not reach is settled by that run, never by a rerun. `SLOW` (over 600 s) is a defect to measure.
 - **Negative control:** the new test against the old code, in the cheapest form that shows the
   failure; one line: old SHA, case, the failure seen. Lane D destructive steps: on real ZFS.
 - **Evidence is what the tools print:** the run URL and the battery's last line (candidate and
