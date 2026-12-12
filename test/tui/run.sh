@@ -7021,7 +7021,7 @@ cat > "$ER/bin/zb" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "${NR_DIR:?}/zb.log"
 case "$1" in
-    status)         echo '{"relations":[{"name":"r1","state":"'"${ER_STATE:-active}"'","mode":"'"${ER_MODE:-}"'","profile":"'"${ER_PROFILE:-d7h24}"'","source_profile":"","peer_host":"'"${ER_PEER-192.168.28.99}"'","active_endpoint":"'"${ER_EP:-192.168.28.99:22}"'","installed_endpoint":"192.168.28.99:22","passive":"'"${ER_MIRROR:-0}"'","client_target":"'"${ER_TGT:-}"'","sources":["root@192.168.28.99:hdd/data"]}'"${ER_ARC:+,{\"name\":\"arc\",\"state\":\"active\",\"peer_host\":\"\",\"passive\":\"1\",\"sources\":[\"$ER_ARC\"]\}}"']}' ;;
+    status)         echo '{"relations":[{"name":"r1","state":"'"${ER_STATE:-active}"'","mode":"'"${ER_MODE:-}"'","profile":"'"${ER_PROFILE:-d7h24}"'","source_profile":"","peer_host":"'"${ER_PEER-192.168.28.99}"'","active_endpoint":"'"${ER_EP:-192.168.28.99:22}"'","installed_endpoint":"192.168.28.99:22","passive":"'"${ER_MIRROR:-0}"'","client_target":"'"${ER_TGT:-}"'","sources":["root@192.168.28.99:hdd/data"]}'"${ER_ARC:+,{\"name\":\"arc\",\"state\":\"${ER_ARC_STATE:-active}\",\"peer_host\":\"\",\"passive\":\"1\",\"sources\":[\"$ER_ARC\"]\}}${ER_ARC_RAW:+,$ER_ARC_RAW}"']}' ;;
     activate)       echo ">>> atrapa: activate" ;;
     list-profiles)  cat "${ER_PROFILES:-${NR_FIX:?}/list-profiles.json}" ;;
     save-profile)   [ -n "${ER_FPFILE:-}" ] && echo "nadpisany (atrapa save-profile)" > "$ER_FPFILE"; echo "save-profile: ok (atrapa)" ;;
@@ -7497,6 +7497,26 @@ if has "$ERFPFW" 'Krótka retencja źródła -- odmowa' && has "$ERFPFW" '  hdd/
     ok "edit-relation #D10: krotka retencja -- dataset bez archiwum = odmowa z nazwa; Harmonogram->Recznie nie otwiera tabeli liczb (48 h i droga powrotu do liczb)"
 else
     bad "edit-relation #D10 krotka retencja: archiwum / tabela liczb" "F: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPFW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPFZ" | cut -c1-120)" "G: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPGW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPGZ" | cut -c1-120)"
+fi
+# REV-20261211-B08 F3 (fail closed): (H) poprawny JSON o zlym ksztalcie -- {"relations":[..., null]}
+# (na main: AttributeError, pusty wynik = "wszystko ma archiwum", set-tiers z -h24) -- odmowa,
+# zadnego set-tiers. (I) kopia pasywna obejmujaca hdd/data, ale nieaktywna (seeding) -- to nie
+# archiwum: odmowa z nazwa hdd/data. Pozytyw (aktywne archiwum przyjete) = ERFPA wyzej.
+ERFPH=$(ER_ARC_RAW=null erfp "0${T}fastprune
+0${T}24
+0${T}
+1${T}
+"); ERFPHW="$(cat "$ER/wt.log")"; ERFPHZ="$(cat "$ER/zb.log")"
+ERFPI=$(ER_ARC_STATE=seeding erfp "0${T}fastprune
+0${T}24
+0${T}
+1${T}
+"); ERFPIW="$(cat "$ER/wt.log")"; ERFPIZ="$(cat "$ER/zb.log")"
+if has "$ERFPHW" 'Nie da się sprawdzić, czy datasety relacji mają archiwum' && ! grep -q '^set-tiers' <<<"$ERFPHZ" \
+   && has "$ERFPIW" 'Krótka retencja źródła -- odmowa' && has "$ERFPIW" '  hdd/data' && ! grep -q '^set-tiers' <<<"$ERFPIZ"; then
+    ok "edit-relation B08 F3: zly ksztalt statusu i nieaktywna kopia pasywna = odmowa przed set-tiers"
+else
+    bad "edit-relation B08 F3: fail-closed archiwum" "H: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPHW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPHZ" | cut -c1-120)" "I: $(grep -o -e '--title ~ [^~]*' <<<"$ERFPIW" | tail -3 | tr '\n' '|') $(grep '^set-tiers' <<<"$ERFPIZ" | cut -c1-120)"
 fi
 rm -rf "$ERFP"
 # #D10-2 (wlasciciel 2026-12-11): kopia lokalna PASYWNA (passive=1) nie robi i nie czysci migawek
