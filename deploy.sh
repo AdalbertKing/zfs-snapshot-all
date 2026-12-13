@@ -2712,6 +2712,9 @@ refresh_crons() {   # <revision-8>
         log "crontabs: $1 has no cron-refresh -- not compared"
         return 0
     fi
+    # B14 (adversarial pass): the record above says "compared"; a run killed before it ends
+    # (reboot, OOM) would leave it so. The marker goes down first and only an ending removes it.
+    write_state_file "$CRON_REFRESH_PENDING" "$1" 2>/dev/null || :
     local rc
     # Bounded: a stuck lock must not hold the hourly update (60 s per lock and account inside).
     timeout 1800 bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
@@ -2834,7 +2837,13 @@ do_self_update() {
         log "already at $(printf '%.8s' "$current") -- nothing to update"
         if [ -e "$CRON_REFRESH_PENDING" ] \
            || [ "$(read_state_file "$CRON_REFRESH_REV" 2>/dev/null)" != "$(printf '%.8s' "$current")" ]; then
-            refresh_crons "$(printf '%.8s' "$current")"
+            # Like the re-apply above (REV-20261210-B02 F1): cron-refresh --yes installs as root,
+            # never from a locally modified tree.
+            if [ -n "$dirty" ]; then
+                warn "$REPO_DIR is not clean -- the crontabs were not compared with $(printf '%.8s' "$current")"
+            else
+                refresh_crons "$(printf '%.8s' "$current")"
+            fi
         fi
         return 0
     fi
