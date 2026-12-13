@@ -1331,7 +1331,8 @@ write_stub_zfsbackup() {   # <dir> <with|without>
 _d=$(cd "$(dirname "$0")" && pwd)
 echo "$*" >> "${_d}-cronrefresh"
 case "${1:-}" in
-    cron-refresh) exit ${STUB_CR_RC:-0} ;;
+    cron-refresh) if [ "${STUB_CR_RC:-0}" = kill ]; then kill -9 "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; exit 0; fi
+                  exit ${STUB_CR_RC:-0} ;;
 esac
 exit 99
 STUB
@@ -1452,6 +1453,33 @@ if [ "$(cr_calls)" -eq 0 ] && [ ! -e "$CRS_STATE/cron-refresh-rev" ]; then
     ok "B14 b: no-auto-apply -> the hourly run neither compares nor records a revision"
 else
     bad "B14 b: no-auto-apply -> the hourly run neither compares nor records a revision" "calls=$(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+# c (adversarial pass): the updater is killed during the comparison (reboot, OOM): the revision is
+# recorded, so only the marker, laid down before the run, makes the next hourly run compare again.
+# STUB_CR_RC=kill: the stub SIGKILLs update-control.sh (its grandparent: update-control -> timeout -> stub).
+cr_scenario b14c with
+cr_update kill
+_m1=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no); _c1=$(cr_calls)
+cr_update 0
+if [ "$_m1" = yes ] && [ "$_c1" -eq 1 ] && [ "$(cr_calls)" -eq 2 ] && [ ! -e "$CRS_STATE/cron-refresh-pending" ]; then
+    ok "B14 c: the updater killed during the comparison -> the marker stays; the next hourly run compares again and removes it"
+else
+    bad "B14 c: the updater killed during the comparison -> the marker stays; the next hourly run compares again and removes it" \
+        "marker after kill: $_m1, calls then: $_c1, now: $(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+# d (adversarial pass): a locally modified checkout -- the hourly comparison is refused like a
+# re-apply (it installs as root), said so; once the tree is clean it runs.
+cr_scenario b14d with
+cr_update 0
+rm -f "$CRS_STATE/cron-refresh-rev" "$CRS_CLONE-cronrefresh"; echo x > "$CRS_CLONE/local-edit"
+cr_update 0
+_c1=$(cr_calls); _o1=$out
+rm -f "$CRS_CLONE/local-edit"
+cr_update 0
+if [ "$_c1" -eq 0 ] && grep -q 'not clean -- the crontabs were not compared' <<<"$_o1" && [ "$(cr_calls)" -eq 1 ]; then
+    ok "B14 d: a dirty checkout -> not compared, said so; clean again -> compared once"
+else
+    bad "B14 d: a dirty checkout -> not compared, said so; clean again -> compared once" "calls dirty: $_c1, now: $(cr_calls)" "out_tail=$(printf '%s' "$_o1" | tail -3)"
 fi
 
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
