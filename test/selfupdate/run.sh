@@ -1331,7 +1331,8 @@ write_stub_zfsbackup() {   # <dir> <with|without>
 _d=$(cd "$(dirname "$0")" && pwd)
 echo "$*" >> "${_d}-cronrefresh"
 case "${1:-}" in
-    cron-refresh) exit ${STUB_CR_RC:-0} ;;
+    cron-refresh) if [ "${STUB_CR_RC:-0}" = kill ]; then kill -9 "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; exit 0; fi
+                  exit ${STUB_CR_RC:-0} ;;
 esac
 exit 99
 STUB
@@ -1423,6 +1424,62 @@ if [ "$rc" -eq 0 ] && [ -s "$CRS_CLONE-applied" ] && [ "$(cr_calls)" -eq 0 ] && 
 else
     bad "B13 s6: a zfs-backup.sh without cron-refresh -> not called, 'has no cron-refresh', the pending marker removed" \
         "rc=$rc calls=$(cr_calls) marker=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
+# --- B14: the first release with cron-refresh is applied by an updater without it (REV-20261213-B14)
+# Lab 2026-12-13: 1.0.59's update-control.sh applied 1.0.60 and had no refresh_crons, left no
+# marker, so no crontab was compared until the next release. The state such an update leaves:
+# applied-revision current, no marker, no cron-refresh-rev. The next hourly run (nothing to
+# update) compares once and records the revision; the run after it does not compare again.
+cr_scenario b14a with
+cr_update 0
+rm -f "$CRS_STATE/cron-refresh-rev" "$CRS_STATE/cron-refresh-pending" "$CRS_CLONE-cronrefresh"
+cr_update 0
+_c1=$(cr_calls); _o1=$out
+cr_update 0
+if [ "$_c1" -eq 1 ] && grep -q 'nothing to update' <<<"$_o1" && [ "$(cr_calls)" -eq 1 ] \
+   && [ "$(cat "$CRS_STATE/cron-refresh-rev" 2>/dev/null)" = "$(git -C "$CRS_CLONE" rev-parse HEAD | cut -c1-8)" ]; then
+    ok "B14 a: applied by an updater without cron-refresh (no record) -> the next hourly run compares once, records the revision; the one after does not"
+else
+    bad "B14 a: applied by an updater without cron-refresh (no record) -> the next hourly run compares once, records the revision; the one after does not" \
+        "calls after the first hourly run: $_c1, now: $(cr_calls), rev=$(cat "$CRS_STATE/cron-refresh-rev" 2>&1)" "out_tail=$(printf '%s' "$_o1" | tail -3)"
+fi
+# b: no-auto-apply -- the opt-out holds on the hourly path too: nothing compared, nothing recorded
+cr_scenario b14b with
+cr_update 0
+rm -f "$CRS_STATE/cron-refresh-rev" "$CRS_CLONE-cronrefresh"; : > "$CRS_STATE/no-auto-apply"
+cr_update 0
+if [ "$(cr_calls)" -eq 0 ] && [ ! -e "$CRS_STATE/cron-refresh-rev" ]; then
+    ok "B14 b: no-auto-apply -> the hourly run neither compares nor records a revision"
+else
+    bad "B14 b: no-auto-apply -> the hourly run neither compares nor records a revision" "calls=$(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+# c (adversarial pass): the updater is killed during the comparison (reboot, OOM): the revision is
+# recorded, so only the marker, laid down before the run, makes the next hourly run compare again.
+# STUB_CR_RC=kill: the stub SIGKILLs update-control.sh (its grandparent: update-control -> timeout -> stub).
+cr_scenario b14c with
+cr_update kill
+_m1=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no); _c1=$(cr_calls)
+cr_update 0
+if [ "$_m1" = yes ] && [ "$_c1" -eq 1 ] && [ "$(cr_calls)" -eq 2 ] && [ ! -e "$CRS_STATE/cron-refresh-pending" ]; then
+    ok "B14 c: the updater killed during the comparison -> the marker stays; the next hourly run compares again and removes it"
+else
+    bad "B14 c: the updater killed during the comparison -> the marker stays; the next hourly run compares again and removes it" \
+        "marker after kill: $_m1, calls then: $_c1, now: $(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+# d (adversarial pass): a locally modified checkout -- the hourly comparison is refused like a
+# re-apply (it installs as root), said so; once the tree is clean it runs.
+cr_scenario b14d with
+cr_update 0
+rm -f "$CRS_STATE/cron-refresh-rev" "$CRS_CLONE-cronrefresh"; echo x > "$CRS_CLONE/local-edit"
+cr_update 0
+_c1=$(cr_calls); _o1=$out
+rm -f "$CRS_CLONE/local-edit"
+cr_update 0
+if [ "$_c1" -eq 0 ] && grep -q 'not clean -- the crontabs were not compared' <<<"$_o1" && [ "$(cr_calls)" -eq 1 ]; then
+    ok "B14 d: a dirty checkout -> not compared, said so; clean again -> compared once"
+else
+    bad "B14 d: a dirty checkout -> not compared, said so; clean again -> compared once" "calls dirty: $_c1, now: $(cr_calls)" "out_tail=$(printf '%s' "$_o1" | tail -3)"
 fi
 
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"

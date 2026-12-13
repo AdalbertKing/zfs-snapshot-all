@@ -1133,8 +1133,10 @@ PYEOF
             grep -E '^(!!!|WARNING|>>> )' "$TMPD/plan.txt" | grep -iv 'plan' | sed 's/^/  /' | head -4
             echo
             echo "$(T 'Zadanie w cronie:')"
-            sed -n '/what will change in the crontab/,$p' "$TMPD/plan.txt" | grep -E "^\s+\+\S" | grep -F "replica" \
-                | sed -E 's/^\s+\+//' | awk -v oi="$(T 'po podłączeniu')" -v mon="$(T 'monitor: wiek kopii na nośniku')" -v rot="$(T 'monitor: wymiana dysku')" '{w=($1=="#on-insert")?oi:$1" "$2" "$3" "$4" "$5; m=match($0,/zfs-job\.sh "[^"]*"/); l=m?substr($0,RSTART+12,RLENGTH-13):(/zfs-media-gate\.sh age|check-snap-age\.sh/?mon:(/zfs-media-gate\.sh rotation/?rot:"?")); print "  + " w "   " l}' | head -6
+            # Both sides of the diff: a line that goes ("-") is a change too (REV-20261213-B14: a
+            # cleared "Wymiana dysku" removed its monitor and the plan listed nothing).
+            sed -n '/what will change in the crontab/,$p' "$TMPD/plan.txt" | grep -E "^\s+[-+]\S" | grep -F "replica" \
+                | sed -E 's/^\s+//' | awk -v oi="$(T 'po podłączeniu')" -v mon="$(T 'monitor: wiek kopii na nośniku')" -v rot="$(T 'monitor: wymiana dysku')" '{s=substr($0,1,1); $0=substr($0,2); w=($1=="#on-insert")?oi:$1" "$2" "$3" "$4" "$5; m=match($0,/zfs-job\.sh "[^"]*"/); l=m?substr($0,RSTART+12,RLENGTH-13):(/zfs-media-gate\.sh age|check-snap-age\.sh/?mon:(/zfs-media-gate\.sh rotation/?rot:"?")); print "  " s " " w "   " l}' | head -8
             if [ "$EDIT" -eq 1 ]; then
                 echo
                 echo "$(T 'Źródło usunięte z listy zostawia swoją kopię na nośniku (wyczyścić dysk: Dodaj dysk = formatowanie).')"
