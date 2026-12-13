@@ -5874,7 +5874,8 @@ case "$1" in
                        echo '{"datasets":[{"name":"hdd"},{"name":"hdd/backups"},{"name":"hdd/backups/192.168.28.96"},{"name":"hdd/backups/192.168.28.96/hdd/vm"},{"name":"hdd/data"},{"name":"hdd/data/mail"},{"name":"hdd/data/docs"}]}'
                    fi ;;
     add-replica) case " $* " in
-            *" --plan "*) echo "--- what will change in the crontab (left side = what IS installed now) ---"; echo "  +0 22 * * 5 /x/zfs-job.sh \"h replica copy ($2)\" -- ..."; exit 0 ;;
+            *" --plan "*) echo "--- what will change in the crontab (left side = what IS installed now) ---"
+                          if [ -n "${RP_PLANCRON:-}" ]; then printf '%b\n' "$RP_PLANCRON"; else echo "  +0 22 * * 5 /x/zfs-job.sh \"h replica copy ($2)\" -- ..."; fi; exit 0 ;;
             *) echo ">>> atrapa: zainstalowano"; exit 0 ;;
         esac ;;
     install-media-trigger) echo ">>> atrapa: regula"; exit 0 ;;
@@ -6652,6 +6653,22 @@ if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb16 --replace .* --rotate-every=
     ok "replica rotate_every: kreator (wymienny + harmonogram) pyta o wymiane, 7 -> --rotate-every=7d"
 else
     bad "replica rotate_every: kreator pyta o wymiane" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# REV-20261213-B14 (17): plan zmiany pokazuje tez linie USUWANE z crona (lab .95, 2026-12-13: wyczyszczona
+#      "Wymiana dysku" usunela monitor, a plan mowil tylko "Zadanie w cronie:" bez niczego). Plan z
+#      atrapy: jedna linia usuwana (monitor wymiany) i jedna dodawana (kopia o innej porze).
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}wymiana
+0${T}
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb17","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb17 \
+   'RP_PLANCRON=  -*/15 * * * * d=$(/x/zfs-media-gate.sh rotation "repl" "usb17" --every 7d 2>&1); /x/notify-fail.sh "h replica disk not swapped (usb17)"\n  +0 23 * * * /x/zfs-job.sh "h replica copy (usb17)" -- ...'); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb17 --replace .*--install --yes$' "$RP/zb.log" && ! grep -q -e '--rotate-every' "$RP/zb.log" \
+   && grep -qF -- '- */15 * * * *   monitor: wymiana dysku' "$RP/wt.log" && grep -qF -- '+ 0 23 * * *   h replica copy (usb17)' "$RP/wt.log"; then
+    ok "replica plan: linia usuwana z crona jest w planie ('- ... monitor: wymiana dysku'), dodawana dalej z '+'"
+else
+    bad "replica plan: linia usuwana z crona" "rc=$RPRC" "$(cat "$RP/zb.log")" "$(grep -aA4 'Zadanie w cronie' "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
 fi
 rm -rf "$RP"
 

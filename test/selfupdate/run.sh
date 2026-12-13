@@ -1425,5 +1425,34 @@ else
         "rc=$rc calls=$(cr_calls) marker=$([ -e "$CRS_STATE/cron-refresh-pending" ] && echo yes || echo no)" "out_tail=$(printf '%s' "$out" | tail -3)"
 fi
 
+# --- B14: the first release with cron-refresh is applied by an updater without it (REV-20261213-B14)
+# Lab 2026-12-13: 1.0.59's update-control.sh applied 1.0.60 and had no refresh_crons, left no
+# marker, so no crontab was compared until the next release. The state such an update leaves:
+# applied-revision current, no marker, no cron-refresh-rev. The next hourly run (nothing to
+# update) compares once and records the revision; the run after it does not compare again.
+cr_scenario b14a with
+cr_update 0
+rm -f "$CRS_STATE/cron-refresh-rev" "$CRS_STATE/cron-refresh-pending" "$CRS_CLONE-cronrefresh"
+cr_update 0
+_c1=$(cr_calls); _o1=$out
+cr_update 0
+if [ "$_c1" -eq 1 ] && grep -q 'nothing to update' <<<"$_o1" && [ "$(cr_calls)" -eq 1 ] \
+   && [ "$(cat "$CRS_STATE/cron-refresh-rev" 2>/dev/null)" = "$(git -C "$CRS_CLONE" rev-parse HEAD | cut -c1-8)" ]; then
+    ok "B14 a: applied by an updater without cron-refresh (no record) -> the next hourly run compares once, records the revision; the one after does not"
+else
+    bad "B14 a: applied by an updater without cron-refresh (no record) -> the next hourly run compares once, records the revision; the one after does not" \
+        "calls after the first hourly run: $_c1, now: $(cr_calls), rev=$(cat "$CRS_STATE/cron-refresh-rev" 2>&1)" "out_tail=$(printf '%s' "$_o1" | tail -3)"
+fi
+# b: no-auto-apply -- the opt-out holds on the hourly path too: nothing compared, nothing recorded
+cr_scenario b14b with
+cr_update 0
+rm -f "$CRS_STATE/cron-refresh-rev" "$CRS_CLONE-cronrefresh"; : > "$CRS_STATE/no-auto-apply"
+cr_update 0
+if [ "$(cr_calls)" -eq 0 ] && [ ! -e "$CRS_STATE/cron-refresh-rev" ]; then
+    ok "B14 b: no-auto-apply -> the hourly run neither compares nor records a revision"
+else
+    bad "B14 b: no-auto-apply -> the hourly run neither compares nor records a revision" "calls=$(cr_calls)" "out_tail=$(printf '%s' "$out" | tail -3)"
+fi
+
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]
