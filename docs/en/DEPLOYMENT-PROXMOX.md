@@ -100,6 +100,8 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > difference (a job added, removed or with other arguments) changes nothing and sends one alarm mail
 > ("cron po aktualizacji") listing them -- install it yourself after reading it. An account whose own checkout
 > has not pulled the release yet is compared at the next hourly run; after a day still behind it is an alarm too.
+> The release is compared once (`cron-refresh-rev` in that directory records it): a release applied by an
+> older update without this step -- the first one carrying it -- is compared at the next hourly run.
 > A comparison that runs past 30 minutes is stopped with a warning and not retried hourly: the next release
 > compares again (or run `zfs-backup.sh cron-refresh --yes` yourself). Configs are never changed. The result is in
 > `/root/.zfs-snapshot-all-update-state/last-cron-refresh.log`; `zfs-backup.sh cron-refresh` without `--yes`

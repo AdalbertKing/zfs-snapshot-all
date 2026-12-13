@@ -6,6 +6,16 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Crontabs are compared after the update to 1.0.60 too; the replica plan shows removed cron lines (REV-20261213-B14)
+
+- The update to 1.0.60 was applied by 1.0.59's updater, which has no crontab comparison, so no
+  crontab was compared until the next release. The hourly update now compares once whenever no
+  comparison is recorded for the current release (`cron-refresh-rev` in the update state directory),
+  so a host that comes to this release from 1.0.59 or older (an update held back, say) compares at
+  the first hourly run after it; a host at 1.0.60 compares when this release is applied.
+- F6, replica plan: "Zadanie w cronie" lists lines that go (`-`, e.g. the swap monitor after
+  "Wymiana dysku" is cleared) as well as those that come (`+`).
+
 ## [1.0.60] — 2026-12-12
 
 ### A replica's disk that is not swapped is reported (1.1, owner 2026-12-12)

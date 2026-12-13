@@ -100,7 +100,9 @@ git clone https://github.com/AdalbertKing/zfsbackup.git /root/scripts/zfs-snapsh
 > przepisywane; każda inna różnica (zadanie dodane, usunięte albo z innymi argumentami) niczego nie
 > zmienia i wysyła jeden mail alarmowy („cron po aktualizacji”) z ich listą -- zainstaluj to sam po
 > przeczytaniu. Konto, którego kopia kodu nie pobrała jeszcze wydania, jest porównywane w następnym
-> godzinowym biegu; po dobie dalej w tyle to też alarm. Porównanie dłuższe niż 30 minut jest przerywane
+> godzinowym biegu; po dobie dalej w tyle to też alarm. Każde wydanie jest porównywane raz (zapisuje to
+> `cron-refresh-rev` w tym katalogu): wydanie zastosowane przez starszą aktualizację bez tego kroku -- pierwsze,
+> które go niesie -- jest porównywane w najbliższym godzinowym biegu. Porównanie dłuższe niż 30 minut jest przerywane
 > z ostrzeżeniem i nie jest ponawiane co godzinę: porówna je następne wydanie (albo uruchom sam
 > `zfs-backup.sh cron-refresh --yes`). Konfiguracje nie są zmieniane. Wynik: `/root/.zfs-snapshot-all-update-state/last-cron-refresh.log`;
 > `zfs-backup.sh cron-refresh` bez `--yes` pokazuje to samo porównanie i niczego nie zmienia.
