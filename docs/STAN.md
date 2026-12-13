@@ -63,6 +63,11 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 
 - To jest lista właściciela (WORKFLOW S4.3): nowe pozycje tylko tutaj, jedna linia każda. Starszy backlog
   trybu FINISZ (10.2026): `docs/project/FINISZ-BACKLOG.md`.
+- `cron-refresh` (B13) nie ruszył przy przejściu 1.0.59 -> 1.0.60: wydanie stosuje stary `update-control.sh`
+  (bez `refresh_crons`), znacznika `cron-refresh-pending` brak, więc pierwsze porównanie dopiero przy następnym
+  wydaniu (lab .92/.95/.96/.98, 2026-12-13: brak `last-cron-refresh.log`; ręczny plan: wszystko „current”).
+- GUI F6, plan edycji repliki: „Zadanie w cronie” pokazuje tylko dodawane linie (`tui/replica.sh:1136`,
+  `grep "^\s+\+"`); usuwana (np. monitor wymiany po wyczyszczeniu „Wymiana dysku”) nie jest widoczna (lab .95, 2026-12-13).
 - `rotate_every` (B11, uwaga recenzenta 2026-12-12): nieudany skan `zpool import` bez przekroczenia czasu jest
   czytany jak brak dysku; po dwóch takich odczytach jeden dysk liczy się jako wyjęty. Do odróżnienia „nie wiadomo”
   od „nie ma” (najpierw zmierzyć na labie rc `zpool import` przy braku pul i przy błędzie).
