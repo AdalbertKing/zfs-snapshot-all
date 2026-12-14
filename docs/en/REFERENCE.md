@@ -221,7 +221,9 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   (`<label>.rotation`). Past the time without a swap it mails "disk not swapped" (rc 2). A swap is a
   different disk when the replica has several (`media_guids`); with one disk, taking it out and putting it
   back. A disk kept outside the server is fine. A disk counts as taken out after two looks in a row
-  did not see it, so a single disk out for less than about half an hour is not a swap. Only for a removable medium; absent = not watched. `zfs-media-gate.sh status` says "in
+  did not see it, so a single disk out for less than about half an hour is not a swap. A look that
+  failed (a `zpool` error, a scan that says neither pools nor "no pools available", a `--dir` that
+  does not exist) is not "no disk": it is UNKNOWN (rc 3, the BROKEN mail) and the record stays. Only for a removable medium; absent = not watched. `zfs-media-gate.sh status` says "in
   the slot but not imported" for a disk left in the server after its run.
 - **A first copy that cannot fit is refused.** Before writing, the gate adds up the sources that have
   no copy on the medium yet (`zfs used` on the source) and compares that with the free space; when it
