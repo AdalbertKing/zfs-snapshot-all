@@ -17213,6 +17213,56 @@ if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q 'would change' && grep -q "
 else
     bad "ARR8 first_copy = newest edit" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
 fi
+# REV-20261214-B16: add-replica --rotate-beep=yes|HH-HH|no, written as `rotate_beep = <v>` right
+# after rotate_every, kept by an edit that does not name it, removed by `no`, needs --rotate-every.
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
+out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=yes); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(grep -c "^${TAB}rotate_every = 7d\$" "$ARR/c.conf")" = 1 ] \
+   && [ "$(grep -A1 "^${TAB}rotate_every = 7d\$" "$ARR/c.conf" | tail -n 1)" = "${TAB}rotate_beep = yes" ]; then
+    ok "ARB1 rotate_beep (REV-20261214-B16): --rotate-every=7d --rotate-beep=yes writes both lines, rotate_beep right after rotate_every"
+else
+    bad "ARB1 --rotate-every=7d --rotate-beep=yes" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+# REV-20261214-B16
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
+out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=07-15); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(grep -c "^${TAB}rotate_beep = 07-15\$" "$ARR/c.conf")" = 1 ]; then
+    ok "ARB2 rotate_beep (REV-20261214-B16): --rotate-beep=07-15 writes 'rotate_beep = 07-15'"
+else
+    bad "ARB2 --rotate-beep=07-15" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+# REV-20261214-B16: an edit that does not name --rotate-beep keeps it (no --replace: --replace
+# writes only what is given); --rotate-beep=no removes it, rotate_every stays.
+out=$(arr rr --schedule='0 23 * * *'); rc=$?
+if [ "$rc" -eq 0 ] && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf" && [ "$(grep -c "^${TAB}rotate_beep = 07-15\$" "$ARR/c.conf")" = 1 ]; then
+    ok "ARB3a rotate_beep (REV-20261214-B16): an edit that does not name --rotate-beep keeps it"
+else
+    bad "ARB3a an edit keeps rotate_beep" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+out=$(arr rr --rotate-beep=no); rc=$?
+if [ "$rc" -eq 0 ] && ! grep -q 'rotate_beep' "$ARR/c.conf" && [ "$(grep -c "^${TAB}rotate_every = 7d\$" "$ARR/c.conf")" = 1 ]; then
+    ok "ARB3b rotate_beep (REV-20261214-B16): --rotate-beep=no removes the line, rotate_every stays"
+else
+    bad "ARB3b --rotate-beep=no" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+# REV-20261214-B16: without rotate_every it is refused and nothing is written.
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
+cp "$ARR/c.conf" "$ARR/keep.conf"
+out=$(arr rr --removable --schedule='0 22 * * *' --rotate-beep=yes); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'needs --rotate-every' && cmp -s "$ARR/keep.conf" "$ARR/c.conf"; then
+    ok "ARB4 rotate_beep (REV-20261214-B16): --rotate-beep=yes without rotate_every is refused with 'needs --rotate-every', the config untouched"
+else
+    bad "ARB4 --rotate-beep=yes without --rotate-every" "rc=$rc" "$out" "$(cat "$ARR/c.conf")"
+fi
+# REV-20261214-B16: values outside yes|no|HH-HH with start < end.
+arb5=ok
+for _v in 16-08 8-16 tak; do
+    out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep="$_v"); rc=$?
+    if [ "$rc" -eq 0 ] || ! printf '%s' "$out" | grep -q -- '--rotate-beep needs yes, no or hours HH-HH' || ! cmp -s "$ARR/keep.conf" "$ARR/c.conf"; then
+        arb5=bad; bad "ARB5 --rotate-beep=$_v" "rc=$rc" "$out" "$(cat "$ARR/c.conf")"
+    fi
+done
+[ "$arb5" = ok ] && ok "ARB5 rotate_beep (REV-20261214-B16): 16-08, 8-16 and tak are refused with 'needs yes, no or hours HH-HH', the config untouched"
 rm -rf "$ARR"
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---

@@ -225,6 +225,14 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   failed (a `zpool` error, a scan that says neither pools nor "no pools available", a `--dir` that
   does not exist) is not "no disk": it is UNKNOWN (rc 3, the BROKEN mail) and the record stays. Only for a removable medium; absent = not watched. `zfs-media-gate.sh status` says "in
   the slot but not imported" for a disk left in the server after its run.
+- **The disk left in the server also beeps** (`rotate_beep = yes` or `HH-HH`, `add-replica --rotate-beep`,
+  GUI F6 "Disk beep"; needs `rotate_every`). While the monitor says "disk not swapped", the PC speaker
+  beeps at every monitor run (a quarter of an hour by default), Monday to Friday within the hours
+  (`yes` = 08-16); the mail line says "beep sent", that the host has no speaker, or "beep FAILED". The
+  speaker module (`pcspkr`) is blacklisted on Proxmox VE 9 (measured on the lab):
+  `deploy.sh --enable-beep` shows a plan and with `--yes` loads it now and at every boot
+  (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`); `--disable-beep` undoes it, `--uninstall` removes
+  that file when it is ours. A server with no speaker in its case stays silent; the mail is the alarm.
 - **A first copy that cannot fit is refused.** Before writing, the gate adds up the sources that have
   no copy on the medium yet (`zfs used` on the source) and compares that with the free space; when it
   is short it refuses with rc 2 (an alert) and exports the disk. A number that cannot be read skips

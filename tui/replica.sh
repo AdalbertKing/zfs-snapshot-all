@@ -39,16 +39,16 @@ for r in d.get("replicas", []):
                      r.get("monitor_warn") or "-", r.get("prefix") or "-", " ".join(r.get("exclude_child") or []) or "-",
                      r.get("media_guids") or "-", r.get("on_insert") or "no", r.get("keep") or "-", r.get("raw") or "no", r.get("history") or "all",
                      r.get("exclude_family") or "-", r.get("vacuum") or "-", r.get("first_copy") or "newest",
-                     r.get("rotate_every") or "-"]))
+                     r.get("rotate_every") or "-", r.get("rotate_beep") or "-"]))
 PYEOF
 SRCS=""; DST=""; SCHED="auto"; MEDIA=removable; REC=yes; TRIG=no; UNTRIG=no; MONDAYS=""; PASSIVE=""
-GUIDS=""; ONINS=no; CURGUIDS=""; KEEP=""; RAW=no; HIST=all; ENGINE_ONLY=0; VAC=""; VAC_WAS=""; FCOPY=newest; ROT=""
+GUIDS=""; ONINS=no; CURGUIDS=""; KEEP=""; RAW=no; HIST=all; ENGINE_ONLY=0; VAC=""; VAC_WAS=""; FCOPY=newest; ROT=""; BEEP=""; BEEP_WAS=""
 # A22 (teren 2026-11-06): pasywna replika pomija te rodziny jak relacja (exclude_family);
 # __replicate_ pvesr wymienia co kilka godzin i przemianowuje przy odbiorze.
 EXFAM="__replicate_,vzdump,__migration__"
 RULES="${ZFS_REPLICA_RULES:-/etc/udev/rules.d/90-zfs-replica.rules}"
 if [ "$EDIT" -eq 1 ]; then
-    if ! IFS=$'\t' read -r _n SRCS DST SCHED MEDIA REC CURWARN CURPFX CURX CURGUIDS ONINS KEEP RAW HIST EXFAM VAC FCOPY ROT < <(awk -F'\t' -v n="$NAME" '$1==n' "$TMPD/rep.tsv"); then
+    if ! IFS=$'\t' read -r _n SRCS DST SCHED MEDIA REC CURWARN CURPFX CURX CURGUIDS ONINS KEEP RAW HIST EXFAM VAC FCOPY ROT BEEP < <(awk -F'\t' -v n="$NAME" '$1==n' "$TMPD/rep.tsv"); then
         _rerr="$(tail -1 "$TMPD/rep.err" 2>/dev/null)"
         wt --title "$(Tv 'Nie ma repliki '\''$NAME'\''' '$NAME' "$NAME")" --msgbox "$(Tv 'W configu tego kolektora nie ma [replica:$NAME].\n(list-replicas: $_rerr)' '$NAME' "$NAME" '$_rerr' "$_rerr")" 10 "$W"
         exit 1
@@ -64,6 +64,8 @@ if [ "$EDIT" -eq 1 ]; then
     case "${HIST:-}" in ''|-) HIST=all ;; esac
     [ "${FCOPY:-}" = second-oldest ] || FCOPY=newest
     [ "${ROT:-}" = - ] && ROT=""
+    [ "${BEEP:-}" = - ] && BEEP=""
+    BEEP_WAS="$BEEP"   # REV-20261214-B16
     # replika sprzed A22 nie ma listy: dostaje tę samą, plan ją pokazuje przed instalacją
     [ "${EXFAM:--}" = - ] && EXFAM="__replicate_,vzdump,__migration__"
     VAC_WAS="$VAC"
@@ -570,11 +572,41 @@ rot_ask() {   # -> ROT; 1 = Wstecz
            --inputbox "$(T 'Co ile dni dysk ma być wymieniony (wyjęty z serwera)?\nPo tym czasie bez wymiany przyjdzie mail „dysk nie wymieniony”.\nKilka dysków: wymiana = inny dysk. Jeden dysk: wyjęty i włożony ponownie.\nPuste = bez pilnowania wymiany.')" 13 "$W" "$_d" || return 1
         _d="${WT_OUT// /}"
         case "$_d" in
-            '') ROT=""; return 0 ;;
+            '') ROT=""; BEEP=""; return 0 ;;   # REV-20261214-B16: pisk bez wymiany odmawia (add-replica), więc znika razem z nią
             [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ROT="${_d}d"; return 0 ;;
             [1-9]*[hdw]) case "${_d%?}" in *[!0-9]*) ;; *) ROT="$_d"; return 0 ;; esac ;;
         esac
         wt --title "$(T 'Zła wartość')" --msgbox "$(T 'Podaj liczbę dni od 1 do 999 (np. 7), 36h albo 2w, albo zostaw puste.')" 8 "$W"
+    done
+}
+# REV-20261214-B16: rotate_beep -- gdy dysk zalega dłużej niż rotate_every, serwer piszczy
+# (głośnik PC) pon-pt w podanych godzinach. yes = 08-16. Wymaga rotate_every; mail zawsze.
+beep_words() {
+    case "$1" in
+        '') T 'wyłączony' ;;
+        yes) T '08-16, pon-pt' ;;
+        *) printf '%s' "$1, $(T 'pon-pt')" ;;
+    esac
+}
+beep_ask() {   # -> BEEP; 1 = Wstecz
+    local _b
+    if [ -z "$ROT" ]; then
+        wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --msgbox "$(T 'Pisk działa tylko z ustawioną „Wymianą dysku”.')" 8 "$W"
+        return 0
+    fi
+    _b="$BEEP"; [ "$_b" = yes ] && _b="tak"
+    while :; do
+        wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+           --inputbox "$(T 'Serwer piszczy (głośnik PC) co kwadrans, gdy dysk zalega w slocie dłużej niż „Wymiana dysku”.\nTylko pon-pt w podanych godzinach. Mail przychodzi zawsze.\nGodziny HH-HH (np. 08-16), „tak” = 08-16, puste = wyłączony.\nBez głośnika na hoście: deploy.sh --enable-beep.')" 13 "$W" "$_b" || return 1
+        _b="${WT_OUT// /}"
+        case "$_b" in
+            '') BEEP=""; return 0 ;;
+            tak|yes) BEEP=yes; return 0 ;;
+        esac
+        if [[ "$_b" =~ ^([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$ ]] && [ "$((10#${_b%-*}))" -lt "$((10#${_b#*-}))" ]; then
+            BEEP="$_b"; return 0
+        fi
+        wt --title "$(T 'Zła wartość')" --msgbox "$(T 'Podaj godziny HH-HH (np. 08-16, początek przed końcem), „tak” albo zostaw puste.')" 8 "$W"
     done
 }
 one_allows() {   # <krok> -> 0, gdy krok należy do pozycji wybranej z listy
@@ -591,9 +623,9 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
     sig() { case "$1" in
         zrodla) printf '%s|%s' "$SRCS" "${XARGS[*]-}" ;; dysk) printf '%s|%s|%s' "$PASSIVE" "$KEEP" "$VAC" ;;
         nosnik) printf '%s|%s|%s' "$DST" "$MEDIA" "$GUIDS" ;; kiedy) printf '%s' "$SCHED" ;;
-        onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; wymiana) printf '%s' "$ROT" ;; esac; }
+        onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; wymiana) printf '%s' "$ROT" ;; pisk) printf '%s' "$BEEP" ;; esac; }
     if [ -z "${O_SIG_SET:-}" ]; then
-        for n in zrodla dysk nosnik kiedy onins silnik wymiana; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
+        for n in zrodla dysk nosnik kiedy onins silnik wymiana pisk; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
         O_SIG_SET=1
     fi
     ch() { local o="O_SIG_$1"; [ "$(sig "$1")" != "${!o}" ]; }
@@ -615,6 +647,9 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         elif ch onins; then np=$((np + 1)); fi
         if [ "$MEDIA" = removable ]; then rp_row wymiana "$(T 'Wymiana dysku')" "$(rot_words "$ROT")"
         elif ch wymiana; then np=$((np + 1)); fi
+        # REV-20261214-B16
+        if [ "$MEDIA" = removable ]; then rp_row pisk "$(T 'Pisk przy dysku')" "$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"
+        elif ch pisk; then np=$((np + 1)); fi
         rp_row silnik "$(T 'Silnik')" "$(T 'historia: %s' "$(eng_hist_words "$HIST")")"
         CARD_ACT_TAGS=(zapisz restart)
         if [ "$np" -gt 0 ]; then CARD_ACT_LABELS=("$(Tv 'ZAPISZ ZMIANY ($np) -- najpierw plan do potwierdzenia' '$np' "$np")")
@@ -645,6 +680,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             zapisz) ONE=zapisz; trig_calc; step=6; return 0 ;;
             onins)  [ "$ONINS" = yes ] && ONINS=no || ONINS=yes ;;
             wymiana) rot_ask || : ;;
+            pisk) beep_ask || : ;;
             silnik) replica_engine || : ;;
             restart)
             # W18 (właściciel 2026-10-12): gdy łańcuch repliki się zerwał (relację usunięto
@@ -1038,6 +1074,11 @@ PYEOF
         [ "$HIST" != all ] && ARGV+=("--history=$HIST")
         [ "$PASSIVE" = yes ] && ARGV+=("--first-copy=$FCOPY")
         [ "$MEDIA" = removable ] && [ -n "$ROT" ] && ARGV+=("--rotate-every=$ROT")
+        # REV-20261214-B16: pusty pisk, który był ustawiony, idzie jako =no; bez wymiany pisku nie ma
+        if [ "$MEDIA" = removable ]; then
+            if [ -n "$ROT" ] && [ -n "$BEEP" ]; then ARGV+=("--rotate-beep=$BEEP")
+            elif [ -n "$BEEP_WAS" ]; then ARGV+=("--rotate-beep=no"); fi
+        fi
         if [ "$MEDIA" = removable ]; then
             [ -n "$GUIDS" ] && ARGV+=("--media-guid=$GUIDS")
             [ "$SCHED" != on-insert ] && ARGV+=("--on-insert=$ONINS")
@@ -1113,6 +1154,7 @@ PYEOF
             elif [ "$SCHED" = on-insert ]; then echo "$(T 'Ostrzeżenie: brak (replika po podłączeniu bez progu)')"
             else echo "$(T 'Ostrzeżenie: z harmonogramu (dobowo 2/4 dni, tygodniowo 9/14, miesięcznie 35/45)')"; fi
             [ "$MEDIA" = removable ] && echo "$(T 'Wymiana:    ')$(rot_words "$ROT")"
+            [ "$MEDIA" = removable ] && echo "$(T 'Pisk:       ')$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"   # REV-20261214-B16
             if [ "$MEDIA" = removable ]; then
                 if [ "$SCHED" = on-insert ] || [ "$ONINS" = yes ]; then
                     if [ "$TRIG" = yes ]; then

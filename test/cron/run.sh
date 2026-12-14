@@ -2420,6 +2420,34 @@ rm_conf mo "30 4 1 * *" "	media    = removable" ""
 fo=$(for_run); frc=$?
 check "RROT4 no rotate_every: no 'zfs-media-gate.sh rotation' anywhere in the output" "0:0" \
       "$frc:$(printf '%s\n' "$fo" | grep -c 'zfs-media-gate\.sh rotation')"
+# REV-20261214-B16 RBEEP: rotate_beep -- yes is 08-16, HH-HH as given, no/absent adds nothing;
+# without rotate_every or with bad hours it is refused, saying why.
+rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_every = 7d
+	rotate_beep = yes"
+fo=$(for_run); frc=$?
+check "RBEEP1 rotate_beep = yes renders --beep 08-16 on the rotation line" "0:1" \
+      "$frc:$(printf '%s\n' "$fo" | grep -c -- 'zfs-media-gate\.sh rotation "usb" "mo" --every 7d --beep 08-16')"
+rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_every = 7d
+	rotate_beep = 07-15"
+fo=$(for_run); frc=$?
+check "RBEEP2 rotate_beep = 07-15 renders --beep 07-15" "0:1" \
+      "$frc:$(printf '%s\n' "$fo" | grep -c -- 'rotation "usb" "mo" --every 7d --beep 07-15')"
+rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_every = 7d
+	rotate_beep = no"
+fo=$(for_run); frc=$?
+check "RBEEP3 rotate_beep = no: the rotation line has no --beep" "0:1:0" \
+      "$frc:$(printf '%s\n' "$fo" | grep -c 'zfs-media-gate\.sh rotation')":"$(printf '%s\n' "$fo" | grep -c -- '--beep')"
+rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_beep = yes"
+fo=$(for_run); frc=$?
+check "RBEEP4 rotate_beep without rotate_every is refused, saying why" "1:1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'rotate_beep needs rotate_every')"
+for _bv in 16-08 8-16 08-25 tak; do
+    rm_conf mo "30 4 1 * *" "	media    = removable" "	rotate_every = 7d
+	rotate_beep = $_bv"
+    fo=$(for_run); frc=$?
+    check "RBEEP5 rotate_beep = $_bv is refused, saying yes, no or HH-HH" "1:1" \
+          "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c -- "rotate_beep='$_bv' -- yes, no, or hours HH-HH")"
+done
 
 # PASSIVE REPLICA (owner note 20, 2026-10-08): a replica of a relationship's
 # copies takes no snapshots of its own -- replica_ on a landing was discarded by
