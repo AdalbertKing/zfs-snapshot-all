@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The copy that waits for the scrub of its disk says so (REV-20261214-B20)
+
+- After a good copy the export of the medium still waits for the scrub to end (#191, unchanged); while
+  it waits, the job's log gets one line at once, and `zfs-media-gate.sh status`, the age monitor
+  and F6 say "the copy ended HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG" (F6:
+  "kopia gotowa ..., trwa scrub dysku -- NIE ODŁĄCZAJ"). With the disk imported the age monitor shows
+  a scrub running or paused on that disk, not the replica's last record. New gate verb `scrubwait`
+  (read-only; used by `list-replicas`: `scrub_wait_since`, `scrub_wait_pct`).
+
 ### alsa-utils installed when a security update cannot be fetched (REV-20261214-B19)
 
 - `deploy.sh --enable-beep --yes`: when `apt-get install alsa-utils` fails (seen on Debian 11: the security

@@ -288,7 +288,10 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   copy runs.
 - **Scrub and a stuck copy.** After a good copy the gate scrubs a medium whose last scrub is 30
   days old or older, and the export waits for the scrub to end (`MEDIA_SCRUB_WAIT`, default 0 = no
-  time limit; a number of seconds restores a limit). `scrub-media NAME` does it on demand.
+  time limit; a number of seconds restores a limit). A scrub left unfinished on the disk resumes
+  then too. While the export waits, the job's log (at once), `status`, the age monitor and F6 say
+  "the copy ended HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG"; with the disk
+  imported, the monitor shows a scrub running or paused on that disk. `scrub-media NAME` does it on demand.
   `stop-replica NAME --yes` stops the running copy of a hung disk (TERM, KILL after 10 s); the next
   run resumes. The monitor does the same by itself after 6 h with no bytes written
   (`ZFS_STALL_STOP=0` turns that off). Details: [COMMANDS.md](COMMANDS.md).
