@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.61] — 2026-12-14
+
 ### A failed look for the replica disk is not "no disk" (rotate_every, REV-20261214-B15)
 
 - The swap monitor read any failed `zpool` call as "no disk of this replica in the server"; two

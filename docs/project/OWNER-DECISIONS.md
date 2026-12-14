@@ -1050,3 +1050,7 @@ Właściciel zlecił spójny zestaw reguł dla obu agentów: „repo ma być jed
 ## 2026-12-12 -- wydanie 1.0.60 (REV-20261212-B11, REV-20261212-B12, REV-20261212-B13)
 
 Słowo stałe (WORKFLOW S7.2, wpis „Workflow V6.7” wyżej: „Obowiązuje”): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. Wszystkie trzy APPROVED na `main` 8868d966 (#1669). Wydanie: B11 przeterminowana wymiana dysku repliki (`rotate_every`), B12 poczta F10 (monitor bez fałszywego OK, `mail set` jedną transakcją), B13 crony nadążają za wydaniem (`cron-refresh`).
+
+## 2026-12-14 -- wydanie 1.0.61 (REV-20261213-B14, REV-20261214-B15)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. Oba APPROVED na `main` f2e1cf9a (B14 #1676, B15 #1678). Wydanie: B14 crony porównywane też po pierwszym wydaniu z `cron-refresh` (zapis rewizji, znacznik przed rekordem), plan repliki F6 pokazuje usuwane linie crona; B15 `rotate_every`: nieudany odczyt `zpool` to UNKNOWN, nie „brak dysku”.
