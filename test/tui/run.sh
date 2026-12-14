@@ -3467,6 +3467,24 @@ if hasE "$R1" '^║ sejf-a .* kopia trwa od 2026\.11\.09 22:28 ' && has "$R1" 'T
 else
     bad "nosniki U174: kopia trwa" "$(printf '%s\n' "$R1" | grep -E '^║ sejf-|Nośnik')" "$(printf '%s\n' "$R2" | grep -E '^║ sejf-b|Nośnik')"
 fi
+# #A3 (2026-12-14): kopia skonczona, odlaczenie czeka na scrub dysku (list-replicas: scrub_wait_since,
+# scrub_wait_pct) -- linia Nośnik mowi to wprost, nawet gdy bieg jeszcze trwa. Kontrola: sejf-b jak dotad.
+RSW="$(mktemp)"
+"$PY" - "$P10/replicas.json" "$RSW" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["replicas"][0].update({"present": "here", "last_current": "", "running_since": "2026-12-14 11:22",
+                         "scrub_wait_since": "2026-12-14 16:19", "scrub_wait_pct": "25.68%"})
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
+PYEOF
+R1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RSW" --screen nosniki --width 200 --height 50 2>&1)"
+R2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RSW" --screen nosniki --keys down --width 200 --height 50 2>&1)"
+if has "$R1" 'TU -- kopia gotowa 2026.12.14 16:19, trwa scrub dysku' && has "$R1" '(25.68%)' && has "$R1" 'NIE ODŁĄCZAJ' && ! has "$R2" 'trwa scrub dysku'; then
+    ok "nosniki #A3: kopia gotowa, trwa scrub dysku (25.68%) -- NIE ODŁĄCZAJ; replika bez pola jak dotad"
+else
+    bad "nosniki #A3: scrub po kopii" "$(printf '%s\n' "$R1" | grep -E 'Nośnik')" "$(printf '%s\n' "$R2" | grep -E 'Nośnik')"
+fi
+rm -f "$RSW"
 # U180 (lab 2026-11-09): dysk wlasnie wpiety, kopia czeka (list-replicas: insert_in) -- przez te
 # 60 s F6 mowilo "odłączony / W SEJFIE". Teraz Typ 'podłączony', wiersz i Nośnik 'kopia za ~45 s'.
 # Kontrola: sejf-b bez pola -- jak dotad.

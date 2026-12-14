@@ -289,7 +289,12 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   gdy kopia trwa.
 - **Scrub i zawieszona kopia.** Po dobrej kopii brama robi scrub nośnika, którego ostatni scrub ma
   30 dni lub więcej, a eksport czeka na jego koniec (`MEDIA_SCRUB_WAIT`, domyślnie 0 = bez limitu
-  czasu; liczba sekund przywraca limit). `scrub-media NAZWA` robi to na żądanie.
+  czasu; liczba sekund przywraca limit). Scrub niedokończony na dysku też jest wtedy wznawiany.
+  Gdy eksport czeka, log zadania (od razu), `status`, monitor wieku i F6 mówią „the copy ended
+  HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG” (F6: „kopia gotowa ..., trwa
+  scrub dysku -- NIE ODŁĄCZAJ”); przy zaimportowanym dysku monitor pokazuje trwający albo wstrzymany
+  scrub tego dysku.
+  `scrub-media NAZWA` robi to na żądanie.
   `stop-replica NAZWA --yes` zatrzymuje trwającą kopię zawieszonego dysku (TERM, po 10 s KILL);
   następny bieg wznawia. Monitor robi to sam po 6 h bez zapisanych bajtów (`ZFS_STALL_STOP=0`
   wyłącza). Szczegóły: [KOMENDY.md](KOMENDY.md).

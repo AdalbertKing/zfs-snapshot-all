@@ -61,7 +61,7 @@ source "$_GATE_DIR/lib-backup-common.sh"
 
 usage() {
     cat >&2 <<'EOF'
-Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrub|stop|hold|release> <pool> <label> [--dataset D] [--dir DIR]...
+Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrubwait|scrub|stop|hold|release> <pool> <label> [--dataset D] [--dir DIR]...
                          [--source DS]... [--prefix P|-] [--stats FILE] [--quiet]
 
   --prefix - means ANY snapshot: a passive replica takes none of its own.
@@ -208,7 +208,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$PREFIX" = "-" ] && { PREFIX=""; PREFIX_ANY=1; }
 [ -n "$VERB" ] && [ -n "$POOL" ] && [ -n "$LABEL" ] || usage
-case "$VERB" in attach|detach|status|age|rotation|forget|running|scrub|stop|hold|release) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
+case "$VERB" in attach|detach|status|age|rotation|forget|running|scrubwait|scrub|stop|hold|release) ;; *) echo "unknown verb: $VERB" >&2; usage ;; esac
 
 # SOURCE is the first one, for the messages that name a dataset.
 [ "${#SOURCES[@]}" -gt 0 ] && SOURCE="${SOURCES[0]}"
@@ -238,6 +238,7 @@ HELD="$STATE_DIR/$LABEL.held-by-operator"
 held_by_operator() { [ -f "$HELD" ] && [ "${MEDIA_OPERATOR:-0}" != 1 ]; }
 held_since() { local e; e="$(awk 'NR==1{print $1}' "$HELD" 2>/dev/null)"; date -d "@$e" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown; }
 SCRUBREC="$STATE_DIR/$LABEL.scrub"     # <epoch> <done|paused|failed> <errors> <health> (owner note #29)
+SCRUBWAIT="$STATE_DIR/$LABEL.scrubwait" # <epoch the copy ended> <guid>: a detach waits for the scrub (#A3)
 # <epoch> <failed|refused>: the last export of this medium by a detach did not happen. Removed
 # by the next export that succeeds. `age` turns it into a WARNING while the pool is still
 # imported (REV-20261129-B02 B3): "DO NOT UNPLUG" must outlive the job's log.
@@ -376,6 +377,24 @@ scan_said() {   # <scan line>
     esac
     printf '%s' "$1"
 }
+# #A3 (a production host, 2026-12-14): the export waits for the scrub (#191), and nothing said so
+# while it waited -- the copy had ended at 16:19, the job had no END line, and the disk had to stay.
+# The wait is recorded (SCRUBWAIT) and said where people look: the job's log at once, `status`,
+# the age monitor, F6 (the scrubwait verb). #191 itself is unchanged: the scrub runs to its end.
+scrub_pct() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/.* \([0-9][0-9.]*%\) done.*/\1/p' | head -n 1; }
+scrub_waiting() {   # -> "<epoch the copy ended> <pct>" while a detach waits for this disk's scrub
+    local a g
+    [ -r "$SCRUBWAIT" ] || return 1
+    read -r a g < "$SCRUBWAIT" 2>/dev/null || return 1
+    case "$a" in ''|*[!0-9]*) return 1 ;; esac
+    [ -z "$g" ] || [ "$g" = "$(pool_guid)" ] || return 1
+    case "$(scan_line)" in "scrub in progress"*) ;; *) return 1 ;; esac
+    printf '%s %s\n' "$a" "$(scrub_pct)"
+}
+scrub_wait_words() {   # <epoch> [pct]
+    printf 'the copy ended %s; the disk is being scrubbed%s -- DO NOT UNPLUG: the export follows the scrub' \
+        "$(date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$1")" "${2:+ ($2 done)}"
+}
 scrub_due() {   # rc 0 = start or resume one now
     local s t
     s="$(scan_line)"
@@ -460,7 +479,14 @@ scrub_window() {
             fi
             say "scrub of '$POOL' started (last: $(scan_said "${s:-unknown}")); waiting $lim." ;;
     esac
+    # #A3: the wait is recorded and, under zfs-job.sh, written to the job's log now (its own
+    # lines reach the log only when the gate exits).
+    local _we; _we="$(date +%s)"
+    { mkdir -p "$STATE_DIR" && printf '%s %s\n' "$_we" "${SCRUB_GUID:-}" > "$SCRUBWAIT"; } 2>/dev/null || :
+    [ -z "${ZFS_JOB_LOG:-}" ] || printf '%s %s: %s\n' "$(date -Is)" "${ZFS_JOB_LABEL:-$LABEL}" \
+        "$(scrub_wait_words "$_we" "$(scrub_pct)")" >> "$ZFS_JOB_LOG" 2>/dev/null || :
     timeout "$MEDIA_SCRUB_WAIT" zpool wait -t scrub "$POOL" 2>/dev/null; wrc=$?
+    rm -f "$SCRUBWAIT" 2>/dev/null
     if ! same_medium; then
         say "WARNING: '$POOL' is no longer the medium this run scrubbed (guid $SCRUB_GUID, now $(pool_guid | sed 's/^$/unreadable/')). Nothing more is done to it: no pause, no export."
         scrub_record failed; emit scrub_identity; return 3
@@ -1124,7 +1150,17 @@ if [ "$VERB" = age ]; then
     # THE LAST SCRUB (owner note #29): what the detach wrote. Errors found, or a pool not
     # ONLINE after its scrub, are a WARNING -- the existing [WARNING] path of this monitor.
     _stxt=""
-    if [ -f "$SCRUBREC" ]; then
+    # #A3: with the disk imported its own scan line comes first -- the record is per replica, and
+    # the disk in the slot may be another one, with a scrub left unfinished on it.
+    _sl=""; imported && _sl="$(scan_line)"
+    if [ -n "$_sl" ] && _sw="$(scrub_waiting)"; then
+        read -r _swe _swp <<<"$_sw"
+        _stxt=" scrub=running:${_swp:-?} -- $(scrub_wait_words "$_swe" "${_swp:-}")"
+    elif [ "${_sl#scrub in progress}" != "$_sl" ]; then
+        _sp="$(scrub_pct)"; _stxt=" scrub=running:${_sp:-?} (this disk)"
+    elif [ "${_sl#scrub paused}" != "$_sl" ]; then
+        _stxt=" scrub=paused (this disk)"
+    elif [ -f "$SCRUBREC" ]; then
         _sa=""; _ss=""; _se=""; _sh=""
         read -r _sa _ss _se _sh 2>/dev/null < "$SCRUBREC" || :
         _swhen=$(date -d "@${_sa:-0}" '+%Y-%m-%d' 2>/dev/null || echo "?")
@@ -1228,6 +1264,14 @@ check_dataset() {
 }
 
 case "$VERB" in
+
+scrubwait)
+    # #A3: for F6 (list-replicas): "<epoch the copy ended> <pct>" on stdout, rc 0, while a detach
+    # waits for the scrub of this disk; rc 1 otherwise. Reads only.
+    imported || exit 1
+    scrub_waiting || exit 1
+    exit 0
+    ;;
 
 running)
     # U178 (owner 2026-11-09): Del on F6 says so when a copy of this replica is running.
@@ -1333,6 +1377,11 @@ status)
     fi
     if imported; then
         check_dataset || exit $?
+        # #A3: a copy that ended and waits for the scrub says so, with how far the scrub is.
+        if _sw="$(scrub_waiting)"; then
+            say "medium '$POOL' for '$LABEL' is present -- $(scrub_wait_words $_sw)."
+            emit present; exit 0
+        fi
         say "medium '$POOL' for '$LABEL' is present -- DO NOT UNPLUG: the pool is imported and pulling it now can hang this host until it is reset."
         emit present; exit 0
     fi

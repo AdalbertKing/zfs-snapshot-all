@@ -2332,6 +2332,7 @@
 "UWAGA: kopia tej repliki właśnie trwa (od $SINCE). Usunięcie jej nie przerywa: dobiegnie do końca i odłączy dysk.": "NOTE: a copy of this replica is running now (since $SINCE). Removing the replica does not stop it: it runs to its end and exports the disk.",
 "PRZERWANY": "INTERRUPTED",
 "kopia trwa od %s": "copy running since %s",
+"kopia gotowa %s, trwa scrub dysku%s -- NIE ODŁĄCZAJ": "copy done %s, the disk is being scrubbed%s -- DO NOT UNPLUG",
 "bez migawek -- pasywna replika go nie skopiuje": "no snapshots -- a passive replica will not copy it",
 "bez migawek -- pójdą tylko potomne": "no snapshots -- only descendants go",
 "kopia trwa": "copy running",

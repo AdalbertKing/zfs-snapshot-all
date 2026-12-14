@@ -77,7 +77,10 @@ case "$1" in
   status)
       if [ -n "${SCAN_STATE:-}" ] && [ -s "$SCAN_STATE" ]; then s=$(cat "$SCAN_STATE")
       else s="${SCAN_LINE:-scrub repaired 0B in 00:00:01 with 0 errors on $(LC_ALL=C date)}"; fi
-      printf '  pool: %s\n state: ONLINE\n  scan: %s\n' "$last" "$s"; exit 0 ;;
+      printf '  pool: %s\n state: ONLINE\n  scan: %s\n' "$last" "$s"
+      # #A3: the progress line of a running scrub, as ZFS 2.1 prints it
+      [ -z "${SCAN_PCT:-}" ] || printf '\t0B repaired, %s done, 01:14:00 to go\n' "$SCAN_PCT"
+      exit 0 ;;
   scrub)
       echo "$*" >> "${SCRUB_LOG:-/dev/null}"
       [ "${2:-}" != -p ] && [ -n "${SCAN_AFTER:-}" ] && [ -n "${SCAN_STATE:-}" ] && echo "$SCAN_AFTER" > "$SCAN_STATE"
@@ -86,6 +89,10 @@ case "$1" in
   wait)
       [ -n "${WAIT_HANGS:-}" ] && sleep 5
       [ -n "${WAIT_SWAP_GUID:-}" ] && [ -n "${GUID_FILE:-}" ] && echo "$WAIT_SWAP_GUID" > "$GUID_FILE"
+      # #A3: WAIT_PROBE runs while the gate waits (what is visible then); WAIT_SETS_SCAN ends the
+      # scrub that was already running (SCAN_AFTER becomes the scan line).
+      [ -z "${WAIT_PROBE:-}" ] || sh -c "$WAIT_PROBE"
+      [ -z "${WAIT_SETS_SCAN:-}" ] || echo "$SCAN_AFTER" > "$SCAN_STATE"
       exit "${WAIT_RC:-0}" ;;
 esac
 case "$1" in
@@ -2238,6 +2245,33 @@ out="$(g age rotpool sc --warn 7d --crit 14d)"; rc=$?
 check "S29x3 age, pool no longer imported: no export warning" "0|" "$rc|$(has 'THE LAST EXPORT' "$out" && echo 1)"
 IMPORTABLE="rotpool"; g attach rotpool sc --dataset rotpool/replica >/dev/null 2>&1
 check "S29x4 the next import by the gate clears the export record" "" "$([ -f "$STATE/sc.export" ] && echo kept)"
+# #A3 (a production host 2026-12-14): the copy ended, the export waits for a scrub left unfinished
+# on this disk (#191), and nothing said so. Now: recorded while it lasts, the job's log says
+# DO NOT UNPLUG at once, `status`, `age` and the scrubwait verb (F6) say it; gone after.
+_run="scrub in progress since $(LC_ALL=C date -d '-14 days')"
+: > "$TMPD/joblog"; rm -f "$TMPD/probe.wait"
+SCAN_LINE="$_run" SCAN_PCT="25.68%" SCAN_AFTER="$_ok" WAIT_SETS_SCAN=1 WAIT_PROBE="cp '$STATE/sc.scrubwait' '$TMPD/probe.wait'" \
+    ZFS_JOB_LOG="$TMPD/joblog" ZFS_JOB_LABEL="job x" sc 0
+check "A3a the wait is recorded while it lasts, the job log says it at once, exported, record gone" "1|1|rotpool|" \
+      "$([ -s "$TMPD/probe.wait" ] && echo 1)|$(grep -c 'job x: the copy ended .*being scrubbed (25.68% done) -- DO NOT UNPLUG' "$TMPD/joblog")|$(cat "$EXPORTED_LOG")|$(ls "$STATE/sc.scrubwait" 2>/dev/null)"
+# While it waits (the record and a running scrub on the imported disk):
+rm -f "$SCAN_STATE"; POOLS="hdd rotpool"; IMPORTABLE=""; date +%s > "$STATE/sc.current"
+echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"; date +%s > "$STATE/sc.scrubwait"
+out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" g status rotpool sc)"; rc=$?
+check "A3b status during the wait: copy ended, scrub 25.68%, DO NOT UNPLUG" "0|1" \
+      "$rc|$(has 'being scrubbed (25.68% done) -- DO NOT UNPLUG: the export follows the scrub' "$out" && echo 1)"
+out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "A3c age during the wait: scrub=running:25.68% from the disk, not the replica's record" "0|1|" \
+      "$rc|$(has 'scrub=running:25.68% -- the copy ended' "$out" && echo 1)|$(has 'scrub=' "${out#*scrub=running}" && echo again)"
+out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" g scrubwait rotpool sc)"; rc=$?
+check "A3d scrubwait verb (F6): '<epoch> 25.68%', rc 0" "0|25.68%" "$rc|${out#* }"
+rm -f "$STATE/sc.scrubwait"
+out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "A3e age, a scrub running on the disk with no wait recorded: the disk's state" "0|1" \
+      "$rc|$(has 'scrub=running:25.68% (this disk)' "$out" && echo 1)"
+out="$(SCAN_LINE="$_run" g scrubwait rotpool sc)"; rc=$?
+check "A3f scrubwait with no wait recorded: rc 1" "1" "$rc"
+POOLS="hdd"; IMPORTABLE="rotpool"
 # ...and the other detach paths that leave the pool imported write it too (text-checker on
 # round 2): a marker of another disk under the same name.
 rm -f "$STATE/sc."*; printf 'pool=rotpool\nguid=11111111\n' > "$STATE/sc.imported-by-us"
