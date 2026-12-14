@@ -12,7 +12,8 @@ when they change how the tool is used.
   such looks counted a single disk as taken out, so the next look counted as a swap. Now a
   `zpool list` error other than "no such pool", a scan that fails or says neither pools nor "no
   pools available to import", and a `--dir` that does not exist (ZFS 2.4.4 reports it as "no pools
-  available", measured) are UNKNOWN (rc 3), and the rotation record is left as it was.
+  available", measured), and an imported pool whose guid cannot be read, are UNKNOWN (rc 3), and
+  the rotation record is left as it was.
 
 ### Crontabs are compared after the update to 1.0.60 too; the replica plan shows removed cron lines (REV-20261213-B14)
 
