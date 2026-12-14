@@ -1054,3 +1054,7 @@ Słowo stałe (WORKFLOW S7.2, wpis „Workflow V6.7” wyżej: „Obowiązuje”
 ## 2026-12-14 -- wydanie 1.0.61 (REV-20261213-B14, REV-20261214-B15)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. Oba APPROVED na `main` f2e1cf9a (B14 #1676, B15 #1678). Wydanie: B14 crony porównywane też po pierwszym wydaniu z `cron-refresh` (zapis rewizji, znacznik przed rekordem), plan repliki F6 pokazuje usuwane linie crona; B15 `rotate_every`: nieudany odczyt `zpool` to UNKNOWN, nie „brak dysku”.
+
+## 2026-12-14 -- wydanie 1.0.62 (REV-20261214-B16)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main` 91d54769 (B16 #1684). Wydanie: B16 `rotate_beep` -- dysk repliki niewymieniony w terminie dodatkowo piszczy głośnikiem PC pon-pt w godzinach (domyślnie 08-16), pole w F6 i w panelu repliki; `deploy.sh --enable-beep`/`--disable-beep` (moduł pcspkr). Test słyszalności na fizycznym serwerze (A-TASSA) zostaje u właściciela.

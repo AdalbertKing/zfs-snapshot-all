@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.62] — 2026-12-14
+
 ### The replica disk left in the server beeps (rotate_beep, REV-20261214-B16)
 
 - New replica field `rotate_beep = yes|HH-HH|no` (`add-replica --rotate-beep`, GUI F6 "Pisk przy dysku" /
