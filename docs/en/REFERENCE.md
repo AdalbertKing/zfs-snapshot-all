@@ -226,13 +226,19 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   does not exist) is not "no disk": it is UNKNOWN (rc 3, the BROKEN mail) and the record stays. Only for a removable medium; absent = not watched. `zfs-media-gate.sh status` says "in
   the slot but not imported" for a disk left in the server after its run.
 - **The disk left in the server also beeps** (`rotate_beep = yes` or `HH-HH`, `add-replica --rotate-beep`,
-  GUI F6 "Disk beep"; needs `rotate_every`). While the monitor says "disk not swapped", the PC speaker
+  GUI F6 "Disk beep"; needs `rotate_every`). While the monitor says "disk not swapped", the server
   beeps at every monitor run (a quarter of an hour by default), Monday to Friday within the hours
-  (`yes` = 08-16); the mail line says "beep sent", that the host has no speaker, or "beep FAILED". The
-  speaker module (`pcspkr`) is blacklisted on Proxmox VE 9 (measured on the lab):
-  `deploy.sh --enable-beep` shows a plan and with `--yes` loads it now and at every boot
-  (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`); `--disable-beep` undoes it, `--uninstall` removes
-  that file when it is ours. A server with no speaker in its case stays silent; the mail is the alarm.
+  (`yes` = 08-16), both ways it has: a sound card whose codec drives an internal speaker plays three
+  0.3 s tones of 1 kHz (`aplay`), and the PC speaker gets a BEL. On some boards only the codec reaches
+  the speaker (an HP EliteDesk: the PC speaker was silent, the codec loud). The mail line says
+  "beep sent (sound card, PC speaker)" or one of them, "beep FAILED (...)", or that the host has no
+  speaker. `deploy.sh --enable-beep` shows a plan and with `--yes`: for such a sound card installs
+  `alsa-utils` (when missing), saves the mixer once (`/etc/zfs-snapshot-all/beep-mixer-before.state`), sets Master
+  and Speaker to 100% unmuted, stores it for the boot (`alsactl store`) and plays the beep once; and
+  loads the PC speaker module `pcspkr` (blacklisted on Proxmox VE 9, measured on the lab) now and at
+  every boot (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`). `--disable-beep` undoes both (the
+  saved mixer goes back; `alsa-utils` stays), `--uninstall` removes the modules-load file when it is
+  ours. A server with no speaker stays silent; the mail is the alarm.
 - **A first copy that cannot fit is refused.** Before writing, the gate adds up the sources that have
   no copy on the medium yet (`zfs used` on the source) and compares that with the free space; when it
   is short it refuses with rc 2 (an alert) and exports the disk. A number that cannot be read skips

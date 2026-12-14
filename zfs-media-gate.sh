@@ -138,6 +138,11 @@ has_family() { [ -n "$PREFIX" ] || [ "$PREFIX_ANY" = 1 ]; }
 # behaves as before (name + base dataset), so replicas configured earlier keep working.
 ALLOWED_GUIDS=""
 guid_ok() { [ -z "$ALLOWED_GUIDS" ] && return 0; case ",$ALLOWED_GUIDS," in *",$1,"*) return 0 ;; esac; return 1; }
+# REV-20261214-B17: the beep for a sound card -- 48 kHz mono S16_LE, three 0.3 s tones of 1 kHz
+# with 0.2 s of silence after each (Owner, A-TASSA 2026-12-14: 1 kHz the loudest). Twin in deploy.sh.
+beep_pcm() {
+    perl -e '$r = 48000; for (1 .. 3) { print pack("s<*", map { int(32000 * sin(6.2831853 * 1000 * $_ / $r)) } 0 .. 14399), pack("s<*", (0) x 9600) }'
+}
 # --source is REPEATABLE. One replica job may copy several datasets onto the
 # same medium, and it must do so inside ONE import/export window: the window is
 # the exposure, so a job with three sources that bracketed each one separately
@@ -932,20 +937,39 @@ if [ "$VERB" = rotation ]; then
         # (pcspkr; Proxmox blacklists it -- deploy.sh --enable-beep loads it); a BEL written to
         # the console makes it sound. Monday to Friday within the hours only; never instead of
         # the mail. MEDIA_BEEP_AT="<weekday 1-7> <hour>", MEDIA_BEEP_SYS, MEDIA_BEEP_TTY: tests.
+        # REV-20261214-B17: also the sound card. On a board whose internal speaker hangs on the
+        # audio codec (HP EliteDesk, A-TASSA 2026-12-14: the BEL was silent, a tone through the
+        # codec was loud) the codec plays three 0.3 s tones of 1 kHz through aplay; both ways
+        # when both are there (Owner). MEDIA_BEEP_ASOUND, MEDIA_BEEP_APLAY: tests.
         _rb=""
         if [ -n "$ROT_BEEP" ]; then
             read -r _bd _bh <<< "${MEDIA_BEEP_AT:-$(date '+%u %H')}"
             if [ "${_bd:-9}" -le 5 ] 2>/dev/null && [ $((10#${_bh:-99})) -ge $((10#${ROT_BEEP%-*})) ] \
                && [ $((10#${_bh:-99})) -lt $((10#${ROT_BEEP#*-})) ]; then
+                _bsent=""; _bfail=""; _bcard=""
+                for _bc in "${MEDIA_BEEP_ASOUND:-/proc/asound}"/card[0-9]*; do
+                    grep -qsF '[Fixed] Speaker at Int' "$_bc"/codec#* && { _bcard="${_bc##*/card}"; break; }
+                done
+                if [ -n "$_bcard" ]; then
+                    _bap="${MEDIA_BEEP_APLAY:-aplay}"
+                    if ! command -v "$_bap" >/dev/null 2>&1 || ! command -v perl >/dev/null 2>&1; then
+                        _bfail="sound card: no aplay or perl -- deploy.sh --enable-beep"
+                    else
+                        beep_pcm | timeout 10 "$_bap" -q -D "plughw:$_bcard,0" -f S16_LE -r 48000 -c 1 >/dev/null 2>&1
+                        _bpr=$?
+                        if [ "$_bpr" -eq 0 ]; then _bsent="sound card"; else _bfail="sound card: aplay rc $_bpr"; fi
+                    fi
+                fi
                 if grep -qsx 'PC Speaker' "${MEDIA_BEEP_SYS:-/sys/class/input}"/*/name; then
                     if printf '\a' > "${MEDIA_BEEP_TTY:-/dev/tty0}" 2>/dev/null; then
-                        _rb="; beep sent"
+                        _bsent="${_bsent:+$_bsent, }PC speaker"
                     else
-                        _rb="; beep FAILED (cannot write ${MEDIA_BEEP_TTY:-/dev/tty0})"
+                        _bfail="${_bfail:+$_bfail; }cannot write ${MEDIA_BEEP_TTY:-/dev/tty0}"
                     fi
-                else
-                    _rb="; no beep: no PC speaker on this host (deploy.sh --enable-beep)"
                 fi
+                [ -n "$_bsent" ] && _rb="; beep sent ($_bsent)"
+                [ -n "$_bfail" ] && _rb="$_rb; beep FAILED ($_bfail)"
+                [ -n "$_rb" ] || _rb="; no beep: no speaker on this host (deploy.sh --enable-beep)"
             fi
         fi
         echo "CRITICAL replica=$LABEL pool=$POOL -- the disk (guid $_rg) has been in use since $_rsince ($_rtxt) without a swap; swap it at least every $ROT_EVERY (rotate_every)$_rb"

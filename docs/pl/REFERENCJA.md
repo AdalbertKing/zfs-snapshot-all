@@ -225,13 +225,19 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   a zapis zostaje bez zmian. Tylko nośnik wymienny; brak pola = bez pilnowania.
   `zfs-media-gate.sh status` mówi „in the slot but not imported” o dysku zostawionym w serwerze po biegu.
 - **Dysk zostawiony w serwerze także piszczy** (`rotate_beep = yes` albo `HH-HH`, `add-replica --rotate-beep`,
-  GUI F6 „Pisk przy dysku”; wymaga `rotate_every`). Dopóki monitor mówi „disk not swapped”, głośnik PC
+  GUI F6 „Pisk przy dysku”; wymaga `rotate_every`). Dopóki monitor mówi „disk not swapped”, serwer
   piszczy przy każdym biegu monitora (domyślnie co kwadrans), od poniedziałku do piątku w podanych
-  godzinach (`yes` = 08-16); linia maila mówi „beep sent”, że host nie ma głośnika, albo „beep FAILED”.
-  Moduł głośnika (`pcspkr`) jest zablokowany na Proxmox VE 9 (pomiar na labie):
-  `deploy.sh --enable-beep` pokazuje plan, a z `--yes` ładuje go teraz i przy każdym starcie
-  (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`); `--disable-beep` to cofa, `--uninstall` usuwa ten
-  plik, gdy jest nasz. Serwer bez głośnika w obudowie milczy; alarmem jest mail.
+  godzinach (`yes` = 08-16), obiema drogami, które ma: karta dźwiękowa, której kodek steruje głośnikiem
+  w obudowie, gra trzy tony 1 kHz po 0,3 s (`aplay`), a głośnik PC dostaje BEL. Na części płyt do
+  głośnika dochodzi tylko kodek (HP EliteDesk: głośnik PC milczał, kodek był głośny). Linia maila mówi
+  „beep sent (sound card, PC speaker)” albo jedno z nich, „beep FAILED (...)”, albo że host nie ma
+  głośnika. `deploy.sh --enable-beep` pokazuje plan, a z `--yes`: dla takiej karty instaluje
+  `alsa-utils` (gdy go brak), raz zapisuje mikser (`/etc/zfs-snapshot-all/beep-mixer-before.state`), ustawia Master
+  i Speaker na 100% bez wyciszenia, zapamiętuje to na start (`alsactl store`) i raz odgrywa pisk; oraz
+  ładuje moduł głośnika PC `pcspkr` (zablokowany na Proxmox VE 9, pomiar na labie) teraz i przy każdym
+  starcie (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`). `--disable-beep` cofa oba (zapisany
+  mikser wraca; `alsa-utils` zostaje), `--uninstall` usuwa plik modules-load, gdy jest nasz. Serwer bez
+  głośnika milczy; alarmem jest mail.
 - **Pierwsza kopia, która się nie zmieści, jest odrzucana.** Przed zapisem brama sumuje źródła, które
   nie mają jeszcze kopii na nośniku (`zfs used` na źródle) i porównuje z wolnym miejscem; gdy go
   brakuje, odmawia z rc 2 (alert) i eksportuje dysk. Liczba, której nie da się odczytać, pomija
