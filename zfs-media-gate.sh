@@ -846,18 +846,37 @@ if [ "$VERB" = rotation ]; then
     # Fresh-context check (2026-12-12): every zpool call is bounded -- a hung disk must give
     # "cannot tell" (rc 3, the BROKEN mail), not a monitor that never returns.
     ROT_TMO="${MEDIA_ROT_TIMEOUT:-60}"
-    rz() { if command -v timeout >/dev/null 2>&1; then timeout "$ROT_TMO" "$@"; else "$@"; fi; }
+    # LC_ALL=C: the messages below are matched as ZFS prints them untranslated.
+    rz() { if command -v timeout >/dev/null 2>&1; then LC_ALL=C timeout "$ROT_TMO" "$@"; else LC_ALL=C "$@"; fi; }
     rot_unknown() { echo "UNKNOWN replica=$LABEL pool=$POOL -- $1 (rotate_every=$ROT_EVERY)"; exit 3; }
+    # REV-20261214-B15: only a look that worked may say "no disk" -- two such looks count a
+    # single disk as taken out. Measured, ZFS 2.4.4 (lab .95, 2026-12-14): a pool that is not
+    # there is `zpool list` rc 1 "no such pool"; a scan with nothing importable is rc 0 with
+    # "no pools available to import", and so is a scan of a --dir that does not exist.
+    _rd=""
+    for _rd in ${IMPORT_DIRS[@]+"${IMPORT_DIRS[@]}"}; do
+        [ "$_rd" = -d ] || [ -e "$_rd" ] || rot_unknown "--dir $_rd does not exist (the scan would say no pools)"
+    done
     _rg=""
-    rz zpool list -H -o name "$POOL" >/dev/null 2>&1; _rl=$?
+    _le=$(rz zpool list -H -o name "$POOL" 2>&1 >/dev/null); _rl=$?
     [ "$_rl" -eq 124 ] && rot_unknown "zpool list did not answer in ${ROT_TMO}s"
+    if [ "$_rl" -ne 0 ]; then
+        case "$_le" in *"no such pool"*) ;; *) rot_unknown "zpool list $POOL failed (rc $_rl): $(printf '%s' "$_le" | head -1)" ;; esac
+    fi
     if [ "$_rl" -eq 0 ]; then
         _rg=$(rz zpool get -H -o value guid "$POOL" 2>/dev/null); [ $? -eq 124 ] && rot_unknown "zpool get did not answer in ${ROT_TMO}s"
         [ -z "$_rg" ] || [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_rg" || _rg=""
     else
         # Every importable pool of this name, not only the first: with a foreign disk of the
         # same pool name in the slot, the listing order must not decide (fresh-context 1a).
-        _sc=$(rz zpool import ${IMPORT_DIRS[@]+"${IMPORT_DIRS[@]}"} 2>/dev/null); [ $? -eq 124 ] && rot_unknown "the zpool import scan did not answer in ${ROT_TMO}s"
+        _sc=$(rz zpool import ${IMPORT_DIRS[@]+"${IMPORT_DIRS[@]}"} 2>&1); _sr=$?
+        [ "$_sr" -eq 124 ] && rot_unknown "the zpool import scan did not answer in ${ROT_TMO}s"
+        [ "$_sr" -eq 0 ] || rot_unknown "the zpool import scan failed (rc $_sr): $(printf '%s' "$_sc" | head -1)"
+        # A scan that worked lists pools or says there are none; anything else cannot tell.
+        case "$_sc" in *"no pools available to import"*) ;; *)
+            printf '%s\n' "$_sc" | awk '$1=="pool:" { f=1 } END { exit !f }' \
+                || rot_unknown "the zpool import scan said neither pools nor 'no pools available': $(printf '%s' "$_sc" | head -1)" ;;
+        esac
         for _cg in $(printf '%s\n' "$_sc" | awk -v p="$POOL" '$1=="pool:" { inp = ($2==p) } inp && $1=="id:" { print $2 }'); do
             if [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_cg"; then _rg="$_cg"; break; fi
         done

@@ -220,7 +220,9 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   „disk not swapped” (rc 2). Wymiana to inny dysk, gdy replika ma kilka (`media_guids`); przy jednym
   dysku -- wyjęcie i ponowne włożenie. Dysk trzymany poza serwerem jest w porządku. Dysk uznaje się za
   wyjęty, gdy dwa kolejne sprawdzenia go nie widziały, więc jeden dysk wyjęty na krócej niż ok. pół
-  godziny to nie wymiana. Tylko nośnik wymienny; brak pola = bez pilnowania.
+  godziny to nie wymiana. Nieudane sprawdzenie (błąd `zpool`, skan, który nie podaje ani pul, ani
+  „no pools available”, nieistniejący `--dir`) to nie „brak dysku”: wynik UNKNOWN (rc 3, mail BROKEN),
+  a zapis zostaje bez zmian. Tylko nośnik wymienny; brak pola = bez pilnowania.
   `zfs-media-gate.sh status` mówi „in the slot but not imported” o dysku zostawionym w serwerze po biegu.
 - **Pierwsza kopia, która się nie zmieści, jest odrzucana.** Przed zapisem brama sumuje źródła, które
   nie mają jeszcze kopii na nośniku (`zfs used` na źródle) i porównuje z wolnym miejscem; gdy go
