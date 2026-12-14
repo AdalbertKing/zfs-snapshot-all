@@ -357,6 +357,9 @@ tylko najstarsza. Plan mówi, od kiedy zaczyna się historia na nośniku.
 `--rotate-every=7d|no` (nośnik wymienny): dysk ma być wymieniany co najmniej tak często (h, d albo w);
 po tym czasie monitor wysyła mail „disk not swapped” -- przy kilku dyskach wymiana to inny dysk, przy
 jednym wyjęcie i ponowne włożenie. Edycja bez tej opcji zostawia wartość; `no` ją usuwa.
+`--rotate-beep=yes|HH-HH|no` (razem z `--rotate-every`): niewymieniony dysk dodatkowo piszczy głośnikiem PC
+przy każdym biegu monitora (domyślnie co kwadrans), od poniedziałku do piątku w podanych godzinach (`yes` = 08-16); mail zostaje. Host bez
+głośnika: `deploy.sh --enable-beep`. Edycja bez tej opcji zostawia wartość; `no` ją usuwa.
 `migrate-nocopy [--plan]` (root; deploy uruchamia ją przy każdej aktualizacji): relacja lokalna „tylko
 migawki” założona przed 1.0.48 dostaje puste `dst =` i przeliczony cron, więc `[defaults] dst` nie zrobi
 z niej kopii.

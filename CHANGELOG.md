@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The replica disk left in the server beeps (rotate_beep, REV-20261214-B16)
+
+- New replica field `rotate_beep = yes|HH-HH|no` (`add-replica --rotate-beep`, GUI F6 "Pisk przy dysku" /
+  "Disk beep"), with `rotate_every`: while the disk is not swapped in time, the rotation monitor also
+  beeps the PC speaker at every run (a quarter of an hour by default), Monday to Friday within the hours
+  (`yes` = 08-16). The mail stays the alarm; its line says "beep sent", that the host has no speaker,
+  or "beep FAILED".
+- `deploy.sh --enable-beep` (plan; `--yes` to do it) loads the speaker module `pcspkr` (blacklisted on
+  Proxmox VE 9, measured on the lab) now and at every boot (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`);
+  `--disable-beep` undoes it; `--uninstall` removes that file when it is ours.
+
 ## [1.0.61] — 2026-12-14
 
 ### A failed look for the replica disk is not "no disk" (rotate_every, REV-20261214-B15)
