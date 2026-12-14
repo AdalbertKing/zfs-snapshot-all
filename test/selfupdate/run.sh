@@ -1481,6 +1481,37 @@ if [ "$_c1" -eq 0 ] && grep -q 'not clean -- the crontabs were not compared' <<<
 else
     bad "B14 d: a dirty checkout -> not compared, said so; clean again -> compared once" "calls dirty: $_c1, now: $(cr_calls)" "out_tail=$(printf '%s' "$_o1" | tail -3)"
 fi
+# e (REV-20261213-B14 round 2, Reviewer F1): fault injection into refresh_crons itself, both twins.
+# A run killed right after its FIRST state write, or one whose pending marker cannot be written
+# and that dies during the comparison, must leave the marker or no matching record -- never
+# "compared" with nothing to retry.
+for _twin in "$UPDATE_CONTROL" "$DEPLOY"; do
+    for _fault in kill-after-first pending-fails; do
+        _t=$(mktemp -d)
+        mkdir -p "$_t/repo"; printf '    cron-refresh) ;;\n' > "$_t/repo/zfs-backup.sh"
+        (
+            eval "$(awk 'index($0, "refresh_crons() {")==1 {f=1} f{print} f&&/^\}$/{exit}' "$_twin")"
+            UPDATE_STATE_DIR="$_t"; REPO_DIR="$_t/repo"
+            CRON_REFRESH_REV="$_t/cron-refresh-rev"; CRON_REFRESH_PENDING="$_t/cron-refresh-pending"
+            warn() { :; }; log() { :; }; remove_state_file() { rm -f "$1"; }
+            write_state_file() {
+                if [ "$_fault" = pending-fails ] && [ "$1" = "$CRON_REFRESH_PENDING" ]; then return 1; fi
+                printf '%s\n' "$2" > "$1"
+                [ "$_fault" = kill-after-first ] && kill -KILL "$BASHPID"
+                return 0
+            }
+            timeout() { kill -KILL "$BASHPID"; }
+            refresh_crons abcdef01
+        ) 2>/dev/null || :
+        if [ "$(cat "$_t/cron-refresh-rev" 2>/dev/null)" != abcdef01 ] || [ -e "$_t/cron-refresh-pending" ]; then
+            ok "B14 e: ${_twin##*/}, $_fault -> the marker stays or the revision is not recorded (retried next hour)"
+        else
+            bad "B14 e: ${_twin##*/}, $_fault -> the marker stays or the revision is not recorded (retried next hour)" \
+                "rev=$(cat "$_t/cron-refresh-rev" 2>/dev/null) pending=$([ -e "$_t/cron-refresh-pending" ] && echo yes || echo no)"
+        fi
+        rm -rf "$_t"
+    done
+done
 
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
 [ "$FAIL" -eq 0 ]
