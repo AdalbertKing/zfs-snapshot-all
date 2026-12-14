@@ -5158,6 +5158,10 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
             _rs = r.get("rotation_since") or ""
             pairs.append((_(u"Wymiana dysku"), (_(u"co %s; obecny dysk w użyciu od %s") % (_rv, dshow(_rs))) if _rs
                           else (_(u"co %s; jeszcze nie sprawdzona") % _rv)))
+            # REV-20261214-B16: pisk przy dysku zalegajacym (tylko z rotate_every)
+            _bp = (r.get("rotate_beep") or "").strip()
+            pairs.append((_(u"Pisk przy dysku"), _(u"wyłączony") if not _bp
+                          else _(u"08-16, pon-pt") if _bp == "yes" else u"%s, %s" % (_bp, _(u"pon-pt"))))
     pairs.append(group(ch, _(u"Zdrowie")))
     if stats_failed:
         pairs.append((_(u"Ostatni przebieg"), _(u"? (job-stats nie odpowiedział)")))
