@@ -1666,9 +1666,13 @@ POOLS="hdd"; IMPORTABLE="rotpool"
 mkdir -p "$TMPD/bsys/input5"; echo "PC Speaker" > "$TMPD/bsys/input5/name"; : > "$TMPD/btty"
 rt_beep() {   # <weekday hour> <sys dir>  -> out, rc; the tty file collects the BELs
     echo "11111111 $RT_T1 here" > "$RTREC"; : > "$TMPD/btty"
-    out="$(MEDIA_BEEP_AT="$1" MEDIA_BEEP_SYS="$2" MEDIA_BEEP_TTY="$TMPD/btty" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" \
+    out="$(MEDIA_BEEP_AT="$1" MEDIA_BEEP_SYS="$2" MEDIA_BEEP_TTY="$TMPD/btty" MEDIA_BEEP_ASOUND="${3:-$TMPD/no-asound}" \
+           MEDIA_BEEP_APLAY="$TMPD/aplay" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" \
            bash "$GATE" rotation rotpool rtrep --every 1h --beep 08-16 2>&1)"; rc=$?
 }
+# REV-20261214-B17: a fake aplay -- it keeps its arguments and counts the bytes it is fed.
+printf '#!/bin/sh\necho "$*" > "%s/aplay.args"\ncat > "%s/aplay.pcm"\nexit ${APLAY_RC:-0}\n' "$TMPD" "$TMPD" > "$TMPD/aplay"
+chmod +x "$TMPD/aplay"
 rt_beep "3 10" "$TMPD/bsys"
 check "RT12a: Wednesday 10:00, speaker present -> rc 2, one BEL written, 'beep sent'" "2|1|1" \
       "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep sent' "$out" && echo 1 || echo 0)"
@@ -1678,16 +1682,44 @@ check "RT12b: Saturday -> rc 2, no BEL, nothing about a beep" "2|0|0" \
 rt_beep "3 16" "$TMPD/bsys"
 check "RT12c: Wednesday 16:00 (the end of 08-16) -> no BEL" "2|0" "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')"
 rt_beep "3 10" "$TMPD/no-such-sys"
-check "RT12d: no PC speaker -> rc 2 still, no BEL, says no speaker and deploy.sh --enable-beep" "2|0|1" \
-      "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'no PC speaker on this host (deploy.sh --enable-beep)' "$out" && echo 1 || echo 0)"
+check "RT12d: no speaker at all -> rc 2 still, no BEL, says no speaker and deploy.sh --enable-beep" "2|0|1" \
+      "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'no beep: no speaker on this host (deploy.sh --enable-beep)' "$out" && echo 1 || echo 0)"
 echo "11111111 $(date +%s) here" > "$RTREC"; : > "$TMPD/btty"
-out="$(MEDIA_BEEP_AT="3 10" MEDIA_BEEP_SYS="$TMPD/bsys" MEDIA_BEEP_TTY="$TMPD/btty" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" \
+out="$(MEDIA_BEEP_AT="3 10" MEDIA_BEEP_SYS="$TMPD/bsys" MEDIA_BEEP_TTY="$TMPD/btty" MEDIA_BEEP_ASOUND="$TMPD/no-asound" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" \
        bash "$GATE" rotation rotpool rtrep --every 1h --beep 08-16 2>&1)"; rc=$?
 check "RT12e: a disk within its time (rc 0) never beeps" "0|0" "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')"
 for _bv in 16-08 8-16 08-25; do
     out="$(g rotation rotpool rtrep --every 1h --beep "$_bv")"; rc=$?
     check "RT12f: --beep '$_bv' is UNKNOWN (rc 3)" "3" "$rc"
 done
+# REV-20261214-B17 RT13: the sound card. A codec with an internal speaker ("[Fixed] Speaker at Int"
+# in /proc/asound/cardN/codec#M; HP EliteDesk in A-TASSA: pcspkr does not reach the speaker, the
+# codec does) gets three 0.3 s tones of 1 kHz through aplay, next to the BEL (both ways, Owner
+# 2026-12-14). 48 kHz mono S16_LE: 3 x (14400 + 9600) samples = 144000 bytes.
+mkdir -p "$TMPD/basnd/card1"; echo 'Node 0x17 [Pin Complex] wcaps 0x40050c: Mono Amp-Out' > "$TMPD/basnd/card1/codec#0"
+echo '  Pin Default 0x90170110: [Fixed] Speaker at Int N/A' >> "$TMPD/basnd/card1/codec#0"
+mkdir -p "$TMPD/bhdmi/card0"; echo '  Pin Default 0x18560010: [Jack] Digital Out at Int HDMI' > "$TMPD/bhdmi/card0/codec#0"
+pcm_n() { [ -f "$TMPD/aplay.pcm" ] && wc -c < "$TMPD/aplay.pcm" | tr -d ' ' || echo 0; }
+rm -f "$TMPD/aplay.pcm" "$TMPD/aplay.args"
+rt_beep "3 10" "$TMPD/bsys" "$TMPD/basnd"
+check "RT13a: card with an internal speaker and PC speaker -> both: 144000 bytes to plughw:1,0, one BEL, 'beep sent (sound card, PC speaker)'" \
+      "2|144000|1|1|1" "$rc|$(pcm_n)|$(grep -c -- '-D plughw:1,0 -f S16_LE -r 48000 -c 1' "$TMPD/aplay.args" 2>/dev/null)|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep sent (sound card, PC speaker)' "$out" && echo 1 || echo 0)"
+rm -f "$TMPD/aplay.pcm"
+rt_beep "3 10" "$TMPD/no-such-sys" "$TMPD/basnd"
+check "RT13b: card only -> the tones, no BEL, 'beep sent (sound card)'" "2|144000|0|1" \
+      "$rc|$(pcm_n)|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep sent (sound card)' "$out" && ! has 'PC speaker' "$out" && echo 1 || echo 0)"
+rm -f "$TMPD/aplay.pcm"
+rt_beep "3 10" "$TMPD/bsys" "$TMPD/bhdmi"
+check "RT13c: only an HDMI codec (no internal speaker) -> no aplay, BEL only, 'beep sent (PC speaker)'" "2|0|1|1" \
+      "$rc|$(pcm_n)|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep sent (PC speaker)' "$out" && echo 1 || echo 0)"
+rm -f "$TMPD/aplay.pcm"
+APLAY_RC=1 rt_beep "3 10" "$TMPD/bsys" "$TMPD/basnd"
+check "RT13d: aplay fails -> rc 2 still, BEL sent, 'beep FAILED (sound card: aplay rc 1)'" "2|1|1|1" \
+      "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep sent (PC speaker)' "$out" && echo 1 || echo 0)|$(has 'beep FAILED (sound card: aplay rc 1)' "$out" && echo 1 || echo 0)"
+rm -f "$TMPD/aplay.pcm"
+rt_beep "6 10" "$TMPD/bsys" "$TMPD/basnd"
+check "RT13e: Saturday -> no tones either" "2|0" "$rc|$(pcm_n)"
+rm -rf "$TMPD/basnd" "$TMPD/bhdmi" "$TMPD/aplay.pcm" "$TMPD/aplay.args"
 rm -rf "$TMPD/bsys" "$TMPD/btty"; rm -f "$STATE"/rtrep.*
 POOLS="hdd"; IMPORTABLE=""
 

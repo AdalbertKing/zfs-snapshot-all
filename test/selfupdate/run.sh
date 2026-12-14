@@ -347,7 +347,8 @@ printf '#!/bin/sh\necho "rmmod $*" >> "%s"\nrm -rf "%s/input9"\nexit 0\n' "$BCAL
 chmod +x "$BP/bin/id" "$BP/bin/modprobe" "$BP/bin/rmmod"
 BFILE="$BP/modload/zfs-snapshot-all-beep.conf"
 beep_run() {
-    PATH="$BP/bin:$PATH" MODULES_LOAD_DIR="$BP/modload" BEEP_SYS="$BP/sys" \
+    PATH="$BP/bin:$PATH" MODULES_LOAD_DIR="$BP/modload" BEEP_SYS="$BP/sys" BEEP_ASOUND="${BEEP_ASOUND_T:-$BP/no-asound}" \
+        BEEP_MIXER_SAVE="$BP/mixer-before.state" \
         REPO_DIR="$CLONE" ALERT_SHARED_DIR="$STATE" UPDATE_STATE_DIR="$STATE" UPDATE_HOLD_MARKER="$MARK" \
         bash "$DEPLOY" "$@" 2>&1
 }
@@ -396,6 +397,81 @@ else
         bad "B16e: --disable-beep refuses a file without our header" "rc=$rc file=$(cat "$BFILE" 2>/dev/null)" "$out"
     fi
     rm -f "$BFILE"
+
+    # REV-20261214-B17: a sound card with an internal speaker (the HP in A-TASSA: pcspkr does not
+    # reach the speaker, the codec does). --enable-beep installs alsa-utils when amixer/alsactl/aplay
+    # are missing (Owner A: yes), saves the mixer once, sets Master and Speaker to 100% unmuted,
+    # stores it for the boot and plays the beep once; --disable-beep restores the saved mixer.
+    # Stubs: apt-get "installs" amixer/alsactl/aplay stubs into $BP/bin; each logs its call.
+    mkdir -p "$BP/tpl" "$BP/asnd/card1"
+    echo '  Pin Default 0x90170110: [Fixed] Speaker at Int N/A' > "$BP/asnd/card1/codec#0"
+    printf '#!/bin/sh\necho "amixer $*" >> "%s"\n' "$BCALLS" > "$BP/tpl/amixer"
+    printf '#!/bin/sh\necho "alsactl $*" >> "%s"\n[ "$1" = -f ] && [ "$3" = store ] && echo state > "$2"\nexit 0\n' "$BCALLS" > "$BP/tpl/alsactl"
+    printf '#!/bin/sh\necho "aplay $*" >> "%s"\ncat > "%s/pcm"\n' "$BCALLS" "$BP" > "$BP/tpl/aplay"
+    printf '#!/bin/sh\necho "apt-get $*" >> "%s"\n[ "${APT_RC:-0}" -eq 0 ] || { echo "E: Unable to fetch some archives"; exit "$APT_RC"; }\ncp "%s"/tpl/* "%s/bin/"\nchmod +x "%s"/bin/*\n' \
+        "$BCALLS" "$BP" "$BP" "$BP" > "$BP/bin/apt-get"
+    chmod +x "$BP/tpl/"* "$BP/bin/apt-get"
+    BSAVE="$BP/mixer-before.state"
+    if command -v amixer >/dev/null 2>&1 || command -v aplay >/dev/null 2>&1; then
+        skip "B17: this host has its own amixer/aplay in PATH -- the install path is not exercised"
+    else
+        export BEEP_ASOUND_T="$BP/asnd"
+        : > "$BCALLS"
+        # a) the plan names the card, the install, the mixer and the test beep; nothing runs
+        out="$(beep_run --enable-beep)"; rc=$?
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'sound card 1' && printf '%s' "$out" | grep -q 'apt-get install -y alsa-utils' \
+           && printf '%s' "$out" | grep -q 'Master and Speaker to 100%' && [ ! -s "$BCALLS" ] && [ ! -e "$BSAVE" ]; then
+            ok "B17a: --enable-beep plan names the sound card, the alsa-utils install, the mixer at 100% -- runs nothing"
+        else
+            bad "B17a: --enable-beep plan with a sound card" "rc=$rc calls=$(cat "$BCALLS")" "$out"
+        fi
+        # b) --yes: install, save once, 100% unmuted, store, one beep of 144000 bytes on plughw:1,0
+        out="$(beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -eq 0 ] && [ "$(beep_n 'apt-get install -y alsa-utils')" -eq 1 ] && [ -s "$BSAVE" ] \
+           && [ "$(beep_n "alsactl -f $BSAVE store 1")" -eq 1 ] \
+           && [ "$(beep_n 'amixer -c 1 -q sset Master 100% unmute')" -eq 1 ] && [ "$(beep_n 'amixer -c 1 -q sset Speaker 100% unmute')" -eq 1 ] \
+           && [ "$(beep_n 'alsactl store 1')" -eq 1 ] && [ "$(beep_n 'aplay -q -D plughw:1,0 -f S16_LE -r 48000 -c 1')" -eq 1 ] \
+           && [ "$(wc -c < "$BP/pcm" | tr -d ' ')" -eq 144000 ] && printf '%s' "$out" | grep -q 'played the beep on sound card 1'; then
+            ok "B17b: --enable-beep --yes installs alsa-utils, saves the mixer, Master/Speaker 100% unmuted, stores it, plays the beep once"
+        else
+            bad "B17b: --enable-beep --yes with a sound card" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        # c) again: tools there, the first saved mixer kept (not overwritten by the 100% one)
+        : > "$BCALLS"
+        out="$(beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -eq 0 ] && [ "$(beep_n apt-get)" -eq 0 ] && [ "$(beep_n "alsactl -f $BSAVE store")" -eq 0 ] \
+           && printf '%s' "$out" | grep -q "kept $BSAVE"; then
+            ok "B17c: a second --enable-beep --yes installs nothing and keeps the first saved mixer"
+        else
+            bad "B17c: second --enable-beep --yes" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        # d) --disable-beep: the saved mixer restored and stored, the save removed
+        : > "$BCALLS"
+        out="$(beep_run --disable-beep)"; rc=$?
+        if [ "$rc" -eq 0 ] && [ "$(beep_n "alsactl -f $BSAVE restore 1")" -eq 1 ] && [ "$(beep_n 'alsactl store 1')" -eq 1 ] && [ ! -e "$BSAVE" ]; then
+            ok "B17d: --disable-beep restores the mixer saved before, stores it, removes the save"
+        else
+            bad "B17d: --disable-beep with a saved mixer" "rc=$rc save=$([ -e "$BSAVE" ] && echo y)" "$(cat "$BCALLS")" "$out"
+        fi
+        # e) apt fails: refused with what to do; no mixer change, no save
+        rm -f "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay" "$BFILE"; : > "$BCALLS"
+        out="$(APT_RC=100 beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'install alsa-utils by hand' && [ "$(beep_n amixer)" -eq 0 ] && [ ! -e "$BSAVE" ]; then
+            ok "B17e: a failed alsa-utils install refuses, says to install it by hand, touches no mixer"
+        else
+            bad "B17e: failed alsa-utils install" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        # f) no card with an internal speaker: the PC speaker only, as before
+        export BEEP_ASOUND_T="$BP/no-asound"; rm -f "$BFILE"; : > "$BCALLS"
+        out="$(beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -eq 0 ] && [ "$(beep_n apt-get)" -eq 0 ] && [ "$(beep_n amixer)" -eq 0 ] && [ "$(beep_n 'modprobe pcspkr')" -eq 1 ] \
+           && printf '%s' "$out" | grep -q 'no sound card with an internal speaker'; then
+            ok "B17f: no sound card with an internal speaker -> PC speaker only, nothing installed"
+        else
+            bad "B17f: no sound card" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        unset BEEP_ASOUND_T; rm -f "$BFILE" "$BSAVE" "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay"
+    fi
 fi
 
 # --- 7. cron-line matcher: normalizes every known shape to ONE current line -
