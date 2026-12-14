@@ -864,8 +864,12 @@ if [ "$VERB" = rotation ]; then
         case "$_le" in *"no such pool"*) ;; *) rot_unknown "zpool list $POOL failed (rc $_rl): $(printf '%s' "$_le" | head -1)" ;; esac
     fi
     if [ "$_rl" -eq 0 ]; then
-        _rg=$(rz zpool get -H -o value guid "$POOL" 2>/dev/null); [ $? -eq 124 ] && rot_unknown "zpool get did not answer in ${ROT_TMO}s"
-        [ -z "$_rg" ] || [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_rg" || _rg=""
+        _rg=$(rz zpool get -H -o value guid "$POOL" 2>/dev/null); _gr=$?
+        [ "$_gr" -eq 124 ] && rot_unknown "zpool get did not answer in ${ROT_TMO}s"
+        # B15 round 2 (Reviewer F1): membership is decided only on a guid that was read.
+        [ "$_gr" -eq 0 ] || rot_unknown "zpool get guid $POOL failed (rc $_gr)"
+        case "$_rg" in ''|*[!0-9]*) rot_unknown "zpool get guid $POOL gave no guid ('$_rg')" ;; esac
+        [ -z "$ALLOWED_GUIDS" ] || guid_ok "$_rg" || _rg=""
     else
         # Every importable pool of this name, not only the first: with a foreign disk of the
         # same pool name in the slot, the listing order must not decide (fresh-context 1a).
