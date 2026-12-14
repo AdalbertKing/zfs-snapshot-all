@@ -2695,7 +2695,7 @@ beep_file_ours() {
     [ -f "$1" ] && [ ! -L "$1" ] && grep -qxF -- "$BEEP_HEADER" "$1" 2>/dev/null
 }
 # REV-20261214-B17: a sound card whose codec drives the internal speaker ("[Fixed] Speaker at
-# Int"): on such a board (HP EliteDesk, A-TASSA) pcspkr is silent and the codec is loud. The
+# Int"): on such a board (HP EliteDesk, a production host) pcspkr is silent and the codec is loud. The
 # monitor plays through it (zfs-media-gate.sh); here: alsa-utils, the mixer at 100% unmuted and
 # kept for the boot (alsactl store), the mixer before saved once for --disable-beep.
 # BEEP_ASOUND, BEEP_MIXER_SAVE: tests.

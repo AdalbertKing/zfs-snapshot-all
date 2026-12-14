@@ -139,7 +139,7 @@ has_family() { [ -n "$PREFIX" ] || [ "$PREFIX_ANY" = 1 ]; }
 ALLOWED_GUIDS=""
 guid_ok() { [ -z "$ALLOWED_GUIDS" ] && return 0; case ",$ALLOWED_GUIDS," in *",$1,"*) return 0 ;; esac; return 1; }
 # REV-20261214-B17: the beep for a sound card -- 48 kHz mono S16_LE, three 0.3 s tones of 1 kHz
-# with 0.2 s of silence after each (Owner, A-TASSA 2026-12-14: 1 kHz the loudest). Twin in deploy.sh.
+# with 0.2 s of silence after each (Owner, a production host 2026-12-14: 1 kHz the loudest). Twin in deploy.sh.
 beep_pcm() {
     perl -e '$r = 48000; for (1 .. 3) { print pack("s<*", map { int(32000 * sin(6.2831853 * 1000 * $_ / $r)) } 0 .. 14399), pack("s<*", (0) x 9600) }'
 }
@@ -938,7 +938,7 @@ if [ "$VERB" = rotation ]; then
         # the console makes it sound. Monday to Friday within the hours only; never instead of
         # the mail. MEDIA_BEEP_AT="<weekday 1-7> <hour>", MEDIA_BEEP_SYS, MEDIA_BEEP_TTY: tests.
         # REV-20261214-B17: also the sound card. On a board whose internal speaker hangs on the
-        # audio codec (HP EliteDesk, A-TASSA 2026-12-14: the BEL was silent, a tone through the
+        # audio codec (HP EliteDesk, a production host 2026-12-14: the BEL was silent, a tone through the
         # codec was loud) the codec plays three 0.3 s tones of 1 kHz through aplay; both ways
         # when both are there (Owner). MEDIA_BEEP_ASOUND, MEDIA_BEEP_APLAY: tests.
         _rb=""
