@@ -2824,9 +2824,13 @@ do_disable_beep() {
     # REV-20261214-B17 r2 F1: the mixer saved by --enable-beep goes back to the card it came from
     # (its id), restored AND stored for the boot before the save is removed; any failure keeps the
     # save -- the only copy of the mixer before -- and returns nonzero. alsa-utils stays installed.
-    local s id
+    local s id st
     s="$(beep_mixer_save)"
-    case "$(beep_save_state)" in
+    # the state inline (beep_save_state's rule): this function must not lose the save even alone
+    if [ ! -e "$s" ] && [ ! -e "$s.card" ]; then st=none
+    elif [ -s "$s" ] && [ -s "$s.card" ]; then st=ok
+    else st=partial; fi
+    case "$st" in
         partial)
             warn "$s is incomplete (no card id, or empty) -- kept, nothing restored; restore by hand: alsactl -f $s restore <card>"
             return 1 ;;
