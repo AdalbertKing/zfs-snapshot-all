@@ -1659,6 +1659,38 @@ rt_read
 check "RT11d: an imported pool with a readable foreign guid is still no disk of this replica (rc 0, gone)" "0|gone" "$rc|$_rw"
 POOLS="hdd"
 
+# REV-20261214-B16 RT12: --beep HH-HH. A disk not swapped (rc 2) beeps Monday to Friday within the
+# hours, when the host has the PC speaker; the line says so. MEDIA_BEEP_AT / _SYS / _TTY: fake
+# clock, /sys/class/input and console.
+POOLS="hdd"; IMPORTABLE="rotpool"
+mkdir -p "$TMPD/bsys/input5"; echo "PC Speaker" > "$TMPD/bsys/input5/name"; : > "$TMPD/btty"
+rt_beep() {   # <weekday hour> <sys dir>  -> out, rc; the tty file collects the BELs
+    echo "11111111 $RT_T1 here" > "$RTREC"; : > "$TMPD/btty"
+    out="$(MEDIA_BEEP_AT="$1" MEDIA_BEEP_SYS="$2" MEDIA_BEEP_TTY="$TMPD/btty" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" \
+           bash "$GATE" rotation rotpool rtrep --every 1h --beep 08-16 2>&1)"; rc=$?
+}
+rt_beep "3 10" "$TMPD/bsys"
+check "RT12a: Wednesday 10:00, speaker present -> rc 2, one BEL written, 'beep sent'" "2|1|1" \
+      "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep sent' "$out" && echo 1 || echo 0)"
+rt_beep "6 10" "$TMPD/bsys"
+check "RT12b: Saturday -> rc 2, no BEL, nothing about a beep" "2|0|0" \
+      "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'beep' "$out" && echo 1 || echo 0)"
+rt_beep "3 16" "$TMPD/bsys"
+check "RT12c: Wednesday 16:00 (the end of 08-16) -> no BEL" "2|0" "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')"
+rt_beep "3 10" "$TMPD/no-such-sys"
+check "RT12d: no PC speaker -> rc 2 still, no BEL, says no speaker and deploy.sh --enable-beep" "2|0|1" \
+      "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')|$(has 'no PC speaker on this host (deploy.sh --enable-beep)' "$out" && echo 1 || echo 0)"
+echo "11111111 $(date +%s) here" > "$RTREC"; : > "$TMPD/btty"
+out="$(MEDIA_BEEP_AT="3 10" MEDIA_BEEP_SYS="$TMPD/bsys" MEDIA_BEEP_TTY="$TMPD/btty" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" \
+       bash "$GATE" rotation rotpool rtrep --every 1h --beep 08-16 2>&1)"; rc=$?
+check "RT12e: a disk within its time (rc 0) never beeps" "0|0" "$rc|$(tr -cd '\a' < "$TMPD/btty" | wc -c | tr -d ' ')"
+for _bv in 16-08 8-16 08-25; do
+    out="$(g rotation rotpool rtrep --every 1h --beep "$_bv")"; rc=$?
+    check "RT12f: --beep '$_bv' is UNKNOWN (rc 3)" "3" "$rc"
+done
+rm -rf "$TMPD/bsys" "$TMPD/btty"; rm -f "$STATE"/rtrep.*
+POOLS="hdd"; IMPORTABLE=""
+
 # rotate_every (owner 2026-12-12) ST1: status tells a disk left in the slot from one that is away.
 POOLS="hdd"; IMPORTABLE="rotpool"
 out="$(g status rotpool rtrep)"; rc=$?
