@@ -478,7 +478,7 @@ else
         else
             bad "B17e: failed alsa-utils install" "rc=$rc" "$(cat "$BCALLS")" "$out"
         fi
-        # k) REV-20261214-B19 (A-TASSA, Metropolis: bullseye-security 404 for libatopology2): the
+        # k) REV-20261214-B19 (two production hosts: bullseye-security 404 for libatopology2): the
         #    install fails, apt-get update, fails again, then the release's own packages (-t
         #    bullseye from os-release) install it, with a warning; the beep goes on
         rm -f "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay" "$BFILE" "$BSAVE" "$BSAVE.card"; : > "$BCALLS"

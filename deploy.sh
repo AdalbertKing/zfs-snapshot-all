@@ -2708,7 +2708,7 @@ beep_card() {
 }
 beep_mixer_save() { printf '%s' "${BEEP_MIXER_SAVE:-/etc/zfs-snapshot-all/beep-mixer-before.state}"; }
 beep_alsa_tools() { command -v amixer >/dev/null 2>&1 && command -v alsactl >/dev/null 2>&1 && command -v aplay >/dev/null 2>&1; }
-# REV-20261214-B19: on bullseye hosts (A-TASSA, Metropolis, 2026-12-14) the security archive answered
+# REV-20261214-B19: on two production bullseye hosts (2026-12-14) the security archive answered
 # 404 for libatopology2's update, so the install failed. Then: the package lists refreshed and once
 # more; then the release's own packages (-t <VERSION_CODENAME>, read from os-release as text): the
 # library at the release's version instead of the security update that cannot be fetched -- said
