@@ -6679,7 +6679,7 @@ RPOUT=$(rp_run "0${T}pisk
 0${T}
 " 'RP_REPS={"replicas":[{"name":"usb18","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb18); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb18 --replace .*--rotate-every=7d --rotate-beep=yes --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
-   && grep -qF 'Pisk (dysk zalegający)' "$RP/wt.log" && grep -qF '08-16, pon-pt' "$RP/wt.log"; then
+   && grep -qF 'Pisk przy dysku' "$RP/wt.log" && grep -qF '08-16, pon-pt' "$RP/wt.log"; then
     ok "replica rotate_beep: wiersz 'Pisk', tak -> --rotate-beep=yes, karta mowi '08-16, pon-pt'"
 else
     bad "replica rotate_beep: tak" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"

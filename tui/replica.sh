@@ -648,7 +648,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         if [ "$MEDIA" = removable ]; then rp_row wymiana "$(T 'Wymiana dysku')" "$(rot_words "$ROT")"
         elif ch wymiana; then np=$((np + 1)); fi
         # REV-20261214-B16
-        if [ "$MEDIA" = removable ]; then rp_row pisk "$(T 'Pisk (dysk zalegający)')" "$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"
+        if [ "$MEDIA" = removable ]; then rp_row pisk "$(T 'Pisk przy dysku')" "$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"
         elif ch pisk; then np=$((np + 1)); fi
         rp_row silnik "$(T 'Silnik')" "$(T 'historia: %s' "$(eng_hist_words "$HIST")")"
         CARD_ACT_TAGS=(zapisz restart)

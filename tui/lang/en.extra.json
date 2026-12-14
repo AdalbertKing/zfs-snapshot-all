@@ -1040,7 +1040,7 @@
 "Krótka retencja źródła -- odmowa": "Short source retention -- refused",
 "Nie da się sprawdzić, czy datasety relacji mają archiwum (status --json nieczytelny albo niepełny). Bez tego dowodu krótka retencja mogłaby skasować jedyną historię. Nic nie zmieniono.": "Cannot check whether the datasets of the relationship have an archive (status --json unreadable or incomplete). Without that proof the short retention could delete the only history. Nothing was changed.",
 "Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\\n\\n  $_fpun\\n\\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.": "The short retention applies to every dataset of the relationship, and these have no archive (passive copy on this host):\\n\\n  $_fpun\\n\\nThey would keep $FP_ANS h of history and have no copy anywhere. Nothing was changed. Create a copy for them first, or remove them from this relationship.",
-"Pisk (dysk zalegający)": "Beep (disk left in)",
+"Pisk przy dysku": "Disk beep",
 "wyłączony": "off",
 "wyłączony (najpierw Wymiana dysku)": "off (set Disk swap first)",
 "08-16, pon-pt": "08-16, Mon-Fri",
