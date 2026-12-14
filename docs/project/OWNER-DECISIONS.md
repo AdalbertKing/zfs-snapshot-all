@@ -1058,3 +1058,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-14 -- wydanie 1.0.62 (REV-20261214-B16)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main` 91d54769 (B16 #1684). Wydanie: B16 `rotate_beep` -- dysk repliki niewymieniony w terminie dodatkowo piszczy głośnikiem PC pon-pt w godzinach (domyślnie 08-16), pole w F6 i w panelu repliki; `deploy.sh --enable-beep`/`--disable-beep` (moduł pcspkr). Test słyszalności na fizycznym serwerze (A-TASSA) zostaje u właściciela.
+
+## 2026-12-14 -- wydanie 1.0.63 (REV-20261214-B17)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main` 3bd49ac9 (B17 #1690). Wydanie: B17 -- pisk także przez kartę dźwiękową z głośnikiem w obudowie (1 kHz, 3 x 0,3 s, obiema drogami), `deploy.sh --enable-beep` instaluje alsa-utils, mikser 100% na stałe, `--disable-beep` przywraca zapisany mikser. Po wydaniu: `--enable-beep --yes` na pve1 A-TASSA i test słuchowy; restart (trwałość miksera) zostaje MANUAL.
