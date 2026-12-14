@@ -1829,7 +1829,7 @@ _allow_fields relation  tiers gfs $RELATION_ENGINE_FIELDS
 #   * and there are N of them, which is the whole point.
 #
 # The name in the header is just a label -- it names the medium, not a dataset.
-_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum first_copy rotate_every
+_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum first_copy rotate_every rotate_beep
 _allow_fields excluded  keep
 # [snaponly:<[user@]host:dataset>] (REV-20261017-152 round 1): snapshots on a
 # REMOTE source, taken from here by `snapget.sh -s`, with NO copy anywhere. The
@@ -3604,6 +3604,19 @@ build_replica_section() {
         rnotify="$(notify_text "$host_label" "replica" "disk not swapped" "$label")"
         rbroken="$(notify_text "$host_label" "replica" "monitor BROKEN" "$label")"
     fi
+    # ROTATE_BEEP (REV-20261214-B16, owner 2026-12-14): the disk left in the server past
+    # rotate_every also beeps (the PC speaker), Monday to Friday within these hours. yes = 08-16.
+    # The mail stays the alarm; the beep is an addition, never instead of it.
+    local beep; resolve_field_v beep rotate_beep "$sec" "" "" || beep=""
+    case "$beep" in
+        ''|no) beep="" ;;
+        yes)   beep="08-16" ;;
+    esac
+    if [ -n "$beep" ]; then
+        [ -n "$rotate" ] || die "[replica:$name]: rotate_beep needs rotate_every -- it beeps for a disk not swapped within it"
+        [[ "$beep" =~ ^([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$ ]] && [ "${beep%-*}" -lt "${beep#*-}" ] 2>/dev/null \
+            || die "[replica:$name]: rotate_beep='$beep' -- yes, no, or hours HH-HH (e.g. 08-16: from 8:00 to 16:00, Monday to Friday)"
+    fi
     # ON INSERT, PER REPLICA (owner 2026-10-09, note 6). The udev rule runs
     # `run-replicas --on-insert`, which runs the '#on-insert' lines only: a replica
     # that runs ONLY on insertion has one already; on_insert = yes gives a scheduled
@@ -3701,7 +3714,7 @@ build_replica_section() {
         *) die "[replica:$name]: raw='$rraw' -- expected yes or no" ;;
     esac
 
-    REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${prefix}${SEP}${notify}${SEP}${media}${SEP}${recursive}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${passive}${SEP}${guids}${SEP}${on_insert}${SEP}${keep}${SEP}${vacuum}${SEP}${rotate}${SEP}${rnotify}${SEP}${rbroken}")
+    REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${prefix}${SEP}${notify}${SEP}${media}${SEP}${recursive}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${passive}${SEP}${guids}${SEP}${on_insert}${SEP}${keep}${SEP}${vacuum}${SEP}${rotate}${SEP}${rnotify}${SEP}${rbroken}${SEP}${beep}")
 }
 
 build_bookmark_prune_section() {
@@ -4848,10 +4861,10 @@ emit_monitor() {
 # one disk is out. That is the same reason 'media' sits in the send group key.
 emit_replicas() {
     local e name source dst schedule prefix notify media recursive hist flags cmd
-    local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets passive fam rotate rnotify rbroken
+    local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets passive fam rotate rnotify rbroken beep
     local -a srcs=(); local s one
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
-        IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep vacuum rotate rnotify rbroken <<< "$e"
+        IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep vacuum rotate rnotify rbroken beep <<< "$e"
         # What the gate and the monitor look for: the replica's own family, or
         # with passive = yes any snapshot ("-", as check-snap-age and the gate read it).
         fam="$prefix"; [ "$passive" = 1 ] && fam="-"
@@ -4990,7 +5003,7 @@ emit_replicas() {
         # rotate_every (owner 2026-12-12): its own line, its own mail -- independent of the age
         # monitor above (monitor = no does not switch it off: it was asked for by name).
         if [ -n "$rotate" ]; then
-            mcmd="$REPO_DIR/zfs-media-gate.sh rotation \"${dst%%/*}\" \"$name\" --every $rotate${guids:+ --guids $guids}"
+            mcmd="$REPO_DIR/zfs-media-gate.sh rotation \"${dst%%/*}\" \"$name\" --every $rotate${guids:+ --guids $guids}${beep:+ --beep $beep}"
             MONITOR_LINES+=("$MONITOR_SCHEDULE_DEFAULT d=\$($mcmd 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$rnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$rbroken\" \"\$d\" 2>>$CRON_LOG")
         fi
     done

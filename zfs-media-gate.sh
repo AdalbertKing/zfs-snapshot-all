@@ -88,6 +88,8 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrub
            looks in a row) and put back. A disk kept outside the server is fine.
            0 ok, 2 not swapped within D, 3 cannot tell (bad --every, the record
            cannot be written, zpool did not answer in MEDIA_ROT_TIMEOUT s).
+           --beep HH-HH: a disk not swapped also beeps (the PC speaker),
+           Monday to Friday from HH to HH; the line says whether it could.
   running  is a copy of this replica running now? 0 yes (says since when),
            1 no. Changes nothing.
   forget   remove this replica's state files (remove-replica). 0 done; 75 a
@@ -120,7 +122,7 @@ EOF
 VERB=""; POOL=""; LABEL=""; DATASET=""; STATS=""; QUIET=0; _own=0; _erc=0; _fm=""
 _skip=no; _rec_guid=""; _rec_snap=""; _now_guid=""; _new_snap=""; _src=""
 RECURSIVE=0; _need=0; _new=""; _ok=""; _b=""; _free=""
-SOURCE=""; PREFIX=""; ENGINE_RC=""; AGE_WARN=""; AGE_CRIT=""; ROT_EVERY=""; STOP_PIN=""
+SOURCE=""; PREFIX=""; ENGINE_RC=""; AGE_WARN=""; AGE_CRIT=""; ROT_EVERY=""; ROT_BEEP=""; STOP_PIN=""
 # --prefix - : ANY snapshot (a passive replica, which takes none of its own and
 # carries every family already there -- owner note 20, 2026-10-08). PREFIX is
 # then empty, so "@${PREFIX}" matches every snapshot name; has_family says the
@@ -189,6 +191,8 @@ while [ "$#" -gt 0 ]; do
         --crit=*)     AGE_CRIT="${1#--crit=}"; shift ;;
         --every)      ROT_EVERY="${2:-}"; shift 2 ;;
         --every=*)    ROT_EVERY="${1#--every=}"; shift ;;
+        --beep)       ROT_BEEP="${2:-}"; shift 2 ;;
+        --beep=*)     ROT_BEEP="${1#--beep=}"; shift ;;
         -*)           echo "unknown option: $1" >&2; usage ;;
         *)            if   [ -z "$VERB" ];  then VERB="$1"
                       elif [ -z "$POOL" ];  then POOL="$1"
@@ -841,6 +845,11 @@ if [ "$VERB" = rotation ]; then
     case "$ROT_EVERY" in
         *h) _rev=$(( ${ROT_EVERY%h} * 3600 )) ;; *d) _rev=$(( ${ROT_EVERY%d} * 86400 )) ;; *w) _rev=$(( ${ROT_EVERY%w} * 604800 )) ;;
     esac
+    # --beep HH-HH (REV-20261214-B16): checked before anything is looked at, like --every.
+    if [ -n "$ROT_BEEP" ]; then
+        [[ "$ROT_BEEP" =~ ^([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$ ]] && [ $((10#${ROT_BEEP%-*})) -lt $((10#${ROT_BEEP#*-})) ] \
+            || { echo "UNKNOWN replica=$LABEL -- --beep needs hours HH-HH like 08-16 (got '$ROT_BEEP')"; exit 3; }
+    fi
     ROTREC="$STATE_DIR/$LABEL.rotation"
     _now=$(date +%s)
     # Fresh-context check (2026-12-12): every zpool call is bounded -- a hung disk must give
@@ -919,7 +928,27 @@ if [ "$VERB" = rotation ]; then
     _rsince=$(date -d "@$_os" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$_os")
     _rtxt="$(( _ra / 86400 ))d$(( _ra % 86400 / 3600 ))h"
     if [ "$_ra" -ge "$_rev" ]; then
-        echo "CRITICAL replica=$LABEL pool=$POOL -- the disk (guid $_rg) has been in use since $_rsince ($_rtxt) without a swap; swap it at least every $ROT_EVERY (rotate_every)"
+        # REV-20261214-B16: the beep. The PC speaker is the kernel's input device "PC Speaker"
+        # (pcspkr; Proxmox blacklists it -- deploy.sh --enable-beep loads it); a BEL written to
+        # the console makes it sound. Monday to Friday within the hours only; never instead of
+        # the mail. MEDIA_BEEP_AT="<weekday 1-7> <hour>", MEDIA_BEEP_SYS, MEDIA_BEEP_TTY: tests.
+        _rb=""
+        if [ -n "$ROT_BEEP" ]; then
+            read -r _bd _bh <<< "${MEDIA_BEEP_AT:-$(date '+%u %H')}"
+            if [ "${_bd:-9}" -le 5 ] 2>/dev/null && [ $((10#${_bh:-99})) -ge $((10#${ROT_BEEP%-*})) ] \
+               && [ $((10#${_bh:-99})) -lt $((10#${ROT_BEEP#*-})) ]; then
+                if grep -qsx 'PC Speaker' "${MEDIA_BEEP_SYS:-/sys/class/input}"/*/name; then
+                    if printf '\a' > "${MEDIA_BEEP_TTY:-/dev/tty0}" 2>/dev/null; then
+                        _rb="; beep sent"
+                    else
+                        _rb="; beep FAILED (cannot write ${MEDIA_BEEP_TTY:-/dev/tty0})"
+                    fi
+                else
+                    _rb="; no beep: no PC speaker on this host (deploy.sh --enable-beep)"
+                fi
+            fi
+        fi
+        echo "CRITICAL replica=$LABEL pool=$POOL -- the disk (guid $_rg) has been in use since $_rsince ($_rtxt) without a swap; swap it at least every $ROT_EVERY (rotate_every)$_rb"
         exit 2
     fi
     echo "OK replica=$LABEL pool=$POOL -- disk guid $_rg in use since $_rsince ($_rtxt; swap every $ROT_EVERY)"
