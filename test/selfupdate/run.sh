@@ -405,8 +405,10 @@ else
     # Stubs: apt-get "installs" amixer/alsactl/aplay stubs into $BP/bin; each logs its call.
     mkdir -p "$BP/tpl" "$BP/asnd/card1"
     echo '  Pin Default 0x90170110: [Fixed] Speaker at Int N/A' > "$BP/asnd/card1/codec#0"
+    echo PCH > "$BP/asnd/card1/id"
     printf '#!/bin/sh\necho "amixer $*" >> "%s"\n' "$BCALLS" > "$BP/tpl/amixer"
-    printf '#!/bin/sh\necho "alsactl $*" >> "%s"\n[ "$1" = -f ] && [ "$3" = store ] && echo state > "$2"\nexit 0\n' "$BCALLS" > "$BP/tpl/alsactl"
+    # REV-20261214-B17 r2: ALSA_FSTORE_RC fails a save (after a partial write), ALSA_RESTORE_RC a restore, ALSA_STORE_RC a store.
+    printf '#!/bin/sh\necho "alsactl $*" >> "%s"\nif [ "$1" = -f ]; then\n  if [ "$3" = store ]; then echo state > "$2"; exit ${ALSA_FSTORE_RC:-0}; fi\n  exit ${ALSA_RESTORE_RC:-0}\nfi\n[ "$1" = store ] && exit ${ALSA_STORE_RC:-0}\nexit 0\n' "$BCALLS" > "$BP/tpl/alsactl"
     printf '#!/bin/sh\necho "aplay $*" >> "%s"\ncat > "%s/pcm"\n' "$BCALLS" "$BP" > "$BP/tpl/aplay"
     printf '#!/bin/sh\necho "apt-get $*" >> "%s"\n[ "${APT_RC:-0}" -eq 0 ] || { echo "E: Unable to fetch some archives"; exit "$APT_RC"; }\ncp "%s"/tpl/* "%s/bin/"\nchmod +x "%s"/bin/*\n' \
         "$BCALLS" "$BP" "$BP" "$BP" > "$BP/bin/apt-get"
@@ -445,11 +447,23 @@ else
         else
             bad "B17c: second --enable-beep --yes" "rc=$rc" "$(cat "$BCALLS")" "$out"
         fi
-        # d) --disable-beep: the saved mixer restored and stored, the save removed
+        # g) r2 F1: the restore works, storing it for the boot fails -> nonzero, the save and its card
+        #    id kept (the only copy of the mixer before), the PC speaker file not touched yet
+        : > "$BCALLS"
+        out="$(ALSA_STORE_RC=1 beep_run --disable-beep)"; rc=$?
+        if [ "$rc" -ne 0 ] && [ -s "$BSAVE" ] && [ "$(cat "$BSAVE.card" 2>/dev/null)" = PCH ] && [ -e "$BFILE" ] \
+           && printf '%s' "$out" | grep -q "kept"; then
+            ok "B17g: --disable-beep whose alsactl store fails keeps the saved mixer and its card id, rc != 0"
+        else
+            bad "B17g: --disable-beep with a failing store" "rc=$rc save=$([ -e "$BSAVE" ] && echo y) card=$(cat "$BSAVE.card" 2>/dev/null)" "$(cat "$BCALLS")" "$out"
+        fi
+        # d) --disable-beep: the saved mixer restored to the card it was saved from (its id, not a
+        #    guessed number) and stored, the save and its card id removed
         : > "$BCALLS"
         out="$(beep_run --disable-beep)"; rc=$?
-        if [ "$rc" -eq 0 ] && [ "$(beep_n "alsactl -f $BSAVE restore 1")" -eq 1 ] && [ "$(beep_n 'alsactl store 1')" -eq 1 ] && [ ! -e "$BSAVE" ]; then
-            ok "B17d: --disable-beep restores the mixer saved before, stores it, removes the save"
+        if [ "$rc" -eq 0 ] && [ "$(beep_n "alsactl -f $BSAVE restore PCH")" -eq 1 ] && [ "$(beep_n 'alsactl store PCH')" -eq 1 ] \
+           && [ ! -e "$BSAVE" ] && [ ! -e "$BSAVE.card" ]; then
+            ok "B17d: --disable-beep restores the mixer saved before to its card (id PCH), stores it, removes the save"
         else
             bad "B17d: --disable-beep with a saved mixer" "rc=$rc save=$([ -e "$BSAVE" ] && echo y)" "$(cat "$BCALLS")" "$out"
         fi
@@ -470,7 +484,39 @@ else
         else
             bad "B17f: no sound card" "rc=$rc" "$(cat "$BCALLS")" "$out"
         fi
-        unset BEEP_ASOUND_T; rm -f "$BFILE" "$BSAVE" "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay"
+        # h) r2 F2: a foreign modules-load file is refused BEFORE anything changes: no install, no
+        #    mixer, no sound, no save
+        export BEEP_ASOUND_T="$BP/asnd"; rm -f "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay" "$BSAVE" "$BSAVE.card"
+        printf 'something-else\n' > "$BFILE"; : > "$BCALLS"
+        out="$(beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -ne 0 ] && [ ! -s "$BCALLS" ] && [ ! -e "$BSAVE" ] && [ "$(cat "$BFILE")" = something-else ]; then
+            ok "B17h: --enable-beep --yes with a foreign modules-load file refuses before installing, touching the mixer or playing"
+        else
+            bad "B17h: foreign file refused only after changes" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        rm -f "$BFILE"
+        # i) r2 F1: a save without its card id (an incomplete earlier save) is not reused: --enable-beep
+        #    refuses before the mixer, --disable-beep refuses and keeps it
+        cp "$BP/tpl/"* "$BP/bin/"; chmod +x "$BP/bin/"*
+        echo partial > "$BSAVE"; : > "$BCALLS"
+        out="$(beep_run --enable-beep --yes)"; rc=$?
+        out2="$(beep_run --disable-beep)"; rc2=$?
+        if [ "$rc" -ne 0 ] && [ "$rc2" -ne 0 ] && [ "$(beep_n amixer)" -eq 0 ] && [ "$(beep_n aplay)" -eq 0 ] \
+           && [ "$(beep_n 'alsactl -f')" -eq 0 ] && [ "$(cat "$BSAVE")" = partial ]; then
+            ok "B17i: a saved mixer without its card id is refused by --enable-beep (no mixer change) and --disable-beep (kept)"
+        else
+            bad "B17i: incomplete saved mixer" "enable rc=$rc disable rc=$rc2" "$(cat "$BCALLS")" "$out" "$out2"
+        fi
+        rm -f "$BSAVE" "$BSAVE.card" "$BFILE"
+        # j) r2 F1: the first save fails (a partial file written) -> refused, no file left, no mixer change
+        : > "$BCALLS"
+        out="$(ALSA_FSTORE_RC=1 beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -ne 0 ] && [ ! -e "$BSAVE" ] && [ ! -e "$BSAVE.card" ] && [ "$(beep_n amixer)" -eq 0 ] && [ "$(beep_n aplay)" -eq 0 ]; then
+            ok "B17j: a failed first save of the mixer leaves no partial file and changes no mixer"
+        else
+            bad "B17j: failed first save" "rc=$rc save=$([ -e "$BSAVE" ] && echo y)" "$(cat "$BCALLS")" "$out"
+        fi
+        unset BEEP_ASOUND_T; rm -f "$BFILE" "$BSAVE" "$BSAVE.card" "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay"
     fi
 fi
 

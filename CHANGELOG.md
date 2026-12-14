@@ -15,7 +15,8 @@ when they change how the tool is used.
   speaker on this host".
 - `deploy.sh --enable-beep` (plan; `--yes`): for such a sound card installs `alsa-utils` when missing, saves the
   mixer once (`/etc/zfs-snapshot-all/beep-mixer-before.state`), sets Master and Speaker to 100%
-  unmuted, stores it for the boot and plays the beep once; `--disable-beep` restores the saved mixer.
+  unmuted, stores it for the boot and plays the beep once; `--disable-beep` restores the saved mixer to the card it came from and keeps the save (rc != 0) if
+  restoring or storing it fails; every refusal comes before the first change.
 
 ## [1.0.62] — 2026-12-14
 

@@ -2712,21 +2712,42 @@ beep_alsa_tools() { command -v amixer >/dev/null 2>&1 && command -v alsactl >/de
 beep_pcm() {
     perl -e '$r = 48000; for (1 .. 3) { print pack("s<*", map { int(32000 * sin(6.2831853 * 1000 * $_ / $r)) } 0 .. 14399), pack("s<*", (0) x 9600) }'
 }
-beep_enable_card() {   # <card>
-    local n="$1" s o
+# REV-20261214-B17 r2: the save is two files -- the mixer ($s) and the id of the card it came from
+# ($s.card, e.g. PCH): the restore goes to that card, never to a guessed number. Both present and
+# non-empty = ok; one of them alone or empty = partial (an earlier save broke): never reused.
+beep_save_state() {
+    local s
     s="$(beep_mixer_save)"
+    if [ ! -e "$s" ] && [ ! -e "$s.card" ]; then echo none
+    elif [ -s "$s" ] && [ -s "$s.card" ]; then echo ok
+    else echo partial; fi
+}
+beep_card_id() { local i; i="$(head -1 "${BEEP_ASOUND:-/proc/asound}/card$1/id" 2>/dev/null)"; [ -n "$i" ] && printf '%s' "$i"; }
+# Preflight for --yes, before anything changes (REV-20261214-B17 r2 F2): refusals first.
+beep_card_preflight() {   # <card>
+    [ "$(beep_save_state)" = partial ] \
+        && die "$(beep_mixer_save) is incomplete (no card id, or empty: an earlier save broke) -- check it and remove it by hand"
+    beep_card_id "$1" >/dev/null || die "cannot read the id of sound card $1 (${BEEP_ASOUND:-/proc/asound}/card$1/id)"
+    return 0
+}
+beep_enable_card() {   # <card>
+    local n="$1" s o id
+    s="$(beep_mixer_save)"
+    id="$(beep_card_id "$n")"
     if ! beep_alsa_tools; then
         o="$(DEBIAN_FRONTEND=noninteractive apt-get install -y alsa-utils 2>&1)" \
             || die "apt-get install alsa-utils failed: $(printf '%s' "$o" | tail -1) -- install alsa-utils by hand and run again"
         beep_alsa_tools || die "alsa-utils installed, yet amixer/alsactl/aplay are not in PATH -- install alsa-utils by hand and run again"
         log "installed alsa-utils"
     fi
-    if [ -e "$s" ]; then
-        log "kept $s (the mixer before --enable-beep)"
+    if [ "$(beep_save_state)" = ok ]; then
+        log "kept $s (the mixer before --enable-beep, card $(head -1 "$s.card"))"
     else
         mkdir -p "$(dirname "$s")" || die "could not create $(dirname "$s")"
-        alsactl -f "$s" store "$n" >/dev/null 2>&1 || die "could not save the mixer of sound card $n to $s"
-        log "saved the mixer of sound card $n to $s"
+        alsactl -f "$s" store "$n" >/dev/null 2>&1 && [ -s "$s" ] \
+            || { rm -f "$s" "$s.card"; die "could not save the mixer of sound card $n to $s -- nothing changed"; }
+        printf '%s\n' "$id" > "$s.card" || { rm -f "$s" "$s.card"; die "could not write $s.card -- nothing changed"; }
+        log "saved the mixer of sound card $n ($id) to $s"
     fi
     amixer -c "$n" -q sset Master 100% unmute >/dev/null 2>&1 || warn "sound card $n: no Master control to set"
     amixer -c "$n" -q sset Speaker 100% unmute >/dev/null 2>&1 || warn "sound card $n: no Speaker control to set"
@@ -2749,8 +2770,11 @@ do_enable_beep() {
         if [ -n "$card" ]; then
             log "  sound card $card: has an internal speaker"
             beep_alsa_tools || log "  --yes would: apt-get install -y alsa-utils (amixer, alsactl, aplay)"
-            if [ -e "$(beep_mixer_save)" ]; then log "  mixer before: already saved in $(beep_mixer_save) (kept)"
-            else log "  --yes would: save the mixer of sound card $card to $(beep_mixer_save) (for --disable-beep)"; fi
+            case "$(beep_save_state)" in
+                ok) log "  mixer before: already saved in $(beep_mixer_save) (kept)" ;;
+                partial) log "  mixer before: $(beep_mixer_save) is INCOMPLETE -- --yes would refuse; check it and remove it by hand" ;;
+                *) log "  --yes would: save the mixer of sound card $card to $(beep_mixer_save) (for --disable-beep)" ;;
+            esac
             log "  --yes would: set Master and Speaker to 100% unmuted, alsactl store (kept at boot)"
             log "  --yes would: play the beep once (3 x 1 kHz)"
         else
@@ -2763,11 +2787,13 @@ do_enable_beep() {
         log "run again with --yes to do it"
         return 0
     fi
-    if [ -n "$card" ]; then beep_enable_card "$card"; else log "no sound card with an internal speaker (PC speaker only)"; fi
+    # REV-20261214-B17 r2 F2: every refusal before the first change (install, mixer, sound, file).
     [ -L "$f" ] && die "$f is a symlink -- refusing to touch it"
     if [ -e "$f" ] && ! beep_file_ours "$f"; then
         die "$f exists and is not ours (no '$BEEP_HEADER' line) -- refusing to overwrite it"
     fi
+    [ -z "$card" ] || beep_card_preflight "$card"
+    if [ -n "$card" ]; then beep_enable_card "$card"; else log "no sound card with an internal speaker (PC speaker only)"; fi
     have=""
     [ -e "$f" ] && have="$(cat "$f")"
     if [ "$have" = "$want" ]; then
@@ -2790,26 +2816,40 @@ do_disable_beep() {
     local f
     f="$(beep_file_path)"
     [ "$(id -u)" -eq 0 ] || die "--disable-beep must run as root on this machine"
-    if [ -L "$f" ]; then
-        die "$f is a symlink -- refusing to touch it"
-    elif [ -e "$f" ]; then
-        beep_file_ours "$f" || die "$f exists but is not ours (no '$BEEP_HEADER' line) -- refusing to touch it"
+    # Refusals first (REV-20261214-B17 r2 F2), then the mixer, then the file.
+    [ -L "$f" ] && die "$f is a symlink -- refusing to touch it"
+    if [ -e "$f" ] && ! beep_file_ours "$f"; then
+        die "$f exists but is not ours (no '$BEEP_HEADER' line) -- refusing to touch it"
+    fi
+    # REV-20261214-B17 r2 F1: the mixer saved by --enable-beep goes back to the card it came from
+    # (its id), restored AND stored for the boot before the save is removed; any failure keeps the
+    # save -- the only copy of the mixer before -- and returns nonzero. alsa-utils stays installed.
+    local s id st
+    s="$(beep_mixer_save)"
+    # the state inline (beep_save_state's rule): this function must not lose the save even alone
+    if [ ! -e "$s" ] && [ ! -e "$s.card" ]; then st=none
+    elif [ -s "$s" ] && [ -s "$s.card" ]; then st=ok
+    else st=partial; fi
+    case "$st" in
+        partial)
+            warn "$s is incomplete (no card id, or empty) -- kept, nothing restored; restore by hand: alsactl -f $s restore <card>"
+            return 1 ;;
+        ok)
+            id="$(head -1 "$s.card")"
+            command -v alsactl >/dev/null 2>&1 \
+                || { warn "no alsactl -- $s kept; install alsa-utils and run --disable-beep again"; return 1; }
+            alsactl -f "$s" restore "$id" >/dev/null 2>&1 \
+                || { warn "could not restore the mixer of sound card $id from $s -- kept; restore by hand: alsactl -f $s restore $id"; return 1; }
+            alsactl store "$id" >/dev/null 2>&1 \
+                || { warn "restored the mixer of sound card $id, but could not store it for the boot -- $s kept; run: alsactl store $id, then --disable-beep again"; return 1; }
+            rm -f "$s" "$s.card"
+            log "restored the mixer of sound card $id from $s (removed)" ;;
+    esac
+    if [ -e "$f" ]; then
         rm -f "$f" || die "could not remove $f"
         log "removed $f"
     else
         log "no $f -- nothing to remove"
-    fi
-    # REV-20261214-B17: the mixer saved by --enable-beep goes back (alsa-utils stays installed).
-    local s card
-    s="$(beep_mixer_save)"
-    if [ -e "$s" ]; then
-        card="$(beep_card)" || card=0
-        if command -v alsactl >/dev/null 2>&1 && alsactl -f "$s" restore "$card" >/dev/null 2>&1; then
-            alsactl store "$card" >/dev/null 2>&1 || warn "could not store the restored mixer of sound card $card"
-            rm -f "$s" && log "restored the mixer of sound card $card from $s (removed)"
-        else
-            warn "could not restore the mixer from $s -- it stays; restore by hand: alsactl -f $s restore"
-        fi
     fi
     rmmod pcspkr 2>/dev/null || true
     if beep_present; then
