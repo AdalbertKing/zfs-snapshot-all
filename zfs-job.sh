@@ -135,6 +135,9 @@ e=$(mktemp 2>/dev/null) || e="$LOG.err.$$"
 # log); naming the job there lets the report credit it to THIS job, not to every tier
 # that lands in the same target.
 export ZFS_JOB_LABEL="$LABEL"
+# #A3: a step that waits long (the medium's scrub) writes one line here at once; this script's
+# own lines reach the log only when the command ends.
+case "$LOG" in /*) export ZFS_JOB_LOG="$LOG" ;; *) export ZFS_JOB_LOG="$PWD/$LOG" ;; esac
 
 printf '%s ZFS-JOB BEGIN %s\n' "$(date -Is)" "$LABEL" >>"$LOG" 2>/dev/null \
     || {

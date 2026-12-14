@@ -286,6 +286,11 @@ def media_state_line(r, st):
     czy kopia na nim jest aktualna -- "w slocie" samo nie mowilo nic o kopii."""
     if insert_wait(r):
         return insert_wait(r)
+    if r.get("scrub_wait_since"):
+        # #A3 (2026-12-14): kopia skonczona, odlaczenie czeka na scrub dysku (#191) -- dysk zostaje.
+        p = r.get("scrub_wait_pct") or u""
+        return u"%s -- %s" % (_(st[0]), _(u"kopia gotowa %s, trwa scrub dysku%s -- NIE ODŁĄCZAJ")
+                              % (dshow(r["scrub_wait_since"]), (u" (%s)" % p) if p else u""))
     if r.get("running_since"):
         # U174: kopia biegnie (rekord biegu bramy, zywy PID) -- nie ostatni zakonczony bieg.
         u = medium_usage_words(r)

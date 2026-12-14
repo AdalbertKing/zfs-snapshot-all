@@ -10293,6 +10293,12 @@ cmd_list_replicas() {
         # F6 showed the last finished run instead.
         local rsince=""
         [ -x "$gate" ] && rsince=$("$gate" running "$pool" "$name" 2>&1 | sed -n 's/.* running since \(.*\) (pid .*/\1/p')
+        # #A3: the copy ended and its detach waits for the scrub of this disk (DO NOT UNPLUG).
+        local swait="" swpct="" _sw
+        if [ "$present" = here ] && [ -x "$gate" ] && _sw=$("$gate" scrubwait "$pool" "$name" 2>/dev/null); then
+            read -r swait swpct <<<"$_sw"
+            swait=$(date -d "@$swait" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "")
+        fi
         # U180: a disk of this pool just inserted, its copy waiting (run-replicas --on-insert
         # records the wait per device; the device's pool name by blkid, read-only).
         local insin="" _iwf _iwu _iwl
@@ -10359,8 +10365,8 @@ JSRC
             done <<ORPHEOF
 $_orph
 ORPHEOF
-            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s","rotate_every":"%s","rotation_since":"%s","rotate_beep":"%s","orphans":[%s],"orphans_read":"%s"}' \
-                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$insin" "$wwhy" "$wguid" "$_held" "$ro" "$_rots" "$beep" "$_oarr" "$REPLICA_ORPHANS_READ"
+            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","scrub_wait_since":"%s","scrub_wait_pct":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s","rotate_every":"%s","rotation_since":"%s","rotate_beep":"%s","orphans":[%s],"orphans_read":"%s"}' \
+                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$swait" "$swpct" "$insin" "$wwhy" "$wguid" "$_held" "$ro" "$_rots" "$beep" "$_oarr" "$REPLICA_ORPHANS_READ"
         else
             # #152 (pve1 2026-12-07): a replica with vacuum keeps its own retention, not "all"
             # of the collector's history; the column says so and the families follow below.
