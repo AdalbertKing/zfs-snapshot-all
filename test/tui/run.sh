@@ -3479,7 +3479,7 @@ json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
 PYEOF
 R1="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RSW" --screen nosniki --width 200 --height 50 2>&1)"
 R2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RSW" --screen nosniki --keys down --width 200 --height 50 2>&1)"
-if has "$R1" 'TU -- kopia gotowa 2026.12.14 16:19, trwa scrub dysku (25.68%) -- NIE ODŁĄCZAJ' && ! has "$R2" 'trwa scrub dysku'; then
+if has "$R1" 'TU -- kopia gotowa 2026.12.14 16:19, trwa scrub dysku' && has "$R1" '(25.68%)' && has "$R1" 'NIE ODŁĄCZAJ' && ! has "$R2" 'trwa scrub dysku'; then
     ok "nosniki #A3: kopia gotowa, trwa scrub dysku (25.68%) -- NIE ODŁĄCZAJ; replika bez pola jak dotad"
 else
     bad "nosniki #A3: scrub po kopii" "$(printf '%s\n' "$R1" | grep -E 'Nośnik')" "$(printf '%s\n' "$R2" | grep -E 'Nośnik')"

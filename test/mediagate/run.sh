@@ -2255,7 +2255,7 @@ SCAN_LINE="$_run" SCAN_PCT="25.68%" SCAN_AFTER="$_ok" WAIT_SETS_SCAN=1 WAIT_PROB
 check "A3a the wait is recorded while it lasts, the job log says it at once, exported, record gone" "1|1|rotpool|" \
       "$([ -s "$TMPD/probe.wait" ] && echo 1)|$(grep -c 'job x: the copy ended .*being scrubbed (25.68% done) -- DO NOT UNPLUG' "$TMPD/joblog")|$(cat "$EXPORTED_LOG")|$(ls "$STATE/sc.scrubwait" 2>/dev/null)"
 # While it waits (the record and a running scrub on the imported disk):
-POOLS="hdd rotpool"; IMPORTABLE=""; date +%s > "$STATE/sc.current"
+rm -f "$SCAN_STATE"; POOLS="hdd rotpool"; IMPORTABLE=""; date +%s > "$STATE/sc.current"
 echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"; date +%s > "$STATE/sc.scrubwait"
 out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" g status rotpool sc)"; rc=$?
 check "A3b status during the wait: copy ended, scrub 25.68%, DO NOT UNPLUG" "0|1" \
