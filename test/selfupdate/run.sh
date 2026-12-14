@@ -333,6 +333,71 @@ else
     bad "point c: --resume-updates after a hand hold clears both" "hold=$([ -e "$HOLD" ] && echo y) mark=$([ -e "$MARK" ] && echo y)"
 fi
 
+# --- 6c. REV-20261214-B16: --enable-beep / --disable-beep ------------------------
+# Unlike --hold-updates these are root-only, and `run` above would abort on the root
+# refusal -- so deploy.sh is called here with an `id` stand-in that answers 0 for
+# `id -u` (the same device as section 29's bare_deploy, the other way round), plus
+# `modprobe` / `rmmod` stubs first in PATH. MODULES_LOAD_DIR and BEEP_SYS point at
+# temp dirs; the modprobe stub creates the "PC Speaker" input device like the real one.
+BP="$WORK/beep"; mkdir -p "$BP/bin" "$BP/modload" "$BP/sys"
+BCALLS="$BP/calls"; : > "$BCALLS"
+printf '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "$@"\n' > "$BP/bin/id"
+printf '#!/bin/sh\necho "modprobe $*" >> "%s"\nif [ "$1" = pcspkr ]; then mkdir -p "%s/input9"; echo "PC Speaker" > "%s/input9/name"; fi\nexit 0\n' "$BCALLS" "$BP/sys" "$BP/sys" > "$BP/bin/modprobe"
+printf '#!/bin/sh\necho "rmmod $*" >> "%s"\nrm -rf "%s/input9"\nexit 0\n' "$BCALLS" "$BP/sys" > "$BP/bin/rmmod"
+chmod +x "$BP/bin/id" "$BP/bin/modprobe" "$BP/bin/rmmod"
+BFILE="$BP/modload/zfs-snapshot-all-beep.conf"
+beep_run() {
+    PATH="$BP/bin:$PATH" MODULES_LOAD_DIR="$BP/modload" BEEP_SYS="$BP/sys" \
+        REPO_DIR="$CLONE" ALERT_SHARED_DIR="$STATE" UPDATE_STATE_DIR="$STATE" UPDATE_HOLD_MARKER="$MARK" \
+        bash "$DEPLOY" "$@" 2>&1
+}
+beep_n() { grep -c "^$1" "$BCALLS"; }
+if [ "$(PATH="$BP/bin:$PATH" bash -c 'id -u')" != 0 ]; then
+    skip "B16: the id stand-in does not take -- --enable-beep / --disable-beep not exercised"
+else
+    # a) the plan: nothing changes
+    out="$(beep_run --enable-beep)"; rc=$?
+    if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'run again with --yes' && [ ! -e "$BFILE" ] \
+       && [ "$(beep_n modprobe)" -eq 0 ]; then
+        ok "B16a: --enable-beep without --yes is a plan, changes nothing"
+    else
+        bad "B16a: --enable-beep without --yes is a plan, changes nothing" "rc=$rc file=$([ -e "$BFILE" ] && echo y) modprobe calls=$(beep_n modprobe)" "$out"
+    fi
+    # b) --yes: the file, one modprobe, the speaker reported present
+    out="$(beep_run --enable-beep --yes)"; rc=$?
+    want="$(printf '%s\n%s\n' '# zfs-snapshot-all: the PC speaker for rotate_beep (deploy.sh --enable-beep)' pcspkr)"
+    if [ "$rc" -eq 0 ] && [ -f "$BFILE" ] && [ "$(cat "$BFILE")" = "$want" ] && [ "$(wc -l < "$BFILE" | tr -d ' ')" -eq 2 ] \
+       && [ "$(beep_n 'modprobe pcspkr')" -eq 1 ] && printf '%s' "$out" | grep -q 'PC speaker: present'; then
+        ok "B16b: --enable-beep --yes writes the two-line file, modprobes once, finds the speaker"
+    else
+        bad "B16b: --enable-beep --yes writes the two-line file, modprobes once, finds the speaker" "rc=$rc modprobe calls=$(beep_n modprobe)" "$(cat "$BFILE" 2>/dev/null)" "$out"
+    fi
+    # c) again: idempotent
+    before="$(cat "$BFILE" 2>/dev/null)"
+    out="$(beep_run --enable-beep --yes)"; rc=$?
+    if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'already' && [ "$(cat "$BFILE")" = "$before" ]; then
+        ok "B16c: a second --enable-beep --yes says already and leaves the file"
+    else
+        bad "B16c: a second --enable-beep --yes says already and leaves the file" "rc=$rc" "$out"
+    fi
+    # d) --disable-beep: file gone, rmmod called
+    out="$(beep_run --disable-beep)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ ! -e "$BFILE" ] && [ "$(beep_n 'rmmod pcspkr')" -eq 1 ]; then
+        ok "B16d: --disable-beep removes our file and calls rmmod"
+    else
+        bad "B16d: --disable-beep removes our file and calls rmmod" "rc=$rc file=$([ -e "$BFILE" ] && echo y) rmmod calls=$(beep_n rmmod)" "$out"
+    fi
+    # e) a foreign file of that name is not ours: refused, left alone
+    printf 'something-else\n' > "$BFILE"
+    out="$(beep_run --disable-beep)"; rc=$?
+    if [ "$rc" -ne 0 ] && [ "$(cat "$BFILE")" = something-else ]; then
+        ok "B16e: --disable-beep refuses a file without our header"
+    else
+        bad "B16e: --disable-beep refuses a file without our header" "rc=$rc file=$(cat "$BFILE" 2>/dev/null)" "$out"
+    fi
+    rm -f "$BFILE"
+fi
+
 # --- 7. cron-line matcher: normalizes every known shape to ONE current line -
 # REV-20260729-004 F4: the old matcher checked `grep -qF -- "--self-update"`
 # GLOBALLY with no $REPO_DIR anchor, so (a) an unrelated line for a different

@@ -6670,6 +6670,61 @@ if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb17 --replace .*--install --yes$
 else
     bad "replica plan: linia usuwana z crona" "rc=$RPRC" "$(cat "$RP/zb.log")" "$(grep -aA4 'Zadanie w cronie' "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
 fi
+# REV-20261214-B16 (18): pozycja "Pisk" (tag pisk), replika z rotate_every = 7d; "tak" -> --rotate-beep=yes.
+#      Roznica wobec starego kodu: bez wiersza pisk wybor "pisk" nic nie robi i polecenie nie ma --rotate-beep.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}pisk
+0${T}tak
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb18","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb18); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb18 --replace .*--rotate-every=7d --rotate-beep=yes --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
+   && grep -qF 'Pisk (dysk zalegający)' "$RP/wt.log" && grep -qF '08-16, pon-pt' "$RP/wt.log"; then
+    ok "replica rotate_beep: wiersz 'Pisk', tak -> --rotate-beep=yes, karta mowi '08-16, pon-pt'"
+else
+    bad "replica rotate_beep: tak" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# REV-20261214-B16 (19): godziny 07-15 -> --rotate-beep=07-15.
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}pisk
+0${T}07-15
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb19","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb19); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb19 --replace .*--rotate-every=7d --rotate-beep=07-15 --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
+   && grep -qF '07-15, pon-pt' "$RP/wt.log"; then
+    ok "replica rotate_beep: 07-15 -> --rotate-beep=07-15"
+else
+    bad "replica rotate_beep: godziny" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# REV-20261214-B16 (20): w configu rotate_beep = yes i rotate_every = 7d; puste pole "Pisk" -> --rotate-beep=no
+#      (kontrola: ta sama replika bez zmian niesie --rotate-beep=yes, wiec =no pochodzi z wyczyszczenia).
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}pisk
+0${T}
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb20","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb20); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb20 --replace .*--rotate-every=7d --rotate-beep=no --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
+   && ! grep -q -e '--rotate-beep=yes' "$RP/zb.log"; then
+    ok "replica rotate_beep: wyczyszczony pisk (byl yes) -> --rotate-beep=no"
+else
+    bad "replica rotate_beep: czyszczenie" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# REV-20261214-B16 (21): rotate_beep = yes i rotate_every = 7d; wyczyszczona "Wymiana dysku" czysci tez pisk w tym
+#      samym zapisie: --rotate-beep=no, bez --rotate-every (add-replica nie odmowi).
+rm -f "$RP/rules"
+RPOUT=$(rp_run "0${T}wymiana
+0${T}
+0${T}zapisz
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb21","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb21); RPRC=$?
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb21 --replace .*--rotate-beep=no .*--install --yes$' "$RP/zb.log" \
+   && ! grep -q -e '--rotate-every' "$RP/zb.log" && ! grep -q -e '--rotate-beep=yes' "$RP/zb.log"; then
+    ok "replica rotate_beep: wyczyszczona wymiana czysci tez pisk (--rotate-beep=no, bez --rotate-every)"
+else
+    bad "replica rotate_beep: czyszczenie wymiany" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
 rm -rf "$RP"
 
 # ============================================================================
