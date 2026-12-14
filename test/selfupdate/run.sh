@@ -348,7 +348,7 @@ chmod +x "$BP/bin/id" "$BP/bin/modprobe" "$BP/bin/rmmod"
 BFILE="$BP/modload/zfs-snapshot-all-beep.conf"
 beep_run() {
     PATH="$BP/bin:$PATH" MODULES_LOAD_DIR="$BP/modload" BEEP_SYS="$BP/sys" BEEP_ASOUND="${BEEP_ASOUND_T:-$BP/no-asound}" \
-        BEEP_MIXER_SAVE="$BP/mixer-before.state" \
+        BEEP_MIXER_SAVE="$BP/mixer-before.state" BEEP_OS_RELEASE="$BP/os-release" \
         REPO_DIR="$CLONE" ALERT_SHARED_DIR="$STATE" UPDATE_STATE_DIR="$STATE" UPDATE_HOLD_MARKER="$MARK" \
         bash "$DEPLOY" "$@" 2>&1
 }
@@ -410,8 +410,11 @@ else
     # REV-20261214-B17 r2: ALSA_FSTORE_RC fails a save (after a partial write), ALSA_RESTORE_RC a restore, ALSA_STORE_RC a store.
     printf '#!/bin/sh\necho "alsactl $*" >> "%s"\nif [ "$1" = -f ]; then\n  if [ "$3" = store ]; then echo state > "$2"; exit ${ALSA_FSTORE_RC:-0}; fi\n  exit ${ALSA_RESTORE_RC:-0}\nfi\n[ "$1" = store ] && exit ${ALSA_STORE_RC:-0}\nexit 0\n' "$BCALLS" > "$BP/tpl/alsactl"
     printf '#!/bin/sh\necho "aplay $*" >> "%s"\ncat > "%s/pcm"\n' "$BCALLS" "$BP" > "$BP/tpl/aplay"
-    printf '#!/bin/sh\necho "apt-get $*" >> "%s"\n[ "${APT_RC:-0}" -eq 0 ] || { echo "E: Unable to fetch some archives"; exit "$APT_RC"; }\ncp "%s"/tpl/* "%s/bin/"\nchmod +x "%s"/bin/*\n' \
+    # REV-20261214-B19: APT_PLAIN_RC fails every install without -t (a security update the archive
+    # no longer serves: 404), `update` succeeds; APT_RC fails everything.
+    printf '#!/bin/sh\necho "apt-get $*" >> "%s"\n[ "${APT_RC:-0}" -eq 0 ] || { echo "E: Unable to fetch some archives"; exit "$APT_RC"; }\ncase " $* " in *" update "*) exit 0 ;; esac\nif [ -n "${APT_PLAIN_RC:-}" ]; then case " $* " in *" -t "*) ;; *) echo "E: Failed to fetch libatopology2 404 Not Found"; exit "$APT_PLAIN_RC" ;; esac; fi\ncp "%s"/tpl/* "%s/bin/"\nchmod +x "%s"/bin/*\n' \
         "$BCALLS" "$BP" "$BP" "$BP" > "$BP/bin/apt-get"
+    printf 'PRETTY_NAME="Debian GNU/Linux 11 (bullseye)"\nVERSION_CODENAME=bullseye\n' > "$BP/os-release"
     chmod +x "$BP/tpl/"* "$BP/bin/apt-get"
     BSAVE="$BP/mixer-before.state"
     if command -v amixer >/dev/null 2>&1 || command -v aplay >/dev/null 2>&1; then
@@ -475,6 +478,30 @@ else
         else
             bad "B17e: failed alsa-utils install" "rc=$rc" "$(cat "$BCALLS")" "$out"
         fi
+        # k) REV-20261214-B19 (two production hosts: bullseye-security 404 for libatopology2): the
+        #    install fails, apt-get update, fails again, then the release's own packages (-t
+        #    bullseye from os-release) install it, with a warning; the beep goes on
+        rm -f "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay" "$BFILE" "$BSAVE" "$BSAVE.card"; : > "$BCALLS"
+        out="$(APT_PLAIN_RC=100 beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -eq 0 ] && [ "$(beep_n 'apt-get install -y alsa-utils')" -eq 2 ] && [ "$(beep_n 'apt-get update')" -eq 1 ] \
+           && [ "$(beep_n 'apt-get install -y -t bullseye alsa-utils')" -eq 1 ] && [ "$(beep_n 'aplay -q -D plughw:1,0')" -eq 1 ] \
+           && [ -s "$BSAVE" ] && printf '%s' "$out" | grep -q -- "-t bullseye"; then
+            ok "B19k: alsa-utils whose security update cannot be fetched: update, then -t <release> installs it, with a warning; the beep plays"
+        else
+            bad "B19k: alsa-utils install fallback" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        # l) no codename in os-release: no -t guess, the refusal as before (nothing changed)
+        rm -f "$BP/bin/amixer" "$BP/bin/alsactl" "$BP/bin/aplay" "$BFILE" "$BSAVE" "$BSAVE.card"; : > "$BCALLS"
+        printf 'PRETTY_NAME="x"\n' > "$BP/os-release"
+        out="$(APT_PLAIN_RC=100 beep_run --enable-beep --yes)"; rc=$?
+        printf 'PRETTY_NAME="Debian GNU/Linux 11 (bullseye)"\nVERSION_CODENAME=bullseye\n' > "$BP/os-release"
+        if [ "$rc" -ne 0 ] && [ "$(beep_n 'apt-get install -y -t')" -eq 0 ] && printf '%s' "$out" | grep -q 'install alsa-utils by hand' \
+           && [ "$(beep_n amixer)" -eq 0 ] && [ ! -e "$BSAVE" ]; then
+            ok "B19l: no release codename -> no -t, refused as before, no mixer change"
+        else
+            bad "B19l: alsa-utils fallback without a codename" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        rm -f "$BFILE"
         # f) no card with an internal speaker: the PC speaker only, as before
         export BEEP_ASOUND_T="$BP/no-asound"; rm -f "$BFILE"; : > "$BCALLS"
         out="$(beep_run --enable-beep --yes)"; rc=$?

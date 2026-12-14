@@ -2708,6 +2708,31 @@ beep_card() {
 }
 beep_mixer_save() { printf '%s' "${BEEP_MIXER_SAVE:-/etc/zfs-snapshot-all/beep-mixer-before.state}"; }
 beep_alsa_tools() { command -v amixer >/dev/null 2>&1 && command -v alsactl >/dev/null 2>&1 && command -v aplay >/dev/null 2>&1; }
+# REV-20261214-B19: on two production bullseye hosts (2026-12-14) the security archive answered
+# 404 for libatopology2's update, so the install failed. Then: the package lists refreshed and once
+# more; then the release's own packages (-t <VERSION_CODENAME>, read from os-release as text): the
+# library at the release's version instead of the security update that cannot be fetched -- said
+# with a warning. No codename: no guess, the refusal stands. Nothing else is changed before it.
+beep_install_alsa() {
+    local o c
+    o="$(DEBIAN_FRONTEND=noninteractive apt-get install -y alsa-utils 2>&1)" && return 0
+    log "apt-get install alsa-utils failed ($(printf '%s' "$o" | tail -1)) -- refreshing the package lists, trying again"
+    # a repository that refuses (pve-enterprise without a subscription: 401) makes update nonzero;
+    # the others are still refreshed, so its rc decides nothing
+    DEBIAN_FRONTEND=noninteractive apt-get update >/dev/null 2>&1
+    o="$(DEBIAN_FRONTEND=noninteractive apt-get install -y alsa-utils 2>&1)" && return 0
+    c="$(sed -n 's/^VERSION_CODENAME=//p' "${BEEP_OS_RELEASE:-/etc/os-release}" 2>/dev/null | head -1 | tr -d '"')"
+    case "$c" in
+        ''|*[!a-z]*) ;;
+        *)
+            warn "apt-get install alsa-utils failed again ($(printf '%s' "$o" | tail -1)) -- trying the '$c' release's own packages (-t $c)"
+            if o="$(DEBIAN_FRONTEND=noninteractive apt-get install -y -t "$c" alsa-utils 2>&1)"; then
+                warn "alsa-utils installed from the '$c' release itself (-t $c): a library whose security update could not be fetched is at the release's version"
+                return 0
+            fi ;;
+    esac
+    die "apt-get install alsa-utils failed: $(printf '%s' "$o" | tail -1) -- install alsa-utils by hand and run again"
+}
 # Twin of zfs-media-gate.sh beep_pcm: three 0.3 s tones of 1 kHz, 48 kHz mono S16_LE.
 beep_pcm() {
     perl -e '$r = 48000; for (1 .. 3) { print pack("s<*", map { int(32000 * sin(6.2831853 * 1000 * $_ / $r)) } 0 .. 14399), pack("s<*", (0) x 9600) }'
@@ -2735,8 +2760,7 @@ beep_enable_card() {   # <card>
     s="$(beep_mixer_save)"
     id="$(beep_card_id "$n")"
     if ! beep_alsa_tools; then
-        o="$(DEBIAN_FRONTEND=noninteractive apt-get install -y alsa-utils 2>&1)" \
-            || die "apt-get install alsa-utils failed: $(printf '%s' "$o" | tail -1) -- install alsa-utils by hand and run again"
+        beep_install_alsa
         beep_alsa_tools || die "alsa-utils installed, yet amixer/alsactl/aplay are not in PATH -- install alsa-utils by hand and run again"
         log "installed alsa-utils"
     fi

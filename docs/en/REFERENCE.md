@@ -233,7 +233,7 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   the speaker (an HP EliteDesk: the PC speaker was silent, the codec loud). The mail line says
   "beep sent (sound card, PC speaker)" or one of them, "beep FAILED (...)", or that the host has no
   speaker. `deploy.sh --enable-beep` shows a plan and with `--yes`: for such a sound card installs
-  `alsa-utils` (when missing), saves the mixer once (`/etc/zfs-snapshot-all/beep-mixer-before.state`), sets Master
+  `alsa-utils` (when missing; a failed install refreshes the package lists and tries again, then the release's own packages, `-t <codename>`, with a warning), saves the mixer once (`/etc/zfs-snapshot-all/beep-mixer-before.state`), sets Master
   and Speaker to 100% unmuted, stores it for the boot (`alsactl store`) and plays the beep once; and
   loads the PC speaker module `pcspkr` (blacklisted on Proxmox VE 9, measured on the lab) now and at
   every boot (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`). `--disable-beep` undoes both (the
