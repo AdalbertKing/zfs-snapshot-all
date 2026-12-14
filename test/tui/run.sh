@@ -1082,6 +1082,31 @@ if [ "$(uor n)" = 2 ] && [ "$(uor first)" = True ] && [ "$(uor second)" = True ]
 else
     bad "repliki #D8: pary 'Bez źródła'" "$UOR"
 fi
+# REV-20261214-B16 r2 (przejscie GUI na pve10): panel repliki mowi o pisku pod "Wymiana dysku":
+# yes -> '08-16, pon-pt', 07-15 -> '07-15, pon-pt', brak -> 'wyłączony'; bez rotate_every wiersza nie ma.
+UBP="$("$PY" - "$TUI" "$P10/replicas.json" <<'PYEOF'
+import importlib.util, sys, json
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+ch = m.Chars(False)
+base = dict(json.load(open(sys.argv[2]))["replicas"][0], media="removable")
+for k in ("rotate_every", "rotate_beep"): base.pop(k, None)
+vals = lambda r: [v for k, v in m.replica_detail_pairs(r, ch) if k == u"Pisk przy dysku"]
+print("yes=%s" % vals(dict(base, rotate_every="7d", rotate_beep="yes")))
+print("hours=%s" % vals(dict(base, rotate_every="7d", rotate_beep="07-15")))
+print("off=%s" % vals(dict(base, rotate_every="7d")))
+print("norot=%s" % vals(dict(base, rotate_beep="yes")))
+PYEOF
+)"
+UBP="$(printf '%s\n' "$UBP" | tr -d '\r')"
+if [ "$UBP" = "yes=['08-16, pon-pt']
+hours=['07-15, pon-pt']
+off=['wyłączony']
+norot=[]" ]; then
+    ok "repliki B16: panel repliki -- 'Pisk przy dysku' pod wymiana (yes -> 08-16, godziny, wylaczony); bez rotate_every brak wiersza"
+else
+    bad "repliki B16: para 'Pisk przy dysku'" "$UBP"
+fi
 # #193 (lab pve10 2026-12-08): GUI z `su` po zerwanym SSH -- get_wch od razu zwraca blad i
 # petla krecila sie 6 dni na 93% CPU. Petla glowna konczy sie po 50 szybkich pustych odczytach
 # z rzedu (kazdy jej limit czekania to >= 300 ms). Statycznie: licznik, prog i wyjscie w petli.
