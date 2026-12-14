@@ -10,7 +10,7 @@ when they change how the tool is used.
 
 ### The beep also through the sound card (REV-20261214-B17)
 
-- On an HP EliteDesk (A-TASSA) the PC speaker's BEL was silent while a tone through the audio codec
+- On an HP EliteDesk (a production host) the PC speaker's BEL was silent while a tone through the audio codec
   was loud. The rotation monitor now beeps both ways a host has: a sound card whose codec drives an
   internal speaker plays three 0.3 s tones of 1 kHz (`aplay`), and the PC speaker gets its BEL. The
   mail line says which: "beep sent (sound card, PC speaker)", "beep FAILED (...)", or "no beep: no
