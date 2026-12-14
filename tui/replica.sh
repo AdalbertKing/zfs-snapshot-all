@@ -580,7 +580,7 @@ rot_ask() {   # -> ROT; 1 = Wstecz
     done
 }
 # REV-20261214-B16: rotate_beep -- gdy dysk zalega dłużej niż rotate_every, serwer piszczy
-# (głośnik PC) pon-pt w podanych godzinach. yes = 08-16. Wymaga rotate_every; mail zawsze.
+# (karta dźwiękowa i głośnik PC) pon-pt w podanych godzinach. yes = 08-16. Wymaga rotate_every; mail zawsze.
 beep_words() {
     case "$1" in
         '') T 'wyłączony' ;;
@@ -597,7 +597,7 @@ beep_ask() {   # -> BEEP; 1 = Wstecz
     _b="$BEEP"; [ "$_b" = yes ] && _b="tak"
     while :; do
         wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-           --inputbox "$(T 'Serwer piszczy (głośnik PC) przy każdym biegu monitora (domyślnie co kwadrans), gdy dysk zalega w slocie dłużej niż „Wymiana dysku”.\nTylko pon-pt w podanych godzinach. Mail przychodzi zawsze.\nGodziny HH-HH (np. 08-16), „tak” = 08-16, puste = wyłączony.\nBez głośnika na hoście: deploy.sh --enable-beep.')" 13 "$W" "$_b" || return 1
+           --inputbox "$(T 'Serwer piszczy (głośnik w obudowie) przy każdym biegu monitora (domyślnie co kwadrans), gdy dysk zalega w slocie dłużej niż „Wymiana dysku”.\nTylko pon-pt w podanych godzinach. Mail przychodzi zawsze.\nGodziny HH-HH (np. 08-16), „tak” = 08-16, puste = wyłączony.\nBez głośnika na hoście: deploy.sh --enable-beep.')" 13 "$W" "$_b" || return 1
         _b="${WT_OUT// /}"
         case "$_b" in
             '') BEEP=""; return 0 ;;
