@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.63] — 2026-12-14
+
 ### The beep also through the sound card (REV-20261214-B17)
 
 - On an HP EliteDesk (A-TASSA) the PC speaker's BEL was silent while a tone through the audio codec
