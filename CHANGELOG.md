@@ -9,7 +9,7 @@ when they change how the tool is used.
 ### The replica disk left in the server beeps (rotate_beep, REV-20261214-B16)
 
 - New replica field `rotate_beep = yes|HH-HH|no` (`add-replica --rotate-beep`, GUI F6 "Pisk przy dysku" /
-  "Disk beep"), with `rotate_every`: while the disk is not swapped in time, the rotation monitor also
+  "Disk beep", also shown in the replica panel under "Disk swap"), with `rotate_every`: while the disk is not swapped in time, the rotation monitor also
   beeps the PC speaker at every run (a quarter of an hour by default), Monday to Friday within the hours
   (`yes` = 08-16). The mail stays the alarm; its line says "beep sent", that the host has no speaker,
   or "beep FAILED".
