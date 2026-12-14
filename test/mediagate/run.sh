@@ -53,6 +53,8 @@ case "$1 $2" in
       done
       # REV-20261129-B02 B1: GUID_FILE, when it holds a GUID, is the disk in the slot NOW --
       # `wait` can swap it (WAIT_SWAP_GUID), as a rotated disk imported meanwhile would.
+      # REV-20261214-B15 round 2: ZP_GUID_RC / ZP_GUID_OUT -- the guid read fails or answers garbage.
+      [ -n "${ZP_GUID_RC:-}${ZP_GUID_OUT+set}" ] && { [ -n "${ZP_GUID_OUT:-}" ] && echo "$ZP_GUID_OUT"; [ -n "${ZP_GUID_RC:-}" ] && echo "cannot get guid" >&2; exit "${ZP_GUID_RC:-0}"; }
       [ -n "${GUID_FILE:-}" ] && [ -s "$GUID_FILE" ] && { cat "$GUID_FILE"; exit 0; }
       echo "${POOL_GUID:-11111111}"; exit 0 ;;
   "list -H")
@@ -1639,6 +1641,23 @@ echo "11111111 $RT_T1 here" > "$RTREC"
 out="$(g rotation rotpool rtrep --every 1h)"; rc=$?
 rt_read
 check "RT10e: the scan's 'no pools available to import' is still no disk (rc 0, record gone)" "0|gone" "$rc|$_rw"
+
+# REV-20261214-B15 round 2 (Reviewer F1) RT11: the pool is imported but its guid read fails (rc 1),
+# is empty (rc 0) or not a number -- UNKNOWN, record unchanged; a real foreign guid stays "no disk".
+POOLS="hdd rotpool"; IMPORTABLE=""
+for _case in "a|ZP_GUID_RC=1" "b|ZP_GUID_OUT=" "c|ZP_GUID_OUT=abc"; do
+    _k="${_case%%|*}"; _e="${_case#*|}"
+    echo "11111111 $RT_T1 here" > "$RTREC"
+    out="$(env "$_e" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" bash "$GATE" rotation rotpool rtrep --every 1h 2>&1)"; rc=$?
+    check "RT11$_k: an imported pool whose guid cannot be read is UNKNOWN (rc 3)" "3" "$rc"
+    rt_read
+    check "RT11$_k: ...and the record is unchanged (still here)" "11111111|$RT_T1|here" "$_rg|$_rs|$_rw"
+done
+echo "11111111 $RT_T1 here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 1h --guids 99999999)"; rc=$?
+rt_read
+check "RT11d: an imported pool with a readable foreign guid is still no disk of this replica (rc 0, gone)" "0|gone" "$rc|$_rw"
+POOLS="hdd"
 
 # rotate_every (owner 2026-12-12) ST1: status tells a disk left in the slot from one that is away.
 POOLS="hdd"; IMPORTABLE="rotpool"
