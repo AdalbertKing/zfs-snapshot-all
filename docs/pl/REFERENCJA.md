@@ -232,7 +232,7 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   głośnika dochodzi tylko kodek (HP EliteDesk: głośnik PC milczał, kodek był głośny). Linia maila mówi
   „beep sent (sound card, PC speaker)” albo jedno z nich, „beep FAILED (...)”, albo że host nie ma
   głośnika. `deploy.sh --enable-beep` pokazuje plan, a z `--yes`: dla takiej karty instaluje
-  `alsa-utils` (gdy go brak), raz zapisuje mikser (`/etc/zfs-snapshot-all/beep-mixer-before.state`), ustawia Master
+  `alsa-utils` (gdy go brak; nieudana instalacja odświeża listy pakietów i próbuje ponownie, potem pakiety samego wydania, `-t <codename>`, z ostrzeżeniem), raz zapisuje mikser (`/etc/zfs-snapshot-all/beep-mixer-before.state`), ustawia Master
   i Speaker na 100% bez wyciszenia, zapamiętuje to na start (`alsactl store`) i raz odgrywa pisk; oraz
   ładuje moduł głośnika PC `pcspkr` (zablokowany na Proxmox VE 9, pomiar na labie) teraz i przy każdym
   starcie (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`). `--disable-beep` cofa oba (zapisany

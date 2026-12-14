@@ -6,6 +6,13 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### alsa-utils installed when a security update cannot be fetched (REV-20261214-B19)
+
+- `deploy.sh --enable-beep --yes`: when `apt-get install alsa-utils` fails (seen on Debian 11: the security
+  archive answered 404 for `libatopology2`), it refreshes the package lists and tries again, then installs
+  from the release's own packages (`-t <VERSION_CODENAME>` from `/etc/os-release`) with a warning; without a
+  codename it refuses as before.
+
 ## [1.0.63] — 2026-12-14
 
 ### The beep also through the sound card (REV-20261214-B17)
