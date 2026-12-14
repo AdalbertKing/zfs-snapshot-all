@@ -2433,5 +2433,15 @@
 "Źródło ma krótką retencję: $FP_CUR_N h na wszystkich szczeblach (każda migawka żyje tyle godzin).\\n\\nLiczbę godzin zmienisz w pozycji \"Krótka retencja źródła\".\\nPowrót do liczb sztuk (godzinowe 24, dobowe 7...): Harmonogram -> wybierz szablon; retencja szczebli wróci do liczb szablonu.": "The source has a short retention: $FP_CUR_N h on every tier (each snapshot lives that many hours).\\n\\nChange the hours in \"Short source retention\".\\nBack to counts (hourly 24, daily 7...): Schedule -> choose a template; the tiers' retention returns to the template's counts.",
 "Krótka retencja źródła -- odmowa": "Short source retention -- refused",
 "Nie da się sprawdzić, czy datasety relacji mają archiwum (status --json nieczytelny albo niepełny). Bez tego dowodu krótka retencja mogłaby skasować jedyną historię. Nic nie zmieniono.": "Cannot check whether the datasets of the relationship have an archive (status --json unreadable or incomplete). Without that proof the short retention could delete the only history. Nothing was changed.",
-"Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\\n\\n  $_fpun\\n\\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.": "The short retention applies to every dataset of the relationship, and these have no archive (passive copy on this host):\\n\\n  $_fpun\\n\\nThey would keep $FP_ANS h of history and have no copy anywhere. Nothing was changed. Create a copy for them first, or remove them from this relationship."
+"Krótka retencja dotyczy wszystkich datasetów relacji, a te nie mają archiwum (kopii pasywnej na tym hoście):\\n\\n  $_fpun\\n\\nZostałyby z $FP_ANS h historii i bez kopii nigdzie. Nic nie zmieniono. Najpierw załóż dla nich kopię albo usuń je z tej relacji.": "The short retention applies to every dataset of the relationship, and these have no archive (passive copy on this host):\\n\\n  $_fpun\\n\\nThey would keep $FP_ANS h of history and have no copy anywhere. Nothing was changed. Create a copy for them first, or remove them from this relationship.",
+"Pisk (dysk zalegający)": "Beep (disk left in)",
+"wyłączony": "off",
+"wyłączony (najpierw Wymiana dysku)": "off (set Disk swap first)",
+"08-16, pon-pt": "08-16, Mon-Fri",
+"pon-pt": "Mon-Fri",
+"Pisk:       ": "Beep:       ",
+"Replika $NAME -- pisk": "Replica $NAME -- beep",
+"Pisk działa tylko z ustawioną „Wymianą dysku”.": "The beep works only with \"Disk swap\" set.",
+"Podaj godziny HH-HH (np. 08-16, początek przed końcem), „tak” albo zostaw puste.": "Give hours HH-HH (e.g. 08-16, start before end), \"yes\", or leave it empty.",
+"Serwer piszczy (głośnik PC) co kwadrans, gdy dysk zalega w slocie dłużej niż „Wymiana dysku”.\\nTylko pon-pt w podanych godzinach. Mail przychodzi zawsze.\\nGodziny HH-HH (np. 08-16), „tak” = 08-16, puste = wyłączony.\\nBez głośnika na hoście: deploy.sh --enable-beep.": "The server beeps (PC speaker) every quarter of an hour while the disk stays in the slot longer than \"Disk swap\".\\nMonday to Friday within the hours only. The mail always comes.\\nHours HH-HH (e.g. 08-16), \"yes\" = 08-16, empty = off.\\nNo speaker on the host: deploy.sh --enable-beep."
 }

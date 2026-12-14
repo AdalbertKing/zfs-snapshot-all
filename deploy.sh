@@ -387,6 +387,8 @@ SELF_UPDATE=0
 ROLLBACK=0
 RESUME_UPDATES=0
 HOLD_UPDATES=0
+ENABLE_BEEP=0   # REV-20261214-B16
+DISABLE_BEEP=0
 # Where an unpacked package lives while it is being checked. Global so the
 # EXIT trap can still see it; see do_join.
 JOIN_WORKDIR=""
@@ -514,6 +516,8 @@ while [ "$#" -gt 0 ]; do
         --rollback)        ROLLBACK=1; shift ;;
         --resume-updates)  RESUME_UPDATES=1; shift ;;
         --hold-updates)    HOLD_UPDATES=1; shift ;;
+        --enable-beep)     ENABLE_BEEP=1; shift ;;   # REV-20261214-B16
+        --disable-beep)    DISABLE_BEEP=1; shift ;;  # REV-20261214-B16
         --allow-quiesce) ALLOW_QUIESCE=1; shift ;;
         --add-quiesce)   ALLOW_QUIESCE=1; QUIESCE_MERGE=1; shift ;;
         --revoke-quiesce=*) REVOKE_QUIESCE_ACCOUNT="${1#*=}"; shift ;;
@@ -807,6 +811,8 @@ Updating this checkout, and undoing an update:
                           new release is tried on the lab); --resume-updates
                           releases it. The hold covers the delegated accounts'
                           own hourly pull too (/etc/zfs-snapshot-all/update-hold).
+  --enable-beep           load the PC speaker (pcspkr) now and at every boot, for rotate_beep; plan first, --yes to do it
+  --disable-beep          undo --enable-beep
 
                           These three also live in update-control.sh, deployed
                           OUTSIDE the checkout for the obvious reason: a
@@ -2677,6 +2683,76 @@ do_hold_updates() {
     return 0
 }
 
+# REV-20261214-B16: --enable-beep / --disable-beep. The PC speaker module pcspkr is
+# blacklisted on Proxmox VE (blacklist.conf), yet an explicit `modprobe pcspkr` loads
+# it, and a file in modules-load.d makes systemd load it by name at every boot.
+# Paths are overridable for the tests: MODULES_LOAD_DIR, BEEP_SYS.
+BEEP_HEADER='# zfs-snapshot-all: the PC speaker for rotate_beep (deploy.sh --enable-beep)'
+beep_file_path() { printf '%s' "${MODULES_LOAD_DIR:-/etc/modules-load.d}/zfs-snapshot-all-beep.conf"; }
+beep_present() { grep -qsx 'PC Speaker' "${BEEP_SYS:-/sys/class/input}"/*/name; }
+# Ours = a plain file (not a symlink) carrying our header line.
+beep_file_ours() {
+    [ -f "$1" ] && [ ! -L "$1" ] && grep -qxF -- "$BEEP_HEADER" "$1" 2>/dev/null
+}
+
+do_enable_beep() {
+    local f want have mp
+    f="$(beep_file_path)"
+    [ "$(id -u)" -eq 0 ] || die "--enable-beep must run as root on this machine"
+    want="$(printf '%s\npcspkr\n' "$BEEP_HEADER")"
+    if [ "$UNINSTALL_YES" -ne 1 ]; then
+        log "PLAN (--enable-beep) on $(hostname):"
+        if beep_present; then log "  PC speaker: present now"; else log "  PC speaker: not present now"; fi
+        if [ -e "$f" ] || [ -L "$f" ]; then log "  file $f: exists"; else log "  file $f: absent"; fi
+        log "  --yes would: write $f (pcspkr loaded at every boot)"
+        log "  --yes would: modprobe pcspkr now"
+        log "run again with --yes to do it"
+        return 0
+    fi
+    [ -L "$f" ] && die "$f is a symlink -- refusing to touch it"
+    if [ -e "$f" ] && ! beep_file_ours "$f"; then
+        die "$f exists and is not ours (no '$BEEP_HEADER' line) -- refusing to overwrite it"
+    fi
+    have=""
+    [ -e "$f" ] && have="$(cat "$f")"
+    if [ "$have" = "$want" ]; then
+        log "$f: already there"
+    else
+        mkdir -p "$(dirname "$f")" || die "could not create $(dirname "$f")"
+        printf '%s\n' "$want" > "$f" || die "could not write $f"
+        log "wrote $f (pcspkr loaded at every boot)"
+    fi
+    mp="$(modprobe pcspkr 2>&1)" || die "modprobe pcspkr failed: $mp (the file $f stays)"
+    if beep_present; then
+        log "PC speaker: present"
+    else
+        warn "PC speaker: NOT present after modprobe -- this host may have no speaker"
+    fi
+    return 0
+}
+
+do_disable_beep() {
+    local f
+    f="$(beep_file_path)"
+    [ "$(id -u)" -eq 0 ] || die "--disable-beep must run as root on this machine"
+    if [ -L "$f" ]; then
+        die "$f is a symlink -- refusing to touch it"
+    elif [ -e "$f" ]; then
+        beep_file_ours "$f" || die "$f exists but is not ours (no '$BEEP_HEADER' line) -- refusing to touch it"
+        rm -f "$f" || die "could not remove $f"
+        log "removed $f"
+    else
+        log "no $f -- nothing to remove"
+    fi
+    rmmod pcspkr 2>/dev/null || true
+    if beep_present; then
+        log "PC speaker: still present (the module is still loaded, or another driver provides it)"
+    else
+        log "PC speaker: not present"
+    fi
+    return 0
+}
+
 # The ultimate fallback if this script itself is what a bad update broke:
 #   git -C <repo> reset --hard <sha>   and remove the cron line by hand.
 # Everything below is convenience on top of that, which is why rollback stays
@@ -3025,6 +3101,10 @@ if [ "$SELF_UPDATE" -eq 1 ]; then exec_deployed_update_control --self-update; do
 if [ "$ROLLBACK" -eq 1 ]; then exec_deployed_update_control --rollback; do_rollback; exit $?; fi
 if [ "$RESUME_UPDATES" -eq 1 ]; then exec_deployed_update_control --resume-updates; do_resume_updates; exit $?; fi
 if [ "$HOLD_UPDATES" -eq 1 ]; then exec_deployed_update_control --hold-updates; do_hold_updates; exit $?; fi
+# REV-20261214-B16: host options for rotate_beep; they never reach the deployment phases.
+if [ "$ENABLE_BEEP" -eq 1 ] && [ "$DISABLE_BEEP" -eq 1 ]; then die "--enable-beep and --disable-beep exclude each other"; fi
+if [ "$ENABLE_BEEP" -eq 1 ]; then do_enable_beep; exit $?; fi
+if [ "$DISABLE_BEEP" -eq 1 ]; then do_disable_beep; exit $?; fi
 
 # ==============================================================================
 # RESTORE GRANT -- the fact on THIS machine that lets a collector overwrite it
@@ -5053,6 +5133,8 @@ do_uninstall() {
         files+=("$scripts/$s.sh")
     done
     files+=("${ALERT_CONF:-/etc/zfs-alert.conf}" "${LOGROTATE_CONF:-/etc/logrotate.d/zfs-snapshot-all}" "$gate" "$helper")
+    # REV-20261214-B16: the PC speaker load file of --enable-beep, only when it is ours.
+    beep_file_ours "$(beep_file_path)" && files+=("$(beep_file_path)")
     # pairing: deploy.sh's outdir for peer packages (they carry keys); zfs-snap:
     # lib-zfs-snap.sh's link-tuning cache (both found left behind, lab 2026-11-05).
     dirs=("$qallow" "$etc_dir" "$scripts/pairing" "${UNINSTALL_LINKTUNE_DIR:-/var/lib/zfs-snap}" "${ALERT_SHARED_DIR:-/var/lib/zfs-snapshot-all}" "${CRON_INVENTORY_DIR:-/var/lib/zfs-snapshot-all-inventory}" "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}" "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}")
