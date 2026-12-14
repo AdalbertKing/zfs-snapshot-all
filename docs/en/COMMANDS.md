@@ -355,7 +355,7 @@ only the oldest is left out. The plan says where the medium's history starts.
 `--rotate-every=7d|no` (removable): the disk must be swapped at least this often (h, d or w); past it the
 monitor mails "disk not swapped" -- with several disks a different one, with one disk taken out and put
 back. An edit without it keeps the value; `no` removes it.
-`--rotate-beep=yes|HH-HH|no` (with `--rotate-every`): the disk not swapped also beeps the PC speaker at every
+`--rotate-beep=yes|HH-HH|no` (with `--rotate-every`): the disk not swapped also beeps (sound card and PC speaker) at every
 monitor run (a quarter of an hour by default), Monday to Friday within the hours (`yes` = 08-16); the mail stays. A host without the
 speaker: `deploy.sh --enable-beep`. An edit without it keeps the value; `no` removes it.
 `migrate-nocopy [--plan]` (root; deploy runs it at every update): a snapshots-only local relationship

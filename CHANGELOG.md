@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The beep also through the sound card (REV-20261214-B17)
+
+- On an HP EliteDesk (A-TASSA) the PC speaker's BEL was silent while a tone through the audio codec
+  was loud. The rotation monitor now beeps both ways a host has: a sound card whose codec drives an
+  internal speaker plays three 0.3 s tones of 1 kHz (`aplay`), and the PC speaker gets its BEL. The
+  mail line says which: "beep sent (sound card, PC speaker)", "beep FAILED (...)", or "no beep: no
+  speaker on this host".
+- `deploy.sh --enable-beep` (plan; `--yes`): for such a sound card installs `alsa-utils` when missing, saves the
+  mixer once (`/etc/zfs-snapshot-all/beep-mixer-before.state`), sets Master and Speaker to 100%
+  unmuted, stores it for the boot and plays the beep once; `--disable-beep` restores the saved mixer.
+
 ## [1.0.62] — 2026-12-14
 
 ### The replica disk left in the server beeps (rotate_beep, REV-20261214-B16)
