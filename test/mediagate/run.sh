@@ -56,8 +56,12 @@ case "$1 $2" in
       [ -n "${GUID_FILE:-}" ] && [ -s "$GUID_FILE" ] && { cat "$GUID_FILE"; exit 0; }
       echo "${POOL_GUID:-11111111}"; exit 0 ;;
   "list -H")
+      # REV-20261214-B15: as ZFS 2.4.4 (lab .95, 2026-12-14): a pool that is not there is rc 1 with
+      # "no such pool"; ZP_LIST_ERR is any other failure of the call.
+      [ -n "${ZP_LIST_ERR:-}" ] && { echo "$ZP_LIST_ERR" >&2; exit 1; }
       for p in $POOLS; do [ "$p" = "$last" ] || continue
-          case " $* " in *" health "*) [ -n "${NO_HEALTH:-}" ] || echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done; exit 1 ;;
+          case " $* " in *" health "*) [ -n "${NO_HEALTH:-}" ] || echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done
+      echo "cannot open '$last': no such pool" >&2; exit 1 ;;
   "list -v")
       # #R1: `zpool list -v -H -P POOL` -- the pool line, then its device (MEDIUM_DEV).
       # MEDIUM_STALL=N: a disk that stops answering (B06 round 2) -- the call hangs N seconds.
@@ -89,6 +93,12 @@ case "$1" in
       # An IMPORTABLE entry may be NAME:GUID -- two disks of one name, told apart by
       # id (W11b). An import names either the pool or its id; the log keeps the
       # NAME, and IMPORT_ARG_LOG what the gate actually asked for.
+      # REV-20261214-B15: the scan as ZFS 2.4.4 (lab .95, 2026-12-14) -- nothing importable is rc 0
+      # with "no pools available to import" on stderr; ZP_SCAN_RC=<n> is a scan that failed,
+      # ZP_SCAN_MUTE a scan that ends rc 0 and says nothing at all.
+      [ -z "${2:-}" ] && [ -n "${ZP_SCAN_RC:-}" ] && { echo "internal error: scan failed" >&2; exit "$ZP_SCAN_RC"; }
+      [ -z "${2:-}" ] && [ -n "${ZP_SCAN_MUTE:-}" ] && exit 0
+      [ -z "${2:-}" ] && [ -z "$IMPORTABLE" ] && { echo "no pools available to import" >&2; exit 0; }
       [ -z "${2:-}" ] && { for p in $IMPORTABLE; do g="${p#*:}"; [ "$g" = "$p" ] && g="${POOL_GUID:-11111111}"; echo "  pool: ${p%%:*}"; echo "    id: $g"; done; exit 0; }
       for p in $IMPORTABLE; do
           g="${p#*:}"; [ "$g" = "$p" ] && g="${POOL_GUID:-11111111}"
@@ -1604,6 +1614,31 @@ done
 out="$(PATH="$BIN:$PATH" MEDIA_STATE_DIR="$TMPD/rtnofile/deeper" bash "$GATE" rotation rotpool rtrep --every 7d 2>&1)"; rc=$?
 check "RT9: a record that cannot be written is UNKNOWN (rc 3), not OK" "3" "$rc"
 has "cannot write" "$out" && ok "RT9: ...and says cannot write" || bad "RT9: ...and says cannot write" "$out"
+
+# REV-20261214-B15 RT10: a look that failed is "cannot tell" (rc 3), never "no disk": two such
+# looks would count one disk as taken out. The record must stay as it was.
+# a) zpool list fails otherwise than "no such pool"; b) the scan fails (rc 1);
+# c) the scan is rc 0 and says nothing (not even "no pools available"); d) a --dir that does
+# not exist (ZFS 2.4.4 reads it as "no pools available to import", rc 0).
+POOLS="hdd"; IMPORTABLE=""
+for _case in "a|ZP_LIST_ERR=internal error" "b|ZP_SCAN_RC=1" "c|ZP_SCAN_MUTE=1" "d|"; do
+    _k="${_case%%|*}"; _e="${_case#*|}"
+    echo "11111111 $RT_T1 here" > "$RTREC"
+    if [ "$_k" = d ]; then
+        out="$(g rotation rotpool rtrep --every 1h --dir "$TMPD/no-such-dir")"; rc=$?
+    else
+        out="$(env "$_e" PATH="$BIN:$PATH" MEDIA_STATE_DIR="$STATE" bash "$GATE" rotation rotpool rtrep --every 1h 2>&1)"; rc=$?
+    fi
+    check "RT10$_k: a look that failed is UNKNOWN (rc 3), not 'no disk'" "3" "$rc"
+    case "$out" in UNKNOWN\ replica=rtrep*) ok "RT10$_k: ...the line starts UNKNOWN replica=rtrep" ;; *) bad "RT10$_k: ...the line starts UNKNOWN replica=rtrep" "$out" ;; esac
+    rt_read
+    check "RT10$_k: ...and the record is unchanged (still here)" "11111111|$RT_T1|here" "$_rg|$_rs|$_rw"
+done
+# e) the real "nothing importable" (rc 0, "no pools available to import") is still "no disk".
+echo "11111111 $RT_T1 here" > "$RTREC"
+out="$(g rotation rotpool rtrep --every 1h)"; rc=$?
+rt_read
+check "RT10e: the scan's 'no pools available to import' is still no disk (rc 0, record gone)" "0|gone" "$rc|$_rw"
 
 # rotate_every (owner 2026-12-12) ST1: status tells a disk left in the slot from one that is away.
 POOLS="hdd"; IMPORTABLE="rotpool"
