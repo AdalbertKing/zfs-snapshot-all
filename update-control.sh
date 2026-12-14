@@ -224,9 +224,17 @@ CRON_REFRESH_PENDING="$UPDATE_STATE_DIR/cron-refresh-pending"
 CRON_REFRESH_REV="$UPDATE_STATE_DIR/cron-refresh-rev"
 refresh_crons() {   # <revision-8>
     [ -e "$UPDATE_STATE_DIR/no-auto-apply" ] && return 0
-    write_state_file "$CRON_REFRESH_REV" "$1" \
-        || warn "could not record $CRON_REFRESH_REV -- the crontabs are compared again at the next hourly run"
+    # REV-20261213-B14 round 2 (Reviewer F1): the pending marker goes down FIRST, and the revision
+    # is recorded only once it is down. A run killed anywhere from here leaves the marker or no
+    # matching record -- both compare again at the next hourly run; only an ending removes it.
+    if write_state_file "$CRON_REFRESH_PENDING" "$1"; then
+        write_state_file "$CRON_REFRESH_REV" "$1" \
+            || warn "could not record $CRON_REFRESH_REV -- the crontabs are compared again at the next hourly run"
+    else
+        warn "could not write $CRON_REFRESH_PENDING -- the revision is not recorded; the crontabs are compared again at the next hourly run"
+    fi
     if [ ! -f "$REPO_DIR/zfs-backup.sh" ]; then
+        remove_state_file "$CRON_REFRESH_PENDING" 2>/dev/null
         warn "$REPO_DIR/zfs-backup.sh is missing -- the crontabs were not compared with $1"
         return 0
     fi
@@ -237,9 +245,6 @@ refresh_crons() {   # <revision-8>
         log "crontabs: $1 has no cron-refresh -- not compared"
         return 0
     fi
-    # B14 (adversarial pass): the record above says "compared"; a run killed before it ends
-    # (reboot, OOM) would leave it so. The marker goes down first and only an ending removes it.
-    write_state_file "$CRON_REFRESH_PENDING" "$1" 2>/dev/null || :
     local rc
     # Bounded: a stuck lock must not hold the hourly update (60 s per lock and account inside).
     timeout 1800 bash "$REPO_DIR/zfs-backup.sh" cron-refresh --yes </dev/null > "$UPDATE_STATE_DIR/last-cron-refresh.log" 2>&1
