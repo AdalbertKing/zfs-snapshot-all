@@ -261,7 +261,7 @@ if hasE "$ZT" 'Trzyma +24 godz\.' && ! hasE "$ZT" 'Trzyma +-H24'; then
 else
     bad "zadania: panel trzyma" "$ZT"
 fi
-if hasE "$S4" 'Wywołania +[0-9]+, błędów [0-9]+' && hasE "$S4" 'Czas +ostatni [0-9]+s / średni' && hasE "$S4" 'Dane +[0-9.]+[KMG]' \
+if hasE "$S4" 'Wywołania +[0-9]+, błędów [0-9]+' && hasE "$S4" 'Czas +ostatni [0-9]+s / średni' && hasE "$S4" 'Przesłane +[0-9.]+[KMG]' \
    && hasE "$S4" 'Powstała +2026\.09\.08' && hasE "$S4" 'Pełna kopia +2026\.09\.08' && ! has "$S4" 'Zasiew' && hasE "$S4" 'Aktywna od +2026\.09\.08'; then
     ok "relacje: panel jako TABELA -- jeden fakt w wierszu: wywolania, czas ostatni/sredni/maks, dane, powstala/pelna kopia/aktywna od (U21: grupy Teraz, Przebiegi, Ustawienia)"
 else
@@ -274,7 +274,7 @@ fi
 # wartosc pod swoim naglowkiem (ta sama kolumna tekstu), bez dziury.
 # Pozycja w ZNAKACH, nie bajtach ("Zrodlo" ma litery wielobajtowe; wc -m na
 # Git Bash liczy bajty) -- liczy Python.
-S4H="$(printf '%s\n' "$S4" | grep -E '║ Źródło → cel +Kopie +Szczeble +Dane 7 dni' | head -1)"
+S4H="$(printf '%s\n' "$S4" | grep -E '║ Źródło → cel +Kopie +Szczeble +Przesłane 7 dni' | head -1)"
 S4R="$(printf '%s\n' "$S4" | grep -E '^║ pve9:hdd/lab/vm-101 → hdd/backups/192.168.28.99/hdd/lab/vm-101 +aktualne +[0-9]+ +[0-9.]+[KMG]' | head -1)"
 _same=$("$PY" -c 'import sys; h,r=sys.argv[1],sys.argv[2]; print(1 if h and r and h.index("Kopie")==r.index("aktualne") else 0)' "$S4H" "$S4R" 2>/dev/null)
 if has "$S4" 'lab-vm101: [Datasety]  Zadania' && [ -n "$S4H" ] && [ -n "$S4R" ] && [ "$_same" = 1 ]; then
@@ -769,7 +769,7 @@ if hasE "$Z200" "Czas +ostatni ${1}s / średni ${2}s / maks\. ${3}s" && has "$Z2
 else
     bad "zadania: czasy/GB z job-stats" "want: $want" "$Z200"
 fi
-if hasE "$Z200" "Wywołania +$5, błędów 0" && has "$Z200" "$(printf '%s' "$6" | tr - .) $7   OK" && hasE "$Z200" "Dane +$4"; then
+if hasE "$Z200" "Wywołania +$5, błędów 0" && has "$Z200" "$(printf '%s' "$6" | tr - .) $7   OK" && hasE "$Z200" "Przesłane +$4"; then
     ok "zadania: panel nazywa wywolania, ostatni bieg z wynikiem i dane z oknem digestu"
 else
     bad "zadania: panel czasow" "$Z200"
@@ -932,12 +932,12 @@ UWLQ="$(lst "$UWRQ")"
 # migawka 999999 (976.6K) liczy sie TYLKO poprzedniemu biegowi, nie drugiemu; nadchodzace biegi tej
 # samej linii: '-'. Dolna zakladka: Źródło | Cel | Dane (bez Wynik). Na starym kodzie lista nie miala
 # kolumny Dane, a pole snaps bylo ignorowane.
-if [ -n "$UWT" ] && [ -n "$UWT0" ] && hasE "$UWR" '^║ Kiedy +Relacja +Co +Wynik +Czas +Dane' \
+if [ -n "$UWT" ] && [ -n "$UWT0" ] && hasE "$UWR" '^║ Kiedy +Relacja +Co +Wynik +Czas +Przesłane' \
    && hasE "$UWL" "^║ $UWT +sync-test +pobranie .* OK +[0-9]+ [a-z]+ +3\.0K *\$" \
    && hasE "$UWL" "^║ $UWT0 +sync-test +pobranie .* OK +[0-9]+ [a-z]+ +977K *\$" \
    && hasE "$UWLQ" "^║ $KD +sync-test +pobranie .* nadchodzący +- +- *\$" && ! hasE "$UWL" 'nadchodzący' \
    && has "$UWR" '-- historia 72h' && has "$UWR" 'Ctrl-K kolejka' \
-   && hasE "$UWR" '║ Źródło +Cel +Dane' && ! hasE "$UWR" '║ Źródło +Cel +Wynik'; then
+   && hasE "$UWR" '║ Źródło +Cel +Przesłane' && ! hasE "$UWR" '║ Źródło +Cel +Wynik'; then
     ok "przebiegi U96/U97: kolumna Dane -- drugi bieg 3.0K (suma written migawek rodziny na celu miedzy biegami), pierwszy 977K (stara migawka 999999 B, hbytes_short), nadchodzacy '-'; dolna zakladka Źródło/Cel/Dane"
 else
     bad "przebiegi U96: kolumna Dane" "kiedy: $UWT / $UWT0" "$(printf '%s\n' "$UWL" | grep -E '^║ (Kiedy|[0-9]{4}\.[0-9]{2}\.[0-9]{2}) ' | head -6)" "$(printf '%s\n' "$UWR" | grep -E 'Źródło')"
@@ -1148,7 +1148,7 @@ one = run(u"la", ["hdd/lab"])
 print("one=%s" % cells(one))
 ag = run(u"", ["hdd/lab", "hdd/b"]); ag["agg"] = [run(u"la", ["hdd/lab"]), run(u"lb", ["hdd/b"])]
 print("agg=%s" % cells(ag))
-print("panel=%s" % [v for k, v in m.run_pairs(one, E + 10, None, d) if k == m._(u"Dane")])
+print("panel=%s" % [v for k, v in m.run_pairs(one, E + 10, None, d) if k == m._(u"Przesłane")])
 d.stats["xfers"] = []
 print("snap=%s" % cells(one))
 PYEOF
@@ -2219,8 +2219,59 @@ if has "$A" '╔═ Kopie na pve10' && ! has "$A" 'Odzysk danych' && hasE "$A" '
 else
     bad "kopie: ekran F4 Kopie" "$A"
 fi
+# B23 (wlasciciel 2026-12-15, "Zajętość"): panel kopii mowi, ile zajmuje (used = dane + migawki
+# z zfs-tree), a panel grupy -- ile cala relacja. Fikstura bez tych pol (starsze zfs-tree) = bez wiersza.
+B23D="$(mktemp -d)"; B23T="$B23D/tree.json"
+"$PY" - "$P10/zfs-tree.json" "$B23T" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+for x in d["datasets"]:
+    x.update({"used": 1610612736, "used_ds": 1073741824, "used_snap": 536870912, "used_child": 0, "used_refres": 0})
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
+PYEOF
+A0="$(od "" --width 200 --height 50)"
+A="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $ALL --zfs-tree "$B23T" --zfs-snapshots "$P10/zfs-snapshots.json" --screen relacje --keys F4 --width 200 --height 50 2>&1)"
+if hasE "$A" 'Zajętość +1,5 GiB  \(dane 1,0 GiB \+ migawki 512,0 MiB\)' && hasE "$A" 'Cała relacja +[0-9]+,[0-9] GiB w [0-9]+ zbior(ze|ach)  \(migawki [0-9]+,[0-9] [GM]iB\)' \
+   && ! has "$A0" 'Zajętość' && ! has "$A0" 'Cała relacja'; then
+    ok "kopie B23: panel kopii 'Zajętość 1,5 GiB (dane 1,0 GiB + migawki 512,0 MiB)', grupa 'Cała relacja N GiB w N zbiorach (migawki ...)'; zfs-tree bez pol -- bez wierszy"
+else
+    bad "kopie B23: Zajętość w F4" "$(printf '%s\n' "$A" | grep -E 'Zajęt|Cała relacja|Dataset')" "$(printf '%s\n' "$A0" | grep -E 'Zajęt|Cała')"
+fi
+B23U="$("$PY" - "$TUI" <<'PYEOF'
+import importlib.util, sys
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+G = 1073741824
+print(m.space_words({"used": 3 * G, "used_ds": G, "used_snap": 0, "used_child": 2 * G, "used_refres": 0}))
+print(m.space_words({"used": 2 * G, "used_ds": G, "used_snap": 0, "used_child": 0, "used_refres": G}))
+print(repr(m.space_words({"used": None})))
+g = {"kind": "replica"}
+it = lambda ds, sp: {"g": g, "ds": ds, "space": sp}
+own = {"used": 3 * G, "used_ds": G, "used_snap": G // 2, "used_child": G + G // 2, "used_refres": 0}
+kid = {"used": G + G // 2, "used_ds": G, "used_snap": G // 2, "used_child": 0, "used_refres": 0}
+print(m.space_group_words([it("p/a", own), it("p/a/b", kid), {"g": {"kind": "replica"}, "ds": "x", "space": own}], g))
+print(m.space_group_words([it("p/a", own), it("p/a/b", {"used": None})], g))
+print(repr(m.space_group_words([it("p/a", {})], g)))
+PYEOF
+)"
+B23W="$(printf '%s\n' "3,0 GiB  (dane 1,0 GiB + migawki 0 B + podrzędne 2,0 GiB)" "2,0 GiB  (dane 1,0 GiB + migawki 0 B + rezerwacja 1,0 GiB)" "''" \
+        "3,0 GiB w 2 zbiorach  (migawki 1,0 GiB)" "1,5 GiB w 1 zbiorze  (migawki 512,0 MiB); bez 1 nieodczytanych" "''")"
+if [ "$(printf '%s' "$B23U" | tr -d '\r')" = "$B23W" ]; then
+    ok "kopie B23: podrzędne i rezerwacja tylko gdy > 0; suma grupy z wlasnych czesci (rodzic + dziecko = 3,0 GiB, nie 4,5), tylko datasety tej grupy; brak czesci liczb = 'bez N nieodczytanych', brak wszystkich = bez wiersza, nigdy 0"
+else
+    bad "kopie B23: space_words / space_group_words" "$B23U" "--- oczekiwano:" "$B23W"
+fi
+# B23 drzewo okien (tree.py, Przegladaj): fakt 'Użyte' mowi, ile z tego to migawki, gdy okno je podalo.
+B23S="$B23D/spec.json"
+printf '%s' '{"title":"t","single":true,"selectable":["tank/a"],"datasets":[{"name":"tank","type":"filesystem","used":2147483648,"used_snap":0},{"name":"tank/a","type":"filesystem","used":1073741824,"used_snap":268435456}]}' >"$B23S"
+B23K="$("$PY" "$REPO/tui/tree.py" --spec "$B23S" --out "$B23D/out.json" --keys "goto:tank/a,esc" --width 120 --height 30 2>&1)"
+if hasE "$B23K" 'Użyte +1\.0G  \(migawki 256M\)'; then
+    ok "drzewo B23: fakt 'Użyte 1.0G  (migawki 256M)' przy datasecie z used_snap"
+else
+    bad "drzewo B23: Użyte z migawkami" "$(printf '%s\n' "$B23K" | grep -E 'Użyte|Dataset' | head -5)"
+fi
 A="$(od "" --width 200 --height 50)"
-if hasE "$A" 'sejf-a .*nośnik niepodłączony -- podłącz go, potem Ctrl-R' && hasE "$A" 'sejf-b .*nośnik niepodłączony -- podłącz go, potem Ctrl-R' \
+if hasE "$A" 'sejf-a .*nośnik niepodłączony -- podłącz go, potem Ctrl-R'&& hasE "$A" 'sejf-b .*nośnik niepodłączony -- podłącz go, potem Ctrl-R' \
    && hasE "$A" '^║ \.\. \[przegląd\]  pula spoza relacji i replik' \
    && hasE "$A" "Dataset +$VM101" && hasE "$A" 'Relacja +duplikat +backup' && hasE "$A" 'Migawek +3' && ! hasE "$A" 'Migawka +@'; then
     ok "kopie: repliki z nosnikiem niepodlaczonym -- wiersz z uwaga 'podłącz go, potem Ctrl-R'; pierwszy wiersz '.. [przegląd]'; panel: Dataset/Relacja/Migawek, bez Migawki gdy fokus na liscie"
@@ -3035,8 +3086,8 @@ NB="$(screen nosniki down --width 160 --height 30)"
 # Co); dolna zakladka to jej przebiegi w ukladzie F2.
 NBT="$(screen nosniki down,tab --width 160)"
 if hasE "$NB" 'Źródło → cel +[^ ]+ → ' && hasE "$NB" 'Rekurencyjnie +tak' && hasE "$NB" 'Historia +latest' \
-   && has "$NBT" 'sejf-b: [Przebiegi]' && hasE "$NBT" 'Kiedy +Wynik +Czas +Dane'; then
-    ok "nosniki: replika --fixed ma rekursje i historie na SWOICH miejscach w prawym panelu (kontrola przesuniecia pol list-replicas); dol: [Przebiegi] Kiedy/Wynik/Czas/Dane"
+   && has "$NBT" 'sejf-b: [Przebiegi]' && hasE "$NBT" 'Kiedy +Wynik +Czas +Przesłane'; then
+    ok "nosniki: replika --fixed ma rekursje i historie na SWOICH miejscach w prawym panelu (kontrola przesuniecia pol list-replicas); dol: [Przebiegi] Kiedy/Wynik/Czas/Przesłane"
 else
     bad "nosniki: pola repliki --fixed" "$NB" "$NBT"
 fi

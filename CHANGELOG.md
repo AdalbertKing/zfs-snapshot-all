@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### How much space a copy takes (REV-20261215-B23)
+
+- F4 Kopie: the copy panel has a `Zajętość` row with the size of the copy and the ZFS split
+  (`dane` + `migawki`, and `podrzędne` and `rezerwacja` when non-zero). Below it, `Cała relacja`
+  (or `Kopie na nośniku` for a replica) sums the group's datasets without counting a child twice.
+  A value ZFS did not give is said as not read, never 0.
+- F4 Przeglądaj: the dataset tree shows each dataset's size (it showed none). The facts line
+  `Użyte` adds how much of that is snapshots.
+- `zfs-tree --json` carries `used`, `used_ds`, `used_snap`, `used_child` and `used_refres`
+  (bytes, or null).
+- The GUI label for bytes sent by runs is `Przesłane` (EN `Sent`), not `Dane`, in F2, F3 and F6,
+  so it is not taken for space used.
+
 ## [1.0.64] — 2026-12-15
 
 ### The installer says what a production host lacks: beep, mail route, guest agent (REV-20261215-B22)

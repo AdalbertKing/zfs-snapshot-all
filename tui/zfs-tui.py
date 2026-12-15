@@ -3002,7 +3002,7 @@ def run_pairs(r, now, ch, data=None):
         # TEGO biegu stoi wiec takze w panelu.
         b = run_bytes(r, data) if data is not None else None
         if b is not None:
-            pairs.append((_(u"Dane"), hbytes_short(b)))
+            pairs.append((_(u"Przesłane"), hbytes_short(b)))
         if r.get("fold_n"):
             pairs.append((_(u"Zwinięte"), _(u"udane przebiegi: %d, od %s (ten = ostatni)") % (
                 # Lab F2 25.11: w historii 72 h zwiniecie siega dni wstecz -- sama godzina
@@ -3047,7 +3047,7 @@ def transfer_detail_pairs(t, now, ch, data=None):
         prog += _(u", %s/s, zostało %s") % (human_bytes(rate), fmt_dur(eta) if eta >= 0 else "?")
         pairs.append((_(u"Postęp"), prog))
     else:
-        pairs.append((_(u"Dane"), human_bytes(tot) if tot > 0 else (human_bytes(dn) if dn > 0 else _(u"0 B -- nic się nie zmieniło"))))
+        pairs.append((_(u"Przesłane"), human_bytes(tot) if tot > 0 else (human_bytes(dn) if dn > 0 else _(u"0 B -- nic się nie zmieniło"))))
     if wire >= 0:
         pairs.append((_(u"Na łączu"), human_bytes(wire)))
     st, fin, upd = int(t.get("started_epoch") or 0), int(t.get("finished_epoch") or 0), int(t.get("updated_epoch") or 0)
@@ -3128,7 +3128,7 @@ def rel_children(tab, row, data, jobrows, now, ch):
                       "relname": row.get("name")})
     empty = _(u"brak datasetów: rekord nie nazywa żadnego źródła, a w cronie nie ma linii kopii tej relacji")
     return {"how": how, "heads": [_(u"Dataset") if snaps_only else _(u"Źródło %s cel") % ch.right, _(u"Migawki") if snaps_only else _(u"Kopie"),
-                      _(u"Szczeble"), _(u"Dane 7 dni")], "items": items, "prio": [0, 1, 3, 2], "empty": empty}
+                      _(u"Szczeble"), _(u"Przesłane 7 dni")], "items": items, "prio": [0, 1, 3, 2], "empty": empty}
 
 
 def pair_detail_pairs(pr, row, data, now, ch):
@@ -3169,7 +3169,7 @@ def pair_detail_pairs(pr, row, data, now, ch):
             out.append((family_of(jj) or "?", cron_words(jj.get("schedule", "")) + ((_(u"   trzyma %s") % _k) if _k != "-" else "")))
     out.append(group(ch, _(u"Przebiegi (%s dni)") % ((data.stats or {}).get("window_days") or 7)))
     out.append((_(u"Czas"), pr.get("czas_words") or "-"))
-    out.append((_(u"Dane"), pr.get("gb") or "-"))
+    out.append((_(u"Przesłane"), pr.get("gb") or "-"))
     return out
 
 
@@ -3263,7 +3263,7 @@ def rep_children(tab, r, data, now, ch, jobrows=None):
         rb = replica_run_bytes(x, r, data)
         items.append({"cells": [run_when(x["at"]), run_result(x), czas, hbytes_short(rb) if rb is not None else u"-"],
                       "pairs": run_pairs(x, now, ch), "title": _(u"%s -- przebieg") % r.get("name")})
-    return {"heads": [_(u"Kiedy"), _(u"Wynik"), _(u"Czas"), _(u"Dane")], "items": items, "prio": [0, 1, 3, 2],
+    return {"heads": [_(u"Kiedy"), _(u"Wynik"), _(u"Czas"), _(u"Przesłane")], "items": items, "prio": [0, 1, 3, 2],
             "empty": _(u"brak przebiegów tej repliki w oknie %dh wstecz i %dh naprzód (dysku nie było albo nie ma harmonogramu)")
             % (PRZ_RUNS_H, PRZ_AHEAD_H)}
 
@@ -3372,7 +3372,7 @@ def job_panel_pairs(row, data, now, ch):
     for sc, (at, txt) in sorted(row.get("discards") or [], key=lambda d: d[1][0], reverse=True)[:6]:
         pairs.append((_(u"Wyrzucono"), u"%s  %s" % (at, txt)))
     if row.get("vol") is not None and not data.failed("stats"):
-        pairs.append((_(u"Dane"), hbytes_short(row["vol"])))
+        pairs.append((_(u"Przesłane"), hbytes_short(row["vol"])))
     mons, seen_mon = [], set()
     for jj in jobs_here:
         for m in monitors_for_job(jj, (data.monitors or {}).get("monitors", [])):
@@ -3502,7 +3502,7 @@ def rel_panel_pairs(row, data, now, ch):
     elif sends and stt.get("runs"):
         pairs.append((_(u"Wywołania"), calls_words(stt["runs"], stt.get("fails") or 0, stt.get("warns") or 0)))
         pairs.append((_(u"Czas"), times_words(stt["last"], stt["avg"], stt["max"])))
-        pairs.append((_(u"Dane"), row.get("gb") or "-"))
+        pairs.append((_(u"Przesłane"), row.get("gb") or "-"))
     else:
         pairs.append((_(u"Wywołania"), _(u"brak w dziennikach z tego okna")))
     pairs.append(group(ch, _(u"Ustawienia")))
@@ -3626,7 +3626,7 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
             det = run_pairs(r, now, ch, data) + job_panel_pairs(one, data, now, ch)
         kids = run_children(r, data, now, ch) if not r.get("static") else {"items": []}
         child = {"name": det_title, "tabs": TABS["zadania"], "ti": 0, "items": kids["items"],
-                 "heads": [_(u"Źródło"), _(u"Cel"), _(u"Dane")], "prio": [0, 1, 2], "rows": 5,
+                 "heads": [_(u"Źródło"), _(u"Cel"), _(u"Przesłane")], "prio": [0, 1, 2], "rows": 5,
                  "empty": _(u"brak datasetów tego zadania")}
     empty = [_(u"Brak zadań zfs-backup na tym hoście (nie ma relacji albo jej config jest nieczytelny)."),
              _(u"Nową relację zakładasz na F3 Relacje: Ins.")]
@@ -3641,7 +3641,7 @@ def render_zadania(data, rows, cursor, width, height, now, ch, message="", show_
     # before "What" -- the panel title names the relation of the selected run. Grouped (Ctrl-G),
     # column 1 is the task and the group header names the relation: it keeps its old rank.
     return render_tabbed(data, width, height, now, ch, "zadania", title,
-                         [_(u"Kiedy"), _(u"Zadanie") if grouped else _(u"Relacja"), _(u"Co"), _(u"Wynik"), _(u"Czas"), _(u"Dane")], cells, cursor, foot,
+                         [_(u"Kiedy"), _(u"Zadanie") if grouped else _(u"Relacja"), _(u"Co"), _(u"Wynik"), _(u"Czas"), _(u"Przesłane")], cells, cursor, foot,
                          det_title, det, child, focus, pair_cursor, acts, empty, prio=[0, 1, 3, 2, 5, 4] if grouped else [0, 3, 2, 1, 5, 4], flex=(2, 1), drop_first=True)
 
 
@@ -5457,6 +5457,52 @@ def kopie_copy_state(it, long=False):
     return u""
 
 
+# B23 (wlasciciel 2026-12-15, "Zajętość"): ile kopia zajmuje, jak ZFS to dzieli
+# (zfs-tree: used = dane + migawki + podrzedne + rezerwacja). Brak liczby = nie odczytano, nie 0.
+SPACE_KEYS = ("used", "used_ds", "used_snap", "used_child", "used_refres")
+
+
+def _space_num(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def space_words(sp):
+    """'48,2 GiB (dane 41,0 GiB + migawki 7,2 GiB)' dla jednego datasetu; '' gdy ZFS nie dal liczb."""
+    sp = sp or {}
+    used = _space_num(sp.get("used"))
+    if used is None:
+        return u""
+    parts = [(_(u"dane"), sp.get("used_ds"), True), (_(u"migawki"), sp.get("used_snap"), True),
+             (_(u"podrzędne"), sp.get("used_child"), False), (_(u"rezerwacja"), sp.get("used_refres"), False)]
+    bits = [u"%s %s" % (w, human_bytes(_space_num(v))) for w, v, always in parts
+            if _space_num(v) is not None and (always or _space_num(v) > 0)]
+    return human_bytes(used) + (u"  (%s)" % u" + ".join(bits) if bits else u"")
+
+
+def space_group_words(items, g):
+    """Suma dla grupy F4 (relacja / replika): wlasne czesci kazdego datasetu (dane + migawki +
+    rezerwacja, bez 'podrzednych' -- te sa juz policzone w dzieciach), wiec nic nie liczy sie dwa razy."""
+    own, snap, n, miss = 0, 0, 0, 0
+    for it in items:
+        if it.get("g") is not g or not it.get("ds"):
+            continue
+        n += 1
+        sp = it.get("space") or {}
+        vals = [_space_num(sp.get(k)) for k in ("used_ds", "used_snap", "used_refres")]
+        if None in vals:
+            miss += 1
+            continue
+        own += sum(vals)
+        snap += vals[1]
+    if not n or miss == n:
+        # nic nie odczytano: bez wiersza, jak przy samej kopii (space_words) -- czesciowo = "bez N"
+        return u""
+    k = n - miss
+    out = (_(u"%s w 1 zbiorze  (migawki %s)") % (human_bytes(own), human_bytes(snap)) if k == 1
+           else _(u"%s w %d zbiorach  (migawki %s)") % (human_bytes(own), k, human_bytes(snap)))
+    return out + (_(u"; bez %d nieodczytanych") % miss if miss else u"")
+
+
 def kopie_items(groups, tree, err=None):
     """Wiersze lewego panelu: NA POCZATKU '.. [przegląd]' -- pula spoza relacji i replik
     (stare okna wyboru; wlasciciel 2026-11-18: na gorze, przypiety, jak '..' w mc), potem
@@ -5478,7 +5524,8 @@ def kopie_items(groups, tree, err=None):
                 label = nm[len(base):] if nm == root else u"  " * depth + nm.rsplit("/", 1)[-1]
                 out.append({"g": g, "ds": nm, "label": label, "snaps": int(d.get("snapshots") or 0),
                             "newest": int(d.get("newest") or 0), "type": d.get("type") or "filesystem",
-                            "resume": bool(d.get("resume"))})
+                            "resume": bool(d.get("resume")),
+                            "space": dict((k, d.get(k)) for k in SPACE_KEYS)})
         if len(out) == n0:
             # Czytnik zawiodl: nie wiadomo, czy kopie sa -- powiedz to, nie "brak" (B01).
             out.append({"g": g, "note": g.get("note") or (_(u"nie odczytano datasetów: %s") % err if err and g["roots"]
@@ -5550,12 +5597,17 @@ def render_kopie_tab(data, items, selix, cursor, focus, scur, snaps, snaps_err, 
                (_(u"Kierunek"), g.get("dir") or u"-"),
                (_(u"Migawek"), str(cur.get("snaps") or 0)),
                (_(u"Najnowsza"), fmt_full(cur["newest"]) if cur.get("newest") else u"-")]
+        if space_words(cur.get("space")):
+            det.append((_(u"Zajętość"), space_words(cur.get("space"))))
         if cur.get("type") == "volume":
             det.append((_(u"Rodzaj"), _(u"dysk maszyny (zvol) -- przy przeglądaniu wybierzesz partycję")))
         if kopie_copy_state(cur):
             det.append((_(u"Stan"), kopie_copy_state(cur, True)))
         if g.get("usage"):
             det.append((_(u"Nośnik"), g["usage"]))
+        gsum = space_group_words(items, g)
+        if gsum:
+            det.append((_(u"Kopie na nośniku") if g.get("kind") == "replica" else _(u"Cała relacja"), gsum))
         if ctx and (ctx.get("dataset") or ctx.get("at")) and ctx.get("rel") == g["name"]:
             det = [group(ch, _(u"Wskazane")),
                    (_(u"Dataset"), ctx.get("dataset") or _(u"(wybierzesz w oknie)")),

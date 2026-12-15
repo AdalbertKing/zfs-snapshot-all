@@ -149,9 +149,9 @@ one line, `status --json` in `not_readable`. Pausing a relation, which a restore
 | Key | Window or action |
 |---|---|
 | F1 | Help |
-| F2 | Runs, two views read downward from the "now" line: QUEUE (F2 opens on it): running runs above the line, upcoming runs of the next 6 h below it, nearest first; HISTORY: running runs above the line, finished runs of the last 72 h below it, newest first; a running copy or replica shows in Time how long it runs and in Data what has arrived and at what rate; an upcoming replica run while its copy is still running reads "will skip"; one relation's cron lines of one task and tier starting at most 5 min apart (the wizard spreads them over free minutes) are one row "N datasets" (Enter expands it) |
+| F2 | Runs, two views read downward from the "now" line: QUEUE (F2 opens on it): running runs above the line, upcoming runs of the next 6 h below it, nearest first; HISTORY: running runs above the line, finished runs of the last 72 h below it, newest first; a running copy or replica shows in Time how long it runs and in Sent what has arrived and at what rate; an upcoming replica run while its copy is still running reads "will skip"; one relation's cron lines of one task and tier starting at most 5 min apart (the wizard spreads them over free minutes) are one row "N datasets" (Enter expands it) |
 | F3 | Relations: Ins = new, Del = delete, Enter = open, `e` = edit inside a relation window; Tab to the datasets, Enter = snapshots of both sides |
-| F4 | Copies: Enter/Tab to the snapshots, Enter on a snapshot or F7 browses files, F9 restores |
+| F4 | Copies: Enter/Tab to the snapshots, Enter on a snapshot or F7 browses files, F9 restores; the copy panel has a Space used row: what the copy takes (data + snapshots, and children and reservation when present), and below it what the whole relation takes ("Whole relation") or all copies on the replica disk ("Copies on the disk"); the Browse tree shows each dataset's size, and in its facts how much of it is snapshots. The Sent column and row in F2, F3 and F6 are bytes sent by runs, not space used |
 | F5 | Templates |
 | F6 | Replica |
 | F7 | Run now (F2, F3, F6), Browse (F4) |

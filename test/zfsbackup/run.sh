@@ -14447,8 +14447,8 @@ cat > "$ZT/bin/zfs" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "${ZT_ARGS:?}/zfs.argv"
 case "$*" in
-    "list -H -p -o name,type,receive_resume_token -r -t filesystem,volume -- "*)
-        printf 'tank/c\tfilesystem\t-\ntank/c/a\tfilesystem\t-\ntank/c/vm\tvolume\t-\ntank/c/empty\tfilesystem\t%s\n' "${ZT_TOKEN:--}" ;;
+    "list -H -p -o name,type,receive_resume_token,used,usedbydataset,usedbysnapshots,usedbychildren,usedbyrefreservation -r -t filesystem,volume -- "*)
+        printf 'tank/c\tfilesystem\t-\t700\t100\t0\t600\t0\ntank/c/a\tfilesystem\t-\t500\t300\t200\t0\t0\ntank/c/vm\tvolume\t-\t100\t40\t10\t0\t50\ntank/c/empty\tfilesystem\t%s\t-\t-\t-\t-\t-\n' "${ZT_TOKEN:--}" ;;
     "list -H -p -o name,creation -r -t snapshot -- "*)
         printf 'tank/c/a@s1\t1000\ntank/c/a@s2\t3000\ntank/c/a@s0\t500\ntank/c/vm@z1\t2000\ntank/c@r1\t100\n'
         [ -n "${ZT_PVESR:-}" ] && printf 'tank/c/vm@__replicate_105-0_1700000000__\t2500\n' ;;
@@ -14466,6 +14466,15 @@ if [ "$got" = "[('tank/c', 'filesystem', 1, 100), ('tank/c/a', 'filesystem', 3, 
     ok "zfstree: zfs-tree --json ROOT = datasets in zfs's order with type, snapshot count and NEWEST creation (a max over unsorted snapshots, 0/0 for a dataset with none), from two zfs list calls"
 else
     bad "zfstree: zfs-tree" "got=$got" "$ZTOUT" "$(cat "$ZT/zfs.argv" 2>/dev/null)" "$(cat "$ZT/err")"
+fi
+# B23 (Owner 2026-12-15, "Zajętość"): each dataset carries used and ZFS's split of it
+# (dataset, snapshots, children, refreservation) as byte counts; a value zfs could not give
+# ('-') is null, never 0.
+got=$(printf '%s' "$ZTOUT" | "$PY_OR_PYTHON" -c 'import sys,json; d=json.load(sys.stdin); print([(x["name"], x["used"], x["used_ds"], x["used_snap"], x["used_child"], x["used_refres"]) for x in d["datasets"]])' 2>/dev/null | tr -d '\r')
+if [ "$got" = "[('tank/c', 700, 100, 0, 600, 0), ('tank/c/a', 500, 300, 200, 0, 0), ('tank/c/vm', 100, 40, 10, 0, 50), ('tank/c/empty', None, None, None, None, None)]" ]; then
+    ok "zfstree: each dataset carries used, usedbydataset, usedbysnapshots, usedbychildren, usedbyrefreservation; '-' is null, not 0 (B23)"
+else
+    bad "zfstree: space fields (B23)" "got=$got" "$ZTOUT"
 fi
 # A17 (SITE-C 2026-11-06): a dataset holding a pvesr snapshot (@__replicate_) says so --
 # F4 lists a snapshot-only relation's pvesr copies by it, and nothing else under its roots.
