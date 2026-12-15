@@ -2254,9 +2254,23 @@ SCAN_LINE="$_run" SCAN_PCT="25.68%" SCAN_AFTER="$_ok" WAIT_SETS_SCAN=1 WAIT_PROB
     ZFS_JOB_LOG="$TMPD/joblog" ZFS_JOB_LABEL="job x" sc 0
 check "A3a the wait is recorded while it lasts, the job log says it at once, exported, record gone" "1|1|rotpool|" \
       "$([ -s "$TMPD/probe.wait" ] && echo 1)|$(grep -c 'job x: the copy ended .*being scrubbed (25.68% done) -- DO NOT UNPLUG' "$TMPD/joblog")|$(cat "$EXPORTED_LOG")|$(ls "$STATE/sc.scrubwait" 2>/dev/null)"
+# B20 round 2 F2: the detach's record says copy, the GUID it pinned and the waiter's pid.
+read -r _pw_e _pw_g _pw_k _pw_p _ < "$TMPD/probe.wait" 2>/dev/null
+check "A3a2 the detach's wait record: kind copy, pinned GUID, a pid" "11111111|copy|1" \
+      "${_pw_g:-}|${_pw_k:-}|$(case "${_pw_p:-}" in ''|*[!0-9]*) ;; *) echo 1 ;; esac)"
+# ...and the scrub verb (scrub-media) records kind scrub.
+rm -f "$TMPD/probe.wait" "$SCAN_STATE"; POOLS="hdd rotpool"; IMPORTABLE=""
+out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" SCAN_AFTER="$_ok" WAIT_SETS_SCAN=1 WAIT_PROBE="cp '$STATE/sc.scrubwait' '$TMPD/probe.wait'" g scrub rotpool sc)"; rc=$?
+check "A3a3 scrub verb: the wait record says scrub, gone after" "scrub|" \
+      "$(cut -d' ' -f3 "$TMPD/probe.wait" 2>/dev/null)|$(ls "$STATE/sc.scrubwait" 2>/dev/null)"
+POOLS="hdd"; IMPORTABLE="rotpool"
 # While it waits (the record and a running scrub on the imported disk):
 rm -f "$SCAN_STATE"; POOLS="hdd rotpool"; IMPORTABLE=""; date +%s > "$STATE/sc.current"
-echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"; date +%s > "$STATE/sc.scrubwait"
+# A wait recorded by a live waiter (this shell stands in for the detach): <epoch> <guid> <kind> <pid> <start>.
+live_wait() {   # <kind> [guid]
+    printf '%s %s %s %s %s\n' "$(date +%s)" "${2-11111111}" "$1" "$$" "$(sed 's/^.*) //' /proc/$$/stat | cut -d' ' -f20)" > "$STATE/sc.scrubwait"
+}
+echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"; live_wait copy
 out="$(SCAN_LINE="$_run" SCAN_PCT="25.68%" g status rotpool sc)"; rc=$?
 check "A3b status during the wait: copy ended, scrub 25.68%, DO NOT UNPLUG" "0|1" \
       "$rc|$(has 'being scrubbed (25.68% done) -- DO NOT UNPLUG: the export follows the scrub' "$out" && echo 1)"
@@ -2271,6 +2285,42 @@ check "A3e age, a scrub running on the disk with no wait recorded: the disk's st
       "$rc|$(has 'scrub=running:25.68% (this disk)' "$out" && echo 1)"
 out="$(SCAN_LINE="$_run" g scrubwait rotpool sc)"; rc=$?
 check "A3f scrubwait with no wait recorded: rc 1" "1" "$rc"
+# REV-20261214-B20 round 2 F1: the live scan is text only; the severity of the last scrub's record
+# stays (owner note #29: an error is a WARNING). The Reviewer's counterexample first.
+rm -f "$SCAN_STATE" "$STATE/sc.scrubwait" "$STATE/sc.export"; date +%s > "$STATE/sc.current"
+echo "$(date +%s) failed - -" > "$STATE/sc.scrub"
+out="$(SCAN_LINE="scrub in progress since $(LC_ALL=C date -d '-1 day')" SCAN_PCT=25.68% g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "A3g failed last scrub, a scrub running now: WARNING 'COULD NOT RUN OR REPORT' stays (rc 1)" "1|1|1" \
+      "$rc|$(has 'THE LAST SCRUB COULD NOT RUN OR REPORT' "$out" && echo 1)|$(has 'scrub=running:25.68% (this disk)' "$out" && echo 1)"
+out="$(SCAN_LINE="scrub paused since $(LC_ALL=C date -d '-1 day')" g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "A3h failed last scrub, a scrub paused now: WARNING stays (rc 1)" "1|1" "$rc|$(has 'THE LAST SCRUB COULD NOT RUN OR REPORT' "$out" && echo 1)"
+echo "$(date +%s) done 3 ONLINE" > "$STATE/sc.scrub"
+out="$(SCAN_LINE="$_run" SCAN_PCT=25.68% g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "A3i errors found by the last scrub, a scrub running now: WARNING 'FOUND A PROBLEM' (rc 1)" "1|1" "$rc|$(has 'THE LAST SCRUB FOUND A PROBLEM' "$out" && echo 1)"
+echo "$(date +%s) done 0 DEGRADED" > "$STATE/sc.scrub"; live_wait copy
+out="$(SCAN_LINE="$_run" SCAN_PCT=25.68% g age rotpool sc --warn 7d --crit 14d)"; rc=$?
+check "A3j last scrub left the pool DEGRADED, the copy's wait now: rc 1, both said" "1|1|1" \
+      "$rc|$(has 'THE LAST SCRUB FOUND A PROBLEM' "$out" && echo 1)|$(has 'the copy ended' "$out" && echo 1)"
+# F2: a standalone scrub (scrub-media) is not a copy: its wait says so and F6 gets no "copy ready".
+echo "$(date +%s) done 0 ONLINE" > "$STATE/sc.scrub"; live_wait scrub
+out="$(SCAN_LINE="$_run" SCAN_PCT=25.68% g status rotpool sc)"; rc=$?
+check "A3k standalone scrub: status says 'no copy', never 'the copy ended'" "0|1|" \
+      "$rc|$(has 'a scrub of this disk without a copy' "$out" && echo 1)|$(has 'the copy ended' "$out" && echo bad)"
+out="$(SCAN_LINE="$_run" SCAN_PCT=25.68% g scrubwait rotpool sc)"; rc=$?
+check "A3k2 standalone scrub: scrubwait (F6 'kopia gotowa') rc 1" "1" "$rc"
+# Fail-closed reads: an empty GUID, a waiter that is gone, a record without kind/pid (older).
+for rec in "empty-guid" "dead" "old"; do
+    case "$rec" in
+        empty-guid) live_wait copy "" ;;
+        dead) printf '%s 11111111 copy 999999 1\n' "$(date +%s)" > "$STATE/sc.scrubwait" ;;
+        old) printf '%s 11111111\n' "$(date +%s)" > "$STATE/sc.scrubwait" ;;
+    esac
+    out="$(SCAN_LINE="$_run" SCAN_PCT=25.68% g scrubwait rotpool sc)"; rc=$?
+    out2="$(SCAN_LINE="$_run" SCAN_PCT=25.68% g age rotpool sc --warn 7d --crit 14d)"
+    check "A3l wait record '$rec': scrubwait rc 1, age shows the disk's scrub, no 'copy ended'" "1|1|" \
+          "$rc|$(has 'scrub=running:25.68% (this disk)' "$out2" && echo 1)|$(has 'the copy ended' "$out2" && echo bad)"
+done
+rm -f "$STATE/sc.scrubwait"
 POOLS="hdd"; IMPORTABLE="rotpool"
 # ...and the other detach paths that leave the pool imported write it too (text-checker on
 # round 2): a marker of another disk under the same name.
