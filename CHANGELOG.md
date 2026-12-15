@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The run statistics show alarms sent at once; a passive copy is aged on the copy (REV-20261215-B21)
+
+- With `errors = immediate` (or `warnings = immediate`) a finding was mailed at once and never
+  queued, so the run statistics ("Zdarzenia z okresu") showed the warnings before a CRITICAL and
+  not the CRITICAL itself. It is now queued in both modes; the mode decides only when the mail goes
+  (the repeat cooldown still limits the mails).
+- A relation tier's monitor read the source and the copy and took the worse; a `passive = yes`
+  source keeps only what others leave there (pvesr, a short source retention) and raised CRITICAL
+  while the copy was complete. Such a source is now left out of the monitor when the relation's
+  copy (`[prune:]`) monitors that tier; without a monitored copy it stays monitored.
+
 ### The copy that waits for the scrub of its disk says so (REV-20261214-B20)
 
 - After a good copy the export of the medium still waits for the scrub to end (#191, unchanged); while

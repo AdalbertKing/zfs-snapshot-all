@@ -1166,7 +1166,9 @@ The rules:
   `monitor` (= `monitor_warn monitor_crit`, two durations: warn then crit). `<tier>.target_<field>`
   applies to the target side only and `<tier>.source_<field>` to the source side only; a
   side-specific spelling wins over the plain one. `<tier>.target = no` or `<tier>.source = no`
-  switches the tier off on that side.
+  switches the tier off on that side. A tier's monitor reads both sides; a `passive = yes` source
+  is left out of it when the relation's copy (`[prune:]`) monitors that tier -- the source keeps only
+  what others leave there (pvesr, a short source retention), so the age is the copy's.
 - `side` is always stated, never guessed: `side = target` for the copies, `side = source` for the
   originals. (A local relation's source retention is a `[prune:<source path>]` with no `@`, and
   it is still the source.)
@@ -1481,8 +1483,8 @@ change.**
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ZFS_ALERT_MODE` | `daily` | `daily` = queue every ALERT, one summary mail per host per day. **`immediate` = mail each ALERT as it happens** |
-| `ZFS_WARN_MODE` | `daily` | The same choice for WARNING-tier findings, set separately |
+| `ZFS_ALERT_MODE` | `daily` | `daily` = queue every ALERT, one summary mail per host per day. **`immediate` = mail each ALERT as it happens**; it is queued too, so the run statistics ("Zdarzenia z okresu") list it in both modes |
+| `ZFS_WARN_MODE` | `daily` | The same choice for WARNING-tier findings, set separately (queued in both modes as well) |
 | `ZFS_ALERT_EMAIL` | set at deploy time | Where alerts go; changes all the scripts at once |
 | `ZFS_ALERT_COOLDOWN` | `14400` (4 h) | `immediate` only: seconds before the *same* message may mail again. Ignored in `daily` (the digest de-duplicates by counting) |
 | `ZFS_ALERT_STATE_DIR` | `/var/lib/zfs-snapshot-all/notify-state` | `immediate` only: where the cooldown timestamps live |
