@@ -2449,7 +2449,6 @@
 "dane": "data",
 "podrzędne": "children",
 "rezerwacja": "reservation",
-"nie odczytano": "not read",
 "%s w 1 zbiorze  (migawki %s)": "%s in 1 dataset  (snapshots %s)",
 "%s w %d zbiorach  (migawki %s)": "%s in %d datasets  (snapshots %s)",
 "; bez %d nieodczytanych": "; %d not read",

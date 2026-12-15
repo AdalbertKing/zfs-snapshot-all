@@ -2251,13 +2251,13 @@ own = {"used": 3 * G, "used_ds": G, "used_snap": G // 2, "used_child": G + G // 
 kid = {"used": G + G // 2, "used_ds": G, "used_snap": G // 2, "used_child": 0, "used_refres": 0}
 print(m.space_group_words([it("p/a", own), it("p/a/b", kid), {"g": {"kind": "replica"}, "ds": "x", "space": own}], g))
 print(m.space_group_words([it("p/a", own), it("p/a/b", {"used": None})], g))
-print(m.space_group_words([it("p/a", {})], g))
+print(repr(m.space_group_words([it("p/a", {})], g)))
 PYEOF
 )"
 B23W="$(printf '%s\n' "3,0 GiB  (dane 1,0 GiB + migawki 0 B + podrzędne 2,0 GiB)" "2,0 GiB  (dane 1,0 GiB + migawki 0 B + rezerwacja 1,0 GiB)" "''" \
-        "3,0 GiB w 2 zbiorach  (migawki 1,0 GiB)" "1,5 GiB w 1 zbiorze  (migawki 512,0 MiB); bez 1 nieodczytanych" "nie odczytano")"
+        "3,0 GiB w 2 zbiorach  (migawki 1,0 GiB)" "1,5 GiB w 1 zbiorze  (migawki 512,0 MiB); bez 1 nieodczytanych" "''")"
 if [ "$(printf '%s' "$B23U" | tr -d '\r')" = "$B23W" ]; then
-    ok "kopie B23: podrzędne i rezerwacja tylko gdy > 0; suma grupy z wlasnych czesci (rodzic + dziecko = 3,0 GiB, nie 4,5), tylko datasety tej grupy; brak liczb = 'nieodczytanych', nie 0"
+    ok "kopie B23: podrzędne i rezerwacja tylko gdy > 0; suma grupy z wlasnych czesci (rodzic + dziecko = 3,0 GiB, nie 4,5), tylko datasety tej grupy; brak czesci liczb = 'bez N nieodczytanych', brak wszystkich = bez wiersza, nigdy 0"
 else
     bad "kopie B23: space_words / space_group_words" "$B23U" "--- oczekiwano:" "$B23W"
 fi

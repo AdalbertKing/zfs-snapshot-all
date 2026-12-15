@@ -5494,10 +5494,9 @@ def space_group_words(items, g):
             continue
         own += sum(vals)
         snap += vals[1]
-    if not n:
+    if not n or miss == n:
+        # nic nie odczytano: bez wiersza, jak przy samej kopii (space_words) -- czesciowo = "bez N"
         return u""
-    if miss == n:
-        return _(u"nie odczytano")
     k = n - miss
     out = (_(u"%s w 1 zbiorze  (migawki %s)") % (human_bytes(own), human_bytes(snap)) if k == 1
            else _(u"%s w %d zbiorach  (migawki %s)") % (human_bytes(own), k, human_bytes(snap)))
