@@ -239,6 +239,10 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   every boot (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`). `--disable-beep` undoes both (the
   saved mixer goes back; `alsa-utils` stays), `--uninstall` removes the modules-load file when it is
   ours. A server with no speaker stays silent; the mail is the alarm.
+  `deploy.sh --beep-status` (read only) says whether the beep is set up here (rc 0) or what is missing
+  (rc 1). `add-replica` with `rotate_beep` asks it: the plan names what is missing, and `--install`
+  then runs `deploy.sh --enable-beep --yes` (as root); when that fails the replica stays installed,
+  the verb warns and ends with rc 1.
 - **A first copy that cannot fit is refused.** Before writing, the gate adds up the sources that have
   no copy on the medium yet (`zfs used` on the source) and compares that with the free space; when it
   is short it refuses with rc 2 (an alert) and exports the disk. A number that cannot be read skips
@@ -502,6 +506,10 @@ coarser tiers riding along. Use a single-tier `-m` prefix per job to avoid it.
 the snapshot is filesystem-consistent instead of merely crash-consistent. Guest ownership is
 inferred from the Proxmox dataset naming (`vm-<id>-disk-N`, `subvol-<id>-disk-N`); anything else is
 snapshotted as normal, with no attempt to quiesce.
+At render, `gen-cron.sh` names the VMs under a freezing LOCAL source whose config
+(`/etc/pve/qemu-server/ID.conf`) has no `agent: 1` / `enabled=1`: the run could not freeze them and
+would take a crash-consistent `_crash_` snapshot (rc 8), with `,strict` none. Only the config is read; an agent that does not
+answer inside the guest is still found by the run. A remote (pulled) source is not checked.
 
 | mode | mechanism | applies to |
 |---|---|---|
@@ -1456,6 +1464,10 @@ test mail"), or with `zfs-backup.sh mail`:
   them back if any step, `postfix check` or the reload fails, and then sends a test mail. The window
   shows what postfix did with it: delivered (the log line), refused (the server's reason and the one
   thing to change), or still waiting (the reason from the queue).
+  A new relay first sends again the mails waiting on the old route (`postqueue -f`), so the test
+  mail is not judged by their old reason. `deploy.sh` checks the route at every run: with no relay
+  it finds the recipient's mail server (MX) and tries its port 25; when that does not answer it says
+  **MAIL WILL NOT LEAVE THIS HOST** (a counted problem, `--check-only` ends non-zero).
 - **State** and the top bar: a mail refused (`status=bounced`) since the last one that got out, in
   the last 24 hours, or a mail waiting in the queue over an hour, puts a red
   **MAIL IS NOT GETTING OUT (F10)** (Polish GUI: POCZTA NIE WYCHODZI) on the GUI's top bar (`zfs-backup.sh mail health`: rc 0 fine, 1 not

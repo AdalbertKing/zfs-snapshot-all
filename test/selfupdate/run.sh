@@ -356,6 +356,15 @@ beep_n() { grep -c "^$1" "$BCALLS"; }
 if [ "$(PATH="$BP/bin:$PATH" bash -c 'id -u')" != 0 ]; then
     skip "B16: the id stand-in does not take -- --enable-beep / --disable-beep not exercised"
 else
+    # #R1: --beep-status before any set-up: rc 1, names the missing boot file and the speaker,
+    # runs nothing (no modprobe), writes nothing.
+    out="$(beep_run --beep-status)"; rc=$?
+    if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'absent or not ours (pcspkr not loaded at boot)' \
+       && printf '%s' "$out" | grep -q 'PC speaker: not present now' && [ ! -e "$BFILE" ] && [ "$(beep_n modprobe)" -eq 0 ]; then
+        ok "R1s1: --beep-status on a host not set up: rc 1, names what is missing, changes nothing"
+    else
+        bad "R1s1: --beep-status on a host not set up" "rc=$rc file=$([ -e "$BFILE" ] && echo y) modprobe=$(beep_n modprobe)" "$out"
+    fi
     # a) the plan: nothing changes
     out="$(beep_run --enable-beep)"; rc=$?
     if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'run again with --yes' && [ ! -e "$BFILE" ] \
@@ -372,6 +381,13 @@ else
         ok "B16b: --enable-beep --yes writes the two-line file, modprobes once, finds the speaker"
     else
         bad "B16b: --enable-beep --yes writes the two-line file, modprobes once, finds the speaker" "rc=$rc modprobe calls=$(beep_n modprobe)" "$(cat "$BFILE" 2>/dev/null)" "$out"
+    fi
+    # #R1: --beep-status after the set-up: rc 0, and it changed nothing (read only)
+    _bs_calls=$(wc -l < "$BCALLS"); out="$(beep_run --beep-status)"; rc=$?
+    if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'the beep is set up on this host' && [ "$(wc -l < "$BCALLS")" -eq "$_bs_calls" ]; then
+        ok "R1s2: --beep-status after --enable-beep --yes: rc 0, nothing run"
+    else
+        bad "R1s2: --beep-status after the set-up" "rc=$rc" "$out"
     fi
     # c) again: idempotent
     before="$(cat "$BFILE" 2>/dev/null)"

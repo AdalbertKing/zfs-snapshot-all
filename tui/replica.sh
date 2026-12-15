@@ -959,7 +959,7 @@ PYEOF
             fi
             prep_media "$cur" "${DST#*/}" || continue
             add_guid "$PREP_GUID"
-            wt --title "$(T 'Kolejny dysk gotowy')" --msgbox "$(Tv 'Dysk dopisany do repliki '\''$NAME'\'' (ID puli $PREP_GUID).\nDyski są równorzędne: replika kopiuje na ten, który jest podłączony.\nPodłączaj JEDEN naraz. Zapisze się po kliknięciu Uruchom w planie.' '$NAME' "$NAME" '$PREP_GUID' "$PREP_GUID")" 11 "$W"
+            wt --title "$(T 'Kolejny dysk gotowy')" --msgbox "$(Tv 'Dysk dopisany do repliki '\''$NAME'\'' (ID puli $PREP_GUID).\nDyski są równorzędne: replika kopiuje na ten, który jest podłączony.\nPodłączaj JEDEN naraz. Zapisze się po kliknięciu Uruchom w planie.\nKopia na ten dysk ruszy o porze z harmonogramu; uruchamianie po włożeniu (jeśli włączone) zadziała przy następnym włożeniu dysku.' '$NAME' "$NAME" '$PREP_GUID' "$PREP_GUID")" 13 "$W"
             step=5; continue
         fi
         if [ "$pool" = "$cur" ]; then

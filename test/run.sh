@@ -22,6 +22,7 @@ GEN="${GEN:-$DIR/../gen-cron.sh}"
 
 # Fixed, machine-independent paths so expected output is deterministic.
 export REPO_DIR="/REPO" NOTIFY_SCRIPT="/NOTIFY" WARN_SCRIPT="/WARN" DIGEST_SCRIPT="/DIGEST" CRON_LOG="/LOG"
+export QUIESCE_PVE_DIR=/nonexistent-pve   # #R3: the agent check reads no real guest config
 
 gen() { bash "$GEN" -c "$1" 2>&1; }
 # Drop the machine-specific "# Source:" line and any stray CR, so the golden

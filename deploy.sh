@@ -389,6 +389,7 @@ RESUME_UPDATES=0
 HOLD_UPDATES=0
 ENABLE_BEEP=0   # REV-20261214-B16
 DISABLE_BEEP=0
+BEEP_STATUS=0    # #R1: read-only readiness of the beep, for add-replica
 # Where an unpacked package lives while it is being checked. Global so the
 # EXIT trap can still see it; see do_join.
 JOIN_WORKDIR=""
@@ -518,6 +519,7 @@ while [ "$#" -gt 0 ]; do
         --hold-updates)    HOLD_UPDATES=1; shift ;;
         --enable-beep)     ENABLE_BEEP=1; shift ;;   # REV-20261214-B16
         --disable-beep)    DISABLE_BEEP=1; shift ;;  # REV-20261214-B16
+        --beep-status)     BEEP_STATUS=1; shift ;;   # #R1
         --allow-quiesce) ALLOW_QUIESCE=1; shift ;;
         --add-quiesce)   ALLOW_QUIESCE=1; QUIESCE_MERGE=1; shift ;;
         --revoke-quiesce=*) REVOKE_QUIESCE_ACCOUNT="${1#*=}"; shift ;;
@@ -813,6 +815,7 @@ Updating this checkout, and undoing an update:
                           own hourly pull too (/etc/zfs-snapshot-all/update-hold).
   --enable-beep           make rotate_beep audible: a sound card with an internal speaker (alsa-utils, mixer 100%, kept at boot) and the PC speaker (pcspkr, now and at every boot); plan first, --yes to do it
   --disable-beep          undo --enable-beep (the mixer saved before goes back; alsa-utils stays)
+  --beep-status           read only: is the beep set up here (rc 0), or what is missing (rc 1)
 
                           These three also live in update-control.sh, deployed
                           OUTSIDE the checkout for the obvious reason: a
@@ -2783,6 +2786,26 @@ beep_enable_card() {   # <card>
     fi
 }
 
+# #R1 (a production host 2026-12-15): add-replica --rotate-beep installed a beep the host could
+# not make (no aplay, pcspkr not kept for the boot) and nothing said so until the first alarm.
+# Read only: rc 0 = what --enable-beep sets up is there; rc 1 = one line per thing missing.
+do_beep_status() {
+    local f want card miss=""
+    f="$(beep_file_path)"
+    want="$(printf '%s\npcspkr\n' "$BEEP_HEADER")"
+    card="$(beep_card)" || card=""
+    if [ -n "$card" ]; then
+        beep_alsa_tools || miss="${miss}sound card $card: alsa-utils missing (amixer, alsactl, aplay)\n"
+        [ "$(beep_save_state)" = ok ] || miss="${miss}sound card $card: its mixer was never set up by --enable-beep\n"
+    fi
+    if [ ! -e "$f" ] || [ -L "$f" ] || [ "$(cat "$f" 2>/dev/null)" != "$want" ]; then
+        miss="${miss}$f: absent or not ours (pcspkr not loaded at boot)\n"
+    fi
+    [ -n "$card" ] || beep_present || miss="${miss}PC speaker: not present now, and no sound card with an internal speaker\n"
+    if [ -n "$miss" ]; then printf '%b' "$miss"; return 1; fi
+    echo "the beep is set up on this host"
+    return 0
+}
 do_enable_beep() {
     local f want have mp card
     f="$(beep_file_path)"
@@ -3236,6 +3259,7 @@ if [ "$HOLD_UPDATES" -eq 1 ]; then exec_deployed_update_control --hold-updates; 
 if [ "$ENABLE_BEEP" -eq 1 ] && [ "$DISABLE_BEEP" -eq 1 ]; then die "--enable-beep and --disable-beep exclude each other"; fi
 if [ "$ENABLE_BEEP" -eq 1 ]; then do_enable_beep; exit $?; fi
 if [ "$DISABLE_BEEP" -eq 1 ]; then do_disable_beep; exit $?; fi
+if [ "$BEEP_STATUS" -eq 1 ]; then do_beep_status; exit $?; fi
 
 # ==============================================================================
 # RESTORE GRANT -- the fact on THIS machine that lets a collector overwrite it
@@ -6277,6 +6301,8 @@ if [ -n "$SMTP_RELAY" ]; then
             warn "  this host's mail goes through $(mta_name): a run $NOCHECK_HINT would refuse --smtp-relay (it configures postfix and does not replace another MTA)"
         fi
     elif smtp_relay_setup; then
+        # #R4: mails stuck on the old route go out over the new one before the test mail.
+        mail_queue_flush
         # A new route is exactly what the test mail is for, set up or not.
         SEND_TEST_MAIL=1
         MAIL_PROBE_WAIT=20
@@ -6285,6 +6311,8 @@ fi
 SMTP_PASSWORD=""
 
 alert_delivery_verdict || true
+# #R2: with no relay, can mail reach the recipient's server on port 25 at all (every run, warn counts).
+mail_direct_route_check "$(mail_effective_recipient)" || true
 
 # THE INSTALLATION IN EVERY MAIL (owner 2026-11-25, a hundred collectors): --site writes
 # alerts.site; without one, the host's full name alone tells the firms apart, and the run

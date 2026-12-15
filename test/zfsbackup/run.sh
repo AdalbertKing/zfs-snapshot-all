@@ -15172,7 +15172,9 @@ mail_run() {   # <args...> -> output, then a line rc=N
            mail_health() { echo "OK: x"; return 0; }
            postconf() { return 0; }
            systemctl() { return 0; }
-           alert_delivery_probe() { return 0; }
+           alert_delivery_probe() { [ -z "${MAIL_PQ_LOG:-}" ] || echo probe >> "$MAIL_PQ_LOG"; return 0; }
+           postqueue() { [ -z "${MAIL_PQ_LOG:-}" ] || echo "postqueue $*" >> "$MAIL_PQ_LOG"; return 0; }
+           [ -z "${MAIL_PQ_LOG:-}" ] || mail() { return 0; }
            smtp_port_open() { [ "${MAIL_PORT_OPEN:-1}" = 1 ]; }
            smtp_relay_setup() { : > "$ST/relay-setup.called"; echo "relay $SMTP_RELAY" > "$ST/pf/main.cf"; [ "${MAIL_SETUP_RC:-0}" = 0 ]; }
            [ "${MAIL_SET_FAIL:-0}" = 1 ] && settings_set() { return 1; }
@@ -15211,6 +15213,15 @@ if [ -e "$ST/relay-setup.called" ]; then
     ok "B12 mail set: control -- with --yes (root stubbed) smtp_relay_setup is called, so the plan's absence of it is real"
 else
     bad "B12 mail set: control -- with --yes smtp_relay_setup is called" "$BM4C"
+fi
+# #R4 (a production host 2026-12-15): after a new relay the probe read the queue of mails stuck on
+# the OLD route (port 25 blocked) and failed with their old reason. Now the queue is flushed
+# (postqueue -f) first, so those mails go out over the new relay before the probe looks.
+MAIL_ROOT=1; rm -f "$ST/pq.log"; BR4=$(MAIL_PQ_LOG="$ST/pq.log" mail_run set relay=smtp.y.example:587 --yes); MAIL_ROOT=0
+if [ "$(tr '\n' '|' < "$ST/pq.log" 2>/dev/null)" = "postqueue -f|probe|" ]; then
+    ok "R4 mail set: a new relay flushes the queue (postqueue -f) before the delivery probe"
+else
+    bad "R4 mail set: flush before the probe" "calls: $(tr '\n' '|' < "$ST/pq.log" 2>/dev/null)" "$BR4"
 fi
 rm -f "$ST/relay-setup.called"
 BM5=$(mail_run set to=a@b.example to=c@d.example)
@@ -17141,8 +17152,20 @@ arr() {   # <name> [options...] -> the command's output; the config is $ARR/c.co
       cron_context_resolve() { CRON_CTX_FILE="$ARR/c.conf"; }
       show_activation_proposal() { return 0; }
       atomic_replace_and_install() { cp "$2" "$1"; }
+      # #R1: never the real deploy.sh (--enable-beep would install packages on the test host)
+      DEPLOY="$ARR/deploy"; id() { if [ "$1" = -u ]; then echo "${ARB_UID:-0}"; else command id "$@"; fi; }
       cmd_add_replica "$@" --source=hdd/data --dst=repl/replica --config="$ARR/c.conf" --install --yes ) 2>&1
 }
+cat > "$ARR/deploy" <<'EOF'
+#!/bin/sh
+echo "$*" >> "${0%/*}/deploy.calls"
+case "$1" in
+    --beep-status) if [ -n "${ARB_NOT_READY:-}" ]; then echo "sound card 0: alsa-utils missing (amixer, alsactl, aplay)"; exit 1; fi
+                   echo "the beep is set up on this host"; exit 0 ;;
+    --enable-beep) exit "${ARB_ENABLE_RC:-0}" ;;
+esac
+exit 0
+EOF
 printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
 out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d); rc=$?
 if [ "$rc" -eq 0 ] && [ "$(grep -c "^${TAB}rotate_every = 7d\$" "$ARR/c.conf")" = 1 ]; then
@@ -17263,6 +17286,64 @@ for _v in 16-08 8-16 tak; do
     fi
 done
 [ "$arb5" = ok ] && ok "ARB5 rotate_beep (REV-20261214-B16): 16-08, 8-16 and tak are refused with 'needs yes, no or hours HH-HH', the config untouched"
+# #R1 (a production host 2026-12-15): rotate_beep installed on a host that cannot beep said nothing.
+# Now the plan names what is missing and --install runs deploy.sh --enable-beep --yes (the stub);
+# a failed set-up is a WARNING with rc 1 (the replica stays installed). Control: a host that is
+# ready runs only --beep-status.
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls"
+out=$(ARB_NOT_READY=1 arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '^BEEP: rotate_beep = 08-16, but the beep is not set up' \
+   && printf '%s' "$out" | grep -q 'alsa-utils missing' \
+   && [ "$(tr '\n' '|' < "$ARR/deploy.calls")" = "--beep-status|--enable-beep --yes|" ]; then
+    ok "R1a rotate_beep on a host that cannot beep: the plan says what is missing, --install runs --enable-beep --yes"
+else
+    bad "R1a beep set-up" "rc=$rc" "calls: $(cat "$ARR/deploy.calls" 2>/dev/null)" "$out"
+fi
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls"
+out=$(ARB_NOT_READY=1 ARB_ENABLE_RC=1 arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'WARNING: the replica is installed, but its beep is NOT set up' \
+   && grep -q "^${TAB}rotate_beep = 08-16\$" "$ARR/c.conf"; then
+    ok "R1b the set-up fails: WARNING, rc 1, the replica stays installed"
+else
+    bad "R1b beep set-up fails" "rc=$rc" "$out"
+fi
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls"
+out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
+if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q '^BEEP:' && [ "$(tr '\n' '|' < "$ARR/deploy.calls")" = "--beep-status|" ]; then
+    ok "R1c control: a host that can beep -- no BEEP note, only --beep-status"
+else
+    bad "R1c beep ready" "rc=$rc" "calls: $(cat "$ARR/deploy.calls" 2>/dev/null)" "$out"
+fi
+# #R-CLI (2026-12-15): an edit of an installed replica keeps source and dst when they are not given
+# (the help said so; the verb refused without --source). Control: no section -> still refused.
+arr_bare() { ( source "$ZFSBACKUP" >/dev/null 2>&1
+      SCHEDULE_CONF_GLOB="$ARR/none"
+      zfs() { case "$*" in
+          "list -H -o name hdd/data") return 0 ;;
+          "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
+      esac; return 1; }
+      zpool() { return 1; }
+      cron_target_user() { echo root; }
+      cron_context_resolve() { CRON_CTX_FILE="$ARR/c.conf"; }
+      show_activation_proposal() { return 0; }
+      atomic_replace_and_install() { cp "$2" "$1"; }
+      DEPLOY="$ARR/deploy"
+      cmd_add_replica "$@" --config="$ARR/c.conf" --install --yes ) 2>&1; }
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"
+arr rr --removable --schedule='0 22 * * *' >/dev/null 2>&1
+out=$(arr_bare rr --schedule='0 23 * * *'); rc=$?
+if [ "$rc" -eq 0 ] && grep -q "^${TAB}source    = hdd/data\$" "$ARR/c.conf" && grep -q "^${TAB}dst       = repl/replica\$" "$ARR/c.conf" \
+   && grep -q "^${TAB}schedule  = 0 23 \* \* \*\$" "$ARR/c.conf"; then
+    ok "RCLI1 add-replica NAME --schedule=... on an installed replica keeps source and dst"
+else
+    bad "RCLI1 edit without --source/--dst" "rc=$rc" "$(cat "$ARR/c.conf")" "$out"
+fi
+out=$(arr_bare nosuch --on-insert=yes); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--source= names the dataset'; then
+    ok "RCLI2 control: no installed section -- still refused without --source"
+else
+    bad "RCLI2 no section" "rc=$rc" "$out"
+fi
 rm -rf "$ARR"
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---

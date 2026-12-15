@@ -2800,6 +2800,7 @@ build_dataset() {
             [ "$scope_passive" = yes ] && quiesce=""
             lint_quiesce "$quiesce" "[dataset:$ds_path] tier=$tier" "$direction"
             flags="$(maybe_add_quiesce "$flags" "$quiesce")"
+            case " $flags " in *" -q "*) if [ "$direction" = push ]; then quiesce_agent_check "$ds_path" "[dataset:$ds_path] tier=$tier"; fi ;; esac
             # MIRROR (-M, owner 2026-10-06: "synchro jako lustro"). The pull
             # itself makes the target hold what the source holds, so this
             # tier's own prune of the target would be a SECOND retention
@@ -4487,6 +4488,29 @@ pve_guest_id() {   # <dataset> -> the guest id of vm-N-disk-M / subvol-N-disk-M
     id="${id%%-*}"
     case "$id" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s' "$id"
+}
+# #R3 (a production host 2026-12-15): a freezing source over a VM whose qemu-guest-agent is not
+# enabled in its config was found only by the first run (every run then degrades to a '_crash_'
+# snapshot, rc 8; with ',strict' none). Read-only, at render: the VM disks under a LOCAL freezing source are listed
+# and each VM whose config has no 'agent: 1' / 'enabled=1' is named once. Only the config is read:
+# whether the agent answers inside the guest is still found by the run. A remote source (pull)
+# is not reachable from here; a container has no agent and is not named.
+declare -gA QUIESCE_AGENT_SEEN=()
+quiesce_agent_check() {   # <local dataset> <context>
+    local ds="$1" d id conf a bad="" pdir="${QUIESCE_PVE_DIR:-/etc/pve}"
+    [ -d "$pdir/qemu-server" ] || return 0
+    [ -z "${QUIESCE_AGENT_SEEN["$ds"]+x}" ] || return 0
+    QUIESCE_AGENT_SEEN["$ds"]=1
+    while IFS= read -r d; do
+        id="$(pve_guest_id "$d")" || continue
+        conf="$pdir/qemu-server/$id.conf"
+        [ -f "$conf" ] || continue
+        case " $bad " in *" $id "*) continue ;; esac
+        a="$(sed -n '/^\[/q; s/^agent:[[:space:]]*//p' "$conf" | head -1)"
+        case ",$a," in ,1,*|*,enabled=1,*) ;; *) bad="${bad:+$bad }$id" ;; esac
+    done < <(zfs list -H -o name -r "$ds" 2>/dev/null)
+    [ -z "$bad" ] || warn "$2: quiesce is set, but VM $bad has no qemu-guest-agent enabled ('agent:' in $pdir/qemu-server/ID.conf) -- the run cannot freeze it: it takes a crash-consistent '_crash_' snapshot (rc 8), with ',strict' none. Fix: qm set ID --agent enabled=1, the agent installed in the guest, the VM restarted"
+    return 0
 }
 pve_guard_mark() {   # <host, "" = this one> <dataset> <engine flags> <section> <template>
     local host="${1#*@}" ds="$2" raw
