@@ -1066,3 +1066,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-15 -- wydanie 1.0.64 (REV-20261214-B19, B20, REV-20261215-B21, B22)
 
 Słowo stałe (WORKFLOW S7.2) i słowo właściciela 15.12: „Tak, publikuj 1.0.64”. APPROVED na `main` b202d092 (B19, B20 r2, B21, B22 r2; #1703). Wydanie: B19 alsa-utils bez pobranej poprawki bezpieczeństwa; B20 kopia czekająca na scrub dysku mówi NIE ODŁĄCZAJ, ostrzeżenie o ostatnim scrubie zostaje, `scrub-media` to nie kopia; B21 alarmy natychmiastowe w statystykach, pasywne źródło oceniane na kopii; B22 instalator mówi, czego brak: pisk (z mikserem), trasa poczty, agent QEMU. Bez aktualizacji hostów (słowo właściciela); okno F6 w czasie scrubu i okno przygotowanego dysku zostają MANUAL / NOT RUN.
+
+## 2026-12-15 -- wydanie 1.0.65 (REV-20261215-B23)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main` 5e253acf (B23 #1707). Wydanie: B23 -- wiersz „Zajętość” w panelu kopii F4 (dane + migawki, podrzędne i rezerwacja gdy > 0), suma grupy („Cała relacja” / „Kopie na nośniku”), rozmiary w drzewie Przeglądaj, „Dane” -> „Przesłane” w F2/F3/F6. Żywe GUI (N1) sprawdzane na labie po wydaniu.
