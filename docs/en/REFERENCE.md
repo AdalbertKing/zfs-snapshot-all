@@ -507,8 +507,8 @@ the snapshot is filesystem-consistent instead of merely crash-consistent. Guest 
 inferred from the Proxmox dataset naming (`vm-<id>-disk-N`, `subvol-<id>-disk-N`); anything else is
 snapshotted as normal, with no attempt to quiesce.
 At render, `gen-cron.sh` names the VMs under a freezing LOCAL source whose config
-(`/etc/pve/qemu-server/ID.conf`) has no `agent: 1` / `enabled=1`: the run could not freeze them and,
-without `,degrade`, would take no snapshot of them. Only the config is read; an agent that does not
+(`/etc/pve/qemu-server/ID.conf`) has no `agent: 1` / `enabled=1`: the run could not freeze them and
+would take a crash-consistent `_crash_` snapshot (rc 8), with `,strict` none. Only the config is read; an agent that does not
 answer inside the guest is still found by the run. A remote (pulled) source is not checked.
 
 | mode | mechanism | applies to |

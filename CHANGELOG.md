@@ -17,9 +17,9 @@ when they change how the tool is used.
   server not answering it says MAIL WILL NOT LEAVE THIS HOST (a counted problem). A new relay
   (`mail set`, `--smtp-relay`) first resends the mails waiting on the old route (`postqueue -f`).
 - `gen-cron.sh` names at render the VMs under a freezing local source whose config has no agent
-  enabled; the run could not freeze them.
+  enabled; the run could not freeze them (a `_crash_` snapshot, rc 8; with `,strict` none).
 - The replica window, after a disk is prepared in the slot, says the copy starts at its scheduled
-  time and the run on insert works from the next insertion.
+  time and the run on insert (if enabled) works from the next insertion.
 
 ### The run statistics show alarms sent at once; a passive source is aged on its copy (REV-20261215-B21)
 

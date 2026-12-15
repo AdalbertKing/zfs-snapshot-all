@@ -513,7 +513,7 @@ dzięki czemu migawka jest spójna na poziomie systemu plików, a nie tylko spó
 zamrażania.
 Przy renderowaniu `gen-cron.sh` wymienia VM pod zamrażanym LOKALNYM źródłem, których konfiguracja
 (`/etc/pve/qemu-server/ID.conf`) nie ma `agent: 1` / `enabled=1`: przebieg nie mógłby ich zamrozić
-i bez `,degrade` nie zrobiłby ich migawki. Czytana jest tylko konfiguracja; agenta, który nie
+i zrobiłby migawkę spójną tylko po awarii, `_crash_` (rc 8), a z `,strict` żadnej. Czytana jest tylko konfiguracja; agenta, który nie
 odpowiada w gościu, nadal wykrywa przebieg. Źródło zdalne (ściągane) nie jest sprawdzane.
 
 | tryb | mechanizm | dotyczy |
