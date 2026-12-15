@@ -1375,7 +1375,7 @@ for p in m.walk():
             # dataset's creation (no relation start) says so. Control: a real age -> no note.
             cp "$HS/notify-fail.sh" "$hb_dir/notify-fail.sh"
             _u158() { rm -rf "$hb_dir/nst" "$hb_dir/bin/sm.eml"
-                PATH="$hb_dir/bin:$PATH" ZFS_ALERT_MODE=immediate ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
+                PATH="$hb_dir/bin:$PATH" ZFS_ALERT_MODE=immediate ZFS_ALERT_QUEUE="$hb_dir/iq" ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
                 bash "$hb_dir/notify-fail.sh" "h profile__relacja-migawki-x__lsrc_yearly stale (local-subvol-102-disk-0)" "$1" >/dev/null 2>&1
                 cat "$hb_dir/bin/sm.eml" 2>/dev/null; }
             _na=$(_u158 "CRITICAL dataset=d pattern=automated_yearly -- no snapshot found matching this pattern; age measured from dataset creation age=900h")
@@ -1389,6 +1389,31 @@ for p in m.walk():
                 bad "notify-fail U158: alert in the admin's words" "$_na" "control: $_nb"
             fi
 
+            # #D12 (a production host 2026-12-15): errors = immediate mailed the CRITICAL at once and
+            # queued nothing, so the run statistics ("Zdarzenia z okresu") showed only the warnings
+            # before it. Now the mode decides only WHEN the mail goes: the event is queued in both
+            # modes, also inside the repeat cooldown (no second mail). The same for notify-warn.sh.
+            cp "$HS/notify-warn.sh" "$hb_dir/notify-warn.sh"
+            rm -rf "$hb_dir/nst" "$hb_dir/bin/sm.eml" "$hb_dir/iq"
+            _d12m=""
+            for _i in 1 2; do
+                rm -f "$hb_dir/bin/sm.eml"
+                PATH="$hb_dir/bin:$PATH" ZFS_ALERT_MODE=immediate ZFS_ALERT_QUEUE="$hb_dir/iq" ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
+                bash "$hb_dir/notify-fail.sh" "h profile__relacja-d12__monthly stale (d)" "CRITICAL dataset=d pattern=automated_monthly age=988h" >/dev/null 2>&1
+                grep -q '^Subject: \[ZFS\]\[ALERT\]' "$hb_dir/bin/sm.eml" 2>/dev/null && _d12m="${_d12m}m$_i"
+            done
+            _d12q=$(grep -c "	ALERT	h profile__relacja-d12__monthly stale (d)	CRITICAL dataset=d" "$hb_dir/iq" 2>/dev/null)
+            rm -f "$hb_dir/bin/sm.eml"
+            PATH="$hb_dir/bin:$PATH" ZFS_WARN_MODE=immediate ZFS_ALERT_QUEUE="$hb_dir/iq" ZFS_SENDMAIL="$hb_dir/bin/sm" \
+            bash "$hb_dir/notify-warn.sh" "h profile__relacja-d12__monthly getting stale (d)" "WARNING dataset=d age=900h" >/dev/null 2>&1
+            _d12w=$(grep -c "	WARN	h profile__relacja-d12__monthly getting stale (d)	WARNING" "$hb_dir/iq" 2>/dev/null)
+            _d12wm=$(grep -c '^Subject: \[ZFS\]\[WARNING\]' "$hb_dir/bin/sm.eml" 2>/dev/null)
+            if [ "$_d12m|${_d12q:-0}|${_d12w:-0}|${_d12wm:-0}" = "m1|2|1|1" ]; then
+                ok "#D12 immediate: one mail (the repeat is in the cooldown), the alert queued on both runs; a warning mailed and queued"
+            else
+                bad "#D12 immediate: mail and queue" "want [m1|2|1|1] got [$_d12m|${_d12q:-0}|${_d12w:-0}|${_d12wm:-0}]" "queue: $(head -4 "$hb_dir/iq" 2>/dev/null)"
+            fi
+
             # ALERTS.SITE (owner 2026-11-07): "pve2" exists in several firms, so the subject
             # names the installation. With site = Site-A: "[ZFS] Site-A <FULL host>"
             # in the digest and in a single alert, and the same text in the sender's name
@@ -1399,7 +1424,7 @@ for p in m.walk():
             ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zb" bash "$hb_dir/digest.sh" >/dev/null 2>&1
             _sd=$(python3 -c 'import sys,email,email.policy;m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default);print("SUBJECT:",m["Subject"]);print("FROM:",m["From"]);print("SITENOTE:",any("Bez nazwy instalacji" in p.get_content() for p in m.walk() if p.get_content_type()=="text/plain"))' "$hb_dir/bin/sm.eml" 2>&1)
             rm -rf "$hb_dir/nst" "$hb_dir/bin/sm.eml"
-            PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/site.ini" ZFS_ALERT_MODE=immediate ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
+            PATH="$hb_dir/bin:$PATH" SETTINGS_FILE="$hb_dir/site.ini" ZFS_ALERT_MODE=immediate ZFS_ALERT_QUEUE="$hb_dir/iq" ZFS_ALERT_STATE_DIR="$hb_dir/nst" ZFS_SENDMAIL="$hb_dir/bin/sm" \
             bash "$hb_dir/notify-fail.sh" "h profile__relacja-migawki-x__lsrc_yearly stale (d)" "CRITICAL dataset=d pattern=automated_yearly newest=automated_yearly_2025-01-01_00-00-01 age=9000h" >/dev/null 2>&1
             _sn=$(cat "$hb_dir/bin/sm.eml" 2>/dev/null)
             _fq=$(hostname -f 2>/dev/null || hostname)

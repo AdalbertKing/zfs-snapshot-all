@@ -1183,7 +1183,9 @@ Zasady:
   `monitor` (= `monitor_warn monitor_crit`, dwa czasy: najpierw warn, potem crit).
   `<tier>.target_<field>` dotyczy tylko strony celu, a `<tier>.source_<field>` tylko strony
   źródła; zapis dla konkretnej strony wygrywa z zapisem ogólnym. `<tier>.target = no` lub
-  `<tier>.source = no` wyłącza szczebel po tej stronie.
+  `<tier>.source = no` wyłącza szczebel po tej stronie. Monitor szczebla czyta obie strony; źródło
+  z `passive = yes` jest z niego pominięte, gdy kopia relacji (`[prune:]`) monitoruje ten szczebel --
+  źródło ma tylko to, co zostawią inni (pvesr, krótka retencja źródła), więc liczy się wiek kopii.
 - `side` jest zawsze podawane, nigdy zgadywane: `side = target` dla kopii, `side = source` dla
   oryginałów. (Retencja źródła relacji lokalnej to `[prune:<ścieżka źródła>]` bez `@` i nadal jest
   to źródło.)
@@ -1501,8 +1503,8 @@ jest `ZFS_ALERT_MODE`.**
 
 | Zmienna | Domyślnie | Znaczenie |
 |---|---|---|
-| `ZFS_ALERT_MODE` | `daily` | `daily` = kolejkuj każdy ALERT, jeden mail z podsumowaniem na host na dzień. **`immediate` = wysyłaj mailem każdy ALERT, gdy się pojawi** |
-| `ZFS_WARN_MODE` | `daily` | Ten sam wybór dla ustaleń na poziomie WARNING, ustawiany osobno |
+| `ZFS_ALERT_MODE` | `daily` | `daily` = kolejkuj każdy ALERT, jeden mail z podsumowaniem na host na dzień. **`immediate` = wysyłaj mailem każdy ALERT, gdy się pojawi**; trafia też do kolejki, więc statystyka biegów („Zdarzenia z okresu”) pokazuje go w obu trybach |
+| `ZFS_WARN_MODE` | `daily` | Ten sam wybór dla ustaleń na poziomie WARNING, ustawiany osobno (też kolejkowany w obu trybach) |
 | `ZFS_ALERT_EMAIL` | ustawiane przy wdrożeniu | Dokąd trafiają alerty; zmienia wszystkie skrypty naraz |
 | `ZFS_ALERT_COOLDOWN` | `14400` (4 h) | Tylko `immediate`: liczba sekund, zanim *ta sama* wiadomość może zostać wysłana ponownie. Ignorowane w `daily` (digest deduplikuje przez liczenie) |
 | `ZFS_ALERT_STATE_DIR` | `/var/lib/zfs-snapshot-all/notify-state` | Tylko `immediate`: gdzie leżą znaczniki czasu cooldownu |

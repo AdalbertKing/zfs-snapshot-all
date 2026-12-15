@@ -7,7 +7,8 @@
 #   daily      (default) queue it; alert-digest.sh sends one mail a day
 #   immediate  mail it right now, rate-limited per message via
 #              ZFS_ALERT_COOLDOWN. Recommended while bringing a host up.
-# A finding is reported through exactly one of the two paths, never both.
+# Either way the finding is queued (#D12): the queue is also the run statistics' event table.
+# immediate adds the mail at once; the digest still lists it.
 #
 # Why daily is the default: the immediate path's cooldown is keyed on the
 # MESSAGE, so every distinct finding keeps its own counter and two jobs failing
@@ -42,7 +43,11 @@ QUEUE="${ZFS_ALERT_QUEUE:-/var/lib/zfs-snapshot-all/alert-queue.log}"
 # is gone, so the finding lands in a local mailbox rather than nowhere.
 EMAIL="${ZFS_ALERT_EMAIL:-root}"
 
-if [ "$MODE" != "immediate" ]; then
+# #D12 (a production host 2026-12-15): the finding is queued in BOTH modes -- the queue is also
+# the run statistics' "Zdarzenia z okresu", and with errors = immediate a CRITICAL was mailed
+# but never shown there. The mode decides only when the mail goes. Queued before the cooldown
+# below, as in daily mode: every occurrence counts, the mail is still rate-limited.
+(
     # One line per finding: epoch, severity, text. Short single-line appends to
     # the same file from concurrent cron jobs do not interleave (under PIPE_BUF).
     # 0002, so that if THIS process is the one that recreates the queue after
@@ -59,8 +64,8 @@ if [ "$MODE" != "immediate" ]; then
     # with it and there is no un-escaping to get wrong.
     DETAIL_FLAT=$(printf '%s' "$DETAIL" | tr '\t' ' ' | tr '\n' '\001')
     printf '%s\tALERT\t%s\t%s\n' "$(date +%s)" "$JOB" "$DETAIL_FLAT" >> "$QUEUE"
-    exit 0
-fi
+)
+[ "$MODE" = "immediate" ] || exit 0
 
 HOST=$(hostname -f 2>/dev/null || hostname)
 NOW=$(date '+%Y-%m-%d %H:%M:%S')

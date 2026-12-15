@@ -2476,6 +2476,8 @@ build_entities() {
     declare -ga BOOKMARK_PRUNE_ENTITIES=()
     declare -ga REPLICA_ENTITIES=()
     declare -ga MONITOR_ENTITIES=()
+    declare -ga PASSIVE_MONITOR_ENTITIES=()   # #D10.5: a passive source's monitor, kept only without a monitored copy
+    declare -gA MONITOR_COPY_KEYS=()   # #D10.5: pair_label<SEP>pattern monitored on a [prune:] copy
     declare -ga SNAPONLY_ENTITIES=()
     declare -gA FOREIGN_SCOPES=()   # scope -> 1 when its section says prune_foreign = yes
     declare -ga SCOPE_PATTERNS=()   # "scope<SEP>pattern" per resolved prune op, for overlap check
@@ -2962,7 +2964,11 @@ build_dataset() {
                 # exactly as before.
                 local mexcl; mexcl="$(resolve_field_or_omit monitor_exclude "$ds" "$tmpl" "")" || mexcl=""
                 local msince; msince="$(resolve_monitor_since "$ds" "$tmpl" "[dataset:$ds_path] tier=$tier")" || exit 1
-                MONITOR_ENTITIES+=("${ds_path}${SEP}${pattern}${SEP}${MONITOR_WARN}${SEP}${MONITOR_CRIT}${SEP}${MONITOR_SCHEDULE}${SEP}${rec_scope}${SEP}${mnotify}${SEP}${mbroken}${SEP}${mwarntext}${SEP}${pair_label}${SEP}${mexcl}${SEP}${SEP}${msince}")
+                # #D10.5 (a production host 2026-12-14): a passive source holds only what others
+                # leave there (pvesr, a short source retention); when the relation's copy has its own
+                # monitor for this tier, the age is measured there (group_monitor decides).
+                local _mon_e="${ds_path}${SEP}${pattern}${SEP}${MONITOR_WARN}${SEP}${MONITOR_CRIT}${SEP}${MONITOR_SCHEDULE}${SEP}${rec_scope}${SEP}${mnotify}${SEP}${mbroken}${SEP}${mwarntext}${SEP}${pair_label}${SEP}${mexcl}${SEP}${SEP}${msince}"
+                if [ "$scope_passive" = yes ]; then PASSIVE_MONITOR_ENTITIES+=("$_mon_e"); else MONITOR_ENTITIES+=("$_mon_e"); fi
             fi
         fi
     done
@@ -3304,6 +3310,7 @@ build_prune_section() {
             local mexcl; mexcl="$(resolve_field_or_omit monitor_exclude "$sec" "$tmpl" "")" || mexcl=""
             local msince; msince="$(resolve_monitor_since "$sec" "$tmpl" "[prune:$scope] tier=$tier")" || exit 1
             MONITOR_ENTITIES+=("${scope}${SEP}${pattern}${SEP}${MONITOR_WARN}${SEP}${MONITOR_CRIT}${SEP}${MONITOR_SCHEDULE}${SEP}${recursive}${SEP}${mnotify}${SEP}${mbroken}${SEP}${mwarntext}${SEP}${pair_label}${SEP}${mexcl}${SEP}${mssh}${SEP}${msince}")
+            [ -z "$pair_label" ] || MONITOR_COPY_KEYS["${pair_label}${SEP}${pattern}"]=1
         fi
     done
 
@@ -3878,7 +3885,15 @@ group_monitor() {
     declare -gA MONITOR_GROUPS=()
     declare -ga MONITOR_GROUP_ORDER=()
     local e scope pattern warn crit schedule recursive notify broken warntext pairlbl key
-    for e in "${MONITOR_ENTITIES[@]}"; do
+    # #D10.5: a passive source's monitor joins only when no [prune:] copy of the same relation
+    # (pair_label) watches this family; with one, the age is the copy's alone.
+    local -a _mon_all=("${MONITOR_ENTITIES[@]}")
+    for e in "${PASSIVE_MONITOR_ENTITIES[@]}"; do
+        IFS="$SEP" read -r scope pattern warn crit schedule recursive notify broken warntext pairlbl mexcl mssh msince <<< "$e"
+        [ -n "$pairlbl" ] && [ -n "${MONITOR_COPY_KEYS["${pairlbl}${SEP}${pattern}"]+x}" ] && continue
+        _mon_all+=("$e")
+    done
+    for e in "${_mon_all[@]}"; do
         IFS="$SEP" read -r scope pattern warn crit schedule recursive notify broken warntext pairlbl mexcl mssh msince <<< "$e"
         # pair_label is IN the key (REV-045): two relationships sharing a
         # threshold shape must not merge into one check-snap-age line --

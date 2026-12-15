@@ -2517,6 +2517,57 @@ check "PLC3 ...NO delsnaps line for the source dataset (the tier prune is not in
       "$(printf '%s\n' "$fo" | grep 'delsnaps\.sh' | grep -c '"rpool/data"')"
 check "PLC4 ...the monitor still covers it (check-snap-age on the source)" "1" \
       "$(printf '%s\n' "$fo" | grep 'check-snap-age\.sh' | grep -c '"rpool/data"')"
+# #D10 pkt 5 (a production host 2026-12-14): a passive LOCAL relation whose copy has its own
+# monitored [prune:] -- the tier's age is measured on the copy only. The source keeps only what
+# others leave (pvesr, a short source retention): a source with no monthly snapshot raised
+# CRITICAL while the copy held five. Control: PLC4 (no monitored copy) keeps the source.
+cat > "$FOR/c.conf" <<'EOF'
+[defaults]
+	host_label = f
+[relation:lok]
+	tiers = monthly
+	monthly.send_schedule  = 31 3 1 * *
+	monthly.prefix         = automated_monthly_
+	monthly.notify_word    = snapshot
+	monthly.prune_schedule = 51 3 1 * *
+	monthly.pattern        = automated_monthly
+	monthly.target_retain  = -M12
+	monthly.source_retain  = -M1
+	monthly.monitor        = 35d 40d
+[relation:lok2]
+	tiers = monthly
+	monthly.send_schedule  = 31 3 1 * *
+	monthly.prefix         = automated_monthly_
+	monthly.notify_word    = snapshot
+	monthly.prune_schedule = 51 3 1 * *
+	monthly.pattern        = automated_monthly
+	monthly.target_retain  = -M12
+	monthly.source_retain  = -M1
+	monthly.monitor        = 35d 40d
+[dataset:rpool/data]
+	relation     = lok
+	side         = source
+	dst          = hdd/backups/pve1
+	recursive    = flat
+	passive      = yes
+[prune:hdd/backups/pve1/rpool/data]
+	relation     = lok
+	side         = target
+	recursive    = yes
+[dataset:tank/other]
+	relation     = lok2
+	side         = source
+	dst          = hdd/backups/x
+	recursive    = flat
+[prune:hdd/backups/x/tank/other]
+	relation     = lok2
+	side         = target
+	recursive    = yes
+EOF
+fo=$(for_run); frc=$?
+_d10=$(printf '%s\n' "$fo" | grep 'check-snap-age\.sh' | grep 'automated_monthly')
+check "D10a passive source with a monitored copy: monitor on the copy only; a non-passive source still monitored" "0|1|0|1" \
+      "$frc|$(printf '%s\n' "$_d10" | grep -c '"hdd/backups/pve1/rpool/data"')|$(printf '%s\n' "$_d10" | grep -c 'rpool/data,')|$(printf '%s\n' "$_d10" | grep -c '"tank/other,hdd/backups/x/tank/other"')"
 pl_conf ""
 fo=$(for_run); frc=$?
 check "PLC5 control: the same section without passive prunes the source (delsnaps line) and does not send with -e" "0:1:0" \
