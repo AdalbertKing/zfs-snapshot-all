@@ -2761,9 +2761,9 @@ beep_mixer_ready() {   # <card>
         lines="$(printf '%s\n' "$o" | grep 'Playback' | grep '\[[0-9]*%\]')"
         [ -n "$lines" ] || continue
         read=1
-        if printf '%s\n' "$lines" | grep -q '\[off\]' || printf '%s\n' "$lines" | grep -q '\[0%\]'; then
-            bad="${bad:+$bad, }$c muted or at 0%"
-        fi
+        case "$lines" in *'[off]'*|*'[0%]'*)
+            bad="${bad:+$bad, }$c muted or at 0%" ;;
+        esac
     done
     [ "$read" = 1 ] || { echo "mixer UNVERIFIED: neither Master nor Speaker could be read (amixer -c $1)"; return 1; }
     [ -z "$bad" ] || { echo "mixer: $bad (deploy.sh --enable-beep --yes sets them)"; return 1; }
