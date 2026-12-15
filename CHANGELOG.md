@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.65] — 2026-12-15
+
 ### How much space a copy takes (REV-20261215-B23)
 
 - F4 Kopie: the copy panel has a `Zajętość` row with the size of the copy and the ZFS split
