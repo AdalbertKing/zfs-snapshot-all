@@ -6,6 +6,21 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The installer says what a production host lacks: beep, mail route, guest agent (REV-20261215-B22)
+
+- `add-replica` with `rotate_beep` on a host that cannot beep: the plan says what is missing and
+  `--install` runs `deploy.sh --enable-beep --yes`; when that fails the replica stays installed and
+  the verb ends with rc 1. New read-only `deploy.sh --beep-status`.
+- An edit of an installed replica keeps `source` and `dst` when the call does not give them
+  (`add-replica NAME --schedule=...` was refused for want of `--source`).
+- `deploy.sh` checks the mail route at every run: with no relay and port 25 of the recipient's mail
+  server not answering it says MAIL WILL NOT LEAVE THIS HOST (a counted problem). A new relay
+  (`mail set`, `--smtp-relay`) first resends the mails waiting on the old route (`postqueue -f`).
+- `gen-cron.sh` names at render the VMs under a freezing local source whose config has no agent
+  enabled; the run could not freeze them.
+- The replica window, after a disk is prepared in the slot, says the copy starts at its scheduled
+  time and the run on insert works from the next insertion.
+
 ### The run statistics show alarms sent at once; a passive source is aged on its copy (REV-20261215-B21)
 
 - With `errors = immediate` (or `warnings = immediate`) a finding was mailed at once and never

@@ -238,6 +238,10 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   starcie (`/etc/modules-load.d/zfs-snapshot-all-beep.conf`). `--disable-beep` cofa oba (zapisany
   mikser wraca; `alsa-utils` zostaje), `--uninstall` usuwa plik modules-load, gdy jest nasz. Serwer bez
   głośnika milczy; alarmem jest mail.
+  `deploy.sh --beep-status` (tylko odczyt) mówi, czy pisk jest tu ustawiony (rc 0), albo czego brak
+  (rc 1). `add-replica` z `rotate_beep` pyta o to: plan wymienia braki, a `--install` uruchamia wtedy
+  `deploy.sh --enable-beep --yes` (jako root); gdy to zawiedzie, replika zostaje zainstalowana,
+  polecenie ostrzega i kończy się rc 1.
 - **Pierwsza kopia, która się nie zmieści, jest odrzucana.** Przed zapisem brama sumuje źródła, które
   nie mają jeszcze kopii na nośniku (`zfs used` na źródle) i porównuje z wolnym miejscem; gdy go
   brakuje, odmawia z rc 2 (alert) i eksportuje dysk. Liczba, której nie da się odczytać, pomija
@@ -507,6 +511,10 @@ dzięki czemu migawka jest spójna na poziomie systemu plików, a nie tylko spó
 (crash-consistent). Właściciel-gość jest wnioskowany z nazewnictwa datasetów Proxmoxa
 (`vm-<id>-disk-N`, `subvol-<id>-disk-N`); wszystko inne dostaje migawkę normalnie, bez próby
 zamrażania.
+Przy renderowaniu `gen-cron.sh` wymienia VM pod zamrażanym LOKALNYM źródłem, których konfiguracja
+(`/etc/pve/qemu-server/ID.conf`) nie ma `agent: 1` / `enabled=1`: przebieg nie mógłby ich zamrozić
+i bez `,degrade` nie zrobiłby ich migawki. Czytana jest tylko konfiguracja; agenta, który nie
+odpowiada w gościu, nadal wykrywa przebieg. Źródło zdalne (ściągane) nie jest sprawdzane.
 
 | tryb | mechanizm | dotyczy |
 |---|---|---|
@@ -1476,6 +1484,11 @@ pośredniczący, mail próbny”) albo poleceniem `zfs-backup.sh mail`:
   przywraca je, gdy zawiedzie którykolwiek krok, `postfix check` albo przeładowanie, a potem wysyła
   mail próbny. Okno pokazuje, co postfix z nim zrobił: doręczył (linia z logu), serwer odrzucił
   (przyczyna i jedna rzecz do zmiany) albo mail czeka (przyczyna z kolejki).
+  Nowy relay najpierw wysyła ponownie maile czekające na starej trasie (`postqueue -f`), żeby mail
+  próbny nie był oceniany po ich starej przyczynie. `deploy.sh` sprawdza trasę przy każdym
+  uruchomieniu: bez relaya szuka serwera poczty odbiorcy (MX) i próbuje jego portu 25; gdy ten nie
+  odpowiada, mówi **MAIL WILL NOT LEAVE THIS HOST** (liczony problem, `--check-only` kończy się
+  niezerowo).
 - **Stan** i górny pasek: mail odrzucony (`status=bounced`) po ostatnim, który wyszedł, w ciągu
   24 godzin, albo mail czekający w kolejce ponad godzinę, daje na górnym pasku GUI czerwone
   **POCZTA NIE WYCHODZI (F10)** (`zfs-backup.sh mail health`: rc 0 dobrze, 1 nie wychodzi, 3 nie
