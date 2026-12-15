@@ -24,6 +24,13 @@ DETAIL="${2:-}"
 . "$(dirname "$0")/alert-env.sh" || { echo "$0: cannot source alert-env.sh next to this script -- re-run deploy.sh" >&2; exit 1; }
 
 QUEUE="${ZFS_ALERT_QUEUE:-/var/lib/zfs-snapshot-all/alert-queue.log}"
+# #D12: queued in both modes (the run statistics read the queue); immediate only mails at once.
+(
+    # See notify-fail.sh: keep a recreated queue writable by BOTH accounts.
+    umask 0002
+    DETAIL_FLAT=$(printf '%s' "$DETAIL" | tr '\t' ' ' | tr '\n' '\001')
+    printf '%s\tWARN\t%s\t%s\n' "$(date +%s)" "$JOB" "$DETAIL_FLAT" >> "$QUEUE"
+)
 if [ "${ZFS_WARN_MODE:-daily}" = "immediate" ]; then
     HOST=$(hostname -f 2>/dev/null || hostname)
     # U158: as notify-fail.sh -- relation and what happened in the subject, meaning in the body.
@@ -37,7 +44,3 @@ if [ "${ZFS_WARN_MODE:-daily}" = "immediate" ]; then
     } | alert_mail "[ZFS][WARNING] $(zfs_mail_host): ${AW_REL:+$AW_REL -- }${AW_WHAT} ($(date '+%d.%m %H:%M'))" "${ZFS_ALERT_EMAIL:-root}"
     exit 0
 fi
-# See notify-fail.sh: keep a recreated queue writable by BOTH accounts.
-umask 0002
-DETAIL_FLAT=$(printf '%s' "$DETAIL" | tr '\t' ' ' | tr '\n' '\001')
-printf '%s\tWARN\t%s\t%s\n' "$(date +%s)" "$JOB" "$DETAIL_FLAT" >> "$QUEUE"
