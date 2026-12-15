@@ -9296,8 +9296,8 @@ replica_carry_installed() {
             # #R-CLI (a production host 2026-12-15): source and dst are kept too when not given --
             # the help said "every option the call does not give is kept", and an edit of one field
             # had to repeat all the sources.
-            source)       [ "${#sources[@]}" -gt 0 ] || { IFS=',' read -ra sources <<< "$_rcv"; _rcn="$_rcn source"; } ;;
-            dst)          [ -n "$dst" ] || { dst="$_rcv"; _rcn="$_rcn dst"; } ;;
+            source)       [ -n "${sources[*]:-}" ] || { IFS=',' read -ra sources <<< "$_rcv"; _rcn="$_rcn source"; } ;;
+            dst)          [ -n "${dst:-}" ] || { dst="$_rcv"; _rcn="$_rcn dst"; } ;;
             schedule)     _rcsched="$_rcv"; _rcg --schedule || { sched="$_rcv"; _rcn="$_rcn schedule"; } ;;
             passive)      [ "$_rcmode" = 1 ] && { _rclc=$(_rcbool passive "$_rcv") || exit 1; passive="$_rclc"; _rcn="$_rcn passive"; } ;;
             prefix)       [ "$_rcmode" = 1 ] && { pref="$_rcv"; _rcn="$_rcn prefix"; } ;;
