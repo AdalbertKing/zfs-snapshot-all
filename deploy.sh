@@ -6301,6 +6301,8 @@ if [ -n "$SMTP_RELAY" ]; then
             warn "  this host's mail goes through $(mta_name): a run $NOCHECK_HINT would refuse --smtp-relay (it configures postfix and does not replace another MTA)"
         fi
     elif smtp_relay_setup; then
+        # #R4: mails stuck on the old route go out over the new one before the test mail.
+        mail_queue_flush
         # A new route is exactly what the test mail is for, set up or not.
         SEND_TEST_MAIL=1
         MAIL_PROBE_WAIT=20
@@ -6309,6 +6311,8 @@ fi
 SMTP_PASSWORD=""
 
 alert_delivery_verdict || true
+# #R2: with no relay, can mail reach the recipient's server on port 25 at all (every run, warn counts).
+mail_direct_route_check "$(mail_effective_recipient)" || true
 
 # THE INSTALLATION IN EVERY MAIL (owner 2026-11-25, a hundred collectors): --site writes
 # alerts.site; without one, the host's full name alone tells the firms apart, and the run

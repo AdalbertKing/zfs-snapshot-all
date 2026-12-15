@@ -208,6 +208,45 @@ alert_delivery_probe() {
 # with the one remedy each known cause has. Explanation lines carry four spaces, so
 # they do not count as extra problems in warn().
 
+# mail_queue_flush -- #R4 (a production host 2026-12-15): after a new route, the mails stuck on the
+# old one are sent again over it at once (postqueue -f); else the probe that follows reads their
+# old deferral reason and fails. postfix only; nothing else is touched.
+mail_queue_flush() {
+    command -v postqueue >/dev/null 2>&1 || return 0
+    postqueue -f >/dev/null 2>&1 || :
+    return 0
+}
+
+# mail_direct_route_check RECIPIENT -- #R2 (a production host 2026-12-15): postfix sending straight to
+# the recipient's MX on port 25, the port blocked by the provider: 9 mails waited a week and
+# nobody knew. With no relay (postconf relayhost empty) the MX is looked up (dig, else host;
+# no MX = the domain itself) and port 25 is tried. rc 1 = said loudly (warn); rc 0 = a relay,
+# a local recipient, or port 25 answers. A lookup tool missing is UNVERIFIED, said, rc 0.
+mail_direct_route_check() {
+    local rcpt="$1" relay dom mx
+    command -v postconf >/dev/null 2>&1 || return 0
+    relay=$(postconf -h relayhost 2>/dev/null)
+    if [ -n "$relay" ]; then log "  mail route: relay $relay"; return 0; fi
+    case "$rcpt" in *@*) dom="${rcpt##*@}" ;; *) log "  mail route: local recipient '$rcpt', no outbound check"; return 0 ;; esac
+    case "$dom" in ''|*[!A-Za-z0-9.-]*) warn "  mail route: the recipient's domain '$dom' is not a host name -- not checked"; return 1 ;; esac
+    if command -v dig >/dev/null 2>&1; then
+        mx=$(dig +short MX "$dom" 2>/dev/null | sort -n | awk 'NF >= 2 { print $2; exit }')
+    elif command -v host >/dev/null 2>&1; then
+        mx=$(host -t MX "$dom" 2>/dev/null | awk '/mail is handled by/ { print $NF; exit }')
+    else
+        log "  mail route: direct to the recipient's mail server, port 25 UNVERIFIED (no dig or host to find it)"
+        return 0
+    fi
+    mx="${mx%.}"; [ -n "$mx" ] || mx="$dom"
+    if smtp_port_open "$mx" 25; then
+        log "  mail route: direct to $mx:25 (mail server of $dom) -- the port answers"
+        return 0
+    fi
+    warn "  MAIL WILL NOT LEAVE THIS HOST: no relay, and port 25 of $mx (mail server of $dom) does not answer from here"
+    warn "    alerts wait in the queue unseen. Send through your provider: deploy.sh --smtp-relay=SERVER:587 --smtp-user=ACCOUNT, or F10 -> Poczta (relay and login)"
+    return 1
+}
+
 # mail_queue_reasons -- distinct deferral reasons from the postfix queue, at most 3.
 # Empty when the queue cannot be read or the MTA is not postfix.
 mail_queue_reasons() {

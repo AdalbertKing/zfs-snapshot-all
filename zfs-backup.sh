@@ -19999,6 +19999,8 @@ cmd_mail() {
     fi
     if [ "$route" = 1 ] || [ -n "$n_to" ]; then
         to=$(settings_effective alerts.email); to="${to%%$'\t'*}"
+        # #R4: mails stuck on the old route go out over the new one before the probe looks.
+        [ "$route" = 1 ] && mail_queue_flush
         command -v mail >/dev/null 2>&1 && { MAIL_PROBE_WAIT=30 alert_delivery_probe "$to" || rc=1; }
     fi
     return "$rc"
