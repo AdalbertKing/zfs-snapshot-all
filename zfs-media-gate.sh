@@ -238,7 +238,7 @@ HELD="$STATE_DIR/$LABEL.held-by-operator"
 held_by_operator() { [ -f "$HELD" ] && [ "${MEDIA_OPERATOR:-0}" != 1 ]; }
 held_since() { local e; e="$(awk 'NR==1{print $1}' "$HELD" 2>/dev/null)"; date -d "@$e" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown; }
 SCRUBREC="$STATE_DIR/$LABEL.scrub"     # <epoch> <done|paused|failed> <errors> <health> (owner note #29)
-SCRUBWAIT="$STATE_DIR/$LABEL.scrubwait" # <epoch the copy ended> <guid>: a detach waits for the scrub (#A3)
+SCRUBWAIT="$STATE_DIR/$LABEL.scrubwait" # <epoch> <guid> <copy|scrub> <pid> <start>: a wait for the scrub (#A3, B20 r2)
 # <epoch> <failed|refused>: the last export of this medium by a detach did not happen. Removed
 # by the next export that succeeds. `age` turns it into a WARNING while the pool is still
 # imported (REV-20261129-B02 B3): "DO NOT UNPLUG" must outlive the job's log.
@@ -382,18 +382,33 @@ scan_said() {   # <scan line>
 # The wait is recorded (SCRUBWAIT) and said where people look: the job's log at once, `status`,
 # the age monitor, F6 (the scrubwait verb). #191 itself is unchanged: the scrub runs to its end.
 scrub_pct() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/.* \([0-9][0-9.]*%\) done.*/\1/p' | head -n 1; }
-scrub_waiting() {   # -> "<epoch the copy ended> <pct>" while a detach waits for this disk's scrub
-    local a g
+# The record (B20 round 2): <epoch> <guid> <copy|scrub> <pid> <start>. The kind keeps a scrub-media
+# scrub from reading as a finished copy; pid + start time (field 22 of /proc/PID/stat) prove the
+# waiter is still there -- a killed detach leaves a record that is not read. Anything malformed,
+# an empty or other GUID, an older two-field record: no wait (fail closed; the disk's own scan
+# line is still shown by the caller).
+proc_start() { sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+scrub_waiting() {   # -> "<epoch> <pct> <copy|scrub>" while a live waiter waits for this disk's scrub
+    local a g k p s
     [ -r "$SCRUBWAIT" ] || return 1
-    read -r a g < "$SCRUBWAIT" 2>/dev/null || return 1
+    read -r a g k p s < "$SCRUBWAIT" 2>/dev/null || return 1
     case "$a" in ''|*[!0-9]*) return 1 ;; esac
-    [ -z "$g" ] || [ "$g" = "$(pool_guid)" ] || return 1
+    case "$g" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$g" = "$(pool_guid)" ] || return 1
+    case "$k" in copy|scrub) ;; *) return 1 ;; esac
+    case "$p$s" in ''|*[!0-9]*) return 1 ;; esac
+    [ -n "$p" ] && [ -n "$s" ] && [ "$(proc_start "$p")" = "$s" ] || return 1
     case "$(scan_line)" in "scrub in progress"*) ;; *) return 1 ;; esac
-    printf '%s %s\n' "$a" "$(scrub_pct)"
+    local pc; pc="$(scrub_pct)"
+    printf '%s %s %s\n' "$a" "${pc:--}" "$k"   # pct "-" = unknown (keeps the fields in place)
 }
-scrub_wait_words() {   # <epoch> [pct]
-    printf 'the copy ended %s; the disk is being scrubbed%s -- DO NOT UNPLUG: the export follows the scrub' \
-        "$(date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$1")" "${2:+ ($2 done)}"
+scrub_wait_words() {   # <epoch> [pct] [copy|scrub]
+    local t; t="$(date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$1")"
+    if [ "${3:-copy}" = scrub ]; then
+        printf 'a scrub of this disk without a copy (started %s) is running%s -- DO NOT UNPLUG while it runs' "$t" "${2:+ ($2 done)}"
+    else
+        printf 'the copy ended %s; the disk is being scrubbed%s -- DO NOT UNPLUG: the export follows the scrub' "$t" "${2:+ ($2 done)}"
+    fi
 }
 scrub_due() {   # rc 0 = start or resume one now
     local s t
@@ -481,10 +496,11 @@ scrub_window() {
     esac
     # #A3: the wait is recorded and, under zfs-job.sh, written to the job's log now (its own
     # lines reach the log only when the gate exits).
-    local _we; _we="$(date +%s)"
-    { mkdir -p "$STATE_DIR" && printf '%s %s\n' "$_we" "${SCRUB_GUID:-}" > "$SCRUBWAIT"; } 2>/dev/null || :
+    local _we _wk=copy; _we="$(date +%s)"
+    [ "$VERB" = scrub ] && _wk=scrub
+    { mkdir -p "$STATE_DIR" && printf '%s %s %s %s %s\n' "$_we" "${SCRUB_GUID:--}" "$_wk" "$$" "$(proc_start $$)" > "$SCRUBWAIT"; } 2>/dev/null || :
     [ -z "${ZFS_JOB_LOG:-}" ] || printf '%s %s: %s\n' "$(date -Is)" "${ZFS_JOB_LABEL:-$LABEL}" \
-        "$(scrub_wait_words "$_we" "$(scrub_pct)")" >> "$ZFS_JOB_LOG" 2>/dev/null || :
+        "$(scrub_wait_words "$_we" "$(scrub_pct)" "$_wk")" >> "$ZFS_JOB_LOG" 2>/dev/null || :
     timeout "$MEDIA_SCRUB_WAIT" zpool wait -t scrub "$POOL" 2>/dev/null; wrc=$?
     rm -f "$SCRUBWAIT" 2>/dev/null
     if ! same_medium; then
@@ -1153,27 +1169,35 @@ if [ "$VERB" = age ]; then
     # #A3: with the disk imported its own scan line comes first -- the record is per replica, and
     # the disk in the slot may be another one, with a scrub left unfinished on it.
     _sl=""; imported && _sl="$(scan_line)"
+    # B20 round 2 F1: the live scan is TEXT only. The severity of the last scrub's record below is
+    # read in every case -- a scan running or paused now does not prove the failure or the errors
+    # of the last one gone (no supersession rule; owner note #29: an error is a WARNING).
     if [ -n "$_sl" ] && _sw="$(scrub_waiting)"; then
-        read -r _swe _swp <<<"$_sw"
-        _stxt=" scrub=running:${_swp:-?} -- $(scrub_wait_words "$_swe" "${_swp:-}")"
+        read -r _swe _swp _swk <<<"$_sw"; [ "$_swp" != - ] || _swp=""
+        _stxt=" scrub=running:${_swp:-?} -- $(scrub_wait_words "$_swe" "${_swp:-}" "${_swk:-}")"
     elif [ "${_sl#scrub in progress}" != "$_sl" ]; then
         _sp="$(scrub_pct)"; _stxt=" scrub=running:${_sp:-?} (this disk)"
     elif [ "${_sl#scrub paused}" != "$_sl" ]; then
         _stxt=" scrub=paused (this disk)"
-    elif [ -f "$SCRUBREC" ]; then
+    fi
+    if [ -f "$SCRUBREC" ]; then
         _sa=""; _ss=""; _se=""; _sh=""
         read -r _sa _ss _se _sh 2>/dev/null < "$SCRUBREC" || :
         _swhen=$(date -d "@${_sa:-0}" '+%Y-%m-%d' 2>/dev/null || echo "?")
-        _stxt=" scrub=$_swhen:${_ss:-?}"
-        [ "$_ss" = done ] && _stxt="$_stxt errors=${_se:-?} health=${_sh:-?}"
+        _srec=" scrub=$_swhen:${_ss:-?}"; _sbad=""
+        [ "$_ss" = done ] && _srec="$_srec errors=${_se:-?} health=${_sh:-?}"
         if [ "$_ss" = done ] && { [ "${_se:-0}" != 0 ] || [ "${_sh:-ONLINE}" != ONLINE ]; }; then
-            _stxt="$_stxt -- THE LAST SCRUB FOUND A PROBLEM: run 'zpool status -v $POOL' with the disk attached"
-            [ "$_rc" -eq 0 ] && { _v=WARNING; _rc=1; }
+            _sbad=" -- THE LAST SCRUB FOUND A PROBLEM: run 'zpool status -v $POOL' with the disk attached"
         elif [ "$_ss" = failed ]; then
             # A scrub that could not start, be paused or report is a failure too (owner:
             # "błąd = [WARNING]"); the detach said why in the job's log.
-            _stxt="$_stxt -- THE LAST SCRUB COULD NOT RUN OR REPORT: see the replica job's log"
+            _sbad=" -- THE LAST SCRUB COULD NOT RUN OR REPORT: see the replica job's log"
+        fi
+        if [ -n "$_sbad" ]; then
+            _stxt="$_stxt${_stxt:+ -- last:}$_srec$_sbad"
             [ "$_rc" -eq 0 ] && { _v=WARNING; _rc=1; }
+        elif [ -z "$_stxt" ]; then
+            _stxt="$_srec"
         fi
     fi
     # THE LAST EXPORT (REV-20261129-B02 B3): a detach that could not, or would not, export
@@ -1267,9 +1291,14 @@ case "$VERB" in
 
 scrubwait)
     # #A3: for F6 (list-replicas): "<epoch the copy ended> <pct>" on stdout, rc 0, while a detach
-    # waits for the scrub of this disk; rc 1 otherwise. Reads only.
+    # waits for the scrub of this disk; rc 1 otherwise. Reads only. B20 round 2: only a COPY's
+    # wait -- a scrub-media scrub is not "kopia gotowa" (pct empty when unknown).
     imported || exit 1
-    scrub_waiting || exit 1
+    _sw="$(scrub_waiting)" || exit 1
+    read -r _swe _swp _swk <<<"$_sw"
+    [ "$_swk" = copy ] || exit 1
+    [ "$_swp" != - ] || _swp=""
+    printf '%s %s\n' "$_swe" "$_swp"
     exit 0
     ;;
 
@@ -1379,7 +1408,8 @@ status)
         check_dataset || exit $?
         # #A3: a copy that ended and waits for the scrub says so, with how far the scrub is.
         if _sw="$(scrub_waiting)"; then
-            say "medium '$POOL' for '$LABEL' is present -- $(scrub_wait_words $_sw)."
+            read -r _swe _swp _swk <<<"$_sw"; [ "$_swp" != - ] || _swp=""
+            say "medium '$POOL' for '$LABEL' is present -- $(scrub_wait_words "$_swe" "$_swp" "$_swk")."
             emit present; exit 0
         fi
         say "medium '$POOL' for '$LABEL' is present -- DO NOT UNPLUG: the pool is imported and pulling it now can hang this host until it is reset."
