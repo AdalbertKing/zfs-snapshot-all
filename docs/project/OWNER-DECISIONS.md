@@ -1062,3 +1062,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-14 -- wydanie 1.0.63 (REV-20261214-B17)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main` 3bd49ac9 (B17 #1690). Wydanie: B17 -- pisk także przez kartę dźwiękową z głośnikiem w obudowie (1 kHz, 3 x 0,3 s, obiema drogami), `deploy.sh --enable-beep` instaluje alsa-utils, mikser 100% na stałe, `--disable-beep` przywraca zapisany mikser. Po wydaniu: `--enable-beep --yes` na pve1 A-TASSA i test słuchowy; restart (trwałość miksera) zostaje MANUAL.
+
+## 2026-12-15 -- wydanie 1.0.64 (REV-20261214-B19, B20, REV-20261215-B21, B22)
+
+Słowo stałe (WORKFLOW S7.2) i słowo właściciela 15.12: „Tak, publikuj 1.0.64”. APPROVED na `main` b202d092 (B19, B20 r2, B21, B22 r2; #1703). Wydanie: B19 alsa-utils bez pobranej poprawki bezpieczeństwa; B20 kopia czekająca na scrub dysku mówi NIE ODŁĄCZAJ, ostrzeżenie o ostatnim scrubie zostaje, `scrub-media` to nie kopia; B21 alarmy natychmiastowe w statystykach, pasywne źródło oceniane na kopii; B22 instalator mówi, czego brak: pisk (z mikserem), trasa poczty, agent QEMU. Bez aktualizacji hostów (słowo właściciela); okno F6 w czasie scrubu i okno przygotowanego dysku zostają MANUAL / NOT RUN.

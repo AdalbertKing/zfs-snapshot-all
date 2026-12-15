@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.64] — 2026-12-15
+
 ### The installer says what a production host lacks: beep, mail route, guest agent (REV-20261215-B22)
 
 - `add-replica` with `rotate_beep` on a host that cannot beep: the plan says what is missing and
