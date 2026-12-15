@@ -103,7 +103,7 @@ run_verdict() {
 # the provider, 9 mails stuck a week, nobody knew. With no relay, deploy looks up the MX and tries
 # port 25: blocked -> MAIL WILL NOT LEAVE (warn = a counted problem); open -> said, no problem;
 # a relay configured -> no port-25 check at all. Extracted on its own: an older tree lacks it.
-eval "$(product_fn "$MAIL_SRC" mail_direct_route_check 2>/dev/null)" 2>/dev/null || :
+if grep -q "^mail_direct_route_check() {" "$MAIL_SRC"; then eval "$(product_fn "$MAIL_SRC" mail_direct_route_check)"; fi
 r2_run() {   # <relayhost> <port25 open 0|1> -> "rc=N problems=N" + $TMPD/r2.out
     ( PROBLEMS=0
       eval "postconf() { [ \"\$*\" = '-h relayhost' ] && echo '$1'; return 0; }"
