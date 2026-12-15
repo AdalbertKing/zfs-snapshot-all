@@ -99,6 +99,30 @@ run_verdict() {
     )
 }
 
+# #R2 (a production host 2026-12-15): postfix sent straight to the recipient's MX, port 25 blocked by
+# the provider, 9 mails stuck a week, nobody knew. With no relay, deploy looks up the MX and tries
+# port 25: blocked -> MAIL WILL NOT LEAVE (warn = a counted problem); open -> said, no problem;
+# a relay configured -> no port-25 check at all. Extracted on its own: an older tree lacks it.
+eval "$(product_fn "$MAIL_SRC" mail_direct_route_check 2>/dev/null)" 2>/dev/null || :
+r2_run() {   # <relayhost> <port25 open 0|1> -> "rc=N problems=N" + $TMPD/r2.out
+    ( PROBLEMS=0
+      eval "postconf() { [ \"\$*\" = '-h relayhost' ] && echo '$1'; return 0; }"
+      dig() { echo '10 mx1.example.net.'; }
+      eval "smtp_port_open() { echo \"port \$1:\$2\" >> '$TMPD/r2.ports'; return $(( 1 - $2 )); }"
+      mail_direct_route_check "ops@example.net" > "$TMPD/r2.out" 2>&1
+      echo "rc=$? problems=$PROBLEMS" )
+}
+rm -f "$TMPD/r2.ports"; R2a=$(r2_run "" 0)
+_r2m=$(grep -c 'MAIL WILL NOT LEAVE THIS HOST: no relay, and port 25 of mx1.example.net' "$TMPD/r2.out" 2>/dev/null)
+R2b=$(r2_run "" 1)
+R2c=$(r2_run "[smtp.example.net]:587" 0)
+if [ "$R2a|${_r2m:-0}|$R2b|$R2c" = "rc=1 problems=1|1|rc=0 problems=0|rc=0 problems=0" ] \
+   && [ "$(tr '\n' '|' < "$TMPD/r2.ports" 2>/dev/null)" = "port mx1.example.net:25|port mx1.example.net:25|" ]; then
+    ok "#R2 no relay: port 25 of the recipient's MX blocked -> MAIL WILL NOT LEAVE, a problem; open -> fine; a relay -> not checked"
+else
+    bad "#R2 direct route check" "a=$R2a b=$R2b c=$R2c" "ports: $(tr '\n' '|' < "$TMPD/r2.ports" 2>/dev/null)" "$(cat "$TMPD/r2.out")"
+fi
+
 # ---------------------------------------------------------------------------
 # Baseline hard failures: missing pieces stay loud. (Review criterion 3.)
 # ---------------------------------------------------------------------------

@@ -15172,7 +15172,9 @@ mail_run() {   # <args...> -> output, then a line rc=N
            mail_health() { echo "OK: x"; return 0; }
            postconf() { return 0; }
            systemctl() { return 0; }
-           alert_delivery_probe() { return 0; }
+           alert_delivery_probe() { [ -z "${MAIL_PQ_LOG:-}" ] || echo probe >> "$MAIL_PQ_LOG"; return 0; }
+           postqueue() { [ -z "${MAIL_PQ_LOG:-}" ] || echo "postqueue $*" >> "$MAIL_PQ_LOG"; return 0; }
+           [ -z "${MAIL_PQ_LOG:-}" ] || mail() { return 0; }
            smtp_port_open() { [ "${MAIL_PORT_OPEN:-1}" = 1 ]; }
            smtp_relay_setup() { : > "$ST/relay-setup.called"; echo "relay $SMTP_RELAY" > "$ST/pf/main.cf"; [ "${MAIL_SETUP_RC:-0}" = 0 ]; }
            [ "${MAIL_SET_FAIL:-0}" = 1 ] && settings_set() { return 1; }
@@ -15211,6 +15213,15 @@ if [ -e "$ST/relay-setup.called" ]; then
     ok "B12 mail set: control -- with --yes (root stubbed) smtp_relay_setup is called, so the plan's absence of it is real"
 else
     bad "B12 mail set: control -- with --yes smtp_relay_setup is called" "$BM4C"
+fi
+# #R4 (a production host 2026-12-15): after a new relay the probe read the queue of mails stuck on
+# the OLD route (port 25 blocked) and failed with their old reason. Now the queue is flushed
+# (postqueue -f) first, so those mails go out over the new relay before the probe looks.
+MAIL_ROOT=1; rm -f "$ST/pq.log"; BR4=$(MAIL_PQ_LOG="$ST/pq.log" mail_run set relay=smtp.y.example:587 --yes); MAIL_ROOT=0
+if [ "$(tr '\n' '|' < "$ST/pq.log" 2>/dev/null)" = "postqueue -f|probe|" ]; then
+    ok "R4 mail set: a new relay flushes the queue (postqueue -f) before the delivery probe"
+else
+    bad "R4 mail set: flush before the probe" "calls: $(tr '\n' '|' < "$ST/pq.log" 2>/dev/null)" "$BR4"
 fi
 rm -f "$ST/relay-setup.called"
 BM5=$(mail_run set to=a@b.example to=c@d.example)
