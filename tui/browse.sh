@@ -367,7 +367,7 @@ fi
 # Pomiar pve10 przy tych samych 93 kandydatach: 12,1 s -> ok. 4,2 s (głównie lista 3274 migawek).
 sort -u "$TMPD/roots" | awk 'NF { for (i = 1; i <= n; i++) if (index($0, k[i] "/") == 1) next; k[++n] = $0; print }' >"$TMPD/roots.top"
 while IFS= read -r r; do
-    zfs list -H -o name,type -r -- "$r" 2>/dev/null | tr -d '\r'
+    zfs list -H -p -o name,type,used,usedbysnapshots -r -- "$r" 2>/dev/null | tr -d '\r'
 done <"$TMPD/roots.top" | sort -u >"$TMPD/all.tsv"
 while IFS= read -r r; do
     zfs list -H -t snapshot -o name -r -- "$r" 2>/dev/null | tr -d '\r'
@@ -539,7 +539,7 @@ while :; do
         # jednolite w całym pakiecie"): to samo drzewo co przy wyborze datasetów do kopii, w trybie
         # JEDNEJ pozycji. Wybrać da się dataset z migawką; gałęzie nad nim są do rozwijania.
         # Wcześniej płaska lista (pve10: 66 pozycji, 32 strzałki do hdd/labbrowse/v-ntfs).
-        "$PY" - "$TMPD/cand.tsv" "$TMPD/tree-spec.json" "$(Tv '$TITLE: który dataset?' '$TITLE' "$TITLE")" "${DS:-}" "$REL" <<'PYEOF' || exit 1
+        "$PY" - "$TMPD/cand.tsv" "$TMPD/tree-spec.json" "$(Tv '$TITLE: który dataset?' '$TITLE' "$TITLE")" "${DS:-}" "$REL" "$TMPD/all.tsv" <<'PYEOF' || exit 1
 import sys, json
 import os as _os
 _C = json.load(open(_os.environ["ZFS_TUI_CAT"], encoding="utf-8")) if _os.environ.get("ZFS_TUI_CAT") else {}
@@ -549,6 +549,15 @@ for line in open(sys.argv[1], encoding="utf-8"):
     p = line.rstrip("\n").split("\t")
     if p and p[0]:
         names.append(p[0]); types[p[0]] = p[1] if len(p) > 1 else "filesystem"
+# B23 (właściciel 2026-12-15, „Zajętość”): rozmiar przy każdym datasecie drzewa, także gałęzi
+# nad kandydatami -- all.tsv: nazwa, typ, used, usedbysnapshots (zfs list -p); nie liczba = brak.
+def _num(v):
+    return int(v) if v.isdigit() else None
+space = {}
+for line in open(sys.argv[6], encoding="utf-8"):
+    p = line.rstrip("\n").split("\t")
+    if len(p) >= 4 and p[0]:
+        space[p[0]] = (_num(p[2]), _num(p[3]))
 allnames = set(names)
 for n in names:                       # gałęzie nad kandydatami: do nawigacji, nie do wyboru
     parts = n.split("/")
@@ -561,7 +570,8 @@ spec = {"title": sys.argv[3], "single": True, "selectable": names,
         "expand_to": names[:200] if sys.argv[5] != "--any" else [],
         "legend": _(u" Kopia zostanie zamontowana TYLKO DO ODCZYTU.  · = gałąź (bez migawek), → rozwija"), "snap_tab": True,
         "roots": [sys.argv[4]] if sys.argv[4] else [],
-        "datasets": [{"name": n, "type": types.get(n, "filesystem"), "used": None} for n in sorted(allnames)]}
+        "datasets": [{"name": n, "type": types.get(n, "filesystem"), "used": space.get(n, (None, None))[0],
+                      "used_snap": space.get(n, (None, None))[1]} for n in sorted(allnames)]}
 json.dump(spec, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
 PYEOF
         ${ZFS_TREE:-$PY $HERE/tui/tree.py} --spec "$TMPD/tree-spec.json" --out "$TMPD/tree-out.json" || exit 0

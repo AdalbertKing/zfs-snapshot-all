@@ -194,7 +194,7 @@ class Tree(object):
             p = n.rsplit("/", 1)[0] if "/" in n else None
             self.nodes[n] = {"name": n, "parent": p if p in seen else None, "kids": [], "sub": [],
                              "depth": 0, "used": info[n].get("used"), "type": info[n].get("type"),
-                             "avail": info[n].get("avail"), "snaps": info[n].get("snaps"),
+                             "avail": info[n].get("avail"), "used_snap": info[n].get("used_snap"), "snaps": info[n].get("snaps"),
                              "newest": info[n].get("newest"), "cells": info[n].get("cells") or [], "note": info[n].get("note") or u""}
         self.tops = []
         for n in names:
@@ -489,7 +489,10 @@ class Tree(object):
             return []
         out = [(u"h", _(u"Dataset")), (u"", self.cur)]
         if nd["used"] is not None:
-            out.append((u"", (_(u"Użyte     %s") % used_text(nd["used"])) + (u"  (zvol)" if nd["type"] == "volume" else u"")))
+            # B23: ile z tego to migawki (usedbysnapshots), gdy okno je podalo (Przeglądaj)
+            ms = used_text(nd.get("used_snap"))
+            out.append((u"", (_(u"Użyte     %s") % used_text(nd["used"])) + ((u"  " + _(u"(migawki %s)") % ms) if ms else u"")
+                        + (u"  (zvol)" if nd["type"] == "volume" else u"")))
         if nd.get("avail") is not None:
             out.append((u"", _(u"Wolne     %s") % used_text(nd["avail"])))
         if nd.get("snaps") not in (None, u""):
