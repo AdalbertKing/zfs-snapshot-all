@@ -383,11 +383,10 @@ scan_said() {   # <scan line>
 # the age monitor, F6 (the scrubwait verb). #191 itself is unchanged: the scrub runs to its end.
 scrub_pct() { LC_ALL=C zpool status "$POOL" 2>/dev/null | sed -n 's/.* \([0-9][0-9.]*%\) done.*/\1/p' | head -n 1; }
 # The record (B20 round 2): <epoch> <guid> <copy|scrub> <pid> <start>. The kind keeps a scrub-media
-# scrub from reading as a finished copy; pid + start time (field 22 of /proc/PID/stat) prove the
+# scrub from reading as a finished copy; pid + start time (proc_start, field 22) prove the
 # waiter is still there -- a killed detach leaves a record that is not read. Anything malformed,
 # an empty or other GUID, an older two-field record: no wait (fail closed; the disk's own scan
 # line is still shown by the caller).
-proc_start() { sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
 scrub_waiting() {   # -> "<epoch> <pct> <copy|scrub>" while a live waiter waits for this disk's scrub
     local a g k p s
     [ -r "$SCRUBWAIT" ] || return 1
@@ -665,7 +664,7 @@ clear_running() {   # this run's record, or one whose run has ended
     [ -e "$RUNNING" ] || return 0
     { exec 9>>"$RUNNING.lock" && flock -w 30 9; } 2>/dev/null || return 0
     local h; h=$(running_holder)
-    { [ -z "$h" ] || [ "${h%% *}" = "$PPID" ]; } && rm -f "$RUNNING" 2>/dev/null
+    { [ -z "$h" ] || [ "${h%% *}" = "$PPID" ]; } && rm -f "$RUNNING" "$RUNNING.kind" 2>/dev/null
     exec 9>&-
     return 0
 }
@@ -1057,6 +1056,9 @@ if [ "$VERB" = age ]; then
     if [ -n "$_run" ]; then
         _now=$(date +%s); _rs=${_run#* }; _ra=$(( _now - _rs ))
         _rtxt="a copy is running since $(running_since "$_run") ($(( _ra / 86400 ))d$(( (_ra % 86400) / 3600 ))h, pid ${_run%% *})"
+        _rk=""; read -r _rk _rkp _rks 2>/dev/null < "$RUNNING.kind" || :
+        [ "$_rk $_rkp $_rks" = "scrub $_pin" ] && \
+            _rtxt="a scrub of this disk without a copy (scrub-media) is running since $(running_since "$_run") ($(( _ra / 86400 ))d$(( (_ra % 86400) / 3600 ))h, pid ${_run%% *})"
         _pd="${ZFS_PROGRESS_DIR:-/var/lib/zfs-snapshot-all/progress}"
         _recs=$(cat "$_pd"/*.json 2>/dev/null | grep '"state":"running"' | grep -F -e "\"target\":\"$POOL/" -e "\"target\":\"$POOL\"")
         # wire_bytes counts too (#49, pve0 2026-11-27): `zfs send -v -P` stops printing its
@@ -1335,7 +1337,7 @@ forget)
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
     fi
-    rm -f "$RUNNING" "$RUNNING.lock" "$HELD" 2>/dev/null
+    rm -f "$RUNNING" "$RUNNING.kind" "$RUNNING.lock" "$HELD" 2>/dev/null
     imported || rm -f "$OURS" 2>/dev/null
     say "state files of '$LABEL' in $STATE_DIR removed; the copy on the medium is not touched."
     emit forgotten; exit 0
@@ -1458,6 +1460,14 @@ attach)
         || { rm -f "$RUNNING.tmp.$$" 2>/dev/null; claim_refuse "cannot write $RUNNING"; }
     _back=""; read -r _p _s _ < "$RUNNING" 2>/dev/null && _back="$_p $_s"
     [ "$_back" = "$_me" ] || claim_refuse "$RUNNING does not read back as this run"
+    # B20 round 2 (lab, 15.12): scrub-media holds the medium through this claim too, and `age`
+    # called it a copy. Its kind goes beside the claim (the claim keeps its three fields),
+    # pinned to the same holder: a stale kind of another run never matches.
+    if [ "${MEDIA_RUN_KIND:-}" = scrub ]; then
+        printf 'scrub %s\n' "$_me" > "$RUNNING.kind" 2>/dev/null || :
+    else
+        rm -f "$RUNNING.kind" 2>/dev/null || :
+    fi
     exec 8>&-
 
     # NOTHING TO SEND MEANS NOTHING TO RISK.

@@ -10842,7 +10842,7 @@ scrub_media_run() {
         echo "$(date '+%F %T') scrub-media '$name' END rc=2: no private run directory could be made -- nothing was done. DO NOT UNPLUG THE DISK."
         return 2
     fi
-    MEDIA_ATTACH_GUID_FILE="$run/guid" bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
+    MEDIA_RUN_KIND=scrub MEDIA_ATTACH_GUID_FILE="$run/guid" bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?   # B20 r2: age says scrub, not copy
     if [ "$a_rc" -ne 0 ]; then
         rm -rf "$run"
         echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done by this run (another run may hold the disk). DO NOT UNPLUG THE DISK."
