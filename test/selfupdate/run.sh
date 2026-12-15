@@ -466,6 +466,45 @@ else
         else
             bad "B17c: second --enable-beep --yes" "rc=$rc" "$(cat "$BCALLS")" "$out"
         fi
+        # REV-20261215-B22 F1: --beep-status reads the card's mixer NOW. The amixer stub answers
+        # `sget` with $AMIXER_SGET (rc $AMIXER_SGET_RC); the installed stub is put back after.
+        cp "$BP/bin/amixer" "$BP/amixer.keep"
+        printf '#!/bin/sh\necho "amixer $*" >> "%s"\n[ "$3" = sget ] || exit 0\n[ "${AMIXER_SGET_RC:-0}" = 0 ] || exit "$AMIXER_SGET_RC"\nprintf "%%s\\n" "Simple mixer control '"'"'$4'"'"',0" "$AMIXER_SGET"\n' "$BCALLS" > "$BP/bin/amixer"
+        chmod +x "$BP/bin/amixer"
+        out="$(AMIXER_SGET='  Mono: Playback 0 [0%] [off]' beep_run --beep-status)"; rc=$?
+        if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'sound card 1: mixer: Master muted or at 0%, Speaker muted or at 0%'; then
+            ok "B22a: --beep-status, the mixer muted now (the Reviewer's case): rc 1, says so"
+        else
+            bad "B22a: --beep-status, muted mixer" "rc=$rc" "$out"
+        fi
+        out="$(AMIXER_SGET='  Front Left: Playback 87 [100%] [0.00dB] [on]' beep_run --beep-status)"; rc=$?
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'the beep is set up on this host'; then
+            ok "B22b: --beep-status, the mixer at 100% [on], the save of this card: rc 0"
+        else
+            bad "B22b: --beep-status, mixer playing" "rc=$rc" "$out"
+        fi
+        out="$(AMIXER_SGET_RC=1 beep_run --beep-status)"; rc=$?
+        if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'mixer UNVERIFIED'; then
+            ok "B22c: --beep-status, the mixer cannot be read: rc 1, UNVERIFIED (never 'set up')"
+        else
+            bad "B22c: --beep-status, unreadable mixer" "rc=$rc" "$out"
+        fi
+        cp "$BSAVE.card" "$BP/card.keep"; echo HDMI > "$BSAVE.card"; cp "$BSAVE" "$BP/save.keep"
+        out="$(AMIXER_SGET='  Front Left: Playback 87 [100%] [0.00dB] [on]' beep_run --beep-status)"; rc=$?
+        if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q "belongs to card 'HDMI', not 'PCH'"; then
+            ok "B22d: --beep-status, the saved mixer is another card's: rc 1"
+        else
+            bad "B22d: --beep-status, another card's save" "rc=$rc" "$out"
+        fi
+        : > "$BCALLS"
+        out="$(beep_run --enable-beep --yes)"; rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "holds the mixer of sound card 'HDMI', not of 'PCH'" \
+           && cmp -s "$BSAVE" "$BP/save.keep" && [ "$(cat "$BSAVE.card")" = HDMI ] && [ "$(beep_n amixer)" -eq 0 ]; then
+            ok "B22e: --enable-beep --yes refuses another card's save: nothing changed, the save kept"
+        else
+            bad "B22e: --enable-beep with another card's save" "rc=$rc" "$(cat "$BCALLS")" "$out"
+        fi
+        cp "$BP/card.keep" "$BSAVE.card"; cp "$BP/amixer.keep" "$BP/bin/amixer"; : > "$BCALLS"
         # g) r2 F1: the restore works, storing it for the boot fails -> nonzero, the save and its card
         #    id kept (the only copy of the mixer before), the PC speaker file not touched yet
         : > "$BCALLS"

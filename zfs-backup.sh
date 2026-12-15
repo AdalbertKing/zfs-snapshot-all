@@ -10002,9 +10002,12 @@ REPEOF
         || die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
     log "replica '$name' installed: $source -> $dst"
     if [ "$_bneed" = 1 ]; then
-        if [ "$(id -u)" -eq 0 ] && bash "$DEPLOY" --enable-beep --yes; then
-            log "beep set up on this host (deploy.sh --enable-beep)"
+        # REV-20261215-B22 F1: success is what --beep-status reads AFTER the set-up (the mixer as it
+        # is now), not the set-up's rc -- it warns and returns 0 when the beep did not play.
+        if [ "$(id -u)" -eq 0 ] && bash "$DEPLOY" --enable-beep --yes && _bwhy=$(bash "$DEPLOY" --beep-status 2>&1); then
+            log "beep set up on this host (deploy.sh --enable-beep; --beep-status: ready)"
         else
+            [ -z "$_bwhy" ] || printf '%s\n' "$_bwhy" | sed 's/^/         /' >&2
             echo "WARNING: the replica is installed, but its beep is NOT set up -- the rotation check cannot beep." >&2
             echo "         Run as root: $DEPLOY --enable-beep --yes" >&2
             return 1
@@ -10842,7 +10845,7 @@ scrub_media_run() {
         echo "$(date '+%F %T') scrub-media '$name' END rc=2: no private run directory could be made -- nothing was done. DO NOT UNPLUG THE DISK."
         return 2
     fi
-    MEDIA_ATTACH_GUID_FILE="$run/guid" bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
+    MEDIA_RUN_KIND=scrub MEDIA_ATTACH_GUID_FILE="$run/guid" bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?   # B20 r2: age says scrub, not copy
     if [ "$a_rc" -ne 0 ]; then
         rm -rf "$run"
         echo "$(date '+%F %T') scrub-media '$name' END rc=1: the medium '$pool' could not be attached (gate rc=$a_rc) -- nothing was done by this run (another run may hold the disk). DO NOT UNPLUG THE DISK."

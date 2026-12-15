@@ -241,7 +241,10 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   `deploy.sh --beep-status` (tylko odczyt) mówi, czy pisk jest tu ustawiony (rc 0), albo czego brak
   (rc 1). `add-replica` z `rotate_beep` pyta o to: plan wymienia braki, a `--install` uruchamia wtedy
   `deploy.sh --enable-beep --yes` (jako root); gdy to zawiedzie, replika zostaje zainstalowana,
-  polecenie ostrzega i kończy się rc 1.
+  polecenie ostrzega i kończy się rc 1. `--beep-status` czyta mikser karty taki, jaki jest teraz
+  (Master i Speaker powyżej 0% i niewyciszone; UNVERIFIED, gdy nie da się go odczytać), a zapisany
+  mikser innej karty uznaje za brak ustawienia, którego `--enable-beep` nie rusza; po `--enable-beep`
+  gotowość jest czytana ponownie, zanim replika powie, że pisk jest ustawiony.
 - **Pierwsza kopia, która się nie zmieści, jest odrzucana.** Przed zapisem brama sumuje źródła, które
   nie mają jeszcze kopii na nośniku (`zfs used` na źródle) i porównuje z wolnym miejscem; gdy go
   brakuje, odmawia z rc 2 (alert) i eksportuje dysk. Liczba, której nie da się odczytać, pomija
@@ -297,7 +300,9 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   Gdy eksport czeka, log zadania (od razu), `status`, monitor wieku i F6 mówią „the copy ended
   HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG” (F6: „kopia gotowa ..., trwa
   scrub dysku -- NIE ODŁĄCZAJ”); przy zaimportowanym dysku monitor pokazuje trwający albo wstrzymany
-  scrub tego dysku.
+  scrub tego dysku; błąd albo nieudany ostatni scrub pozostaje ostrzeżeniem (WARNING), także gdy
+  trwa nowy. W czasie `scrub-media` `status` i monitor mówią „a scrub of this disk without a copy”,
+  a F6 nie pokazuje „kopia gotowa”.
   `scrub-media NAZWA` robi to na żądanie.
   `stop-replica NAZWA --yes` zatrzymuje trwającą kopię zawieszonego dysku (TERM, po 10 s KILL);
   następny bieg wznawia. Monitor robi to sam po 6 h bez zapisanych bajtów (`ZFS_STALL_STOP=0`

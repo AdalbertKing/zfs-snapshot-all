@@ -2751,11 +2751,34 @@ beep_save_state() {
     else echo partial; fi
 }
 beep_card_id() { local i; i="$(head -1 "${BEEP_ASOUND:-/proc/asound}/card$1/id" 2>/dev/null)"; [ -n "$i" ] && printf '%s' "$i"; }
+# REV-20261215-B22 F1: the mixer of <card> as it is now. rc 0 = Master and Speaker, where the card
+# has them, play: every Playback line with a level is above 0% and none says [off]. rc 1 and the
+# reason on stdout otherwise -- also when neither control can be read (UNVERIFIED, never "ready").
+beep_mixer_ready() {   # <card>
+    local c o lines read=0 bad=""
+    for c in Master Speaker; do
+        o="$(amixer -c "$1" sget "$c" 2>/dev/null)" || continue
+        lines="$(printf '%s\n' "$o" | grep 'Playback' | grep '\[[0-9]*%\]')"
+        [ -n "$lines" ] || continue
+        read=1
+        case "$lines" in *'[off]'*|*'[0%]'*)
+            bad="${bad:+$bad, }$c muted or at 0%" ;;
+        esac
+    done
+    [ "$read" = 1 ] || { echo "mixer UNVERIFIED: neither Master nor Speaker could be read (amixer -c $1)"; return 1; }
+    [ -z "$bad" ] || { echo "mixer: $bad (deploy.sh --enable-beep --yes sets them)"; return 1; }
+    return 0
+}
 # Preflight for --yes, before anything changes (REV-20261214-B17 r2 F2): refusals first.
 beep_card_preflight() {   # <card>
     [ "$(beep_save_state)" = partial ] \
         && die "$(beep_mixer_save) is incomplete (no card id, or empty: an earlier save broke) -- check it and remove it by hand"
     beep_card_id "$1" >/dev/null || die "cannot read the id of sound card $1 (${BEEP_ASOUND:-/proc/asound}/card$1/id)"
+    # REV-20261215-B22 F1 (B17 note): the save is the only copy of another card's mixer -- never
+    # kept as if it were this card's, never overwritten (add-replica now runs this unattended).
+    if [ "$(beep_save_state)" = ok ] && [ "$(head -1 "$(beep_mixer_save).card")" != "$(beep_card_id "$1")" ]; then
+        die "$(beep_mixer_save) holds the mixer of sound card '$(head -1 "$(beep_mixer_save).card")', not of '$(beep_card_id "$1")' (card $1) -- nothing changed; restore it there (--disable-beep) or remove it by hand"
+    fi
     return 0
 }
 beep_enable_card() {   # <card>
@@ -2795,8 +2818,17 @@ do_beep_status() {
     want="$(printf '%s\npcspkr\n' "$BEEP_HEADER")"
     card="$(beep_card)" || card=""
     if [ -n "$card" ]; then
-        beep_alsa_tools || miss="${miss}sound card $card: alsa-utils missing (amixer, alsactl, aplay)\n"
-        [ "$(beep_save_state)" = ok ] || miss="${miss}sound card $card: its mixer was never set up by --enable-beep\n"
+        if ! beep_alsa_tools; then
+            miss="${miss}sound card $card: alsa-utils missing (amixer, alsactl, aplay)\n"
+        else
+            # REV-20261215-B22 F1: what plays is the mixer NOW, not the save of it.
+            local why; why="$(beep_mixer_ready "$card")" || miss="${miss}sound card $card: $why\n"
+        fi
+        case "$(beep_save_state)" in
+            ok) [ "$(head -1 "$(beep_mixer_save).card" 2>/dev/null)" = "$(beep_card_id "$card")" ] \
+                    || miss="${miss}sound card $card: the saved mixer ($(beep_mixer_save)) belongs to card '$(head -1 "$(beep_mixer_save).card" 2>/dev/null)', not '$(beep_card_id "$card")'\n" ;;
+            *) miss="${miss}sound card $card: its mixer was never set up by --enable-beep\n" ;;
+        esac
     fi
     if [ ! -e "$f" ] || [ -L "$f" ] || [ "$(cat "$f" 2>/dev/null)" != "$want" ]; then
         miss="${miss}$f: absent or not ours (pcspkr not loaded at boot)\n"

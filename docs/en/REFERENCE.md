@@ -242,7 +242,10 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   `deploy.sh --beep-status` (read only) says whether the beep is set up here (rc 0) or what is missing
   (rc 1). `add-replica` with `rotate_beep` asks it: the plan names what is missing, and `--install`
   then runs `deploy.sh --enable-beep --yes` (as root); when that fails the replica stays installed,
-  the verb warns and ends with rc 1.
+  the verb warns and ends with rc 1. `--beep-status` reads the card's mixer as it is now (Master and Speaker
+  above 0% and not muted; UNVERIFIED when it cannot be read); a saved mixer of another card counts
+  as not set up, and `--enable-beep` refuses to touch it. After `--enable-beep` the readiness is
+  read again before the replica says the beep is set up.
 - **A first copy that cannot fit is refused.** Before writing, the gate adds up the sources that have
   no copy on the medium yet (`zfs used` on the source) and compares that with the free space; when it
   is short it refuses with rc 2 (an alert) and exports the disk. A number that cannot be read skips
@@ -294,8 +297,11 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   days old or older, and the export waits for the scrub to end (`MEDIA_SCRUB_WAIT`, default 0 = no
   time limit; a number of seconds restores a limit). A scrub left unfinished on the disk resumes
   then too. While the export waits, the job's log (at once), `status`, the age monitor and F6 say
-  "the copy ended HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG"; with the disk
-  imported, the monitor shows a scrub running or paused on that disk. `scrub-media NAME` does it on demand.
+  "the copy ended HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG" (F6: "copy done
+  ..., the disk is being scrubbed -- DO NOT UNPLUG"); with the disk
+  imported, the monitor shows a scrub running or paused on that disk; an error or a failure of the
+  last scrub stays a WARNING while a new one runs. `scrub-media NAME` does it on demand; meanwhile
+  `status` and the monitor say "a scrub of this disk without a copy", and F6 shows no "copy done" line.
   `stop-replica NAME --yes` stops the running copy of a hung disk (TERM, KILL after 10 s); the next
   run resumes. The monitor does the same by itself after 6 h with no bytes written
   (`ZFS_STALL_STOP=0` turns that off). Details: [COMMANDS.md](COMMANDS.md).

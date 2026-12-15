@@ -10,7 +10,9 @@ when they change how the tool is used.
 
 - `add-replica` with `rotate_beep` on a host that cannot beep: the plan says what is missing and
   `--install` runs `deploy.sh --enable-beep --yes`; when that fails the replica stays installed and
-  the verb ends with rc 1. New read-only `deploy.sh --beep-status`.
+  the verb ends with rc 1. New read-only `deploy.sh --beep-status`: it reads the card's mixer as it
+  is now (muted or unreadable = not set up) and a saved mixer of another card, which
+  `--enable-beep` refuses to touch; `add-replica` reads it again after the set-up.
 - An edit of an installed replica keeps `source` and `dst` when the call does not give them
   (`add-replica NAME --schedule=...` was refused for want of `--source`).
 - `deploy.sh` checks the mail route at every run: with no relay and port 25 of the recipient's mail
@@ -38,8 +40,12 @@ when they change how the tool is used.
   it waits, the job's log gets one line at once, and `zfs-media-gate.sh status`, the age monitor
   and F6 say "the copy ended HH:MM; the disk is being scrubbed (NN% done) -- DO NOT UNPLUG" (F6:
   "kopia gotowa ..., trwa scrub dysku -- NIE ODŁĄCZAJ"). With the disk imported the age monitor shows
-  a scrub running or paused on that disk, not the replica's last record. New gate verb `scrubwait`
-  (read-only; used by `list-replicas`: `scrub_wait_since`, `scrub_wait_pct`).
+  a scrub running or paused on that disk; an error or a failure of the last scrub stays a WARNING
+  while a new one runs. New gate verb `scrubwait` (read-only; used by `list-replicas`:
+  `scrub_wait_since`, `scrub_wait_pct`).
+- A scrub started by `scrub-media` (no copy) says "a scrub of this disk without a copy" in `status`
+  and the age monitor, which no longer calls it "a copy is running"; F6 shows no "kopia gotowa" for
+  it. A wait record with no GUID, of another disk, or whose waiter is gone is not read.
 
 ### alsa-utils installed when a security update cannot be fetched (REV-20261214-B19)
 
