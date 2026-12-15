@@ -17160,9 +17160,10 @@ cat > "$ARR/deploy" <<'EOF'
 #!/bin/sh
 echo "$*" >> "${0%/*}/deploy.calls"
 case "$1" in
-    --beep-status) if [ -n "${ARB_NOT_READY:-}" ]; then echo "sound card 0: alsa-utils missing (amixer, alsactl, aplay)"; exit 1; fi
+    --beep-status) if [ -n "${ARB_NOT_READY:-}" ] && { [ ! -e "${0%/*}/enabled" ] || [ -n "${ARB_STAYS_SILENT:-}" ]; }; then
+                       if [ -e "${0%/*}/enabled" ]; then echo "sound card 0: mixer: Master muted or at 0%"; else echo "sound card 0: alsa-utils missing (amixer, alsactl, aplay)"; fi; exit 1; fi
                    echo "the beep is set up on this host"; exit 0 ;;
-    --enable-beep) exit "${ARB_ENABLE_RC:-0}" ;;
+    --enable-beep) [ "${ARB_ENABLE_RC:-0}" != 0 ] || : > "${0%/*}/enabled"; exit "${ARB_ENABLE_RC:-0}" ;;
 esac
 exit 0
 EOF
@@ -17290,16 +17291,16 @@ done
 # Now the plan names what is missing and --install runs deploy.sh --enable-beep --yes (the stub);
 # a failed set-up is a WARNING with rc 1 (the replica stays installed). Control: a host that is
 # ready runs only --beep-status.
-printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls"
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls" "$ARR/enabled"
 out=$(ARB_NOT_READY=1 arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
 if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '^BEEP: rotate_beep = 08-16, but the beep is not set up' \
    && printf '%s' "$out" | grep -q 'alsa-utils missing' \
-   && [ "$(tr '\n' '|' < "$ARR/deploy.calls")" = "--beep-status|--enable-beep --yes|" ]; then
+   && [ "$(tr '\n' '|' < "$ARR/deploy.calls")" = "--beep-status|--enable-beep --yes|--beep-status|" ]; then
     ok "R1a rotate_beep on a host that cannot beep: the plan says what is missing, --install runs --enable-beep --yes"
 else
     bad "R1a beep set-up" "rc=$rc" "calls: $(cat "$ARR/deploy.calls" 2>/dev/null)" "$out"
 fi
-printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls"
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls" "$ARR/enabled"
 out=$(ARB_NOT_READY=1 ARB_ENABLE_RC=1 arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
 if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'WARNING: the replica is installed, but its beep is NOT set up' \
    && grep -q "^${TAB}rotate_beep = 08-16\$" "$ARR/c.conf"; then
@@ -17307,13 +17308,26 @@ if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'WARNING: the replica is inst
 else
     bad "R1b beep set-up fails" "rc=$rc" "$out"
 fi
-printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls"
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls" "$ARR/enabled"
 out=$(arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
 if [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q '^BEEP:' && [ "$(tr '\n' '|' < "$ARR/deploy.calls")" = "--beep-status|" ]; then
     ok "R1c control: a host that can beep -- no BEEP note, only --beep-status"
 else
     bad "R1c beep ready" "rc=$rc" "calls: $(cat "$ARR/deploy.calls" 2>/dev/null)" "$out"
 fi
+# REV-20261215-B22 F1: the set-up returns 0 but the host is still silent (a muted mixer): success is
+# what --beep-status reads after it -- WARNING with its reason, rc 1, the replica stays.
+printf '[defaults]\n\thost_label = h\n' > "$ARR/c.conf"; rm -f "$ARR/deploy.calls" "$ARR/enabled"
+out=$(ARB_NOT_READY=1 ARB_STAYS_SILENT=1 arr rr --removable --schedule='0 22 * * *' --rotate-every=7d --rotate-beep=08-16); rc=$?
+if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'WARNING: the replica is installed, but its beep is NOT set up' \
+   && printf '%s' "$out" | grep -q 'mixer: Master muted or at 0%' && ! printf '%s' "$out" | grep -q 'beep set up on this host' \
+   && [ "$(tr '\n' '|' < "$ARR/deploy.calls")" = "--beep-status|--enable-beep --yes|--beep-status|" ] \
+   && grep -q "^${TAB}rotate_beep = 08-16\$" "$ARR/c.conf"; then
+    ok "R1d the set-up returns 0 but the host stays silent: re-checked, WARNING with the reason, rc 1"
+else
+    bad "R1d silent after the set-up" "rc=$rc" "calls: $(cat "$ARR/deploy.calls" 2>/dev/null)" "$out"
+fi
+rm -f "$ARR/enabled"
 # #R-CLI (2026-12-15): an edit of an installed replica keeps source and dst when they are not given
 # (the help said so; the verb refused without --source). Control: no section -> still refused.
 arr_bare() { ( source "$ZFSBACKUP" >/dev/null 2>&1
