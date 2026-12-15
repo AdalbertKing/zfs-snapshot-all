@@ -1056,7 +1056,7 @@ if [ "$VERB" = age ]; then
     if [ -n "$_run" ]; then
         _now=$(date +%s); _rs=${_run#* }; _ra=$(( _now - _rs ))
         _rtxt="a copy is running since $(running_since "$_run") ($(( _ra / 86400 ))d$(( (_ra % 86400) / 3600 ))h, pid ${_run%% *})"
-        _rk=""; read -r _rk _rkp _rks 2>/dev/null < "$RUNNING.kind" || :
+        _rk=""; _rkp=""; _rks=""; read -r _rk _rkp _rks 2>/dev/null < "$RUNNING.kind" || :
         [ "$_rk $_rkp $_rks" = "scrub $_pin" ] && \
             _rtxt="a scrub of this disk without a copy (scrub-media) is running since $(running_since "$_run") ($(( _ra / 86400 ))d$(( (_ra % 86400) / 3600 ))h, pid ${_run%% *})"
         _pd="${ZFS_PROGRESS_DIR:-/var/lib/zfs-snapshot-all/progress}"
