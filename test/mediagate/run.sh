@@ -1774,6 +1774,16 @@ else
     out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
     check "RU3: age during a running copy is OK, not 'no copy ever recorded'" "0" "$rc"
     has "a copy is running since" "$out" && ok "RU3: ...and says the copy is running" || bad "RU3: ...says running" "$out"
+    # B20 round 2 (live on the lab, 15.12): a scrub-media run holds the medium too, and age said
+    # "a copy is running". Its kind is recorded beside the claim, pinned to the same holder.
+    printf 'scrub %s %s\n' "$RU_PID" "$RU_ST" > "$STATE/rep.running.kind"
+    out="$(g age rotpool rep --warn 3d --crit 5d)"; rc=$?
+    check "RU3b scrub-media holds the medium: age says a scrub without a copy, not a copy" "0|1|" \
+          "$rc|$(has 'a scrub of this disk without a copy (scrub-media) is running since' "$out" && echo 1)|$(has 'a copy is running' "$out" && echo bad)"
+    printf 'scrub 999999 1\n' > "$STATE/rep.running.kind"
+    out="$(g age rotpool rep --warn 3d --crit 5d)"
+    check "RU3c a kind record of another holder is ignored: a copy is running" "1" "$(has 'a copy is running since' "$out" && echo 1)"
+    rm -f "$STATE/rep.running.kind"
     # Owner rule 2026-11-25 (#26, point 4): age counts from the last COMPLETED copy, and a
     # copy that writes nothing is its own alarm. RU4 pinned "running longer than crit =
     # WARNING" -- a long copy that moves is not a finding; a stalled one is.
@@ -2338,6 +2348,7 @@ SMR="$TMPD/smr"; mkdir -p "$SMR"
 cat > "$SMR/zfs-media-gate.sh" <<EOF
 #!/bin/bash
 echo "gate \$1 \${MEDIA_SCRUB_GUID:-none}" >> "$SMR/calls"
+[ "\$1" = attach ] && echo "\${MEDIA_RUN_KIND:-none}" > "$SMR/attach-kind"
 if [ "\$1" = attach ]; then
     [ "\${GATE_ATTACH_RC:-0}" = 0 ] && [ -n "\${MEDIA_ATTACH_GUID_FILE:-}" ] && printf '%s\n' "\${ATTACH_GUID-11111111}" > "\$MEDIA_ATTACH_GUID_FILE"
     exit "\${GATE_ATTACH_RC:-0}"
@@ -2359,6 +2370,7 @@ out="$(smr)"; rc=$?
 check "S29y scrub-media run, exported: last line ends SAFE TO UNPLUG; GUID pinned" \
       "0|1|gate attach none gate scrub 11111111 gate detach 11111111" \
       "$rc|$(last_has 'exported by this run\. SAFE TO UNPLUG\.$' "$out")|$(calls)"
+check "S29y0 scrub-media tells the attach its kind (MEDIA_RUN_KIND=scrub)" "scrub" "$(cat "$SMR/attach-kind" 2>/dev/null)"
 POOLS="hdd rotpool"
 out="$(GATE_DETACH_RC=2 DETACH_OUT=export_failed smr)"; rc=$?
 check "S29y2 scrub-media run, export refused: rc 2, last line DO NOT UNPLUG" "2|1" \
