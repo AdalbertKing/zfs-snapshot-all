@@ -3087,7 +3087,7 @@ NB="$(screen nosniki down --width 160 --height 30)"
 NBT="$(screen nosniki down,tab --width 160)"
 if hasE "$NB" 'Źródło → cel +[^ ]+ → ' && hasE "$NB" 'Rekurencyjnie +tak' && hasE "$NB" 'Historia +latest' \
    && has "$NBT" 'sejf-b: [Przebiegi]' && hasE "$NBT" 'Kiedy +Wynik +Czas +Przesłane'; then
-    ok "nosniki: replika --fixed ma rekursje i historie na SWOICH miejscach w prawym panelu (kontrola przesuniecia pol list-replicas); dol: [Przebiegi] Kiedy/Wynik/Czas/Dane"
+    ok "nosniki: replika --fixed ma rekursje i historie na SWOICH miejscach w prawym panelu (kontrola przesuniecia pol list-replicas); dol: [Przebiegi] Kiedy/Wynik/Czas/Przesłane"
 else
     bad "nosniki: pola repliki --fixed" "$NB" "$NBT"
 fi
