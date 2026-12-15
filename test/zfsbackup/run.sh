@@ -17274,7 +17274,7 @@ for _v in 16-08 8-16 tak; do
         arb5=bad; bad "ARB5 --rotate-beep=$_v" "rc=$rc" "$out" "$(cat "$ARR/c.conf")"
     fi
 done
-[ "$arb5" = ok ] && ok "ARB5 rotate_beep (REV-20261214-B16): 16-08, 8-16 and tak are refused with 'needs yes, no or hours HH-HH', the config untouched
+[ "$arb5" = ok ] && ok "ARB5 rotate_beep (REV-20261214-B16): 16-08, 8-16 and tak are refused with 'needs yes, no or hours HH-HH', the config untouched"
 # #R1 (a production host 2026-12-15): rotate_beep installed on a host that cannot beep said nothing.
 # Now the plan names what is missing and --install runs deploy.sh --enable-beep --yes (the stub);
 # a failed set-up is a WARNING with rc 1 (the replica stays installed). Control: a host that is
@@ -17332,7 +17332,7 @@ if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--source= names the datas
     ok "RCLI2 control: no installed section -- still refused without --source"
 else
     bad "RCLI2 no section" "rc=$rc" "$out"
-fi"
+fi
 rm -rf "$ARR"
 rm -rf "$CI4"
 fi   # --- koniec sekcji runreplicas ---
