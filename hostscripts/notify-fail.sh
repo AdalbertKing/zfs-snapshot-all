@@ -7,7 +7,8 @@
 #   daily      (default) queue it; alert-digest.sh sends one mail a day
 #   immediate  mail it right now, rate-limited per message via
 #              ZFS_ALERT_COOLDOWN. Recommended while bringing a host up.
-# A finding is reported through exactly one of the two paths, never both.
+# Either way the finding is queued (#D12): the queue is also the run statistics' event table.
+# immediate adds the mail at once; the digest still lists it.
 #
 # Why daily is the default: the immediate path's cooldown is keyed on the
 # MESSAGE, so every distinct finding keeps its own counter and two jobs failing
