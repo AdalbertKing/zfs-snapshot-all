@@ -17,6 +17,7 @@ REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # file and passes for the wrong reason -- which is exactly what it did the
 # first time it was written.
 GEN="${GEN:-$REPO/gen-cron.sh}"
+export QUIESCE_PVE_DIR=/nonexistent-pve   # #R3: the agent check reads no real guest config (R3a sets its own)
 LIB="${LIB:-$REPO/lib-cron.sh}"
 [ -r "$LIB" ] || { echo "cannot read lib-cron.sh at $LIB" >&2; exit 1; }
 
@@ -2584,6 +2585,23 @@ pl_conf "	quiesce      = auto"
 fo=$(for_run); frc=$?
 check "PLC7 control: the same section without passive freezes (-q on the snapget line)" "0:1" \
       "$frc:$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE ' -q( |$)')"
+
+# #R3 (a production host 2026-12-15): a freezing local source over a VM without the agent enabled
+# in its config is named at render, once per dataset (not per tier). VM 100 'agent: 0', VM 101
+# 'agent: enabled=1,fstrim_cloned_disks=1', VM 102 'agent: 1' only in a snapshot section, a
+# container 200 (no qemu-server conf). Control: quiesce off -> no warning.
+QA="$FOR/qa"; mkdir -p "$QA/bin" "$QA/pve/qemu-server"
+printf '#!/bin/sh\nprintf "%%s\\n" rpool/data rpool/data/vm-100-disk-0 rpool/data/vm-100-disk-1 rpool/data/vm-101-disk-0 rpool/data/vm-102-disk-0 rpool/data/subvol-200-disk-0\n' > "$QA/bin/zfs"; chmod +x "$QA/bin/zfs"
+printf 'cores: 2\nagent: 0\n' > "$QA/pve/qemu-server/100.conf"
+printf 'agent: enabled=1,fstrim_cloned_disks=1\n' > "$QA/pve/qemu-server/101.conf"
+printf 'cores: 1\n[snap1]\nagent: 1\n' > "$QA/pve/qemu-server/102.conf"
+pl_conf "	quiesce      = auto"
+fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "R3a quiesce=auto on a local source: VM 100 and 102 (no agent enabled) named once, 101 and the container not" "0|1|1" \
+      "$frc|$(printf '%s\n' "$fo" | grep -c 'quiesce is set, but VM 100 102 has no qemu-guest-agent enabled')|$(printf '%s\n' "$fo" | grep -c 'qemu-guest-agent enabled')"
+pl_conf ""
+fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "R3b control: no quiesce -> no agent warning" "0|0" "$frc|$(printf '%s\n' "$fo" | grep -c 'qemu-guest-agent')"
 
 # MONITOR LINE UNDER CRON'S LIMIT (Site-A pve2 -> pve1, 2026-10-25): one monitor group
 # lists every member dataset on ONE check-snap-age line; with long paths (or a remote
