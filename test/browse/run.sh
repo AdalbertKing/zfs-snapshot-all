@@ -69,7 +69,7 @@ SV="$D/snapdev_value"; SS="$D/snapdev_source"
 if [ -e "$D/per_ds" ]; then k="${last%%@*}"; k="${k//\//%}"; SV="$D/sdv.$k"; SS="$D/sds.$k"; fi
 case "$*" in
     "list -H -o name -t filesystem,volume") awk '{ print $1 }' "$D/datasets" ;;
-    "list -H -o name,type -r -- "*) awk -v x="$last" '$1 == x || index($1, x "/") == 1 { printf "%s\t%s\n", $1, $2 }' "$D/datasets" ;;
+    "list -H -p -o name,type,used,usedbysnapshots -r -- "*) awk -v x="$last" '$1 == x || index($1, x "/") == 1 { printf "%s\t%s\t%s\t%s\n", $1, $2, ($3 == "" ? 1048576 : $3), ($4 == "" ? 4096 : $4) }' "$D/datasets" ;;
     # migawki pod korzeniem (s1 kazdego datasetu); $D/nosnap = datasety BEZ migawek
     "list -H -t snapshot -o name -r -- "*)
         # (getline, nie NR == FNR: pusty pierwszy plik przelaczylby awk na drugi i wszystko bylo "bez migawek")
@@ -932,9 +932,23 @@ s = json.load(open(sys.argv[1], encoding="utf-8"))
 assert sorted(s["selectable"]) == ["p2/x", "tank/a", "tank/a/b"], s["selectable"]
 P
 [ -s "$D/spec.chk" ] && errs+=("wybieralne: $(cat "$D/spec.chk")")
-[ "$(cnt '^zfs list -H -o name,type -r -- ')" = 2 ] || errs+=("zfs list -r datasetow: $(cnt '^zfs list -H -o name,type -r -- ') razy, oczekiwano 2 (tank, p2)")
+[ "$(cnt '^zfs list -H -p -o name,type,used,usedbysnapshots -r -- ')" = 2 ] || errs+=("zfs list -r datasetow: $(cnt '^zfs list -H -p -o name,type,used,usedbysnapshots -r -- ') razy, oczekiwano 2 (tank, p2)")
 [ "$(cnt '^zfs list -H -t snapshot -o name -r -- ')" = 2 ] || errs+=("zfs list -r migawek: $(cnt '^zfs list -H -t snapshot -o name -r -- ') razy, oczekiwano 2")
 nolg '^zfs list -H -t snapshot -o name -d 1 '
+fin
+
+new_case "B23 drzewo Przegladaj ma rozmiar (used) i migawki (usedbysnapshots) przy kazdym datasecie, takze galezi; '-' = brak, nie 0"
+# Wlasciciel 2026-12-15 ("Zajętość"): dawniej "used": None przy kazdym datasecie drzewa.
+printf 'tank filesystem 900 0\ntank/a filesystem 700 200\ntank/a/b filesystem - -\n' >"$D/datasets"
+printf 'tank\n' >"$D/nosnap"; : >"$D/answers"; run_script
+rc0
+python3 - "$D/tree-spec.last" <<'P' >"$D/spec.chk" 2>&1
+import json, sys
+s = json.load(open(sys.argv[1], encoding="utf-8"))
+got = [(d["name"], d.get("used"), d.get("used_snap")) for d in s["datasets"]]
+assert got == [("tank", 900, 0), ("tank/a", 700, 200), ("tank/a/b", None, None)], got
+P
+[ -s "$D/spec.chk" ] && errs+=("rozmiary w spec drzewa: $(cat "$D/spec.chk")")
 fin
 
 echo "browse: PASS=$PASS FAIL=$FAIL"
