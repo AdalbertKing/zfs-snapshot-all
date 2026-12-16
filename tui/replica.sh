@@ -197,7 +197,7 @@ XARGS=(); B_XRAW=(); B_XPAIR=()
 prep_media() {   # <pula> <baza> -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = wstecz
     # P5 (właściciel 2026-10-09): bez pytań o nazwy -- pula nazywa się sama (<host>-<replika>
     # albo pula tej repliki), baza "replica" (kolejny dysk: baza repliki). Dysk pamiętany po ID puli (GUID).
-    local pool="$1" base="$2" items=() id sz model serial onit dev
+    local pool="$1" base="$2" items=() id sz model serial onit pg dev
     info "$(Tv 'Replika $NAME -- nośnik' '$NAME' "$NAME")" "$(T 'Szukam dysków, których nic nie używa...')"
     "$ZB" prepare-media --list >"$TMPD/disks.tsv" 2>"$TMPD/disks.err" || :
     # Dysk z pulą INNEJ repliki nie jest do formatowania -- ta sama reguła co na liście
@@ -205,12 +205,21 @@ prep_media() {   # <pula> <baza> -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = 
     # („UWAGA: ma pulę pve10-usb9”), jeden Enter od wyczyszczenia cudzej repliki.
     local others=""
     [ -s "$TMPD/rep.tsv" ] && others="$(awk -F'\t' -v n="$NAME" '$1!=n && $3!="-" {split($3,a,"/"); printf "|%s|", a[1]}' "$TMPD/rep.tsv")"
-    while IFS=$'\t' read -r id sz model serial onit; do
+    while IFS=$'\t' read -r id sz model serial onit pg; do
         [ -n "$id" ] || continue
         case "$onit" in zfs:*) case "$others" in *"|${onit#zfs:}|"*) continue ;; esac ;; esac
+        # B25 (wlasciciel 2026-12-16, lab .92): dysk zapisany juz w TEJ replice (ID puli w
+        # GUIDS) byl na liscie tylko z "UWAGA: ma pulę <pula>" -- nazywamy go wprost.
+        local _own=""
+        if [ "$onit" = "zfs:$pool" ] && [ -n "$GUIDS" ]; then
+            local _g
+            for _g in ${pg//,/ }; do case ",$GUIDS," in *",$_g,"*) _own="$_g" ;; esac; done
+        fi
         # #90 (lab 2026-12-03): a disk with a file system said only "ma: ext4" -- the same
         # warning as a pool: formatting erases it.
-        case "$onit" in -) onit="$(T 'pusty')" ;; zfs:*) onit="$(T 'UWAGA: ma pulę %s' "${onit#zfs:}")" ;; *) onit="$(T 'UWAGA: ma %s -- zostanie skasowany' "$onit")" ;; esac
+        if [ -n "$_own" ]; then onit="$(T 'UWAGA: dysk TEJ repliki, kasuje jej kopie; ID %s' "$_own")"
+        else case "$onit" in -) onit="$(T 'pusty')" ;; zfs:*) onit="$(T 'UWAGA: ma pulę %s' "${onit#zfs:}")" ;; *) onit="$(T 'UWAGA: ma %s -- zostanie skasowany' "$onit")" ;; esac
+        fi
         items+=("$id" "$(clip_label "$sz  $model  $serial  ($onit)" $((W - 12)))")
     done <"$TMPD/disks.tsv"
     if [ "${#items[@]}" -eq 0 ]; then
