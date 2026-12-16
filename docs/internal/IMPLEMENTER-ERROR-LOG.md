@@ -161,7 +161,7 @@ check every known collector's `clients/*.conf` for a `src` naming this host.
 commit: `git status --short`, then `git add <each intended file>`, then
 `git diff --cached --stat` read against what the change is supposed to touch.
 
-*Evidence: E82, E87.*
+*Evidence: E82, E87, E179 (`git commit -am` on a negative-control branch).*
 
 ### R14 — In a live window, read where the focus is before pressing Enter
 
@@ -214,7 +214,7 @@ A guard in front of an irreversible step refuses on its own failure, and a value
 written into a cron line is checked against a whitelist of characters, from the first
 version -- not after the review.
 
-*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`), E176 (a fourth time: a Python script saved to the scratchpad and run as a file, which the hook does not see), E177 (`sed -i` on three call sites the same day), E178 (whole suites after every edit of one section; `sed -i` on tests).*
+*Evidence: E123, E124, E131, E141, E146 (the same Python patch four days later), E150 (a third time, about twenty patches in one session; now refused by the hook), E152 (`sed` with backslashes broke a line of `zfs-backup.sh`), E176 (a fourth time: a Python script saved to the scratchpad and run as a file, which the hook does not see), E177 (`sed -i` on three call sites the same day), E178 (whole suites after every edit of one section; `sed -i` on tests), E179 (about ten `sed -i` with backslashes on code and tests, section 1 not read).*
 
 ### R17 — On production a test has no lasting effect; on the lab it does not nest ZFS
 
@@ -2400,6 +2400,23 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E179 — `sed -i` on code and tests again; `git commit -am` on a negative-control branch took the docs (2026-12-16, R16.4 and R13, repeat)
+
+**Genesis.** B24/B25 (#S3). Section 1 was not read before the round. About ten `sed -i`
+replacements with backslashes: in `tui/zfs-tui.py` (run_rank, run_failed, the fold count),
+in `test/zfsbackup/run.sh` (expected-output lines) and in `test/tui/run.sh` (a grep pattern). Two of them
+did not apply and needed a second pass. Then the negative control: `git switch -c s3b-negctl`,
+`git restore` of the code files, `git commit -am`. `-a` also took five uncommitted docs files
+of the real branch. They left with the throwaway commit, and `git switch` back showed a clean tree.
+
+**Cause.** Speed over the rule. `-a` is "stage everything modified", the same failure as
+`git add .`, in a commit flag.
+
+**Rule.** R16.4 and R13, unchanged. A negative-control commit names its files
+(`git commit <files>`), and the working tree is clean, or its changes are committed, before
+`git switch -c`. Nothing was lost: `git restore --source=<negctl sha>` brought the five files
+back, checked with `git diff --stat`.
 
 ### E178 — whole suites in every round of B13 and B12; `sed -i` on tests again (2026-12-12, R5 of section 1, R16.4, repeat)
 

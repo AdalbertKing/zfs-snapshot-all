@@ -619,7 +619,7 @@ jest wymieniona w planie i w oknie Del na F6 i nie jest przerywana: dobiega do k
 czasu zachowuje własne rekordy biegu.
 
 **Kopii na nośniku pakiet nie kasuje** — nie ma na to osobnego czasownika. Dysk
-czyści się formatowaniem: w GUI zmiana repliki -> „Dodaj dysk".
+czyści się formatowaniem: w GUI, przy replice wymiennej, okno repliki na F6 -> klawisz `a` („Dodaj dysk"), albo `e` -> „Dodaj dysk".
 
 ## 11. Pułapki
 
