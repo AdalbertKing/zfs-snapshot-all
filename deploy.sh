@@ -5324,7 +5324,7 @@ do_uninstall() {
     beep_file_ours "$(beep_file_path)" && files+=("$(beep_file_path)")
     # pairing: deploy.sh's outdir for peer packages (they carry keys); zfs-snap:
     # lib-zfs-snap.sh's link-tuning cache (both found left behind, lab 2026-11-05).
-    dirs=("$qallow" "$etc_dir" "$scripts/pairing" "${UNINSTALL_LINKTUNE_DIR:-/var/lib/zfs-snap}" "${ALERT_SHARED_DIR:-/var/lib/zfs-snapshot-all}" "${CRON_INVENTORY_DIR:-/var/lib/zfs-snapshot-all-inventory}" "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}" "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}")
+    dirs=("$qallow" "$etc_dir" "$scripts/pairing" "${UNINSTALL_LINKTUNE_DIR:-/var/lib/zfs-snap}" "${ALERT_SHARED_DIR:-/var/lib/zfs-snapshot-all}" "${CRON_INVENTORY_DIR:-/var/lib/zfs-snapshot-all-inventory}" "${GROWTH_VERDICTS_DIR:-/var/lib/zfs-growth-verdicts}" "${UPDATE_STATE_DIR:-/root/.zfs-snapshot-all-update-state}" "${PAUSE_STATE_DIR:-/root/.zfs-snapshot-all-pause-state}")
 
     log "PLAN (--uninstall) on $(hostname):"
     log "  cron: the $CRON_HOST_BLOCK and zfs-backup-managed blocks of root$(for acct in $accounts; do printf ', %s' "$acct"; done)"

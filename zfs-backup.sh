@@ -8918,7 +8918,7 @@ cmd_growth_known() {
 # host key -- load_client_and_connection, as fetch_committed_scope reads the source's scope).
 # Records are read field by field, never sourced here. Output: the file, as the source wrote it;
 # the guard validates every line. Any failure: rc != 0 and the reason on stderr.
-GROWTH_VERDICTS_FILE=/var/lib/zfs-snapshot-all/growth-verdicts.tsv
+GROWTH_VERDICTS_FILE=/var/lib/zfs-growth-verdicts/verdicts.tsv
 cmd_growth_verdicts() {
     local ds="${1:-}" f m hit=""
     [ "$#" -eq 1 ] && [[ "$ds" =~ ^[A-Za-z0-9_.:/-]+$ ]] || die "growth-verdicts: DATASET (one local dataset name)"

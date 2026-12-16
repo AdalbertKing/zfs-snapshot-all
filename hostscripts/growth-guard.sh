@@ -75,7 +75,9 @@ GENCRON="${ZFS_GUARD_GENCRON:-${_zb:+$(dirname "$_zb")/gen-cron.sh}}"
 # #A5 step 2 (D4, REV-20261216-B30): zfs-backup.sh of the same checkout reads a source's
 # verdicts (verb growth-verdicts); the verdicts of THIS host go to VERDICTS.
 BACKUP="${ZFS_GUARD_BACKUP:-${_zb:-/root/scripts/zfs-snapshot-all/zfs-backup.sh}}"
-VERDICTS="${ZFS_GROWTH_VERDICTS:-/var/lib/zfs-snapshot-all/growth-verdicts.tsv}"
+# Its own root directory, 0755: NOT /var/lib/zfs-snapshot-all (2775, group zfsalert, which holds
+# a non-root account -- a member could replace the file and silence a collector).
+VERDICTS="${ZFS_GROWTH_VERDICTS:-/var/lib/zfs-growth-verdicts/verdicts.tsv}"
 CONFHOST="${ZFS_GUARD_CONFHOST:-$(hostname -s 2>/dev/null || hostname)}"
 TRUSTUID="${ZFS_GUARD_TRUST_UID:-0}"   # właściciel zaufanych plików; suita ustawia swoje uid
 STATE="${ZFS_GROWTH_STATE:-/var/lib/zfs-snapshot-all/growth-guard}"
@@ -628,7 +630,8 @@ src_verdict() {
         END {
             if (bad || ran == "") { print "bad"; exit }
             cur = g; k = 0; cap = -1; mn = -1; known = 0; ids = ""
-            while (cur != pg) {
+            # GUIDs are 64-bit: compared and keyed as text ("" forces it), never as doubles.
+            while ((cur "") != (pg "")) {
                 if (!(cur in S)) { print "missing\t" ran; exit }
                 if (V[cur] == "none") { print "none\t" ran; exit }
                 if (V[cur] ~ /^known:/) {
@@ -669,11 +672,15 @@ src_verdict() {
 # proved it; its cap and least share of new data go along) or none. No mail: the collector that
 # sees the replica decides. The file: "# ran <start of this run>", then end guid, start guid,
 # dataset, verdict, L, cap, min_new, end time; lines of the last 8 days; written whole and
-# renamed, 0644 (zvol names and GUIDs, which zfs list shows to any user anyway).
+# renamed, 0644 (zvol names and GUIDs, which zfs list shows to any user anyway), in a directory
+# only root may write (checked each run): a non-root account must not forge a verdict.
 src_write() {
-    local now z n g c lr pn pg pc plr hit L dlr v cap mn prev
+    local now z n g c lr pn pg pc plr hit L dlr v cap mn prev vd t
     now="$(date +%s)"
     use_src "" ""
+    vd="$(dirname "$VERDICTS")"
+    [ -d "$vd" ] || mkdir -m 0755 "$vd" 2>/dev/null
+    trusted_path "$vd" || { err "nie ufam katalogowi werdyktów #A5 $vd (właściciel inny niż root albo zapisywalny dla grupy/innych)"; return; }
     : > "$WORK/vn"; : > "$WORK/vo"; : > "$WORK/zv"
     [ -r "$VERDICTS" ] && awk -F'\t' -v lim=$((now - 8 * 86400)) 'NR > 1 && NF == 8 && $1 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ && $8 + 0 >= lim' "$VERDICTS" > "$WORK/vo"
     if command -v qm > /dev/null 2>&1; then
@@ -689,7 +696,7 @@ src_write() {
         while IFS=$'\t' read -r n g c lr; do
             [[ "$g" =~ ^[0-9]+$ && "$c" =~ ^[0-9]+$ ]] || { err "zły wiersz migawki w $z (werdykty #A5)"; break; }
             if [ -n "$prev" ] && [ "$c" -ge $((now - 2 * 86400)) ] \
-               && ! awk -F'\t' -v k="$g" '$1 == k { f = 1; exit } END { exit !f }' "$WORK/vo" "$WORK/vn"; then
+               && ! awk -F'\t' -v k="$g" '($1 "") == (k "") { f = 1; exit } END { exit !f }' "$WORK/vo" "$WORK/vn"; then
                 IFS=$'\t' read -r pn pg pc plr <<< "$prev"
                 hit="$(awk -v k="$pg-$g" '$1 == k { print $2; exit }' "$STATE/cache" 2>/dev/null)"
                 if [ -n "$hit" ]; then L="$hit"
@@ -704,9 +711,11 @@ src_write() {
             prev="$n	$g	$c	$lr"
         done < "$WORK/vs"
     done < "$WORK/zv"
-    { printf '# ran %s\n' "$RUN0"; cat "$WORK/vo" "$WORK/vn"; } > "$VERDICTS.tmp" 2>/dev/null \
-        && chmod 0644 "$VERDICTS.tmp" && mv -f "$VERDICTS.tmp" "$VERDICTS" \
-        || err "nie da się zapisać werdyktów #A5 do $VERDICTS"
+    if t="$(mktemp "$vd/.verdicts.XXXXXX" 2>/dev/null)" \
+       && { printf '# ran %s\n' "$RUN0"; cat "$WORK/vo" "$WORK/vn"; } > "$t" && chmod 0644 "$t" && mv -f "$t" "$VERDICTS"; then :
+    else
+        [ -n "${t:-}" ] && rm -f "$t"; err "nie da się zapisać werdyktów #A5 do $VERDICTS"
+    fi
 }
 
 # Owner 2026-12-16 ("Tak", to keeping the features of each pair, to build signatures of the
@@ -847,8 +856,6 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     [ "$PLAN" -eq 1 ] && [ "$shown" -eq 0 ] && echo "$ds: brak nowych przyrostów od ostatniego sprawdzenia"
 done < "$WORK/ds"
 
-# B30: this host's verdicts for its own Windows VM disks (a collector of its replicas reads them).
-[ "$PLAN" -eq 0 ] && src_write
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/defer" ] && tail -n 2000 "$STATE/defer" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/defer"
 [ "$PLAN" -eq 0 ] && tail -n 5000 "$STATE/cache" > "$WORK/c" 2>/dev/null && cat "$WORK/c" > "$STATE/cache"
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/known" ] && tail -n 2000 "$STATE/known" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/known"
@@ -865,6 +872,10 @@ Strażnik niczego nie zatrzymał (tylko alarm). Sprawdź, co się dzieje na tym 
         for g in $alarm_guids; do printf '%s\n' "$g" >> "$STATE/seen"; done
     fi
 fi
+# B30: this host's verdicts for its own Windows VM disks (a collector of its replicas reads
+# them) -- after the alarm mail, so guest queries never delay it; before the error mail, which
+# reports their failures too.
+[ "$PLAN" -eq 0 ] && src_write
 if [ -n "$errs" ]; then
     rc=1
     alert "$HOST: strażnik przyrostu NIE działa w całości" "Nie dało się sprawdzić części datasetów -- dla nich nie ma ochrony:$errs"
