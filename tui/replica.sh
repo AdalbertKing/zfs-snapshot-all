@@ -615,56 +615,19 @@ one_allows() {   # <krok> -> 0, gdy krok należy do pozycji wybranej z listy
     esac
     return 1
 }
-# #S3 pkt 4 (właściciel 2026-12-16, Salamon: "zbyt ukryte w menu, powinno być wyżej"): dodanie
-# i usunięcie dysku wymiennej repliki to dwie funkcje, wołane z kroku Nośnik (W12), z karty
-# zmiany (pozycje pod kreską) i wprost z okna repliki F6 (klawisze a / u, DISK_DO). Zmieniają
-# tylko listę ID (GUIDS); zapis jak zawsze przez plan i Uruchom.
-disk_del() {   # -> 0 dysk wypisany z GUIDS, 1 Wstecz
-    local cur="${DST%%/*}" g menu=()
-    for g in ${GUIDS//,/ }; do
-        menu+=("$g" "$(T 'dysk ID %s' "$g")$([ "$g" = "$(guid_of_pool "$cur")" ] && T '  (teraz podłączony)')")
-    done
-    wt --title "$(Tv 'Replika $NAME -- usuń dysk' '$NAME' "$NAME")" --ok-button "$(T Usuń)" --cancel-button "$(T Wstecz)" --notags \
-       --menu "$(T 'Który dysk przestaje należeć do repliki? Dane na nim ZOSTAJĄ;\npodłączony później będzie odrzucony jako obcy.')" "$(fit $((${#menu[@]} / 2 + 4)))" "$W" "$((${#menu[@]} / 2))" \
-       "${menu[@]}" || return 1
-    g="$WT_OUT"; GUIDS="$(printf '%s' ",$GUIDS," | sed "s/,$g,/,/; s/^,//; s/,\$//")"
-    return 0
-}
-disk_add() {   # -> 0 nowy dysk sformatowany i dopisany do GUIDS, 1 Wstecz
-    local cur="${DST%%/*}" g
-    # Replika sprzed zapisu ID (P5) ma pustą listę: dopisane byłoby TYLKO nowe ID,
-    # a jej stary dysk zostałby odrzucony jako obcy (W11, pve9b 2026-10-11).
-    if [ -z "$GUIDS" ]; then
-        g="$(guid_of_pool "$cur")"
-        if [ -n "$g" ]; then
-            add_guid "$g"
-        else
-            wt --title "$(T 'Obecny dysk nie jest zapisany')" --yes-button "$(T Dalej)" --no-button "$(T Wstecz)" \
-               --yesno "$(Tv 'Replika '\''$NAME'\'' nie ma jeszcze zapisanych ID dysków, a jej obecny dysk jest odłączony.\nPo dodaniu nowego dysku stary będzie odrzucany jako obcy -- dodasz go, gdy go podłączysz\n(zmiana repliki, nośnik, wybór obecnego dysku).' '$NAME' "$NAME")" 11 "$W" || return 1
-        fi
-    fi
-    prep_media "$cur" "${DST#*/}" || return 1
-    add_guid "$PREP_GUID"
-    wt --title "$(T 'Kolejny dysk gotowy')" --msgbox "$(Tv 'Dysk dopisany do repliki '\''$NAME'\'' (ID puli $PREP_GUID).\nDyski są równorzędne: replika kopiuje na ten, który jest podłączony.\nPodłączaj JEDEN naraz. Zapisze się po kliknięciu Uruchom w planie.\nKopia na ten dysk ruszy o porze z harmonogramu; uruchamianie po włożeniu (jeśli włączone) zadziała przy następnym włożeniu dysku.' '$NAME' "$NAME" '$PREP_GUID' "$PREP_GUID")" 13 "$W"
-    return 0
-}
-# E-1 (kampania 2026-10-22): ta sama karta co zmiana relacji (U65) -- nazwa w nagłówku,
-# zmieniona pozycja z '*' i "[zmiana]", pod kreską tylko akcje, licznik przy zapisie,
-# Wstecz przy zmianach pyta. Stan wyjściowy zapamiętany raz: przy pierwszej karcie albo
-# przed czynnością DISK_DO (#S3 pkt 4), żeby karta po Wstecz w planie znała zmianę.
-sig() { case "$1" in
-    zrodla) printf '%s|%s' "$SRCS" "${XARGS[*]-}" ;; dysk) printf '%s|%s|%s' "$PASSIVE" "$KEEP" "$VAC" ;;
-    nosnik) printf '%s|%s|%s' "$DST" "$MEDIA" "$GUIDS" ;; kiedy) printf '%s' "$SCHED" ;;
-    onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; wymiana) printf '%s' "$ROT" ;; pisk) printf '%s' "$BEEP" ;; esac; }
-sig_init() {
-    local n
-    [ -z "${O_SIG_SET:-}" ] || return 0
-    for n in zrodla dysk nosnik kiedy onins silnik wymiana pisk; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
-    O_SIG_SET=1
-}
 edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
     local n _src np
-    sig_init
+    # E-1 (kampania 2026-10-22): ta sama karta co zmiana relacji (U65) -- nazwa w nagłówku,
+    # zmieniona pozycja z '*' i "[zmiana]", pod kreską tylko akcje, licznik przy zapisie,
+    # Wstecz przy zmianach pyta. Stan wyjściowy zapamiętany przy pierwszym wejściu.
+    sig() { case "$1" in
+        zrodla) printf '%s|%s' "$SRCS" "${XARGS[*]-}" ;; dysk) printf '%s|%s|%s' "$PASSIVE" "$KEEP" "$VAC" ;;
+        nosnik) printf '%s|%s|%s' "$DST" "$MEDIA" "$GUIDS" ;; kiedy) printf '%s' "$SCHED" ;;
+        onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; wymiana) printf '%s' "$ROT" ;; pisk) printf '%s' "$BEEP" ;; esac; }
+    if [ -z "${O_SIG_SET:-}" ]; then
+        for n in zrodla dysk nosnik kiedy onins silnik wymiana pisk; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
+        O_SIG_SET=1
+    fi
     ch() { local o="O_SIG_$1"; [ "$(sig "$1")" != "${!o}" ]; }
     rp_row() {   # <tag> <nazwa> <wartość>
         CARD_TAGS+=("$1"); CARD_FIXED+=(0)
@@ -688,15 +651,9 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         if [ "$MEDIA" = removable ]; then rp_row pisk "$(T 'Pisk przy dysku')" "$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"
         elif ch pisk; then np=$((np + 1)); fi
         rp_row silnik "$(T 'Silnik')" "$(T 'historia: %s' "$(eng_hist_words "$HIST")")"
-        CARD_ACT_TAGS=(zapisz)
+        CARD_ACT_TAGS=(zapisz restart)
         if [ "$np" -gt 0 ]; then CARD_ACT_LABELS=("$(Tv 'ZAPISZ ZMIANY ($np) -- najpierw plan do potwierdzenia' '$np' "$np")")
         else CARD_ACT_LABELS=("$(T 'Zapisz zmiany (brak zmian)')"); fi
-        # #S3 pkt 4: dysk dodaje się i usuwa z tej karty, nie dwa poziomy niżej (Nośnik).
-        if [ "$MEDIA" = removable ] && [ -n "$DST" ]; then
-            CARD_ACT_TAGS+=(dodaj); CARD_ACT_LABELS+=("$(T 'Dodaj dysk (podłączony zostanie sformatowany)')…")
-            case "$GUIDS" in *,*) CARD_ACT_TAGS+=(usun); CARD_ACT_LABELS+=("$(T 'Usuń dysk z repliki (dane na nim zostają)')…") ;; esac
-        fi
-        CARD_ACT_TAGS+=(restart)
         CARD_ACT_LABELS+=("$(T 'Zacznij od nowa na tym dysku (pełna kopia)…')")
         # #46b (właściciel 2026-11-29): przerwanie kopii, która wisi; plan mówi, czy coś biegnie.
         CARD_ACT_TAGS+=(stop)
@@ -706,7 +663,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             CARD_ACT_TAGS+=(scrub)
             CARD_ACT_LABELS+=("$(T 'Sprawdź dysk teraz (zpool scrub)…')")
         fi
-        card_menu "$(Tv 'Edycja: $NAME' '$NAME' "$NAME")" "$(Tv 'replika $NAME   kolektor $(hostname)\nCo zmienić? Zapis dopiero w "Zapisz zmiany".' '$NAME' "$NAME" '$(hostname)' "$(hostname)")" "${LAST_ITEM:-zrodla}" "$(T Wstecz)" || {
+        card_menu "$(Tv 'Zmiana repliki $NAME' '$NAME' "$NAME")" "$(Tv 'replika $NAME   kolektor $(hostname)\nCo zmienić? Zapis dopiero w "Zapisz zmiany".' '$NAME' "$NAME" '$(hostname)' "$(hostname)")" "${LAST_ITEM:-zrodla}" "$(T Wstecz)" || {
             if [ "$np" -gt 0 ]; then
                 wt --title "$(T 'Porzucić zmiany?')" --yes-button "$(T Porzuć)" --no-button "$(T Wstecz)" --defaultno \
                    --yesno "$(Tv 'Na liście czeka zmian: $np. Wyjść bez zapisu?' '$np' "$np")" 8 "$W"
@@ -722,8 +679,6 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             kiedy)  ONE=kiedy; step=5; return 0 ;;
             zapisz) ONE=zapisz; trig_calc; step=6; return 0 ;;
             onins)  [ "$ONINS" = yes ] && ONINS=no || ONINS=yes ;;
-            dodaj) disk_add || : ;;
-            usun) disk_del || : ;;
             wymiana) rot_ask || : ;;
             pisk) beep_ask || : ;;
             silnik) replica_engine || : ;;
@@ -794,20 +749,7 @@ if [ "$EDIT" -eq 1 ]; then
     basket_from_replica; basket_xargs
     # Próg ostrzeżenia repliki "po włożeniu" zostaje, gdy "Kiedy" nie jest ruszane.
     [ "$SCHED" = on-insert ] && case "${CURWARN:-}" in *d) MONDAYS="${CURWARN%d}" ;; esac
-    # #S3 pkt 4: klawisz a / u w oknie repliki F6 (DISK_DO=add|del) -- od razu ta jedna
-    # czynność, potem plan; Wstecz w planie wraca na kartę zmiany, jak zawsze.
-    case "${DISK_DO:-}" in
-        add|del)
-            if [ "$MEDIA" != removable ] || { [ "$DISK_DO" = del ] && case "$GUIDS" in *,*) false ;; *) true ;; esac; }; then
-                wt --title "$(Tv 'Replika $NAME' '$NAME' "$NAME")" --msgbox "$([ "$MEDIA" != removable ] && T 'Replika ma nośnik stały: dysków się nie dodaje ani nie usuwa.' || T 'Replika ma jeden dysk; ostatniego się nie usuwa (to Usuń replikę).')" 9 "$W"
-                clear 2>/dev/null; wt_end_nochange "$(T 'Replika: przerwane, nic nie zmieniono')"; exit 1
-            fi
-            sig_init
-            if [ "$DISK_DO" = add ]; then disk_add; else disk_del; fi || {
-                clear 2>/dev/null; wt_end_nochange "$(T 'Replika: przerwane, nic nie zmieniono')"; exit 1; }
-            ONE=zapisz; trig_calc; step=6 ;;
-        *) edit_menu ;;
-    esac
+    edit_menu
 fi
 while :; do
     geom
@@ -990,8 +932,36 @@ PYEOF
             prep_media "$np" replica || continue
             DST="$PREP_DST"; GUIDS=""; add_guid "$PREP_GUID"; step=5; continue
         fi
-        if [ "$pool" = __del__ ]; then disk_del || :; continue; fi
-        if [ "$pool" = __add__ ]; then disk_add || continue; step=5; continue; fi
+        if [ "$pool" = __del__ ]; then
+            LE_ITEMS=(); g=""
+            for g in ${GUIDS//,/ }; do LE_ITEMS+=("$g"); done
+            menu=()
+            for g in "${LE_ITEMS[@]}"; do
+                menu+=("$g" "$(T 'dysk ID %s' "$g")$([ "$g" = "$(guid_of_pool "$cur")" ] && T '  (teraz podłączony)')")
+            done
+            wt --title "$(Tv 'Replika $NAME -- usuń dysk' '$NAME' "$NAME")" --ok-button "$(T Usuń)" --cancel-button "$(T Wstecz)" --notags \
+               --menu "$(T 'Który dysk przestaje należeć do repliki? Dane na nim ZOSTAJĄ;\npodłączony później będzie odrzucony jako obcy.')" "$(fit $((${#menu[@]} / 2 + 4)))" "$W" "$((${#menu[@]} / 2))" \
+               "${menu[@]}" || continue
+            g="$WT_OUT"; GUIDS="$(printf '%s' ",$GUIDS," | sed "s/,$g,/,/; s/^,//; s/,\$//")"
+            continue
+        fi
+        if [ "$pool" = __add__ ]; then
+            # Replika sprzed zapisu ID (P5) ma pustą listę: dopisane byłoby TYLKO nowe ID,
+            # a jej stary dysk zostałby odrzucony jako obcy (W11, pve9b 2026-10-11).
+            if [ -z "$GUIDS" ]; then
+                g="$(guid_of_pool "$cur")"
+                if [ -n "$g" ]; then
+                    add_guid "$g"
+                else
+                    wt --title "$(T 'Obecny dysk nie jest zapisany')" --yes-button "$(T Dalej)" --no-button "$(T Wstecz)" \
+                       --yesno "$(Tv 'Replika '\''$NAME'\'' nie ma jeszcze zapisanych ID dysków, a jej obecny dysk jest odłączony.\nPo dodaniu nowego dysku stary będzie odrzucany jako obcy -- dodasz go, gdy go podłączysz\n(zmiana repliki, nośnik, wybór obecnego dysku).' '$NAME' "$NAME")" 11 "$W" || continue
+                fi
+            fi
+            prep_media "$cur" "${DST#*/}" || continue
+            add_guid "$PREP_GUID"
+            wt --title "$(T 'Kolejny dysk gotowy')" --msgbox "$(Tv 'Dysk dopisany do repliki '\''$NAME'\'' (ID puli $PREP_GUID).\nDyski są równorzędne: replika kopiuje na ten, który jest podłączony.\nPodłączaj JEDEN naraz. Zapisze się po kliknięciu Uruchom w planie.\nKopia na ten dysk ruszy o porze z harmonogramu; uruchamianie po włożeniu (jeśli włączone) zadziała przy następnym włożeniu dysku.' '$NAME' "$NAME" '$PREP_GUID' "$PREP_GUID")" 13 "$W"
+            step=5; continue
+        fi
         if [ "$pool" = "$cur" ]; then
             d="$DST"
         else

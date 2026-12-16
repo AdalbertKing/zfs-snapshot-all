@@ -5191,9 +5191,7 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
     if r.get("media") == "removable":
         _rv = (r.get("rotate_every") or "").strip()
         if not _rv:
-            # #S3 pkt 5 (Salamon 2026-12-15): samo "nie pilnowana" nie mowilo, co to i jak wlaczyc.
-            pairs.append((_(u"Wymiana dysku"), _(u"nie pilnowana -- po włączeniu (e, Wymiana dysku) przyjdzie "
-                                                 u"mail, gdy ten sam dysk jest w użyciu dłużej niż zadany czas")))
+            pairs.append((_(u"Wymiana dysku"), _(u"nie pilnowana")))
         else:
             _rs = r.get("rotation_since") or ""
             pairs.append((_(u"Wymiana dysku"), (_(u"co %s; obecny dysk w użyciu od %s") % (_rv, dshow(_rs))) if _rs
@@ -7563,13 +7561,6 @@ class UI(object):
                 n = self.window[1]["replica"]
                 self.window, self.scroll = None, 0
                 return self.run_dialog([self.zb(), "add-replica", n, "--ask"]) or "stay"
-            elif k in ("a", "u") and self.window[0] == "panel" and self.window[1].get("replica") \
-                    and k in (self.window[1].get("disks") or ""):
-                # #S3 pkt 4: dodaj / usun dysk wprost z okna repliki -- ta jedna czynnosc, potem plan.
-                n = self.window[1]["replica"]
-                self.window, self.scroll = None, 0
-                return self.run_dialog([self.zb(), "add-replica", n, "--ask"],
-                                       env={"DISK_DO": "add" if k == "a" else "del"}) or "stay"
             elif k == "d" and self.window[0] == "relacja" and self.window[1].get("kind") == "relation" \
                     and finish_argv(self.window[1].get("rel") or {}):
                 # DOKONCZ (paczka A finiszu, 2026-10-18): relacja, ktora nie jest aktywna,
@@ -7886,17 +7877,7 @@ class UI(object):
         rp = (self.data.replicas or {}).get("replicas", [])[c]
         return {"kind": "panel", "name": _(u"nośnik %s") % rp.get("name"),
                 "pairs": replica_detail_pairs(rp, ch, replica_stats_row(self.data, rp.get("name")), self.data.failed("stats")),
-                "replica": rp.get("name"), "orphans": len(rp.get("orphans") or []),
-                "disks": replica_disk_keys(rp)}
-
-
-def replica_disk_keys(rp):
-    """#S3 pkt 4 (wlasciciel 2026-12-16, Salamon: "zbyt ukryte w menu"): klawisze dysku w oknie
-    repliki. Tylko wymienna (jak kolumna Dysk: wszystko poza "fixed"); 'u' tylko przy dwoch
-    dyskach lub wiecej (ostatniego sie nie usuwa)."""
-    if (rp.get("media") or "") == "fixed":
-        return ""
-    return "au" if len([x for x in (rp.get("media_guids") or "").split(",") if x]) > 1 else "a"
+                "replica": rp.get("name"), "orphans": len(rp.get("orphans") or [])}
 
 
 def relation_window_lines_dispatch(ui, obj, width):
@@ -8010,10 +7991,7 @@ def _ui_render(self, width, height):
         else:
             foot = _(u"Esc zamyka   strzałki/PgUp/PgDn przewijają")
             if obj.get("replica"):
-                # #S3 pkt 5: "e edycja" stylem stopki listy (Ins nowa, Del usuń); pkt 4: a / u.
-                dk = obj.get("disks") or ""
-                foot = _(u"e edycja") + (_(u"   a dodaj dysk") if "a" in dk else u"") + \
-                    (_(u"   u usuń dysk") if "u" in dk else u"") + _(u"   Esc zamyka   strzałki/PgUp/PgDn przewijają")
+                foot = _(u"e zmienia replikę   Esc zamyka   strzałki/PgUp/PgDn przewijają")
             if obj.get("template"):
                 foot = _(u"e zmienia szablon   Esc zamyka   strzałki/PgUp/PgDn przewijają")
             if obj.get("kind") == "relation":
@@ -8073,7 +8051,7 @@ UI.render = _ui_render_final
 # Litery i cyfry, ktore petla curses zamienia na klawisz -- ale TYLKO w oknie
 # na wierzchu (potwierdzenie: 't', 'e', 'q'; przewijanie: 'j', 'k'). Bez okna
 # kazdy drukowalny znak jest tekstem linii polecen.
-LETTER_KEYS = {ord("q"): "q", ord("j"): "j", ord("k"): "k", ord("t"): "t", ord("e"): "e", ord("d"): "d", ord("w"): "w", ord("s"): "s", ord("c"): "c", ord("a"): "a", ord("u"): "u",
+LETTER_KEYS = {ord("q"): "q", ord("j"): "j", ord("k"): "k", ord("t"): "t", ord("e"): "e", ord("d"): "d", ord("w"): "w", ord("s"): "s", ord("c"): "c",
                ord("?"): "F1", ord("h"): "F1"}
 
 

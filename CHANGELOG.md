@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Adding and removing a replica disk from the replica window (REV-20261216-B25)
+
+- F6 replica window: `e edycja` / `e edit` (was "e zmienia replikę"); for a removable replica
+  `a` adds a disk and `u` removes one (only with two disks or more). The key runs that one
+  action and then the plan. They were two levels down: change → Nośnik → removable.
+- The change card is titled `Edycja: NAZWA` / `Edit: NAME` and lists `Dodaj dysk` and `Usuń dysk`
+  at the first level (under the line). The Nośnik step keeps them.
+- Disk swap, when not watched, says what watching gives and where to turn it on.
+
 ### A replica run without its disk is "no disk", not OK (REV-20261216-B24)
 
 - `job-stats --runs`: a replica copy run whose media gate wrote `SKIPPED: medium ... is not here`
