@@ -349,62 +349,26 @@ vm_of() {
     [ "$own" -eq 1 ] || { KV_NOTE="$dsn to nie dysk VM $id na tym hoście"; return 1; }
     KV_ID="$id"
 }
-# guest_ps <vm> <powershell>: runs it in the guest. PowerShell strings only in single
+# guest_ps <vm> <powershell> -> KQ_RAW (qm's JSON) or 1. PowerShell strings only in single
 # quotes: Windows takes double quotes off a command line, and -Command joins its arguments.
-#   qm's stdout goes to $WORK/kq.out as bytes, its stderr to $WORK/kq.err (note text only),
-#   the exit of timeout/qm to KQ_RC.
 guest_ps() {
-    timeout 150 qm guest exec "$1" --timeout 120 -- powershell.exe -NoProfile -NonInteractive -Command "$2" \
-        </dev/null >"$WORK/kq.out" 2>"$WORK/kq.err"
+    KQ_RAW="$(timeout 150 qm guest exec "$1" --timeout 120 -- powershell.exe -NoProfile -NonInteractive -Command "$2" </dev/null 2>&1)"
     KQ_RC=$?
 }
-kq_note() {   # what came back, for the note: stderr, then stdout, 80 characters
-    { cat "$WORK/kq.err" "$WORK/kq.out"; } 2>/dev/null | tr -d '\000' | tr -s '\n\r\t ' ' ' | cut -c1-80
-}
-# The answer is one complete JSON document (REV-20261216-B28, design item 9, ruling
-# ACCEPTED 4091f8f4): strict UTF-8, no duplicate key at any depth, no NaN/Infinity, no
-# trailing data; a top-level object with exited the integer 1 and exitcode the integer 0
-# (type int: true and "0" are refused), no signal, every *-truncated false or the integer 0,
-# out-data a string. "count" prints the count only when the whole decoded out-data is
-# KNOWN=<1-7 digits> plus the line end -- matched here, before any shell substitution
-# could strip a line break or a NUL. "data" prints out-data. Any other answer exits non-zero.
-GUEST_PY='
-import sys, json, re
-def pairs(p):
-    d = {}
-    for k, v in p:
-        if k in d:
-            raise ValueError("duplicate key")
-        d[k] = v
-    return d
-def const(c):
-    raise ValueError("constant")
-def isint(v, n):
-    return type(v) is int and v == n
-o = json.loads(sys.stdin.buffer.read().decode("utf-8"), object_pairs_hook=pairs, parse_constant=const)
-if type(o) is not dict or not isint(o.get("exited"), 1) or not isint(o.get("exitcode"), 0):
-    sys.exit(3)
-if "signal" in o:
-    sys.exit(4)
-for k, v in o.items():
-    if k.endswith("-truncated") and not (v is False or isint(v, 0)):
-        sys.exit(5)
-d = o.get("out-data")
-if type(d) is not str:
-    sys.exit(6)
-if sys.argv[1] == "count":
-    m = re.fullmatch("KNOWN=([0-9]{1,7})\r?\n?", d)
-    if not m:
-        sys.exit(7)
-    d = m.group(1)
-sys.stdout.write(d)
-'
-# guest_out <count|data> -> KQ_DATA, or 1: qm failed, no python3, or the parser refused.
+# guest_out -> KQ_DATA, the guest's out-data, only from a completed, successful command:
+# qm exit 0, and qm's JSON says exited 1, exitcode 0, once each, nothing truncated, one
+# out-data line (the shape measured on PVE and on a Windows 11 guest). Anything else is 1:
+# a failed or partial answer proves nothing (REV-20261216-B28 F1, fail closed).
 guest_out() {
     KQ_DATA=""
     [ "${KQ_RC:-1}" -eq 0 ] || return 1
-    command -v python3 >/dev/null 2>&1 || return 1
-    KQ_DATA="$(python3 -I -c "$GUEST_PY" "$1" <"$WORK/kq.out" 2>/dev/null)" || { KQ_DATA=""; return 1; }
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -cx '[[:space:]]*"exited" : 1,\{0,1\}')" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -c '"exited"')" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -cx '[[:space:]]*"exitcode" : 0,\{0,1\}')" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -c '"exitcode"')" -eq 1 ] || return 1
+    printf '%s\n' "$KQ_RAW" | grep -q 'truncated' && return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -c '"out-data"')" -eq 1 ] || return 1
+    KQ_DATA="$(printf '%s\n' "$KQ_RAW" | sed -n 's/^[[:space:]]*"out-data" : "\(.*\)",\{0,1\}$/\1/p')"
     [ -n "$KQ_DATA" ]
 }
 ps_window() {   # <t0> <t1> -> the PowerShell that sets $s and $e (local time of the guest)
@@ -416,8 +380,11 @@ cause_count() {
     KQ_N=""; KQ_OUT=""
     IFS='|' read -r log prov ids <<< "$4"
     guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output ('KNOWN='+\$n)"
-    if guest_out count; then KQ_N="$KQ_DATA"; return 0; fi
-    KQ_OUT="$(kq_note)"
+    # The whole out-data is the one line KNOWN=<digits> (with the guest's line end, escaped
+    # in JSON): no other output may carry it.
+    local re='^KNOWN=([0-9]{1,7})(\\r)?(\\n)?$'
+    if guest_out && [[ "$KQ_DATA" =~ $re ]]; then KQ_N="${BASH_REMATCH[1]}"; return 0; fi
+    KQ_OUT="$(printf '%s' "$KQ_RAW" | tr -s '\n\t ' ' ' | cut -c1-80)"
     return 1
 }
 # new_pct <dlr> <L> -> the share of new logical data in %, or 1 when not measured.
@@ -556,8 +523,8 @@ known_cmd() {
         done < "$WORK/kl"
         echo "zdarzenia gościa w oknie (dziennik|dostawca, ID|liczba; do 25 grup na dziennik):"
         guest_ps "$KV_ID" "$(ps_window "$t0" "$t1")foreach(\$l in @('System','Application')){Get-WinEvent -FilterHashtable @{LogName=\$l;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue | Group-Object ProviderName,Id | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object {'EV|'+\$l+'|'+\$_.Name+'|'+\$_.Count}}"
-        n=""; guest_out data && n="$(printf '%s\n' "$KQ_DATA" | tr -d '\r' | grep '^EV|' | sed 's/^EV|/  /')"
-        if [ -n "$n" ]; then printf '%s\n' "$n"; else echo "  (brak odpowiedzi albo brak zdarzeń: $(kq_note))"; fi
+        n=""; guest_out && n="$(printf '%s' "$KQ_DATA" | grep -o 'EV|[^"\\]*' | sed 's/^EV|/  /')"
+        if [ -n "$n" ]; then printf '%s\n' "$n"; else echo "  (brak odpowiedzi albo brak zdarzeń: $(printf '%s' "$KQ_RAW" | tr -s '\n\t ' ' ' | cut -c1-80))"; fi
         echo "dopisanie przyczyny: zfs-backup.sh growth-known add ID --event='DZIENNIK|DOSTAWCA|ID[,ID]' --cap=MiB --why='opis' [--min-new=PROCENT] [--expires=RRRR-MM-DD]"
         return 0 ;;
     esac
