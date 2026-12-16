@@ -1078,3 +1078,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-16 -- suity jako `tester` pojedynczo; powtórka zepsutego przebiegu (E180)
 
 Słowo właściciela 16.12: „Tak, obie”. (a) Suity uruchamiane jako `tester` (alertmail, cleanclone, quiesce, restoregrant) idą najwyżej jedna naraz na host, także z osobnym klonem -- dzielą `/home/tester/remote-suite`. (b) Przebieg zepsuty przez inny przebieg na tym samym hoście powtarza się raz z `REMOTE_SUITE_FRESH=1`, z nazwanym nakładaniem (WORKFLOW S6, CLAUDE.md).
+
+## 2026-12-16 -- wydanie 1.0.67 (REV-20261216-B27, B28)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B27 354a34a2 (#1727), B28 3170bee8 (#1731). Wydanie: kolumna Dysk w zakładce Przebiegi F6, bieg odrzucony przez blokadę nie zabiera dysku (B27); strażnik przyrostu sprawdza znane przyczyny w gościu Windows przed alarmem, czasownik `growth-known`, odpowiedź gościa tylko jako pełny dokument JSON (B28, #A5 krok 1).
