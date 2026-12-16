@@ -5,6 +5,7 @@
 #   check win-event: argument = log|provider|event IDs (comma); proved when the guest's
 #   event log has such an event between the two snapshots of the pair.
 #   cap_MiB: above it the alarm goes out even with the cause proved.
-# win-update: event IDs from the owner's manual assessment of four field alarms, 2026-12-07..15
-# (WindowsUpdateClient 19/43/44); one of those pairs was 1022 MiB. The cap is a starting value.
+# win-update: the event IDs are the owner's criteria of the manual assessment of four field
+# alarms, 2026-12-07..15 (WindowsUpdateClient 19/43/44). Two of those alarms were Windows Update,
+# one of them a 1022 MiB pair. The cap is a starting value.
 win-update	win-event	System|Microsoft-Windows-WindowsUpdateClient|19,43,44	4096	aktualizacja Windows (Windows Update)

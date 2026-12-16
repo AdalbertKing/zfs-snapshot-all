@@ -14102,6 +14102,20 @@ if ! bash "$ZFSBACKUP" job-stats --json --runs=x >/dev/null 2>"$JS/err" && grep 
 else
     bad "jobstats --runs=x" "$(cat "$JS/err")"
 fi
+# #A5 (owner 2026-12-16): the verb growth-known runs the growth guard of this checkout. Its
+# work is tested in alertmail; here only the dispatch: list reaches the guard, a wrong verb dies.
+GK=$(mktemp -d); mkdir -p "$GK/conf"
+printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19\t4096\tx\n' > "$GK/known.tsv"
+gk_out=$(ZFS_GROWTH_KNOWN="$GK/known.tsv" ZFS_GROWTH_KNOWN_LOCAL="$GK/conf/l.tsv" ZFS_GUARD_TRUST_UID="$(id -u)" ZFS_GROWTH_STATE="$GK/st" \
+    SETTINGS_FILE=/dev/null ZFS_ALERT_CONF=/dev/null bash "$ZFSBACKUP" growth-known list 2>&1); gk_rc=$?
+gk_bad=$(bash "$ZFSBACKUP" growth-known bogus 2>&1); gk_brc=$?
+if [ "$gk_rc" -eq 0 ] && printf '%s\n' "$gk_out" | grep -q "^repo	win-update	win-event	" \
+   && [ "$gk_brc" -ne 0 ] && printf '%s' "$gk_bad" | grep -q 'growth-known: list | add ID'; then
+    ok "growth-known #A5: the verb runs the checkout's guard (list), a wrong verb is refused with the usage"
+else
+    bad "growth-known #A5: dispatch" "rc=$gk_rc/$gk_brc" "$gk_out" "$gk_bad"
+fi
+rm -rf "$GK"
 # OVERLAPPING RUNS OF ONE LINE (lab, 2026-11-07, pas1): a second start of the same label
 # while the first still holds the lock exits 75 at once, so its END comes FIRST. The
 # parser kept one BEGIN per label: the second BEGIN overwrote the first, END rc=75 took

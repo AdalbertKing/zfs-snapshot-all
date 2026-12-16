@@ -3675,6 +3675,8 @@ case "$1 $2" in
         [ -n "${GW_FAIL_DS:-}" ] && { echo "cannot open" >&2; exit 1; }
         if [[ "$*" == *" -r "* ]]; then awk -F'\t' -v r="$last" '$1 == r || index($1, r "/") == 1' "$GW_DIR/ds"
         else awk -F'\t' -v r="$last" '$1 == r' "$GW_DIR/ds"; fi ;;
+      *"-o name,creation "*)   # --diagnose (#A5): name and creation only
+        awk -F'\t' -v d="$last" -v OFS='\t' 'index($1, d "@") == 1 { print $1, $3 }' "$GW_DIR/snaps" ;;
       *"-t snapshot"*)
         [ -n "${GW_FAIL_SNAPS:-}" ] && { echo "cannot iterate" >&2; exit 1; }
         awk -F'\t' -v d="$last" 'index($1, d "@") == 1' "$GW_DIR/snaps" ;;
@@ -3979,6 +3981,8 @@ case "$1" in
     config) echo "ostype: ${GW_QM_OS:-win10}"; echo "ide2: none,media=cdrom"
             echo "scsi0: ${GW_QM_STORE:-local-zfs}:vm-105-disk-0,size=32G" ;;
     guest)  [ -n "${GW_QM_NOAGENT:-}" ] && { echo "QEMU guest agent is not running" >&2; exit 255; }
+            case "$*" in *Group-Object*)
+                printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "EV|System|Microsoft-Windows-WindowsUpdateClient, 19|4\\r\\nEV|Application|Foo, 1|2\\r\\n"\n}\n'; exit 0 ;; esac
             printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=%s\\r\\n"\n}\n' "${GW_QM_N:-3}" ;;
 esac
 QM
@@ -4009,7 +4013,8 @@ gw_a5
 if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail" \
    && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0: przyrost 2000 MiB.*win-update -- aktualizacja Windows, VM 105, 3 zdarzeń' "$gw_dir/out" \
    && grep -q 'tank/vm-105-disk-0.*win-update' "$gw_dir/state/known" \
-   && grep -q 'qm guest exec 105 --timeout 60 -- powershell.exe .*FromUnixTimeSeconds(14400).*FromUnixTimeSeconds(18000).*Id=19,43,44' "$gw_dir/qmcalls" \
+   && grep -q "qm guest exec 105 --timeout 120 -- powershell.exe .*FromUnixTimeSeconds(14400).*FromUnixTimeSeconds(18000).*Id=19,43,44.*Write-Output ('KNOWN='" "$gw_dir/qmcalls" \
+   && ! grep 'guest exec' "$gw_dir/qmcalls" | grep -q '"' \
    && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
     ok "growth-guard #A5: Windows Update proved in VM 105 within the pair (14400..18000), 2000 MiB under the 4096 cap -- no mail for it, a log line and state/known; tank/d (no VM) still alarms, unchecked"
 else
@@ -4050,6 +4055,77 @@ if [ ! -s "$gw_dir/mail" ] && grep -q 'tank/vm-105-disk-0: przyrost 2000 MiB.*--
 else
     bad "growth-guard #A5: --plan" "$(cat "$gw_dir/out" "$gw_dir/mail" 2>/dev/null)"
 fi
+# #A5, owner 2026-12-16: "rekord do bazy dopisywany czasownikiem" -- add works at once on this
+# host (the local file), prints the line to report for the repository; remove takes a local
+# entry only; diagnose changes nothing. GW_LOCAL is the local file (conf dir: trusted).
+GW_LOCAL="$gw_dir/conf/growth-known.local.tsv"; rm -f "$GW_LOCAL"
+gw_v() {   # <args...> -> rc in gw_rc, output in $gw_dir/out
+    rm -f "$gw_dir/qmcalls"
+    ( export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}" ZFS_GROWTH_KNOWN_LOCAL="$GW_LOCAL"; gw_run on "$@" ); gw_rc=$?
+}
+gw_v --known-add defender-def --event='Microsoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000' --cap=2048 --why='definicje Defendera'
+if [ "$gw_rc" -eq 0 ] && grep -qxF "$(printf 'defender-def\twin-event\tMicrosoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000\t2048\tdefinicje Defendera')" "$GW_LOCAL" \
+   && grep -q 'ZGŁOSZENIE do repo' "$gw_dir/out" && grep -qxF "$(printf 'defender-def\twin-event\tMicrosoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000\t2048\tdefinicje Defendera')" "$gw_dir/out" \
+   && [ "$(stat -c %a "$GW_LOCAL")" = 644 ] && [ ! -s "$gw_dir/mail" ] && [ ! -e "$gw_dir/calls" ]; then
+    ok "growth-guard #A5 verb: --known-add writes the local file (0644) and prints the line to report for the repository; no zfs, no mail"
+else
+    bad "growth-guard #A5 verb: add" "rc=$gw_rc" "$(cat "$gw_dir/out" "$GW_LOCAL" 2>/dev/null)"
+fi
+cp "$GW_LOCAL" "$gw_dir/local.before"
+gw_v --known-add win-update --event='System|X|1' --cap=1 --why=x
+gw_rc1=$gw_rc; gw_o1="$(cat "$gw_dir/out")"
+gw_v --known-add zly --event='System|x;rm -rf /|19' --cap=1 --why=x
+gw_rc2=$gw_rc; gw_o2="$(cat "$gw_dir/out")"
+gw_v --known-add bez-pulapu --event='System|X|1' --why=x
+gw_rc3=$gw_rc
+if [ "$gw_rc1" -eq 1 ] && printf '%s' "$gw_o1" | grep -q "wpis 'win-update' już jest" && [ "$gw_rc2" -eq 2 ] && printf '%s' "$gw_o2" | grep -q 'zły wpis' \
+   && [ "$gw_rc3" -eq 2 ] && cmp -s "$GW_LOCAL" "$gw_dir/local.before"; then
+    ok "growth-guard #A5 verb: an id the repository already has (rc 1), a shell character, a missing cap (rc 2) -- refused, the local file unchanged"
+else
+    bad "growth-guard #A5 verb: refusals" "rc=$gw_rc1/$gw_rc2/$gw_rc3" "$gw_o1" "$gw_o2"
+fi
+gw_v --known-list
+if [ "$gw_rc" -eq 0 ] && grep -q "^repo	win-update	win-event	" "$gw_dir/out" && grep -q "^lokalny	defender-def	win-event	" "$gw_dir/out"; then
+    ok "growth-guard #A5 verb: --known-list shows both files with their source"
+else
+    bad "growth-guard #A5 verb: list" "$(cat "$gw_dir/out")"
+fi
+# The guard uses the local entry at once: the repository cause is over its cap (1000 MiB), the
+# local one (2048) is not -- no mail, the log says it was the local entry.
+( export GW_KNOWN="$gw_dir/known-cap.tsv"; ZFS_GROWTH_KNOWN_LOCAL="$GW_LOCAL"; export ZFS_GROWTH_KNOWN_LOCAL; gw_a5 )
+if ! grep -q 'vm-105' "$gw_dir/mail" 2>/dev/null && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0.*defender-def -- definicje Defendera, VM 105, 3 zdarzeń.*wpis lokalny' "$gw_dir/out"; then
+    ok "growth-guard #A5 verb: a cause added on this host silences the next run at once (repository cause over its cap, local one under)"
+else
+    bad "growth-guard #A5 verb: local entry used" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
+fi
+GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000; unset GW_DSS
+gw_v --diagnose tank/vm-105-disk-0@s5
+if [ "$gw_rc" -eq 0 ] && grep -q '^para: tank/vm-105-disk-0@s4 -> tank/vm-105-disk-0@s5$' "$gw_dir/out" && grep -q 'przyrost: 2000 MiB' "$gw_dir/out" \
+   && grep -q '^  win-update (repo, aktualizacja Windows): 3 zdarzeń -- POTWIERDZONA, przyrost poniżej pułapu 4096 MiB' "$gw_dir/out" \
+   && grep -q '^  defender-def (lokalny, definicje Defendera): 3 zdarzeń -- POTWIERDZONA' "$gw_dir/out" \
+   && grep -qF '  System|Microsoft-Windows-WindowsUpdateClient, 19|4' "$gw_dir/out" && grep -qF '  Application|Foo, 1|2' "$gw_dir/out" \
+   && grep -q 'FromUnixTimeSeconds(14400).*FromUnixTimeSeconds(18000).*Group-Object' "$gw_dir/qmcalls" \
+   && [ ! -s "$gw_dir/mail" ] && [ ! -e "$gw_dir/state/known" ]; then
+    ok "growth-guard #A5 verb: --diagnose -- the pair, its window and size, each cause with its verdict, the guest's events grouped; no mail, no state"
+else
+    bad "growth-guard #A5 verb: diagnose" "rc=$gw_rc" "$(cat "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+gw_v --diagnose tank/d@s5
+if [ "$gw_rc" -eq 1 ] && grep -q 'tank/d to nie zvol VM' "$gw_dir/out" && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
+    ok "growth-guard #A5 verb: --diagnose on a dataset that is no VM disk says so (rc 1), asks no guest"
+else
+    bad "growth-guard #A5 verb: diagnose non-VM" "rc=$gw_rc" "$(cat "$gw_dir/out")"
+fi
+gw_v --known-remove win-update; gw_rc1=$gw_rc; gw_o1="$(cat "$gw_dir/out")"
+gw_v --known-remove nie-ma; gw_rc2=$gw_rc
+gw_v --known-remove defender-def
+if [ "$gw_rc1" -eq 1 ] && printf '%s' "$gw_o1" | grep -q 'usuwa się go wydaniem' && [ "$gw_rc2" -eq 1 ] && [ "$gw_rc" -eq 0 ] \
+   && ! grep -q defender-def "$GW_LOCAL" && grep -q '^# growth-known.local.tsv' "$GW_LOCAL"; then
+    ok "growth-guard #A5 verb: --known-remove takes a local entry; a repository one is refused (a release removes it), an unknown one too"
+else
+    bad "growth-guard #A5 verb: remove" "rc=$gw_rc1/$gw_rc2/$gw_rc" "$gw_o1" "$(cat "$gw_dir/out" "$GW_LOCAL" 2>/dev/null)"
+fi
+rm -f "$GW_LOCAL"
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 rm -rf "$gw_dir"
 
