@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.67] — 2026-12-16
+
 ### The growth guard checks known causes before it alarms (REV-20261216-B28)
 
 - `hostscripts/growth-known.tsv` lists known causes of false alarms. It ships with the package
