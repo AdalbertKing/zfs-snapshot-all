@@ -1543,7 +1543,8 @@ a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.loc
 running on this host (`qm config` and `pvesm path`), the guard reads the guest's event log through the QEMU guest agent (`qm guest exec`,
 read only) for the pair's window. Each line of the file names one check, for example
 Windows Update events 19/43/44. Such an event in the window is a correlation, not proof of
-what wrote the data; it counts only from a completed guest command that exited 0. A cause found
+what wrote the data; it counts only from a completed guest command that exited 0, its answer read
+as one complete JSON document by `python3` (without `python3` nothing is proved). A cause found
 there with the increment under its cap
 (`cap_MiB`) sends no mail: a log line `znana przyczyna, bez alarmu` and a line in
 `/var/lib/zfs-snapshot-all/growth-guard/known` say it. A cause may also name the least share of
