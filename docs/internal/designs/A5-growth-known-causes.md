@@ -67,11 +67,26 @@ from a dataset name or a time of day alone.
      proves nothing; the alarm and `list` say so. The repository file has no expiry: a line
      with one is bad. Reason: a one-off silencing by an agent must not stay for good if
      nobody reports it.
-   - `win-update` has no `min_new_pct` yet: the share for a Windows cumulative update has
-     not been measured.
+   - `win-update` has `min_new_pct` 40 since the measurement below. 40 is the field report's
+     threshold; the share for a cumulative update is still not measured.
 7. PowerShell strings are only in single quotes. Windows strips double quotes off a command
-   line, and `-Command` joins its arguments with spaces. This was not measured on a Windows
-   guest (MANUAL).
+   line, and `-Command` joins its arguments with spaces. Measured 2026-12-16 on a production
+   Windows 11 guest (PowerShell 5.1, CLR 4.0.30319.42000), read-only, with the guard's own
+   strings: the window came back exactly as sent, `FromUnixTimeSeconds` works, the answer is
+   `KNOWN=<n>` and `EV|...` lines as parsed.
+8. The measurement also showed `win-update` too broad: 615 events 19/43/44 in 30 days, event
+   19 two to thirteen times a day. Grouped by title: Store apps (one runtime 63 times, Xbox,
+   Store) and Defender definitions (KB2267602); OS updates few (KB5143579, KB5137299,
+   KB5135566, the removal tool KB890830, the Defender platform KB4052623). Alone, the cause
+   was proved for nearly every daily pair. Fix now: the 40 % floor (Owner: "Zgłoś i popraw").
+
+   Next, a language-independent filter (designed, not built). Event 19 has four properties:
+   title, update GUID, revision, service GUID. Store apps carry service
+   `855e8a7c-ecb4-4ca3-b045-1dfa50104289`, Windows Update `9482f4b4-e343-43b6-b170-9a65bc822c77`
+   (measured on that guest). Titles are in the guest's language; KB numbers are not. A check
+   `win-update-kb`: an event 19 whose service is Windows Update and whose title holds a KB
+   number outside a list of frequent small ones (KB2267602 definitions; others only after
+   measuring). The list and the service GUID go in the file, as data.
 
 8. Features of each pair. The Owner asked whether the growth's figures are a signature of the
    process behind it, and said yes to keeping them. Every judged pair of at least

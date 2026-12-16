@@ -9,8 +9,9 @@ when they change how the tool is used.
 ### The growth guard checks known causes before it alarms (REV-20261216-B28)
 
 - `hostscripts/growth-known.tsv` lists known causes of false alarms. It ships with the package
-  and is changed only by a release. The first entry is Windows Update (events 19/43/44), with a
-  cap of 4096 MiB.
+  and is changed by a release. The first entry is Windows Update (events 19/43/44), with a cap of
+  4096 MiB and at least 40% new data in the increment: on a Windows 11 guest these events come
+  several times a day (Store apps, Defender definitions), so alone they prove nothing.
 - A suspicious increment on a local zvol that is a disk of a Windows VM running on the host
   (checked with `qm config` and `pvesm path`): the guard reads
   the guest's event log for the two snapshots' window through the QEMU agent (`qm guest exec`).
