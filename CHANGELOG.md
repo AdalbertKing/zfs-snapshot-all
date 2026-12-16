@@ -15,7 +15,7 @@ when they change how the tool is used.
   in Health; Health adds `Ostatnia kopia` / `Last copy`, the end of the newest rc 0 run in the
   runs window. It is not a failure and not an alarm.
 - F6 lower tab [Runs]: a running run shows Time (how long it has run) and Sent (how much has
-  arrived, with the rate), as F2 does. It showed `-` and `-`.
+  arrived, and the rate when the engine reports one), as F2 does. It showed `-` and `-`.
 - The mail digest still counts such a run as a run with rc 0 (its twin text is unchanged).
 
 ## [1.0.65] — 2026-12-15
