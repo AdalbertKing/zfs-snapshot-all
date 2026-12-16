@@ -4219,11 +4219,38 @@ fi
 rm -f "$GW_LOCAL"
 GW_KNOWN="$HS/growth-known.tsv" gw_v --known-list
 if [ "$gw_rc" -eq 0 ] && ! grep -q 'UWAGA' "$gw_dir/out" \
-   && grep -qxF "$(printf 'repo\twin-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\taktualizacja Windows (Windows Update)\t40\t-')" "$gw_dir/out"; then
-    ok "growth-known.tsv as shipped: every line valid, win-update needs at least 40% new data"
+   && grep -qxF "$(printf 'repo\twin-update\twin-update-kb\t855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830,KB4052623\t4096\taktualizacja Windows (instalacja KB)\t40\t-')" "$gw_dir/out"; then
+    ok "growth-known.tsv as shipped: every line valid, win-update is the KB check (Store and three small KBs out) and needs at least 40% new data"
 else
     bad "growth-known.tsv as shipped" "rc=$gw_rc" "$(cat "$gw_dir/out")"
 fi
+# REV-20261216-B29: win-update-kb asks the guest for event 19 with a KB in its title, minus the
+# listed services and KBs; the lists reach PowerShell as single-quoted arrays, "-" as @().
+printf 'kb\twin-update-kb\t855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830\t4096\taktualizacja KB\n' > "$gw_dir/known-kb.tsv"
+gw_a5 GW_KNOWN="$gw_dir/known-kb.tsv"
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0.*kb -- aktualizacja KB, VM 105, 3 zdarzeń' "$gw_dir/out" \
+   && grep -q "\$xs=@('855e8a7c-ecb4-4ca3-b045-1dfa50104289');\$xk=@('KB2267602','KB890830');.*ProviderName='Microsoft-Windows-WindowsUpdateClient';Id=19;.*Properties\[0\].*'KB\[0-9\]+'.*\$xk -notcontains \$k -and \$xs -notcontains (\[string\]\$_.Properties\[3\].Value)" "$gw_dir/qmcalls" \
+   && ! grep 'guest exec' "$gw_dir/qmcalls" | grep -q '"'; then
+    ok "growth-guard #A5 win-update-kb: event 19 with a KB, Store service and listed KBs out (single-quoted arrays, no double quote) -- proved, no mail"
+else
+    bad "growth-guard #A5 win-update-kb" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+printf 'kb\twin-update-kb\t-|-\t4096\taktualizacja KB\n' > "$gw_dir/known-kb0.tsv"
+gw_a5 GW_KNOWN="$gw_dir/known-kb0.tsv"
+if [ "$gw_rc" -eq 1 ] && grep -q "\$xs=@();\$xk=@();" "$gw_dir/qmcalls"; then
+    ok "growth-guard #A5 win-update-kb: '-|-' lists nothing out (@() both)"
+else
+    bad "growth-guard #A5 win-update-kb -|-" "$(cat "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+printf "kb\twin-update-kb\t-|KB1');Remove-Item x;('\t4096\taktualizacja KB\n" > "$gw_dir/known-kbbad.tsv"
+gw_a5_alarm "win-update-kb with a quote in the KB list" "zła linia 'kb'" GW_KNOWN="$gw_dir/known-kbbad.tsv"
+if [ ! -s "$gw_dir/qmcalls" ] || ! grep -q 'Remove-Item' "$gw_dir/qmcalls"; then
+    ok "growth-guard #A5 win-update-kb: the bad line never reaches the guest"
+else
+    bad "growth-guard #A5 win-update-kb: bad line reached the guest" "$(cat "$gw_dir/qmcalls")"
+fi
+printf 'kb\twin-update-kb\tSystem|Microsoft-Windows-WindowsUpdateClient|19\t4096\taktualizacja KB\n' > "$gw_dir/known-kbx.tsv"
+gw_a5_alarm "win-update-kb with a win-event argument" "zła linia 'kb'" GW_KNOWN="$gw_dir/known-kbx.tsv"
 # Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;
 # in-place encryption rewrites (#52). 40%: +1000 MiB of 2000 (50%) proves; +0 or unmeasured
 # does not, and then the guest is not even asked.

@@ -80,13 +80,25 @@ from a dataset name or a time of day alone.
    KB5135566, the removal tool KB890830, the Defender platform KB4052623). Alone, the cause
    was proved for nearly every daily pair. Fix now: the 40 % floor (Owner: "Zgłoś i popraw").
 
-   Next, a language-independent filter (designed, not built). Event 19 has four properties:
+   Next, a language-independent filter (designed here; built in B29 the other way round, below). Event 19 has four properties:
    title, update GUID, revision, service GUID. Store apps carry service
    `855e8a7c-ecb4-4ca3-b045-1dfa50104289`, Windows Update `9482f4b4-e343-43b6-b170-9a65bc822c77`
    (measured on that guest). Titles are in the guest's language; KB numbers are not. A check
    `win-update-kb`: an event 19 whose service is Windows Update and whose title holds a KB
    number outside a list of frequent small ones (KB2267602 definitions; others only after
    measuring). The list and the service GUID go in the file, as data.
+
+   Built in REV-20261216-B29, changed by a second measurement on that guest (event 19 in 30
+   days, by service and KB). The OS updates KB5143579, KB5137299 and KB5135566 came from
+   service `8b24b027-1dee-babb-9a95-3517dfb9c552`, not from Windows Update's `9482f4b4-...`, so
+   "service is Windows Update" would have missed the very updates that write gigabytes. The
+   check is the other way round:
+   - a KB in the title is required;
+   - the services and KBs listed are left out: the Store, KB2267602 (76 in 30 days), KB890830 and
+     KB4052623 (once each, small).
+
+   The exact PowerShell the guard builds counted 3 on that guest for those 30 days: the three OS
+   updates.
 
 8. Features of each pair. The Owner asked whether the growth's figures are a signature of the
    process behind it, and said yes to keeping them. Every judged pair of at least

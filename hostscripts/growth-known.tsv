@@ -6,6 +6,10 @@
 # Columns (TAB): id  check  argument  cap_MiB  description  [min_new_pct]
 #   check win-event: argument = log|provider|event IDs (comma); proved when the guest's
 #   event log has such an event between the two snapshots of the pair.
+#   check win-update-kb (REV-20261216-B29): argument = services|KBs, each a comma list or "-";
+#   proved when the guest logged a Windows Update install (event 19) whose title names a KB
+#   that is not listed, from a service that is not listed (the KB number is the same in every
+#   language; the title is not).
 #   cap_MiB: above it the alarm goes out even with the cause proved.
 #   min_new_pct (optional, "-" or absent = none): the least share of NEW logical data in the
 #   increment (logicalreferenced, #52); below it, or unmeasured, the cause is not proved.
@@ -18,4 +22,10 @@
 # Defender definitions -- alone the cause was proved for nearly every daily pair). 40 is the
 # field report's threshold (the Copilot update 43 %), not measured for a cumulative update;
 # in-place encryption writes about 0 % new data, so it still alarms.
-win-update	win-event	System|Microsoft-Windows-WindowsUpdateClient|19,43,44	4096	aktualizacja Windows (Windows Update)	40
+# win-update-kb since B29 (owner 2026-12-16, the same guest, event 19 in 30 days, by service
+# and KB): Store apps (service 855e8a7c-...) 107, no KB; Defender definitions KB2267602 76 on
+# 30 days; KB890830 (removal tool) and KB4052623 (Defender platform) once each; the OS updates
+# KB5143579, KB5137299, KB5135566 once each, from service 8b24b027-..., not from 9482f4b4-...
+# (Windows Update): a filter on that one service would have missed them. Listed out: the Store
+# service and the three small KBs. Left: the OS updates.
+win-update	win-update-kb	855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830,KB4052623	4096	aktualizacja Windows (instalacja KB)	40
