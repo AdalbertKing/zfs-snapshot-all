@@ -1069,7 +1069,7 @@
 "   a dodaj dysk": "   a add disk",
 "   u usuń dysk": "   u remove disk",
 "   Esc zamyka   strzałki/PgUp/PgDn przewijają": "   Esc closes   arrows/PgUp/PgDn scroll",
-"nie pilnowana -- po włączeniu (e, Wymiana dysku) przyjdzie mail, gdy ten sam dysk jest w użyciu dłużej niż zadany czas": "not watched -- once on (e, Disk swap), a mail comes when the same disk stays in use longer than the set time",
+"nie pilnowana -- po włączeniu (e, Wymiana dysku) przyjdzie mail, gdy ten sam dysk jest w użyciu dłużej niż zadany czas": "not watched -- once it is on (e, Disk swap), a mail comes when the same disk stays in use longer than the set time",
 "Edycja: $NAME": "Edit: $NAME",
 "Replika ma nośnik stały: dysków się nie dodaje ani nie usuwa.": "The replica has a fixed medium: disks are not added or removed.",
 "Replika ma jeden dysk; ostatniego się nie usuwa (to Usuń replikę).": "The replica has one disk; the last one is not removed (that is Remove replica)."
