@@ -1561,7 +1561,9 @@ zmieniany wydaniem, razem z własnym plikiem hosta `/etc/zfs-snapshot-all/growth
 (pisze go `growth-known add`, niżej). Strażnik może alarmować o lokalnym zvolu `vm-<id>-disk-<n>`, który
 jest dyskiem VM z Windows działającej na tym hoście (`qm config` i `pvesm path`). Przed takim alarmem czyta dziennik zdarzeń gościa w oknie
 pary migawek, przez agenta QEMU (`qm guest exec`, tylko odczyt). Każda linia pliku to jedno
-sprawdzenie, np. zdarzenia Windows Update 19/43/44. Przyczyna potwierdzona przy przyroście
+sprawdzenie, np. zdarzenia Windows Update 19/43/44. Takie zdarzenie w oknie to zbieżność w
+czasie, nie dowód, co zapisało dane; liczy się tylko z zakończonego polecenia gościa z kodem 0.
+Przyczyna znaleziona przy przyroście
 poniżej jej pułapu (`cap_MiB`) nie wysyła maila: mówią o niej linia w logu `znana przyczyna, bez
 alarmu` i wpis w `/var/lib/zfs-snapshot-all/growth-guard/known`. Przyczyna może też podać
 najmniejszy udział nowych danych w przyroście (`min_new_pct`, zmiana `logicalreferenced`).
