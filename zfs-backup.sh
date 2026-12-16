@@ -20913,7 +20913,10 @@ cmd_job_stats() {
     /ZFS-JOB END/ {
         l = label(); rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
         an = l; rdisk = "-"; abs_txt = ""
-        if (sub(/^(.* )?replica copy \(/, "", an) && sub(/\)$/, "", an)) {
+        # REV-20261216-B27 F1: a lock skip (rc 75) is a second start that ran nothing; the
+        # gate lines in its span belong to the run that holds the lock. It neither claims
+        # nor consumes them.
+        if (rc != 75 && sub(/^(.* )?replica copy \(/, "", an) && sub(/\)$/, "", an)) {
             b0 = (sp[l] > 0) ? bt[l, sp[l]] : ""; b0 = substr(b0, 1, 10) " " substr(b0, 12, 8)
             e0 = substr($1, 1, 10) " " substr($1, 12, 8)
             if (an in abw) {

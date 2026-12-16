@@ -14097,6 +14097,42 @@ if [ "$gotS3" = "$wantS3" ]; then
 else
     bad "jobstats --runs #S3" "$(diff <(printf '%s\n' "$wantS3") <(printf '%s\n' "$gotS3"))" "$(cat "$JS/err")"
 fi
+# REV-20261216-B27 F1 (Reviewer): a lock skip (rc 75) of the same replica, started and ended
+# inside the real run, neither takes nor eats that run's disk or absent line. rs4: the disk;
+# rs5: the SKIPPED line; rs6: both starts and the gate line in one second.
+s6=$(date -Is -d '-20 minutes'); s6l=$(date '+%Y-%m-%d %H:%M:%S' -d "$s6")
+cat > "$JS/runsL.log" <<RLOG
+$(rt 40) ZFS-JOB BEGIN pve1 replica copy (rs4)
+$(lt 39) - medium 'pve1-rs4' for 'rs4': disk ID 4242 accepted
+$(rt 38) ZFS-JOB BEGIN pve1 replica copy (rs4)
+$(rt 38) ZFS-JOB END pve1 replica copy (rs4) rc=75
+$(rt 35) ZFS-JOB END pve1 replica copy (rs4) rc=0
+$(rt 34) ZFS-JOB BEGIN pve1 replica copy (rs5)
+$(lt 33) - SKIPPED: medium 'pve1-rs5' for 'rs5' is not here (last seen: never). Nothing was run and nothing is wrong -- plug it in and the next run catches up.
+$(rt 32) ZFS-JOB BEGIN pve1 replica copy (rs5)
+$(rt 32) ZFS-JOB END pve1 replica copy (rs5) rc=75
+$(rt 31) ZFS-JOB END pve1 replica copy (rs5) rc=0
+$s6 ZFS-JOB BEGIN pve1 replica copy (rs6)
+$s6 ZFS-JOB BEGIN pve1 replica copy (rs6)
+$s6l - medium 'pve1-rs6' for 'rs6': disk ID 5151 accepted
+$s6 ZFS-JOB END pve1 replica copy (rs6) rc=75
+$(rt 10) ZFS-JOB END pve1 replica copy (rs6) rc=0
+RLOG
+gotL=$( ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$J33" ZFS_CRON_LOGS="$JS/runsL.log" bash "$ZFSBACKUP" job-stats --json --runs=2 ) 2>"$JS/err" \
+    | "$PY_OR_PYTHON" -c '
+import sys,json; rs=json.load(sys.stdin)["runs"]
+for x in sorted(rs, key=lambda x: (x["label"], x["rc"])): print("%s %s [%s]" % (x["label"], x["rc"], x["disk"]))' 2>&1 | tr -d '\r')
+wantL="replica copy (rs4) 0 [4242]
+replica copy (rs4) 75 []
+replica copy (rs5) -4 []
+replica copy (rs5) 75 []
+replica copy (rs6) 0 [5151]
+replica copy (rs6) 75 []"
+if [ "$gotL" = "$wantL" ]; then
+    ok "jobstats --runs B27 F1: a lock skip inside a replica run takes neither its disk nor its absent line (also with both starts and the gate line in one second)"
+else
+    bad "jobstats --runs B27 F1: lock skip" "$(diff <(printf '%s\n' "$wantL") <(printf '%s\n' "$gotL"))" "$(cat "$JS/err")"
+fi
 if ! bash "$ZFSBACKUP" job-stats --json --runs=x >/dev/null 2>"$JS/err" && grep -q 'count of hours' "$JS/err"; then
     ok "jobstats --runs: a non-number is refused"
 else
