@@ -26,12 +26,6 @@
 # zapamiętuje historię i ocenia najnowszą parę. Oszacowania zapamiętane po GUID-ach pary.
 # Każdy błąd odczytu (configi, zfs list, zfs send -nP, zła liczba) = kod 1 i alert
 # "strażnik nie działa" -- nigdy ciche "w porządku".
-# #A5 (właściciel 2026-12-16): para z alarmem na lokalnym zvolu vm-<id>-disk-<n> działającej
-# tu VM z Windows -- najpierw znane przyczyny z hostscripts/growth-known.tsv (checkout):
-# dziennik zdarzeń gościa przez agenta QEMU w oknie pary. Potwierdzona i przyrost poniżej
-# pułapu tej przyczyny = bez maila, linia w logu i w $STATE/known. Każdy inny wynik = alarm
-# jak dotąd, z dopiskiem, co sprawdzono. Zvol musi być dyskiem tej VM (pvesm path): replika
-# na kolektorze nie jest, więc tam bez sprawdzania; zdalne wpisy (U172) też bez.
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -39,24 +33,11 @@
 # wartość = nic, kod 1, alert z nazwą.
 # Użycie: growth-guard.sh [--plan]  -- --plan: wynik dla każdego datasetu, bez alertów
 # (działa także przy alert = off).
-#   growth-guard.sh --known-list | --known-add ID --event=DZIENNIK|DOSTAWCA|ID[,ID] --cap=MiB
-#     --why=OPIS | --known-remove ID | --diagnose DATASET@MIGAWKA
-# (#A5, właściciel 2026-12-16: "rekord do bazy dopisywany czasownikiem"; dla zfs-backup.sh
-# growth-known). Dopisanie działa od razu, w pliku lokalnym (domyślnie
-# /etc/zfs-snapshot-all/growth-known.local.tsv), i drukuje linię ZGŁOSZENIA do repo, które
-# rozsyła ją wydaniem. Usunąć można tylko wpis lokalny. --diagnose niczego nie zmienia: para
-# kończąca się na tej migawce, każda znana przyczyna i przegląd zdarzeń gościa w jej oknie.
 # cron starts jobs with PATH=/usr/bin:/bin; ZFS before 2.1 has zfs/zpool only in /sbin and /usr/sbin (U18).
 for _u18 in /usr/local/sbin /usr/sbin /sbin; do case ":${PATH:-}:" in *":$_u18:"*) ;; *) PATH="${PATH:-/usr/bin:/bin}:$_u18" ;; esac; done; unset _u18; export PATH
 set -u
-PLAN=0; MODE=""
-case "${1:-}" in
-    --plan) PLAN=1 ;;
-    # Czasowniki bazy znanych przyczyn: bez alertów, bez stanu, bez blokady (jak --plan).
-    --known-list|--known-add|--known-remove|--diagnose) MODE="${1#--}"; PLAN=1; shift ;;
-    "") ;;
-    *) echo "użycie: growth-guard.sh [--plan | --known-list | --known-add ID --event=... --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
-esac
+PLAN=0
+case "${1:-}" in --plan) PLAN=1 ;; "") ;; *) echo "użycie: growth-guard.sh [--plan]" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -r "$HERE/alert-env.sh" ] && . "$HERE/alert-env.sh"
@@ -75,14 +56,6 @@ GENCRON="${ZFS_GUARD_GENCRON:-${_zb:+$(dirname "$_zb")/gen-cron.sh}}"
 CONFHOST="${ZFS_GUARD_CONFHOST:-$(hostname -s 2>/dev/null || hostname)}"
 TRUSTUID="${ZFS_GUARD_TRUST_UID:-0}"   # właściciel zaufanych plików; suita ustawia swoje uid
 STATE="${ZFS_GROWTH_STATE:-/var/lib/zfs-snapshot-all/growth-guard}"
-# #A5 (owner 2026-12-16): known causes of false alarms, a file of the checkout (it comes with
-# every update; this script itself is a copy in /root/scripts). Data only: read with awk,
-# each line names a check from the fixed list in known_check, never a command.
-KNOWN="${ZFS_GROWTH_KNOWN:-${_zb:+$(dirname "$_zb")/hostscripts/growth-known.tsv}}"
-[ -n "$KNOWN" ] || KNOWN=/root/scripts/zfs-snapshot-all/hostscripts/growth-known.tsv
-# Owner 2026-12-16: a cause added by the verb works at once on this host, from this file; the
-# verb prints the line to report for the repository file (which a release takes everywhere).
-KNOWN_LOCAL="${ZFS_GROWTH_KNOWN_LOCAL:-$CONFDIR/growth-known.local.tsv}"
 HOST="$(hostname -s 2>/dev/null || hostname)"
 
 say() { echo "$(date '+%Y-%m-%d %H:%M:%S') growth-guard: $*"; }
@@ -129,11 +102,8 @@ start_fail() {   # <powód>
     alert "$HOST: strażnik przyrostu NIE działa" "Strażnik przyrostu nie wystartował: $1. Żaden dataset nie jest sprawdzany."
     exit 1
 }
-if [ -n "$MODE" ]; then lrc=0   # czasowniki bazy (#A5): bez blokady biegu, jak odczyt
-else
 { exec 9>"$LOCKF"; } 2>/dev/null || start_fail "nie da się otworzyć pliku blokady $LOCKF"
 flock -n -E 75 9 2>/dev/null; lrc=$?
-fi
 case "$lrc" in
     0) ;;
     75) if [ "$PLAN" -eq 0 ]; then say "inny bieg strażnika trzyma blokadę -- pomijam"; exit 0; fi
@@ -236,9 +206,7 @@ roots() {
             }
         }' "$WORK/managed" | sort -u
 }
-if [ -n "$MODE" ]; then
-    : > "$WORK/roots"     # czasowniki bazy (#A5) nie oceniają datasetów
-elif ! roots > "$WORK/roots" 2> "$WORK/roots.err"; then
+if ! roots > "$WORK/roots" 2> "$WORK/roots.err"; then
     err "odczyt configów: $(head -1 "$WORK/roots.err")"
 fi
 
@@ -278,199 +246,6 @@ size_of() {   # <-c albo ""> <a> <ds@b> -> bajty albo kod 1
     case "$v" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s' "$v"
 }
-
-# ---- #A5: known causes, checked for a hot pair only -------------------------------------
-# known_check <dataset> <t0> <t1> <L bytes> -> 0 = a cause proved inside the guest within the
-# pair (t0..t1) and L under its cap: KC_WHY says which. Else 1 and KC_NOTE says why not (the
-# alarm carries it). Only on the host where the VM runs: a local zvol vm-<id>-disk-<n> of a
-# running Windows VM; the check reads its event log through the QEMU agent (read only).
-# Any failure (no agent, timeout, no answer) proves nothing: the alarm goes out as before.
-# known_valid <id> <check> <argument> <cap> <description>: every field has its fixed shape
-# (the one rule for the files and for --known-add). Nothing of a line reaches a shell: the
-# argument goes into a PowerShell string only as letters, digits, space, / _ . - and IDs.
-known_valid() {
-    [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$2" == win-event && "$4" =~ ^[0-9]{1,7}$ \
-       && "$3" =~ ^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$ \
-       && "$5" =~ ^[^[:cntrl:]]{1,120}$ ]]
-}
-# known_load: the usable lines of both files into $WORK/kl ("repo"|"lokalny", then the five
-# fields); KL_NOTE says what was skipped (no repository file, an untrusted file, a bad line).
-# A missing local file is normal: nothing was added on this host.
-known_load() {
-    local f src id_ c arg cap why
-    KL_NOTE=""; : > "$WORK/kl"
-    for f in "$KNOWN" "$KNOWN_LOCAL"; do
-        if [ "$f" = "$KNOWN" ]; then src=repo; else src=lokalny; fi
-        if [ ! -e "$f" ]; then [ "$src" = repo ] && KL_NOTE="${KL_NOTE:+$KL_NOTE; }brak pliku $f"; continue; fi
-        if [ ! -r "$f" ] || ! trusted_path "$f"; then KL_NOTE="${KL_NOTE:+$KL_NOTE; }nie ufam $f"; continue; fi
-        while IFS=$'\t' read -r id_ c arg cap why; do
-            case "$id_" in ''|'#'*) continue ;; esac
-            if known_valid "$id_" "$c" "$arg" "$cap" "$why"; then
-                printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$src" "$id_" "$c" "$arg" "$cap" "$why" >> "$WORK/kl"
-            else
-                KL_NOTE="${KL_NOTE:+$KL_NOTE; }zła linia '$id_' w $f"
-            fi
-        done < "$f"
-    done
-}
-# vm_of <dataset>: KV_ID = the running Windows VM whose disk this zvol IS; else 1 and KV_NOTE.
-# Not a namesake: a collector can hold the replica vm-105-disk-0 of a source next to its own,
-# different VM 105, and two storages of one host can each hold a vm-<id>-disk-0 (measured on
-# a lab host). pvesm path names the device.
-vm_of() {
-    local dsn="$1" b id st qc cfg vol own=0
-    KV_ID=""; KV_NOTE=""
-    b="${dsn##*/}"
-    [[ "$b" =~ ^vm-([0-9]+)-disk-[0-9]+$ ]] || { KV_NOTE="$dsn to nie zvol VM (vm-<id>-disk-<n>)"; return 1; }
-    id="${BASH_REMATCH[1]}"
-    command -v qm >/dev/null 2>&1 || { KV_NOTE="brak qm"; return 1; }
-    st="$(timeout 30 qm status "$id" </dev/null 2>/dev/null)"
-    [ "$st" = "status: running" ] || { KV_NOTE="VM $id nie działa na tym hoście"; return 1; }
-    qc="$(timeout 30 qm config "$id" </dev/null 2>/dev/null)"
-    cfg="$(printf '%s\n' "$qc" | awk '$1 == "ostype:" { print $2 }')"
-    case "$cfg" in win*) ;; *) KV_NOTE="VM $id to nie Windows (ostype ${cfg:-?})"; return 1 ;; esac
-    while read -r vol; do
-        [ "$(timeout 30 pvesm path "$vol" </dev/null 2>/dev/null)" = "/dev/zvol/$dsn" ] && { own=1; break; }
-    done < <(printf '%s\n' "$qc" | awk -v b="$b" '$1 ~ /^(scsi|virtio|sata|ide|efidisk|tpmstate|unused)[0-9]+:$/ { v = $2; sub(/,.*/, "", v); if (v ~ ("^[A-Za-z0-9_.-]+:" b "$")) print v }')
-    [ "$own" -eq 1 ] || { KV_NOTE="$dsn to nie dysk VM $id na tym hoście"; return 1; }
-    KV_ID="$id"
-}
-# guest_ps <vm> <powershell> -> KQ_RAW (qm's JSON) or 1. PowerShell strings only in single
-# quotes: Windows takes double quotes off a command line, and -Command joins its arguments.
-guest_ps() {
-    KQ_RAW="$(timeout 150 qm guest exec "$1" --timeout 120 -- powershell.exe -NoProfile -NonInteractive -Command "$2" </dev/null 2>&1)"
-}
-ps_window() {   # <t0> <t1> -> the PowerShell that sets $s and $e (local time of the guest)
-    printf '$s=[DateTimeOffset]::FromUnixTimeSeconds(%s).LocalDateTime;$e=[DateTimeOffset]::FromUnixTimeSeconds(%s).LocalDateTime;' "$1" "$2"
-}
-# cause_count <vm> <t0> <t1> <argument> -> KQ_N events, or 1 with KQ_OUT (what came back).
-cause_count() {
-    local log prov ids
-    KQ_N=""; KQ_OUT=""
-    IFS='|' read -r log prov ids <<< "$4"
-    guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output ('KNOWN='+\$n)"
-    KQ_N="$(printf '%s\n' "$KQ_RAW" | grep -o 'KNOWN=[0-9]\+' | head -1)"; KQ_N="${KQ_N#KNOWN=}"
-    [ -n "$KQ_N" ] && return 0
-    KQ_OUT="$(printf '%s' "$KQ_RAW" | tr -s '\n\t ' ' ' | cut -c1-80)"
-    return 1
-}
-known_check() {
-    local dsn="$1" t0="$2" t1="$3" L="$4" src id_ c arg cap why
-    KC_WHY=""; KC_NOTE=""
-    [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] || return 1
-    known_load
-    [ -s "$WORK/kl" ] || { KC_NOTE="znane przyczyny nie sprawdzone: ${KL_NOTE:-brak wpisów}"; return 1; }
-    vm_of "$dsn" || { KC_NOTE="znane przyczyny nie sprawdzone: $KV_NOTE"; return 1; }
-    KC_NOTE="$KL_NOTE"
-    while IFS=$'\t' read -r src id_ c arg cap why; do
-        if ! cause_count "$KV_ID" "$t0" "$t1" "$arg"; then
-            KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: brak odpowiedzi z VM $KV_ID ($KQ_OUT)"; continue
-        fi
-        if [ "$KQ_N" -eq 0 ]; then KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: nie ($why)"; continue; fi
-        if [ "$L" -gt $((cap * 1048576)) ]; then
-            KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: TAK ($why, $KQ_N zdarzeń), ale przyrost ponad pułap $cap MiB"; continue
-        fi
-        KC_WHY="$id_ -- $why, VM $KV_ID, $KQ_N zdarzeń w oknie pary, przyrost poniżej pułapu $cap MiB$([ "$src" = lokalny ] && echo ', wpis lokalny')"
-        return 0
-    done < "$WORK/kl"
-    return 1
-}
-
-# ---- #A5: the verbs (growth-guard.sh --known-*, --diagnose; zfs-backup.sh growth-known) ---
-known_write() {   # <contents file> -> $KNOWN_LOCAL replaced in one step, 0644
-    local d t
-    d="$(dirname "$KNOWN_LOCAL")"
-    trusted_path "$d" || { echo "ODMOWA: nie ufam katalogowi $d (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
-    t="$(mktemp "$d/.growth-known.XXXXXX" 2>/dev/null)" || { echo "ODMOWA: nie da się pisać w $d" >&2; return 1; }
-    if cat "$1" > "$t" && chmod 0644 "$t" && mv -f "$t" "$KNOWN_LOCAL"; then return 0; fi
-    rm -f "$t"; echo "ODMOWA: zapis $KNOWN_LOCAL nie powiódł się" >&2; return 1
-}
-known_cmd() {
-    local id_ ev="" cap="" why="" a line spec dsn t0 t1 prev L src c arg n v
-    case "$MODE" in
-    known-list)
-        known_load
-        printf 'źródło\tid\tsprawdzenie\targument\tpułap_MiB\topis\n'
-        cat "$WORK/kl"
-        [ -z "$KL_NOTE" ] || echo "UWAGA: $KL_NOTE"
-        return 0 ;;
-    known-add)
-        id_="${1:-}"; [ "$#" -gt 0 ] && shift
-        for a in "$@"; do
-            case "$a" in
-                --event=*) ev="${a#--event=}" ;;
-                --cap=*)   cap="${a#--cap=}" ;;
-                --why=*)   why="${a#--why=}" ;;
-                *) echo "ODMOWA: nieznany argument '$a'" >&2; return 2 ;;
-            esac
-        done
-        if ! known_valid "$id_" win-event "$ev" "$cap" "$why"; then
-            echo "ODMOWA: zły wpis. ID: [a-z0-9-], do 40 znaków; --event=DZIENNIK|DOSTAWCA|ID[,ID] (litery, cyfry, spacja, / _ . -; do 20 ID); --cap=MiB (cyfry); --why=opis bez znaków sterujących, do 120 znaków" >&2
-            return 2
-        fi
-        known_load
-        if awk -F'\t' -v i="$id_" '$2 == i { f = 1 } END { exit !f }' "$WORK/kl"; then
-            echo "ODMOWA: wpis '$id_' już jest (growth-guard.sh --known-list)" >&2; return 1
-        fi
-        if [ -e "$KNOWN_LOCAL" ] && ! trusted_path "$KNOWN_LOCAL"; then
-            echo "ODMOWA: nie ufam $KNOWN_LOCAL (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1
-        fi
-        line="$(printf '%s\t%s\t%s\t%s\t%s' "$id_" win-event "$ev" "$cap" "$why")"
-        if [ -e "$KNOWN_LOCAL" ]; then awk 1 "$KNOWN_LOCAL" > "$WORK/new"
-        else printf '# growth-known.local.tsv -- known causes added on this host (growth-guard.sh --known-add).\n# Columns as in hostscripts/growth-known.tsv. Report each line for the repository.\n' > "$WORK/new"; fi
-        printf '%s\n' "$line" >> "$WORK/new"
-        known_write "$WORK/new" || return 1
-        echo "dodano na tym hoście ($HOST): $KNOWN_LOCAL -- działa od następnego biegu strażnika"
-        echo "ZGŁOSZENIE do repo (hostscripts/growth-known.tsv), jedna linia, pola oddzielone tabulatorem:"
-        printf '%s\n' "$line"
-        return 0 ;;
-    known-remove)
-        id_="${1:-}"
-        [[ "$id_" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "użycie: --known-remove ID" >&2; return 2; }
-        if [ -e "$KNOWN_LOCAL" ] && awk -F'\t' -v i="$id_" '$1 == i { f = 1 } END { exit !f }' "$KNOWN_LOCAL"; then
-            trusted_path "$KNOWN_LOCAL" || { echo "ODMOWA: nie ufam $KNOWN_LOCAL" >&2; return 1; }
-            awk -F'\t' -v i="$id_" '$1 != i' "$KNOWN_LOCAL" > "$WORK/new"
-            known_write "$WORK/new" || return 1
-            echo "usunięto na tym hoście ($HOST): '$id_' z $KNOWN_LOCAL"
-            echo "ZGŁOSZENIE: jeśli '$id_' trafił do repo, usuń go z hostscripts/growth-known.tsv"
-            return 0
-        fi
-        known_load
-        if awk -F'\t' -v i="$id_" '$1 == "repo" && $2 == i { f = 1 } END { exit !f }' "$WORK/kl"; then
-            echo "ODMOWA: '$id_' jest w bazie z repo ($KNOWN) -- usuwa się go wydaniem" >&2; return 1
-        fi
-        echo "ODMOWA: nie ma wpisu '$id_'" >&2; return 1 ;;
-    diagnose)
-        spec="${1:-}"
-        case "$spec" in ?*@?*) ;; *) echo "użycie: --diagnose DATASET@MIGAWKA" >&2; return 2 ;; esac
-        dsn="${spec%@*}"
-        Z list -H -p -t snapshot -o name,creation -s creation -d 1 "$dsn" > "$WORK/dg" 2>"$WORK/e" \
-            || { echo "zfs list migawek $dsn: $(head -1 "$WORK/e")" >&2; return 1; }
-        read -r prev t0 t1 < <(awk -F'\t' -v s="$spec" '$1 == s { if (p != "") print p "\t" pc "\t" $2; exit } { p = $1; pc = $2 }' "$WORK/dg")
-        [ -n "${t1:-}" ] || { echo "brak migawki $spec albo nie ma przed nią żadnej -- nie ma pary" >&2; return 1; }
-        L="$(size_of "" "$prev" "$spec")" || L=""
-        echo "para: $prev -> $spec"
-        echo "okno: $(date -d "@$t0" '+%F %T') .. $(date -d "@$t1" '+%F %T'); przyrost: ${L:+$((L / 1048576)) MiB}${L:-nieznany (zfs send -nP)}"
-        vm_of "$dsn" || { echo "znane przyczyny nie do sprawdzenia: $KV_NOTE"; return 1; }
-        known_load
-        [ -z "$KL_NOTE" ] || echo "UWAGA: $KL_NOTE"
-        echo "znane przyczyny (VM $KV_ID):"
-        while IFS=$'\t' read -r src id_ c arg cap why; do
-            if ! cause_count "$KV_ID" "$t0" "$t1" "$arg"; then echo "  $id_ ($src): brak odpowiedzi z VM ($KQ_OUT)"; continue; fi
-            if [ "$KQ_N" -eq 0 ]; then v="nie"
-            elif [ -n "$L" ] && [ "$L" -le $((cap * 1048576)) ]; then v="POTWIERDZONA, przyrost poniżej pułapu $cap MiB -- bez alarmu"
-            else v="potwierdzona, ale przyrost ponad pułap $cap MiB albo nieznany -- alarm"; fi
-            echo "  $id_ ($src, $why): $KQ_N zdarzeń -- $v"
-        done < "$WORK/kl"
-        echo "zdarzenia gościa w oknie (dziennik|dostawca, ID|liczba; do 25 grup na dziennik):"
-        guest_ps "$KV_ID" "$(ps_window "$t0" "$t1")foreach(\$l in @('System','Application')){Get-WinEvent -FilterHashtable @{LogName=\$l;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue | Group-Object ProviderName,Id | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object {'EV|'+\$l+'|'+\$_.Name+'|'+\$_.Count}}"
-        n="$(printf '%s' "$KQ_RAW" | grep -o 'EV|[^"\\]*' | sed 's/^EV|/  /')"
-        if [ -n "$n" ]; then printf '%s\n' "$n"; else echo "  (brak odpowiedzi albo brak zdarzeń: $(printf '%s' "$KQ_RAW" | tr -s '\n\t ' ' ' | cut -c1-80))"; fi
-        echo "dopisanie przyczyny: zfs-backup.sh growth-known add ID --event='DZIENNIK|DOSTAWCA|ID[,ID]' --cap=MiB --why='opis'"
-        return 0 ;;
-    esac
-}
-if [ -n "$MODE" ]; then known_cmd "$@"; exit $?; fi
 
 alarms=""; alarm_guids=""; nds=0; asub=""; nrem=0
 win=$((DAYS * 86400))
@@ -516,7 +291,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             dt=$((c - pc)); [ "$dt" -ge 1 ] || dt=1
             dlr=-
             case "$lr$plr" in ''|*[!0-9]*) ;; *) [ -n "$lr" ] && [ -n "$plr" ] && dlr=$((lr - plr)) ;; esac
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$g" "$L" "$C" "$((L / dt))" "$dlr" "$pc" "$c" >> "$WORK/p"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$g" "$L" "$C" "$((L / dt))" "$dlr" >> "$WORK/p"
         fi
         prev="$n	$g	$c	$lr"
     done < "$WORK/w"
@@ -528,7 +303,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     init=1; grep -qxF "init	$ds" "$STATE/seen" 2>/dev/null || init=0
     npairs=$(grep -c . "$WORK/p")
     i=0; shown=0
-    while IFS=$'\t' read -r bn bg L C rate dlr t0 t1; do
+    while IFS=$'\t' read -r bn bg L C rate dlr; do
         i=$((i + 1))
         [ "$i" -ge 4 ] || continue                                   # potrzeba 3 par historii
         if [ "$init" -eq 0 ] && [ "$i" -lt "$npairs" ]; then
@@ -555,20 +330,6 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
                 [ "$dpct" -lt 40 ] && [ "$dpct" -gt -40 ] && line="$line -- dane nadpisane w miejscu" ;;
         esac
         shown=1
-        KC_WHY=""; KC_NOTE=""
-        if [ "$hot" -eq 1 ] && [ -z "$uh" ] && known_check "$dsn" "$t0" "$t1" "$L"; then
-            # #A5 D2 (owner 2026-12-16): a cause proved in the guest, under its cap -- no mail;
-            # the log line and $STATE/known say it, the pair counts as judged.
-            hot=0
-            if [ "$PLAN" -eq 1 ]; then echo "$line -- znana przyczyna: $KC_WHY (bez alarmu)"
-            else
-                say "znana przyczyna, bez alarmu: $line -- $KC_WHY"
-                printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$ds" "$bn" "$KC_WHY" >> "$STATE/known" 2>/dev/null
-                printf '%s\n' "$bg" >> "$STATE/seen"
-            fi
-            continue
-        fi
-        [ -n "$KC_NOTE" ] && line="$line [$KC_NOTE]"
         if [ "$hot" -eq 1 ]; then
             # Para z alarmem trafia do seen dopiero po wysłanym alercie (niżej).
             if [ "$PLAN" -eq 1 ]; then echo "$line -- ALARM"; else alarms="$alarms
@@ -585,7 +346,6 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
 done < "$WORK/ds"
 
 [ "$PLAN" -eq 0 ] && tail -n 5000 "$STATE/cache" > "$WORK/c" 2>/dev/null && cat "$WORK/c" > "$STATE/cache"
-[ "$PLAN" -eq 0 ] && [ -f "$STATE/known" ] && tail -n 2000 "$STATE/known" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/known"
 [ "$PLAN" -eq 0 ] && { grep "^init" "$STATE/seen"; grep -v "^init" "$STATE/seen" | tail -n 20000; } > "$WORK/sn" 2>/dev/null && cat "$WORK/sn" > "$STATE/seen"
 rc=0
 if [ -n "$alarms" ]; then

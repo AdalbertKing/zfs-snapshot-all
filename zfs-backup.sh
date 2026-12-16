@@ -504,14 +504,6 @@ as before); the GUI sends --replace with its whole form:
                                     second disk of the same replica takes the same
                                     POOL and BASE (the gate tells them apart by GUID).
                                     Plans without --yes. --list: the free disks.
-  zfs-backup.sh growth-known list | add ID --event='LOG|PROVIDER|ID[,ID]' --cap=MiB --why=TEXT
-                | remove ID | diagnose DATASET@SNAPSHOT
-                                    The growth guard's known causes of false alarms.
-                                    add works at once on this host (local file) and
-                                    prints the line to report for the repository;
-                                    remove takes only a local entry; diagnose changes
-                                    nothing: the pair ending at SNAPSHOT, each cause,
-                                    and the guest's events in that window.
   zfs-backup.sh install-media-trigger [--install]
                                     OPTIONAL, and not implied by anything. A udev
                                     rule that runs the replicas when a disk
@@ -8886,22 +8878,6 @@ cmd_set_transfer() {
     fi
     EDIT_RELATION_NAME="$name"
     atomic_replace_and_install "$cronfile" "$workfile"
-}
-
-# growth-known -- the growth guard's known causes of false alarms (#A5, owner 2026-12-16:
-# "rekord do bazy dopisywany czasownikiem", for a human or an agent on the host). The guard of
-# this checkout does the work; this is only the verb.
-cmd_growth_known() {
-    local g="$SCRIPT_DIR/hostscripts/growth-guard.sh" v="${1:-}"
-    [ -r "$g" ] || die "growth-known: $g is missing"
-    [ "$#" -gt 0 ] && shift
-    case "$v" in
-        list)     exec bash "$g" --known-list "$@" ;;
-        add)      exec bash "$g" --known-add "$@" ;;
-        remove)   exec bash "$g" --known-remove "$@" ;;
-        diagnose) exec bash "$g" --diagnose "$@" ;;
-        *) die "growth-known: list | add ID --event='LOG|PROVIDER|ID[,ID]' --cap=MiB --why=TEXT | remove ID | diagnose DATASET@SNAPSHOT" ;;
-    esac
 }
 
 # install-media-trigger -- fire the replicas when a disk appears.
@@ -27257,7 +27233,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         mail)             shift; cmd_mail "$@" ;;
         cron-refresh)     shift; cmd_cron_refresh "$@" ;;
         install-media-trigger) shift; cmd_install_media_trigger "$@" ;;
-        growth-known)     shift; cmd_growth_known "$@" ;;
         prepare-media)    shift; cmd_prepare_media "$@" ;;
         remove-media-trigger)  shift; cmd_remove_media_trigger "$@" ;;
         # Forwarded, not implemented: restore lives in zfs-restore.sh since the
