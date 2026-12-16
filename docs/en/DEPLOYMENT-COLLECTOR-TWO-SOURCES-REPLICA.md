@@ -627,8 +627,8 @@ named in the plan and in the Del window of F6 and is not stopped: it runs to its
 run records until then.
 
 **The package does not delete the copies on the medium** — there is no separate verb
-for that. The disk is cleaned by formatting: in the GUI, change the replica ->
-"Dodaj dysk" (add disk).
+for that. The disk is cleaned by formatting: in the GUI,
+for a removable replica, the `a` key in the F6 replica window ("Add disk"), or `e` -> "Add disk".
 
 ## 11. Pitfalls
 
