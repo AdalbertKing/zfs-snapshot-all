@@ -1556,6 +1556,27 @@ Strażnik przyrostu (`growth-guard.sh`, cron co godzinę) pilnuje datasetów z l
 opcjami, z którymi łączy się ta linia, i progami `[growth]` kolektora; temat alarmu podaje
 źródło, dataset i relację. Host bez własnego configu nie ma czego pilnować: kod 0, bez maila.
 
+Znane przyczyny (`hostscripts/growth-known.tsv`, czytany z zainstalowanego checkoutu,
+zmieniany tylko wydaniem). Strażnik może alarmować o lokalnym zvolu `vm-<id>-disk-<n>`, który
+jest dyskiem VM z Windows działającej na tym hoście (`qm config` i `pvesm path`). Przed takim alarmem czyta dziennik zdarzeń gościa w oknie
+pary migawek, przez agenta QEMU (`qm guest exec`, tylko odczyt). Każda linia pliku to jedno
+sprawdzenie, np. zdarzenia Windows Update 19/43/44. Przyczyna potwierdzona przy przyroście
+poniżej jej pułapu (`cap_MiB`) nie wysyła maila: mówią o niej linia w logu `znana przyczyna, bez
+alarmu` i wpis w `/var/lib/zfs-snapshot-all/growth-guard/known`. W każdym innym przypadku
+alarm idzie jak dotąd. Jego linia mówi, co sprawdzono i czemu niczego to nie dowiodło. Możliwe
+powody: brak agenta, brak zdarzenia, ponad pułap, nie Windows, VM nie działa tutaj, to nie
+dysk tej VM, zła linia, brak pliku lub plik niezaufany. Repliki na kolektorze (nie jest dyskiem
+żadnej tutejszej VM) i zdalnego wpisu się nie sprawdza. `--plan` pokazuje to samo.
+
+`zfs-backup.sh growth-known` obsługuje przyczyny na hoście, ręcznie albo przez agenta:
+
+| czasownik | co robi |
+|---|---|
+| `list` | oba pliki, każda linia ze źródłem (`repo`, `lokalny`) |
+| `add ID --event='DZIENNIK\|DOSTAWCA\|ID[,ID]' --cap=MiB --why=OPIS` | dopisuje przyczynę do `/etc/zfs-snapshot-all/growth-known.local.tsv`; następny bieg strażnika już jej używa. Drukuje linię zgłoszenia do `hostscripts/growth-known.tsv`, którą wydanie rozsyła na wszystkie hosty. Odmawia istniejącego ID i pola o złym kształcie |
+| `remove ID` | usuwa wpis lokalny; wpis z pliku repo usuwa wydanie |
+| `diagnose DATASET@MIGAWKA` | niczego nie zmienia: para kończąca się na MIGAWCE (okno, rozmiar), werdykt każdej przyczyny i zdarzenia gościa z dzienników System i Application w tym oknie, pogrupowane po dostawcy i ID, żeby znaleźć nową przyczynę |
+
 `deploy.sh` zapisuje `/etc/zfs-alert.conf` jednorazowo, z opisem każdego klucza, i nigdy go nie
 nadpisuje, więc ręcznie edytowany tryb przeżywa każde ponowne uruchomienie i aktualizację; host
 wdrożony, zanim dany klucz istniał, nadal go przyjmuje — brakuje tylko komentarza.
