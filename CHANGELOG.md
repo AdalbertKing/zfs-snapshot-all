@@ -6,6 +6,23 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Each disk of a removable replica has its own record (REV-20261216-B26)
+
+- The media gate keeps one record per disk, `<label>.disk.<guid>` in its state directory
+  (`key=value`). Attach writes `seen`, `model` and `serial` for a disk the checks accepted.
+  A recorded copy, and a skip because the disk is already current, write `current`. Detach writes
+  `size` and `alloc` when `zpool list` answers, and `newest` (the newest snapshot) only when this
+  run's tree reading succeeded. A record that cannot be written is a `note:` line; the gate's result does not change.
+  `forget` removes the records with the replica.
+- `list-replicas --json` adds `here_guid` (the ID of the disk in the slot: the imported pool's,
+  or the import scan's) and `disks` (one object per disk in the order of `media_guids`, from the
+  records). A disk with no `current` yet that `.synced` names gets the `.current` time as its copy.
+- F6: the Dysk / Disk column names the disk in the slot (model, then the last 4 characters of the
+  serial). Wykonana / Done is the copy on THAT disk ("brak na tym dysku" / "none on this disk"
+  when it has none). With no disk in the slot it is the newest copy on any disk, with that disk's
+  name. The Nośnik / Replica disk line uses the same date. The replica details list each disk
+  under Dyski / Disks with ► at the one in the slot.
+
 ### Adding and removing a replica disk from the replica window (REV-20261216-B25)
 
 - F6 replica window: `e edycja` / `e edit` (was "e zmienia replikę"); for a removable replica

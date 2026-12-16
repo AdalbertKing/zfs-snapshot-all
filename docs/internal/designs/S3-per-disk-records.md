@@ -1,8 +1,9 @@
 # #S3 points 1-2 -- a removable replica knows each of its disks (design, before the code)
 
-Status: proposal; no code. Owner's #S3 (Salamon, 15.12; points 3-5 are in B24/B25), mock-ups
-shown 16.12, Owner: "Tak, przygotuj". Code follows only the Owner's acceptance of the
-decisions at the end and the Reviewer's answer on the gate part.
+Status: accepted by the Owner on 16.12 ("Tak, przyjmuję": the three decisions at the end as
+proposed); implemented as REV-20261216-B26. Owner's #S3 (15.12; points 3-5 are in B24/B25),
+mock-ups shown 16.12, Owner: "Tak, przygotuj". The Reviewer's answer on the gate part comes in
+the first verdict on B26 (WORKFLOW S5: a ruling before code only after a second rejection).
 
 ## What is missing today (read from the tree, 16.12)
 
