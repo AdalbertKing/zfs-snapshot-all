@@ -626,6 +626,9 @@ src_verdict() {
             || $4 !~ /^(small|none|known:[A-Za-z0-9_.-]+)$/ || $5 !~ /^[0-9]+$/ \
             || $6 !~ /^([0-9]+|-)$/ || $7 !~ /^([0-9]+|-)$/ || $8 !~ /^[0-9]+$/ \
             || ($4 ~ /^known:/ && $6 == "-") { bad = 1; exit }
+        # N1 (round 2): two lines for one end GUID are ambiguous -- the whole file is rejected.
+        (($1 "") in ALL) { bad = 1; exit }
+        { ALL[$1 ""] = 1 }
         length(d) > length($3) && substr(d, length(d) - length($3)) == "/" $3 { S[$1] = $2; V[$1] = $4; CP[$1] = $6; MN[$1] = $7 }
         END {
             if (bad || ran == "") { print "bad"; exit }
@@ -661,7 +664,12 @@ src_verdict() {
         none|small) SV_NOTE="werdykt źródła: brak znanej przyczyny w tej parze"; return 1 ;;
         missing)
             if [ "$ran" -ge "$t1" ]; then SV_NOTE="brak werdyktu źródła (strażnik źródła sprawdzał po tej migawce)"; return 1; fi
-            if grep -qxF "$g" "$STATE/defer" 2>/dev/null; then SV_NOTE="brak werdyktu źródła (czekał jeden bieg)"; return 1; fi
+            if awk -F'\t' -v k="$g" '($1 "") == (k "") { f = 1; exit } END { exit !f }' "$STATE/defer" 2>/dev/null; then
+                SV_NOTE="brak werdyktu źródła (czekał jeden bieg)"; return 1
+            fi
+            # The same age rule that removes a wait marker forces the alarm: a pair older than
+            # DEFER_MAX may have lost its marker, so it never waits (REV-20261216-B30 F1, round 2).
+            if [ "$t1" -lt $((RUN0 - DEFER_MAX)) ]; then SV_NOTE="brak werdyktu źródła (migawka starsza niż 2 dni)"; return 1; fi
             return 2 ;;
         *) SV_NOTE="brak werdyktu źródła: zły plik werdyktów źródła"; return 1 ;;
     esac
@@ -682,7 +690,13 @@ src_write() {
     [ -d "$vd" ] || mkdir -m 0755 "$vd" 2>/dev/null
     trusted_path "$vd" || { err "nie ufam katalogowi werdyktów #A5 $vd (właściciel inny niż root albo zapisywalny dla grupy/innych)"; return; }
     : > "$WORK/vn"; : > "$WORK/vo"; : > "$WORK/zv"
-    [ -r "$VERDICTS" ] && awk -F'\t' -v lim=$((now - 8 * 86400)) 'NR > 1 && NF == 8 && $1 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ && $8 + 0 >= lim' "$VERDICTS" > "$WORK/vo"
+    # N1 (round 2): earlier lines are kept only from a file root alone may have written; else the
+    # pairs are judged again and the error mail says why.
+    if [ -e "$VERDICTS" ] && ! trusted_path "$VERDICTS"; then
+        err "nie ufam $VERDICTS (właściciel inny niż root albo zapisywalny dla grupy/innych) -- oceniam pary od nowa"
+    elif [ -r "$VERDICTS" ]; then
+        awk -F'\t' -v lim=$((now - 8 * 86400)) 'NR > 1 && NF == 8 && $1 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ && $8 + 0 >= lim' "$VERDICTS" > "$WORK/vo"
+    fi
     if command -v qm > /dev/null 2>&1; then
         zfs list -H -o name -t volume > "$WORK/zv" 2> "$WORK/e" || { err "zfs list zvoli (werdykty #A5): $(head -1 "$WORK/e")"; : > "$WORK/zv"; }
     fi
@@ -725,6 +739,7 @@ src_write() {
 # verdict, B30), note. Lines of one run share RUN0, so a cascade over datasets can be counted. An alarm pair is logged again on each run until its
 # mail goes out (it enters seen only then).
 RUN0="$(date +%s)"
+DEFER_MAX=172800   # B30: the source's verdict is waited for only while the end snapshot is under 2 days old
 vec() { [ "$PLAN" -eq 1 ] || [ "$L" -lt $((MINMIB * 1048576)) ] || printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$RUN0" "$ds" "$bn" "$t0" "$t1" "$L" "$C" "$rate" "$med" "${dlr:--}" "$1" "${KC_NOTE:--}" >> "$STATE/pairs.tsv" 2>/dev/null; }
 alarms=""; alarm_guids=""; nds=0; asub=""; nrem=0
@@ -823,7 +838,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             # Owner 2026-12-16 "Tak, 1 bieg": not seen, so the next run judges it again.
             KC_NOTE="czeka jeden bieg na werdykt źródła"; vec czeka
             if [ "$PLAN" -eq 1 ]; then echo "$line -- czeka jeden bieg na werdykt źródła"
-            else say "czeka jeden bieg na werdykt źródła: $line"; printf '%s\n' "$bg" >> "$STATE/defer"; fi
+            else say "czeka jeden bieg na werdykt źródła: $line"; printf '%s\t%s\n' "$bg" "$t1" >> "$STATE/defer"; fi
             continue
         fi
         if [ "$sv" -eq 0 ]; then
@@ -856,7 +871,12 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     [ "$PLAN" -eq 1 ] && [ "$shown" -eq 0 ] && echo "$ds: brak nowych przyrostów od ostatniego sprawdzenia"
 done < "$WORK/ds"
 
-[ "$PLAN" -eq 0 ] && [ -f "$STATE/defer" ] && tail -n 2000 "$STATE/defer" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/defer"
+# REV-20261216-B30 F1 (round 2): a wait marker ("end GUID<TAB>end snapshot time") leaves only by
+# age (its snapshot older than DEFER_MAX; src_verdict alarms at once for such a pair, so losing
+# the marker never buys a second wait), never by a count: other pending pairs must not evict it.
+[ "$PLAN" -eq 0 ] && [ -f "$STATE/defer" ] \
+    && awk -F'\t' -v lim=$((RUN0 - DEFER_MAX)) 'NF == 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 + 0 >= lim' "$STATE/defer" > "$WORK/k" 2>/dev/null \
+    && cat "$WORK/k" > "$STATE/defer"
 [ "$PLAN" -eq 0 ] && tail -n 5000 "$STATE/cache" > "$WORK/c" 2>/dev/null && cat "$WORK/c" > "$STATE/cache"
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/known" ] && tail -n 2000 "$STATE/known" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/known"
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/pairs.tsv" ] && tail -n 20000 "$STATE/pairs.tsv" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/pairs.tsv"
