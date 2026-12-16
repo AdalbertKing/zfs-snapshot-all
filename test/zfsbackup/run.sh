@@ -14152,6 +14152,23 @@ else
     bad "growth-known #A5: dispatch" "rc=$gk_rc/$gk_brc" "$gk_out" "$gk_bad"
 fi
 rm -rf "$GK"
+# REV-20261216-B30 (#A5 step 2): growth-verdicts picks the ACTIVE record whose MANAGED_DATASETS
+# holds the dataset or a parent of it, then loads that relationship's connection. The read
+# itself (ssh, the source's file) is the guard's side, tested in alertmail with a stub.
+GV=$(mktemp -d)
+printf 'CLIENT_NAME=p\nPEER_HOST=10.255.0.1\nSTATE=paused\nMANAGED_DATASETS=bk/p/rpool\n' > "$GV/p.conf"
+printf 'CLIENT_NAME=q\nPEER_HOST=10.255.0.2\nSTATE=active\nMANAGED_DATASETS=bk/q/rpool\\ bk/q/hdd\n' > "$GV/q.conf"
+gv_none=$(CLIENTS_DIR="$GV" bash "$ZFSBACKUP" growth-verdicts bk/p/rpool/data/vm-100-disk-0 2>&1); gv_nrc=$?
+gv_hit=$(CLIENTS_DIR="$GV" bash "$ZFSBACKUP" growth-verdicts bk/q/hdd/vm-100-disk-0 2>&1); gv_hrc=$?
+gv_bad=$(CLIENTS_DIR="$GV" bash "$ZFSBACKUP" growth-verdicts "bk/q/hdd;id" 2>&1); gv_brc=$?
+if [ "$gv_nrc" -ne 0 ] && printf '%s' "$gv_none" | grep -q 'growth-verdicts: no active relationship manages bk/p/rpool/data/vm-100-disk-0' \
+   && [ "$gv_hrc" -ne 0 ] && ! printf '%s' "$gv_hit" | grep -q 'no active relationship' && printf '%s' "$gv_hit" | grep -q '10.255.0.2' \
+   && [ "$gv_brc" -ne 0 ] && printf '%s' "$gv_bad" | grep -q 'growth-verdicts: DATASET'; then
+    ok "growth-verdicts B30: a paused record is skipped, the active one managing a parent is loaded (its peer named), a bad name refused"
+else
+    bad "growth-verdicts B30: record choice" "rc=$gv_nrc/$gv_hrc/$gv_brc" "$gv_none" "$gv_hit" "$gv_bad"
+fi
+rm -rf "$GV"
 # OVERLAPPING RUNS OF ONE LINE (lab, 2026-11-07, pas1): a second start of the same label
 # while the first still holds the lock exits 75 at once, so its END comes FIRST. The
 # parser kept one BEGIN per label: the second BEGIN overwrote the first, END rc=75 took
