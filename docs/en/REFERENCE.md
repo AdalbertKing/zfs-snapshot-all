@@ -1574,7 +1574,8 @@ no mail when every link is `small` or `known` and at least one is `known`, the g
 under the least cap, and the share of new data here is at least the largest `min_new_pct`.
 Otherwise the alarm goes out, and its line names the reason: `werdykt źródła: ...` or
 `brak werdyktu źródła: ...`. When the source has no verdict yet and has not run since the end
-snapshot, the pair waits one run (`growth-guard/defer`), then alarms.
+snapshot, the pair waits one run (`growth-guard/defer`), then alarms; a pair whose end snapshot
+is older than 2 days alarms at once. Two lines for one end snapshot make the source file bad.
 
 Every judged pair of at least `min_mib` adds one line to
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (the last 20000 kept). The columns are: run

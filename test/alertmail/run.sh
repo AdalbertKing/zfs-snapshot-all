@@ -3716,7 +3716,7 @@ gw_data() {   # <L ostatniego MiB> <C ostatniego MiB> [liczba przyrostow, domysl
     local n="${3:-5}" i
     : > "$gw_dir/snaps"; : > "$gw_dir/sizes"
     for ds in ${GW_DSS:-tank/d tank/off tank/x}; do
-        for i in $(seq 0 "$n"); do printf '%s@s%s\t%s\t%s\n' "$ds" "$i" "$((7000 + i))" "$((i * 3600))" >> "$gw_dir/snaps"; done
+        for i in $(seq 0 "$n"); do printf '%s@s%s\t%s\t%s\n' "$ds" "$i" "$((7000 + i))" "$((${GW_TOFF:-0} + i * 3600))" >> "$gw_dir/snaps"; done
         for i in $(seq 1 "$n"); do
             if [ "$i" -eq "$n" ]; then L=$(($1 * GW_M)); C=$(($2 * GW_M)); else L=$((100 * GW_M)); C=$((50 * GW_M)); fi
             printf '%s@s%s %s@s%s %s %s\n' "$ds" "$((i - 1))" "$ds" "$i" "$L" "$C" >> "$gw_dir/sizes"
@@ -4356,6 +4356,15 @@ else
     bad "growth-guard B30 source: untrusted dir" "rc=$gw_rc" "$(ls -la "$gw_dir/v" 2>&1; cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -10)"
 fi
 chmod 0755 "$gw_dir/v"
+# B30 N1 (round 2): earlier lines are kept only from a file root alone may have written.
+rm -f "$gw_dir/v/verdicts.tsv"; gw_src; chmod 0664 "$gw_dir/v/verdicts.tsv"; gw_src GW_QM_N=0
+if [ "$gw_rc" -eq 1 ] && grep -q "nie ufam $gw_dir/v/verdicts.tsv" "$gw_dir/mail" \
+   && [ "$(gw_vl 7005)" = "7005|7004|tank/vm-105-disk-0|none|$((2000 * GW_M))|-|-|$gw_now" ] \
+   && [ "$(stat -c %a "$gw_dir/v/verdicts.tsv")" = 644 ] && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
+    ok "growth-guard B30 source: a group-writable verdicts file -- its lines are not kept, the pairs are judged again (guest asked), the error mail names it, the new file 0644"
+else
+    bad "growth-guard B30 source: untrusted file" "rc=$gw_rc" "$(cat "$gw_dir/v/verdicts.tsv" "$gw_dir/mail" 2>/dev/null | head -12)"
+fi
 # The collector: the replica rep/tank/vm-105-disk-0 (pvesm path of VM 105's disk is tank/..., so
 # it is no VM disk here), s4->s5 hot (2000 MiB, x20). vsrc is the source's file.
 {
@@ -4421,24 +4430,51 @@ gw_col_alarm "min_new 40, new data here 10%" 'werdykt źródła: TAK (win-update
 gw_col_alarm "growth-verdicts fails (no relationship)" 'brak werdyktu źródła: growth-verdicts: no active relationship manages rep/tank/vm-105-disk-0' GW_ZB_FAIL=1
 rm -f "$gw_dir/vsrc"
 gw_col_alarm "the source has no file (its guard is off)" 'brak werdyktu źródła: cat: /var/lib/zfs-growth-verdicts/verdicts.tsv: No such file'
-# One run's wait: no verdict for 7005 and the source last ran at 10000 (< 18000, the end snapshot).
+# A pair whose end snapshot is older than 2 days never waits: no verdict, the source not run since
+# (10000 < 18000), no marker -- the alarm at once (B30 F1 round 2: the rule that drops a marker).
 gw_vs 10000 "$GW_VS"
-gw_col
+gw_col_alarm "no verdict, the end snapshot older than 2 days -- no wait" 'brak werdyktu źródła (migawka starsza niż 2 dni)'
+# One run's wait: the snapshots of the last hours (T + 18000 = now - 2000); no verdict for 7005,
+# the source last ran at T + 10000, before the end snapshot.
+GW_T=$(( $(date +%s) - 20000 ))
+gw_vs $((GW_T + 10000)) "$GW_VS"
+gw_col GW_TOFF=$GW_T
 if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -q 'czeka jeden bieg na werdykt źródła: rep/tank/vm-105-disk-0' "$gw_dir/out" \
-   && grep -qx 7005 "$gw_dir/state/defer" && ! grep -qx 7005 "$gw_dir/state/seen" \
+   && grep -qx "7005	$((GW_T + 18000))" "$gw_dir/state/defer" && ! grep -qx 7005 "$gw_dir/state/seen" \
    && awk -F'\t' '$3 == "rep/tank/vm-105-disk-0@s5" && $11 == "czeka" { f = 1 } END { exit !f }' "$gw_dir/state/pairs.tsv"; then
     ok "growth-guard B30 collector: no verdict, the source has not run since the snapshot -- no mail, the pair waits (defer, not seen, pairs.tsv 'czeka')"
 else
     bad "growth-guard B30 collector: wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
 fi
-GW_KEEP_STATE=1 gw_col
+GW_KEEP_STATE=1 gw_col GW_TOFF=$GW_T
 if [ "$gw_rc" -eq 1 ] && grep -q 'rep/tank/vm-105-disk-0: przyrost 2000 MiB.*brak werdyktu źródła (czekał jeden bieg)' "$gw_dir/mail" && grep -qx 7005 "$gw_dir/state/seen"; then
     ok "growth-guard B30 collector: the next run still without a verdict -- the alarm 'brak werdyktu źródła (czekał jeden bieg)', the pair seen"
 else
     bad "growth-guard B30 collector: after the wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
 fi
-gw_vs 10000 "$GW_VS"
-gw_col GW_COL_ARGS=--plan
+# B30 F1 (round 2, the Reviewer's reproduction): the pair waits, then 2000 other pairs wait after
+# it and a run that judges none of them ends (its end-of-run upkeep of state/defer); the next run
+# must alarm the pair, not let it wait again. A marker older than 2 days is dropped.
+gw_vs $((GW_T + 10000)) "$GW_VS"
+gw_col GW_TOFF=$GW_T
+{ printf '424242\t100\n'; seq 900001 902000 | awk -v t="$((GW_T + 18000))" '{ printf "%s\t%s\n", $1, t }'; } >> "$gw_dir/state/defer"
+( export GW_KEEP_STATE=1 ZFS_GROWTH_KNOWN="$gw_dir/known.tsv"; GW_DSS="rep/tank/other"; gw_data 2000 2000; gw_run on ) > /dev/null 2>&1
+if grep -qx "7005	$((GW_T + 18000))" "$gw_dir/state/defer" && [ "$(grep -c . "$gw_dir/state/defer")" -eq 2001 ] && ! grep -q '^424242	' "$gw_dir/state/defer"; then
+    ok "growth-guard B30 collector: 2000 other waiting pairs after it do not evict the pair's marker; only the marker older than 2 days goes"
+else
+    bad "growth-guard B30 collector: defer upkeep" "$(grep -c . "$gw_dir/state/defer"; head -3 "$gw_dir/state/defer"; grep 7005 "$gw_dir/state/defer")"
+fi
+GW_KEEP_STATE=1 gw_col GW_TOFF=$GW_T
+if [ "$gw_rc" -eq 1 ] && grep -q 'rep/tank/vm-105-disk-0: przyrost 2000 MiB.*brak werdyktu źródła (czekał jeden bieg)' "$gw_dir/mail"; then
+    ok "growth-guard B30 collector: after 2000 other waiting pairs the pair alarms on its next run (no second wait)"
+else
+    bad "growth-guard B30 collector: no second wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+# B30 N1 (round 2): two lines for one end GUID make the whole file bad.
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|-|18000" "7005|7004|tank/vm-105-disk-0|none|1|-|-|18000"
+gw_col_alarm "two verdict lines for one end snapshot" 'brak werdyktu źródła: zły plik werdyktów źródła'
+gw_vs $((GW_T + 10000)) "$GW_VS"
+gw_col GW_TOFF=$GW_T GW_COL_ARGS=--plan
 if [ ! -s "$gw_dir/state/defer" ] && grep -q 'czeka jeden bieg na werdykt źródła' "$gw_dir/out"; then
     ok "growth-guard B30 collector: --plan shows the wait and writes no defer"
 else
