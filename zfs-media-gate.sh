@@ -299,7 +299,11 @@ pool_guid() { zpool get -H -o value guid "$POOL" 2>/dev/null; }
 MEDIA_DESC_TIMEOUT="${MEDIA_DESC_TIMEOUT:-10}"
 medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no guid: read, bounded
     local _mg="$1" _mdev="" _mpk="" _mms=""
-    if command -v timeout >/dev/null 2>&1; then
+    if [ "${MD_READ:-0}" = 1 ]; then
+        # #S3: disk_ident already read this disk in this run -- one reading, not two.
+        [ -n "$_mg" ] || _mg="$MD_GUID"
+        _mdev="$MD_DEV"; _mms="$(printf '%s %s' "$MD_MODEL" "$MD_SERIAL" | sed 's/^ //; s/ $//')"
+    elif command -v timeout >/dev/null 2>&1; then
         [ -n "$_mg" ] || _mg="$(timeout "$MEDIA_DESC_TIMEOUT" zpool get -H -o value guid "$POOL" 2>/dev/null)"
         _mdev="$(timeout "$MEDIA_DESC_TIMEOUT" zpool list -v -H -P "$POOL" 2>/dev/null | awk '$1 ~ /^\/dev\// { print $1; exit }')"
         if [ -n "$_mdev" ] && command -v lsblk >/dev/null 2>&1; then
@@ -312,6 +316,54 @@ medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no
     printf 'guid %s' "${_mg:-unreadable}"
     [ -z "$_mms" ] || printf ', disk %s' "$_mms"
     [ -z "$_mdev" ] || printf ' (%s)' "$_mdev"
+}
+
+# #S3 (owner 2026-12-16, design docs/internal/designs/S3-per-disk-records.md): a replica with
+# several disks keeps ONE RECORD PER DISK, <label>.disk.<guid>, key=value lines read as data.
+# Written only for a GUID the existing checks accepted; a write that fails is a note and never
+# changes the gate's result; a key whose reading is empty keeps its old value.
+disk_ident() {   # <guid>: MD_GUID MD_DEV MD_MODEL MD_SERIAL, read once, bounded (imported pool)
+    MD_GUID="$1"; MD_DEV=""; MD_MODEL=""; MD_SERIAL=""; MD_READ=1
+    command -v timeout >/dev/null 2>&1 || return 0
+    local _pk
+    MD_DEV="$(timeout "$MEDIA_DESC_TIMEOUT" zpool list -v -H -P "$POOL" 2>/dev/null | awk '$1 ~ /^\/dev\// { print $1; exit }')"
+    [ -n "$MD_DEV" ] && command -v lsblk >/dev/null 2>&1 || return 0
+    _pk="$(timeout "$MEDIA_DESC_TIMEOUT" lsblk -ndo PKNAME "$MD_DEV" 2>/dev/null | head -1)"
+    [ -z "$_pk" ] || _pk="/dev/$_pk"
+    MD_MODEL="$(timeout "$MEDIA_DESC_TIMEOUT" lsblk -ndo MODEL "${_pk:-$MD_DEV}" 2>/dev/null | head -1 | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')"
+    MD_SERIAL="$(timeout "$MEDIA_DESC_TIMEOUT" lsblk -ndo SERIAL "${_pk:-$MD_DEV}" 2>/dev/null | head -1 | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')"
+}
+disk_record() {   # <guid> key=value... -> rc 0 written (or nothing to write), 1 not written
+    local _g="$1" _f _t _kv _k _keys
+    shift
+    case "$_g" in ''|*[!0-9]*) return 1 ;; esac
+    _f="$STATE_DIR/$LABEL.disk.$_g"; _t="$_f.new.$$"
+    mkdir -p "$STATE_DIR" 2>/dev/null || return 1
+    [ ! -d "$_f" ] || return 1   # mv -f would put the record INSIDE it and say 0
+    {
+        # the old record minus the keys given with a value; a value is one line, no control bytes
+        _keys=""
+        for _kv in "$@"; do _k="${_kv%%=*}"; [ -n "${_kv#*=}" ] && _keys="$_keys|$_k|"; done
+        [ -f "$_f" ] && awk -F= -v drop="$_keys" 'index(drop, "|" $1 "|") == 0' "$_f"
+        for _kv in "$@"; do
+            [ -n "${_kv#*=}" ] || continue
+            printf '%s\n' "$_kv" | tr -d '\000-\011\013-\037' | head -1
+        done
+    } > "$_t" 2>/dev/null && mv -f "$_t" "$_f" 2>/dev/null || { rm -f "$_t" 2>/dev/null; return 1; }
+}
+disk_seen() {   # <guid>: attach accepted this disk -- when, and what it is
+    disk_ident "$1"
+    disk_record "$1" "seen=$(date +%s)" "model=$MD_MODEL" "serial=$MD_SERIAL" \
+        || say "note: could not record disk $1 of '$LABEL' ($STATE_DIR/$LABEL.disk.$1) -- the replica window will not show this disk's details."
+}
+disk_space() {   # <guid> [yes = .tree was just read]: while imported -- space, newest snapshot
+    local _sa _nw=""
+    command -v timeout >/dev/null 2>&1 || return 0
+    _sa="$(timeout "$MEDIA_DESC_TIMEOUT" zpool list -Hp -o size,alloc "$POOL" 2>/dev/null | head -1)"
+    [ "${2:-}" != yes ] || _nw="$(awk -F'\t' 'NR > 1 && $3 + 0 > m { m = $3 + 0 } END { if (m) print m }' "$TREE" 2>/dev/null)"
+    case "$_sa" in *[!0-9$'\t']*) _sa="" ;; esac
+    disk_record "$1" "size=${_sa%%$'\t'*}" "alloc=${_sa#*$'\t'}" "newest=$_nw" \
+        || say "note: could not record the space of disk $1 of '$LABEL' ($STATE_DIR/$LABEL.disk.$1)."
 }
 
 # #D8 (2026-12-10): a replica's source list changed (rpool/data -> hdd/backups) and the old
@@ -808,7 +860,11 @@ stop_run() {
     say "the copy of '$LABEL' is stopped; its job now detaches the medium. The source snapshot keeps its hold 'zfssnapall_inflight' and the medium its resume point, so the next run continues where this one stopped. To free the snapshot instead (the next run then sends it again): zfs holds -r <source> | grep zfssnapall_inflight, then zfs release zfssnapall_inflight <snapshot>."
     emit stopped; return 0
 }
-mark_current() { mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>/dev/null || :; }
+mark_current() {   # [guid]: the replica is current; with a GUID, so is that disk (#S3)
+    mkdir -p "$STATE_DIR" 2>/dev/null && date '+%s' > "$CURRENT" 2>/dev/null || :
+    [ -z "${1:-}" ] || disk_record "$1" "current=$(date +%s)" \
+        || say "note: could not record the copy on disk $1 of '$LABEL' ($STATE_DIR/$LABEL.disk.$1)."
+}
 # #153 (lab 2026-12-06): THE ENGINE'S SUCCESS IS NOT A COPY. A source with no snapshot yet
 # makes the engine say "nothing to copy ... not a failure" with rc 0, and has_family only
 # says a family is configured -- so an empty medium was marked current and the age
@@ -1333,6 +1389,7 @@ forget)
     # lets a later export call it ours.
     h=$(running_holder)
     rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" "$STATE_DIR/$LABEL.rotation" 2>/dev/null
+    rm -f "$STATE_DIR/$LABEL".disk.[0-9]* 2>/dev/null   # #S3: the per-disk records go with the replica
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
@@ -1640,7 +1697,7 @@ EOF
             fi
             if [ "$_skip" = yes ]; then
                 say "SKIPPED: this medium (guid $_now_guid) is already current for every source of this job (${SOURCES[*]}), and nothing has been written to any of them since. Nothing to copy, so the disk is left alone -- every minute this pool is NOT imported is a minute it can be pulled safely."
-                mark_current
+                mark_current "$_now_guid"
                 emit skipped_nothing_to_do; exit 1
             fi
         fi
@@ -1819,6 +1876,7 @@ EOF
                 say "medium '$POOL' for '$LABEL' is already imported AND carries this package's ownership marker -- a previous run was interrupted before it could export. Keeping ownership; this run will export it when it is done."
                 _mg="$(sed -n 's/^guid=//p' "$OURS" 2>/dev/null | head -n 1)"   # the marker's GUID, which marker_is_ours matched
                 [ "$_mg" = "$_ag0" ] && attach_pin_ok "$_mg" || attach_pin_refuse "$_mg" ours
+                disk_seen "$_mg"
                 publish_guid "$_mg"
                 emit present_ours_resumed; exit 0 ;;
             2)  # A marker exists and we cannot match it to the pool in the slot.
@@ -1831,6 +1889,7 @@ EOF
         media_preflight theirs
         say "medium '$POOL' for '$LABEL' was ALREADY imported -- using it, and detach will leave it as it found it."
         attach_pin_ok "$_ag0" || attach_pin_refuse "$_ag0" theirs
+        disk_seen "$_ag0"
         publish_guid "$_ag0"
         emit present_not_ours; exit 0
     fi
@@ -1940,6 +1999,7 @@ guid=%s
     media_preflight new
 
     attach_pin_ok "$_ag" || attach_pin_refuse "$_ag" new
+    disk_seen "$_ag"
     if [ "${MEDIA_OPERATOR:-0}" = 1 ]; then
         say "imported '$POOL' for '$LABEL' -- the operator's media-detach exports it again."
     else
@@ -2039,7 +2099,7 @@ detach)
             if [ "$ENGINE_RC" = 0 ] && [ "${#SOURCES[@]}" -gt 0 ] && has_family && empty_copy_said; then
                 _now_guid="$(pool_guid)"
                 # The copy itself proves the medium current; the skip record is extra.
-                mark_current
+                mark_current "$_now_guid"
                 if { [ -z "$_now_guid" ] || ! record_write "$_now_guid"; } && skip_record_kept; then
                     say "note: could not record what '$POOL' now holds ($SYNCED) -- the next run will copy rather than skip on a record it does not have."
                 fi
@@ -2070,7 +2130,7 @@ detach)
         # to it: F6 "Kopia z: brak" and the age monitor red on a medium every run had just
         # brought up. The engine's success proves the medium current; the record only lets
         # a later run SKIP, and stays all-or-nothing for that.
-        mark_current
+        mark_current "$_now_guid"
         if { [ -z "$_now_guid" ] || ! record_write "$_now_guid"; } && skip_record_kept; then
             say "note: could not record what '$POOL' now holds ($SYNCED) -- the next run will import it rather than skip on a record it does not have."
         fi
@@ -2080,7 +2140,11 @@ detach)
     # that nothing slow sits between the last check and the bounded export (B06 round 2 F1).
     # medium_desc is bounded and reads the GUID itself.
     say "exporting the medium in '$POOL': $(medium_desc "")"
-    record_tree || say "note: the reading of what '$POOL' holds was not refreshed ($TREE) -- the list of copies no source feeds any more keeps its last reading."
+    _tree_ok=yes
+    record_tree || { _tree_ok=""; say "note: the reading of what '$POOL' holds was not refreshed ($TREE) -- the list of copies no source feeds any more keeps its last reading."; }
+    # #S3: the disk's space, and its newest snapshot from THIS reading only (a stale .tree may
+    # be another disk's).
+    _dg="$(pool_guid)"; guid_ok "$_dg" && disk_space "$_dg" "$_tree_ok"
 
     # The scrub window (owner note #29): only after a good copy, only on the path that exports
     # (this run imported the pool and owns it). A failed run exports at once, as before.

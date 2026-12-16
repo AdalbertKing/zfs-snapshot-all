@@ -1,0 +1,10 @@
+{"replicas": [
+{"name": "sejf-a", "source": "hdd/lab", "sources": ["hdd/lab"], "dst": "bkp/sejf-a", "schedule": "30 2 * * *", "prefix": "automated_daily_", "media": "removable", "recursive": "no", "history": "all", "present": "here", "last_seen": "2026-09-09 10:53", "last_current": "2026-09-06 15:48", "medium_size": "1000000000000", "medium_alloc": "10000000000",
+ "media_guids": "5421576009568365431,3838558658231795016", "here_guid": "3838558658231795016",
+ "disks": [{"guid": "5421576009568365431", "model": "WD 2627", "serial": "WX12AB34", "seen": 1788700000, "current": 1788700100, "newest": 1788690000, "size": 2000000000000, "alloc": 880000000000},
+           {"guid": "3838558658231795016", "model": "XS1000", "serial": "S7K4T2", "seen": 1788950000, "current": null, "newest": null, "size": null, "alloc": null}]},
+{"name": "sejf-c", "source": "hdd/lab", "sources": ["hdd/lab"], "dst": "usb/sejf-c", "schedule": "0 22 * * *", "prefix": "replica_", "media": "removable", "recursive": "no", "history": "all", "present": "away", "last_seen": "2026-09-08 22:04", "last_current": "2026-09-08 22:04",
+ "media_guids": "111,222", "here_guid": "",
+ "disks": [{"guid": "111", "model": "WD 2627", "serial": "WX12AB34", "seen": 1788600000, "current": 1788600100, "newest": null, "size": null, "alloc": null},
+           {"guid": "222", "model": null, "serial": null, "seen": null, "current": 1788700100, "newest": null, "size": null, "alloc": null}]}
+]}

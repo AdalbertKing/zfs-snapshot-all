@@ -64,6 +64,10 @@ case "$1 $2" in
       for p in $POOLS; do [ "$p" = "$last" ] || continue
           case " $* " in *" health "*) [ -n "${NO_HEALTH:-}" ] || echo "${POOL_HEALTH:-ONLINE}" ;; esac; exit 0; done
       echo "cannot open '$last': no such pool" >&2; exit 1 ;;
+  "list -Hp")
+      # #S3: `zpool list -Hp -o size,alloc POOL` -- the disk's space for its record.
+      for p in $POOLS; do [ "$p" = "$last" ] && { printf '%s\t%s\n' "${POOL_SIZE:-1000000}" "${POOL_ALLOC:-250000}"; exit 0; }; done
+      echo "cannot open '$last': no such pool" >&2; exit 1 ;;
   "list -v")
       # #R1: `zpool list -v -H -P POOL` -- the pool line, then its device (MEDIUM_DEV).
       # MEDIUM_STALL=N: a disk that stops answering (B06 round 2) -- the call hangs N seconds.
@@ -239,6 +243,9 @@ echo "lsblk $*" >> "${LSBLK_LOG:-/dev/null}"
 case "$*" in
   *PKNAME*) [ "$last" = "${MEDIUM_DEV:-}" ] && echo "${MEDIUM_PARENT:-}"; exit 0 ;;
   *MODEL,SERIAL*) [ "$last" = "/dev/${MEDIUM_PARENT:-}" ] && printf '%s\n' "${MEDIUM_MODEL_SERIAL:-}"; exit 0 ;;
+  # #S3: the gate reads them one by one (a serial is one word; a model may have spaces).
+  *MODEL*) [ "$last" = "/dev/${MEDIUM_PARENT:-}" ] && [ -n "${MEDIUM_MODEL_SERIAL:-}" ] && printf '%s\n' "${MEDIUM_MODEL_SERIAL% *}"; exit 0 ;;
+  *SERIAL*) [ "$last" = "/dev/${MEDIUM_PARENT:-}" ] && [ -n "${MEDIUM_MODEL_SERIAL:-}" ] && printf '%s\n' "${MEDIUM_MODEL_SERIAL##* }"; exit 0 ;;
 esac
 exit 0
 LB
@@ -320,6 +327,14 @@ if [ "$rc" = 0 ] && has "$r1_want" "$out"; then
 else
     bad "#R1: attach names the medium -- guid, model, serial, device" "rc=$rc out: $out"
 fi
+# #S3: the same one reading goes into the disk's own record (rep.disk.<guid>).
+s3_rec="$(cat "$STATE/rep.disk.11111111" 2>/dev/null)"
+if printf '%s\n' "$s3_rec" | grep -qx 'model=KINGSTON SXS1000' && printf '%s\n' "$s3_rec" | grep -qx 'serial=50026B7686B1D2C3' \
+   && printf '%s\n' "$s3_rec" | grep -qE '^seen=[0-9]+$'; then
+    ok "#S3: attach writes the disk's record -- model, serial, seen"
+else
+    bad "#S3: attach writes the disk's record" "[$s3_rec]"
+fi
 POOLS="hdd rotpool"
 out="$(MEDIUM_DEV=/dev/sdz1 MEDIUM_PARENT=sdz MEDIUM_MODEL_SERIAL="KINGSTON SXS1000 50026B7686B1D2C3" \
        g detach rotpool rep)"; rc=$?
@@ -329,6 +344,25 @@ if [ "$rc" = 0 ] && has "$r1_ex" "$out" && printf '%s\n' "$out" | tail -1 | grep
 else
     bad "#R1: detach names the medium before the export" "rc=$rc out: $out"
 fi
+# #S3: detach adds the space while the pool is imported; what attach wrote stays.
+s3_rec="$(cat "$STATE/rep.disk.11111111" 2>/dev/null)"
+if printf '%s\n' "$s3_rec" | grep -qx 'size=1000000' && printf '%s\n' "$s3_rec" | grep -qx 'alloc=250000' \
+   && printf '%s\n' "$s3_rec" | grep -qx 'model=KINGSTON SXS1000'; then
+    ok "#S3: detach adds size and alloc to the disk's record; model stays"
+else
+    bad "#S3: detach adds the space to the disk's record" "[$s3_rec]" "$out"
+fi
+# #S3: a record that cannot be written is a note; the attach still answers 0.
+rm -f "$STATE/rep.disk.11111111"; mkdir -p "$STATE/rep.disk.11111111"
+: > "$EXPORTED_LOG"; : > "$IMPORTED_LOG"; POOLS="hdd"; IMPORTABLE="rotpool"
+out="$(g attach rotpool rep --dataset rotpool/replica)"; rc=$?
+if [ "$rc" = 0 ] && has "note: could not record disk 11111111 of 'rep'" "$out"; then
+    ok "#S3: an unwritable disk record is a note -- attach still 0"
+else
+    bad "#S3: an unwritable disk record is a note" "rc=$rc out: $out"
+fi
+POOLS="hdd rotpool"; g detach rotpool rep >/dev/null 2>&1
+rm -rf "$STATE/rep.disk.11111111"
 # A device lsblk knows nothing about (a file or loop vdev): the GUID and the path, no error.
 : > "$EXPORTED_LOG"; : > "$IMPORTED_LOG"
 POOLS="hdd"; IMPORTABLE="rotpool"
@@ -1019,6 +1053,10 @@ if [ -f "$SYNCFILE" ] && grep -q '^guid=11111111$' "$SYNCFILE" && [ -f "$STATE/r
 else
     bad "L8f: found medium recorded" "$(cat "$SYNCFILE" 2>/dev/null)" "exported: $(cat "$EXPORTED_LOG")" "$out"
 fi
+# #S3: the copy is also recorded on THAT disk (current=), the one list-replicas shows per disk.
+grep -qE '^current=[0-9]+$' "$STATE/rep.disk.11111111" 2>/dev/null \
+    && ok "#S3: a verified copy writes current= into the disk's record" \
+    || bad "#S3: a verified copy writes current= into the disk's record" "$(cat "$STATE/rep.disk.11111111" 2>/dev/null)"
 rm -f "$SYNCFILE" "$STATE/rep.current" "$STATE/rep.imported-by-us"
 
 # L8c. A CONTAINER SOURCE (campaign 2026-10-22, pve10): a whole-pool replica names hdd/backups,
@@ -1131,16 +1169,17 @@ rm -f "$SYNCFILE" "$STATE/rep.current" "$STATE/rep.imported-by-us"
 #      imported foreign pool is neither used nor exported. Control: without --guids
 #      the same foreign disk imports (name + base, as before P5).
 POOLS="hdd"; IMPORTABLE="rotpool"; DATASETS="hdd rotpool/replica"; : > "$IMPORTED_LOG"; : > "$EXPORTED_LOG"
+rm -f "$STATE"/rep.disk.*
 out_f="$(POOL_GUID=99999 g attach rotpool rep --dataset rotpool/replica --guids 11111111,22222222)"; rc_f=$?
-imp_f="$(cat "$IMPORTED_LOG")"
+imp_f="$(cat "$IMPORTED_LOG")"; s3_rf="$(ls "$STATE"/rep.disk.* 2>/dev/null)"
 : > "$IMPORTED_LOG"
 POOL_GUID=22222222 g attach rotpool rep --dataset rotpool/replica --guids 11111111,22222222 >/dev/null 2>&1; rc_a=$?
-imp_a="$(cat "$IMPORTED_LOG")"
+imp_a="$(cat "$IMPORTED_LOG")"; s3_ra="$(ls "$STATE"/rep.disk.* 2>/dev/null)"; s3_sa="$(cat "$STATE/rep.disk.22222222" 2>/dev/null)"
 POOLS="hdd rotpool"; IMPORTABLE=""; POOL_GUID=22222222 g detach rotpool rep >/dev/null 2>&1
 rm -f "$STATE/rep.imported-by-us"; : > "$EXPORTED_LOG"
 POOLS="hdd rotpool"; IMPORTABLE=""
 out_i="$(POOL_GUID=99999 g attach rotpool rep --dataset rotpool/replica --guids 11111111)"; rc_i=$?
-exp_i="$(cat "$EXPORTED_LOG")"
+exp_i="$(cat "$EXPORTED_LOG")"; s3_ri="$(ls "$STATE"/rep.disk.99999 2>/dev/null)"
 POOLS="hdd"; IMPORTABLE="rotpool"; : > "$IMPORTED_LOG"
 POOL_GUID=99999 g attach rotpool rep --dataset rotpool/replica >/dev/null 2>&1; rc_c=$?
 imp_c="$(cat "$IMPORTED_LOG")"
@@ -1154,6 +1193,15 @@ if [ "$rc_f" = 2 ] && [ -z "$imp_f" ] && has "not one of the disks" "$out_f" \
 else
     bad "L8r: --guids" "foreign rc=$rc_f imp=[$imp_f]; allowed rc=$rc_a imp=[$imp_a]; imported-foreign rc=$rc_i exp=[$exp_i]; control rc=$rc_c imp=[$imp_c]" "$out_f $out_i"
 fi
+# #S3: a record per disk is written only for a disk the checks accepted -- the refused one
+# (99999, not on --guids) gets none, the listed one (22222222) gets its own, with 'seen'.
+if [ -z "$s3_rf" ] && [ -z "$s3_ri" ] && [ "$s3_ra" = "$STATE/rep.disk.22222222" ] \
+   && printf '%s\n' "$s3_sa" | grep -qE '^seen=[0-9]+$'; then
+    ok "#S3: a disk record only for an accepted disk -- none for the refused GUID, rep.disk.22222222 with seen= for the listed one"
+else
+    bad "#S3: disk record only for an accepted disk" "refused: [$s3_rf] [$s3_ri]; accepted: [$s3_ra] [$s3_sa]"
+fi
+rm -f "$STATE"/rep.disk.*
 # L9e. AN ENCRYPTED MEDIUM (W19b, owner 2026-10-11/13). Import does not load keys:
 #      attach loads the key of the dataset's encryption root and goes on; a key that
 #      cannot be loaded is refused in words and the pool goes back out. Control: a
@@ -2896,6 +2944,10 @@ if [ "$rc" = 0 ] && head -n 1 "$STATE/hd.tree" 2>/dev/null | grep -Eq '^# scanne
 else
     bad "#D8 (a): detach writes hd.tree" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
 fi
+# #S3: the same reading gives the disk's newest snapshot (the newest of all its datasets).
+s3_nw="$(cat "$STATE"/hd.disk.* 2>/dev/null | sed -n 's/^newest=//p')"
+[ "$s3_nw" = 1700000500 ] && ok "#S3: detach writes newest= (the disk's newest snapshot) from the tree reading" \
+    || bad "#S3: detach writes newest= from the tree reading" "[$s3_nw] $(ls "$STATE"/hd.disk.* 2>&1)"
 cp "$STATE/hd.tree" "$TMPD/d8.before" 2>/dev/null
 printf 'rotpool\t1\n' > "$TMPD/d8.ds2"
 hd_up
@@ -2907,8 +2959,9 @@ else
     bad "#D8 (b): failed record keeps the old file" "rc=$rc tree: $(cat "$STATE/hd.tree" 2>/dev/null) out: $out"
 fi
 POOLS="hdd"; out="$(g forget rotpool hd)"; rc=$?
-if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && [ ! -e "$STATE/hd.tree" ]; then
-    ok "#D8 (c): forget removes hd.tree"
+if [ "$rc" = 0 ] && [ -s "$TMPD/d8.before" ] && [ ! -e "$STATE/hd.tree" ] && [ -n "$s3_nw" ] \
+   && ! ls "$STATE"/hd.disk.* >/dev/null 2>&1; then
+    ok "#D8 (c): forget removes hd.tree (#S3: and the hd.disk.<guid> records)"
 else
     bad "#D8 (c): forget removes hd.tree" "rc=$rc left: $(ls "$STATE"/hd.* 2>/dev/null)"
 fi

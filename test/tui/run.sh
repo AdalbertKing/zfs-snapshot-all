@@ -3113,6 +3113,25 @@ if hasE "$S3L" '^║ sejf-a .*brak dysku 20' && hasE "$S3L" 'Ostatni przebieg +2
 else
     bad "nosniki #S3: brak dysku / trwajacy bieg" "$(printf '%s\n' "$S3L" | grep -E 'sejf-a|Ostatni|Ostatnia')" "$(printf '%s\n' "$S3T" | grep -E 'trwa|brak dysku|OK|Kiedy')"
 fi
+# #S3 pkt 1-2 (rekordy dyskow, replicas-disks.json): sejf-a ma w slocie XS1000 (here_guid), na
+# ktorym jeszcze nie bylo kopii -> Dysk "XS1000 …K4T2", Wykonana "brak na tym dysku" (nie data
+# drugiego dysku); szczegoly: wiersz na dysk, znacznik przy wlozonym. sejf-c bez dysku w slocie:
+# Wykonana = najnowsza z dyskow + ktory to dysk ("dysk …222": bez modelu -- koncowka ID).
+S3DA="--status $P10/status.json --jobs $P10/list-jobs.json --monitors $P10/monitor.json --progress $P10/progress.json --replicas $FIX/replicas-disks.json --config $P10/show-config.json --stats $P10/job-stats.json"
+S3DL="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $S3DA --screen nosniki --width 200 --height 45 2>&1)"
+S3DC="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $S3DA --screen nosniki --keys down --width 200 --height 45 2>&1)"
+if hasE "$S3DL" '^║ sejf-a +XS1000 …K4T2 +1% +brak na tym dysku ' \
+   && hasE "$S3DL" '^║ sejf-c +odłączony +- +20[0-9.]+ [0-9:]+ \(dysk …222\) ' \
+   && hasE "$S3DL" 'Dyski +2, rozpoznawane po ID puli' && hasE "$S3DL" 'Nośnik +TU -- brak kopii, zajęte' \
+   && hasE "$S3DL" '│   WD 2627 …AB34 +kopia 20[0-9.]+ [0-9:]+; zajęte 44% z 1,8 TiB;' \
+   && hasE "$S3DL" '│ +podłączony 20[0-9.]+ [0-9:]+; migawka 20[0-9.]+ [0-9:]+;' \
+   && hasE "$S3DL" '│ +ID puli 5421576009568365431 +│' \
+   && hasE "$S3DL" '│ ► XS1000 …K4T2 +kopia -; podłączony 20[0-9.]+ [0-9:]+; migawka -;' \
+   && hasE "$S3DC" '│   dysk …222 +kopia 20[0-9.]+ [0-9:]+; podłączony -' && ! hasE "$S3DC" '► '; then
+    ok "nosniki #S3: rekordy dyskow -- Dysk = model …4 znaki numeru, Wykonana dysku w slocie ('brak na tym dysku'), bez dysku najnowsza + ktory dysk; szczegoly: wiersz na dysk, ► przy wlozonym"
+else
+    bad "nosniki #S3: rekordy dyskow" "$(printf '%s\n' "$S3DL" | grep -E 'sejf-|Dyski|…')" "$(printf '%s\n' "$S3DC" | grep -E '…|►')"
+fi
 rm -rf "$S3D"
 # KONTROLA CZYTELNIKA: sejf-b nie ma linii `media` (--fixed). Stary list-replicas
 # zwracal media="yes", recursive="latest" -- pola przesuniete o jedno przez
