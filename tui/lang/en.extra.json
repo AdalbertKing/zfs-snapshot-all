@@ -379,7 +379,7 @@
 "Zmiana repliki %s: %s": "Edit replica %s: %s",
 "pusty": "empty",
 "UWAGA: ma pulę %s": "WARNING: has pool %s",
-"UWAGA: dysk TEJ repliki (ID %s) -- jego kopie zostaną skasowane": "WARNING: a disk of THIS replica (ID %s) -- its copies will be erased",
+"UWAGA: dysk TEJ repliki, kasuje jej kopie; ID %s": "WARNING: a disk of THIS replica, erases its copies; ID %s",
 "ma: %s": "has: %s",
 "Brak wolnego dysku": "No free disk",
 "Replika $NAME -- który dysk sformatować?": "Replica $NAME -- which disk to format?",

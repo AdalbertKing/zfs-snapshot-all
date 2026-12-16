@@ -1452,7 +1452,7 @@
 "UWAGA: jedna rodzina -- zamrażanie dotyczy KAŻDEJ migawki tego szczebla (np. 24 razy na dobę)": "WARNING: one family -- freezing applies to EVERY snapshot of this tier (e.g. 24 times a day)",
 "UWAGA: ma pulę ${onit#zfs:}": "WARNING: has pool ${onit#zfs:}",
 "UWAGA: ma pulę %s": "WARNING: has pool %s",
-"UWAGA: dysk TEJ repliki (ID %s) -- jego kopie zostaną skasowane": "WARNING: a disk of THIS replica (ID %s) -- its copies will be erased",
+"UWAGA: dysk TEJ repliki, kasuje jej kopie; ID %s": "WARNING: a disk of THIS replica, erases its copies; ID %s",
 "UWAGA: na TYM hoście już jest $_here -- lustro pisze pod tą samą nazwą.": "WARNING: THIS host already has $_here -- the mirror writes under the same name.",
 "UWAGA: relacja ma ustawienia inne niż wybrany szablon (tabela, ustawienia kopiowania albo ręcznie w configu).": "WARNING: the relation has settings different from the chosen template (table, transfer settings or manually changed config).",
 "Udostępniam dysk VM z migawki tylko do odczytu...": "Exposing the VM disk from the snapshot read-only...",

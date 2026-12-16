@@ -6823,7 +6823,7 @@ RPOUT=$(rp_run "1${T}
 " 'RP_REPS={"replicas":[{"name":"usb13o","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13o DISK_DO=add \
   'RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\n')
 RP13O="$(grep -F 'który dysk sformatować' "$RP/wt.log" | head -1)"
-if has "$RP13O" 'USB-O  (UWAGA: dysk TEJ repliki (ID 4242) -- jego kopie zostaną skasowane)' \
+if has "$RP13O" 'USB-O  (UWAGA: dysk TEJ repliki, kasuje jej kopie;' \
    && has "$RP13O" 'USB-S  (UWAGA: ma pulę repl)' && has "$RP13O" 'USB-N  (pusty)' && ! grep -q '^add-replica' "$RP/zb.log"; then
     ok "replica B25: lista do formatowania nazywa dysk TEJ repliki (ID 4242 w media_guids); ta sama nazwa puli z obcym ID -- 'UWAGA: ma pulę'; Wstecz -- nic nie zapisane"
 else
