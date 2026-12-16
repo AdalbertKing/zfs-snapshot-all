@@ -10193,37 +10193,6 @@ replica_other_dsts() {
 }
 
 
-# #S3 (design docs/internal/designs/S3-per-disk-records.md): one object per disk of a
-# removable replica, in the order of media_guids, from the gate's <label>.disk.<guid> records
-# (key=value, read as data). A disk with no record yet: only its guid. Seed (first run after the
-# update): the disk named by <label>.synced guid= gets the .current mtime as its last copy.
-# Files only -- no ZFS call. Numbers that are not numbers become null.
-replica_disks_json() {   # <name> <media_guids> -> stdout: [ {...}, ... ] without the brackets
-    local _n="$1" _mg="$2" _sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" _g _f _out="" _seedg="" _seedt="" _o
-    _seedg="$(sed -n 's/^guid=//p' "$_sd/$_n.synced" 2>/dev/null | head -1)"
-    [ -e "$_sd/$_n.current" ] && _seedt="$(date -r "$_sd/$_n.current" '+%s' 2>/dev/null)"
-    for _g in ${_mg//,/ }; do
-        case "$_g" in ''|*[!0-9]*) continue ;; esac
-        _f="$_sd/$_n.disk.$_g"
-        _o="$(awk -F= -v g="$_g" -v sg="$_seedg" -v st="$_seedt" '
-            function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
-            { k = $1; v = substr($0, length(k) + 2); val[k] = v }
-            END {
-                if (!("current" in val) && g == sg && st ~ /^[0-9]+$/) val["current"] = st
-                printf "{\"guid\":\"%s\"", g
-                n = split("model serial", ks, " ")
-                for (i = 1; i <= n; i++) printf ",\"%s\":%s", ks[i], (ks[i] in val && val[ks[i]] != "") ? "\"" esc(val[ks[i]]) "\"" : "null"
-                n = split("seen current newest size alloc", ks, " ")
-                for (i = 1; i <= n; i++) printf ",\"%s\":%s", ks[i], (val[ks[i]] ~ /^[0-9]+$/) ? val[ks[i]] : "null"
-                printf "}"
-            }' "$([ -r "$_f" ] && printf '%s' "$_f" || printf /dev/null)" 2>/dev/null </dev/null)"
-        # awk could not run at all: the bare object
-        [ -n "$_o" ] || _o="{\"guid\":\"$_g\",\"model\":null,\"serial\":null,\"seen\":null,\"current\":null,\"newest\":null,\"size\":null,\"alloc\":null}"
-        _out="$_out${_out:+,}$_o"
-    done
-    printf '%s' "$_out"
-}
-
 # bytes -> 1.2G style, for the text views
 replica_hbytes() { awk -v b="$1" 'BEGIN { split("B K M G T P", u, " "); i = 1; while (b >= 1024 && i < 6) { b /= 1024; i++ }
                                           if (i == 1) printf "%dB", b; else printf "%.1f%s", b, u[i] }'; }
@@ -10320,7 +10289,6 @@ cmd_list_replicas() {
         # and that is the single most misleading thing a front end could show.
         # Asked here rather than in the gate so its exit contract, which the
         # generated cron lines depend on, is left exactly as it is.
-        local _sg=""   # #S3: read below as here_guid -- never the previous replica's
         if [ "$present" = "away" ]; then
             if zpool import 2>/dev/null | awk -v p="$pool" '$1=="pool:" && $2==p {found=1} END{exit !found}'; then
                 present="available"
@@ -10345,18 +10313,6 @@ cmd_list_replicas() {
             if [ "$media" = removable ] && [ -n "$mg" ] && [ -n "$wguid" ]; then
                 case ",$mg," in *",$wguid,"*) ;; *) wwhy=guid ;; esac
             fi
-        fi
-        # #S3: WHICH of the replica's disks is in the slot. Read-only: an accepted, imported
-        # disk has no GUID read above (the one new call); the scan's and the wrong disk's are
-        # reused. Empty when unknown, and for a fixed medium.
-        local hguid=""
-        if [ "$media" = removable ]; then
-            case "$present" in
-                here) hguid=$(zpool get -H -o value guid "$pool" 2>/dev/null) || hguid="" ;;
-                available) hguid="${_sg:-}" ;;
-                wrong_medium) hguid="$wguid" ;;
-            esac
-            case "$hguid" in *[!0-9]*) hguid="" ;; esac
         fi
         [ -r "/var/lib/zfs-snapshot-all/media/$name.last-seen" ] \
             && last="$(cat "/var/lib/zfs-snapshot-all/media/$name.last-seen" 2>/dev/null)"
@@ -10443,9 +10399,8 @@ JSRC
             done <<ORPHEOF
 $_orph
 ORPHEOF
-            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","scrub_wait_since":"%s","scrub_wait_pct":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s","rotate_every":"%s","rotation_since":"%s","rotate_beep":"%s","orphans":[%s],"orphans_read":"%s","here_guid":"%s","disks":[%s]}' \
-                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$swait" "$swpct" "$insin" "$wwhy" "$wguid" "$_held" "$ro" "$_rots" "$beep" "$_oarr" "$REPLICA_ORPHANS_READ" "$hguid" \
-                "$([ "$media" = removable ] && replica_disks_json "$name" "$mg")"
+            printf '{"name":"%s","source":"%s","sources":[%s],"dst":"%s","schedule":"%s","prefix":"%s","media":"%s","recursive":"%s","history":"%s","present":"%s","last_seen":"%s","last_current":"%s","monitor_warn":"%s","monitor_crit":"%s","exclude_child":[%s],"exclude_family":"%s","media_guids":"%s","on_insert":"%s","keep":"%s","vacuum":"%s","first_copy":"%s","raw":"%s","media_key":"%s","medium_size":"%s","medium_alloc":"%s","running_since":"%s","scrub_wait_since":"%s","scrub_wait_pct":"%s","insert_in":"%s","wrong_why":"%s","wrong_guid":"%s","held":"%s","rotate_every":"%s","rotation_since":"%s","rotate_beep":"%s","orphans":[%s],"orphans_read":"%s"}' \
+                "$name" "$src" "$_jarr" "$dst" "$sched" "$pref" "${media:-fixed}" "$rec" "$hist" "$present" "$last" "$lcur" "$mw" "$mc" "$_xarr" "$(json_escape "$_xfam")" "$mg" "${oi:-no}" "$kp" "$(json_escape "$vc")" "${fc:-newest}" "${rw:-no}" "$_mk" "$msize" "$malloc" "$rsince" "$swait" "$swpct" "$insin" "$wwhy" "$wguid" "$_held" "$ro" "$_rots" "$beep" "$_oarr" "$REPLICA_ORPHANS_READ"
         else
             # #152 (pve1 2026-12-07): a replica with vacuum keeps its own retention, not "all"
             # of the collector's history; the column says so and the families follow below.

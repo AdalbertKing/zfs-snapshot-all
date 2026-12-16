@@ -264,63 +264,6 @@ def medium_usage_pct(r):
     return u"%d%%" % (alloc * 100 // size) if size > 0 else u""
 
 
-def disk_short(d):
-    """#S3 (wlasciciel 2026-12-16, decyzja 1): dysk repliki po modelu i 4 ostatnich znakach
-    numeru seryjnego; bez rekordu -- 4 ostatnie cyfry ID puli."""
-    m, s = (d.get("model") or u"").strip(), (d.get("serial") or u"").strip()
-    if m or s:
-        return (m + (u" …" + s[-4:] if s else u"")).strip()
-    return _(u"dysk …%s") % (d.get("guid") or u"?")[-4:]
-
-
-def ep_show(e):
-    try:
-        return dshow(time.strftime("%Y-%m-%d %H:%M", time.localtime(int(e))))
-    except (TypeError, ValueError):
-        return u""
-
-
-def replica_disk_here(r):
-    """Rekord dysku, ktory jest teraz w slocie (list-replicas here_guid), albo None."""
-    g = r.get("here_guid") or u""
-    return next((d for d in (r.get("disks") or []) if g and d.get("guid") == g), None)
-
-
-def replica_done_cell(r):
-    """#S3 pkt 1: Wykonana = ostatnia kopia NA WLOZONYM dysku; bez dysku -- najnowsza z dyskow
-    repliki z nazwa dysku (decyzja 3). Bez rekordow dyskow: jak dotad (.current repliki)."""
-    disks = r.get("disks") or []
-    if disks:
-        d = replica_disk_here(r)
-        if d is not None:
-            return ep_show(d.get("current")) or _(u"brak na tym dysku")
-        known = [x for x in disks if isinstance(x.get("current"), int)]
-        if known:
-            b = max(known, key=lambda x: x["current"])
-            return u"%s (%s)" % (ep_show(b["current"]), disk_short(b))
-    return dshow((r.get("last_current") or _(u"brak"))[:16])
-
-
-def replica_disk_rows(r, ch):
-    """#S3 pkt 2: jeden wiersz na dysk (kolejnosc media_guids), znacznik przy wlozonym."""
-    here = replica_disk_here(r)
-    mark = u"> " if ch.ascii else u"► "
-    out = []
-    for d in r.get("disks") or []:
-        # najwazniejsze najpierw; detail_kv zawija wartosc pod klucz
-        bits = [_(u"kopia %s") % (ep_show(d.get("current")) or u"-")]
-        try:
-            sz, al = int(d.get("size") or 0), int(d.get("alloc") or 0)
-        except (TypeError, ValueError):
-            sz = al = 0
-        if sz > 0:
-            bits.append(_(u"zajęte %d%% z %s") % (al * 100 // sz, human_bytes(sz)))
-        bits.append(_(u"podłączony %s; migawka %s") % (ep_show(d.get("seen")) or u"-", ep_show(d.get("newest")) or u"-"))
-        bits.append(_(u"ID puli %s") % (d.get("guid") or u"?"))
-        out.append(((mark if d is here else u"  ") + disk_short(d), u"; ".join(bits)))
-    return out
-
-
 def medium_usage_words(r):
     pct = medium_usage_pct(r)
     if not pct:
@@ -354,9 +297,6 @@ def media_state_line(r, st):
         return u"%s -- %s%s" % (_(st[0]), _(u"kopia trwa od %s") % dshow(r["running_since"]), (u", " + u) if u else u"")
     if r.get("present") in ("available", "here"):
         lc = r.get("last_current") or ""
-        _dh = replica_disk_here(r)
-        if _dh is not None:   # #S3: kopia NA TYM dysku, nie ostatnia kopia repliki na ktorymkolwiek
-            lc = ep_show(_dh.get("current"))
         u = medium_usage_words(r)
         return u"%s -- %s%s" % (_(st[0]), (_(u"pełna kopia z %s") % dshow(lc)) if lc else _(u"brak kopii"),
                                 (u", " + u) if u else u"")
@@ -5140,9 +5080,6 @@ def replica_disks_words(r):
     g = [x for x in (r.get("media_guids") or "").split(",") if x]
     if not g:
         return _(u"po nazwie puli -- ID nieznane (zmiana repliki dopisze ID podłączonego dysku)")
-    if r.get("disks"):
-        # #S3 pkt 2: pod spodem wiersz na dysk -- tu tylko ile i jak rozpoznawane
-        return _(u"%d, rozpoznawane po ID puli") % len(g)
     return _(u"%d po ID puli: %s") % (len(g), ", ".join(g))
 
 
@@ -5250,10 +5187,6 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
              (_(u"Kiedy"), when),
              (_(u"Dyski"), replica_disks_words(r)),
              (_(u"Ostatnio podłączony"), dshow(r.get("last_seen")) or _(u"nigdy (brak pliku last-seen bramy)"))]
-    # #S3 pkt 2 (Salamon 2026-12-15): pod "Dyski" po jednym wierszu na dysk, znacznik przy wlozonym.
-    if r.get("disks"):
-        _i = next(i for i, p in enumerate(pairs) if p[0] == _(u"Dyski")) + 1
-        pairs[_i:_i] = replica_disk_rows(r, ch)
     # rotate_every (wlasciciel 2026-12-12): co ile dysk ma byc wymieniony; od kiedy obecny w uzyciu.
     if r.get("media") == "removable":
         _rv = (r.get("rotate_every") or "").strip()
@@ -5300,9 +5233,7 @@ def render_nosniki(data, cursor, width, height, now, ch, message="", focus="list
     for r in reps:
         st = MEDIA_STATES.get(r.get("present", "unknown"), MEDIA_STATES["unknown"])
         s = r.get("schedule") or "?"
-        _dh = replica_disk_here(r)
-        cells.append([r.get("name") or "?", disk_short(_dh) if _dh is not None and not r.get("held") else replica_type_word(r),
-                      medium_usage_pct(r), replica_done_cell(r),
+        cells.append([r.get("name") or "?", replica_type_word(r), medium_usage_pct(r), dshow((r.get("last_current") or _(u"brak"))[:16]),
                       (_(u"kopia trwa od %s") % dshow(r["running_since"])) if r.get("running_since")
                       else insert_wait(r) or replica_last_run(replica_stats_row(data, r.get("name")), data.failed("stats")),
                       _(u"po podłączeniu") if s == "on-insert" else cron_words(s) + (_(u" + po podłączeniu") if r.get("on_insert") == "yes" else "")])
