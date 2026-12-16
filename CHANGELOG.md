@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.68] — 2026-12-16
+
 ### A replica of a Windows VM disk is judged by its source (REV-20261216-B30)
 
 - With `[growth] alert = on`, the growth guard on every host judges the disks of its own
