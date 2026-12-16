@@ -8925,6 +8925,14 @@ media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
 # A USB bridge that reports 512 for a 4096-byte disk is how a pool came out
 # ashift=9 (random 4K writes misaligned by 512 B: 57 IOPS against 2093 aligned,
 # fio, pve1 2026-11-09). smartctl is optional -- no smartctl, no line, no error.
+# B25 (owner 2026-12-16): the pool IDs (GUIDs) on a disk, comma-separated, from lsblk's
+# UUID of its zfs_member partitions -- with <pool>, only the partitions of that pool name.
+# Read only; digits only, anything else is dropped.
+media_pool_guids() {   # <device> [<pool>] -> stdout
+    lsblk -nr -o FSTYPE,LABEL,UUID "$1" 2>/dev/null \
+        | awk -v p="${2:-}" '$1 == "zfs_member" && (p == "" || $2 == p) && $3 ~ /^[0-9]+$/ {print $3}' \
+        | sort -u | paste -sd, -
+}
 media_sector_warning() {   # <whole-disk device>
     local dev; dev=$(readlink -f "$1" 2>/dev/null) || dev="$1"
     command -v smartctl >/dev/null 2>&1 || return 0
@@ -9005,9 +9013,12 @@ cmd_prepare_media() {
             [ -n "$id" ] || id="/dev/$n"
             model=$(lsblk -dn -o MODEL "/dev/$n" 2>/dev/null | sed 's/ *$//')
             serial=$(lsblk -dn -o SERIAL "/dev/$n" 2>/dev/null | sed 's/ *$//')
-            local onit
+            local onit pg
             onit=$(lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null | awk '$1 != "" {print ($1 == "zfs_member" ? "zfs:" $2 : $1)}' | sort -u | paste -sd, -)
-            printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$size" "${model:--}" "${serial:--}" "${onit:--}"
+            # B25 (owner 2026-12-16): 6th column, the ID (GUID) of the pool on the disk --
+            # lsblk's UUID of a zfs_member is the pool GUID (measured: equal to zdb pool_guid)
+            pg=$(media_pool_guids "/dev/$n")
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$size" "${model:--}" "${serial:--}" "${onit:--}" "${pg:--}"
         done < <(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" && $1 !~ /^zd/ && $2 !~ /^0(B)?$/ {print $1, $2}')
         return 0
     fi
@@ -9043,9 +9054,14 @@ cmd_prepare_media() {
         echo "  2. zfs create $pool/$base   -- marks it as this replica's medium (NOT encrypted)"
     fi
     echo "  3. zpool export $pool       -- the disk can be unplugged"
-    if zpool import 2>/dev/null | awk -v p="$pool" '$1 == "pool:" && $2 == p {f=1} END {exit !f}'; then
-        echo "  note:     another disk with a pool '$pool' is in the slot (not imported) -- a rotation pair, told apart by GUID"
-    fi
+    # B25 (owner 2026-12-16): the note named "another disk" also when the only disk with
+    # this pool name was the selected one. Now: the selected disk's own pool is said as
+    # such, with its ID; "another disk" only for an ID that is not on the selected disk.
+    local _own _oth
+    _own=$(media_pool_guids "$real" "$pool")
+    [ -n "$_own" ] && echo "  note:     THIS disk holds pool '$pool' (ID $_own) -- formatting erases it; the disk gets a new ID"
+    _oth=$(zpool import 2>/dev/null | awk -v p="$pool" -v own=",$_own," '$1 == "pool:" {inp = ($2 == p)} inp && $1 == "id:" && index(own, "," $2 ",") == 0 {print $2}' | paste -sd, -)
+    [ -n "$_oth" ] && echo "  note:     another disk with a pool '$pool' is in the slot (not imported, ID $_oth) -- a rotation pair, told apart by GUID"
     if [ "$yes" -ne 1 ]; then
         echo ">>> plan only. Re-run with --yes to do it."
         return 0

@@ -34,6 +34,12 @@ when they change how the tool is used.
 - The change card is titled `Edycja: NAZWA` / `Edit: NAME` and lists `Dodaj dysk` and `Usuń dysk`
   at the first level (under the line). The Nośnik step keeps them.
 - Disk swap, when not watched, says what watching gives and where to turn it on.
+- Adding a disk: the list of disks to format names a disk already recorded in this replica
+  (`UWAGA: dysk TEJ repliki (ID …) -- jego kopie zostaną skasowane` / `WARNING: a disk of THIS
+  replica (ID …) -- its copies will be erased`) instead of only "has pool". The format plan
+  says `THIS disk holds pool 'X' (ID …)` for the selected disk, and "another disk with a pool
+  'X' is in the slot" only for another disk (with its ID); before, it said "another disk" also
+  about the selected one. `prepare-media --list` has a 6th column: the pool ID on the disk.
 
 ### A replica run without its disk is "no disk", not OK (REV-20261216-B24)
 

@@ -16910,6 +16910,34 @@ if [ -n "$PMBD" ]; then
 else
     echo "SKIP prepare-media ashift: no block device on this host"
 fi
+# B25 (owner 2026-12-16, lab .92): the plan said "another disk with a pool 'X' is in the
+# slot -- a rotation pair" when the only disk with pool X was the selected one. Now the
+# selected disk's own pool is named with its ID (lsblk UUID of the zfs_member = pool GUID),
+# and "another disk" only for an ID in the import scan that is not on the selected disk.
+# Plan only (no --yes); lsblk and zpool are stubs. Also: media_pool_guids for --list col 6.
+if [ -n "$PMBD" ]; then
+    pm_note() {   # <ids in the import scan> -> the plan
+        ( source "$ZFSBACKUP"
+          media_disk_in_use() { return 1; }
+          lsblk() { case "$*" in *FSTYPE,LABEL,UUID*) printf 'zfs_member pmo 4242\nzfs_member other 8888\n' ;; esac; }
+          zpool() { case "$1" in list) return 1 ;; import) local i; for i in $PM_IDS; do printf '   pool: pmo\n     id: %s\n' "$i"; done ;; esac; }
+          MEDIA_KEY_DIR="$PMD/keys" PM_IDS="$1"
+          cmd_prepare_media pmo "$PMBD" ) 2>&1
+    }
+    n1=$(pm_note "4242"); n2=$(pm_note "4242 7777"); n3=$(pm_note "")
+    g1=$( ( source "$ZFSBACKUP"; lsblk() { printf 'zfs_member pmo 4242\next4 x 1234-ab\nzfs_member pmo 4242\n'; }; media_pool_guids /dev/x ) )
+    g2=$( ( source "$ZFSBACKUP"; lsblk() { printf 'zfs_member pmo 4242\nzfs_member q 99\n'; }; media_pool_guids /dev/x q ) )
+    if printf '%s' "$n1" | grep -q "note:     THIS disk holds pool 'pmo' (ID 4242) -- formatting erases it" \
+       && ! printf '%s' "$n1" | grep -q 'another disk' \
+       && printf '%s' "$n2" | grep -q "THIS disk holds pool 'pmo' (ID 4242)" \
+       && printf '%s' "$n2" | grep -q "another disk with a pool 'pmo' is in the slot (not imported, ID 7777)" \
+       && printf '%s' "$n3" | grep -q "THIS disk holds pool 'pmo'" && ! printf '%s' "$n3" | grep -q 'another disk' \
+       && [ "$g1" = 4242 ] && [ "$g2" = 99 ]; then
+        ok "prepare-media B25: the selected disk's own pool is named with its ID, 'another disk' only for another ID in the scan; media_pool_guids (--list col 6)"
+    else
+        bad "prepare-media B25: own disk / another disk note" "n1=$n1" "n2=$n2" "n3=$n3" "g1=$g1 g2=$g2"
+    fi
+fi
 # Owner direction 2026-11-09 (pve1, WD My Passport 2 TB): (1) the plan warns when the
 # kernel's physical_block_size is smaller than what smartctl reports (plain, then
 # -d sat); (2) the USB queue is raised before zpool create. Fake sysfs + stub smartctl.

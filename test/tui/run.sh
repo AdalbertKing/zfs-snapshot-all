@@ -6814,6 +6814,21 @@ if printf '%s\n' "$RP13DZ" | grep -q '^add-replica usb13d --replace .*--media-gu
 else
     bad "replica #S3: DISK_DO=del" "$RP13DZ" "$(printf '%s' "$RP13D" | cut -c1-600)" "$(cat "$RP/zb.log")" "$(cat "$RP/wt.log" | cut -c1-300)"
 fi
+# B25 (wlasciciel 2026-12-16, lab .92): DISK_DO=add -- dysk zapisany juz w TEJ replice (pula
+# repl, ID 4242 w media_guids; 6. kolumna prepare-media --list) jest na liscie nazwany wprost.
+# Kontrola: dysk z ta sama nazwa puli, ale ID spoza replik (9999), zostaje "UWAGA: ma pulę repl".
+RPOUT=$(rp_run "1${T}
+1${T}
+1${T}
+" 'RP_REPS={"replicas":[{"name":"usb13o","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13o DISK_DO=add \
+  'RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\n')
+RP13O="$(grep -F 'który dysk sformatować' "$RP/wt.log" | head -1)"
+if has "$RP13O" 'USB-O  (UWAGA: dysk TEJ repliki (ID 4242) -- jego kopie zostaną skasowane)' \
+   && has "$RP13O" 'USB-S  (UWAGA: ma pulę repl)' && has "$RP13O" 'USB-N  (pusty)' && ! grep -q '^add-replica' "$RP/zb.log"; then
+    ok "replica B25: lista do formatowania nazywa dysk TEJ repliki (ID 4242 w media_guids); ta sama nazwa puli z obcym ID -- 'UWAGA: ma pulę'; Wstecz -- nic nie zapisane"
+else
+    bad "replica B25: wlasny dysk na liscie" "rc=$?" "$(printf '%s' "$RP13O" | cut -c1-700)" "$(cat "$RP/zb.log")"
+fi
 # rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
 #      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).
 #      Kontrola: replika bez rotate_every nie dostaje --rotate-every.
