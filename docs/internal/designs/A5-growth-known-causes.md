@@ -95,6 +95,25 @@ from a dataset name or a time of day alone.
    over datasets can be counted. Nothing reads the file yet. Later (Owner: "w późniejszym
    etapie"): look for published ransomware signatures, then teach the guard to recognise
    attacks next to the known exclusions.
+9. **The guest's answer is one complete JSON document** (REV-20261216-B28 F1, class repeated).
+   Invariant: a known cause silences an alarm only when `qm`'s answer, read by a real JSON
+   parser, says that the command ended with success, and its whole stdout is the count.
+   Every other answer keeps the alarm. Path map:
+   1. `guest_ps`: `qm guest exec` stdout only goes to `KQ_RAW`, stderr to `KQ_ERR` (note text
+      only), the exit of `timeout`/`qm` to `KQ_RC`. If `KQ_RC` is not 0, there is no proof.
+   2. `guest_out`: `python3` reads `KQ_RAW` on stdin with `json.loads`. An `object_pairs_hook`
+      refuses a duplicate key at any depth, `parse_constant` refuses NaN and Infinity, and
+      `json.loads` refuses trailing data and a cut-off document.
+   3. The top level must be an object. `exited` must be the integer 1 and `exitcode` the integer
+      0: `true` and `"0"` are refused. `out-data` must be a string. `signal` must be absent. Any
+      `*-truncated` key must be absent or false.
+   4. It prints `out-data` and exits 0. Any exception, a non-zero exit or a missing `python3`
+      means no proof: the alarm, noted "brak odpowiedzi".
+   5. `cause_count` takes the count only when the whole `out-data` is `KNOWN=<1-7 digits>`
+      plus the line end. `diagnose` reads its `EV|` lines from that `out-data` only. No line
+      pattern on `KQ_RAW` decides anything: the round-2 greps go.
+   `python3`: PVE 8.4 and 9.3 via `libpve-storage-perl`. Regressions: the Reviewer's cut-off
+   object, duplicate `exitcode`/`exited`, `true`/`"0"`, trailing data.
 
 ## Step 2 (D4, not started)
 
