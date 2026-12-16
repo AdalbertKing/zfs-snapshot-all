@@ -356,11 +356,11 @@ disk_seen() {   # <guid>: attach accepted this disk -- when, and what it is
     disk_record "$1" "seen=$(date +%s)" "model=$MD_MODEL" "serial=$MD_SERIAL" \
         || say "note: could not record disk $1 of '$LABEL' ($STATE_DIR/$LABEL.disk.$1) -- the replica window will not show this disk's details."
 }
-disk_space() {   # <guid>: after a fresh record_tree, while imported -- newest snapshot, space
-    local _sa _nw
+disk_space() {   # <guid> [yes = .tree was just read]: while imported -- space, newest snapshot
+    local _sa _nw=""
     command -v timeout >/dev/null 2>&1 || return 0
     _sa="$(timeout "$MEDIA_DESC_TIMEOUT" zpool list -Hp -o size,alloc "$POOL" 2>/dev/null | head -1)"
-    _nw="$(awk -F'\t' 'NR > 1 && $3 + 0 > m { m = $3 + 0 } END { if (m) print m }' "$TREE" 2>/dev/null)"
+    [ "${2:-}" != yes ] || _nw="$(awk -F'\t' 'NR > 1 && $3 + 0 > m { m = $3 + 0 } END { if (m) print m }' "$TREE" 2>/dev/null)"
     case "$_sa" in *[!0-9$'\t']*) _sa="" ;; esac
     disk_record "$1" "size=${_sa%%$'\t'*}" "alloc=${_sa#*$'\t'}" "newest=$_nw" \
         || say "note: could not record the space of disk $1 of '$LABEL' ($STATE_DIR/$LABEL.disk.$1)."
@@ -2140,13 +2140,11 @@ detach)
     # that nothing slow sits between the last check and the bounded export (B06 round 2 F1).
     # medium_desc is bounded and reads the GUID itself.
     say "exporting the medium in '$POOL': $(medium_desc "")"
-    if record_tree; then
-        # #S3: the disk's own newest snapshot and space, from this reading (a failed reading
-        # would be the last disk's, so nothing is taken from it then).
-        _dg="$(pool_guid)"; guid_ok "$_dg" && disk_space "$_dg"
-    else
-        say "note: the reading of what '$POOL' holds was not refreshed ($TREE) -- the list of copies no source feeds any more keeps its last reading."
-    fi
+    _tree_ok=yes
+    record_tree || { _tree_ok=""; say "note: the reading of what '$POOL' holds was not refreshed ($TREE) -- the list of copies no source feeds any more keeps its last reading."; }
+    # #S3: the disk's space, and its newest snapshot from THIS reading only (a stale .tree may
+    # be another disk's).
+    _dg="$(pool_guid)"; guid_ok "$_dg" && disk_space "$_dg" "$_tree_ok"
 
     # The scrub window (owner note #29): only after a good copy, only on the path that exports
     # (this run imported the pool and owns it). A failed run exports at once, as before.
