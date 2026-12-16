@@ -1599,7 +1599,8 @@ jej dwoma GUID-ami. Para nie dostaje maila, gdy:
 
 W przeciwnym razie idzie alarm, a jego linia podaje powód: `werdykt źródła: ...` albo
 `brak werdyktu źródła: ...`. Gdy źródło nie ma jeszcze werdyktu i nie biegło od końcowej
-migawki, para czeka jeden bieg (`growth-guard/defer`), potem idzie alarm.
+migawki, para czeka jeden bieg (`growth-guard/defer`), potem idzie alarm; para, której końcowa
+migawka ma ponad 2 dni, alarmuje od razu. Dwie linie dla jednej migawki końcowej psują plik źródła.
 
 Każda oceniona para o przyroście co najmniej `min_mib` dopisuje jedną linię do
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (zostaje ostatnie 20000). Kolumny: bieg

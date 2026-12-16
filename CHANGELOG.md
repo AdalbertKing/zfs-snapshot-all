@@ -20,7 +20,10 @@ when they change how the tool is used.
 - No mail goes out when every source pair inside the collector's pair is `small` or `known`, at
   least one is `known`, the growth here is under the least cap, and the share of new data here
   is at least the largest `min_new_pct`.
-- If the source has no verdict yet and has not run since the snapshot, the pair waits one run.
+- If the source has no verdict yet and has not run since the snapshot, the pair waits one run,
+  and only while that snapshot is under 2 days old; other waiting pairs never cut the wait short
+  or renew it. A verdicts file with two lines for one snapshot is rejected, and a source keeps its
+  earlier verdicts only from a file root alone could have written.
   Otherwise the alarm goes out and names the reason.
 - `deploy.sh --uninstall` removes the new directory.
 
