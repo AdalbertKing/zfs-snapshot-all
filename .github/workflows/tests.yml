@@ -164,14 +164,26 @@ jobs:
               echo "awk-from-zero: SKIPPED / NOT IMPACTED" >> "$GITHUB_STEP_SUMMARY"; exit 0
             fi
           fi
-          docker run --rm -v "$PWD:/w:ro" debian:buster bash -c '
+          # The official images from the ECR Public mirror first (2026-12-16: the runners'
+          # anonymous Docker Hub pull of debian:buster failed with "authentication required"
+          # for an hour; the mirror's manifest digests equal Docker Hub's), Docker Hub second.
+          pull() {
+            local r
+            for r in "public.ecr.aws/docker/library/debian:$1" "debian:$1"; do
+              docker pull -q "$r" >/dev/null 2>&1 && { echo "$r"; return 0; }
+            done
+            echo "awk-from-zero: no registry gave debian:$1" >&2; return 1
+          }
+          buster=$(pull buster) || exit 1
+          bookworm=$(pull bookworm) || exit 1
+          docker run --rm -v "$PWD:/w:ro" "$buster" bash -c '
             set -e
             AWKCOMPAT_EXPECT=broken bash /w/test/awkcompat/run.sh
             sed -i "s|deb.debian.org|archive.debian.org|g; s|security.debian.org|archive.debian.org|g; /buster-updates/d" /etc/apt/sources.list
             apt-get -qq -o Acquire::Check-Valid-Until=false update >/dev/null
             DEBIAN_FRONTEND=noninteractive apt-get -qq install -y gawk >/dev/null
             AWKCOMPAT_EXPECT=ok bash /w/test/awkcompat/run.sh'
-          docker run --rm -v "$PWD:/w:ro" debian:bookworm bash -c 'AWKCOMPAT_EXPECT=ok bash /w/test/awkcompat/run.sh'
+          docker run --rm -v "$PWD:/w:ro" "$bookworm" bash -c 'AWKCOMPAT_EXPECT=ok bash /w/test/awkcompat/run.sh'
           echo "awk-from-zero: EXECUTED PASS (buster mawk broken -> gawk ok, bookworm ok)" >> "$GITHUB_STEP_SUMMARY"
 
   # PRIVATE REPOSITORY (owner 2026-11-15): Actions minutes on a private repository are
