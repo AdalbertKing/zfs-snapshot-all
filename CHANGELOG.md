@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.66] — 2026-12-16
+
 ### Each disk of a removable replica has its own record (REV-20261216-B26)
 
 - The media gate keeps one record per disk, `<label>.disk.<guid>` in its state directory
