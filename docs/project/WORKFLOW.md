@@ -199,10 +199,8 @@ A suite result for a code tree is produced once, at release too; the gates rerun
 - **GUI:** the screens a change affects are proved live (tmux on a lab collector, the operator's
   path, as an indecisive admin); a stubbed screen proves nothing; approved packages are not re-walked.
 - **Zero failures.** A known failure is fixed in the package or expected-fail with a backlog number.
-- A job that died **before any test ran** (image pull, network: its log shows it) is re-run once,
-  named in one PR line. So is a lab run spoiled by another run on the same host, the overlap named
-  (Owner 2026-12-16). Failing again, or after a test started for any other reason, it is red.
-  Suites that run as the lab user `tester` run one at a time per host.
+- A job that died **before any test ran**, or a lab run spoiled by an evidenced overlap on its host
+  (`tester` suites: one per host), is re-run once, named in one PR line. Otherwise failing is red.
 
 ## S7. Release
 
