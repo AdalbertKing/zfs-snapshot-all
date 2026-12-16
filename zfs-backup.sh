@@ -20868,7 +20868,7 @@ cmd_job_stats() {
     # Open starts are a STACK per label (the run-rows rule above, lab 2026-11-07): the
     # lock skip (rc 75) of a second start ends first and must not take the start of the real run.
     /ZFS-JOB BEGIN/ { l = label(); if (l != "") bt[l, ++sp[l]] = $1; next }
-    # #S3 (Salamon 2026-12-15): a replica run whose disk was not in the slot ends rc 0 on
+    # #S3 (owner 2026-12-15): a replica run whose disk was not in the slot ends rc 0 on
     # purpose (gen-cron media_bracket: a disk in a safe must not alarm), and read as "OK".
     # The media gate says it in its own line, by replica name; that run is rc -4 here, with
     # the line as its text. Keyed by name, not by position: other jobs log in between.
@@ -20877,15 +20877,28 @@ cmd_job_stats() {
         at = $0; sub(/^[0-9-]+ [0-9:]+ - /, "", at); gsub(/\t/, " ", at)
         abw[an] = $1 " " $2; abt[an] = at
     }
+    # #S3 decision 2 (owner 2026-12-16): the disk a replica run used -- the line of the gate at
+    # an accepted attach, keyed by replica name the same way; the 6th field of the run.
+    /- medium .* for .*: disk ID [0-9]+ accepted$/ {
+        dn = $0; sub(/^.* for \047/, "", dn); sub(/\047: disk ID [0-9]+ accepted$/, "", dn)
+        dv = $0; sub(/^.*: disk ID /, "", dv); sub(/ accepted$/, "", dv)
+        dgw[dn] = $1 " " $2; dgv[dn] = dv
+    }
     /ZFS-JOB END/ {
         l = label(); rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
-        an = l
-        if (sub(/^(.* )?replica copy \(/, "", an) && sub(/\)$/, "", an) && (an in abw)) {
+        an = l; rdisk = "-"; abs_txt = ""
+        if (sub(/^(.* )?replica copy \(/, "", an) && sub(/\)$/, "", an)) {
             b0 = (sp[l] > 0) ? bt[l, sp[l]] : ""; b0 = substr(b0, 1, 10) " " substr(b0, 12, 8)
             e0 = substr($1, 1, 10) " " substr($1, 12, 8)
-            if (rc == 0 && abw[an] <= e0 && (b0 == " " || abw[an] >= b0)) { rc = -4; abs_txt = abt[an] } else abs_txt = ""
-            delete abw[an]; delete abt[an]
-        } else abs_txt = ""
+            if (an in abw) {
+                if (rc == 0 && abw[an] <= e0 && (b0 == " " || abw[an] >= b0)) { rc = -4; abs_txt = abt[an] }
+                delete abw[an]; delete abt[an]
+            }
+            if (an in dgw) {
+                if (dgw[an] <= e0 && (b0 == " " || dgw[an] >= b0)) rdisk = dgv[an]
+                delete dgw[an]; delete dgv[an]
+            }
+        }
         if (l != "" && $1 >= since) {
             etxt = abs_txt; tail = ""
             if (rc != 0 && rc != 75 && rc != -4) {
@@ -20897,7 +20910,7 @@ cmd_job_stats() {
                 if (etxt == "") etxt = tail
                 sub(/^[0-9-]+ [0-9:]+ - /, "", etxt); gsub(/\t/, " ", etxt)
             }
-            printf "%s\t%s\t%s\t%d\t%s\n", l, (sp[l] > 0) ? bt[l, sp[l]] : "-", $1, rc, (etxt == "") ? "-" : substr(etxt, 1, 300)
+            printf "%s\t%s\t%s\t%d\t%s\t%s\n", l, (sp[l] > 0) ? bt[l, sp[l]] : "-", $1, rc, (etxt == "") ? "-" : substr(etxt, 1, 300), rdisk
         }
         if (sp[l] > 0) { delete bt[l, sp[l]]; sp[l]-- }
         if ($1 > lastend[l]) lastend[l] = $1
@@ -21024,15 +21037,16 @@ VOL
     if [ "$runs_h" -gt 0 ]; then
         printf ',"runs_hours":%s,"runs":[' "$runs_h"
         first=1
-        local _rl _rb _re _rrc _rer
-        while IFS=$'\t' read -r _rl _rb _re _rrc _rer; do
+        local _rl _rb _re _rrc _rer _rdk
+        while IFS=$'\t' read -r _rl _rb _re _rrc _rer _rdk; do
             [ -n "$_rl" ] || continue
             [ "$_rb" = - ] && _rb=""; [ "$_re" = - ] && _re=""; [ "$_rer" = - ] && _rer=""
             _rer="${_rer//[[:cntrl:]]/ }"     # see the error field above
+            case "${_rdk:-}" in ''|*[!0-9]*) _rdk="" ;; esac   # #S3 decision 2: the run's disk ID, digits only
             [ "$first" -eq 1 ] || printf ','
             first=0
-            printf '{"label":"%s","start":"%s","end":"%s","rc":%s,"error":"%s"}' \
-                "$(json_escape "$_rl")" "$(json_escape "$_rb")" "$(json_escape "$_re")" "${_rrc:--1}" "$(json_escape "$_rer")"
+            printf '{"label":"%s","start":"%s","end":"%s","rc":%s,"error":"%s","disk":"%s"}' \
+                "$(json_escape "$_rl")" "$(json_escape "$_rb")" "$(json_escape "$_re")" "${_rrc:--1}" "$(json_escape "$_rer")" "$_rdk"
         done <<RLS
 $rl_rows
 RLS

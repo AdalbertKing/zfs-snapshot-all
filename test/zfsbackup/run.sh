@@ -14077,7 +14077,9 @@ $(rt 99) ZFS-JOB BEGIN pve1 hourly backup (other)
 $(rt 99) ZFS-JOB END pve1 hourly backup (other) rc=0
 $(rt 99) ZFS-JOB END pve1 replica copy (rs3) rc=0
 $(lt 80) - SKIPPED: medium 'pve1-rs3b' for 'rs3b' is not here (last seen: never). Nothing was run and nothing is wrong -- plug it in and the next run catches up.
+$(lt 75) - medium 'pve1-rs3b' for 'rs3b': disk ID 777 accepted
 $(rt 70) ZFS-JOB BEGIN pve1 replica copy (rs3)
+$(lt 69) - medium 'pve1-rs3' for 'rs3': disk ID 4242 accepted
 $(rt 60) ZFS-JOB END pve1 replica copy (rs3) rc=0
 $(rt 50) ZFS-JOB BEGIN pve1 replica copy (rs3b)
 $(rt 40) ZFS-JOB END pve1 replica copy (rs3b) rc=0
@@ -14085,13 +14087,13 @@ RLOG
 gotS3=$( ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$J33" ZFS_CRON_LOGS="$JS/runsS3.log" bash "$ZFSBACKUP" job-stats --json --runs=2 ) 2>"$JS/err" \
     | "$PY_OR_PYTHON" -c '
 import sys,json; rs=json.load(sys.stdin)["runs"]
-for x in sorted(rs, key=lambda x: (x["label"], x["start"])): print(("%s %s %s" % (x["label"], x["rc"], x["error"][:40])).rstrip())' 2>&1 | tr -d '\r')
-wantS3="hourly backup (other) 0
-replica copy (rs3) -4 SKIPPED: medium 'pve1-rs3' for 'rs3' is
-replica copy (rs3) 0
-replica copy (rs3b) 0"
+for x in sorted(rs, key=lambda x: (x["label"], x["start"])): print(("%s %s [%s] %s" % (x["label"], x["rc"], x["disk"], x["error"][:40])).rstrip())' 2>&1 | tr -d '\r')
+wantS3="hourly backup (other) 0 []
+replica copy (rs3) -4 [] SKIPPED: medium 'pve1-rs3' for 'rs3' is
+replica copy (rs3) 0 [4242]
+replica copy (rs3b) 0 []"
 if [ "$gotS3" = "$wantS3" ]; then
-    ok "jobstats --runs #S3: a replica run whose gate said 'SKIPPED: medium ... is not here' is rc -4 with that line; a real copy, another job in between, and a stale or another replica's line stay 0"
+    ok "jobstats --runs #S3: a replica run whose gate said 'SKIPPED: medium ... is not here' is rc -4 with that line; a real copy, another job in between, and a stale or another replica's line stay 0; the gate's 'disk ID N accepted' inside the run is its disk, one before the run's start is not"
 else
     bad "jobstats --runs #S3" "$(diff <(printf '%s\n' "$wantS3") <(printf '%s\n' "$gotS3"))" "$(cat "$JS/err")"
 fi
