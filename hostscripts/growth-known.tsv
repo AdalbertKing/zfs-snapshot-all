@@ -1,5 +1,6 @@
 # growth-known.tsv -- known causes of growth-guard false alarms (#A5, owner 2026-12-16).
-# Data, not code: growth-guard.sh reads it with awk and runs only the checks it knows.
+# Data, not code: growth-guard.sh reads it field by field (no source, no eval) and runs only
+# the checks it knows.
 # Changed through a release; a host adds its own with `zfs-backup.sh growth-known add`
 # (/etc/zfs-snapshot-all/growth-known.local.tsv), which prints the line to report here.
 # Columns (TAB): id  check  argument  cap_MiB  description  [min_new_pct]

@@ -4025,6 +4025,15 @@ if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'tank/d: p
 else
     bad "growth-guard #A5: proved cause" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
 fi
+# Owner 2026-12-16: the features of each judged pair of >= MIN MiB go to state/pairs.tsv
+# (12 columns), one run sharing one RUN0; the 100 MiB history pairs are under MIN, not logged.
+gw_pv="$(awk -F'\t' 'NF == 12 && $2 == "tank/vm-105-disk-0" && $3 == "tank/vm-105-disk-0@s5" && $4 == 14400 && $5 == 18000 && $6 == 2000 * 1048576 && $11 == "znana:win-update" { a = $1 }
+    NF == 12 && $2 == "tank/d" && $3 == "tank/d@s5" && $11 == "alarm" && $10 == "-" { b = $1 } END { if (a != "" && a == b && NR == 2) print "ok" }' "$gw_dir/state/pairs.tsv" 2>/dev/null)"
+if [ "$gw_pv" = ok ]; then
+    ok "growth-guard features: state/pairs.tsv has one line per judged pair >= MIN (the proved one 'znana:win-update', the other 'alarm'), one run id"
+else
+    bad "growth-guard features: pairs.tsv" "$(cat "$gw_dir/state/pairs.tsv" 2>/dev/null)"
+fi
 gw_a5_alarm() {   # <case> <text expected in the vm-105 alarm line> [env...]
     local c="$1" t="$2"; shift 2
     gw_a5 "$@"
@@ -4055,7 +4064,7 @@ gw_a5_alarm "a group-writable file" 'nie ufam'
 chmod g-w "$gw_dir/known.tsv"
 GW_A5_ARGS=--plan gw_a5
 if [ ! -s "$gw_dir/mail" ] && grep -q 'tank/vm-105-disk-0: przyrost 2000 MiB.*-- znana przyczyna: win-update' "$gw_dir/out" \
-   && grep -q 'tank/d: przyrost 2000 MiB.*-- ALARM' "$gw_dir/out"; then
+   && grep -q 'tank/d: przyrost 2000 MiB.*-- ALARM' "$gw_dir/out" && [ ! -e "$gw_dir/state/pairs.tsv" ]; then
     ok "growth-guard #A5: --plan shows the proved cause for the VM pair and the ALARM for the other, no mail"
 else
     bad "growth-guard #A5: --plan" "$(cat "$gw_dir/out" "$gw_dir/mail" 2>/dev/null)"

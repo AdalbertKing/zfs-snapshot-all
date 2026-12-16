@@ -512,6 +512,15 @@ known_cmd() {
 }
 if [ -n "$MODE" ]; then known_cmd "$@"; exit $?; fi
 
+# Owner 2026-12-16 ("Tak", to keeping the features of each pair, to build signatures of the
+# processes behind a growth later): one line per judged pair of at least MIN MiB into
+# $STATE/pairs.tsv -- run, dataset, snapshot, window (t0 t1), L, C, rate, median rate, change
+# of logical data, verdict (ok | alarm | znana:<id>), note. Lines of one run share RUN0, so a
+# cascade over datasets can be counted. An alarm pair is logged again on each run until its
+# mail goes out (it enters seen only then).
+RUN0="$(date +%s)"
+vec() { [ "$PLAN" -eq 1 ] || [ "$L" -lt $((MINMIB * 1048576)) ] || printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$RUN0" "$ds" "$bn" "$t0" "$t1" "$L" "$C" "$rate" "$med" "${dlr:--}" "$1" "${KC_NOTE:--}" >> "$STATE/pairs.tsv" 2>/dev/null; }
 alarms=""; alarm_guids=""; nds=0; asub=""; nrem=0
 win=$((DAYS * 86400))
 while IFS=$'\t' read -r dsn comp uh so lbl; do
@@ -597,6 +606,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
         shown=1
         KC_WHY=""; KC_NOTE=""
         if [ "$hot" -eq 1 ] && [ -z "$uh" ] && known_check "$dsn" "$t0" "$t1" "$L" "$dlr"; then
+            vec "znana:${KC_WHY%% -- *}"
             # #A5 D2 (owner 2026-12-16): a cause proved in the guest, under its cap -- no mail;
             # the log line and $STATE/known say it, the pair counts as judged.
             hot=0
@@ -609,6 +619,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             continue
         fi
         [ -n "$KC_NOTE" ] && line="$line [$KC_NOTE]"
+        if [ "$hot" -eq 1 ]; then vec alarm; else vec ok; fi
         if [ "$hot" -eq 1 ]; then
             # Para z alarmem trafia do seen dopiero po wysłanym alercie (niżej).
             if [ "$PLAN" -eq 1 ]; then echo "$line -- ALARM"; else alarms="$alarms
@@ -626,6 +637,7 @@ done < "$WORK/ds"
 
 [ "$PLAN" -eq 0 ] && tail -n 5000 "$STATE/cache" > "$WORK/c" 2>/dev/null && cat "$WORK/c" > "$STATE/cache"
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/known" ] && tail -n 2000 "$STATE/known" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/known"
+[ "$PLAN" -eq 0 ] && [ -f "$STATE/pairs.tsv" ] && tail -n 20000 "$STATE/pairs.tsv" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/pairs.tsv"
 [ "$PLAN" -eq 0 ] && { grep "^init" "$STATE/seen"; grep -v "^init" "$STATE/seen" | tail -n 20000; } > "$WORK/sn" 2>/dev/null && cat "$WORK/sn" > "$STATE/seen"
 rc=0
 if [ -n "$alarms" ]; then
