@@ -3976,12 +3976,22 @@ cat > "$gw_dir/bin/qm" <<'QM'
 echo "qm $*" >> "$GW_DIR/qmcalls"
 case "$1" in
     status) echo "status: ${GW_QM_STATUS:-running}" ;;
-    config) echo "ostype: ${GW_QM_OS:-win10}" ;;
+    config) echo "ostype: ${GW_QM_OS:-win10}"; echo "ide2: none,media=cdrom"
+            echo "scsi0: ${GW_QM_STORE:-local-zfs}:vm-105-disk-0,size=32G" ;;
     guest)  [ -n "${GW_QM_NOAGENT:-}" ] && { echo "QEMU guest agent is not running" >&2; exit 255; }
             printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=%s\\r\\n"\n}\n' "${GW_QM_N:-3}" ;;
 esac
 QM
-chmod +x "$gw_dir/bin/qm"
+cat > "$gw_dir/bin/pvesm" <<'PV'
+#!/bin/bash
+echo "pvesm $*" >> "$GW_DIR/qmcalls"
+case "$1 $2" in
+    "path local-zfs:vm-105-disk-0") echo /dev/zvol/tank/vm-105-disk-0 ;;
+    "path other:vm-105-disk-0")     echo /dev/zvol/other/vm-105-disk-0 ;;
+    *) exit 1 ;;
+esac
+PV
+chmod +x "$gw_dir/bin/qm" "$gw_dir/bin/pvesm"
 cp "$gw_dir/cron/root" "$gw_dir/cron/root.a5"; cp "$gw_dir/ds" "$gw_dir/ds.a5"
 {
     echo "# BEGIN zfs-backup-managed"
@@ -4021,6 +4031,11 @@ gw_a5_alarm "agent off (qm rc 255)" 'win-update: brak odpowiedzi z VM 105 (QEMU 
 gw_a5_alarm "a Linux VM" 'VM 105 to nie Windows (ostype l26)' GW_QM_OS=l26
 gw_a5_alarm "the VM is not running here" 'VM 105 nie działa na tym hoście' GW_QM_STATUS=stopped
 gw_a5_alarm "no file" 'brak pliku' GW_KNOWN="$gw_dir/nie-ma.tsv"
+# A namesake: VM 105 here has its own vm-105-disk-0 on another storage (a collector holding
+# the replica of a source's VM 105) -- nothing is asked of that VM.
+gw_a5_alarm "a namesake zvol, not this VM's disk" 'tank/vm-105-disk-0 to nie dysk VM 105 na tym hoście' GW_QM_STORE=other
+if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5: a namesake runs nothing in that VM"
+else bad "growth-guard #A5: namesake ran in the guest" "$(cat "$gw_dir/qmcalls")"; fi
 printf 'win-update\twin-event\tSystem|x;rm -rf /|19\t4096\tx\n' > "$gw_dir/known-bad.tsv"
 gw_a5_alarm "a line with a shell character" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-bad.tsv"
 if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5: a bad line runs nothing in the guest"

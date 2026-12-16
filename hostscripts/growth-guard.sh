@@ -30,7 +30,8 @@
 # tu VM z Windows -- najpierw znane przyczyny z hostscripts/growth-known.tsv (checkout):
 # dziennik zdarzeń gościa przez agenta QEMU w oknie pary. Potwierdzona i przyrost poniżej
 # pułapu tej przyczyny = bez maila, linia w logu i w $STATE/known. Każdy inny wynik = alarm
-# jak dotąd, z dopiskiem, co sprawdzono. Kolektor i zdalne wpisy (U172): bez sprawdzania.
+# jak dotąd, z dopiskiem, co sprawdzono. Zvol musi być dyskiem tej VM (pvesm path): replika
+# na kolektorze nie jest, więc tam bez sprawdzania; zdalne wpisy (U172) też bez.
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -274,8 +275,17 @@ known_check() {
     command -v qm >/dev/null 2>&1 || { KC_NOTE="znane przyczyny nie sprawdzone: brak qm"; return 1; }
     st="$(timeout 30 qm status "$id" </dev/null 2>/dev/null)"
     [ "$st" = "status: running" ] || { KC_NOTE="znane przyczyny nie sprawdzone: VM $id nie działa na tym hoście"; return 1; }
-    cfg="$(timeout 30 qm config "$id" </dev/null 2>/dev/null | awk '$1 == "ostype:" { print $2 }')"
+    local qc vol own=0
+    qc="$(timeout 30 qm config "$id" </dev/null 2>/dev/null)"
+    cfg="$(printf '%s\n' "$qc" | awk '$1 == "ostype:" { print $2 }')"
     case "$cfg" in win*) ;; *) KC_NOTE="znane przyczyny nie sprawdzone: VM $id to nie Windows (ostype ${cfg:-?})"; return 1 ;; esac
+    # The zvol must BE a disk of that VM, not a namesake: a collector can hold the replica
+    # vm-105-disk-0 of a source next to its own, different VM 105, and two storages of one host
+    # can each hold a vm-<id>-disk-0 (measured on a lab host). pvesm path names the device.
+    while read -r vol; do
+        [ "$(timeout 30 pvesm path "$vol" </dev/null 2>/dev/null)" = "/dev/zvol/$dsn" ] && { own=1; break; }
+    done < <(printf '%s\n' "$qc" | awk -v b="$b" '$1 ~ /^(scsi|virtio|sata|ide|efidisk|tpmstate|unused)[0-9]+:$/ { v = $2; sub(/,.*/, "", v); if (v ~ ("^[A-Za-z0-9_.-]+:" b "$")) print v }')
+    [ "$own" -eq 1 ] || { KC_NOTE="znane przyczyny nie sprawdzone: $dsn to nie dysk VM $id na tym hoście"; return 1; }
     while IFS=$'\t' read -r id_ c arg cap why; do
         case "$id_" in ''|'#'*) continue ;; esac
         if ! [[ "$id_" =~ ^[a-z0-9-]+$ && "$cap" =~ ^[0-9]{1,7}$ && "$c" == win-event \
