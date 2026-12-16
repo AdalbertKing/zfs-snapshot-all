@@ -3446,10 +3446,29 @@ else
     bad "nosniki: e -> add-replica NAZWA --ask" "$(cat "$XL")" "$(printf '%s' "$A" | tail -3)"
 fi
 A="$(nact enter)"
-if has "$A" 'e zmienia replikę'; then
-    ok "nosniki: ...okno repliki mowi o tym w stopce"
+if has "$A" 'e edycja   a dodaj dysk   Esc zamyka'; then
+    ok "nosniki: ...okno repliki mowi o tym w stopce ('e edycja', #S3 pkt 5) i o klawiszach dysku (a / u, #S3 pkt 4)"
 else
     bad "nosniki: stopka okna repliki" "$(printf '%s' "$A" | tail -3)"
+fi
+# #S3 pkt 4: a / u w oknie wymiennej repliki -- add-replica NAZWA --ask z DISK_DO (jedna czynnosc,
+# potem plan). Kontrola: replika stala (sejf-b) nie ma klawiszy w stopce, a 'a' nic nie uruchamia.
+A="$(nact enter,a)"; S3KA="$(cat "$XL")"
+A="$(nact enter,u)"; S3K1="$(cat "$XL")"
+A="$(nact down,enter)"; S3FB="$A"
+A="$(nact down,enter,a)"; S3KB="$(cat "$XL")"
+S3R="$(mktemp)"
+"$PY" -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); d["replicas"][0]["media_guids"]="4242,5555"; json.dump(d,open(sys.argv[2],"w",encoding="utf-8"))' "$P10/replicas.json" "$S3R"
+: > "$XL"; S3F2="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" ${ALL%--replicas*} --replicas "$S3R" --config "$P10/show-config.json" --stats "$P10/job-stats.json" --exec-log "$XL" --screen nosniki --keys enter 2>&1)"
+: > "$XL"; "$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" ${ALL%--replicas*} --replicas "$S3R" --config "$P10/show-config.json" --stats "$P10/job-stats.json" --exec-log "$XL" --screen nosniki --keys enter,u >/dev/null 2>&1
+S3KU="$(cat "$XL")"; rm -f "$S3R"
+if printf '%s' "$S3KA" | grep -Eq "^DISK_DO=add .*zfs-backup.sh'? add-replica sejf-a --ask\$" && [ -z "$S3K1" ] \
+   && has "$S3F2" 'e edycja   a dodaj dysk   u usuń dysk   Esc zamyka' \
+   && printf '%s' "$S3KU" | grep -Eq "^DISK_DO=del .*zfs-backup.sh'? add-replica sejf-a --ask\$" \
+   && has "$S3FB" 'e edycja   Esc zamyka' && [ -z "$S3KB" ]; then
+    ok "nosniki #S3: a / u w oknie wymiennej repliki = add-replica sejf-a --ask z DISK_DO=add/del; 'u' tylko przy dwoch dyskach; stala sejf-b -- bez klawiszy, 'a' nic nie robi"
+else
+    bad "nosniki #S3: klawisze a / u" "a: $S3KA" "u przy 1 dysku: $S3K1" "u przy 2: $S3KU" "sejf-b a: $S3KB" "$(printf '%s' "$S3F2" | tail -3)" "$(printf '%s' "$S3FB" | tail -3)"
 fi
 A="$(nact down,del)"
 if grep -Eq "zfs-backup.sh'? remove-replica sejf-b --ask\$" "$XL"; then
@@ -6720,8 +6739,8 @@ RPOUT=$(rp_run "0${T}onins
 0${T}zapisz
 0${T}
 " 'RP_REPS={"replicas":[{"name":"usb13","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13)
-RP13="$(grep -F 'Zmiana repliki usb13' "$RP/wt.log" | grep -F -e '--menu' | head -1)"
-RP13B="$(grep -F 'Zmiana repliki usb13' "$RP/wt.log" | grep -F -e '--menu' | sed -n 2p)"
+RP13="$(grep -F 'Edycja: usb13' "$RP/wt.log" | grep -F -e '--menu' | head -1)"
+RP13B="$(grep -F 'Edycja: usb13' "$RP/wt.log" | grep -F -e '--menu' | sed -n 2p)"
 if grep -q '^add-replica usb13 --replace --source=hdd/data --dst=repl/replica .*--media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
    && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
    && has "$RP13" 'nic, tylko wg harmonogramu' && has "$RP13" 'codziennie 22:00' && has "$RP13" 'repl/replica (wymienny)' \
@@ -6731,6 +6750,30 @@ if grep -q '^add-replica usb13 --replace --source=hdd/data --dst=repl/replica .*
     ok "replica: U8/E-1 -- karta jak przy relacji (nagłówek, '*' i [zmiana], licznik przy zapisie); 'Po włożeniu' przełącza od razu, Zapisz = --on-insert=yes + reguła, bez innych kroków"
 else
     bad "replica: U8 lista zmiany" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP13" | cut -c1-400)" "$(printf '%s' "$RP13B" | cut -c1-400)"
+fi
+# #S3 pkt 4-5 (Salamon 2026-12-15: "zbyt ukryte w menu"): karta zmiany ma tytul "Edycja: NAZWA"
+# i pozycje dysku na pierwszym poziomie -- "Dodaj dysk" zawsze przy wymiennej, "Usuń dysk" przy
+# dwoch dyskach (ostatniego sie nie usuwa). Stala: zadnej.
+if has "$RP13" 'Dodaj dysk (podłączony zostanie sformatowany)…' && ! has "$RP13" 'Usuń dysk z repliki' \
+   && grep -qF -- '--title Edycja: usb13' "$RP/wt.log"; then
+    ok "replica #S3: karta 'Edycja: usb13'; 'Dodaj dysk' na pierwszym poziomie, 'Usuń dysk' nie przy jednym dysku"
+else
+    bad "replica #S3: karta zmiany -- dysk na pierwszym poziomie" "$(printf '%s' "$RP13" | cut -c1-600)"
+fi
+# DISK_DO=del (klawisz u w oknie repliki F6): od razu wybor dysku do usuniecia, potem plan --
+# bez karty i bez innych krokow; zapis niesie pozostale ID. Kontrola: jeden dysk -- odmowa, nic.
+RPOUT=$(rp_run "0${T}4242
+0${T}
+" 'RP_REPS={"replicas":[{"name":"usb13d","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13d DISK_DO=del)
+RP13D="$(cat "$RP/wt.log")"; RP13DZ="$(cat "$RP/zb.log")"
+RPOUT=$(rp_run "0${T}
+" 'RP_REPS={"replicas":[{"name":"usb13e","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13e DISK_DO=del)
+if printf '%s\n' "$RP13DZ" | grep -q '^add-replica usb13d --replace .*--media-guid=5555 .*--install --yes$' \
+   && has "$RP13D" 'Replika usb13d -- usuń dysk' && ! has "$RP13D" 'Edycja: usb13d' \
+   && has "$(cat "$RP/wt.log")" 'ostatniego się nie usuwa' && ! grep -q '^add-replica' "$RP/zb.log"; then
+    ok "replica #S3: DISK_DO=del -- wybor dysku i plan bez karty, zapis z pozostalym ID 5555; przy jednym dysku odmowa i nic nie zapisane"
+else
+    bad "replica #S3: DISK_DO=del" "$RP13DZ" "$(printf '%s' "$RP13D" | cut -c1-600)" "$(cat "$RP/zb.log")" "$(cat "$RP/wt.log" | cut -c1-300)"
 fi
 # rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
 #      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).
