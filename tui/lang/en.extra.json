@@ -1079,5 +1079,6 @@
 "podłączony %s; migawka %s": "connected %s; snapshot %s",
 "kopia %s": "copy %s",
 "zajęte %d%% z %s": "used %d%% of %s",
+"zajęte ? z %s": "used ? of %s",
 "%d, rozpoznawane po ID puli": "%d, recognised by pool ID"
 }

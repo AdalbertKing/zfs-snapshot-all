@@ -10199,27 +10199,36 @@ replica_other_dsts() {
 # update): the disk named by <label>.synced guid= gets the .current mtime as its last copy.
 # Files only -- no ZFS call. Numbers that are not numbers become null.
 replica_disks_json() {   # <name> <media_guids> -> stdout: [ {...}, ... ] without the brackets
-    local _n="$1" _mg="$2" _sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" _g _f _out="" _seedg="" _seedt="" _o
+    local _n="$1" _mg="$2" _sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" _g _f _out="" _seedg="" _seedt="" _o _l _k _v _j
     _seedg="$(sed -n 's/^guid=//p' "$_sd/$_n.synced" 2>/dev/null | head -1)"
     [ -e "$_sd/$_n.current" ] && _seedt="$(date -r "$_sd/$_n.current" '+%s' 2>/dev/null)"
     for _g in ${_mg//,/ }; do
         case "$_g" in ''|*[!0-9]*) continue ;; esac
         _f="$_sd/$_n.disk.$_g"
+        # awk only picks the keys (last one wins, control bytes dropped); the JSON is
+        # built here, text through json_escape (B26 F2: an awk gsub escape did not
+        # double a backslash)
         _o="$(awk -F= -v g="$_g" -v sg="$_seedg" -v st="$_seedt" '
-            function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
-            { k = $1; v = substr($0, length(k) + 2); val[k] = v }
+            { k = $1; v = substr($0, length(k) + 2); gsub(/[[:cntrl:]]/, "", v); val[k] = v }
             END {
                 if (!("current" in val) && g == sg && st ~ /^[0-9]+$/) val["current"] = st
-                printf "{\"guid\":\"%s\"", g
-                n = split("model serial", ks, " ")
-                for (i = 1; i <= n; i++) printf ",\"%s\":%s", ks[i], (ks[i] in val && val[ks[i]] != "") ? "\"" esc(val[ks[i]]) "\"" : "null"
-                n = split("seen current newest size alloc", ks, " ")
-                for (i = 1; i <= n; i++) printf ",\"%s\":%s", ks[i], (val[ks[i]] ~ /^[0-9]+$/) ? val[ks[i]] : "null"
-                printf "}"
+                n = split("model serial seen current newest size alloc", ks, " ")
+                for (i = 1; i <= n; i++) print ks[i] "=" val[ks[i]]
             }' "$([ -r "$_f" ] && printf '%s' "$_f" || printf /dev/null)" 2>/dev/null </dev/null)"
-        # awk could not run at all: the bare object
-        [ -n "$_o" ] || _o="{\"guid\":\"$_g\",\"model\":null,\"serial\":null,\"seen\":null,\"current\":null,\"newest\":null,\"size\":null,\"alloc\":null}"
-        _out="$_out${_out:+,}$_o"
+        _j="{\"guid\":\"$_g\""
+        for _k in model serial seen current newest size alloc; do
+            _v=""
+            while IFS= read -r _l; do
+                [ "${_l%%=*}" = "$_k" ] && { _v="${_l#*=}"; break; }
+            done <<< "$_o"
+            case "$_k" in
+                model|serial)
+                    if [ -n "$_v" ]; then _j="$_j,\"$_k\":\"$(json_escape "$_v")\""; else _j="$_j,\"$_k\":null"; fi ;;
+                *)
+                    case "$_v" in ''|*[!0-9]*) _j="$_j,\"$_k\":null" ;; *) _j="$_j,\"$_k\":$_v" ;; esac ;;
+            esac
+        done
+        _out="$_out${_out:+,}$_j}"
     done
     printf '%s' "$_out"
 }

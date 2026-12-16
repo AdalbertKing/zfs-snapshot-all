@@ -3132,6 +3132,26 @@ if hasE "$S3DL" '^║ sejf-a +XS1000 …K4T2 +1% +brak na tym dysku ' \
 else
     bad "nosniki #S3: rekordy dyskow" "$(printf '%s\n' "$S3DL" | grep -E 'sejf-|Dyski|…')" "$(printf '%s\n' "$S3DC" | grep -E '…|►')"
 fi
+# B26 F1: zajetosc nieznana (alloc null) to nie "zajęte 0%"; prawdziwe zero tak; bez rozmiaru nic
+S3NU="$("$PY" - "$TUI" <<'PYEOF'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+class Ch: ascii = True
+row = lambda **k: m.replica_disk_rows({"disks": [dict(guid="111", **k)]}, Ch())[0][1]
+print("|".join([row(size=1000, alloc=None), row(size=1000, alloc=0), row(size=None, alloc=500)]))
+PYEOF
+)"
+case "$S3NU" in
+    *"zajęte ? z "*"|"*"zajęte 0% z "*"|"*)
+        if printf '%s' "${S3NU%%|*}" | grep -q 'zajęte [0-9]' || printf '%s' "${S3NU##*|}" | grep -q 'zajęte'; then
+            bad "nosniki B26 F1: zajetosc nieznana" "got=$S3NU"
+        else
+            ok "nosniki B26 F1: alloc null -> 'zajęte ? z', alloc 0 -> 'zajęte 0%', bez rozmiaru -> bez zajetosci"
+        fi ;;
+    *) bad "nosniki B26 F1: zajetosc nieznana" "got=$S3NU" ;;
+esac
 rm -rf "$S3D"
 # KONTROLA CZYTELNIKA: sejf-b nie ma linii `media` (--fixed). Stary list-replicas
 # zwracal media="yes", recursive="latest" -- pola przesuniete o jedno przez

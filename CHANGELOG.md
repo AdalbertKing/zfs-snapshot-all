@@ -22,6 +22,9 @@ when they change how the tool is used.
   when it has none). With no disk in the slot it is the newest copy on any disk, with that disk's
   name. The Nośnik / Replica disk line uses the same date. The replica details list each disk
   under Dyski / Disks with ► at the one in the slot.
+- Review fixes: a disk whose allocation is unknown shows `zajęte ? z …` / `used ? of …`, not
+  0%. A backslash in a disk's model or serial no longer breaks the `list-replicas --json`
+  output with mawk (Debian's default awk).
 
 ### Adding and removing a replica disk from the replica window (REV-20261216-B25)
 
