@@ -6,6 +6,18 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Windows Update proves a known cause only with a KB install (REV-20261216-B29)
+
+- A new check `win-update-kb` counts the guest's Windows Update installs (event 19) whose title
+  names a KB number, minus the services and KBs listed in the file. The KB number is the same in
+  every language.
+- The shipped `win-update` now uses it. It leaves out Store app updates (one service) and the
+  frequent small updates: Defender definitions KB2267602, the removal tool KB890830 and the
+  Defender platform KB4052623. Before, any event 19/43/44 counted.
+- On a measured Windows 11 guest, Store and definitions came several times a day; the OS
+  updates (once a month) came from a service other than Windows Update's own.
+- A Store app update no longer silences an alarm on its own.
+
 ## [1.0.67] — 2026-12-16
 
 ### The growth guard checks known causes before it alarms (REV-20261216-B28)

@@ -88,6 +88,18 @@ from a dataset name or a time of day alone.
    number outside a list of frequent small ones (KB2267602 definitions; others only after
    measuring). The list and the service GUID go in the file, as data.
 
+   Built in REV-20261216-B29, changed by a second measurement on that guest (event 19 in 30
+   days, by service and KB). The OS updates KB5143579, KB5137299 and KB5135566 came from
+   service `8b24b027-1dee-babb-9a95-3517dfb9c552`, not from Windows Update's `9482f4b4-...`, so
+   "service is Windows Update" would have missed the very updates that write gigabytes. The
+   check is the other way round:
+   - a KB in the title is required;
+   - the services and KBs listed are left out: the Store, KB2267602 (76 in 30 days), KB890830 and
+     KB4052623 (once each, small).
+
+   The exact PowerShell the guard builds counted 3 on that guest for those 30 days: the three OS
+   updates.
+
 8. Features of each pair. The Owner asked whether the growth's figures are a signature of the
    process behind it, and said yes to keeping them. Every judged pair of at least
    `min_mib` goes to `$STATE/pairs.tsv`, 12 columns: run, dataset, snapshot, t0, t1, L, C,

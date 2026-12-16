@@ -1541,8 +1541,10 @@ Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout a
 a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (written by `growth-known add`, below). Before it alarms on a local zvol `vm-<id>-disk-<n>` that is a disk of a Windows VM
 running on this host (`qm config` and `pvesm path`), the guard reads the guest's event log through the QEMU guest agent (`qm guest exec`,
-read only) for the pair's window. Each line of the file names one check, for example
-Windows Update events 19/43/44. Such an event in the window is a correlation, not proof of
+read only) for the pair's window. Each line of the file names one check: `win-event` (any of the
+listed events of one log and provider) or `win-update-kb` (a Windows Update install, event 19,
+whose title names a KB number, minus the listed services and KBs; the shipped `win-update` leaves
+out Store apps and the daily Defender definitions). Such an event in the window is a correlation, not proof of
 what wrote the data; it counts only from a completed guest command that exited 0, its answer read
 as one complete JSON document by `python3` (without `python3` nothing is proved). A cause found
 there with the increment under its cap
