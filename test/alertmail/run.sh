@@ -4146,6 +4146,17 @@ if [ "$gw_rc1" -eq 1 ] && printf '%s' "$gw_o1" | grep -q 'usuwa się go wydaniem
 else
     bad "growth-guard #A5 verb: remove" "rc=$gw_rc1/$gw_rc2/$gw_rc" "$gw_o1" "$(cat "$gw_dir/out" "$GW_LOCAL" 2>/dev/null)"
 fi
+# The shipped file (Owner 2026-12-16, after the measurement on a Windows 11 guest: Store and
+# Defender installs several times a day): every line loads, and win-update has a floor of 40 %
+# new data, so it never proves a cause on the events alone.
+rm -f "$GW_LOCAL"
+GW_KNOWN="$HS/growth-known.tsv" gw_v --known-list
+if [ "$gw_rc" -eq 0 ] && ! grep -q 'UWAGA' "$gw_dir/out" \
+   && grep -qxF "$(printf 'repo\twin-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\taktualizacja Windows (Windows Update)\t40\t-')" "$gw_dir/out"; then
+    ok "growth-known.tsv as shipped: every line valid, win-update needs at least 40% new data"
+else
+    bad "growth-known.tsv as shipped" "rc=$gw_rc" "$(cat "$gw_dir/out")"
+fi
 # Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;
 # in-place encryption rewrites (#52). 40%: +1000 MiB of 2000 (50%) proves; +0 or unmeasured
 # does not, and then the guest is not even asked.

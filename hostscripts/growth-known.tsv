@@ -13,4 +13,9 @@
 # win-update: the event IDs are the owner's criteria of the manual assessment of four field
 # alarms, 2026-12-07..15 (WindowsUpdateClient 19/43/44). Two of those alarms were Windows Update,
 # one of them a 1022 MiB pair. The cap is a starting value.
-win-update	win-event	System|Microsoft-Windows-WindowsUpdateClient|19,43,44	4096	aktualizacja Windows (Windows Update)
+# min_new_pct 40 (owner 2026-12-16, after a measurement on a production Windows 11 guest:
+# 615 such events in 30 days, event 19 two to thirteen times a day, mostly Store apps and
+# Defender definitions -- alone the cause was proved for nearly every daily pair). 40 is the
+# field report's threshold (the Copilot update 43 %), not measured for a cumulative update;
+# in-place encryption writes about 0 % new data, so it still alarms.
+win-update	win-event	System|Microsoft-Windows-WindowsUpdateClient|19,43,44	4096	aktualizacja Windows (Windows Update)	40
