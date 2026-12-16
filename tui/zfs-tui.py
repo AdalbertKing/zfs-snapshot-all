@@ -301,6 +301,17 @@ def replica_done_cell(r):
     return dshow((r.get("last_current") or _(u"brak"))[:16])
 
 
+def disk_num(v):
+    """Liczba z rekordu dysku albo None (brak, null, nie-liczba, ujemna)."""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
 def replica_disk_rows(r, ch):
     """#S3 pkt 2: jeden wiersz na dysk (kolejnosc media_guids), znacznik przy wlozonym."""
     here = replica_disk_here(r)
@@ -309,12 +320,13 @@ def replica_disk_rows(r, ch):
     for d in r.get("disks") or []:
         # najwazniejsze najpierw; detail_kv zawija wartosc pod klucz
         bits = [_(u"kopia %s") % (ep_show(d.get("current")) or u"-")]
-        try:
-            sz, al = int(d.get("size") or 0), int(d.get("alloc") or 0)
-        except (TypeError, ValueError):
-            sz = al = 0
-        if sz > 0:
+        # B26 F1: brak klucza (null) to "nie wiadomo", nie zero -- procent tylko
+        # gdy rozmiar i zajetosc sa znane
+        sz, al = disk_num(d.get("size")), disk_num(d.get("alloc"))
+        if sz and al is not None:
             bits.append(_(u"zajęte %d%% z %s") % (al * 100 // sz, human_bytes(sz)))
+        elif sz:
+            bits.append(_(u"zajęte ? z %s") % human_bytes(sz))
         bits.append(_(u"podłączony %s; migawka %s") % (ep_show(d.get("seen")) or u"-", ep_show(d.get("newest")) or u"-"))
         bits.append(_(u"ID puli %s") % (d.get("guid") or u"?"))
         out.append(((mark if d is here else u"  ") + disk_short(d), u"; ".join(bits)))

@@ -16365,6 +16365,20 @@ if printf '%s' "$l1" | grep -qE '"name":"mg"[^}]*"present":"here".*"here_guid":"
 else
     bad "listreplicas #S3: disks / here_guid" "here: $l1" "slot: $l2" "away: $l3"
 fi
+# B26 F2: a backslash and a quote in model/serial survive a JSON parser round trip
+printf '%s\n' 'model=WD\Q "x"' 'serial=a\' 'size=2000' > "$MG/s3/mg.disk.4242"
+l1=$(MEDIA_STATE_DIR="$MG/s3" U190_GATE=0 U190_GET=4242 u190)
+s3j=$(printf '%s\n' "$l1" | grep '"replicas"' | "$PY_OR_PYTHON" -c '
+import sys, json
+d = json.load(sys.stdin)
+r = [x for x in d["replicas"] if x["name"] == "mg"][0]
+k = r["disks"][0]
+print("OK" if (k["model"], k["serial"], k["size"], k["alloc"]) == ("WD\\Q \"x\"", "a\\", 2000, None) else "BAD %r" % k)' 2>&1)
+if [ "$s3j" = OK ]; then
+    ok "listreplicas B26 F2: model 'WD\\Q \"x\"' and serial 'a\\' parse back unchanged (json.loads)"
+else
+    bad "listreplicas B26 F2: backslash/quote in disk record" "$s3j" "$l1"
+fi
 rm -rf "$MG/s3"
 # U169/U178: remove-replica asks the gate whether a copy runs (NOTE in the plan) and, once
 # installed, has it forget the replica's state files. Control: a plan alone forgets nothing,
