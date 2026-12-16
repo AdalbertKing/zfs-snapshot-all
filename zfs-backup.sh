@@ -8903,10 +8903,11 @@ cmd_set_transfer() {
 # is wiped -- the plan says so, and it runs only with --yes. Admin tool.
 #
 # --list: the disks that are not in use, one per line, for the GUI:
-#   <by-id path><TAB><size><TAB><model><TAB><serial><TAB><what is on it>
-# The last field says what a prepare would erase: "zfs:<pool>" for a disk that
+#   <by-id path><TAB><size><TAB><model><TAB><serial><TAB><what is on it><TAB><pool ID>
+# The 5th field says what a prepare would erase: "zfs:<pool>" for a disk that
 # carries an EXPORTED pool (another replica's medium in the slot, say), the
-# filesystem type for anything else, "-" for an empty disk.
+# filesystem type for anything else, "-" for an empty disk. The 6th (B25) is the
+# ID (GUID) of the pool on it, comma-separated if several, "-" if none.
 media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
     local dev; dev=$(readlink -f "$1" 2>/dev/null) || dev="$1"
     local name="${dev##*/}" m z
@@ -8921,10 +8922,6 @@ media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
     return 1
 }
 
-# What the drive says its physical sector is, against what the kernel was told.
-# A USB bridge that reports 512 for a 4096-byte disk is how a pool came out
-# ashift=9 (random 4K writes misaligned by 512 B: 57 IOPS against 2093 aligned,
-# fio, pve1 2026-11-09). smartctl is optional -- no smartctl, no line, no error.
 # B25 (owner 2026-12-16): the pool IDs (GUIDs) on a disk, comma-separated, from lsblk's
 # UUID of its zfs_member partitions -- with <pool>, only the partitions of that pool name.
 # Read only; digits only, anything else is dropped.
@@ -8933,6 +8930,11 @@ media_pool_guids() {   # <device> [<pool>] -> stdout
         | awk -v p="${2:-}" '$1 == "zfs_member" && (p == "" || $2 == p) && $3 ~ /^[0-9]+$/ {print $3}' \
         | sort -u | paste -sd, -
 }
+
+# What the drive says its physical sector is, against what the kernel was told.
+# A USB bridge that reports 512 for a 4096-byte disk is how a pool came out
+# ashift=9 (random 4K writes misaligned by 512 B: 57 IOPS against 2093 aligned,
+# fio, pve1 2026-11-09). smartctl is optional -- no smartctl, no line, no error.
 media_sector_warning() {   # <whole-disk device>
     local dev; dev=$(readlink -f "$1" 2>/dev/null) || dev="$1"
     command -v smartctl >/dev/null 2>&1 || return 0
