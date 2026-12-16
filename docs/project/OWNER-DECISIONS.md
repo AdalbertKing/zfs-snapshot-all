@@ -1074,3 +1074,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-16 -- wydanie 1.0.66 (REV-20261216-B24, B25, B26)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B24 0d0810cb (#1714), B25 i B26 61a59e0a (#1717). Wydanie: replika wymienna wielu dysków w GUI -- bieg bez dysku to „brak dysku”, nie OK (B24); klawisze `a`/`u` w oknie repliki F6, karta „Edycja: NAZWA”, dysk TEJ repliki nazwany na liście do formatowania (B25); rekord każdego dysku w bramie, kolumny Dysk/Wykonana i wiersz na dysk w F6 (B26). Żywe GUI sprawdzane na labie po wydaniu.
+
+## 2026-12-16 -- suity jako `tester` pojedynczo; powtórka zepsutego przebiegu (E180)
+
+Słowo właściciela 16.12: „Tak, obie”. (a) Suity uruchamiane jako `tester` (alertmail, cleanclone, quiesce, restoregrant) idą najwyżej jedna naraz na host, także z osobnym klonem -- dzielą `/home/tester/remote-suite`. (b) Przebieg zepsuty przez inny przebieg na tym samym hoście powtarza się raz z `REMOTE_SUITE_FRESH=1`, z nazwanym nakładaniem (WORKFLOW S6, CLAUDE.md).

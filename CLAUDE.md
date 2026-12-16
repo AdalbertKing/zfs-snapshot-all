@@ -135,8 +135,9 @@ security impact, the evidence lines above, manual checks still owed, docs update
   `origin/main`, not your edit. Not running a test you just wrote is its own defect.
 - **Never rerun a code tree.** `remote-suite.sh` keys results to `test/code-tree.sh` (the tree
   without the docs and Markdown no suite reads) and returns `CACHED` in a second;
-  `REMOTE_SUITE_FRESH=1` forces a rerun, used only for WORKFLOW S6's one re-run of a job that died
-  before any test. A docs, response or status commit never restarts a suite or a dispatch. Do not
+  `REMOTE_SUITE_FRESH=1` forces a rerun, used only for WORKFLOW S6's one re-run: a job that died
+  before any test, or a run spoiled by another run on the same host (Owner 2026-12-16, E180;
+  name the overlapping run). A docs, response or status commit never restarts a suite or a dispatch. Do not
   kill a running suite because the head moved.
 - **A slow suite is a defect.** Past `REMOTE_SUITE_BUDGET` (600 s) the run prints `SLOW`: time one
   engine call before running anything else (snapsend: 25-40 min became 7m46s once 2999 stale
@@ -145,7 +146,9 @@ security impact, the evidence lines above, manual checks still owed, docs update
   failure: the cut-out case, or `./test/remote-suite.sh <suite> origin/<branch>-negctl` on a
   throwaway branch that reverts only the fix. For a destructive lane-D step, a script on real ZFS
   run on the rejected SHA. Record old SHA, case, the failure seen; delete the branch.
-- **Two suites at once** need separate clones: `REMOTE_SUITE_CLONE=/tmp/tt2/...`.
+- **Two suites at once** need separate clones: `REMOTE_SUITE_CLONE=/tmp/tt2/...`. A suite that
+  runs as `tester` (alertmail, cleanclone, quiesce, restoregrant) runs alone on its host, whatever
+  the clone: they share `/home/tester/remote-suite` (Owner 2026-12-16, E180).
 - **Never block on the CI queue.** If GitHub has not scheduled the run, say so and keep working.
   Read CI once: `./test/gh-api.sh GET "actions/runs?per_page=6"`, compare `head_sha`.
 - **Batches, not rounds** (Owner, 2026-11-03, 2026-11-07): collect every defect of a lab scenario or
