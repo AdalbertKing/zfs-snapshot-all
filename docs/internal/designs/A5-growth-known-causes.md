@@ -80,7 +80,7 @@ from a dataset name or a time of day alone.
    KB5135566, the removal tool KB890830, the Defender platform KB4052623). Alone, the cause
    was proved for nearly every daily pair. Fix now: the 40 % floor (Owner: "Zgłoś i popraw").
 
-   Next, a language-independent filter (designed, not built). Event 19 has four properties:
+   Next, a language-independent filter (designed here; built in B29 the other way round, below). Event 19 has four properties:
    title, update GUID, revision, service GUID. Store apps carry service
    `855e8a7c-ecb4-4ca3-b045-1dfa50104289`, Windows Update `9482f4b4-e343-43b6-b170-9a65bc822c77`
    (measured on that guest). Titles are in the guest's language; KB numbers are not. A check

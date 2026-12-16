@@ -1563,8 +1563,8 @@ jest dyskiem VM z Windows działającej na tym hoście (`qm config` i `pvesm pat
 pary migawek, przez agenta QEMU (`qm guest exec`, tylko odczyt). Każda linia pliku to jedno
 sprawdzenie: `win-event` (któreś z podanych zdarzeń jednego dziennika i dostawcy) albo
 `win-update-kb` (instalacja Windows Update, zdarzenie 19, z numerem KB w tytule, bez podanych
-usług i KB; dostarczany `win-update` pomija aplikacje ze Sklepu i codzienne definicje
-Defendera). Takie zdarzenie w oknie to zbieżność w
+usług i KB; dostarczany `win-update` pomija aplikacje ze Sklepu i trzy częste drobne aktualizacje:
+definicje Defendera, narzędzie do usuwania złośliwego oprogramowania, platformę Defendera). Takie zdarzenie w oknie to zbieżność w
 czasie, nie dowód, co zapisało dane; liczy się tylko z zakończonego polecenia gościa z kodem 0,
 a jego odpowiedź czyta `python3` jako jeden pełny dokument JSON (bez `python3` nic nie jest
 potwierdzone).
