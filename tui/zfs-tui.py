@@ -2697,7 +2697,7 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
                 # #37 (wlasciciel 2026-11-25): "Kiedy" = START, jak w cronie -- trwajacy i
                 # nadchodzacy juz tak mialy, zakonczony pokazywal koniec.
                 r.update({"past": True, "at": st or en, "start": st, "end": en, "rc": x.get("rc"), "err": x.get("error") or "",
-                          "prev_end": p_end})
+                          "prev_end": p_end, "disk": x.get("disk") or ""})
                 mine.append(r)
             # U112 (wlasciciel 2026-10-28, symulacja A): godzinowe prune to byly dwie trzecie
             # z ~200 wierszy F2 na pve10. Udane biegi jednej linii crona ida w JEDEN wiersz
@@ -3317,6 +3317,18 @@ def replica_run_bytes(x, r, data):
     return tot if hit else None
 
 
+def run_disk_cell(x, r):
+    """#S3 decyzja 2 (wlasciciel 2026-12-16): dysk, na ktory szedl bieg -- ID z linii bramy
+    (job-stats --runs "disk"), nazwa z rekordow dyskow repliki; bez ID "-"."""
+    g = x.get("disk") or u""
+    if not g:
+        return u"-"
+    for d in r.get("disks") or []:
+        if d.get("guid") == g:
+            return disk_short(d)
+    return disk_short({"guid": g})
+
+
 def rep_children(tab, r, data, now, ch, jobrows=None):
     """F6, dolna zakladka: PRZEBIEGI tej repliki jak na F2 -- wykonane, kreska "teraz",
     nadchodzace (wlasciciel 2026-10-29, U130: "Wzór to okno jobs"). Zrodlo -> cel stoi
@@ -3332,22 +3344,22 @@ def rep_children(tab, r, data, now, ch, jobrows=None):
     items = []
     for x in rows:
         if x.get("kind") == "now":
-            items.append({"cells": [bar + _(u"teraz %s") % time.strftime("%H:%M", time.localtime(x["at"])), u" ", u" ", u" "],
+            items.append({"cells": [bar + _(u"teraz %s") % time.strftime("%H:%M", time.localtime(x["at"])), u" ", u" ", u" ", u" "],
                           "pairs": [], "title": r.get("name") or u""})
             continue
         czas = fmt_dur(x["end"] - x["start"]) if x.get("past") and x.get("start") and x.get("end") else u"-"
         rb = replica_run_bytes(x, r, data)
         sent = hbytes_short(rb) if rb is not None else u"-"
         if run_running(x) and x.get("start"):
-            # Wlasciciel 2026-12-15 (Salamon, kopia na drugi dysk): u gory procenty, tu "-" i "-".
+            # Wlasciciel 2026-12-15 (kopia na drugi dysk): u gory procenty, tu "-" i "-".
             # Jak F2 (U193): Czas = ile juz trwa, Przeslane = ile przyszlo i jak szybko.
             czas = fmt_dur(max(0, now - x["start"]))
             live = run_live(x, data)
             if live is not None:
                 sent = hbytes_short(live[0]) + ((u" · %s/s" % hbytes_short(live[1])) if live[1] > 0 else u"")
-        items.append({"cells": [run_when(x["at"]), run_result(x), czas, sent],
+        items.append({"cells": [run_when(x["at"]), run_result(x), czas, sent, run_disk_cell(x, r)],
                       "pairs": run_pairs(x, now, ch), "title": _(u"%s -- przebieg") % r.get("name")})
-    return {"heads": [_(u"Kiedy"), _(u"Wynik"), _(u"Czas"), _(u"Przesłane")], "items": items, "prio": [0, 1, 3, 2],
+    return {"heads": [_(u"Kiedy"), _(u"Wynik"), _(u"Czas"), _(u"Przesłane"), _(u"Dysk")], "items": items, "prio": [0, 1, 3, 2, 4],
             "empty": _(u"brak przebiegów tej repliki w oknie %dh wstecz i %dh naprzód (dysku nie było albo nie ma harmonogramu)")
             % (PRZ_RUNS_H, PRZ_AHEAD_H)}
 

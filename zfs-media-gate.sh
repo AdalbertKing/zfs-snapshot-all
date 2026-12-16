@@ -352,6 +352,9 @@ disk_record() {   # <guid> key=value... -> rc 0 written (or nothing to write), 1
     } > "$_t" 2>/dev/null && mv -f "$_t" "$_f" 2>/dev/null || { rm -f "$_t" 2>/dev/null; return 1; }
 }
 disk_seen() {   # <guid>: attach accepted this disk -- when, and what it is
+    # #S3 decision 2 (owner 2026-12-16): the run's disk, in a line job-stats --runs reads by
+    # replica name (as the SKIPPED line). Its wording is a contract with that reader.
+    case "$1" in ''|*[!0-9]*) ;; *) say "medium '$POOL' for '$LABEL': disk ID $1 accepted" ;; esac
     disk_ident "$1"
     disk_record "$1" "seen=$(date +%s)" "model=$MD_MODEL" "serial=$MD_SERIAL" \
         || say "note: could not record disk $1 of '$LABEL' ($STATE_DIR/$LABEL.disk.$1) -- the replica window will not show this disk's details."

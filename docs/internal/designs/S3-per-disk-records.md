@@ -86,6 +86,7 @@ Szczegóły, Dyski
   `Ostatnio podłączony` stay (replica level).
 - Runs (point 3's `Dysk` column): not in this package. A run's disk would need the gate to
   print the GUID in a line `job-stats` can read. Proposed as a follow-up, only if wanted.
+  Ordered by the Owner on 2026-12-16 ("Rób kolumnę Dysk w zakładce"): REV-20261216-B27.
 
 ## Path map (WORKFLOW S5; the gate is a guard path, so it is mapped although nothing is destroyed)
 

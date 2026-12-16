@@ -3152,6 +3152,23 @@ case "$S3NU" in
         fi ;;
     *) bad "nosniki B26 F1: zajetosc nieznana" "got=$S3NU" ;;
 esac
+# #S3 decyzja 2: kolumna Dysk w Przebiegach F6 -- ID z job-stats ("disk") po rekordzie dysku
+# repliki; ID bez rekordu -> "dysk …4 cyfry"; bieg bez ID (bez dysku, stary log) -> "-"
+S3RD="$("$PY" - "$TUI" <<'PYEOF'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+r = {"name": "s", "disks": [{"guid": "4242", "model": "WD 2627", "serial": "XYAB34"}]}
+print("|".join([m.run_disk_cell({"disk": "4242"}, r), m.run_disk_cell({"disk": "98765"}, r),
+                m.run_disk_cell({"disk": ""}, r), m.run_disk_cell({}, {"name": "s"})]))
+PYEOF
+)"
+if [ "$S3RD" = "WD 2627 …AB34|dysk …8765|-|-" ]; then
+    ok "replika #S3 decyzja 2: kolumna Dysk przebiegu -- model z rekordu, samo ID bez rekordu, '-' bez ID"
+else
+    bad "replika #S3 decyzja 2: kolumna Dysk" "got=$S3RD"
+fi
 rm -rf "$S3D"
 # KONTROLA CZYTELNIKA: sejf-b nie ma linii `media` (--fixed). Stary list-replicas
 # zwracal media="yes", recursive="latest" -- pola przesuniete o jedno przez

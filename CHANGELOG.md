@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The Runs tab of a replica names the disk of each run (REV-20261216-B27)
+
+- The media gate logs `medium '<pool>' for '<label>': disk ID <guid> accepted` when attach
+  accepts a disk. `job-stats --json --runs` adds `disk` to each run: the ID from that line when
+  it falls inside the run (empty otherwise; a run with no disk, and runs logged before this
+  version, have none).
+- F6, Przebiegi / Runs: a new Dysk / Disk column, with the disk named as in the replica's disk list
+  (model and the last 4 characters of the serial; `disk …NNNN` with no record; `-` with no ID).
+
 ## [1.0.66] — 2026-12-16
 
 ### Each disk of a removable replica has its own record (REV-20261216-B26)
