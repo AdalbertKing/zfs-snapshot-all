@@ -72,10 +72,6 @@ CONFDIR="${ZFS_GUARD_CONFDIR:-/etc/zfs-snapshot-all}"
 _zb="$(readlink -f /usr/local/bin/zfs-backup 2>/dev/null)"
 GENCRON="${ZFS_GUARD_GENCRON:-${_zb:+$(dirname "$_zb")/gen-cron.sh}}"
 [ -n "$GENCRON" ] && [ -e "$GENCRON" ] || GENCRON="${ZFS_GUARD_GENCRON:-/root/scripts/zfs-snapshot-all/gen-cron.sh}"
-# #A5 step 2 (D4, REV-20261216-B30): zfs-backup.sh of the same checkout reads a source's
-# verdicts (verb growth-verdicts); the verdicts of THIS host go to VERDICTS.
-BACKUP="${ZFS_GUARD_BACKUP:-${_zb:-/root/scripts/zfs-snapshot-all/zfs-backup.sh}}"
-VERDICTS="${ZFS_GROWTH_VERDICTS:-/var/lib/zfs-snapshot-all/growth-verdicts.tsv}"
 CONFHOST="${ZFS_GUARD_CONFHOST:-$(hostname -s 2>/dev/null || hostname)}"
 TRUSTUID="${ZFS_GUARD_TRUST_UID:-0}"   # właściciel zaufanych plików; suita ustawia swoje uid
 STATE="${ZFS_GROWTH_STATE:-/var/lib/zfs-snapshot-all/growth-guard}"
@@ -450,12 +446,11 @@ new_pct() {
 }
 known_check() {
     local dsn="$1" t0="$2" t1="$3" L="$4" dlr="${5:--}" src id_ c arg cap why mn ex p
-    KC_WHY=""; KC_NOTE=""; KC_CAP=""; KC_MN=""; KC_NOVM=0
+    KC_WHY=""; KC_NOTE=""
     [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] || return 1
     known_load
     [ -s "$WORK/kl" ] || { KC_NOTE="znane przyczyny nie sprawdzone: ${KL_NOTE:-brak wpisów}"; return 1; }
-    # KC_NOVM=1: no VM disk here -- on a collector, a replica: its source may judge it (B30).
-    vm_of "$dsn" || { KC_NOVM=1; KC_NOTE="znane przyczyny nie sprawdzone: $KV_NOTE"; return 1; }
+    vm_of "$dsn" || { KC_NOTE="znane przyczyny nie sprawdzone: $KV_NOTE"; return 1; }
     KC_NOTE="$KL_NOTE"
     while IFS=$'\t' read -r src id_ c arg cap why mn ex; do
         # The least share of new data (owner 2026-12-16): an install writes new data, in-place
@@ -475,7 +470,6 @@ known_check() {
         if [ "$L" -gt $((cap * 1048576)) ]; then
             KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: TAK ($why, $KQ_N zdarzeń), ale przyrost ponad pułap $cap MiB"; continue
         fi
-        KC_CAP="$cap"; KC_MN="$mn"
         KC_WHY="$id_ -- $why, VM $KV_ID, $KQ_N zdarzeń w oknie pary, przyrost poniżej pułapu $cap MiB$([ "$src" = lokalny ] && echo ', wpis lokalny')"
         return 0
     done < "$WORK/kl"
@@ -588,132 +582,11 @@ known_cmd() {
 }
 if [ -n "$MODE" ]; then known_cmd "$@"; exit $?; fi
 
-# ---- #A5 step 2 (D4, REV-20261216-B30; owner 2026-12-16 "Droga A", "Tak, 1 bieg") ---------
-# COLLECTOR: src_verdict <dataset> <start guid> <end guid> <L> <dlr> <t1> -- a hot pair of a local
-# replica zvol vm-<id>-disk-<n> (no VM disk here). The source's verdicts come through
-# "zfs-backup.sh growth-verdicts" (the relationship's account and key; no root on the source),
-# once per dataset and run. Snapshot GUIDs survive send/receive, so the pair is the chain of the
-# source's pairs from the end GUID back to the start GUID, each of the same dataset (the replica
-# name ends in /<source name>).
-#   0: every link small or known, at least one known, L under the least cap and the share of new
-#      data at least the largest min_new -> SV_WHY;
-#   2: no verdict for the end GUID, the source has not run since the end snapshot, and this pair
-#      did not wait yet -> it waits one run ($STATE/defer, not seen);
-#   1: alarm, SV_NOTE says why (no relationship, no answer, a bad line, a broken chain, "none").
-declare -A SV_FILE=() SV_ERR=()
-src_verdict() {
-    local dsn="$1" pg="$2" g="$3" L="$4" dlr="$5" t1="$6" f x r st ran cap mn ids p
-    SV_WHY=""; SV_NOTE=""
-    if [ -z "${SV_FILE[$dsn]+x}" ]; then
-        f="$WORK/sv.${#SV_FILE[@]}"; SV_FILE[$dsn]="$f"; SV_ERR[$dsn]=""; : > "$f"
-        # zfs-backup.sh runs as root and sources its lib-*.sh: all of them must be trusted.
-        trusted_path "$BACKUP" || SV_ERR[$dsn]="nie ufam $BACKUP"
-        for x in "$(dirname "$BACKUP")"/lib-*.sh; do
-            [ -z "${SV_ERR[$dsn]}" ] && [ -e "$x" ] || continue
-            trusted_path "$x" || SV_ERR[$dsn]="nie ufam $x"
-        done
-        if [ -z "${SV_ERR[$dsn]}" ] && ! timeout 120 bash "$BACKUP" growth-verdicts "$dsn" > "$f" 2> "$WORK/sv.err" < /dev/null; then
-            x="$(grep -v '^[[:space:]]*$' "$WORK/sv.err" | tail -1 | tr -c '[:print:]' ' ' | cut -c1-200)"
-            SV_ERR[$dsn]="${x:-zfs-backup growth-verdicts nie odpowiedział}"
-        fi
-    fi
-    [ -z "${SV_ERR[$dsn]}" ] || { SV_NOTE="brak werdyktu źródła: ${SV_ERR[$dsn]}"; return 1; }
-    r="$(awk -F'\t' -v d="$dsn" -v pg="$pg" -v g="$g" '
-        NR == 1 { if ($0 !~ /^# ran [0-9]+$/) { bad = 1; exit } ran = substr($0, 7); next }
-        NF != 8 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[A-Za-z0-9_.:\/-]+$/ \
-            || $4 !~ /^(small|none|known:[A-Za-z0-9_.-]+)$/ || $5 !~ /^[0-9]+$/ \
-            || $6 !~ /^([0-9]+|-)$/ || $7 !~ /^([0-9]+|-)$/ || $8 !~ /^[0-9]+$/ \
-            || ($4 ~ /^known:/ && $6 == "-") { bad = 1; exit }
-        length(d) > length($3) && substr(d, length(d) - length($3)) == "/" $3 { S[$1] = $2; V[$1] = $4; CP[$1] = $6; MN[$1] = $7 }
-        END {
-            if (bad || ran == "") { print "bad"; exit }
-            cur = g; k = 0; cap = -1; mn = -1; known = 0; ids = ""
-            while (cur != pg) {
-                if (!(cur in S)) { print "missing\t" ran; exit }
-                if (V[cur] == "none") { print "none\t" ran; exit }
-                if (V[cur] ~ /^known:/) {
-                    known = 1; id = substr(V[cur], 7)
-                    if (index("," ids ",", "," id ",") == 0) ids = ids (ids == "" ? "" : ",") id
-                    if (cap < 0 || CP[cur] + 0 < cap) cap = CP[cur] + 0
-                    if (MN[cur] != "-" && MN[cur] + 0 > mn) mn = MN[cur] + 0
-                }
-                cur = S[cur]
-                if (++k > 1000) { print "bad"; exit }
-            }
-            if (!known) { print "small\t" ran; exit }
-            print "known\t" ran "\t" cap "\t" mn "\t" ids
-        }' "${SV_FILE[$dsn]}")"
-    IFS=$'\t' read -r st ran cap mn ids <<< "$r"
-    case "$st" in
-        known)
-            if [ "$L" -gt $((cap * 1048576)) ]; then
-                SV_NOTE="werdykt źródła: TAK ($ids), ale przyrost tutaj ponad pułap $cap MiB"; return 1
-            fi
-            if [ "$mn" -ge 0 ]; then
-                if ! p="$(new_pct "$dlr" "$L")"; then SV_NOTE="werdykt źródła: TAK ($ids), ale tutaj brak pomiaru nowych danych, wymagane co najmniej $mn%"; return 1; fi
-                if [ "$p" -lt "$mn" ]; then SV_NOTE="werdykt źródła: TAK ($ids), ale tutaj nowe dane $p% przyrostu, wymagane co najmniej $mn%"; return 1; fi
-            fi
-            SV_WHY="$ids -- werdykt źródła (strażnik źródła sprawdził VM), przyrost tutaj poniżej pułapu $cap MiB"
-            return 0 ;;
-        none|small) SV_NOTE="werdykt źródła: brak znanej przyczyny w tej parze"; return 1 ;;
-        missing)
-            if [ "$ran" -ge "$t1" ]; then SV_NOTE="brak werdyktu źródła (strażnik źródła sprawdzał po tej migawce)"; return 1; fi
-            if grep -qxF "$g" "$STATE/defer" 2>/dev/null; then SV_NOTE="brak werdyktu źródła (czekał jeden bieg)"; return 1; fi
-            return 2 ;;
-        *) SV_NOTE="brak werdyktu źródła: zły plik werdyktów źródła"; return 1 ;;
-    esac
-}
-# SOURCE: src_write -- every run, with or without a config (a pull source has none, U173). Each
-# pair of consecutive snapshots of a local zvol vm-<id>-disk-<n> of a running Windows VM here,
-# ending in the last 2 days and not judged yet: small (L under min_mib), known:<id> (known_check
-# proved it; its cap and least share of new data go along) or none. No mail: the collector that
-# sees the replica decides. The file: "# ran <start of this run>", then end guid, start guid,
-# dataset, verdict, L, cap, min_new, end time; lines of the last 8 days; written whole and
-# renamed, 0644 (zvol names and GUIDs, which zfs list shows to any user anyway).
-src_write() {
-    local now z n g c lr pn pg pc plr hit L dlr v cap mn prev
-    now="$(date +%s)"
-    use_src "" ""
-    : > "$WORK/vn"; : > "$WORK/vo"; : > "$WORK/zv"
-    [ -r "$VERDICTS" ] && awk -F'\t' -v lim=$((now - 8 * 86400)) 'NR > 1 && NF == 8 && $1 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ && $8 + 0 >= lim' "$VERDICTS" > "$WORK/vo"
-    if command -v qm > /dev/null 2>&1; then
-        zfs list -H -o name -t volume > "$WORK/zv" 2> "$WORK/e" || { err "zfs list zvoli (werdykty #A5): $(head -1 "$WORK/e")"; : > "$WORK/zv"; }
-    fi
-    while IFS= read -r z; do
-        [[ "${z##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] || continue
-        vm_of "$z" || continue
-        if ! zfs list -H -p -t snapshot -o name,guid,creation,logicalreferenced -s creation -d 1 "$z" > "$WORK/vs" 2> "$WORK/e"; then
-            err "zfs list migawek $z (werdykty #A5): $(head -1 "$WORK/e")"; continue
-        fi
-        prev=""
-        while IFS=$'\t' read -r n g c lr; do
-            [[ "$g" =~ ^[0-9]+$ && "$c" =~ ^[0-9]+$ ]] || { err "zły wiersz migawki w $z (werdykty #A5)"; break; }
-            if [ -n "$prev" ] && [ "$c" -ge $((now - 2 * 86400)) ] \
-               && ! awk -F'\t' -v k="$g" '$1 == k { f = 1; exit } END { exit !f }' "$WORK/vo" "$WORK/vn"; then
-                IFS=$'\t' read -r pn pg pc plr <<< "$prev"
-                hit="$(awk -v k="$pg-$g" '$1 == k { print $2; exit }' "$STATE/cache" 2>/dev/null)"
-                if [ -n "$hit" ]; then L="$hit"
-                else L="$(size_of "" "$pn" "$n")" || { err "zfs send -nP -i $pn $n nie podał rozmiaru (werdykty #A5)"; break; }; fi
-                dlr=-
-                case "$lr$plr" in ''|*[!0-9]*) ;; *) [ -n "$lr" ] && [ -n "$plr" ] && dlr=$((lr - plr)) ;; esac
-                v=none; cap=-; mn=-
-                if [ "$L" -lt $((MINMIB * 1048576)) ]; then v=small
-                elif known_check "$z" "$pc" "$c" "$L" "$dlr"; then v="known:${KC_WHY%% -- *}"; cap="$KC_CAP"; mn="$KC_MN"; fi
-                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$g" "$pg" "$z" "$v" "$L" "$cap" "$mn" "$c" >> "$WORK/vn"
-            fi
-            prev="$n	$g	$c	$lr"
-        done < "$WORK/vs"
-    done < "$WORK/zv"
-    { printf '# ran %s\n' "$RUN0"; cat "$WORK/vo" "$WORK/vn"; } > "$VERDICTS.tmp" 2>/dev/null \
-        && chmod 0644 "$VERDICTS.tmp" && mv -f "$VERDICTS.tmp" "$VERDICTS" \
-        || err "nie da się zapisać werdyktów #A5 do $VERDICTS"
-}
-
 # Owner 2026-12-16 ("Tak", to keeping the features of each pair, to build signatures of the
 # processes behind a growth later): one line per judged pair of at least MIN MiB into
 # $STATE/pairs.tsv -- run, dataset, snapshot, window (t0 t1), L, C, rate, median rate, change
-# of logical data, verdict (ok | alarm | znana:<id> | czeka: waits a run for the source's
-# verdict, B30), note. Lines of one run share RUN0, so a cascade over datasets can be counted. An alarm pair is logged again on each run until its
+# of logical data, verdict (ok | alarm | znana:<id>), note. Lines of one run share RUN0, so a
+# cascade over datasets can be counted. An alarm pair is logged again on each run until its
 # mail goes out (it enters seen only then).
 RUN0="$(date +%s)"
 vec() { [ "$PLAN" -eq 1 ] || [ "$L" -lt $((MINMIB * 1048576)) ] || printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
@@ -762,7 +635,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             dt=$((c - pc)); [ "$dt" -ge 1 ] || dt=1
             dlr=-
             case "$lr$plr" in ''|*[!0-9]*) ;; *) [ -n "$lr" ] && [ -n "$plr" ] && dlr=$((lr - plr)) ;; esac
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$g" "$L" "$C" "$((L / dt))" "$dlr" "$pc" "$c" "$pg" >> "$WORK/p"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$g" "$L" "$C" "$((L / dt))" "$dlr" "$pc" "$c" >> "$WORK/p"
         fi
         prev="$n	$g	$c	$lr"
     done < "$WORK/w"
@@ -774,7 +647,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     init=1; grep -qxF "init	$ds" "$STATE/seen" 2>/dev/null || init=0
     npairs=$(grep -c . "$WORK/p")
     i=0; shown=0
-    while IFS=$'\t' read -r bn bg L C rate dlr t0 t1 bpg; do
+    while IFS=$'\t' read -r bn bg L C rate dlr t0 t1; do
         i=$((i + 1))
         [ "$i" -ge 4 ] || continue                                   # potrzeba 3 par historii
         if [ "$init" -eq 0 ] && [ "$i" -lt "$npairs" ]; then
@@ -801,23 +674,8 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
                 [ "$dpct" -lt 40 ] && [ "$dpct" -gt -40 ] && line="$line -- dane nadpisane w miejscu" ;;
         esac
         shown=1
-        KC_WHY=""; KC_NOTE=""; KC_NOVM=0; sv=1
-        if [ "$hot" -eq 1 ] && [ -z "$uh" ]; then
-            if known_check "$dsn" "$t0" "$t1" "$L" "$dlr"; then sv=0
-            elif [ "$KC_NOVM" -eq 1 ]; then
-                # B30: no VM disk here -- a replica; its source's guard may have judged it.
-                src_verdict "$dsn" "$bpg" "$bg" "$L" "$dlr" "$t1"; sv=$?
-                case "$sv" in 0) KC_WHY="$SV_WHY" ;; *) KC_NOTE="${KC_NOTE:+$KC_NOTE; }$SV_NOTE" ;; esac
-            fi
-        fi
-        if [ "$sv" -eq 2 ]; then
-            # Owner 2026-12-16 "Tak, 1 bieg": not seen, so the next run judges it again.
-            KC_NOTE="czeka jeden bieg na werdykt źródła"; vec czeka
-            if [ "$PLAN" -eq 1 ]; then echo "$line -- czeka jeden bieg na werdykt źródła"
-            else say "czeka jeden bieg na werdykt źródła: $line"; printf '%s\n' "$bg" >> "$STATE/defer"; fi
-            continue
-        fi
-        if [ "$sv" -eq 0 ]; then
+        KC_WHY=""; KC_NOTE=""
+        if [ "$hot" -eq 1 ] && [ -z "$uh" ] && known_check "$dsn" "$t0" "$t1" "$L" "$dlr"; then
             vec "znana:${KC_WHY%% -- *}"
             # #A5 D2 (owner 2026-12-16): a cause proved in the guest, under its cap -- no mail;
             # the log line and $STATE/known say it, the pair counts as judged.
@@ -847,9 +705,6 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     [ "$PLAN" -eq 1 ] && [ "$shown" -eq 0 ] && echo "$ds: brak nowych przyrostów od ostatniego sprawdzenia"
 done < "$WORK/ds"
 
-# B30: this host's verdicts for its own Windows VM disks (a collector of its replicas reads them).
-[ "$PLAN" -eq 0 ] && src_write
-[ "$PLAN" -eq 0 ] && [ -f "$STATE/defer" ] && tail -n 2000 "$STATE/defer" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/defer"
 [ "$PLAN" -eq 0 ] && tail -n 5000 "$STATE/cache" > "$WORK/c" 2>/dev/null && cat "$WORK/c" > "$STATE/cache"
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/known" ] && tail -n 2000 "$STATE/known" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/known"
 [ "$PLAN" -eq 0 ] && [ -f "$STATE/pairs.tsv" ] && tail -n 20000 "$STATE/pairs.tsv" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/pairs.tsv"
