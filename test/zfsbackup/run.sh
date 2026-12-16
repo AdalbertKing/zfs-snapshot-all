@@ -14064,6 +14064,37 @@ if [ "$got" = "$want" ] && [ "$goth" = "$wanth" ]; then
 else
     bad "jobstats --runs #33" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))" "hidepid: $(diff <(printf '%s\n' "$wanth") <(printf '%s\n' "$goth"))" "$(cat "$JS/err")"
 fi
+# #S3 (Salamon 2026-12-15): a replica run with its disk away ends rc 0 (gen-cron media_bracket:
+# a disk in a safe must not alarm) and the GUI read it as OK. The gate's own line names the
+# replica; that run is rc -4 with the line as its error. Controls: a real copy stays 0; another
+# replica's SKIPPED line does not mark this one; a job ending between the two lines is not hit;
+# a SKIPPED line older than the run's start (yesterday's) does not mark today's copy.
+lt() { date '+%Y-%m-%d %H:%M:%S' -d "-$1 minutes"; }
+cat > "$JS/runsS3.log" <<RLOG
+$(rt 100) ZFS-JOB BEGIN pve1 replica copy (rs3)
+$(lt 99) - SKIPPED: medium 'pve1-rs3' for 'rs3' is not here (last seen: never). Nothing was run and nothing is wrong -- plug it in and the next run catches up.
+$(rt 99) ZFS-JOB BEGIN pve1 hourly backup (other)
+$(rt 99) ZFS-JOB END pve1 hourly backup (other) rc=0
+$(rt 99) ZFS-JOB END pve1 replica copy (rs3) rc=0
+$(lt 80) - SKIPPED: medium 'pve1-rs3b' for 'rs3b' is not here (last seen: never). Nothing was run and nothing is wrong -- plug it in and the next run catches up.
+$(rt 70) ZFS-JOB BEGIN pve1 replica copy (rs3)
+$(rt 60) ZFS-JOB END pve1 replica copy (rs3) rc=0
+$(rt 50) ZFS-JOB BEGIN pve1 replica copy (rs3b)
+$(rt 40) ZFS-JOB END pve1 replica copy (rs3b) rc=0
+RLOG
+gotS3=$( ( PATH="$JS/bin:$PATH" JOB_PROC_ROOT="$J33" ZFS_CRON_LOGS="$JS/runsS3.log" bash "$ZFSBACKUP" job-stats --json --runs=2 ) 2>"$JS/err" \
+    | "$PY_OR_PYTHON" -c '
+import sys,json; rs=json.load(sys.stdin)["runs"]
+for x in sorted(rs, key=lambda x: (x["label"], x["start"])): print(("%s %s %s" % (x["label"], x["rc"], x["error"][:40])).rstrip())' 2>&1 | tr -d '\r')
+wantS3="hourly backup (other) 0
+replica copy (rs3) -4 SKIPPED: medium 'pve1-rs3' for 'rs3' is
+replica copy (rs3) 0
+replica copy (rs3b) 0"
+if [ "$gotS3" = "$wantS3" ]; then
+    ok "jobstats --runs #S3: a replica run whose gate said 'SKIPPED: medium ... is not here' is rc -4 with that line; a real copy, another job in between, and a stale or another replica's line stay 0"
+else
+    bad "jobstats --runs #S3" "$(diff <(printf '%s\n' "$wantS3") <(printf '%s\n' "$gotS3"))" "$(cat "$JS/err")"
+fi
 if ! bash "$ZFSBACKUP" job-stats --json --runs=x >/dev/null 2>"$JS/err" && grep -q 'count of hours' "$JS/err"; then
     ok "jobstats --runs: a non-number is refused"
 else

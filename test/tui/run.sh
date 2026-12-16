@@ -3076,6 +3076,44 @@ if hasE "$NF" '^║ sejf-a +odłączony +- +brak +BŁĄD rc=1 2026\.09\.11 22:02
 else
     bad "nosniki: Ostatni przebieg" "$NF"
 fi
+# #S3 pkt 3 (Salamon 2026-12-15): bieg repliki bez dysku konczy sie rc 0 i GUI mowil "OK" -- w
+# Przebiegach, na liscie i w Zdrowiu ("Ostatni przebieg 22:04 OK"). job-stats daje mu rc -4
+# (linia bramy). Do tego trwajacy bieg F6 mial Czas "-" i Przesłane "-" (wlasciciel 2026-12-15),
+# a F2 mowi ile trwa i ile przyszlo (U193). Fikstura: kopia OK 30 h temu, bieg bez dysku 6 h
+# temu (ostatni w job-stats z rc 0, jak u Salamona), bieg trwajacy od 10 min, 1,5 GiB po 50 MiB/s.
+S3D="$(mktemp -d)"
+"$PY" - "$P10/job-stats.json" "$P10/progress.json" "$S3D" "$NOW" <<'PYEOF'
+import json, sys, datetime
+st, pr, out, now = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+iso = lambda t: datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
+loc = lambda t: datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+d = json.load(open(st, encoding="utf-8"))
+ok0, ab0, run0 = now - 30 * 3600, now - 6 * 3600, now - 600
+skip = "SKIPPED: medium 'sejf-a' for 'sejf-a' is not here (last seen: never). Nothing was run and nothing is wrong"
+d["jobs"] = [j for j in d.get("jobs", []) if j.get("label") != "replica copy (sejf-a)"] + [
+    {"label": "replica copy (sejf-a)", "runs": 2, "failures": 0, "avg_s": 22, "max_s": 44, "total_s": 45,
+     "last_s": 1, "last_rc": 0, "last_at": loc(ab0 + 1)}]
+d["runs_hours"] = 72
+d["runs"] = [{"label": "replica copy (sejf-a)", "start": iso(ok0), "end": iso(ok0 + 44), "rc": 0, "error": ""},
+             {"label": "replica copy (sejf-a)", "start": iso(ab0), "end": iso(ab0 + 1), "rc": -4, "error": skip},
+             {"label": "replica copy (sejf-a)", "start": iso(run0), "end": "", "rc": -1, "error": ""}]
+json.dump(d, open(out + "/stats.json", "w", encoding="utf-8"))
+p = json.load(open(pr, encoding="utf-8"))
+p["jobs"].append({"dataset": "hdd/a@replica_x", "target": "bkp/sejf-a/a", "label": "sejf-a", "state": "running",
+                  "total_bytes": 0, "done_bytes": 1610612736, "rate_bps": 52428800, "started_epoch": run0, "updated_epoch": now})
+json.dump(p, open(out + "/progress.json", "w", encoding="utf-8"))
+PYEOF
+S3ALL="--status $P10/status.json --jobs $P10/list-jobs.json --monitors $P10/monitor.json --progress $S3D/progress.json --replicas $P10/replicas.json --config $P10/show-config.json --stats $S3D/stats.json"
+S3L="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $S3ALL --screen nosniki --width 160 --height 40 2>&1)"
+S3T="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" $S3ALL --screen nosniki --keys tab --width 160 --height 50 2>&1)"
+if hasE "$S3L" '^║ sejf-a .*brak dysku 20' && hasE "$S3L" 'Ostatni przebieg +20[0-9.]+ [0-9:]+ +brak dysku' \
+   && hasE "$S3L" 'Ostatnia kopia +20' && hasE "$S3T" '║ [0-9: .]+ +brak dysku +1 s +' \
+   && hasE "$S3T" '║ [0-9: .]+ +trwa +10 min +1\.5G · 50\.0M/s' && ! hasE "$S3T" 'trwa +- +-'; then
+    ok "nosniki #S3: bieg bez dysku (rc -4) = 'brak dysku' na liscie, w Przebiegach i w Zdrowiu (z 'Ostatnia kopia'); trwajacy bieg F6: Czas ile trwa, Przesłane '1.5G · 50.0M/s' jak F2"
+else
+    bad "nosniki #S3: brak dysku / trwajacy bieg" "$(printf '%s\n' "$S3L" | grep -E 'sejf-a|Ostatni|Ostatnia')" "$(printf '%s\n' "$S3T" | grep -E 'trwa|brak dysku|OK|Kiedy')"
+fi
+rm -rf "$S3D"
 # KONTROLA CZYTELNIKA: sejf-b nie ma linii `media` (--fixed). Stary list-replicas
 # zwracal media="yes", recursive="latest" -- pola przesuniete o jedno przez
 # IFS=tab. Fikstura pochodzi z NAPRAWIONEGO czytelnika i ten ekran to przypina.
