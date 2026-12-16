@@ -20796,27 +20796,11 @@ cmd_job_stats() {
     # Open starts are a STACK per label (the run-rows rule above, lab 2026-11-07): the
     # lock skip (rc 75) of a second start ends first and must not take the start of the real run.
     /ZFS-JOB BEGIN/ { l = label(); if (l != "") bt[l, ++sp[l]] = $1; next }
-    # #S3 (Salamon 2026-12-15): a replica run whose disk was not in the slot ends rc 0 on
-    # purpose (gen-cron media_bracket: a disk in a safe must not alarm), and read as "OK".
-    # The media gate says it in its own line, by replica name; that run is rc -4 here, with
-    # the line as its text. Keyed by name, not by position: other jobs log in between.
-    /- SKIPPED: medium .* for .* is not here/ {
-        an = $0; sub(/^.* for \047/, "", an); sub(/\047 is not here.*$/, "", an)
-        at = $0; sub(/^[0-9-]+ [0-9:]+ - /, "", at); gsub(/\t/, " ", at)
-        abw[an] = $1 " " $2; abt[an] = at
-    }
     /ZFS-JOB END/ {
         l = label(); rc = ($NF ~ /^rc=/) ? substr($NF,4) + 0 : 0
-        an = l
-        if (sub(/^(.* )?replica copy \(/, "", an) && sub(/\)$/, "", an) && (an in abw)) {
-            b0 = (sp[l] > 0) ? bt[l, sp[l]] : ""; b0 = substr(b0, 1, 10) " " substr(b0, 12, 8)
-            e0 = substr($1, 1, 10) " " substr($1, 12, 8)
-            if (rc == 0 && abw[an] <= e0 && (b0 == " " || abw[an] >= b0)) { rc = -4; abs_txt = abt[an] } else abs_txt = ""
-            delete abw[an]; delete abt[an]
-        } else abs_txt = ""
         if (l != "" && $1 >= since) {
-            etxt = abs_txt; tail = ""
-            if (rc != 0 && rc != 75 && rc != -4) {
+            etxt = ""; tail = ""
+            if (rc != 0 && rc != 75) {
                 for (k = 1; k <= nb; k++) {
                     ln = buf[k]
                     if (etxt == "" && ln ~ /Refusing|ERROR|FATAL|[Ee]rror:|cannot /) etxt = ln
