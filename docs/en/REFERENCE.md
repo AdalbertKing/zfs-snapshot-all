@@ -1556,13 +1556,30 @@ new data. Encryption in place rewrites it; that reading was not measured on a re
 that share, or with the share not measured, the guest is not asked. In every other case the alarm goes out
 as before, and its line says what was checked and why it proved nothing. The reasons are: no
 agent, no event, over the cap, too little new data, the share of new data not measured, not Windows, the VM not running here, not a
-disk of that VM, an expired local entry, a bad line, or the file missing or not trusted. A replica on a collector (no local VM's disk) and
-a remote entry are not checked. `--plan` shows the same.
+disk of that VM, an expired local entry, a bad line, or the file missing or not trusted. A remote
+entry (a "snapshots on the source only" relationship) is not checked. `--plan` shows the same.
+
+A replica on a collector (a zvol `vm-<id>-disk-<n>` that is no VM's disk here) is judged by its
+source (REV-20261216-B30). Each run, with or without a config, the guard on a host judges the
+disks of its own running Windows VMs. It covers every pair of snapshots ending in the last 2 days:
+`small` (under `min_mib`), `known:<id>` (a cause proved, with its cap and least share of new data)
+or `none`, with no alarm mail (a failure to judge goes into the error mail). It writes them to `/var/lib/zfs-growth-verdicts/verdicts.tsv` (a root
+directory, 0755; the file 0644; 8 days kept; the first line `# ran <epoch>`). This happens only
+where `[growth] alert = on`: with `off` the guard does nothing, so the source writes no verdicts.
+For a hot pair of the replica, the collector reads that file through
+`zfs-backup.sh growth-verdicts DATASET`, which uses the active relationship that manages the
+dataset, its account and its key; there is no root on the source. Snapshot GUIDs survive
+send/receive, so the pair is the chain of the source's pairs between its two GUIDs. The pair gets
+no mail when every link is `small` or `known` and at least one is `known`, the growth here is
+under the least cap, and the share of new data here is at least the largest `min_new_pct`.
+Otherwise the alarm goes out, and its line names the reason: `werdykt źródła: ...` or
+`brak werdyktu źródła: ...`. When the source has no verdict yet and has not run since the end
+snapshot, the pair waits one run (`growth-guard/defer`), then alarms.
 
 Every judged pair of at least `min_mib` adds one line to
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (the last 20000 kept). The columns are: run
 (epoch, shared by one run), dataset, snapshot, window start and end, L, C, rate, median rate,
-change of logical data (`-` if not measured), verdict (`ok`, `alarm`, `znana:<id>`) and note.
+change of logical data (`-` if not measured), verdict (`ok`, `alarm`, `znana:<id>`, `czeka`) and note.
 These are the features of the process behind a growth, kept to build signatures later. Nothing
 reads them yet. `--plan` writes none.
 
