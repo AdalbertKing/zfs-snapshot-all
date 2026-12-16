@@ -505,10 +505,12 @@ as before); the GUI sends --replace with its whole form:
                                     POOL and BASE (the gate tells them apart by GUID).
                                     Plans without --yes. --list: the free disks.
   zfs-backup.sh growth-known list | add ID --event='LOG|PROVIDER|ID[,ID]' --cap=MiB --why=TEXT
-                | remove ID | diagnose DATASET@SNAPSHOT
+                [--min-new=PCT] [--expires=YYYY-MM-DD] | remove ID | diagnose DATASET@SNAPSHOT
                                     The growth guard's known causes of false alarms.
-                                    add works at once on this host (local file) and
-                                    prints the line to report for the repository;
+                                    add works at once on this host (local file, valid
+                                    30 days unless --expires) and prints the line to
+                                    report for the repository; --min-new: the least
+                                    share of new data in the increment, in %;
                                     remove takes only a local entry; diagnose changes
                                     nothing: the pair ending at SNAPSHOT, each cause,
                                     and the guest's events in that window.
@@ -8900,7 +8902,7 @@ cmd_growth_known() {
         add)      exec bash "$g" --known-add "$@" ;;
         remove)   exec bash "$g" --known-remove "$@" ;;
         diagnose) exec bash "$g" --diagnose "$@" ;;
-        *) die "growth-known: list | add ID --event='LOG|PROVIDER|ID[,ID]' --cap=MiB --why=TEXT | remove ID | diagnose DATASET@SNAPSHOT" ;;
+        *) die "growth-known: list | add ID --event='LOG|PROVIDER|ID[,ID]' --cap=MiB --why=TEXT [--min-new=PCT] [--expires=YYYY-MM-DD] | remove ID | diagnose DATASET@SNAPSHOT" ;;
     esac
 }
 

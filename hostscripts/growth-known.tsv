@@ -1,10 +1,14 @@
 # growth-known.tsv -- known causes of growth-guard false alarms (#A5, owner 2026-12-16).
 # Data, not code: growth-guard.sh reads it with awk and runs only the checks it knows.
-# Changed only through a release (owner's decision D3: the file in the repository).
-# Columns (TAB): id  check  argument  cap_MiB  description
+# Changed through a release; a host adds its own with `zfs-backup.sh growth-known add`
+# (/etc/zfs-snapshot-all/growth-known.local.tsv), which prints the line to report here.
+# Columns (TAB): id  check  argument  cap_MiB  description  [min_new_pct]
 #   check win-event: argument = log|provider|event IDs (comma); proved when the guest's
 #   event log has such an event between the two snapshots of the pair.
 #   cap_MiB: above it the alarm goes out even with the cause proved.
+#   min_new_pct (optional, "-" or absent = none): the least share of NEW logical data in the
+#   increment (logicalreferenced, #52); below it, or unmeasured, the cause is not proved.
+#   A local line has a 7th column, the last valid day (YYYY-MM-DD); here it makes a line bad.
 # win-update: the event IDs are the owner's criteria of the manual assessment of four field
 # alarms, 2026-12-07..15 (WindowsUpdateClient 19/43/44). Two of those alarms were Windows Update,
 # one of them a 1022 MiB pair. The cap is a starting value.

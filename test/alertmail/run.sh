@@ -3675,8 +3675,8 @@ case "$1 $2" in
         [ -n "${GW_FAIL_DS:-}" ] && { echo "cannot open" >&2; exit 1; }
         if [[ "$*" == *" -r "* ]]; then awk -F'\t' -v r="$last" '$1 == r || index($1, r "/") == 1' "$GW_DIR/ds"
         else awk -F'\t' -v r="$last" '$1 == r' "$GW_DIR/ds"; fi ;;
-      *"-o name,creation "*)   # --diagnose (#A5): name and creation only
-        awk -F'\t' -v d="$last" -v OFS='\t' 'index($1, d "@") == 1 { print $1, $3 }' "$GW_DIR/snaps" ;;
+      *"-o name,creation,logicalreferenced "*)   # --diagnose (#A5): "-" when snaps has no 4th column
+        awk -F'\t' -v d="$last" -v OFS='\t' 'index($1, d "@") == 1 { print $1, $3, (NF >= 4 ? $4 : "-") }' "$GW_DIR/snaps" ;;
       *"-t snapshot"*)
         [ -n "${GW_FAIL_SNAPS:-}" ] && { echo "cannot iterate" >&2; exit 1; }
         awk -F'\t' -v d="$last" 'index($1, d "@") == 1' "$GW_DIR/snaps" ;;
@@ -4007,7 +4007,12 @@ printf 'tank/vm-105-disk-0\tlz4\ntank/d\tlz4\n' > "$gw_dir/ds"
 printf '# c\nwin-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\taktualizacja Windows\n' > "$gw_dir/known.tsv"
 gw_a5() {   # [env...] -- one guard run on both datasets; qmcalls fresh
     rm -f "$gw_dir/qmcalls"
-    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}"; GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000; gw_run on ${GW_A5_ARGS:-} ); gw_rc=$?
+    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}"; GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000
+      # GW_LR=<MiB>: a 4th column, logicalreferenced 10000 MiB, +GW_LR on the last snapshot (#52)
+      if [ -n "${GW_LR:-}" ]; then
+          awk -F'\t' -v OFS='\t' -v a="$GW_LR" '{ n = $1; sub(/.*@s/, "", n); printf "%s\t%.0f\n", $0, (n + 0 < 5 ? 10000 : 10000 + a) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+      fi
+      gw_run on ${GW_A5_ARGS:-} ); gw_rc=$?
 }
 gw_a5
 if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail" \
@@ -4064,10 +4069,12 @@ gw_v() {   # <args...> -> rc in gw_rc, output in $gw_dir/out
     ( export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}" ZFS_GROWTH_KNOWN_LOCAL="$GW_LOCAL"; gw_run on "$@" ); gw_rc=$?
 }
 gw_v --known-add defender-def --event='Microsoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000' --cap=2048 --why='definicje Defendera'
-if [ "$gw_rc" -eq 0 ] && grep -qxF "$(printf 'defender-def\twin-event\tMicrosoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000\t2048\tdefinicje Defendera')" "$GW_LOCAL" \
-   && grep -q 'ZGŁOSZENIE do repo' "$gw_dir/out" && grep -qxF "$(printf 'defender-def\twin-event\tMicrosoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000\t2048\tdefinicje Defendera')" "$gw_dir/out" \
+gw_dd="$(date -d '+30 days' +%F)"
+gw_rep="$(printf 'defender-def\twin-event\tMicrosoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000\t2048\tdefinicje Defendera\t-')"
+if [ "$gw_rc" -eq 0 ] && grep -qxF "$gw_rep	$gw_dd" "$GW_LOCAL" \
+   && grep -q "ZGŁOSZENIE do repo" "$gw_dir/out" && grep -q "ważny do $gw_dd" "$gw_dir/out" && grep -qxF "$gw_rep" "$gw_dir/out" \
    && [ "$(stat -c %a "$GW_LOCAL")" = 644 ] && [ ! -s "$gw_dir/mail" ] && [ ! -e "$gw_dir/calls" ]; then
-    ok "growth-guard #A5 verb: --known-add writes the local file (0644) and prints the line to report for the repository; no zfs, no mail"
+    ok "growth-guard #A5 verb: --known-add writes the local file (0644) with the default expiry (+30 days, owner 2026-12-16) and prints the line to report, without the expiry; no zfs, no mail"
 else
     bad "growth-guard #A5 verb: add" "rc=$gw_rc" "$(cat "$gw_dir/out" "$GW_LOCAL" 2>/dev/null)"
 fi
@@ -4078,11 +4085,15 @@ gw_v --known-add zly --event='System|x;rm -rf /|19' --cap=1 --why=x
 gw_rc2=$gw_rc; gw_o2="$(cat "$gw_dir/out")"
 gw_v --known-add bez-pulapu --event='System|X|1' --why=x
 gw_rc3=$gw_rc
+gw_v --known-add zly-pct --event='System|X|1' --cap=1 --why=x --min-new=101; gw_rc4=$gw_rc
+gw_v --known-add stary --event='System|X|1' --cap=1 --why=x --expires=2020-01-01; gw_rc5=$gw_rc; gw_o5="$(cat "$gw_dir/out")"
+gw_v --known-add zla-data --event='System|X|1' --cap=1 --why=x --expires=2026-02-30; gw_rc6=$gw_rc
 if [ "$gw_rc1" -eq 1 ] && printf '%s' "$gw_o1" | grep -q "wpis 'win-update' już jest" && [ "$gw_rc2" -eq 2 ] && printf '%s' "$gw_o2" | grep -q 'zły wpis' \
-   && [ "$gw_rc3" -eq 2 ] && cmp -s "$GW_LOCAL" "$gw_dir/local.before"; then
-    ok "growth-guard #A5 verb: an id the repository already has (rc 1), a shell character, a missing cap (rc 2) -- refused, the local file unchanged"
+   && [ "$gw_rc3" -eq 2 ] && [ "$gw_rc4" -eq 2 ] && [ "$gw_rc5" -eq 2 ] && printf '%s' "$gw_o5" | grep -q 'już minęło' && [ "$gw_rc6" -eq 2 ] \
+   && cmp -s "$GW_LOCAL" "$gw_dir/local.before"; then
+    ok "growth-guard #A5 verb: an id the repository already has (rc 1), a shell character, a missing cap, --min-new=101, a past or impossible --expires (rc 2) -- refused, the local file unchanged"
 else
-    bad "growth-guard #A5 verb: refusals" "rc=$gw_rc1/$gw_rc2/$gw_rc3" "$gw_o1" "$gw_o2"
+    bad "growth-guard #A5 verb: refusals" "rc=$gw_rc1/$gw_rc2/$gw_rc3/$gw_rc4/$gw_rc5/$gw_rc6" "$gw_o1" "$gw_o2" "$gw_o5"
 fi
 gw_v --known-list
 if [ "$gw_rc" -eq 0 ] && grep -q "^repo	win-update	win-event	" "$gw_dir/out" && grep -q "^lokalny	defender-def	win-event	" "$gw_dir/out"; then
@@ -4102,7 +4113,8 @@ GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000; unset GW_DSS
 gw_v --diagnose tank/vm-105-disk-0@s5
 if [ "$gw_rc" -eq 0 ] && grep -q '^para: tank/vm-105-disk-0@s4 -> tank/vm-105-disk-0@s5$' "$gw_dir/out" && grep -q 'przyrost: 2000 MiB' "$gw_dir/out" \
    && grep -q '^  win-update (repo, aktualizacja Windows): 3 zdarzeń -- POTWIERDZONA, przyrost poniżej pułapu 4096 MiB' "$gw_dir/out" \
-   && grep -q '^  defender-def (lokalny, definicje Defendera): 3 zdarzeń -- POTWIERDZONA' "$gw_dir/out" \
+   && grep -q "^  defender-def (lokalny, definicje Defendera, ważny do $gw_dd): 3 zdarzeń -- POTWIERDZONA" "$gw_dir/out" \
+   && grep -q 'nowe dane: nie zmierzone' "$gw_dir/out" \
    && grep -qF '  System|Microsoft-Windows-WindowsUpdateClient, 19|4' "$gw_dir/out" && grep -qF '  Application|Foo, 1|2' "$gw_dir/out" \
    && grep -q 'FromUnixTimeSeconds(14400).*FromUnixTimeSeconds(18000).*Group-Object' "$gw_dir/qmcalls" \
    && [ ! -s "$gw_dir/mail" ] && [ ! -e "$gw_dir/state/known" ]; then
@@ -4125,6 +4137,46 @@ if [ "$gw_rc1" -eq 1 ] && printf '%s' "$gw_o1" | grep -q 'usuwa się go wydaniem
 else
     bad "growth-guard #A5 verb: remove" "rc=$gw_rc1/$gw_rc2/$gw_rc" "$gw_o1" "$(cat "$gw_dir/out" "$GW_LOCAL" 2>/dev/null)"
 fi
+# Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;
+# in-place encryption rewrites (#52). 40%: +1000 MiB of 2000 (50%) proves; +0 or unmeasured
+# does not, and then the guest is not even asked.
+printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\taktualizacja Windows\t40\n' > "$gw_dir/known-mn.tsv"
+gw_a5 GW_KNOWN="$gw_dir/known-mn.tsv" GW_LR=1000
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0.*win-update' "$gw_dir/out"; then
+    ok "growth-guard #A5 min-new: 50% new data >= 40% -- the cause is proved, no mail"
+else
+    bad "growth-guard #A5 min-new: 50% proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
+fi
+gw_a5_alarm "min-new: rewritten in place (0% < 40%)" 'win-update: nowe dane 0% przyrostu, wymagane co najmniej 40%' GW_KNOWN="$gw_dir/known-mn.tsv" GW_LR=0
+if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5 min-new: data rewritten in place -- the guest is not asked"
+else bad "growth-guard #A5 min-new: asked the guest" "$(cat "$gw_dir/qmcalls")"; fi
+gw_a5_alarm "min-new: not measured" 'win-update: brak pomiaru nowych danych (logicalreferenced), wymagane co najmniej 40%' GW_KNOWN="$gw_dir/known-mn.tsv"
+GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000; unset GW_DSS
+awk -F'\t' -v OFS='\t' '{ n = $1; sub(/.*@s/, "", n); printf "%s\t%.0f\n", $0, (n + 0 < 5 ? 10000 : 11000) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+GW_KNOWN="$gw_dir/known-mn.tsv" gw_v --diagnose tank/vm-105-disk-0@s5
+if [ "$gw_rc" -eq 0 ] && grep -q 'nowe dane: 50%' "$gw_dir/out" \
+   && grep -q '^  win-update (repo, aktualizacja Windows): 3 zdarzeń -- POTWIERDZONA, przyrost poniżej pułapu 4096 MiB, nowe dane 50% >= 40%' "$gw_dir/out"; then
+    ok "growth-guard #A5 min-new: --diagnose shows the share of new data and judges the cause by it"
+else
+    bad "growth-guard #A5 min-new: diagnose" "rc=$gw_rc" "$(cat "$gw_dir/out")"
+fi
+# Owner 2026-12-16: a local entry expires (7th column). An expired one proves nothing, the
+# alarm and --known-list say so; an expiry in the repository file makes the line bad.
+printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t1000\taktualizacja Windows\n' > "$gw_dir/known-cap.tsv"
+printf 'stary-wpis\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19\t4096\tstary\t-\t2020-01-01\n' > "$GW_LOCAL"
+gw_a5_alarm "an expired local entry" "wpis 'stary-wpis' wygasł 2020-01-01" GW_KNOWN="$gw_dir/known-cap.tsv" ZFS_GROWTH_KNOWN_LOCAL="$GW_LOCAL"
+gw_v --known-list
+if grep -q '^lokalny (WYGASŁ)	stary-wpis	' "$gw_dir/out" && grep -q "wygasł 2020-01-01" "$gw_dir/out"; then
+    ok "growth-guard #A5 expiry: --known-list marks the expired local entry"
+else
+    bad "growth-guard #A5 expiry: list" "$(cat "$gw_dir/out")"
+fi
+gw_v --known-add stary-wpis --event='System|X|1' --cap=1 --why=x; gw_rc1=$gw_rc
+if [ "$gw_rc1" -eq 1 ] && grep -q 'także wygasły' "$gw_dir/out"; then ok "growth-guard #A5 expiry: --known-add refuses the id of an expired entry (remove it first)"
+else bad "growth-guard #A5 expiry: add over expired" "rc=$gw_rc1" "$(cat "$gw_dir/out")"; fi
+rm -f "$GW_LOCAL"
+printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\tx\t-\t2099-01-01\n' > "$gw_dir/known-ex.tsv"
+gw_a5_alarm "an expiry in the repository file" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-ex.tsv"
 rm -f "$GW_LOCAL"
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 rm -rf "$gw_dir"
