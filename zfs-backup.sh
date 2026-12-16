@@ -514,6 +514,12 @@ as before); the GUI sends --replace with its whole form:
                                     remove takes only a local entry; diagnose changes
                                     nothing: the pair ending at SNAPSHOT, each cause,
                                     and the guest's events in that window.
+  zfs-backup.sh growth-verdicts DATASET
+                                    Used by the growth guard on a collector: prints
+                                    the guard verdicts of the source of the active
+                                    relationship that manages DATASET, read over
+                                    that relationship's connection (its account,
+                                    its key).
   zfs-backup.sh install-media-trigger [--install]
                                     OPTIONAL, and not implied by anything. A udev
                                     rule that runs the replicas when a disk
@@ -8904,6 +8910,31 @@ cmd_growth_known() {
         diagnose) exec bash "$g" --diagnose "$@" ;;
         *) die "growth-known: list | add ID --event='LOG|PROVIDER|ID[,ID]' --cap=MiB --why=TEXT [--min-new=PCT] [--expires=YYYY-MM-DD] | remove ID | diagnose DATASET@SNAPSHOT" ;;
     esac
+}
+
+# growth-verdicts -- #A5 step 2 (D4, REV-20261216-B30; owner 2026-12-16 "Droga A", "bez roota na
+# źródle"). The guard on a collector asks for the verdicts of the source whose replica DATASET
+# is. The relationship is the ACTIVE record whose MANAGED_DATASETS holds DATASET or a parent of
+# it; the file is read with that relationship's own connection (its account, key and pinned
+# host key -- load_client_and_connection, as fetch_committed_scope reads the source's scope).
+# Records are read field by field, never sourced here. Output: the file, as the source wrote it;
+# the guard validates every line. Any failure: rc != 0 and the reason on stderr.
+GROWTH_VERDICTS_FILE=/var/lib/zfs-growth-verdicts/verdicts.tsv
+cmd_growth_verdicts() {
+    local ds="${1:-}" f m hit=""
+    [ "$#" -eq 1 ] && [[ "$ds" =~ ^[A-Za-z0-9_.:/-]+$ ]] || die "growth-verdicts: DATASET (one local dataset name)"
+    for f in "$CLIENTS_DIR"/*.conf; do
+        [ -f "$f" ] || continue
+        [ "$(record_get "$f" STATE)" = active ] || continue
+        # Dataset names carry no space (ZFS forbids it), so the list splits on spaces.
+        for m in $(record_get "$f" MANAGED_DATASETS); do
+            case "$ds" in "$m"|"$m"/*) hit="$f"; break 2 ;; esac
+        done
+    done
+    [ -n "$hit" ] || die "growth-verdicts: no active relationship manages $ds"
+    load_client_and_connection "$hit" >/dev/null
+    load_ssh_opts
+    exec ssh -n "${LOAD_SSH_OPTS[@]}" "${LOAD_ACCOUNT}@${LOAD_HOST}" "cat -- '$GROWTH_VERDICTS_FILE'"
 }
 
 # install-media-trigger -- fire the replicas when a disk appears.
@@ -27263,6 +27294,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         cron-refresh)     shift; cmd_cron_refresh "$@" ;;
         install-media-trigger) shift; cmd_install_media_trigger "$@" ;;
         growth-known)     shift; cmd_growth_known "$@" ;;
+        growth-verdicts)  shift; cmd_growth_verdicts "$@" ;;
         prepare-media)    shift; cmd_prepare_media "$@" ;;
         remove-media-trigger)  shift; cmd_remove_media_trigger "$@" ;;
         # Forwarded, not implemented: restore lives in zfs-restore.sh since the

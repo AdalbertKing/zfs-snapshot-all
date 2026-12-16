@@ -3675,6 +3675,7 @@ case "$1 $2" in
         [ -n "${GW_FAIL_DS:-}" ] && { echo "cannot open" >&2; exit 1; }
         if [[ "$*" == *" -r "* ]]; then awk -F'\t' -v r="$last" '$1 == r || index($1, r "/") == 1' "$GW_DIR/ds"
         else awk -F'\t' -v r="$last" '$1 == r' "$GW_DIR/ds"; fi ;;
+      *"-o name -t volume"*) printf '%s\n' ${GW_ZVOLS:-} ;;   # B30: the source's zvols
       *"-o name,creation,logicalreferenced "*)   # --diagnose (#A5): "-" when snaps has no 4th column
         awk -F'\t' -v d="$last" -v OFS='\t' 'index($1, d "@") == 1 { print $1, $3, (NF >= 4 ? $4 : "-") }' "$GW_DIR/snaps" ;;
       *"-t snapshot"*)
@@ -3692,6 +3693,14 @@ esac
 exit 0
 ST
 printf '#!/bin/bash\n[ -n "${GW_NOTIFY_FAIL:-}" ] && exit 1\nprintf "%%s\n%%s\n" "$1" "$2" >> "$GW_DIR/mail"\n' > "$gw_dir/bin/notify"
+# B30: zfs-backup.sh growth-verdicts on a collector -- prints the source's file ($GW_DIR/vsrc).
+cat > "$gw_dir/bin/zb" <<'ZB'
+#!/bin/bash
+echo "zb $*" >> "$GW_DIR/zbcalls"
+[ -n "${GW_ZB_FAIL:-}" ] && { echo "growth-verdicts: no active relationship manages $2" >&2; exit 1; }
+[ -r "$GW_DIR/vsrc" ] || { echo "cat: /var/lib/zfs-growth-verdicts/verdicts.tsv: No such file or directory" >&2; exit 1; }
+cat "$GW_DIR/vsrc"
+ZB
 printf '#!/bin/bash\nexit 1\n' > "$gw_dir/bin/mail"   # zapasowy mail tez zawodzi -- zadnej prawdziwej poczty z testu
 chmod +x "$gw_dir/bin/"* "$gw_dir/guard.sh"
 GW_J='/r/zfs-job.sh "h prune" --log=/l --notify=/n --detail=8 --'
@@ -3722,6 +3731,7 @@ gw_run() {   # <settings alert> [args] -> rc; mail/out/calls in $gw_dir
       PATH="${GW_PATH_PRE:+$GW_PATH_PRE:}$gw_dir/bin:${GW_PATH:-$PATH}" GW_DIR="$gw_dir" SETTINGS_FILE="$gw_dir/settings.ini" ZFS_ALERT_CONF="${GW_CONF:-/dev/null}" \
       ZFS_GUARD_CONFDIR="${GW_CONFDIR:-$gw_dir/conf}" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="$gw_dir/bin/gencron" ZFS_GUARD_TRUST_UID="$(id -u)" \
       ZFS_GROWTH_STATE="$gw_dir/state" ZFS_NOTIFY_SCRIPT="$gw_dir/bin/notify" \
+      ZFS_GROWTH_VERDICTS="$gw_dir/v/verdicts.tsv" ZFS_GUARD_BACKUP="$gw_dir/bin/zb" \
       ZFS_GROWTH_LOCK="${GW_LOCK:-$gw_dir/lock}" TMPDIR="${GW_TMP:-${TMPDIR:-/tmp}}" bash "$gw_dir/guard.sh" "$@" ) > "$gw_dir/out" 2>&1
 }
 gw_nosend() { ! grep -q '^zfs send' "$gw_dir/calls" 2>/dev/null; }
@@ -4292,6 +4302,148 @@ rm -f "$GW_LOCAL"
 printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\tx\t-\t2099-01-01\n' > "$gw_dir/known-ex.tsv"
 gw_a5_alarm "an expiry in the repository file" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-ex.tsv"
 rm -f "$GW_LOCAL"
+# REV-20261216-B30 (#A5 step 2, Owner 2026-12-16 "Droga A", "Tak, 1 bieg").
+# SOURCE: no config (a pull source, U173), yet the disks of its running Windows VMs are judged
+# and the verdicts written, no mail. COLLECTOR: a hot pair of a replica zvol (no VM disk here)
+# asks the source's verdicts (zfs-backup.sh growth-verdicts, stub zb). Known and under the cap:
+# no mail. Anything else: the alarm, saying why. No verdict while the source has not run since
+# the end snapshot: one run's wait, then the alarm.
+gw_now=$(date +%s); mkdir -p "$gw_dir/noconf"
+gw_src() {   # [env...] -- one source run: zvol of VM 105 (s0..s5, the last 5 hours, s4->s5 2000 MiB)
+    rm -f "$gw_dir/qmcalls"
+    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}" GW_ZVOLS="tank/vm-105-disk-0 tank/data"
+      : > "$gw_dir/snaps"; : > "$gw_dir/sizes"
+      for i in 0 1 2 3 4 5; do printf 'tank/vm-105-disk-0@s%s\t%s\t%s\n' "$i" "$((7000 + i))" "$((gw_now - (5 - i) * 3600))" >> "$gw_dir/snaps"; done
+      for i in 1 2 3 4 5; do printf 'tank/vm-105-disk-0@s%s tank/vm-105-disk-0@s%s %s %s\n' "$((i - 1))" "$i" "$(( (i == 5 ? 2000 : 100) * GW_M ))" "$((50 * GW_M))" >> "$gw_dir/sizes"; done
+      GW_CONFDIR="$gw_dir/noconf" gw_run on ); gw_rc=$?
+}
+rm -f "$gw_dir/v/verdicts.tsv"
+gw_src
+gw_vl() { awk -F'\t' -v g="$1" '$1 == g { $1 = $1; print; exit }' OFS='|' "$gw_dir/v/verdicts.tsv"; }
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -qx "# ran [0-9]*" <(head -1 "$gw_dir/v/verdicts.tsv") \
+   && [ "$(gw_vl 7005)" = "7005|7004|tank/vm-105-disk-0|known:win-update|$((2000 * GW_M))|4096|-|$gw_now" ] \
+   && [ "$(gw_vl 7002)" = "7002|7001|tank/vm-105-disk-0|small|$((100 * GW_M))|-|-|$((gw_now - 3 * 3600))" ] \
+   && [ "$(grep -c . "$gw_dir/v/verdicts.tsv")" -eq 6 ] && [ "$(stat -c %a "$gw_dir/v/verdicts.tsv")" = 644 ] \
+   && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
+    ok "growth-guard B30 source: no config, VM 105's zvol -- 5 verdicts (s4->s5 known:win-update cap 4096, the rest small), '# ran', 0644, one guest query, no mail"
+else
+    bad "growth-guard B30 source: verdicts" "rc=$gw_rc" "$(cat "$gw_dir/v/verdicts.tsv" "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+gw_src
+if [ "$gw_rc" -eq 0 ] && [ "$(grep -c . "$gw_dir/v/verdicts.tsv")" -eq 6 ] && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
+    ok "growth-guard B30 source: the next run keeps the verdicts and asks the guest nothing again"
+else
+    bad "growth-guard B30 source: second run" "$(cat "$gw_dir/v/verdicts.tsv" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+rm -f "$gw_dir/v/verdicts.tsv"; gw_src GW_QM_N=0
+if [ "$(gw_vl 7005)" = "7005|7004|tank/vm-105-disk-0|none|$((2000 * GW_M))|-|-|$gw_now" ] && [ ! -s "$gw_dir/mail" ]; then
+    ok "growth-guard B30 source: no event in the guest -- verdict none, still no mail"
+else
+    bad "growth-guard B30 source: none" "$(cat "$gw_dir/v/verdicts.tsv" "$gw_dir/mail" 2>/dev/null)"
+fi
+rm -f "$gw_dir/v/verdicts.tsv"; gw_src GW_QM_OS=l26
+if [ "$(grep -c . "$gw_dir/v/verdicts.tsv")" -eq 1 ] && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
+    ok "growth-guard B30 source: a Linux VM -- only '# ran', no verdict, no guest query"
+else
+    bad "growth-guard B30 source: Linux VM" "$(cat "$gw_dir/v/verdicts.tsv" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+# The directory must be writable by root only: a group member could otherwise forge a verdict.
+rm -f "$gw_dir/v/verdicts.tsv"; chmod 0775 "$gw_dir/v"; gw_src
+if [ "$gw_rc" -eq 1 ] && [ ! -e "$gw_dir/v/verdicts.tsv" ] && grep -q "nie ufam katalogowi werdyktów #A5 $gw_dir/v" "$gw_dir/mail" \
+   && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
+    ok "growth-guard B30 source: a group-writable verdicts directory -- nothing written, nothing asked, the error mail names it"
+else
+    bad "growth-guard B30 source: untrusted dir" "rc=$gw_rc" "$(ls -la "$gw_dir/v" 2>&1; cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -10)"
+fi
+chmod 0755 "$gw_dir/v"
+# The collector: the replica rep/tank/vm-105-disk-0 (pvesm path of VM 105's disk is tank/..., so
+# it is no VM disk here), s4->s5 hot (2000 MiB, x20). vsrc is the source's file.
+{
+    echo "# BEGIN zfs-backup-managed"
+    echo "21 * * * * $GW_J /r/delsnaps.sh -L v \"rep/tank/vm-105-disk-0\" \"automated_hourly\" -H24"
+    echo "# END zfs-backup-managed"
+} > "$gw_dir/cron/root"
+printf 'rep/tank/vm-105-disk-0\tlz4\n' > "$gw_dir/ds"
+gw_vs() {   # <ran> <line>... -- the source's file
+    { echo "# ran $1"; shift; for l in "$@"; do printf '%s\n' "$l" | tr '|' '\t'; done; } > "$gw_dir/vsrc"
+}
+gw_col() {   # [env...] -- one collector run
+    rm -f "$gw_dir/zbcalls" "$gw_dir/qmcalls"
+    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="$gw_dir/known.tsv"; GW_DSS="rep/tank/vm-105-disk-0"; gw_data 2000 2000
+      if [ -n "${GW_LR:-}" ]; then
+          awk -F'\t' -v OFS='\t' -v a="$GW_LR" '{ n = $1; sub(/.*@s/, "", n); printf "%s\t%.0f\n", $0, (n + 0 < 5 ? 10000 : 10000 + a) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
+      fi
+      gw_run on ${GW_COL_ARGS:-} ); gw_rc=$?
+}
+GW_VK="7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|-|18000"
+GW_VS="7004|7003|tank/vm-105-disk-0|small|1|-|-|14400"
+gw_vs 20000 "$GW_VS" "$GW_VK"
+gw_col
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -qx 'zb growth-verdicts rep/tank/vm-105-disk-0' "$gw_dir/zbcalls" \
+   && grep -q 'znana przyczyna, bez alarmu: rep/tank/vm-105-disk-0: przyrost 2000 MiB.*win-update -- werdykt źródła' "$gw_dir/out" \
+   && grep -q 'rep/tank/vm-105-disk-0.*werdykt źródła' "$gw_dir/state/known" && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
+    ok "growth-guard B30 collector: the source proved win-update for the pair, 2000 MiB under 4096 -- no mail, a log line and state/known, the guest here not asked"
+else
+    bad "growth-guard B30 collector: proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/zbcalls" 2>/dev/null | head -20)"
+fi
+gw_col_alarm() {   # <case> <text expected in the alarm line> [env...]
+    local c="$1" t="$2"; shift 2
+    gw_col "$@"
+    if [ "$gw_rc" -eq 1 ] && grep -q "rep/tank/vm-105-disk-0: przyrost 2000 MiB.*\[.*$t" "$gw_dir/mail" && [ ! -s "$gw_dir/state/known" ]; then
+        ok "growth-guard B30 collector: $c -- the alarm goes out, saying: $t"
+    else
+        bad "growth-guard B30 collector: $c" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+    fi
+}
+# The chain: a snapshot only the source has (9999) between s4 and s5 -- two links, both judged.
+gw_vs 20000 "$GW_VS" "7005|9999|tank/vm-105-disk-0|known:win-update|1|4096|-|18000" "9999|7004|tank/vm-105-disk-0|small|1|-|-|17000"
+gw_col
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -q 'werdykt źródła' "$gw_dir/state/known"; then
+    ok "growth-guard B30 collector: a source-only snapshot inside the pair -- the chain 7005<-9999<-7004 is walked, known + small: no mail"
+else
+    bad "growth-guard B30 collector: chain" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+gw_vs 20000 "$GW_VS" "7005|9999|tank/vm-105-disk-0|known:win-update|1|4096|-|18000" "9999|7004|tank/vm-105-disk-0|none|1|-|-|17000"
+gw_col_alarm "one link of the chain is 'none'" 'werdykt źródła: brak znanej przyczyny w tej parze'
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|1000|-|18000"
+gw_col_alarm "the source's cap 1000 MiB under the 2000 MiB here" 'werdykt źródła: TAK (win-update), ale przyrost tutaj ponad pułap 1000 MiB'
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|none|1|-|-|18000"
+gw_col_alarm "the source's verdict none" 'werdykt źródła: brak znanej przyczyny w tej parze'
+gw_vs 20000 "$GW_VS" "7005|7004|other/vm-105-disk-0|known:win-update|1|4096|-|18000"
+gw_col_alarm "a verdict of another dataset (same GUID)" 'brak werdyktu źródła (strażnik źródła sprawdzał po tej migawce)'
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|18000"
+gw_col_alarm "a line with 7 fields" 'brak werdyktu źródła: zły plik werdyktów źródła'
+printf '7005\t7004\ttank/vm-105-disk-0\tknown:win-update\t1\t4096\t-\t18000\n' > "$gw_dir/vsrc"
+gw_col_alarm "no '# ran' line" 'brak werdyktu źródła: zły plik werdyktów źródła'
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|40|18000"
+gw_col_alarm "min_new 40 and no logicalreferenced here" 'werdykt źródła: TAK (win-update), ale tutaj brak pomiaru nowych danych, wymagane co najmniej 40%'
+gw_col_alarm "min_new 40, new data here 10%" 'werdykt źródła: TAK (win-update), ale tutaj nowe dane 10% przyrostu, wymagane co najmniej 40%' GW_LR=200
+gw_col_alarm "growth-verdicts fails (no relationship)" 'brak werdyktu źródła: growth-verdicts: no active relationship manages rep/tank/vm-105-disk-0' GW_ZB_FAIL=1
+rm -f "$gw_dir/vsrc"
+gw_col_alarm "the source has no file (its guard is off)" 'brak werdyktu źródła: cat: /var/lib/zfs-growth-verdicts/verdicts.tsv: No such file'
+# One run's wait: no verdict for 7005 and the source last ran at 10000 (< 18000, the end snapshot).
+gw_vs 10000 "$GW_VS"
+gw_col
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -q 'czeka jeden bieg na werdykt źródła: rep/tank/vm-105-disk-0' "$gw_dir/out" \
+   && grep -qx 7005 "$gw_dir/state/defer" && ! grep -qx 7005 "$gw_dir/state/seen" \
+   && awk -F'\t' '$3 == "rep/tank/vm-105-disk-0@s5" && $11 == "czeka" { f = 1 } END { exit !f }' "$gw_dir/state/pairs.tsv"; then
+    ok "growth-guard B30 collector: no verdict, the source has not run since the snapshot -- no mail, the pair waits (defer, not seen, pairs.tsv 'czeka')"
+else
+    bad "growth-guard B30 collector: wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
+fi
+GW_KEEP_STATE=1 gw_col
+if [ "$gw_rc" -eq 1 ] && grep -q 'rep/tank/vm-105-disk-0: przyrost 2000 MiB.*brak werdyktu źródła (czekał jeden bieg)' "$gw_dir/mail" && grep -qx 7005 "$gw_dir/state/seen"; then
+    ok "growth-guard B30 collector: the next run still without a verdict -- the alarm 'brak werdyktu źródła (czekał jeden bieg)', the pair seen"
+else
+    bad "growth-guard B30 collector: after the wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+gw_vs 10000 "$GW_VS"
+gw_col GW_COL_ARGS=--plan
+if [ ! -s "$gw_dir/state/defer" ] && grep -q 'czeka jeden bieg na werdykt źródła' "$gw_dir/out"; then
+    ok "growth-guard B30 collector: --plan shows the wait and writes no defer"
+else
+    bad "growth-guard B30 collector: --plan" "$(cat "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
+fi
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 rm -rf "$gw_dir"
 

@@ -127,10 +127,59 @@ from a dataset name or a time of day alone.
    `python3`: PVE 8.4 and 9.3 via `libpve-storage-perl`. Regressions: the Reviewer's cut-off
    object, duplicate `exitcode`/`exited`, `true`/`"0"`, trailing data.
 
-## Step 2 (D4, not started)
+## Step 2 (D4, REV-20261216-B30)
 
-The source's guard writes its verdicts by pair GUID. A snapshot GUID survives send/receive.
-The collector maps a replica dataset to its source through the relation records, and reads
-the verdicts as the delegated account (an ACL, as in B03). With no verdict yet, the collector
-waits one or two runs before it alarms. Open point: a "snapshots on the source only" source
-(U173) has no guard, so there is no verdict to read.
+Built in REV-20261216-B30. The Owner chose route A and a wait of one run ("Droga A",
+"Tak, 1 bieg"; `OWNER-DECISIONS.md` 2026-12-16). Measured on the lab first: a pull source
+(.98) has no `jobs.*.conf`, so its guard judged nothing (`roots`, U173). The first sketch
+(read the source's normal verdicts) would have found none.
+
+**Source** (every host with `alert = on`, every run, with or without a config; no alarm mail, a
+failure to judge goes into the error mail):
+1. Each local zvol `vm-<id>-disk-<n>` that is a disk of a running Windows VM here (`vm_of`).
+   For every consecutive pair of its snapshots from the last two days, whose end GUID has no
+   verdict yet:
+   - L comes from `zfs send -nP -i`, through the same cache as the main loop;
+   - `small` when L < `min_mib`;
+   - else `known:<id>` when `known_check` proves a cause (with that cause's cap and least
+     share of new data);
+   - else `none`.
+2. These verdicts go to `/var/lib/zfs-growth-verdicts/verdicts.tsv`, mode 0644, written to a
+   temporary file and renamed. The directory is root's own, 0755, and is checked on every run.
+   It is not `/var/lib/zfs-snapshot-all`, which is 2775 for group `zfsalert`: that group holds a
+   non-root account, which could forge a verdict (found by the adversarial pass). The guard
+   writes the file after the alarm mail. It writes only with `alert = on`, because `off` stops
+   the guard at once. The first line is `# ran <epoch>`. Each verdict line holds: end
+   GUID, start GUID, dataset, verdict, L, cap, min_new, end time. Lines are kept for 8 days.
+   - 0644: the file holds zvol names, snapshot GUIDs and cause ids. `zfs list` already shows
+     names and GUIDs to any local user.
+
+**Collector** (a hot pair of a local zvol `vm-<id>-disk-<n>` that is no VM disk here):
+3. `zfs-backup.sh growth-verdicts` reads each relation record field by field, never sourced.
+   It loads the relation's connection (`load_client_and_connection`: account, key, pinned host
+   key) and runs `cat` of the file through the pair gate, as the relation's own account. That is
+   the existing pattern of `fetch_committed_scope`, so there is no root on the source (D4).
+4. The relation is the ACTIVE record whose `MANAGED_DATASETS` holds the dataset or a parent of
+   it. Snapshot GUIDs survive send/receive.
+   - Walk back from the pair's end GUID along the start GUIDs to the pair's start GUID. Every
+     link's source dataset name must end the replica's name (`.../<source name>`), and its
+     verdict must be
+     `small` or `known`; at least one must be `known`.
+   - The collector's own L must be under the smallest cap of those links.
+   - The collector's own share of new data must be at least their largest min_new.
+
+   Then the cause counts as proved: no mail, and the log line and `$STATE/known` name "werdykt
+   źródła".
+5. Otherwise:
+   - if the source ran (`# ran`) at or after the end snapshot's time, the alarm goes now;
+   - if it has not run since, the pair waits one run (`$STATE/defer`, by end GUID, not marked
+     seen), then alarms with "brak werdyktu źródła";
+   - no relation, an unreadable file or an ssh failure: the alarm goes now, with the reason.
+
+   A "snapshots on the source only" relation (U172, a remote entry) stays as it is: alarm.
+
+Remaining risk:
+- Whoever is root on the source can write the file and silence the collector. That needs host
+  root, not a guest; the cap bounds it.
+- A `none` written after a failed guest query is never judged again (kept 8 days). The
+  collector alarms at once on it, so it fails closed.

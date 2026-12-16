@@ -1082,3 +1082,9 @@ Słowo właściciela 16.12: „Tak, obie”. (a) Suity uruchamiane jako `tester`
 ## 2026-12-16 -- wydanie 1.0.67 (REV-20261216-B27, B28)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B27 354a34a2 (#1727), B28 3170bee8 (#1731). Wydanie: kolumna Dysk w zakładce Przebiegi F6, bieg odrzucony przez blokadę nie zabiera dysku (B27); strażnik przyrostu sprawdza znane przyczyny w gościu Windows przed alarmem, czasownik `growth-known`, odpowiedź gościa tylko jako pełny dokument JSON (B28, #A5 krok 1).
+
+## 2026-12-16 -- #A5 krok 2 (D4): kolektor czeka na werdykt źródła 1 bieg
+
+Słowo właściciela 16.12: „#A5 krok 2 (D4), filtr Windows Update po usłudze i KB, sygnatury ataków”, potem „Tak, 1 bieg”. Kolektor, który widzi gorącą parę repliki zvola VM Windows, a nie ma jeszcze werdyktu strażnika źródła dla tej pary, czeka jeden bieg strażnika (godzina; oba startują o :23); po nim bez werdyktu wysyła alarm z dopiskiem „brak werdyktu źródła”. Werdykt źródła „alarm”, źródło bez strażnika (same migawki) albo brak rekordu relacji: alarm od razu. Bez roota na źródle (D4).
+
+Pomiar na labie przed kodem: źródło relacji pull nie ma configu, więc jego strażnik nie oceniał niczego (U173) i nie byłoby czego czytać. Słowo właściciela 16.12: „Droga A”. Strażnik każdego hosta, także bez configu, ocenia dyski swoich działających VM z Windows (tylko znane przyczyny, bez maila) i zapisuje werdykty; kolektor czyta je kontem relacji. „Źródło bez strażnika (same migawki)” z akapitu wyżej znaczy teraz: źródło bez pliku werdyktów (np. `alert = off`), czyli alarm od razu. Werdykt „alarm” z akapitu wyżej to w pliku `none`.

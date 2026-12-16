@@ -6,6 +6,24 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A replica of a Windows VM disk is judged by its source (REV-20261216-B30)
+
+- With `[growth] alert = on`, the growth guard on every host judges the disks of its own
+  running Windows VMs. It does this with or without a config. A pull source has no config, and
+  its guard judged nothing before.
+- The verdicts go to `/var/lib/zfs-growth-verdicts/verdicts.tsv` and send no alarm mail. A
+  failure to judge goes into the guard's error mail. A verdict is `small`, `known:<id>` (with
+  its cap) or `none`.
+- A collector that sees a hot pair on the replica of such a disk reads those verdicts with the new
+  verb `zfs-backup.sh growth-verdicts`. It goes through the relationship's own account and key,
+  with no root on the source.
+- No mail goes out when every source pair inside the collector's pair is `small` or `known`, at
+  least one is `known`, the growth here is under the least cap, and the share of new data here
+  is at least the largest `min_new_pct`.
+- If the source has no verdict yet and has not run since the snapshot, the pair waits one run.
+  Otherwise the alarm goes out and names the reason.
+- `deploy.sh --uninstall` removes the new directory.
+
 ### Windows Update proves a known cause only with a KB install (REV-20261216-B29)
 
 - A new check `win-update-kb` counts the guest's Windows Update installs (event 19) whose title
