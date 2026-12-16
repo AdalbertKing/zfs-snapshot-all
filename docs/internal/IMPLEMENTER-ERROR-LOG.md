@@ -2418,12 +2418,13 @@ suites. The `sed -i` was speed over the rule.
 
 The rerun used `REMOTE_SUITE_FRESH=1`, which CLAUDE.md allows only for a job that died before any
 test. This one ran its tests, but the cache held the poisoned result for that tree, so without
-`FRESH` the run would only have returned `CACHED` with the 23 failures. The rules do not cover
-that case: the Owner decides.
+`FRESH` the run would only have returned `CACHED` with the 23 failures. The rules did not cover
+that case. Owner, 2026-12-16 ("Tak, obie"): a run spoiled by another run on the same host is
+re-run once with `FRESH`, the overlap named (WORKFLOW S6, CLAUDE.md).
 
 **Rule.** At most one nonroot suite at a time per lab host, whatever the clone. A negative
-control of alertmail waits for the head's run. CLAUDE.md "Two suites at once" does not say this
-yet: that is an Owner change. Code goes through the Edit tool only (R16.4).
+control of alertmail waits for the head's run. CLAUDE.md "Two suites at once" and WORKFLOW S6
+say this since the Owner's word of 2026-12-16. Code goes through the Edit tool only (R16.4).
 
 ### E179 — `sed -i` on code and tests again; `git commit -am` on a negative-control branch took the docs (2026-12-16, R16.4 and R13, repeat)
 

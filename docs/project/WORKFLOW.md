@@ -199,8 +199,8 @@ A suite result for a code tree is produced once, at release too; the gates rerun
 - **GUI:** the screens a change affects are proved live (tmux on a lab collector, the operator's
   path, as an indecisive admin); a stubbed screen proves nothing; approved packages are not re-walked.
 - **Zero failures.** A known failure is fixed in the package or expected-fail with a backlog number.
-- A job that died **before any test ran** (image pull, network: its log shows it) is re-run once,
-  named in one PR line. Failing again, or after a test started, it is red.
+- A job that died **before any test ran**, or a lab run spoiled by an evidenced overlap on its host
+  (`tester` suites: one per host), is re-run once, named in one PR line. Otherwise failing is red.
 
 ## S7. Release
 
