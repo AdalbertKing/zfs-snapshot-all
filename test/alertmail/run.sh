@@ -3983,7 +3983,11 @@ case "$1" in
     guest)  [ -n "${GW_QM_NOAGENT:-}" ] && { echo "QEMU guest agent is not running" >&2; exit 255; }
             case "$*" in *Group-Object*)
                 printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "EV|System|Microsoft-Windows-WindowsUpdateClient, 19|4\\r\\nEV|Application|Foo, 1|2\\r\\n"\n}\n'; exit 0 ;; esac
-            printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=%s\\r\\n"\n}\n' "${GW_QM_N:-3}" ;;
+            # B28 F1: GW_QM_RAW replaces the whole answer; GW_QM_EXIT the guest's exitcode;
+            # GW_QM_RC qm's own exit status.
+            if [ -n "${GW_QM_RAW:-}" ]; then printf '%b\n' "$GW_QM_RAW"
+            else printf '{\n   "exitcode" : %s,\n   "exited" : 1,\n   "out-data" : "KNOWN=%s\\r\\n"\n}\n' "${GW_QM_EXIT:-0}" "${GW_QM_N:-3}"; fi
+            exit "${GW_QM_RC:-0}" ;;
 esac
 QM
 cat > "$gw_dir/bin/pvesm" <<'PV'
@@ -4047,6 +4051,26 @@ printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,4
 gw_a5_alarm "proved but over the cap (2000 > 1000 MiB)" 'win-update: TAK (aktualizacja Windows, 3 zdarzeń), ale przyrost ponad pułap 1000 MiB' GW_KNOWN="$gw_dir/known-cap.tsv"
 gw_a5_alarm "no event in the window" 'win-update: nie (aktualizacja Windows)' GW_QM_N=0
 gw_a5_alarm "agent off (qm rc 255)" 'win-update: brak odpowiedzi z VM 105 (QEMU guest agent is not running' GW_QM_NOAGENT=1
+# REV-20261216-B28 F1 (Reviewer): only a completed, successful guest command counts. Each of
+# these carries KNOWN=3 somewhere, under the cap -- and each must still alarm.
+gw_a5_alarm "guest exitcode 3 with KNOWN=3 in out-data" 'win-update: brak odpowiedzi z VM 105' GW_QM_EXIT=3
+gw_a5_alarm "qm exit 1 with a well-formed KNOWN=3 answer" 'win-update: brak odpowiedzi z VM 105' GW_QM_RC=1
+gw_a5_alarm "command still running (exited 0)" 'win-update: brak odpowiedzi z VM 105' \
+    GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 0,\n   "out-data" : "KNOWN=3\\r\\n"\n}'
+gw_a5_alarm "out-data truncated" 'win-update: brak odpowiedzi z VM 105' \
+    GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=3\\r\\n",\n   "out-truncated" : 1\n}'
+gw_a5_alarm "KNOWN=3 only in err-data" 'win-update: brak odpowiedzi z VM 105' \
+    GW_QM_RAW='{\n   "err-data" : "KNOWN=3",\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "nic\\r\\n"\n}'
+gw_a5_alarm "KNOWN=3 behind other output" 'win-update: brak odpowiedzi z VM 105' \
+    GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "x KNOWN=3\\r\\n"\n}'
+gw_a5_alarm "no JSON at all, KNOWN=3 in a message" 'win-update: brak odpowiedzi z VM 105' GW_QM_RAW='error: KNOWN=3'
+# Control: the same raw path with the shape measured on a Windows 11 guest proves the cause.
+gw_a5 GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=615\\r\\n"\n}'
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'win-update -- aktualizacja Windows, VM 105, 615 zdarzeń' "$gw_dir/out"; then
+    ok "growth-guard #A5: control -- the measured answer shape (KNOWN=615) still proves the cause"
+else
+    bad "growth-guard #A5: raw control" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
+fi
 gw_a5_alarm "a Linux VM" 'VM 105 to nie Windows (ostype l26)' GW_QM_OS=l26
 gw_a5_alarm "the VM is not running here" 'VM 105 nie działa na tym hoście' GW_QM_STATUS=stopped
 gw_a5_alarm "no file" 'brak pliku' GW_KNOWN="$gw_dir/nie-ma.tsv"

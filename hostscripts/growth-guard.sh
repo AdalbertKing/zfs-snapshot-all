@@ -353,6 +353,23 @@ vm_of() {
 # quotes: Windows takes double quotes off a command line, and -Command joins its arguments.
 guest_ps() {
     KQ_RAW="$(timeout 150 qm guest exec "$1" --timeout 120 -- powershell.exe -NoProfile -NonInteractive -Command "$2" </dev/null 2>&1)"
+    KQ_RC=$?
+}
+# guest_out -> KQ_DATA, the guest's out-data, only from a completed, successful command:
+# qm exit 0, and qm's JSON says exited 1, exitcode 0, once each, nothing truncated, one
+# out-data line (the shape measured on PVE and on a Windows 11 guest). Anything else is 1:
+# a failed or partial answer proves nothing (REV-20261216-B28 F1, fail closed).
+guest_out() {
+    KQ_DATA=""
+    [ "${KQ_RC:-1}" -eq 0 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -cx '[[:space:]]*"exited" : 1,\{0,1\}')" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -c '"exited"')" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -cx '[[:space:]]*"exitcode" : 0,\{0,1\}')" -eq 1 ] || return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -c '"exitcode"')" -eq 1 ] || return 1
+    printf '%s\n' "$KQ_RAW" | grep -q 'truncated' && return 1
+    [ "$(printf '%s\n' "$KQ_RAW" | grep -c '"out-data"')" -eq 1 ] || return 1
+    KQ_DATA="$(printf '%s\n' "$KQ_RAW" | sed -n 's/^[[:space:]]*"out-data" : "\(.*\)",\{0,1\}$/\1/p')"
+    [ -n "$KQ_DATA" ]
 }
 ps_window() {   # <t0> <t1> -> the PowerShell that sets $s and $e (local time of the guest)
     printf '$s=[DateTimeOffset]::FromUnixTimeSeconds(%s).LocalDateTime;$e=[DateTimeOffset]::FromUnixTimeSeconds(%s).LocalDateTime;' "$1" "$2"
@@ -363,8 +380,10 @@ cause_count() {
     KQ_N=""; KQ_OUT=""
     IFS='|' read -r log prov ids <<< "$4"
     guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output ('KNOWN='+\$n)"
-    KQ_N="$(printf '%s\n' "$KQ_RAW" | grep -o 'KNOWN=[0-9]\+' | head -1)"; KQ_N="${KQ_N#KNOWN=}"
-    [ -n "$KQ_N" ] && return 0
+    # The whole out-data is the one line KNOWN=<digits> (with the guest's line end, escaped
+    # in JSON): no other output may carry it.
+    local re='^KNOWN=([0-9]{1,7})(\\r)?(\\n)?$'
+    if guest_out && [[ "$KQ_DATA" =~ $re ]]; then KQ_N="${BASH_REMATCH[1]}"; return 0; fi
     KQ_OUT="$(printf '%s' "$KQ_RAW" | tr -s '\n\t ' ' ' | cut -c1-80)"
     return 1
 }
@@ -504,7 +523,7 @@ known_cmd() {
         done < "$WORK/kl"
         echo "zdarzenia gościa w oknie (dziennik|dostawca, ID|liczba; do 25 grup na dziennik):"
         guest_ps "$KV_ID" "$(ps_window "$t0" "$t1")foreach(\$l in @('System','Application')){Get-WinEvent -FilterHashtable @{LogName=\$l;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue | Group-Object ProviderName,Id | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object {'EV|'+\$l+'|'+\$_.Name+'|'+\$_.Count}}"
-        n="$(printf '%s' "$KQ_RAW" | grep -o 'EV|[^"\\]*' | sed 's/^EV|/  /')"
+        n=""; guest_out && n="$(printf '%s' "$KQ_DATA" | grep -o 'EV|[^"\\]*' | sed 's/^EV|/  /')"
         if [ -n "$n" ]; then printf '%s\n' "$n"; else echo "  (brak odpowiedzi albo brak zdarzeń: $(printf '%s' "$KQ_RAW" | tr -s '\n\t ' ' ' | cut -c1-80))"; fi
         echo "dopisanie przyczyny: zfs-backup.sh growth-known add ID --event='DZIENNIK|DOSTAWCA|ID[,ID]' --cap=MiB --why='opis' [--min-new=PROCENT] [--expires=RRRR-MM-DD]"
         return 0 ;;
