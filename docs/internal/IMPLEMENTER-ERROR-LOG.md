@@ -2401,6 +2401,30 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E180 — two nonroot suites at once with separate clones still shared one directory; `sed -i` on code again (2026-12-16, R5 / E135, R16.4, repeat)
+
+**Genesis.** B28 (#A5). I started `remote-suite.sh alertmail` for the head on .92, then the
+negative control's `alertmail` with its own `REMOTE_SUITE_CLONE` while the first still ran.
+The head's run came back with 23 failures. They included `health` and `D2`, with `shell-init:
+getcwd: cannot access parent directories`, and every #A5 case failed as if on old code. Run
+alone with `REMOTE_SUITE_FRESH=1` it was 310/0. Earlier in the same round, I added `</dev/null` to three `qm`
+calls in `growth-guard.sh` with `sed -i` (the output was right, the method was forbidden).
+
+**Cause.** A nonroot suite (alertmail, cleanclone, quiesce, restoregrant) runs as `tester` in
+one fixed directory, `/home/tester/remote-suite`: `rm -rf` and a fresh copy at every start
+(`remote-suite.sh:138`). `REMOTE_SUITE_CLONE` separates the clones, not that copy. E135's rule
+("parallel only with its own clone", also CLAUDE.md "Two suites at once") does not hold for these
+suites. The `sed -i` was speed over the rule.
+
+The rerun used `REMOTE_SUITE_FRESH=1`, which CLAUDE.md allows only for a job that died before any
+test. This one ran its tests, but the cache held the poisoned result for that tree, so without
+`FRESH` the run would only have returned `CACHED` with the 23 failures. The rules do not cover
+that case: the Owner decides.
+
+**Rule.** At most one nonroot suite at a time per lab host, whatever the clone. A negative
+control of alertmail waits for the head's run. CLAUDE.md "Two suites at once" does not say this
+yet: that is an Owner change. Code goes through the Edit tool only (R16.4).
+
 ### E179 — `sed -i` on code and tests again; `git commit -am` on a negative-control branch took the docs (2026-12-16, R16.4 and R13, repeat)
 
 **Genesis.** B24/B25 (#S3). Section 1 was not read before the round. About ten `sed -i`

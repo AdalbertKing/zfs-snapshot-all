@@ -1556,6 +1556,39 @@ Strażnik przyrostu (`growth-guard.sh`, cron co godzinę) pilnuje datasetów z l
 opcjami, z którymi łączy się ta linia, i progami `[growth]` kolektora; temat alarmu podaje
 źródło, dataset i relację. Host bez własnego configu nie ma czego pilnować: kod 0, bez maila.
 
+Znane przyczyny: `hostscripts/growth-known.tsv`, czytany z zainstalowanego checkoutu i
+zmieniany wydaniem, razem z własnym plikiem hosta `/etc/zfs-snapshot-all/growth-known.local.tsv`
+(pisze go `growth-known add`, niżej). Strażnik może alarmować o lokalnym zvolu `vm-<id>-disk-<n>`, który
+jest dyskiem VM z Windows działającej na tym hoście (`qm config` i `pvesm path`). Przed takim alarmem czyta dziennik zdarzeń gościa w oknie
+pary migawek, przez agenta QEMU (`qm guest exec`, tylko odczyt). Każda linia pliku to jedno
+sprawdzenie, np. zdarzenia Windows Update 19/43/44. Przyczyna potwierdzona przy przyroście
+poniżej jej pułapu (`cap_MiB`) nie wysyła maila: mówią o niej linia w logu `znana przyczyna, bez
+alarmu` i wpis w `/var/lib/zfs-snapshot-all/growth-guard/known`. Przyczyna może też podać
+najmniejszy udział nowych danych w przyroście (`min_new_pct`, zmiana `logicalreferenced`).
+Instalacja pisze nowe dane, szyfrowanie w miejscu je nadpisuje; tego drugiego nie zmierzono
+na prawdziwym ataku. Przy mniejszym udziale albo bez pomiaru gościa się nie pyta. W każdym innym przypadku
+alarm idzie jak dotąd. Jego linia mówi, co sprawdzono i czemu niczego to nie dowiodło. Możliwe
+powody: brak agenta, brak zdarzenia, ponad pułap, za mało nowych danych, brak pomiaru nowych danych, nie Windows, VM nie
+działa tutaj, to nie dysk tej VM, wygasły wpis lokalny, zła linia, brak pliku lub plik
+niezaufany. Replika na kolektorze (nie jest dyskiem żadnej tutejszej VM) i zdalny wpis nie są
+sprawdzane. `--plan` pokazuje to samo.
+
+Każda oceniona para o przyroście co najmniej `min_mib` dopisuje jedną linię do
+`/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (zostaje ostatnie 20000). Kolumny: bieg
+(epoka, wspólna dla jednego biegu), dataset, migawka, początek i koniec okna, L, C, tempo,
+mediana tempa, zmiana danych logicznych (`-` bez pomiaru), werdykt (`ok`, `alarm`,
+`znana:<id>`) i uwaga. To cechy procesu, który zrobił przyrost, zbierane pod przyszłe
+sygnatury. Na razie nic ich nie czyta. `--plan` niczego tu nie pisze.
+
+`zfs-backup.sh growth-known` obsługuje przyczyny na hoście, ręcznie albo przez agenta:
+
+| czasownik | co robi |
+|---|---|
+| `list` | oba pliki, każda linia ze źródłem (`repo`, `lokalny`) |
+| `add ID --event='DZIENNIK\|DOSTAWCA\|ID[,ID]' --cap=MiB --why=OPIS [--min-new=PROCENT] [--expires=RRRR-MM-DD]` | dopisuje przyczynę do `/etc/zfs-snapshot-all/growth-known.local.tsv`; następny bieg strażnika już jej używa. Wpis jest ważny do `--expires`, domyślnie 30 dni; potem niczego nie dowodzi, a `list` i alarm oznaczają go jako wygasły. Drukuje linię zgłoszenia do `hostscripts/growth-known.tsv`, bez daty; wydanie rozsyła ją na wszystkie hosty. Odmawia istniejącego ID (także wygasłego), daty z przeszłości i pola o złym kształcie |
+| `remove ID` | usuwa wpis lokalny; wpis z pliku repo usuwa wydanie |
+| `diagnose DATASET@MIGAWKA` | niczego nie zmienia: para kończąca się na MIGAWCE (okno, rozmiar), werdykt każdej przyczyny i zdarzenia gościa z dzienników System i Application w tym oknie, pogrupowane po dostawcy i ID, żeby znaleźć nową przyczynę |
+
 `deploy.sh` zapisuje `/etc/zfs-alert.conf` jednorazowo, z opisem każdego klucza, i nigdy go nie
 nadpisuje, więc ręcznie edytowany tryb przeżywa każde ponowne uruchomienie i aktualizację; host
 wdrożony, zanim dany klucz istniał, nadal go przyjmuje — brakuje tylko komentarza.

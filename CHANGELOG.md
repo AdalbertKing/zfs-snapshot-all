@@ -6,6 +6,28 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The growth guard checks known causes before it alarms (REV-20261216-B28)
+
+- `hostscripts/growth-known.tsv` lists known causes of false alarms. It ships with the package
+  and is changed only by a release. The first entry is Windows Update (events 19/43/44), with a
+  cap of 4096 MiB.
+- A suspicious increment on a local zvol that is a disk of a Windows VM running on the host
+  (checked with `qm config` and `pvesm path`): the guard reads
+  the guest's event log for the two snapshots' window through the QEMU agent (`qm guest exec`).
+  If a cause is proved and the increment is under its cap, no mail is sent; a log line and
+  `/var/lib/zfs-snapshot-all/growth-guard/known` record it. Otherwise the alarm goes out as
+  before, and says what was checked. A replica on a collector and a remote entry are not
+  checked yet.
+- `zfs-backup.sh growth-known list | add | remove | diagnose`. `add` takes effect on this host at once
+  (`/etc/zfs-snapshot-all/growth-known.local.tsv`) and prints the line to report for the
+  repository file. `remove` takes only local entries. `diagnose` shows a pair's window, each
+  cause's verdict and the guest's events, and changes nothing.
+- A known cause may name the least share of new data in the increment (`--min-new`, the 6th
+  column). A local entry expires (`--expires`, by default 30 days).
+- The growth guard keeps the features of each judged pair of at least `min_mib` in
+  `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv`, to build signatures later. Nothing reads
+  them yet.
+
 ### The Runs tab of a replica names the disk of each run (REV-20261216-B27)
 
 - The media gate logs `medium '<pool>' for '<label>': disk ID <guid> accepted` when attach
