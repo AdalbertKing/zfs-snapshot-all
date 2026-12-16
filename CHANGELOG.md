@@ -18,7 +18,8 @@ when they change how the tool is used.
   If a cause is proved and the increment is under its cap, no mail is sent; a log line and
   `/var/lib/zfs-snapshot-all/growth-guard/known` record it. Otherwise the alarm goes out as
   before, and says what was checked. A replica on a collector and a remote entry are not
-  checked yet.
+  checked yet. The guest's answer counts only as one complete JSON document from a command
+  that ended with code 0, read by `python3`; any other answer, or no `python3`, keeps the alarm.
 - `zfs-backup.sh growth-known list | add | remove | diagnose`. `add` takes effect on this host at once
   (`/etc/zfs-snapshot-all/growth-known.local.tsv`) and prints the line to report for the
   repository file. `remove` takes only local entries. `diagnose` shows a pair's window, each

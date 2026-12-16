@@ -3719,7 +3719,7 @@ gw_run() {   # <settings alert> [args] -> rc; mail/out/calls in $gw_dir
     printf '[growth]\nalert = %s\n' "$1" > "$gw_dir/settings.ini"; shift
     [ -n "${GW_KEEP_STATE:-}" ] || rm -rf "$gw_dir/state"
     ( [ -n "${GW_ENV_KEEP:-}" ] || unset ZFS_GROWTH_ALERT ZFS_GROWTH_FACTOR ZFS_GROWTH_MIN_MIB ZFS_GROWTH_MAX_RATIO_PCT ZFS_GROWTH_DAYS
-      PATH="$gw_dir/bin:$PATH" GW_DIR="$gw_dir" SETTINGS_FILE="$gw_dir/settings.ini" ZFS_ALERT_CONF="${GW_CONF:-/dev/null}" \
+      PATH="${GW_PATH_PRE:+$GW_PATH_PRE:}$gw_dir/bin:${GW_PATH:-$PATH}" GW_DIR="$gw_dir" SETTINGS_FILE="$gw_dir/settings.ini" ZFS_ALERT_CONF="${GW_CONF:-/dev/null}" \
       ZFS_GUARD_CONFDIR="${GW_CONFDIR:-$gw_dir/conf}" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="$gw_dir/bin/gencron" ZFS_GUARD_TRUST_UID="$(id -u)" \
       ZFS_GROWTH_STATE="$gw_dir/state" ZFS_NOTIFY_SCRIPT="$gw_dir/bin/notify" \
       ZFS_GROWTH_LOCK="${GW_LOCK:-$gw_dir/lock}" TMPDIR="${GW_TMP:-${TMPDIR:-/tmp}}" bash "$gw_dir/guard.sh" "$@" ) > "$gw_dir/out" 2>&1
@@ -3985,6 +3985,8 @@ case "$1" in
                 printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "EV|System|Microsoft-Windows-WindowsUpdateClient, 19|4\\r\\nEV|Application|Foo, 1|2\\r\\n"\n}\n'; exit 0 ;; esac
             # B28 F1: GW_QM_RAW replaces the whole answer; GW_QM_EXIT the guest's exitcode;
             # GW_QM_RC qm's own exit status.
+            # GW_QM_TOERR: the answer goes to stderr, stdout stays empty.
+            [ -z "${GW_QM_TOERR:-}" ] || exec 3>&1 1>&2
             if [ -n "${GW_QM_RAW:-}" ]; then printf '%b\n' "$GW_QM_RAW"
             else printf '{\n   "exitcode" : %s,\n   "exited" : 1,\n   "out-data" : "KNOWN=%s\\r\\n"\n}\n' "${GW_QM_EXIT:-0}" "${GW_QM_N:-3}"; fi
             exit "${GW_QM_RC:-0}" ;;
@@ -4064,6 +4066,47 @@ gw_a5_alarm "KNOWN=3 only in err-data" 'win-update: brak odpowiedzi z VM 105' \
 gw_a5_alarm "KNOWN=3 behind other output" 'win-update: brak odpowiedzi z VM 105' \
     GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "x KNOWN=3\\r\\n"\n}'
 gw_a5_alarm "no JSON at all, KNOWN=3 in a message" 'win-update: brak odpowiedzi z VM 105' GW_QM_RAW='error: KNOWN=3'
+# REV-20261216-B28 round 3 (class repeated; design item 9, ruling ACCEPTED 4091f8f4): the
+# answer is one complete JSON document read by python3. Each case carries KNOWN=3 and alarms.
+gw_nr='win-update: brak odpowiedzi z VM 105'
+gw_ok='"exited" : 1,\n   "out-data" : "KNOWN=3\\r\\n"'
+gw_a5_alarm "cut-off object, no closing brace (Reviewer's reproduction)" "$gw_nr" \
+    GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=3"'
+gw_a5_alarm "duplicate exitcode, 3 then 0" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : 3,\n   \"exitcode\" : 0,\n   $gw_ok\n}"
+gw_a5_alarm "duplicate exited, 0 then 1" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : 0,\n   \"exited\" : 0,\n   $gw_ok\n}"
+gw_a5_alarm "duplicate key one level down" "$gw_nr" GW_QM_RAW="{\n   \"x\" : {\"a\" : 1, \"a\" : 2},\n   \"exitcode\" : 0,\n   $gw_ok\n}"
+gw_a5_alarm "exited true (a bool, not the integer 1)" "$gw_nr" \
+    GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : true,\n   "out-data" : "KNOWN=3\\r\\n"\n}'
+gw_a5_alarm "exitcode the string \"0\"" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : \"0\",\n   $gw_ok\n}"
+gw_a5_alarm "exitcode 0.0 (a float)" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : 0.0,\n   $gw_ok\n}"
+gw_a5_alarm "trailing data after the object" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : 0,\n   $gw_ok\n}\nx"
+gw_a5_alarm "out-truncated true" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : 0,\n   \"out-truncated\" : true,\n   $gw_ok\n}"
+gw_a5_alarm "a signal field" "$gw_nr" GW_QM_RAW="{\n   \"exitcode\" : 0,\n   \"signal\" : 9,\n   $gw_ok\n}"
+gw_a5_alarm "a NUL after the count in out-data" "$gw_nr" \
+    GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=3\\u0000"\n}'
+gw_a5_alarm "the whole answer on stderr only" "$gw_nr" GW_QM_TOERR=1
+mkdir -p "$gw_dir/pybad"
+printf '#!/bin/sh\necho 3\nexit 1\n' > "$gw_dir/pybad/python3"; chmod +x "$gw_dir/pybad/python3"
+gw_a5_alarm "the parser exits non-zero (after printing 3)" "$gw_nr" GW_PATH_PRE="$gw_dir/pybad"
+gw_nopy="$gw_dir/nopy"; mkdir -p "$gw_nopy"
+for gw_d in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+    for gw_f in "$gw_d"/*; do
+        case "${gw_f##*/}" in python3*) continue ;; esac
+        [ -e "$gw_nopy/${gw_f##*/}" ] || ln -s "$gw_f" "$gw_nopy/${gw_f##*/}" 2>/dev/null
+    done
+done
+if PATH="$gw_nopy" command -v python3 >/dev/null 2>&1; then
+    bad "growth-guard #A5: no python3" "setup: python3 still on the reduced PATH"
+else
+    gw_a5_alarm "no python3 on the host" "$gw_nr" GW_PATH="$gw_nopy"
+fi
+# Control: *-truncated false and the integer 0 are allowed (the ruling's typed values).
+gw_a5 GW_QM_RAW='{\n   "err-truncated" : false,\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=7\\r\\n",\n   "out-truncated" : 0\n}'
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'win-update -- aktualizacja Windows, VM 105, 7 zdarzeń' "$gw_dir/out"; then
+    ok "growth-guard #A5: control -- out-truncated 0 and err-truncated false still prove the cause"
+else
+    bad "growth-guard #A5: truncated-false control" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
+fi
 # Control: the same raw path with the shape measured on a Windows 11 guest proves the cause.
 gw_a5 GW_QM_RAW='{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=615\\r\\n"\n}'
 if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'win-update -- aktualizacja Windows, VM 105, 615 zdarzeń' "$gw_dir/out"; then
