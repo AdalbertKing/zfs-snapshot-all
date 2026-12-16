@@ -4364,7 +4364,7 @@ gw_col() {   # [env...] -- one collector run
       if [ -n "${GW_LR:-}" ]; then
           awk -F'\t' -v OFS='\t' -v a="$GW_LR" '{ n = $1; sub(/.*@s/, "", n); printf "%s\t%.0f\n", $0, (n + 0 < 5 ? 10000 : 10000 + a) * 1048576 }' "$gw_dir/snaps" > "$gw_dir/snaps4" && mv "$gw_dir/snaps4" "$gw_dir/snaps"
       fi
-      gw_run on ); gw_rc=$?
+      gw_run on ${GW_COL_ARGS:-} ); gw_rc=$?
 }
 GW_VK="7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|-|18000"
 GW_VS="7004|7003|tank/vm-105-disk-0|small|1|-|-|14400"
@@ -4429,7 +4429,7 @@ else
     bad "growth-guard B30 collector: after the wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
 fi
 gw_vs 10000 "$GW_VS"
-gw_col --plan
+gw_col GW_COL_ARGS=--plan
 if [ ! -s "$gw_dir/state/defer" ] && grep -q 'czeka jeden bieg na werdykt źródła' "$gw_dir/out"; then
     ok "growth-guard B30 collector: --plan shows the wait and writes no defer"
 else
