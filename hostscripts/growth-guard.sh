@@ -292,14 +292,9 @@ known_valid() {
     # 6th field (owner 2026-12-16): the least share of NEW logical data in the increment, in %
     # ("-" none). 7th: the last day a LOCAL entry is valid, YYYY-MM-DD ("-" none). A 5-field
     # line is a line with both "-".
-    local mn="${6:--}" ex="${7:--}" g='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-    # win-event: LOG|PROVIDER|ID[,ID]. win-update-kb (REV-20261216-B29): SERVICES|KBS, each a
-    # comma list or "-": the Windows Update installs (event 19) whose title names a KB, minus
-    # the services and KBs listed (measured: Store apps carry no KB, definitions come daily).
-    local ev='^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$'
-    local kb="^(-|$g(,$g){0,9})\|(-|KB[0-9]{4,9}(,KB[0-9]{4,9}){0,49})$"
-    [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$4" =~ ^[0-9]{1,7}$ \
-       && ( ( "$2" == win-event && "$3" =~ $ev ) || ( "$2" == win-update-kb && "$3" =~ $kb ) ) \
+    local mn="${6:--}" ex="${7:--}"
+    [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$2" == win-event && "$4" =~ ^[0-9]{1,7}$ \
+       && "$3" =~ ^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$ \
        && "$5" =~ ^[^[:cntrl:]]{1,120}$ && "$mn" =~ ^(-|[0-9]{1,3})$ && "$ex" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
     [ "$mn" = - ] || [ "$mn" -le 100 ] || return 1
     [ "$ex" = - ] || [ "$(date -d "$ex" +%F 2>/dev/null)" = "$ex" ]
@@ -415,25 +410,12 @@ guest_out() {
 ps_window() {   # <t0> <t1> -> the PowerShell that sets $s and $e (local time of the guest)
     printf '$s=[DateTimeOffset]::FromUnixTimeSeconds(%s).LocalDateTime;$e=[DateTimeOffset]::FromUnixTimeSeconds(%s).LocalDateTime;' "$1" "$2"
 }
-# ps_list <a,b|-> -> a PowerShell array of single-quoted strings ("@()" for "-"); the items
-# passed known_valid (hex, digits, KB, "-" only).
-ps_list() {
-    [ "$1" = - ] && { printf '@()'; return; }
-    printf "@('%s')" "${1//,/\',\'}"
-}
-# cause_count <vm> <t0> <t1> <check> <argument> -> KQ_N events, or 1 with KQ_OUT (what came back).
+# cause_count <vm> <t0> <t1> <argument> -> KQ_N events, or 1 with KQ_OUT (what came back).
 cause_count() {
-    local log prov ids svc kbs
+    local log prov ids
     KQ_N=""; KQ_OUT=""
-    if [ "$4" = win-update-kb ]; then
-        # Event 19 (installed) of the Windows Update client; properties measured on a Windows
-        # 11 guest: 0 the title (in the guest's language; the KB number is not), 3 the service.
-        IFS='|' read -r svc kbs <<< "$5"
-        guest_ps "$1" "$(ps_window "$2" "$3")\$xs=$(ps_list "$svc");\$xk=$(ps_list "$kbs");\$n=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WindowsUpdateClient';Id=19;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue | Where-Object { \$k=[regex]::Match([string]\$_.Properties[0].Value,'KB[0-9]+').Value; \$k -ne '' -and \$xk -notcontains \$k -and \$xs -notcontains ([string]\$_.Properties[3].Value) }).Count;Write-Output ('KNOWN='+\$n)"
-    else
-        IFS='|' read -r log prov ids <<< "$5"
-        guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output ('KNOWN='+\$n)"
-    fi
+    IFS='|' read -r log prov ids <<< "$4"
+    guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output ('KNOWN='+\$n)"
     if guest_out count; then KQ_N="$KQ_DATA"; return 0; fi
     KQ_OUT="$(kq_note)"
     return 1
@@ -463,7 +445,7 @@ known_check() {
                 KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: nowe dane $p% przyrostu, wymagane co najmniej $mn%"; continue
             fi
         fi
-        if ! cause_count "$KV_ID" "$t0" "$t1" "$c" "$arg"; then
+        if ! cause_count "$KV_ID" "$t0" "$t1" "$arg"; then
             KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: brak odpowiedzi z VM $KV_ID ($KQ_OUT)"; continue
         fi
         if [ "$KQ_N" -eq 0 ]; then KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: nie ($why)"; continue; fi
@@ -565,7 +547,7 @@ known_cmd() {
         [ -z "$KL_NOTE" ] || echo "UWAGA: $KL_NOTE"
         echo "znane przyczyny (VM $KV_ID):"
         while IFS=$'\t' read -r src id_ c arg cap why mn ex; do
-            if ! cause_count "$KV_ID" "$t0" "$t1" "$c" "$arg"; then echo "  $id_ ($src): brak odpowiedzi z VM ($KQ_OUT)"; continue; fi
+            if ! cause_count "$KV_ID" "$t0" "$t1" "$arg"; then echo "  $id_ ($src): brak odpowiedzi z VM ($KQ_OUT)"; continue; fi
             if [ "$KQ_N" -eq 0 ]; then v="nie"
             elif [ -z "$L" ] || [ "$L" -gt $((cap * 1048576)) ]; then v="potwierdzona, ale przyrost ponad pułap $cap MiB albo nieznany -- alarm"
             elif [ "$mn" != - ] && { [ -z "$p" ] || [ "$p" -lt "$mn" ]; }; then v="potwierdzona, ale nowe dane ${p:-nie zmierzone}${p:+%} < wymagane $mn% -- alarm"
