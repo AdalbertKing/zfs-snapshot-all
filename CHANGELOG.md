@@ -6,6 +6,18 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A replica run without its disk is "no disk", not OK (REV-20261216-B24)
+
+- `job-stats --runs`: a replica copy run whose media gate wrote `SKIPPED: medium ... is not here`
+  ends rc 0 by design; it now gets rc `-4` and the gate's line as its text. Matched by replica
+  name and time, so another job or another replica's line in between does not mark it.
+- F6/F2: such a run reads `brak dysku` / `no disk` in Runs, in the F6 list's Last run column and
+  in Health; Health adds `Ostatnia kopia` / `Last copy`, the end of the newest rc 0 run in the
+  runs window. It is not a failure and not an alarm.
+- F6 lower tab [Runs]: a running run shows Time (how long it has run) and Sent (how much has
+  arrived, with the rate), as F2 does. It showed `-` and `-`.
+- The mail digest still counts such a run as a run with rc 0 (its twin text is unchanged).
+
 ## [1.0.65] — 2026-12-15
 
 ### How much space a copy takes (REV-20261215-B23)

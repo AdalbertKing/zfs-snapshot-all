@@ -1061,5 +1061,8 @@
 "; bez %d nieodczytanych": "; %d not read",
 "Kopie na nośniku": "Copies on the disk",
 "Cała relacja": "Whole relation",
-"(migawki %s)": "(snapshots %s)"
+"(migawki %s)": "(snapshots %s)",
+"brak dysku": "no disk",
+"Ostatnia kopia": "Last copy",
+"brak w oknie przebiegów": "none in the runs window"
 }

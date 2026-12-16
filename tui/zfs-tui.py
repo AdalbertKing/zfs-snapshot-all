@@ -2635,7 +2635,7 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
             if run_folds(it0) and len(okr) > 1:
                 fold = dict(okr[-1])
                 fold.update({"fold_n": len(okr), "fold_from": okr[0]["at"],
-                             "fold_bad": len([r for r in mine if r.get("rc") not in (0, 75, -1, None)])})
+                             "fold_bad": len([r for r in mine if r.get("rc") not in (0, 75, -4, -1, None)])})
                 mine = [r for r in mine if r.get("rc") != 0] + [fold]
                 mine.sort(key=lambda r: r["at"])
             out += mine
@@ -2672,7 +2672,7 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
     for nm in names:
         mine = sorted([r for r in out if r["name"] == nm], key=key)
         flat = [q for r in mine for q in (r.get("agg") or [r])]
-        bad = any(r["past"] and r.get("rc") not in (0, 75, -1, None) and not any(
+        bad = any(r["past"] and r.get("rc") not in (0, 75, -4, -1, None) and not any(
             q["past"] and q["at"] > r["at"] and q.get("rc") == 0 and q["item"] is r["item"] for q in flat) for r in flat)
         res.append({"kind": "grp", "name": nm, "bad": bad, "item": mine[0]["item"]})
         res += insert_now(runs_open(mine, opened), now, show_done)
@@ -2681,12 +2681,12 @@ def build_runs(data, jobrows, now, show_done=True, grouped=False, past_h=PRZ_PAS
 
 def run_rank(rc):
     """Najgorszy wynik wiersza zbiorczego: blad > przerwany > biegnie > pominiety > OK."""
-    return {0: 0, 75: 1, None: 2, -1: 3, -2: 4}.get(rc, 5)
+    return {0: 0, 75: 1, -4: 1, None: 2, -1: 3, -2: 4}.get(rc, 5)
 
 
 def run_failed(r):
     # #185: rc 8 (bez zamrozenia) to ostrzezenie, nie blad -- jak w mailu i job-stats
-    return bool(r.get("past")) and r.get("rc") not in (0, 8, 75, -1, None)
+    return bool(r.get("past")) and r.get("rc") not in (0, 8, 75, -4, -1, None)
 
 
 def run_dataset(j):
@@ -2977,6 +2977,10 @@ def run_result(r):
         return u"OK"
     if rc == 75:
         return _(u"pominięty")
+    if rc == -4:
+        # #S3 (Salamon 2026-12-15): bieg repliki bez dysku w slocie -- silnik konczy rc 0
+        # (nic nie alarmuje), job-stats rozpoznaje go po linii bramy; to nie jest kopia.
+        return _(u"brak dysku")
     if rc == -1:
         return _(u"trwa")
     if rc == -2:
@@ -3261,7 +3265,15 @@ def rep_children(tab, r, data, now, ch, jobrows=None):
             continue
         czas = fmt_dur(x["end"] - x["start"]) if x.get("past") and x.get("start") and x.get("end") else u"-"
         rb = replica_run_bytes(x, r, data)
-        items.append({"cells": [run_when(x["at"]), run_result(x), czas, hbytes_short(rb) if rb is not None else u"-"],
+        sent = hbytes_short(rb) if rb is not None else u"-"
+        if run_running(x) and x.get("start"):
+            # Wlasciciel 2026-12-15 (Salamon, kopia na drugi dysk): u gory procenty, tu "-" i "-".
+            # Jak F2 (U193): Czas = ile juz trwa, Przeslane = ile przyszlo i jak szybko.
+            czas = fmt_dur(max(0, now - x["start"]))
+            live = run_live(x, data)
+            if live is not None:
+                sent = hbytes_short(live[0]) + ((u" · %s/s" % hbytes_short(live[1])) if live[1] > 0 else u"")
+        items.append({"cells": [run_when(x["at"]), run_result(x), czas, sent],
                       "pairs": run_pairs(x, now, ch), "title": _(u"%s -- przebieg") % r.get("name")})
     return {"heads": [_(u"Kiedy"), _(u"Wynik"), _(u"Czas"), _(u"Przesłane")], "items": items, "prio": [0, 1, 3, 2],
             "empty": _(u"brak przebiegów tej repliki w oknie %dh wstecz i %dh naprzód (dysku nie było albo nie ma harmonogramu)")
@@ -4987,8 +4999,26 @@ def replica_stats_row(data, name):
     want = u"replica copy (%s)" % name
     for x in (data.stats or {}).get("jobs", []):
         if x.get("label") == want:
-            return x
+            return replica_absent_last(x, (data.stats or {}).get("runs") or [], want)
     return None
+
+
+def replica_absent_last(srow, runs, label):
+    """#S3 (Salamon 2026-12-15): "Ostatni przebieg 22:04 OK" mowil o biegu bez dysku. Liczby
+    zdrowia (job-stats jobs) sa blizniakiem maila i tego nie wiedza; lista biegow (--runs) wie
+    (rc -4). Gdy najnowszy bieg tej repliki to brak dysku z ta sama minuta co last_at:
+    last_rc = -4, a last_copy = koniec najnowszego biegu z rc 0 w oknie (albo brak)."""
+    mine = sorted([x for x in runs if x.get("label") == label and x.get("end")], key=lambda x: x["end"])
+    if not mine or mine[-1].get("rc") != -4:
+        return srow
+    end = mine[-1]["end"]
+    if (srow.get("last_at") or u"") != end[:10] + u" " + end[11:16]:
+        return srow
+    out = dict(srow)
+    out["last_rc"] = -4
+    ok = [x for x in mine if x.get("rc") == 0]
+    out["last_copy"] = (ok[-1]["end"][:10] + u" " + ok[-1]["end"][11:16]) if ok else u""
+    return out
 
 
 def calls_words(runs, fails, warns):
@@ -5007,6 +5037,8 @@ def rc_word(rc):
         return u"OK"
     if str(rc) == "75":
         return _(u"pominięty")
+    if str(rc) == "-4":
+        return _(u"brak dysku")
     if str(rc) == "-2":
         # #161: start bez END i bez zywego procesu (zabity, restart) -- job-stats daje rc -2
         return _(u"PRZERWANY")
@@ -5026,6 +5058,7 @@ def replica_last_run(srow, stats_failed=False):
         return u"-"
     rc = srow.get("last_rc")
     word = u"OK" if rc == 0 else (_(u"pominięty") if rc == 75 else _(u"PRZERWANY") if rc == -2 else
+                                  _(u"brak dysku") if rc == -4 else
                                   (_(u"OSTRZEŻENIE rc=%s") % rc if rc == 8 else _(u"BŁĄD rc=%s") % rc))
     at = srow.get("last_at") or ""
     return (u"%s %s" % (word, dshow(at))) if re.match(r"\d{4}-\d{2}-\d{2}", at) else word
@@ -5173,6 +5206,9 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
     elif srow:
         _rc = srow.get("last_rc")
         pairs.append((_(u"Ostatni przebieg"), u"%s   %s" % (dshow(srow.get("last_at") or "?"), rc_word(_rc))))
+        if "last_copy" in srow:
+            pairs.append((_(u"Ostatnia kopia"), dshow(srow["last_copy"]) if srow["last_copy"]
+                          else _(u"brak w oknie przebiegów")))
         pairs.append((_(u"Czas"), times_words(srow.get("last_s"), srow.get("avg_s"), srow.get("max_s"))))
         pairs.append((_(u"Wywołania"), calls_words(srow.get("runs"), srow.get("failures"), srow.get("warnings"))))
     else:
