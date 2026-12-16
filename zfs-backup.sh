@@ -518,7 +518,8 @@ as before); the GUI sends --replace with its whole form:
                                     Used by the growth guard on a collector: prints
                                     the guard verdicts of the source of the active
                                     relationship that manages DATASET, read over
-                                    that relationship's ssh (its account, its key).
+                                    that relationship's connection (its account,
+                                    its key).
   zfs-backup.sh install-media-trigger [--install]
                                     OPTIONAL, and not implied by anything. A udev
                                     rule that runs the replicas when a disk
