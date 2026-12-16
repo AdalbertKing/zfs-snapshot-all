@@ -22,6 +22,11 @@ when they change how the tool is used.
   (`/etc/zfs-snapshot-all/growth-known.local.tsv`) and prints the line to report for the
   repository file. `remove` takes only local entries. `diagnose` shows a pair's window, each
   cause's verdict and the guest's events, and changes nothing.
+- A known cause may name the least share of new data in the increment (`--min-new`, the 6th
+  column). A local entry expires (`--expires`, by default 30 days).
+- The growth guard keeps the features of each judged pair of at least `min_mib` in
+  `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv`, to build signatures later. Nothing reads
+  them yet.
 
 ### The Runs tab of a replica names the disk of each run (REV-20261216-B27)
 

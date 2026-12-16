@@ -1537,24 +1537,35 @@ source over ssh, with the options that line connects with, under the collector's
 thresholds; the alarm subject names the source, the dataset and the relation. A host with no
 config of its own has nothing to watch: exit 0, no mail.
 
-Known causes (`hostscripts/growth-known.tsv`, read from the installed checkout, changed only by
-a release). Before it alarms on a local zvol `vm-<id>-disk-<n>` that is a disk of a Windows VM
+Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout and changed by
+a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`
+(written by `growth-known add`, below). Before it alarms on a local zvol `vm-<id>-disk-<n>` that is a disk of a Windows VM
 running on this host (`qm config` and `pvesm path`), the guard reads the guest's event log through the QEMU guest agent (`qm guest exec`,
 read only) for the pair's window. Each line of the file names one check, for example
 Windows Update events 19/43/44. A cause proved there with the increment under its cap
 (`cap_MiB`) sends no mail: a log line `znana przyczyna, bez alarmu` and a line in
-`/var/lib/zfs-snapshot-all/growth-guard/known` say it. In every other case the alarm goes out
+`/var/lib/zfs-snapshot-all/growth-guard/known` say it. A cause may also name the least share of
+new data in the increment (`min_new_pct`, the change of `logicalreferenced`). An install writes
+new data. Encryption in place rewrites it; that reading was not measured on a real attack. Below
+that share, or with the share not measured, the guest is not asked. In every other case the alarm goes out
 as before, and its line says what was checked and why it proved nothing. The reasons are: no
-agent, no event, over the cap, not Windows, the VM not running here, not a disk of that VM, a
-bad line, or the file missing or not trusted. A replica on a collector (no local VM's disk) and
+agent, no event, over the cap, too little new data, the share of new data not measured, not Windows, the VM not running here, not a
+disk of that VM, an expired local entry, a bad line, or the file missing or not trusted. A replica on a collector (no local VM's disk) and
 a remote entry are not checked. `--plan` shows the same.
+
+Every judged pair of at least `min_mib` adds one line to
+`/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (the last 20000 kept). The columns are: run
+(epoch, shared by one run), dataset, snapshot, window start and end, L, C, rate, median rate,
+change of logical data (`-` if not measured), verdict (`ok`, `alarm`, `znana:<id>`) and note.
+These are the features of the process behind a growth, kept to build signatures later. Nothing
+reads them yet. `--plan` writes none.
 
 `zfs-backup.sh growth-known` manages the causes on a host, by hand or by an agent:
 
 | verb | does |
 |---|---|
 | `list` | both files, each line with its source (`repo`, `lokalny`) |
-| `add ID --event='LOG\|PROVIDER\|ID[,ID]' --cap=MiB --why=TEXT` | adds the cause to `/etc/zfs-snapshot-all/growth-known.local.tsv`; the guard's next run uses it. Prints the line to report for `hostscripts/growth-known.tsv`, which a release takes to every host. Refuses an ID that exists and a field outside its shape |
+| `add ID --event='LOG\|PROVIDER\|ID[,ID]' --cap=MiB --why=TEXT [--min-new=PCT] [--expires=YYYY-MM-DD]` | adds the cause to `/etc/zfs-snapshot-all/growth-known.local.tsv`; the guard's next run uses it. The entry is valid through `--expires`, by default 30 days; then it proves nothing, and `list` and the alarm mark it expired. Prints the line to report for `hostscripts/growth-known.tsv`, without the date; a release takes it to every host. Refuses an ID that exists (also expired), a past date and a field outside its shape |
 | `remove ID` | removes a local entry; an entry of the repository file is removed by a release |
 | `diagnose DATASET@SNAPSHOT` | changes nothing: the pair ending at SNAPSHOT (window, size), each cause with its verdict, and the guest's System and Application events in that window grouped by provider and ID, to find a new cause |
 

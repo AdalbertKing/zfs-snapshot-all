@@ -36,7 +36,7 @@ from a dataset name or a time of day alone.
    and a disk of that VM in `qm config` has a `pvesm path` equal to `/dev/zvol/<dataset>`. A
    collector's replica of a source VM is not a disk of any local VM, even when a local VM has
    the same ID. Two storages of one lab host each hold a `vm-111-disk-0` (measured).
-   Then `qm guest exec <id> --timeout 60 -- powershell.exe ... Get-WinEvent` with
+   Then `qm guest exec <id> --timeout 120 -- powershell.exe ... Get-WinEvent` with
    StartTime and EndTime set to the pair's two creation times. Measured on PVE (VM 111, lab):
    the result is JSON with `exitcode` and `out-data`; `qm` exits 0 even when the command
    failed; with no agent it exits 255.
@@ -48,14 +48,38 @@ from a dataset name or a time of day alone.
    (`roots()` returns 0 with no config; read in the code).
 
 5. Verbs (`growth-guard.sh --known-list|--known-add|--known-remove|--diagnose`, called by
-   `zfs-backup.sh growth-known list|add|remove|diagnose`). They take no lock, write no state and
-   send no mail. `add` checks its fields by the same `known_valid` as the files, refuses an
+   `zfs-backup.sh growth-known list|add|remove|diagnose`). They take no lock and send no growth
+   alarm; they write nothing in `$STATE` beyond what every run creates (the directory, empty
+   `cache` and `seen`). Bad `[growth]` settings still alert before any verb runs, as for every
+   run. `add` checks its fields by the same `known_valid` as the files, refuses an
    existing ID, and replaces the local file in one step (`mktemp` in its directory, `mv`).
    `remove` takes only a local entry. `diagnose` runs the same VM check (`vm_of`) and the
    same queries, then one overview: System and Application events grouped by provider and ID.
-6. PowerShell strings are only in single quotes. Windows strips double quotes off a command
+6. The Owner's answer of 16.12 to "what does an immunising entry hold": "dodać do wpisu pole
+   minimalny odsetek nowych danych, a do wpisu lokalnego datę ważności".
+   - `min_new_pct` (6th column, optional): the least share of new logical data in the
+     increment (`logicalreferenced` of b minus a, over L; the measure of #52). It is checked
+     before the guest is asked. Below it, or not measured, the cause proves nothing. Reason:
+     one update event in the window must not cover an encryption in the same hour; an install
+     writes new data, encryption in place rewrites. The second half is the field report's
+     reading, not measured on a real attack.
+   - Expiry (7th column, local file only): `add` sets it, by default 30 days. An expired entry
+     proves nothing; the alarm and `list` say so. The repository file has no expiry: a line
+     with one is bad. Reason: a one-off silencing by an agent must not stay for good if
+     nobody reports it.
+   - `win-update` has no `min_new_pct` yet: the share for a Windows cumulative update has
+     not been measured.
+7. PowerShell strings are only in single quotes. Windows strips double quotes off a command
    line, and `-Command` joins its arguments with spaces. This was not measured on a Windows
    guest (MANUAL).
+
+8. Features of each pair. The Owner asked whether the growth's figures are a signature of the
+   process behind it, and said yes to keeping them. Every judged pair of at least
+   `min_mib` goes to `$STATE/pairs.tsv`, 12 columns: run, dataset, snapshot, t0, t1, L, C,
+   rate, median, change of logical data, verdict, note. One run shares one run id, so a cascade
+   over datasets can be counted. Nothing reads the file yet. Later (Owner: "w późniejszym
+   etapie"): look for published ransomware signatures, then teach the guard to recognise
+   attacks next to the known exclusions.
 
 ## Step 2 (D4, not started)
 
