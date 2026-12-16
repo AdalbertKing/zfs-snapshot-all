@@ -6755,10 +6755,10 @@ fi
 # i pozycje dysku na pierwszym poziomie -- "Dodaj dysk" zawsze przy wymiennej, "Usuń dysk" przy
 # dwoch dyskach (ostatniego sie nie usuwa). Stala: zadnej.
 if has "$RP13" 'Dodaj dysk (podłączony zostanie sformatowany)…' && ! has "$RP13" 'Usuń dysk z repliki' \
-   && grep -qF -- '--title Edycja: usb13' "$RP/wt.log"; then
+   && grep -qF -- '--title ~ Edycja: usb13 ~' "$RP/wt.log"; then
     ok "replica #S3: karta 'Edycja: usb13'; 'Dodaj dysk' na pierwszym poziomie, 'Usuń dysk' nie przy jednym dysku"
 else
-    bad "replica #S3: karta zmiany -- dysk na pierwszym poziomie" "$(printf '%s' "$RP13" | cut -c1-600)"
+    bad "replica #S3: karta zmiany -- dysk na pierwszym poziomie" "$(printf '%s' "$RP13" | cut -c600-1600)"
 fi
 # DISK_DO=del (klawisz u w oknie repliki F6): od razu wybor dysku do usuniecia, potem plan --
 # bez karty i bez innych krokow; zapis niesie pozostale ID. Kontrola: jeden dysk -- odmowa, nic.
