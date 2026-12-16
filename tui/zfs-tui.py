@@ -5250,7 +5250,7 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
              (_(u"Kiedy"), when),
              (_(u"Dyski"), replica_disks_words(r)),
              (_(u"Ostatnio podłączony"), dshow(r.get("last_seen")) or _(u"nigdy (brak pliku last-seen bramy)"))]
-    # #S3 pkt 2 (Salamon 2026-12-15): pod "Dyski" po jednym wierszu na dysk, znacznik przy wlozonym.
+    # #S3 pkt 2 (wlasciciel 2026-12-16): pod "Dyski" po jednym wierszu na dysk, znacznik przy wlozonym.
     if r.get("disks"):
         _i = next(i for i, p in enumerate(pairs) if p[0] == _(u"Dyski")) + 1
         pairs[_i:_i] = replica_disk_rows(r, ch)

@@ -318,7 +318,7 @@ medium_desc() {   # [guid] -> stdout: "guid G, disk MODEL SERIAL (/dev/...)"; no
     [ -z "$_mdev" ] || printf ' (%s)' "$_mdev"
 }
 
-# #S3 (Salamon 2026-12-15, design docs/internal/designs/S3-per-disk-records.md): a replica with
+# #S3 (owner 2026-12-16, design docs/internal/designs/S3-per-disk-records.md): a replica with
 # several disks keeps ONE RECORD PER DISK, <label>.disk.<guid>, key=value lines read as data.
 # Written only for a GUID the existing checks accepted; a write that fails is a note and never
 # changes the gate's result; a key whose reading is empty keeps its old value.
