@@ -135,9 +135,8 @@ security impact, the evidence lines above, manual checks still owed, docs update
   `origin/main`, not your edit. Not running a test you just wrote is its own defect.
 - **Never rerun a code tree.** `remote-suite.sh` keys results to `test/code-tree.sh` (the tree
   without the docs and Markdown no suite reads) and returns `CACHED` in a second;
-  `REMOTE_SUITE_FRESH=1` forces a rerun, only for WORKFLOW S6's one re-run (E180). A docs,
-  response or status commit never restarts a suite or a dispatch. Do not kill a running suite
-  because the head moved.
+  `REMOTE_SUITE_FRESH=1` only for WORKFLOW S6's one re-run (E180). A docs or response commit
+  never restarts a suite or a dispatch. Do not kill a running suite because the head moved.
 - **A slow suite is a defect.** Past `REMOTE_SUITE_BUDGET` (600 s) the run prints `SLOW`: time one
   engine call before running anything else (snapsend: 25-40 min became 7m46s once 2999 stale
   progress records were isolated).
