@@ -26,6 +26,11 @@
 # zapamiętuje historię i ocenia najnowszą parę. Oszacowania zapamiętane po GUID-ach pary.
 # Każdy błąd odczytu (configi, zfs list, zfs send -nP, zła liczba) = kod 1 i alert
 # "strażnik nie działa" -- nigdy ciche "w porządku".
+# #A5 (właściciel 2026-12-16): para z alarmem na lokalnym zvolu vm-<id>-disk-<n> działającej
+# tu VM z Windows -- najpierw znane przyczyny z hostscripts/growth-known.tsv (checkout):
+# dziennik zdarzeń gościa przez agenta QEMU w oknie pary. Potwierdzona i przyrost poniżej
+# pułapu tej przyczyny = bez maila, linia w logu i w $STATE/known. Każdy inny wynik = alarm
+# jak dotąd, z dopiskiem, co sprawdzono. Kolektor i zdalne wpisy (U172): bez sprawdzania.
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -56,6 +61,11 @@ GENCRON="${ZFS_GUARD_GENCRON:-${_zb:+$(dirname "$_zb")/gen-cron.sh}}"
 CONFHOST="${ZFS_GUARD_CONFHOST:-$(hostname -s 2>/dev/null || hostname)}"
 TRUSTUID="${ZFS_GUARD_TRUST_UID:-0}"   # właściciel zaufanych plików; suita ustawia swoje uid
 STATE="${ZFS_GROWTH_STATE:-/var/lib/zfs-snapshot-all/growth-guard}"
+# #A5 (owner 2026-12-16): known causes of false alarms, a file of the checkout (it comes with
+# every update; this script itself is a copy in /root/scripts). Data only: read with awk,
+# each line names a check from the fixed list in known_check, never a command.
+KNOWN="${ZFS_GROWTH_KNOWN:-${_zb:+$(dirname "$_zb")/hostscripts/growth-known.tsv}}"
+[ -n "$KNOWN" ] || KNOWN=/root/scripts/zfs-snapshot-all/hostscripts/growth-known.tsv
 HOST="$(hostname -s 2>/dev/null || hostname)"
 
 say() { echo "$(date '+%Y-%m-%d %H:%M:%S') growth-guard: $*"; }
@@ -247,6 +257,49 @@ size_of() {   # <-c albo ""> <a> <ds@b> -> bajty albo kod 1
     printf '%s' "$v"
 }
 
+# ---- #A5: known causes, checked for a hot pair only -------------------------------------
+# known_check <dataset> <t0> <t1> <L bytes> -> 0 = a cause proved inside the guest within the
+# pair (t0..t1) and L under its cap: KC_WHY says which. Else 1 and KC_NOTE says why not (the
+# alarm carries it). Only on the host where the VM runs: a local zvol vm-<id>-disk-<n> of a
+# running Windows VM; the check reads its event log through the QEMU agent (read only).
+# Any failure (no agent, timeout, no answer) proves nothing: the alarm goes out as before.
+known_check() {
+    local dsn="$1" t0="$2" t1="$3" L="$4" b id st cfg id_ c arg cap why log prov ids ps out n
+    KC_WHY=""; KC_NOTE=""
+    b="${dsn##*/}"
+    [[ "$b" =~ ^vm-([0-9]+)-disk-[0-9]+$ ]] || return 1
+    id="${BASH_REMATCH[1]}"
+    [ -r "$KNOWN" ] || { KC_NOTE="znane przyczyny nie sprawdzone: brak pliku $KNOWN"; return 1; }
+    trusted_path "$KNOWN" || { KC_NOTE="znane przyczyny nie sprawdzone: nie ufam $KNOWN"; return 1; }
+    command -v qm >/dev/null 2>&1 || { KC_NOTE="znane przyczyny nie sprawdzone: brak qm"; return 1; }
+    st="$(timeout 30 qm status "$id" </dev/null 2>/dev/null)"
+    [ "$st" = "status: running" ] || { KC_NOTE="znane przyczyny nie sprawdzone: VM $id nie działa na tym hoście"; return 1; }
+    cfg="$(timeout 30 qm config "$id" </dev/null 2>/dev/null | awk '$1 == "ostype:" { print $2 }')"
+    case "$cfg" in win*) ;; *) KC_NOTE="znane przyczyny nie sprawdzone: VM $id to nie Windows (ostype ${cfg:-?})"; return 1 ;; esac
+    while IFS=$'\t' read -r id_ c arg cap why; do
+        case "$id_" in ''|'#'*) continue ;; esac
+        if ! [[ "$id_" =~ ^[a-z0-9-]+$ && "$cap" =~ ^[0-9]{1,7}$ && "$c" == win-event \
+                && "$arg" =~ ^[A-Za-z0-9\ /_.-]+\|[A-Za-z0-9\ /_.-]+\|[0-9]{1,5}(,[0-9]{1,5})*$ ]]; then
+            KC_NOTE="${KC_NOTE:+$KC_NOTE; }zła linia '$id_' w $KNOWN"; continue
+        fi
+        IFS='|' read -r log prov ids <<< "$arg"
+        ps="\$s=[DateTimeOffset]::FromUnixTimeSeconds($t0).LocalDateTime;\$e=[DateTimeOffset]::FromUnixTimeSeconds($t1).LocalDateTime;"
+        ps="$ps\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output \"KNOWN=\$n\""
+        out="$(timeout 90 qm guest exec "$id" --timeout 60 -- powershell.exe -NoProfile -NonInteractive -Command "$ps" </dev/null 2>&1)"
+        n="$(printf '%s\n' "$out" | grep -o 'KNOWN=[0-9]\+' | head -1)"; n="${n#KNOWN=}"
+        if [ -z "$n" ]; then
+            KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: brak odpowiedzi z VM $id ($(printf '%s' "$out" | tr -s '\n\t ' ' ' | cut -c1-80))"; continue
+        fi
+        if [ "$n" -eq 0 ]; then KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: nie ($why)"; continue; fi
+        if [ "$L" -gt $((cap * 1048576)) ]; then
+            KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: TAK ($why, $n zdarzeń), ale przyrost ponad pułap $cap MiB"; continue
+        fi
+        KC_WHY="$id_ -- $why, VM $id, $n zdarzeń w oknie pary, przyrost poniżej pułapu $cap MiB"
+        return 0
+    done < "$KNOWN"
+    return 1
+}
+
 alarms=""; alarm_guids=""; nds=0; asub=""; nrem=0
 win=$((DAYS * 86400))
 while IFS=$'\t' read -r dsn comp uh so lbl; do
@@ -291,7 +344,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             dt=$((c - pc)); [ "$dt" -ge 1 ] || dt=1
             dlr=-
             case "$lr$plr" in ''|*[!0-9]*) ;; *) [ -n "$lr" ] && [ -n "$plr" ] && dlr=$((lr - plr)) ;; esac
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$g" "$L" "$C" "$((L / dt))" "$dlr" >> "$WORK/p"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$g" "$L" "$C" "$((L / dt))" "$dlr" "$pc" "$c" >> "$WORK/p"
         fi
         prev="$n	$g	$c	$lr"
     done < "$WORK/w"
@@ -303,7 +356,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
     init=1; grep -qxF "init	$ds" "$STATE/seen" 2>/dev/null || init=0
     npairs=$(grep -c . "$WORK/p")
     i=0; shown=0
-    while IFS=$'\t' read -r bn bg L C rate dlr; do
+    while IFS=$'\t' read -r bn bg L C rate dlr t0 t1; do
         i=$((i + 1))
         [ "$i" -ge 4 ] || continue                                   # potrzeba 3 par historii
         if [ "$init" -eq 0 ] && [ "$i" -lt "$npairs" ]; then
@@ -330,6 +383,20 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
                 [ "$dpct" -lt 40 ] && [ "$dpct" -gt -40 ] && line="$line -- dane nadpisane w miejscu" ;;
         esac
         shown=1
+        KC_WHY=""; KC_NOTE=""
+        if [ "$hot" -eq 1 ] && [ -z "$uh" ] && known_check "$dsn" "$t0" "$t1" "$L"; then
+            # #A5 D2 (owner 2026-12-16): a cause proved in the guest, under its cap -- no mail;
+            # the log line and $STATE/known say it, the pair counts as judged.
+            hot=0
+            if [ "$PLAN" -eq 1 ]; then echo "$line -- znana przyczyna: $KC_WHY (bez alarmu)"
+            else
+                say "znana przyczyna, bez alarmu: $line -- $KC_WHY"
+                printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$ds" "$bn" "$KC_WHY" >> "$STATE/known" 2>/dev/null
+                printf '%s\n' "$bg" >> "$STATE/seen"
+            fi
+            continue
+        fi
+        [ -n "$KC_NOTE" ] && line="$line [$KC_NOTE]"
         if [ "$hot" -eq 1 ]; then
             # Para z alarmem trafia do seen dopiero po wysłanym alercie (niżej).
             if [ "$PLAN" -eq 1 ]; then echo "$line -- ALARM"; else alarms="$alarms
@@ -346,6 +413,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
 done < "$WORK/ds"
 
 [ "$PLAN" -eq 0 ] && tail -n 5000 "$STATE/cache" > "$WORK/c" 2>/dev/null && cat "$WORK/c" > "$STATE/cache"
+[ "$PLAN" -eq 0 ] && [ -f "$STATE/known" ] && tail -n 2000 "$STATE/known" > "$WORK/k" 2>/dev/null && cat "$WORK/k" > "$STATE/known"
 [ "$PLAN" -eq 0 ] && { grep "^init" "$STATE/seen"; grep -v "^init" "$STATE/seen" | tail -n 20000; } > "$WORK/sn" 2>/dev/null && cat "$WORK/sn" > "$STATE/seen"
 rc=0
 if [ -n "$alarms" ]; then

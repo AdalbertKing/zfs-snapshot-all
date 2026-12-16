@@ -3966,6 +3966,76 @@ if [ "$gw_rc" -eq 1 ] && [ ! -s "$gw_dir/calls" ] && grep -q 'nie-ma-tmp' "$gw_d
 else
     bad "growth-guard: mktemp" "rc=$gw_rc" "$(cat "$gw_dir/calls" "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
 fi
+# #A5 (owner 2026-12-16): known causes. A hot pair on the zvol of a running Windows VM is
+# checked in the guest (qm guest exec, the event log in the pair's window). Proved and under
+# the cap: no mail (D2), a log line and $STATE/known. Over the cap, no answer, zero events,
+# a Linux VM, an untrusted or bad file: the alarm as before, with what was checked. qm is a
+# stub; its JSON is the shape measured on PVE (exitcode, exited, out-data).
+cat > "$gw_dir/bin/qm" <<'QM'
+#!/bin/bash
+echo "qm $*" >> "$GW_DIR/qmcalls"
+case "$1" in
+    status) echo "status: ${GW_QM_STATUS:-running}" ;;
+    config) echo "ostype: ${GW_QM_OS:-win10}" ;;
+    guest)  [ -n "${GW_QM_NOAGENT:-}" ] && { echo "QEMU guest agent is not running" >&2; exit 255; }
+            printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "KNOWN=%s\\r\\n"\n}\n' "${GW_QM_N:-3}" ;;
+esac
+QM
+chmod +x "$gw_dir/bin/qm"
+cp "$gw_dir/cron/root" "$gw_dir/cron/root.a5"; cp "$gw_dir/ds" "$gw_dir/ds.a5"
+{
+    echo "# BEGIN zfs-backup-managed"
+    echo "21 * * * * $GW_J /r/delsnaps.sh -L v \"tank/vm-105-disk-0\" \"automated_hourly\" -H24"
+    echo "22 * * * * $GW_J /r/delsnaps.sh -L x \"tank/d\" \"automated_hourly\" -H24"
+    echo "# END zfs-backup-managed"
+} > "$gw_dir/cron/root"
+printf 'tank/vm-105-disk-0\tlz4\ntank/d\tlz4\n' > "$gw_dir/ds"
+printf '# c\nwin-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\taktualizacja Windows\n' > "$gw_dir/known.tsv"
+gw_a5() {   # [env...] -- one guard run on both datasets; qmcalls fresh
+    rm -f "$gw_dir/qmcalls"
+    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}"; GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000; gw_run on ${GW_A5_ARGS:-} ); gw_rc=$?
+}
+gw_a5
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" && grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail" \
+   && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0: przyrost 2000 MiB.*win-update -- aktualizacja Windows, VM 105, 3 zdarzeń' "$gw_dir/out" \
+   && grep -q 'tank/vm-105-disk-0.*win-update' "$gw_dir/state/known" \
+   && grep -q 'qm guest exec 105 --timeout 60 -- powershell.exe .*FromUnixTimeSeconds(14400).*FromUnixTimeSeconds(18000).*Id=19,43,44' "$gw_dir/qmcalls" \
+   && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
+    ok "growth-guard #A5: Windows Update proved in VM 105 within the pair (14400..18000), 2000 MiB under the 4096 cap -- no mail for it, a log line and state/known; tank/d (no VM) still alarms, unchecked"
+else
+    bad "growth-guard #A5: proved cause" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+gw_a5_alarm() {   # <case> <text expected in the vm-105 alarm line> [env...]
+    local c="$1" t="$2"; shift 2
+    gw_a5 "$@"
+    if [ "$gw_rc" -eq 1 ] && grep -q "tank/vm-105-disk-0: przyrost 2000 MiB.*\[.*$t" "$gw_dir/mail" && [ ! -s "$gw_dir/state/known" ]; then
+        ok "growth-guard #A5: $c -- the alarm goes out, saying: $t"
+    else
+        bad "growth-guard #A5: $c" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+    fi
+}
+printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t1000\taktualizacja Windows\n' > "$gw_dir/known-cap.tsv"
+gw_a5_alarm "proved but over the cap (2000 > 1000 MiB)" 'win-update: TAK (aktualizacja Windows, 3 zdarzeń), ale przyrost ponad pułap 1000 MiB' GW_KNOWN="$gw_dir/known-cap.tsv"
+gw_a5_alarm "no event in the window" 'win-update: nie (aktualizacja Windows)' GW_QM_N=0
+gw_a5_alarm "agent off (qm rc 255)" 'win-update: brak odpowiedzi z VM 105 (QEMU guest agent is not running' GW_QM_NOAGENT=1
+gw_a5_alarm "a Linux VM" 'VM 105 to nie Windows (ostype l26)' GW_QM_OS=l26
+gw_a5_alarm "the VM is not running here" 'VM 105 nie działa na tym hoście' GW_QM_STATUS=stopped
+gw_a5_alarm "no file" 'brak pliku' GW_KNOWN="$gw_dir/nie-ma.tsv"
+printf 'win-update\twin-event\tSystem|x;rm -rf /|19\t4096\tx\n' > "$gw_dir/known-bad.tsv"
+gw_a5_alarm "a line with a shell character" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-bad.tsv"
+if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5: a bad line runs nothing in the guest"
+else bad "growth-guard #A5: bad line ran" "$(cat "$gw_dir/qmcalls")"; fi
+chmod g+w "$gw_dir/known.tsv"
+gw_a5_alarm "a group-writable file" 'nie ufam'
+chmod g-w "$gw_dir/known.tsv"
+GW_A5_ARGS=--plan gw_a5
+if [ ! -s "$gw_dir/mail" ] && grep -q 'tank/vm-105-disk-0: przyrost 2000 MiB.*-- znana przyczyna: win-update' "$gw_dir/out" \
+   && grep -q 'tank/d: przyrost 2000 MiB.*-- ALARM' "$gw_dir/out"; then
+    ok "growth-guard #A5: --plan shows the proved cause for the VM pair and the ALARM for the other, no mail"
+else
+    bad "growth-guard #A5: --plan" "$(cat "$gw_dir/out" "$gw_dir/mail" 2>/dev/null)"
+fi
+mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 rm -rf "$gw_dir"
 
 # U184 (owner 2026-11-10): the subject says the KIND of mail, so a mail rule can sort it
