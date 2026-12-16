@@ -307,16 +307,16 @@ def replica_disk_rows(r, ch):
     mark = u"> " if ch.ascii else u"► "
     out = []
     for d in r.get("disks") or []:
-        bits = [_(u"ID …%s") % (d.get("guid") or u"?")[-10:],
-                _(u"podłączony %s") % (ep_show(d.get("seen")) or u"-"),
-                _(u"kopia %s") % (ep_show(d.get("current")) or u"-"),
-                _(u"migawka %s") % (ep_show(d.get("newest")) or u"-")]
+        # najwazniejsze najpierw; detail_kv zawija wartosc pod klucz
+        bits = [_(u"kopia %s") % (ep_show(d.get("current")) or u"-")]
         try:
             sz, al = int(d.get("size") or 0), int(d.get("alloc") or 0)
         except (TypeError, ValueError):
             sz = al = 0
         if sz > 0:
             bits.append(_(u"zajęte %d%% z %s") % (al * 100 // sz, human_bytes(sz)))
+        bits.append(_(u"podłączony %s; migawka %s") % (ep_show(d.get("seen")) or u"-", ep_show(d.get("newest")) or u"-"))
+        bits.append(_(u"ID puli %s") % (d.get("guid") or u"?"))
         out.append(((mark if d is here else u"  ") + disk_short(d), u"; ".join(bits)))
     return out
 
@@ -354,6 +354,9 @@ def media_state_line(r, st):
         return u"%s -- %s%s" % (_(st[0]), _(u"kopia trwa od %s") % dshow(r["running_since"]), (u", " + u) if u else u"")
     if r.get("present") in ("available", "here"):
         lc = r.get("last_current") or ""
+        _dh = replica_disk_here(r)
+        if _dh is not None:   # #S3: kopia NA TYM dysku, nie ostatnia kopia repliki na ktorymkolwiek
+            lc = ep_show(_dh.get("current"))
         u = medium_usage_words(r)
         return u"%s -- %s%s" % (_(st[0]), (_(u"pełna kopia z %s") % dshow(lc)) if lc else _(u"brak kopii"),
                                 (u", " + u) if u else u"")

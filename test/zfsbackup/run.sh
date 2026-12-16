@@ -16348,6 +16348,24 @@ if printf '%s' "$l1" | grep -qE '"name":"mg"[^}]*"present":"wrong_medium"[^}]*"w
 else
     bad "listreplicas U190: wrong_why/wrong_guid" "imported 999: $l1" "slot 888: $l2" "own id: $l3" "here: $l4"
 fi
+# #S3 (per-disk records): disks[] in the order of media_guids (4242,777) from the gate's
+# <label>.disk.<guid> files, read as data (a quote in a value is escaped); 777 has no record yet
+# and is the disk .synced names -> seeded with the .current mtime. here_guid: the imported
+# disk's ID (here), the scan's (in the slot), empty when away.
+mkdir -p "$MG/s3"; rm -f "$MG/s3"/*
+printf 'model=WD "Blue"\nserial=WX12AB34\nseen=1797000000\ncurrent=x1\nsize=2000\nalloc=500\n' > "$MG/s3/mg.disk.4242"
+printf 'guid=777\n' > "$MG/s3/mg.synced"; : > "$MG/s3/mg.current"; touch -d @1797100000 "$MG/s3/mg.current"
+l1=$(MEDIA_STATE_DIR="$MG/s3" U190_GATE=0 U190_GET=4242 u190); l2=$(MEDIA_STATE_DIR="$MG/s3" U190_GATE=1 U190_SCAN=777 u190)
+l3=$(MEDIA_STATE_DIR="$MG/s3" U190_GATE=1 u190)
+s3d='"disks":\[\{"guid":"4242","model":"WD \\"Blue\\"","serial":"WX12AB34","seen":1797000000,"current":null,"newest":null,"size":2000,"alloc":500\},\{"guid":"777","model":null,"serial":null,"seen":null,"current":1797100000,"newest":null,"size":null,"alloc":null\}\]'
+if printf '%s' "$l1" | grep -qE '"name":"mg"[^}]*"present":"here".*"here_guid":"4242",'"$s3d" \
+   && printf '%s' "$l2" | grep -qE '"name":"mg"[^}]*"present":"available".*"here_guid":"777",'"$s3d" \
+   && printf '%s' "$l3" | grep -qE '"name":"mg"[^}]*"present":"away".*"here_guid":"",'"$s3d"; then
+    ok "listreplicas #S3: disks[] per media_guids from the gate's records (escaped, non-numbers null, seed from .synced/.current); here_guid here / in the slot / away"
+else
+    bad "listreplicas #S3: disks / here_guid" "here: $l1" "slot: $l2" "away: $l3"
+fi
+rm -rf "$MG/s3"
 # U169/U178: remove-replica asks the gate whether a copy runs (NOTE in the plan) and, once
 # installed, has it forget the replica's state files. Control: a plan alone forgets nothing,
 # and with no copy running there is no NOTE.

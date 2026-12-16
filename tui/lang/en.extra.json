@@ -1075,10 +1075,9 @@
 "Replika ma jeden dysk; ostatniego się nie usuwa (to Usuń replikę).": "The replica has one disk; the last one is not removed (that is Remove replica).",
 "dysk …%s": "disk …%s",
 "brak na tym dysku": "none on this disk",
-"ID …%s": "ID …%s",
-"podłączony %s": "connected %s",
+"ID puli %s": "pool ID %s",
+"podłączony %s; migawka %s": "connected %s; snapshot %s",
 "kopia %s": "copy %s",
-"migawka %s": "snapshot %s",
 "zajęte %d%% z %s": "used %d%% of %s",
 "%d, rozpoznawane po ID puli": "%d, recognised by pool ID"
 }
