@@ -117,8 +117,7 @@ security impact, the evidence lines above, manual checks still owed, docs update
   costs 13-25 minutes here and can lie (`localbackup` 56/1 here, green in CI on the same SHA).
   The hook refuses it.
 - **Green for the final head, once:**
-  1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; refuses a dirty tree). Not for the
-     release PR: its CI job `graph` runs the same `impact.sh --verify` (WORKFLOW S7.3);
+  1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; dirty tree refused; not the release PR);
   2. dispatch the matrix: `./test/gh-api.sh POST actions/workflows/tests.yml/dispatches body.json`
      with `{"ref":"<branch>"}`. It runs only the impacted suites; its summary names what is owed
      on the lab;
@@ -198,5 +197,4 @@ with the split line (which agent did what, what the session kept, why); `wrap_up
 ## Current-state document
 
 `docs/STAN.md` (at most 150 lines) is the product and operational state: released version,
-hosts, section `Otwarte` (the Owner's list, WORKFLOW S4.3). Refresh it once per release, inside the next
-package's Pull Request (WORKFLOW S7.4), never in a Pull Request of its own. It is never review state.
+hosts, `Otwarte` (WORKFLOW S4.3). Refreshed in the next package's PR, never its own (S7.4). Never review state.
