@@ -1096,3 +1096,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-17 -- strażnik przyrostu: okno godzin dla datasetu, `$` w dostawcy (REV-20261217-B31)
 
 Po pierwszych nocach z `alert = on` na dwóch hostach produkcyjnych: nocna kopia SQL nazwanej instancji w VM z Windows i nocne archiwa w kontenerze z udziałem Samby dawały co noc fałszywe alarmy, a żadnego nie dało się wyciszyć. Słowo właściciela 17.12: „Tak, rób paczkę” (dostawca z `$`, wydruk `diagnose`, projekt wyciszenia datasetu niebędącego dyskiem VM z Windows), potem „Akceptuję” dla projektu: wpis lokalny okna godzin z pułapem dla jednego datasetu (`growth-known add ID --dataset=DATASET --hours=GG-GG --cap=MiB`), bez wyłączenia strażnika i bez progu `factor` per dataset.
+
+## 2026-12-17 -- wydanie 1.0.69 (REV-20261217-B31)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B31 1d75ae77 (#1746). Wydanie: wpis lokalny okna godzin z pułapem dla jednego datasetu (co do sekundy, zawsze z datą ważności), `$` w nazwie dostawcy zdarzenia (nazwana instancja SQL), poprawiony wydruk `growth-known diagnose`.
