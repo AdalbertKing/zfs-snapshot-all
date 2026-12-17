@@ -4291,6 +4291,37 @@ if printf '%s' "$gw_m1" | grep -q "tank/d: przyrost 2000 MiB.*ct-noc: para w god
 else
     bad "growth-guard B31: dataset-hours alarms" "$gw_m1" "$gw_m2" "$gw_m3"
 fi
+# B31 round 2, Reviewer F1: seconds count. The pair h0:00:59..h1:00:59 ends past h1 -- alarm.
+# An end at exactly 24:00 (next day 00:00:00) is inside "23-24"; 23:30..00:30 crosses midnight.
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\t-\t%s\n' "$gw_h0-$gw_h1" "$gw_dd" > "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv" GW_TOFF=59
+gw_m1="$(cat "$gw_dir/mail" 2>/dev/null)"
+printf 'ct-noc\tdataset-hours\ttank/d|23-24\t3000\tnocne archiwa\t-\t%s\n' "$gw_dd" > "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv" GW_TOFF=$(( $(date -d "$(date -d yesterday +%F) 23:00:00" +%s) - 14400 ))
+gw_rc2=$gw_rc; gw_m2="$(cat "$gw_dir/mail" 2>/dev/null)"; gw_o2="$(cat "$gw_dir/out")"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv" GW_TOFF=$(( $(date -d "$(date -d yesterday +%F) 23:30:00" +%s) - 14400 ))
+gw_m3="$(cat "$gw_dir/mail" 2>/dev/null)"
+if printf '%s' "$gw_m1" | grep -q "tank/d: przyrost 2000 MiB.*ct-noc: para $gw_h0:00:59\.\.$gw_h1:00:59 poza godzinami $gw_h0-$gw_h1" \
+   && [ "$gw_rc2" -eq 0 ] && ! printf '%s' "$gw_m2" | grep -q 'tank/d:' && printf '%s' "$gw_o2" | grep -q 'znana przyczyna, bez alarmu: tank/d: .*ct-noc' \
+   && printf '%s' "$gw_m3" | grep -q 'tank/d: przyrost 2000 MiB.*ct-noc: para 23:30:00\.\.00:30:00 poza godzinami 23-24'; then
+    ok "growth-guard B31 F1: an end 59 s past the window alarms; an end at exactly 24:00 is inside 23-24; a pair across midnight alarms"
+else
+    bad "growth-guard B31 F1: window seconds" "rc2=$gw_rc2" "$gw_m1" "$gw_m2" "$gw_o2" "$gw_m3"
+fi
+# B31 round 2, Reviewer F2: an hours entry always ends. Without its expiry (6 fields) or with
+# "-" it is a bad line on load, not only on add: the pair alarms and the mail names the line.
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\t-\n' "$gw_h0-$gw_h1" > "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
+gw_m1="$(cat "$gw_dir/mail" 2>/dev/null)"
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\t-\t-\n' "$gw_h0-$gw_h1" > "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
+gw_m2="$(cat "$gw_dir/mail" 2>/dev/null)"
+if printf '%s' "$gw_m1" | grep -q "tank/d: przyrost 2000 MiB.*zła linia 'ct-noc'" \
+   && printf '%s' "$gw_m2" | grep -q "tank/d: przyrost 2000 MiB.*zła linia 'ct-noc'"; then
+    ok "growth-guard B31 F2: a local hours entry without an expiry (missing or '-') is a bad line on load -- the pair alarms, the mail names it"
+else
+    bad "growth-guard B31 F2: hours entry without expiry" "$gw_m1" "$gw_m2"
+fi
 # B31 3: --diagnose prints each value once ("2000 MiB", not "2000 MiB2097152000"), judges the
 # dataset-hours entries of a dataset that is no VM disk (rc 0 with one), and names the largest
 # pair of the last 8 days in pairs.tsv.
