@@ -198,6 +198,9 @@ container (a Samba file share) that receives nightly archives. Neither could be 
    dataset whose start and end lie inside those hours of one local day, with L under the cap,
    is a known cause. `min_new_pct` applies as for the other checks. No guest is asked, so the
    check works for any dataset, a container included.
+   - Round 2 (Reviewer F1, F2): the bounds are compared in seconds. An end at exactly 24:00
+     (the next day's 00:00:00) is inside `..-24`. Bad or reversed timestamps fail closed. The
+     entry needs a finite expiry on load as on add, so a hand-written line without one is bad.
    - Local only. A dataset name belongs to one host, so the line is bad in the repository file
      and `add` prints nothing to report. `add` refuses a dataset this host does not have.
    - Rejected alternatives: switching the guard off for a dataset (a file share is the first
