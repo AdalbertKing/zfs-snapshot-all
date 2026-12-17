@@ -13,7 +13,8 @@ when they change how the tool is used.
   of that dataset lying wholly inside those hours of one local day, under the cap, is a known
   cause: no mail, a log line. Outside the hours or over the cap the pair alarms as before. No
   guest is asked. The entry stays on the host. There is nothing to report, and the same line in
-  `hostscripts/growth-known.tsv` is refused as bad.
+  `hostscripts/growth-known.tsv` is refused as bad. The hours are checked to the second. The
+  entry always ends: a local line without an expiry is bad, and the alarm names it.
 - `--event` accepts `$` in the provider: a named SQL Server instance logs as
   `MSSQL$<instance>`. A quote stays refused.
 - `growth-known diagnose` printed each number twice, glued (`5449 MiB5714013792`, `7%7`); it
