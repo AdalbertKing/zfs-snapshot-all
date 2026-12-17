@@ -183,3 +183,29 @@ Remaining risk:
   root, not a guest; the cap bounds it.
 - A `none` written after a failed guest query is never judged again (kept 8 days). The
   collector alarms at once on it, so it fails closed.
+
+## Step 3 (REV-20261217-B31)
+
+Owner 2026-12-17 ("Tak, rób paczkę", "Akceptuję"), after the first nights with `alert = on` on
+two production hosts: a Windows VM whose nightly SQL backup is a named instance, and a Linux
+container (a Samba file share) that receives nightly archives. Neither could be silenced.
+
+1. `win-event`: the provider may hold `$`. A named SQL Server instance logs as
+   `MSSQL$<instance>`. The provider goes into a single-quoted PowerShell string through
+   `qm guest exec`, with no shell in the guest, and PowerShell does not expand `$` in single
+   quotes. A quote stays refused.
+2. `dataset-hours`, argument `DATASET|HH-HH` (`00`..`24`, start before end). A pair of that
+   dataset whose start and end lie inside those hours of one local day, with L under the cap,
+   is a known cause. `min_new_pct` applies as for the other checks. No guest is asked, so the
+   check works for any dataset, a container included.
+   - Local only. A dataset name belongs to one host, so the line is bad in the repository file
+     and `add` prints nothing to report. `add` refuses a dataset this host does not have.
+   - Rejected alternatives: switching the guard off for a dataset (a file share is the first
+     target of encryption) and a per-dataset `factor` (it would weaken the guard all day).
+   - On a collector a VM replica that the entry does not prove keeps the B30 path.
+3. `diagnose` printed `${L:+..}${L:-..}`, which prints both when L is set. It now prints each
+   value once. It shows the largest pair of the dataset in the last 8 days from `pairs.tsv`,
+   which helps choose a cap, and judges hours entries for a dataset that is no VM disk.
+
+Remaining risk: encryption that runs inside the window and stays under the cap is not mailed.
+That is the price of the entry. The cap and the hours bound it, and the entry expires.

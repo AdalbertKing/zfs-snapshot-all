@@ -6,6 +6,20 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Growth guard: a window of hours for one dataset, `$` in an event provider (REV-20261217-B31)
+
+- `zfs-backup.sh growth-known add ID --dataset=DATASET --hours=HH-HH --cap=MiB --why=TEXT`
+  adds a local entry for one dataset of this host, of any kind: a container, a Linux VM. A pair
+  of that dataset lying wholly inside those hours of one local day, under the cap, is a known
+  cause: no mail, a log line. Outside the hours or over the cap the pair alarms as before. No
+  guest is asked. The entry stays on the host. There is nothing to report, and the same line in
+  `hostscripts/growth-known.tsv` is refused as bad.
+- `--event` accepts `$` in the provider: a named SQL Server instance logs as
+  `MSSQL$<instance>`. A quote stays refused.
+- `growth-known diagnose` printed each number twice, glued (`5449 MiB5714013792`, `7%7`); it
+  prints it once. It also shows the largest pair of the dataset in the last 8 days, for the cap,
+  and judges the hours entries of a dataset that is no VM disk.
+
 ## [1.0.68] — 2026-12-16
 
 ### A replica of a Windows VM disk is judged by its source (REV-20261216-B30)

@@ -39,7 +39,8 @@
 # wartość = nic, kod 1, alert z nazwą.
 # Użycie: growth-guard.sh [--plan]  -- --plan: wynik dla każdego datasetu, bez alertów
 # (działa także przy alert = off).
-#   growth-guard.sh --known-list | --known-add ID --event=DZIENNIK|DOSTAWCA|ID[,ID] --cap=MiB
+#   growth-guard.sh --known-list | --known-add ID {--event=DZIENNIK|DOSTAWCA|ID[,ID] |
+#     --dataset=DATASET --hours=GG-GG} --cap=MiB
 #     --why=OPIS | --known-remove ID | --diagnose DATASET@MIGAWKA
 # (#A5, właściciel 2026-12-16: "rekord do bazy dopisywany czasownikiem"; dla zfs-backup.sh
 # growth-known). Dopisanie działa od razu, w pliku lokalnym (domyślnie
@@ -55,7 +56,7 @@ case "${1:-}" in
     # Czasowniki bazy znanych przyczyn: bez alertów, bez stanu, bez blokady (jak --plan).
     --known-list|--known-add|--known-remove|--diagnose) MODE="${1#--}"; PLAN=1; shift ;;
     "") ;;
-    *) echo "użycie: growth-guard.sh [--plan | --known-list | --known-add ID --event=... --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
+    *) echo "użycie: growth-guard.sh [--plan | --known-list | --known-add ID {--event=...|--dataset=... --hours=GG-GG} --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
 esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -302,12 +303,22 @@ known_valid() {
     # win-event: LOG|PROVIDER|ID[,ID]. win-update-kb (REV-20261216-B29): SERVICES|KBS, each a
     # comma list or "-": the Windows Update installs (event 19) whose title names a KB, minus
     # the services and KBs listed (measured: Store apps carry no KB, definitions come daily).
-    local ev='^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$'
+    # The provider may hold "$" (REV-20261217-B31): a named SQL Server instance logs as
+    # MSSQL$<instance>. It goes into a single-quoted PowerShell string, where $ is literal.
+    local ev='^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.$-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$'
     local kb="^(-|$g(,$g){0,9})\|(-|KB[0-9]{4,9}(,KB[0-9]{4,9}){0,49})$"
+    # dataset-hours (REV-20261217-B31, owner 2026-12-17): DATASET|HH-HH, a pair of that dataset
+    # lying wholly inside those hours (local time, one day, start < end) under the cap. Local only.
+    local dh='^[A-Za-z0-9_.:/-]{1,200}\|([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$'
     [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$4" =~ ^[0-9]{1,7}$ \
-       && ( ( "$2" == win-event && "$3" =~ $ev ) || ( "$2" == win-update-kb && "$3" =~ $kb ) ) \
+       && ( ( "$2" == win-event && "$3" =~ $ev ) || ( "$2" == win-update-kb && "$3" =~ $kb ) \
+            || ( "$2" == dataset-hours && "$3" =~ $dh ) ) \
        && "$5" =~ ^[^[:cntrl:]]{1,120}$ && "$mn" =~ ^(-|[0-9]{1,3})$ && "$ex" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
     [ "$mn" = - ] || [ "$mn" -le 100 ] || return 1
+    if [ "$2" = dataset-hours ]; then
+        local hh="${3##*|}"
+        [ "$((10#${hh%-*}))" -lt "$((10#${hh#*-}))" ] || return 1
+    fi
     [ "$ex" = - ] || [ "$(date -d "$ex" +%F 2>/dev/null)" = "$ex" ]
 }
 # known_load: the usable lines of both files into $WORK/kl ("repo"|"lokalny", then the seven
@@ -326,7 +337,8 @@ known_load() {
         while IFS=$'\t' read -r id_ c arg cap why mn ex; do
             case "$id_" in ''|'#'*) continue ;; esac
             mn="${mn:--}"; ex="${ex:--}"
-            if ! known_valid "$id_" "$c" "$arg" "$cap" "$why" "$mn" "$ex" || { [ "$src" = repo ] && [ "$ex" != - ]; }; then
+            if ! known_valid "$id_" "$c" "$arg" "$cap" "$why" "$mn" "$ex" || { [ "$src" = repo ] && [ "$ex" != - ]; } \
+               || { [ "$src" = repo ] && [ "$c" = dataset-hours ]; }; then
                 KL_NOTE="${KL_NOTE:+$KL_NOTE; }zła linia '$id_' w $f"; continue
             fi
             if [ "$ex" != - ] && [[ "$ex" < "$today" ]]; then
@@ -450,16 +462,37 @@ new_pct() {
     [ "$2" -gt 0 ] 2>/dev/null || return 1
     printf '%s' "$(( $1 * 100 / $2 ))"
 }
+# dh_match <DATASET|HH-HH> <dataset> <t0> <t1> (REV-20261217-B31): 0 = the pair is of that
+# dataset and lies wholly inside those hours of one local day; 1 = another dataset; 2 = this
+# dataset, outside the hours (DH_NOTE says so).
+dh_match() {
+    local d="${1%|*}" hh="${1##*|}" d0 d1 m0 m1
+    DH_NOTE=""
+    [ "$d" = "$2" ] || return 1
+    read -r d0 m0 <<< "$(date -d "@$3" '+%F %H %M' | awk '{ print $1, $2 * 60 + $3 }')"
+    read -r d1 m1 <<< "$(date -d "@$4" '+%F %H %M' | awk '{ print $1, $2 * 60 + $3 }')"
+    if [ "$d0" = "$d1" ] && [ "$m0" -ge $((10#${hh%-*} * 60)) ] && [ "$m1" -le $((10#${hh#*-} * 60)) ]; then return 0; fi
+    DH_NOTE="para $(date -d "@$3" '+%H:%M')..$(date -d "@$4" '+%H:%M') poza godzinami $hh"
+    return 2
+}
 known_check() {
-    local dsn="$1" t0="$2" t1="$3" L="$4" dlr="${5:--}" src id_ c arg cap why mn ex p
+    local dsn="$1" t0="$2" t1="$3" L="$4" dlr="${5:--}" src id_ c arg cap why mn ex p isvm=0 vm=-1 dhn=""
     KC_WHY=""; KC_NOTE=""; KC_CAP=""; KC_MN=""; KC_NOVM=0
-    [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] || return 1
+    [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] && isvm=1
     known_load
-    [ -s "$WORK/kl" ] || { KC_NOTE="znane przyczyny nie sprawdzone: ${KL_NOTE:-brak wpisów}"; return 1; }
-    # KC_NOVM=1: no VM disk here -- on a collector, a replica: its source may judge it (B30).
-    vm_of "$dsn" || { KC_NOVM=1; KC_NOTE="znane przyczyny nie sprawdzone: $KV_NOTE"; return 1; }
-    KC_NOTE="$KL_NOTE"
+    [ -s "$WORK/kl" ] || { [ "$isvm" -eq 1 ] && KC_NOTE="znane przyczyny nie sprawdzone: ${KL_NOTE:-brak wpisów}"; return 1; }
+    [ "$isvm" -eq 1 ] && KC_NOTE="$KL_NOTE"
     while IFS=$'\t' read -r src id_ c arg cap why mn ex; do
+        if [ "$c" = dataset-hours ]; then
+            # Any dataset, no guest asked (REV-20261217-B31): the hours and the cap are the proof.
+            dh_match "$arg" "$dsn" "$t0" "$t1"
+            case $? in 1) continue ;; 2) dhn="${dhn:+$dhn; }$id_: $DH_NOTE"; continue ;; esac
+        else
+            [ "$isvm" -eq 1 ] || continue
+            # The VM is asked once, at the first entry that needs it.
+            if [ "$vm" -eq -1 ]; then if vm_of "$dsn"; then vm=1; else vm=0; fi; fi
+            [ "$vm" -eq 1 ] || continue
+        fi
         # The least share of new data (owner 2026-12-16): an install writes new data, in-place
         # encryption rewrites (#52). Checked before the guest is asked; unmeasured = no proof.
         if [ "$mn" != - ]; then
@@ -469,6 +502,14 @@ known_check() {
             if [ "$p" -lt "$mn" ]; then
                 KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: nowe dane $p% przyrostu, wymagane co najmniej $mn%"; continue
             fi
+        fi
+        if [ "$c" = dataset-hours ]; then
+            if [ "$L" -gt $((cap * 1048576)) ]; then
+                KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: para w godzinach ${arg##*|} ($why), ale przyrost ponad pułap $cap MiB"; continue
+            fi
+            KC_CAP="$cap"; KC_MN="$mn"
+            KC_WHY="$id_ -- $why, para w godzinach ${arg##*|}, przyrost poniżej pułapu $cap MiB, wpis lokalny"
+            return 0
         fi
         if ! cause_count "$KV_ID" "$t0" "$t1" "$c" "$arg"; then
             KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: brak odpowiedzi z VM $KV_ID ($KQ_OUT)"; continue
@@ -481,6 +522,13 @@ known_check() {
         KC_WHY="$id_ -- $why, VM $KV_ID, $KQ_N zdarzeń w oknie pary, przyrost poniżej pułapu $cap MiB$([ "$src" = lokalny ] && echo ', wpis lokalny')"
         return 0
     done < "$WORK/kl"
+    # A VM zvol that is no disk of a running Windows VM here: KC_NOVM=1 -- on a collector, a
+    # replica, whose source may judge it (B30). Its note replaces the guest notes, as before.
+    if [ "$isvm" -eq 1 ] && [ "$vm" -ne 1 ]; then
+        [ "$vm" -eq -1 ] && { vm_of "$dsn" && vm=1 || vm=0; }
+        if [ "$vm" -eq 0 ]; then KC_NOVM=1; KC_NOTE="znane przyczyny nie sprawdzone: $KV_NOTE"; fi
+    fi
+    [ -z "$dhn" ] || KC_NOTE="${KC_NOTE:+$KC_NOTE; }$dhn"
     return 1
 }
 
@@ -494,7 +542,7 @@ known_write() {   # <contents file> -> $KNOWN_LOCAL replaced in one step, 0644
     rm -f "$t"; echo "ODMOWA: zapis $KNOWN_LOCAL nie powiódł się" >&2; return 1
 }
 known_cmd() {
-    local id_ ev="" cap="" why="" mn="-" ex="" a line rep spec dsn t0 t1 prev L src c arg n v lr0 lr1 p
+    local id_ ev="" cap="" why="" mn="-" ex="" hrs="" dsn="" a line rep spec t0 t1 t0x t1x prev L src c arg n v lr0 lr1 p mx
     case "$MODE" in
     known-list)
         known_load
@@ -508,6 +556,8 @@ known_cmd() {
         for a in "$@"; do
             case "$a" in
                 --event=*) ev="${a#--event=}" ;;
+                --dataset=*) dsn="${a#--dataset=}" ;;
+                --hours=*) hrs="${a#--hours=}" ;;
                 --cap=*)   cap="${a#--cap=}" ;;
                 --why=*)   why="${a#--why=}" ;;
                 --min-new=*) mn="${a#--min-new=}" ;;
@@ -517,9 +567,22 @@ known_cmd() {
         done
         # A local entry always ends (owner 2026-12-16): 30 days unless --expires says otherwise.
         [ -n "$ex" ] || ex="$(date -d '+30 days' +%F)"
-        if ! known_valid "$id_" win-event "$ev" "$cap" "$why" "$mn" "$ex" || [ "$ex" = - ]; then
-            echo "ODMOWA: zły wpis. ID: [a-z0-9-], do 40 znaków; --event=DZIENNIK|DOSTAWCA|ID[,ID] (litery, cyfry, spacja, / _ . -; do 20 ID); --cap=MiB (cyfry); --why=opis bez znaków sterujących, do 120 znaków; --min-new=0..100 (opcja); --expires=RRRR-MM-DD (opcja, domyślnie za 30 dni)" >&2
+        # One kind per entry: --event (a Windows guest's events) or --dataset with --hours
+        # (REV-20261217-B31: one dataset of this host, a window of hours; local only).
+        if [ -n "$dsn$hrs" ]; then
+            if [ -n "$ev" ] || [ -z "$dsn" ] || [ -z "$hrs" ]; then
+                echo "ODMOWA: --dataset i --hours idą razem i bez --event" >&2; return 2
+            fi
+            c=dataset-hours; arg="$dsn|$hrs"
+        else
+            c=win-event; arg="$ev"
+        fi
+        if ! known_valid "$id_" "$c" "$arg" "$cap" "$why" "$mn" "$ex" || [ "$ex" = - ]; then
+            echo "ODMOWA: zły wpis. ID: [a-z0-9-], do 40 znaków; --event=DZIENNIK|DOSTAWCA|ID[,ID] (litery, cyfry, spacja, / _ . -, w dostawcy także \$; do 20 ID) albo --dataset=DATASET --hours=GG-GG (00..24, początek < koniec); --cap=MiB (cyfry); --why=opis bez znaków sterujących, do 120 znaków; --min-new=0..100 (opcja); --expires=RRRR-MM-DD (opcja, domyślnie za 30 dni)" >&2
             return 2
+        fi
+        if [ "$c" = dataset-hours ] && [ "$(Z list -H -o name "$dsn" 2>/dev/null)" != "$dsn" ]; then
+            echo "ODMOWA: nie ma datasetu $dsn na tym hoście" >&2; return 2
         fi
         if [[ "$ex" < "$(date +%F)" ]]; then echo "ODMOWA: --expires=$ex już minęło" >&2; return 2; fi
         known_load
@@ -529,13 +592,16 @@ known_cmd() {
         if [ -e "$KNOWN_LOCAL" ] && ! trusted_path "$KNOWN_LOCAL"; then
             echo "ODMOWA: nie ufam $KNOWN_LOCAL (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1
         fi
-        rep="$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$id_" win-event "$ev" "$cap" "$why" "$mn")"
+        rep="$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$id_" "$c" "$arg" "$cap" "$why" "$mn")"
         line="$rep	$ex"
         if [ -e "$KNOWN_LOCAL" ]; then awk 1 "$KNOWN_LOCAL" > "$WORK/new"
         else printf '# growth-known.local.tsv -- known causes added on this host (growth-guard.sh --known-add).\n# Columns as in hostscripts/growth-known.tsv. Report each line for the repository.\n' > "$WORK/new"; fi
         printf '%s\n' "$line" >> "$WORK/new"
         known_write "$WORK/new" || return 1
         echo "dodano na tym hoście ($HOST): $KNOWN_LOCAL -- działa od następnego biegu strażnika, ważny do $ex"
+        if [ "$c" = dataset-hours ]; then
+            echo "wpis tylko lokalny (nazwa datasetu tego hosta) -- nie zgłasza się go do repo"; return 0
+        fi
         echo "ZGŁOSZENIE do repo (hostscripts/growth-known.tsv), jedna linia, pola oddzielone tabulatorem (bez daty ważności):"
         printf '%s\n' "$rep"
         return 0 ;;
@@ -567,12 +633,45 @@ known_cmd() {
         p=""
         if [[ "$lr0$lr1" =~ ^[0-9]+$ && "$lr0" =~ ^[0-9]+$ && "$lr1" =~ ^[0-9]+$ ]] && [ -n "$L" ]; then p="$(new_pct "$((lr1 - lr0))" "$L")" || p=""; fi
         echo "para: $prev -> $spec"
-        echo "okno: $(date -d "@$t0" '+%F %T') .. $(date -d "@$t1" '+%F %T'); przyrost: ${L:+$((L / 1048576)) MiB}${L:-nieznany (zfs send -nP)}; nowe dane: ${p:+$p%}${p:-nie zmierzone}"
-        vm_of "$dsn" || { echo "znane przyczyny nie do sprawdzenia: $KV_NOTE"; return 1; }
+        # REV-20261217-B31: a set value printed once (${X:+a}${X:-b} printed both).
+        if [ -n "$L" ]; then a="$((L / 1048576)) MiB"; else a="nieznany (zfs send -nP)"; fi
+        if [ -n "$p" ]; then v="$p%"; else v="nie zmierzone"; fi
+        echo "okno: $(date -d "@$t0" '+%F %T') .. $(date -d "@$t1" '+%F %T'); przyrost: $a; nowe dane: $v"
+        # For the cap of a dataset-hours entry: the largest pair of this dataset in pairs.tsv
+        # (pairs of at least min_mib) whose end lies in the last 8 days.
+        mx="$(awk -F'\t' -v d="$dsn" -v lim=$(( $(date +%s) - 8 * 86400 )) \
+            '$2 == d && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $5 + 0 >= lim && $6 + 0 > m { m = $6 + 0; w0 = $4; w1 = $5 } END { if (m) print m, w0, w1 }' "$STATE/pairs.tsv" 2>/dev/null)"
+        if [ -n "$mx" ]; then
+            read -r a t0x t1x <<< "$mx"
+            echo "największa para z ostatnich 8 dni (pairs.tsv): $((a / 1048576)) MiB, $(date -d "@$t0x" '+%F %H:%M')..$(date -d "@$t1x" '+%H:%M')"
+        else
+            echo "największa para z ostatnich 8 dni (pairs.tsv): brak par od min_mib w górę"
+        fi
         known_load
         [ -z "$KL_NOTE" ] || echo "UWAGA: $KL_NOTE"
+        n=0
+        while IFS=$'\t' read -r src id_ c arg cap why mn ex; do
+            [ "$c" = dataset-hours ] || continue
+            dh_match "$arg" "$dsn" "$t0" "$t1"
+            case $? in
+                1) continue ;;
+                2) v="$DH_NOTE -- alarm" ;;
+                *) if [ -z "$L" ] || [ "$L" -gt $((cap * 1048576)) ]; then v="para w godzinach, ale przyrost ponad pułap $cap MiB albo nieznany -- alarm"
+                   elif [ "$mn" != - ] && { [ -z "$p" ] || [ "$p" -lt "$mn" ]; }; then v="para w godzinach, ale nowe dane ${p:-nie zmierzone}${p:+%} < wymagane $mn% -- alarm"
+                   else v="POTWIERDZONA, para w godzinach ${arg##*|}, przyrost poniżej pułapu $cap MiB -- bez alarmu"; fi ;;
+            esac
+            [ "$n" -eq 0 ] && echo "okna godzin dla $dsn:"
+            n=$((n + 1))
+            echo "  $id_ ($src, $why${ex:+$([ "$ex" != - ] && echo ", ważny do $ex")}): $v"
+        done < "$WORK/kl"
+        if ! vm_of "$dsn"; then
+            echo "znane przyczyny zdarzeń Windows nie do sprawdzenia: $KV_NOTE"
+            echo "okno godzin dla datasetu: zfs-backup.sh growth-known add ID --dataset=$dsn --hours=GG-GG --cap=MiB --why='opis' [--expires=RRRR-MM-DD]"
+            [ "$n" -gt 0 ]; return $?
+        fi
         echo "znane przyczyny (VM $KV_ID):"
         while IFS=$'\t' read -r src id_ c arg cap why mn ex; do
+            [ "$c" = dataset-hours ] && continue
             if ! cause_count "$KV_ID" "$t0" "$t1" "$c" "$arg"; then echo "  $id_ ($src): brak odpowiedzi z VM ($KQ_OUT)"; continue; fi
             if [ "$KQ_N" -eq 0 ]; then v="nie"
             elif [ -z "$L" ] || [ "$L" -gt $((cap * 1048576)) ]; then v="potwierdzona, ale przyrost ponad pułap $cap MiB albo nieznany -- alarm"
@@ -584,7 +683,7 @@ known_cmd() {
         guest_ps "$KV_ID" "$(ps_window "$t0" "$t1")foreach(\$l in @('System','Application')){Get-WinEvent -FilterHashtable @{LogName=\$l;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue | Group-Object ProviderName,Id | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object {'EV|'+\$l+'|'+\$_.Name+'|'+\$_.Count}}"
         n=""; guest_out data && n="$(printf '%s\n' "$KQ_DATA" | tr -d '\r' | grep '^EV|' | sed 's/^EV|/  /')"
         if [ -n "$n" ]; then printf '%s\n' "$n"; else echo "  (brak odpowiedzi albo brak zdarzeń: $(kq_note))"; fi
-        echo "dopisanie przyczyny: zfs-backup.sh growth-known add ID --event='DZIENNIK|DOSTAWCA|ID[,ID]' --cap=MiB --why='opis' [--min-new=PROCENT] [--expires=RRRR-MM-DD]"
+        echo "dopisanie przyczyny: zfs-backup.sh growth-known add ID --event='DZIENNIK|DOSTAWCA|ID[,ID]' --cap=MiB --why='opis' [--min-new=PROCENT] [--expires=RRRR-MM-DD] (okno godzin dla datasetu: --dataset=DATASET --hours=GG-GG zamiast --event)"
         return 0 ;;
     esac
 }
