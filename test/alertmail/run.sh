@@ -3676,6 +3676,7 @@ case "$1 $2" in
         if [[ "$*" == *" -r "* ]]; then awk -F'\t' -v r="$last" '$1 == r || index($1, r "/") == 1' "$GW_DIR/ds"
         else awk -F'\t' -v r="$last" '$1 == r' "$GW_DIR/ds"; fi ;;
       *"-o name -t volume"*) printf '%s\n' ${GW_ZVOLS:-} ;;   # B30: the source's zvols
+      "list -H -o name "[!-]*) awk -F'\t' -v d="$last" '$1 == d { print $1 }' "$GW_DIR/ds" ;;   # B31: add --dataset checks it exists
       *"-o name,creation,logicalreferenced "*)   # --diagnose (#A5): "-" when snaps has no 4th column
         awk -F'\t' -v d="$last" -v OFS='\t' 'index($1, d "@") == 1 { print $1, $3, (NF >= 4 ? $4 : "-") }' "$GW_DIR/snaps" ;;
       *"-t snapshot"*)
@@ -4223,6 +4224,94 @@ if [ "$gw_rc1" -eq 1 ] && printf '%s' "$gw_o1" | grep -q 'usuwa się go wydaniem
 else
     bad "growth-guard #A5 verb: remove" "rc=$gw_rc1/$gw_rc2/$gw_rc" "$gw_o1" "$(cat "$gw_dir/out" "$GW_LOCAL" 2>/dev/null)"
 fi
+# REV-20261217-B31 (owner 2026-12-17) 1: a named SQL Server instance logs as MSSQL$<instance>.
+# "$" is allowed in the provider and reaches PowerShell inside single quotes; a quote is not.
+printf 'win-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t1000\taktualizacja Windows\n' > "$gw_dir/known-b31.tsv"
+rm -f "$GW_LOCAL"
+GW_KNOWN="$gw_dir/known-b31.tsv" gw_v --known-add sql-insertgt --event='Application|MSSQL$INSERTGT|18264' --cap=8192 --why='kopia SQL'
+gw_rc1=$gw_rc
+GW_KNOWN="$gw_dir/known-b31.tsv" gw_v --known-add sql-cudzyslow --event="Application|MSSQL'X|18264" --cap=8192 --why='x'
+gw_rc2=$gw_rc
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
+if [ "$gw_rc1" -eq 0 ] && [ "$gw_rc2" -eq 2 ] && grep -qF "$(printf 'sql-insertgt\twin-event\tApplication|MSSQL$INSERTGT|18264\t8192')" "$GW_LOCAL" \
+   && ! grep -q sql-cudzyslow "$GW_LOCAL" && ! grep -q 'vm-105' "$gw_dir/mail" \
+   && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0.*sql-insertgt -- kopia SQL, VM 105, 3 zdarzeń' "$gw_dir/out" \
+   && grep -qF "LogName='Application';ProviderName='MSSQL\$INSERTGT';Id=18264;" "$gw_dir/qmcalls" \
+   && ! grep 'guest exec' "$gw_dir/qmcalls" | grep -q '"'; then
+    ok "growth-guard B31: provider MSSQL\$INSERTGT accepted and passed single-quoted to the guest (proved, no mail); a quote in the provider refused (rc 2)"
+else
+    bad "growth-guard B31: \$ in the provider" "rc=$gw_rc1/$gw_rc2/$gw_rc" "$(cat "$GW_LOCAL" "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+# B31 2: dataset-hours, a LOCAL entry for one dataset of this host: a pair lying wholly inside
+# the hours (local time) under the cap proves the cause; no guest is asked. The hot pair of
+# gw_data is 14400..18000 (epoch): its hours are taken in the suite's own time zone.
+gw_h0="$(date -d @14400 +%H)"; gw_h1="$(printf '%02d' $((10#$gw_h0 + 1)))"
+if [ "$gw_h0" = 00 ]; then gw_hx="$gw_h1-24"; else gw_hx="00-$gw_h0"; fi
+rm -f "$GW_LOCAL"
+gw_v --known-add ct-noc --dataset=tank/d --hours="$gw_h0-$gw_h1" --cap=3000 --why='nocne archiwa'
+gw_rc1=$gw_rc; gw_o1="$(cat "$gw_dir/out")"
+cp "$GW_LOCAL" "$gw_dir/local.before"
+gw_v --known-add b31-nie-ma --dataset=tank/nie-ma --hours=02-04 --cap=1 --why=x; gw_rc2=$gw_rc; gw_o2="$(cat "$gw_dir/out")"
+gw_v --known-add b31-odwrot --dataset=tank/d --hours=04-02 --cap=1 --why=x; gw_rc3=$gw_rc
+gw_v --known-add b31-bez-godzin --dataset=tank/d --cap=1 --why=x; gw_rc4=$gw_rc
+gw_v --known-add b31-oba --event='System|X|1' --dataset=tank/d --hours=02-04 --cap=1 --why=x; gw_rc5=$gw_rc
+if [ "$gw_rc1" -eq 0 ] && grep -qxF "$(printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\t-\t%s' "$gw_h0-$gw_h1" "$gw_dd")" "$GW_LOCAL" \
+   && printf '%s' "$gw_o1" | grep -q 'wpis tylko lokalny' && ! printf '%s' "$gw_o1" | grep -q 'ZGŁOSZENIE' \
+   && [ "$gw_rc2" -eq 2 ] && printf '%s' "$gw_o2" | grep -q 'nie ma datasetu tank/nie-ma' \
+   && [ "$gw_rc3" -eq 2 ] && [ "$gw_rc4" -eq 2 ] && [ "$gw_rc5" -eq 2 ] && cmp -s "$GW_LOCAL" "$gw_dir/local.before"; then
+    ok "growth-guard B31: --dataset --hours adds a local entry (no line to report); a missing dataset, start >= end, hours missing, --event with --dataset -- refused, file unchanged"
+else
+    bad "growth-guard B31: dataset-hours add" "rc=$gw_rc1/$gw_rc2/$gw_rc3/$gw_rc4/$gw_rc5" "$gw_o1" "$gw_o2" "$(cat "$GW_LOCAL" 2>/dev/null)"
+fi
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'tank/d:' "$gw_dir/mail" && grep -q 'tank/vm-105-disk-0: przyrost 2000 MiB' "$gw_dir/mail" \
+   && grep -q "znana przyczyna, bez alarmu: tank/d: przyrost 2000 MiB.*ct-noc -- nocne archiwa, para w godzinach $gw_h0-$gw_h1, przyrost poniżej pułapu 3000 MiB, wpis lokalny" "$gw_dir/out" \
+   && awk -F'\t' '$2 == "tank/d" && $11 == "znana:ct-noc" { f = 1 } END { exit !f }' "$gw_dir/state/pairs.tsv" \
+   && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
+    ok "growth-guard B31: dataset-hours -- tank/d's pair inside $gw_h0-$gw_h1 under 3000 MiB: no mail for it, 'znana:ct-noc' in pairs.tsv, no guest asked for it; the VM pair still alarms"
+else
+    bad "growth-guard B31: dataset-hours proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t1500\tnocne archiwa\t-\t%s\n' "$gw_h0-$gw_h1" "$gw_dd" > "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
+gw_m1="$(cat "$gw_dir/mail" 2>/dev/null)"
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\t-\t%s\n' "$gw_hx" "$gw_dd" > "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
+gw_m2="$(cat "$gw_dir/mail" 2>/dev/null)"
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\n' "$gw_h0-$gw_h1" > "$gw_dir/known-b31r.tsv"
+rm -f "$GW_LOCAL"
+gw_a5 GW_KNOWN="$gw_dir/known-b31r.tsv"
+gw_m3="$(cat "$gw_dir/mail" 2>/dev/null)"
+if printf '%s' "$gw_m1" | grep -q "tank/d: przyrost 2000 MiB.*ct-noc: para w godzinach $gw_h0-$gw_h1 (nocne archiwa), ale przyrost ponad pułap 1500 MiB" \
+   && printf '%s' "$gw_m2" | grep -q "tank/d: przyrost 2000 MiB.*ct-noc: para [0-9:]*\.\.[0-9:]* poza godzinami $gw_hx" \
+   && printf '%s' "$gw_m3" | grep -q 'tank/d: przyrost 2000 MiB' && printf '%s' "$gw_m3" | grep -q "zła linia 'ct-noc'"; then
+    ok "growth-guard B31: dataset-hours alarms over its cap, outside its hours, and as a repository line (bad: local only)"
+else
+    bad "growth-guard B31: dataset-hours alarms" "$gw_m1" "$gw_m2" "$gw_m3"
+fi
+# B31 3: --diagnose prints each value once ("2000 MiB", not "2000 MiB2097152000"), judges the
+# dataset-hours entries of a dataset that is no VM disk (rc 0 with one), and names the largest
+# pair of the last 8 days in pairs.tsv.
+printf 'ct-noc\tdataset-hours\ttank/d|%s\t3000\tnocne archiwa\t-\t%s\n' "$gw_h0-$gw_h1" "$gw_dd" > "$GW_LOCAL"
+GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000; unset GW_DSS
+GW_KNOWN="$gw_dir/known-b31.tsv" gw_v --diagnose tank/d@s5
+gw_rc1=$gw_rc; gw_o1="$(cat "$gw_dir/out")"
+GW_KNOWN="$gw_dir/known-b31.tsv" gw_v --diagnose tank/vm-105-disk-0@s5
+gw_o2="$(cat "$gw_dir/out")"
+gw_T=$(( $(date +%s) - 20000 ))
+gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv" GW_TOFF=$gw_T
+GW_KEEP_STATE=1 GW_KNOWN="$gw_dir/known-b31.tsv" gw_v --diagnose tank/d@s5
+gw_o3="$(cat "$gw_dir/out")"
+if [ "$gw_rc1" -eq 0 ] && printf '%s' "$gw_o1" | grep -q 'przyrost: 2000 MiB; nowe dane: nie zmierzone$' \
+   && printf '%s' "$gw_o1" | grep -q "^  ct-noc (lokalny, nocne archiwa, ważny do $gw_dd): POTWIERDZONA, para w godzinach $gw_h0-$gw_h1, przyrost poniżej pułapu 3000 MiB -- bez alarmu" \
+   && printf '%s' "$gw_o1" | grep -q 'tank/d to nie zvol VM' && printf '%s' "$gw_o1" | grep -q 'brak par od min_mib' \
+   && printf '%s' "$gw_o2" | grep -q 'przyrost: 2000 MiB; nowe dane: nie zmierzone$' && ! printf '%s' "$gw_o2" | grep -q 'ct-noc' \
+   && printf '%s' "$gw_o3" | grep -q "największa para z ostatnich 8 dni (pairs.tsv): 2000 MiB, $(date -d "@$((gw_T + 14400))" '+%F %H:%M')\.\.$(date -d "@$((gw_T + 18000))" '+%H:%M')"; then
+    ok "growth-guard B31: --diagnose prints each value once, judges the dataset-hours entry of a non-VM dataset (rc 0), and names the largest pair of 8 days"
+else
+    bad "growth-guard B31: diagnose" "rc=$gw_rc1" "$gw_o1" "$gw_o2" "$gw_o3"
+fi
+rm -f "$GW_LOCAL"
 # The shipped file (Owner 2026-12-16, after the measurement on a Windows 11 guest: Store and
 # Defender installs several times a day): every line loads, and win-update has a floor of 40 %
 # new data, so it never proves a cause on the events alone.
