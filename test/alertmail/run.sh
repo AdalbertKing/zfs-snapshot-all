@@ -4270,7 +4270,7 @@ if [ "$gw_rc" -eq 1 ] && ! grep -q 'tank/d:' "$gw_dir/mail" && grep -q 'tank/vm-
    && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
     ok "growth-guard B31: dataset-hours -- tank/d's pair inside $gw_h0-$gw_h1 under 3000 MiB: no mail for it, 'znana:ct-noc' in pairs.tsv, no guest asked for it; the VM pair still alarms"
 else
-    bad "growth-guard B31: dataset-hours proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+    bad "growth-guard B31: dataset-hours proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" "$gw_dir/calls" "$gw_dir/state/pairs.tsv" "$gw_dir/state/seen" 2>/dev/null)"
 fi
 printf 'ct-noc\tdataset-hours\ttank/d|%s\t1500\tnocne archiwa\t-\t%s\n' "$gw_h0-$gw_h1" "$gw_dd" > "$GW_LOCAL"
 gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
