@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.69] — 2026-12-17
+
 ### Growth guard: a window of hours for one dataset, `$` in an event provider (REV-20261217-B31)
 
 - `zfs-backup.sh growth-known add ID --dataset=DATASET --hours=HH-HH --cap=MiB --why=TEXT`
