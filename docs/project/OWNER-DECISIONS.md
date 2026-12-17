@@ -1100,3 +1100,7 @@ Po pierwszych nocach z `alert = on` na dwóch hostach produkcyjnych: nocna kopia
 ## 2026-12-17 -- wydanie 1.0.69 (REV-20261217-B31)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B31 1d75ae77 (#1746). Wydanie: wpis lokalny okna godzin z pułapem dla jednego datasetu (co do sekundy, zawsze z datą ważności), `$` w nazwie dostawcy zdarzenia (nazwana instancja SQL), poprawiony wydruk `growth-known diagnose`.
+
+## 2026-12-17 -- wydanie bez `ship.sh`, STAN bez osobnego PR
+
+Słowo właściciela 17.12: „Tak, przygotuj zmianę procedury bez ship.sh i bez PR STAN” (po pytaniu „Dlaczego publikacja trwa tak długo?” i pomiarze 1.0.69: ok. 14 min od commitu wydania do scalenia STAN). PR wydania scala się na samych bramach CI (zadanie `graph` to `impact.sh --verify`, to samo co `ship.sh`), bez `ship.sh` (WORKFLOW S7.3). Odczyt hostów trafia do `docs/STAN.md` z następną paczką, nigdy osobnym PR (S7.4, doprecyzowane; tak już stało).

@@ -214,11 +214,11 @@ A suite result for a code tree is produced once, at release too; the gates rerun
    version; it resumes no paused scheduled task of either agent. Without a word: ask once, stop.
 3. With the word, every REV in the range `APPROVED`, `RISK-ACCEPTED` or (older) `CLOSED`, and
    `main` green (after a `review-merge` landing: `main`'s tree is the tree that job's run tested,
-   never a newer unrelated `main`): `release/coverage-preflight.sh . origin/main` before the
-   release PR, then `release/publish-via-pve9.sh` (review and coverage gates, name scrub,
+   never a newer unrelated `main`): `release/coverage-preflight.sh . origin/main`; the release PR
+   on CI gates only (no `ship.sh`); `release/publish-via-pve9.sh` (review, coverage, name scrub,
    freshness; exit codes: `PROTOCOL.md`). Public is only `zfsbackup`; no other public link unasked.
 4. Lab hosts update at once; production follows its update cron. The host read-back goes into
-   `docs/STAN.md` with the next package.
+   `docs/STAN.md` with the next package, never in a Pull Request of its own.
 
 ## S8. Questions to the Owner
 
