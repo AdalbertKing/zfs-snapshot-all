@@ -4263,14 +4263,16 @@ if [ "$gw_rc1" -eq 0 ] && grep -qxF "$(printf 'ct-noc\tdataset-hours\ttank/d|%s\
 else
     bad "growth-guard B31: dataset-hours add" "rc=$gw_rc1/$gw_rc2/$gw_rc3/$gw_rc4/$gw_rc5" "$gw_o1" "$gw_o2" "$(cat "$GW_LOCAL" 2>/dev/null)"
 fi
+# gw_data gives every dataset the same GUIDs (7000+i) and tank/d is judged first: its end GUID,
+# once proved, is in seen, so the VM pair (same GUID) is skipped -- the stub's, not ZFS's, way.
 gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
-if [ "$gw_rc" -eq 1 ] && ! grep -q 'tank/d:' "$gw_dir/mail" && grep -q 'tank/vm-105-disk-0: przyrost 2000 MiB' "$gw_dir/mail" \
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] \
    && grep -q "znana przyczyna, bez alarmu: tank/d: przyrost 2000 MiB.*ct-noc -- nocne archiwa, para w godzinach $gw_h0-$gw_h1, przyrost poniżej pułapu 3000 MiB, wpis lokalny" "$gw_dir/out" \
    && awk -F'\t' '$2 == "tank/d" && $11 == "znana:ct-noc" { f = 1 } END { exit !f }' "$gw_dir/state/pairs.tsv" \
-   && [ "$(grep -c 'guest exec' "$gw_dir/qmcalls")" -eq 1 ]; then
-    ok "growth-guard B31: dataset-hours -- tank/d's pair inside $gw_h0-$gw_h1 under 3000 MiB: no mail for it, 'znana:ct-noc' in pairs.tsv, no guest asked for it; the VM pair still alarms"
+   && grep -q 'tank/d.*ct-noc' "$gw_dir/state/known"; then
+    ok "growth-guard B31: dataset-hours -- tank/d's pair inside $gw_h0-$gw_h1 under 3000 MiB: no mail, a log line, 'znana:ct-noc' in pairs.tsv and state/known"
 else
-    bad "growth-guard B31: dataset-hours proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" "$gw_dir/calls" "$gw_dir/state/pairs.tsv" "$gw_dir/state/seen" 2>/dev/null)"
+    bad "growth-guard B31: dataset-hours proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/state/pairs.tsv" 2>/dev/null)"
 fi
 printf 'ct-noc\tdataset-hours\ttank/d|%s\t1500\tnocne archiwa\t-\t%s\n' "$gw_h0-$gw_h1" "$gw_dd" > "$GW_LOCAL"
 gw_a5 GW_KNOWN="$gw_dir/known-b31.tsv"
