@@ -1092,3 +1092,7 @@ Pomiar na labie przed kodem: źródło relacji pull nie ma configu, więc jego s
 ## 2026-12-16 -- wydanie 1.0.68 (REV-20261216-B29, B30)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B29 f0a2bd99 (#1737), B30 f71d4837 (#1740). Wydanie: filtr Windows Update po usłudze i KB w znanych przyczynach strażnika przyrostu (B29); kolektor ocenia gorącą parę repliki zvola VM Windows werdyktem strażnika źródła, czasownik `growth-verdicts`, czekanie na werdykt najwyżej jeden bieg i tylko do 2 dni od migawki (B30, #A5 krok 2).
+
+## 2026-12-17 -- strażnik przyrostu: okno godzin dla datasetu, `$` w dostawcy (REV-20261217-B31)
+
+Po pierwszych nocach z `alert = on` na dwóch hostach produkcyjnych: nocna kopia SQL nazwanej instancji w VM z Windows i nocne archiwa w kontenerze z udziałem Samby dawały co noc fałszywe alarmy, a żadnego nie dało się wyciszyć. Słowo właściciela 17.12: „Tak, rób paczkę” (dostawca z `$`, wydruk `diagnose`, projekt wyciszenia datasetu niebędącego dyskiem VM z Windows), potem „Akceptuję” dla projektu: wpis lokalny okna godzin z pułapem dla jednego datasetu (`growth-known add ID --dataset=DATASET --hours=GG-GG --cap=MiB`), bez wyłączenia strażnika i bez progu `factor` per dataset.
