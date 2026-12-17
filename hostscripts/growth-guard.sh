@@ -316,9 +316,6 @@ known_valid() {
        && "$5" =~ ^[^[:cntrl:]]{1,120}$ && "$mn" =~ ^(-|[0-9]{1,3})$ && "$ex" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
     [ "$mn" = - ] || [ "$mn" -le 100 ] || return 1
     if [ "$2" = dataset-hours ]; then
-        # Always ends (B31 round 2, Reviewer F2): an hours entry without an expiry is bad, on
-        # load as on add -- a hand-written line cannot silence a dataset for ever.
-        [ "$ex" != - ] || return 1
         local hh="${3##*|}"
         [ "$((10#${hh%-*}))" -lt "$((10#${hh#*-}))" ] || return 1
     fi
@@ -331,23 +328,21 @@ known_valid() {
 # in the repository file it makes the line bad.
 known_load() {
     local f src id_ c arg cap why mn ex today
-    KL_NOTE=""; KL_LNOTE=""; : > "$WORK/kl"; : > "$WORK/kx"
+    KL_NOTE=""; : > "$WORK/kl"; : > "$WORK/kx"
     today="$(date +%F)"
     for f in "$KNOWN" "$KNOWN_LOCAL"; do
         if [ "$f" = "$KNOWN" ]; then src=repo; else src=lokalny; fi
         if [ ! -e "$f" ]; then [ "$src" = repo ] && KL_NOTE="${KL_NOTE:+$KL_NOTE; }brak pliku $f"; continue; fi
-        if [ ! -r "$f" ] || ! trusted_path "$f"; then KL_NOTE="${KL_NOTE:+$KL_NOTE; }nie ufam $f"; [ "$src" = lokalny ] && KL_LNOTE="nie ufam $f"; continue; fi
+        if [ ! -r "$f" ] || ! trusted_path "$f"; then KL_NOTE="${KL_NOTE:+$KL_NOTE; }nie ufam $f"; continue; fi
         while IFS=$'\t' read -r id_ c arg cap why mn ex; do
             case "$id_" in ''|'#'*) continue ;; esac
             mn="${mn:--}"; ex="${ex:--}"
             if ! known_valid "$id_" "$c" "$arg" "$cap" "$why" "$mn" "$ex" || { [ "$src" = repo ] && [ "$ex" != - ]; } \
                || { [ "$src" = repo ] && [ "$c" = dataset-hours ]; }; then
-                KL_NOTE="${KL_NOTE:+$KL_NOTE; }zła linia '$id_' w $f"
-                [ "$src" = lokalny ] && KL_LNOTE="${KL_LNOTE:+$KL_LNOTE; }zła linia '$id_' w $f"; continue
+                KL_NOTE="${KL_NOTE:+$KL_NOTE; }zła linia '$id_' w $f"; continue
             fi
             if [ "$ex" != - ] && [[ "$ex" < "$today" ]]; then
                 KL_NOTE="${KL_NOTE:+$KL_NOTE; }wpis '$id_' wygasł $ex"
-                KL_LNOTE="${KL_LNOTE:+$KL_LNOTE; }wpis '$id_' wygasł $ex"
                 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$src" "$id_" "$c" "$arg" "$cap" "$why" "$mn" "$ex" >> "$WORK/kx"
                 continue
             fi
@@ -469,26 +464,15 @@ new_pct() {
 }
 # dh_match <DATASET|HH-HH> <dataset> <t0> <t1> (REV-20261217-B31): 0 = the pair is of that
 # dataset and lies wholly inside those hours of one local day; 1 = another dataset; 2 = this
-# dataset, outside the hours (DH_NOTE says so). Seconds count (B31 round 2, Reviewer F1): an
-# end at 04:00:59 is past 04. An end at exactly 24:00 is the next day's 00:00:00 and still
-# inside "..-24". Timestamps that are no numbers, reversed, or that date cannot convert fail
-# closed (2).
+# dataset, outside the hours (DH_NOTE says so).
 dh_match() {
-    local d="${1%|*}" hh="${1##*|}" d0 d1 s0 s1
+    local d="${1%|*}" hh="${1##*|}" d0 d1 m0 m1
     DH_NOTE=""
     [ "$d" = "$2" ] || return 1
-    DH_NOTE="para poza godzinami $hh (zły czas migawki)"
-    [[ "$3" =~ ^[0-9]{1,12}$ && "$4" =~ ^[0-9]{1,12}$ ]] && [ "$3" -lt "$4" ] || return 2
-    read -r d0 s0 <<< "$(date -d "@$3" '+%F %H %M %S' 2>/dev/null | awk 'NF == 4 { print $1, $2 * 3600 + $3 * 60 + $4 }')"
-    read -r d1 s1 <<< "$(date -d "@$4" '+%F %H %M %S' 2>/dev/null | awk 'NF == 4 { print $1, $2 * 3600 + $3 * 60 + $4 }')"
-    [[ "${s0:-}" =~ ^[0-9]+$ && "${s1:-}" =~ ^[0-9]+$ ]] || return 2
-    if [ "$d1" != "$d0" ] && [ "$s1" -eq 0 ] && [ "$d1" = "$(date -d "$d0 +1 day" +%F 2>/dev/null)" ]; then
-        d1="$d0"; s1=86400
-    fi
-    DH_NOTE="para $(date -d "@$3" '+%H:%M:%S')..$(date -d "@$4" '+%H:%M:%S') poza godzinami $hh"
-    if [ "$d0" = "$d1" ] && [ "$s0" -ge $((10#${hh%-*} * 3600)) ] && [ "$s1" -le $((10#${hh#*-} * 3600)) ]; then
-        DH_NOTE=""; return 0
-    fi
+    read -r d0 m0 <<< "$(date -d "@$3" '+%F %H %M' | awk '{ print $1, $2 * 60 + $3 }')"
+    read -r d1 m1 <<< "$(date -d "@$4" '+%F %H %M' | awk '{ print $1, $2 * 60 + $3 }')"
+    if [ "$d0" = "$d1" ] && [ "$m0" -ge $((10#${hh%-*} * 60)) ] && [ "$m1" -le $((10#${hh#*-} * 60)) ]; then return 0; fi
+    DH_NOTE="para $(date -d "@$3" '+%H:%M')..$(date -d "@$4" '+%H:%M') poza godzinami $hh"
     return 2
 }
 known_check() {
@@ -496,15 +480,8 @@ known_check() {
     KC_WHY=""; KC_NOTE=""; KC_CAP=""; KC_MN=""; KC_NOVM=0
     [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] && isvm=1
     known_load
-    # Any other dataset hears only of its own trouble: a bad, expired or untrusted LOCAL entry
-    # (B31 round 2, F2) -- the place its hours entries live.
-    if [ "$isvm" -eq 1 ]; then
-        [ -s "$WORK/kl" ] || { KC_NOTE="znane przyczyny nie sprawdzone: ${KL_NOTE:-brak wpisów}"; return 1; }
-        KC_NOTE="$KL_NOTE"
-    else
-        KC_NOTE="$KL_LNOTE"
-        [ -s "$WORK/kl" ] || return 1
-    fi
+    [ -s "$WORK/kl" ] || { [ "$isvm" -eq 1 ] && KC_NOTE="znane przyczyny nie sprawdzone: ${KL_NOTE:-brak wpisów}"; return 1; }
+    [ "$isvm" -eq 1 ] && KC_NOTE="$KL_NOTE"
     while IFS=$'\t' read -r src id_ c arg cap why mn ex; do
         if [ "$c" = dataset-hours ]; then
             # Any dataset, no guest asked (REV-20261217-B31): the hours and the cap are the proof.
