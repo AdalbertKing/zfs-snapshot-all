@@ -6912,11 +6912,15 @@ RPOUT=$(rp_run "0${T}usb16
 0${T}0 22 * * 5
 0${T}
 0${T}7
+0${T}tak
 0${T}
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb16 --replace .* --rotate-every=7d .*--install --yes$' "$RP/zb.log" \
-   && grep -qF 'wymiana dysku' "$RP/wt.log" && grep -qF 'Co ile dni dysk ma być wymieniony' "$RP/wt.log"; then
-    ok "replica rotate_every: kreator (wymienny + harmonogram) pyta o wymiane, 7 -> --rotate-every=7d"
+# B34 (#240, właściciel 2026-12-18: „nie było w GUI tego ustawienia”): zaraz po wymianie kreator
+# pyta o pisk (Tak/Nie, #241); tak -> --rotate-beep=yes. Stary kreator nie pytał.
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb16 --replace .* --rotate-every=7d --rotate-beep=yes .*--install --yes$' "$RP/zb.log" \
+   && grep -qF 'wymiana dysku' "$RP/wt.log" && grep -qF 'Co ile dni dysk ma być wymieniony' "$RP/wt.log" \
+   && grep -qF 'Tak (pon-pt, 08-16)' "$RP/wt.log" && grep -qF 'Tak, w innych godzinach' "$RP/wt.log"; then
+    ok "replica rotate_every: kreator (wymienny + harmonogram) pyta o wymiane, 7 -> --rotate-every=7d; potem o pisk (B34 #240), tak -> --rotate-beep=yes"
 else
     bad "replica rotate_every: kreator pyta o wymiane" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
 fi
@@ -6953,6 +6957,7 @@ fi
 # REV-20261214-B16 (19): godziny 07-15 -> --rotate-beep=07-15.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}pisk
+0${T}godz
 0${T}07-15
 0${T}zapisz
 0${T}
@@ -6967,7 +6972,7 @@ fi
 #      (kontrola: ta sama replika bez zmian niesie --rotate-beep=yes, wiec =no pochodzi z wyczyszczenia).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}pisk
-0${T}
+0${T}nie
 0${T}zapisz
 0${T}
 " 'RP_REPS={"replicas":[{"name":"usb20","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb20); RPRC=$?

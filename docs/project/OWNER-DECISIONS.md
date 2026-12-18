@@ -1116,3 +1116,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-18 -- #236, #237, #238: okno rodziny, migawki lokalne, liść pod pominiętym (REV-20261218-B33)
 
 Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P5..#P7 sesji wdrożeniowej; numery #232..#238 nadane 18.12). Słowo właściciela 18.12: „należy pilnie poprawić GUI”, potem „Tak, nadaj numery i rób po kolei wg stopnia trudności”. #232..#235 (instalacja) czekają.
+
+## 2026-12-18 -- #240, #241: pisk repliki w GUI (REV-20261218-B34)
+
+Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P9, #P10 sesji wdrożeniowej). Słowa właściciela przy wdrożeniu: „nie było w GUI tego ustawienia”, „beep albo nie beep -- po co jakieś gmatwanki”. Słowo do pracy 18.12: „Tak, rób”.
