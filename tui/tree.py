@@ -37,7 +37,8 @@ Spacja:
     wtedy jak nizej);
   * zaznaczony korzen -> korzen znika (z wyjatkami);
   * zaznaczony pod korzeniem r -> staje sie wyjatkiem r (odmowa przy no_exc i przy trybie atomowym);
-  * odznaczony przez wyjatek e -> gdy to e, wyjatek znika; inaczej odmowa ("najpierw zaznacz e");
+  * odznaczony przez wyjatek e -> gdy to e, wyjatek znika (korzenie wewnatrz e wchodza w r);
+    inaczej n staje sie wlasnym korzeniem, e zostaje pominiety (B33, #238);
   * odznaczony poza korzeniami (tez [-]) -> staje sie korzeniem, korzenie pod nim znikaja.
 Cel kopii z "hide" lezacy pod nowym zasiegiem jest pomijany sam (wyjatek niewidoczny); gdy to
 niemozliwe (no_exc, tryb atomowy) -- odmowa. Klawisz S (tylko show_mode): flat <-> atomic.
@@ -292,12 +293,33 @@ class Tree(object):
         if cands:
             e = min(cands, key=len)
             if e != n:
-                self.msg = _(u"%s jest pomijany razem z %s. Zaznacz najpierw %s.") % (n, e, e)
+                # B33 (#238, u klienta 2026-12-18): bylo "Zaznacz najpierw e" -- zeby wziac sam
+                # lisc, trzeba bylo zaznaczyc pustych przodkow i robily sie na nich migawki.
+                # Jak w kreatorze od pustego drzewa: n staje sie wlasnym korzeniem, e dalej pominiety.
+                err, hs = self.need_skip(n)
+                if err:
+                    self.msg = err
+                    return
+                for r in [r for r in self.roots if under(r, n)]:
+                    self.roots.remove(r)
+                    self.excl.pop(r, None)
+                self.unclose(n)
+                self.roots.append(n)
+                self.excl[n] = list(hs)
+                self.msg = _(u"%s zaznaczony osobno; %s dalej pominięty.") % (n, e)
                 return
             err, hs = self.need_skip(e)       # zdjecie wyjatku nie moze odslonic celu kopii
             if err:
                 self.msg = err
                 return
+            # B33 (#238): korzenie wewnatrz e (zaznaczone osobno) sa teraz pokryte przez r --
+            # zostalyby podwojna pozycja relacji (e/...:flat pod e:flat). Ich wyjatki przechodza na r.
+            rs = [r for r in self.roots if e in self.excl.get(r, [])]
+            for x in [x for x in self.roots if x != e and x.startswith(e + "/")]:
+                for r in rs:
+                    self.excl[r] += [y for y in self.excl.get(x, []) if y not in self.excl[r]]
+                self.roots.remove(x)
+                self.excl.pop(x, None)
             for r in self.roots:
                 if e in self.excl.get(r, []):
                     self.excl[r] = [x for x in self.excl[r] if x != e and x not in hs] + hs

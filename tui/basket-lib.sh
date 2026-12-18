@@ -274,7 +274,10 @@ under = lambda a, b: a.startswith(b + "/")
 lst = [e for e, _ in ents]
 flat = [e for e, r in ents if r == "flat"]
 covered = lambda n: n in lst or any(under(n, f) for f in flat)
-for r in [e for e in lst if not any(under(e, y) for y in lst if y != e)]:
+# B33 (#238): korzeniem jest pozycja, której rodzic nie jest zaznaczony -- także pod pominiętym
+# przodkiem innej pozycji (rpool:no + rpool/data/subvol:flat, bez rpool/data). Dawniej korzeniem
+# była tylko pozycja bez pozycji nad sobą, a taki liść znikał z drzewa (leżał w wyjątku).
+for r in [e for e in lst if "/" not in e or not covered(e.rsplit("/", 1)[0])]:
     ex = []
     for n in names:
         if under(n, r) and not covered(n) and not any(n == e or under(n, e) for e in ex):

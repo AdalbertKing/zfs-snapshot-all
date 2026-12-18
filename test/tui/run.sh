@@ -4446,7 +4446,7 @@ for x in d["datasets"]:
 json.dump(d, open(p, "w", encoding="utf-8"))
 PYEOF
 NRCB=$(nr_run "$(w17_ans 'grant')" NR_FIX="$NRC" NR_TREE="$NRTK|goto:hdd/backups,enter"); NRCW0="$(cat "$NR/wt.log")"
-if has "$NRCW" '[polecany]' && has "$NRCW" 'resztki starej relacji' && has "$NRCW" 'UWAGA ŁAŃCUCH' && has "$NRCW" 'pole Harmonogram -> passive-flat' \
+if has "$NRCW" '[polecany]' && has "$NRCW" '(łańcuch albo po starej relacji)' && has "$NRCW" 'UWAGA ŁAŃCUCH' && has "$NRCW" 'pole Harmonogram -> passive-flat' \
    && ! has "$NRCW0" 'ŁAŃCUCH' && ! has "$NRCW0" '[polecany]' && has "$NRCB" 'CMD: ' \
    && has "$NRCA" 'CMD: ' && ! has "$NRCA" '--own-snapshots'; then
     ok "new-relation: backup z magazynu kopii (nasza rodzina na zrodle) -- polecany passive-flat, UWAGA LANCUCH w podsumowaniu; reczne migawki -- bez tego"
@@ -4458,18 +4458,18 @@ if has "$NRCO2" 'hdd/test-kreator,hdd/vm-disks' && has "$NRCO2" ' --own-snapshot
 else
     bad "new-relation: own przy dwoch datasetach" "$(printf '%s' "$NRCO2" | grep -a 'CMD' | cut -c1-300)"
 fi
-if has "$NRCOA" 'CMD: ' && has "$NRCOA" ' --own-snapshots ' && has "$NRCOW" 'WŁASNE MIGAWKI' && ! has "$NRCOW" 'UWAGA ŁAŃCUCH'; then
-    ok "new-relation: odpowiedz 'own' w oknie migawek rodziny -- komenda niesie --own-snapshots, podsumowanie mowi WŁASNE MIGAWKI (kontrola: 'chain' = bez flagi)"
+if has "$NRCOA" 'CMD: ' && has "$NRCOA" ' --own-snapshots ' && has "$NRCOW" 'PRZEJĘTE:' && ! has "$NRCOW" 'UWAGA ŁAŃCUCH'; then
+    ok "new-relation: odpowiedz 'own' w oknie migawek rodziny -- komenda niesie --own-snapshots, podsumowanie mowi PRZEJĘTE (kontrola: 'chain' = bez flagi)"
 else
-    bad "new-relation: own -> --own-snapshots" "$NRCOA" "$(printf '%s' "$NRCOW" | grep -E 'WŁASNE|ŁAŃCUCH' | cut -c1-200)"
+    bad "new-relation: own -> --own-snapshots" "$NRCOA" "$(printf '%s' "$NRCOW" | grep -E 'PRZEJĘTE|ŁAŃCUCH' | cut -c1-200)"
 fi
 # W17 (kampania 2026-11-03): w oknie planu zdanie z ręcznie złamaną drugą linią jest jednym akapitem
 # (whiptail łamie sam) -- dawniej "ta relacja robi własne" / "  (--own-snapshots); ..." osobno.
-if has "$NRCOW" 'ta relacja robi własne (--own-snapshots); stare wejdą do jej retencji' \
+if has "$NRCOW" 'naszej rodziny na źródle (--own-snapshots); stare wejdą do jej retencji' \
    && ! hasE "$NRCOW" '^  \(--own-snapshots\)'; then
-    ok "new-relation W17: plan -- zdanie WŁASNE MIGAWKI w jednym akapicie, bez twardego złamania w środku"
+    ok "new-relation W17: plan -- zdanie PRZEJĘTE w jednym akapicie, bez twardego złamania w środku"
 else
-    bad "new-relation W17: plan, łamanie zdania" "$(printf '%s' "$NRCOW" | grep -A1 'WŁASNE MIGAWKI' | head -4 | cut -c1-240)"
+    bad "new-relation W17: plan, łamanie zdania" "$(printf '%s' "$NRCOW" | grep -A1 'PRZEJĘTE' | head -4 | cut -c1-240)"
 fi
 if has "$NRCS" 'CMD: ' && ! has "$NRCS" '--own-snapshots' && has "$NRCSW" 'lustro będzie PASYWNE'; then
     ok "new-relation: synchro + odpowiedz 'chain' + szablon default -- podsumowanie mowi 'lustro będzie PASYWNE', komenda bez --own-snapshots"
@@ -4653,7 +4653,7 @@ U141S=$(nr_run "$(u141_ans stamp)" NR_FIX="$NRU" NR_TREE='goto:hdd/vm-disks,spac
 U141O=$(nr_run "$(u141_ans own)" NR_FIX="$NRU" NR_TREE='goto:hdd/vm-disks,space,enter|goto:hdd/backups,enter')
 U141C=$(nr_run "$SOW" NR_FIX="$NRU" NR_TREE='goto:hdd/data,space,enter|goto:hdd/backups,enter'); U141CW="$(cat "$NR/wt.log")"
 if has "$U141S" 'CMD: ' && has "$U141S" ' --mode=snaponly ' && has "$U141S" ' --stamp-family' && ! has "$U141S" '--own-snapshots' \
-   && has "$U141SW" 'Robi je inny kolektor albo cron' && has "$U141SW" 'OSOBNA RODZINA' && has "$U141SW" 'inny twórca -- osobna rodzina z etykietą' && has "$U141SW" 'hdd/vm-disks/vm-201-disk-0' \
+   && has "$U141SW" 'Robi je inny kolektor albo cron' && has "$U141SW" 'OSOBNA RODZINA' && has "$U141SW" 'osobna rodzina obok -- tamtych nie ruszam' && has "$U141SW" 'hdd/vm-disks/vm-201-disk-0' \
    && has "$U141O" 'CMD: ' && has "$U141O" ' --own-snapshots' && ! has "$U141O" '--stamp-family' \
    && has "$U141C" 'CMD: ' && ! has "$U141C" '--stamp-family' && ! has "$U141C" '--own-snapshots' && ! has "$U141CW" 'Robi je inny kolektor albo cron'; then
     ok "new-relation U141/U138: migawki zdalne nad rodziną, którą ma tylko dziecko korzenia -- okno pyta; 'inny twórca' = --stamp-family i OSOBNA RODZINA w planie, 'resztki' = --own-snapshots; korzeń bez rodziny -- bez okna i bez flag"
@@ -5299,8 +5299,8 @@ else
     bad "new-relation: licznik kroków" "chain: $(nrl_tot "$NRLW")" "own: $(nrl_tot "$NRLOW")" "$(printf '%s' "$NRLW" | grep -o 'Nowa relacja[^~]*' | head -10 | tr '\n' ';')"
 fi
 if has "$NRLO" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie ' && ! has "$NRLO" '--passive' \
-   && has "$NRLOW" 'WŁASNE MIGAWKI: stare migawki naszej rodziny na źródle to resztki -- kopia robi własne,' && ! has "$NRLOW" 'PASYWNIE:'; then
-    ok "new-relation: kopia lokalna ze zrodla z rodzina, odpowiedz 'own' -- bez --passive, podsumowanie WŁASNE MIGAWKI ... kopia robi własne (kontrola 'chain' wyzej)"
+   && has "$NRLOW" 'PRZEJĘTE: kopia robi dalej migawki naszej rodziny na źródle,' && ! has "$NRLOW" 'PASYWNIE:'; then
+    ok "new-relation: kopia lokalna ze zrodla z rodzina, odpowiedz 'own' -- bez --passive, podsumowanie PRZEJĘTE: kopia robi dalej ... (kontrola 'chain' wyzej)"
 else
     bad "new-relation: kopia lokalna own -> bez --passive" "$NRLO" "$(printf '%s' "$NRLOW" | grep -E 'WŁASNE|PASYWNIE' | cut -c1-200)"
 fi
@@ -5323,6 +5323,26 @@ if [ -n "$U140P" ] && ! has "$U140P" '[zamraża]' && has "$U140O" '[zamraża]' &
     ok "new-relation: U140 -- kopia lokalna pasywna (chain): d30 bez [zamraża]; ta sama z 'own' i backup z 'chain': d30 z [zamraża]"
 else
     bad "new-relation: U140 znacznik [zamraża] przy kopii pasywnej" "passive: $U140P" "own: $U140O" "backup chain: $U140B"
+fi
+# B33 (#237, u klienta 2026-12-18: „nie zapytał o cudze migawki podczas kreacji”): relacja lokalna
+# „tylko migawki” na źródle z rodziną pyta jak kopia (okno z jedną odpowiedzią: przejmij), plan
+# mówi PRZEJĘTE; komenda local-backup bez --own-snapshots (wsad lokalny go nie zna).
+NROUT=$(nr_run "0${T}snap
+0${T}own
+0${T}default
+0${T}migawki-hdd-backups-192.168.28.99-hdd-lab
+0${T}root
+0${T}create
+0${T}
+" NR_FIX="$NRL" NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|goto:hdd,ins'); NRRC=$?
+NRSI="$(grep -E -- '^--source=hdd/backups/192.168.28.99/hdd/lab --target= .* --no-copy --install --yes$' "$NR/zb.log")"
+if [ "$NRRC" -eq 0 ] && [ -n "$NRSI" ] && ! printf '%s' "$NRSI" | grep -qF -- '--own-snapshots' \
+   && grep -qF 'Ta relacja robi migawki o tych samych nazwach, więc je przejmie' "$NR/wt.log" \
+   && grep -qF 'Przejmij -- robię dalej te same, stare przycinam wg retencji' "$NR/wt.log" \
+   && grep -qF 'PRZEJĘTE: migawki naszej rodziny już są na źródle' "$NR/wt.log"; then
+    ok "new-relation B33 #237: migawki lokalne na źródle z rodziną -- okno 'Migawki naszej rodziny' pyta (przejmij), plan PRZEJĘTE, local-backup bez --own-snapshots"
+else
+    bad "new-relation B33 #237: migawki lokalne nad rodziną" "rc=$NRRC" "$(cat "$NR/zb.log")" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -10 | tr '\n' ';')" "$(tail -5 "$NR/err")"
 fi
 rm -rf "$NRL"
 
@@ -7159,12 +7179,19 @@ if has "$TRF" 'MSG: Przy kopiowaniu atomowym (-r) nie da się pominąć części
 else
     bad "tree: wyjatek w trybie atomowym" "$TRF"
 fi
-# g) dataset pod pominietym: komunikat wskazuje, co zaznaczyc najpierw
-TRG=$(trun "$TRD/old.json" 'goto:hdd/data/docs/old,space')
-if has "$TRG" 'MSG: hdd/data/docs/old jest pomijany razem z hdd/data/docs. Zaznacz najpierw hdd/data/docs.'; then
-    ok "tree: dataset pod pominietym (docs/old) nie da sie zaznaczyc osobno -- komunikat 'Zaznacz najpierw hdd/data/docs'"
+# g) B33 (#238, u klienta 2026-12-18): dataset pod pominietym zaznacza sie OSOBNO (wlasny korzen),
+# pominiety przodek zostaje pominiety -- dawniej odmowa "Zaznacz najpierw hdd/data/docs", a
+# zaznaczenie przodka robilo migawki na pustych rodzicach. Zdjecie wyjatku wchlania ten korzen.
+TRG=$(trun "$TRD/old.json" 'goto:hdd/data/docs/old,space,enter'); TRGRC=$?
+TRGR="$(tjq "$TRD/out.json" roots)"; TRGE="$(tjq "$TRD/out.json" excl)"
+TRG2=$(trun "$TRD/old.json" 'goto:hdd/data/docs/old,space,goto:hdd/data/docs,space,enter'); TRG2RC=$?
+TRG2R="$(tjq "$TRD/out.json" roots)"; TRG2E="$(tjq "$TRD/out.json" excl)"
+if [ "$TRGRC" -eq 0 ] && has "$TRG" 'MSG: hdd/data/docs/old zaznaczony osobno; hdd/data/docs dalej pominięty.' \
+   && [ "$TRGR" = '["hdd/data","hdd/data/docs/old"]' ] && [ "$TRGE" = '{"hdd/data":["hdd/data/docs"],"hdd/data/docs/old":[]}' ] \
+   && [ "$TRG2RC" -eq 0 ] && [ "$TRG2R" = '["hdd/data"]' ] && [ "$TRG2E" = '{"hdd/data":[]}' ]; then
+    ok "tree: dataset pod pominietym (docs/old) zaznacza sie osobno, docs dalej pominiety; zdjecie wyjatku docs wchlania korzen docs/old (jedna pozycja)"
 else
-    bad "tree: dataset pod pominietym" "$TRG"
+    bad "tree: dataset pod pominietym" "rc=$TRGRC $TRGR $TRGE" "$TRG" "rc=$TRG2RC $TRG2R $TRG2E"
 fi
 # h) 60 dzieci przy 24 wierszach: okno przewija, obie strzalki "więcej", zaznaczony wiersz widoczny
 TRH=$(trun "$TRD/many.json" 'pgdn,pgdn,down,space')
@@ -7589,6 +7616,24 @@ if [ "$got" = "$want" ]; then
     ok "drzewo <-> pozycje relacji: z configu do drzewa i z powrotem bez zmian; odznaczone dziecko pod [-] znika z pozycji"
 else
     bad "drzewo <-> pozycje relacji" "got:  $got" "want: $want"
+fi
+# B33 (#238, u klienta 2026-12-18): pozycja pod POMINIĘTYM przodkiem innej pozycji (rpool:no +
+# subvol:flat, bez rpool/data) jest własnym korzeniem drzewa -- dawniej leżała w wyjątku rpool,
+# znikała z drzewa, a zapis bez zmian ją kasował.
+cat > "$TE/p7.json" <<'JSON'
+{"datasets":[{"name":"rpool"},{"name":"rpool/ROOT"},{"name":"rpool/ROOT/pve-1"},{"name":"rpool/data"},{"name":"rpool/data/subvol-102-disk-0"},{"name":"rpool/data/vm-100-disk-0"}]}
+JSON
+printf 'rpool\tno\nrpool/data/subvol-102-disk-0\tflat\n' > "$TE/p7.tsv"
+got=$(PY="$PY" bash -c "$te_fn
+B_ROOT=(); B_EXCL=(); B_CLOSED=''
+while IFS=\$'\t' read -r k r e; do [ \"\$k\" = C ] && { B_CLOSED=\"\$r\"; continue; }; B_ROOT+=(\"\$r\"); B_EXCL+=(\"\$(printf '%s' \"\$e\" | tr '\037' '\n')\"); done < <(basket_from_entries '$TE/p7.json' '$TE/p7.tsv')
+printf 'TREE:'; for i in \"\${!B_ROOT[@]}\"; do printf ' %s[%s]' \"\${B_ROOT[\$i]}\" \"\$(printf '%s' \"\${B_EXCL[\$i]}\" | tr '\n' ',')\"; done; echo
+printf 'BACK:'; basket_entries '$TE/p7.json' | tr '\t\n' ': '; echo" 2>&1 | tr '\n' '|')
+want="TREE: rpool[rpool/ROOT,rpool/data] rpool/data/subvol-102-disk-0[]|BACK:rpool:no rpool/data/subvol-102-disk-0:flat |"
+if [ "$got" = "$want" ]; then
+    ok "drzewo <-> pozycje: pozycja pod pominiętym przodkiem (rpool:no + subvol:flat) wraca jako własny korzeń i zapisuje się bez zmian"
+else
+    bad "drzewo <-> pozycje: pozycja pod pominiętym przodkiem" "got:  $got" "want: $want"
 fi
 # Liść (dataset bez dzieci) zachowuje rekurencję z configu: okno otwarte i zamknięte bez zmian
 # nie robi z pozycji "no" pozycji "flat" (live pve11, migawki-a: "Save changes (1)" bez zmiany).
