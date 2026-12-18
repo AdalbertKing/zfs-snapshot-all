@@ -1120,3 +1120,7 @@ Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P5..#P7 sesji wdrożeniowej; 
 ## 2026-12-18 -- #240, #241: pisk repliki w GUI (REV-20261218-B34)
 
 Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P9, #P10 sesji wdrożeniowej). Słowa właściciela przy wdrożeniu: „nie było w GUI tego ustawienia”, „beep albo nie beep -- po co jakieś gmatwanki”. Słowo do pracy 18.12: „Tak, rób”.
+
+## 2026-12-18 -- #232, #233, #234, #235: audyt instalacji (REV-20261218-B35)
+
+Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P1..#P4 sesji wdrożeniowej). Słowo właściciela 18.12: „Rób #232–#235”. Audyt (`install.sh --check`) tylko zgłasza: archive.debian.org podaje jako wskazówkę, źródeł apt, zadań pvesr, katalogów `/etc/pve/nodes` ani crona nie zmienia (zgoda operatora przy wdrożeniu).
