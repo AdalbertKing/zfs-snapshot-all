@@ -663,8 +663,10 @@ known_cmd() {
         # For the cap of a dataset-hours entry: the largest pair of this dataset in pairs.tsv
         # (pairs of at least min_mib) whose end lies in the last 8 days.
         mx="$(awk -F'\t' -v d="$dsn" -v lim=$(( $(date +%s) - 8 * 86400 )) \
-            '$2 == d && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $5 + 0 >= lim && $6 + 0 > m { m = $6 + 0; w0 = $4; w1 = $5 } END { if (m) print m, w0, w1 }' "$STATE/pairs.tsv" 2>/dev/null)"
-        if [ -n "$mx" ]; then
+            '$2 == d && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $5 + 0 >= lim && $6 + 0 > m { m = $6 + 0; w0 = $4; w1 = $5 } END { if (m) printf "%.0f %s %s\n", m, w0, w1 }' "$STATE/pairs.tsv" 2>/dev/null)"
+        # B32 (#S4): mawk prints a number over 2^31-1 with print as 5.71401e+09; printf %.0f
+        # keeps every digit. A value that is still no integer prints no line, never an error.
+        if [[ "$mx" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
             read -r a t0x t1x <<< "$mx"
             echo "największa para z ostatnich 8 dni (pairs.tsv): $((a / 1048576)) MiB, $(date -d "@$t0x" '+%F %H:%M')..$(date -d "@$t1x" '+%H:%M')"
         else
@@ -710,7 +712,9 @@ known_cmd() {
         return 0 ;;
     esac
 }
-if [ -n "$MODE" ]; then known_cmd "$@"; exit $?; fi
+# B32 (#S4): the verb runs in a subshell. A shell error in it (an arithmetic expansion) aborts
+# the whole if-list without its exit, and the script went on into a --plan run (measured).
+if [ -n "$MODE" ]; then ( known_cmd "$@" ); exit $?; fi
 
 # ---- #A5 step 2 (D4, REV-20261216-B30; owner 2026-12-16 "Droga A", "Tak, 1 bieg") ---------
 # COLLECTOR: src_verdict <dataset> <start guid> <end guid> <L> <dlr> <t1> -- a hot pair of a local
@@ -927,7 +931,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             [ "$PLAN" -eq 1 ] || printf '%s\n' "$bg" >> "$STATE/seen"; continue
         fi
         grep -qxF "$bg" "$STATE/seen" 2>/dev/null && continue
-        med="$(head -n $((i - 1)) "$WORK/p" | cut -f5 | sort -n | awk '{ v[NR] = $1 } END { if (NR % 2) print v[(NR + 1) / 2]; else print int((v[NR / 2] + v[NR / 2 + 1]) / 2) }')"
+        med="$(head -n $((i - 1)) "$WORK/p" | cut -f5 | sort -n | awk '{ v[NR] = $1 } END { if (NR % 2) print v[(NR + 1) / 2]; else printf "%.0f\n", int((v[NR / 2] + v[NR / 2 + 1]) / 2) }')"
         if [ "$C" -gt 0 ]; then rpct=$((L * 100 / C)); else rpct=999; fi
         mib=$((L / 1048576))
         ratio="$(awk -v p="$rpct" 'BEGIN { printf "%.2f", p / 100 }')"

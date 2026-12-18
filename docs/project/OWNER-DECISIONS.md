@@ -1104,3 +1104,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-17 -- wydanie bez `ship.sh`, STAN bez osobnego PR
 
 Słowo właściciela 17.12: „Tak, przygotuj zmianę procedury bez ship.sh i bez PR STAN” (po pytaniu „Dlaczego publikacja trwa tak długo?” i pomiarze 1.0.69: ok. 14 min od commitu wydania do scalenia STAN). PR wydania scala się na samych bramach CI (zadanie `graph` to `impact.sh --verify`, to samo co `ship.sh`), bez `ship.sh` (WORKFLOW S7.3). Odczyt hostów trafia do `docs/STAN.md` z następną paczką, nigdy osobnym PR (S7.4, doprecyzowane; tak już stało).
+
+## 2026-12-18 -- #S4: `growth-known diagnose` powyżej 2 GiB (REV-20261218-B32)
+
+Słowo właściciela 18.12: „Tak, rób B32” (zgłoszenie #S4 z hosta produkcyjnego na 1.0.69).

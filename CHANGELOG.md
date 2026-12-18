@@ -6,6 +6,13 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### `growth-known diagnose` on a pair over 2 GiB (REV-20261218-B32)
+
+- `diagnose` stopped with `syntax error: invalid arithmetic operator` when the largest pair of
+  the last 8 days was over 2^31 bytes: mawk prints such a number as `5.71401e+09`. The run then
+  went on as a `--plan` run of the guard and printed "Brak naszych datasetów". The number is now
+  printed whole, and a verb that fails ends there with an error code.
+
 ## [1.0.69] — 2026-12-17
 
 ### Growth guard: a window of hours for one dataset, `$` in an event provider (REV-20261217-B31)
