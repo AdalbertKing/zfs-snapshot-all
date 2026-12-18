@@ -285,13 +285,12 @@ log() { echo ">>> $*"; }
 # above it (every such call in this file follows another warn), so it is printed
 # but not counted: --check-only said "2 issue(s)" for one stuck mail queue
 # (first install, 2026-11-04).
-warn() {
-    echo "!!! $*" >&2
-    case "$*" in "    "*) return 0 ;; esac
-    PROBLEMS=$((PROBLEMS + 1))
-    # B35 (#233, a fresh host 2026-12-18: "audit found 29 issue(s)" mixed what blocks the install
-    # with what the install creates): each counted warn has a kind, set by the wrappers below.
-    # A plain warn is "to look at"; its text is listed again in the audit's last lines.
+# warn stays one line: test/alertmail and others take it from this file with grep.
+warn() { echo "!!! $*" >&2; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)); ! declare -F audit_note >/dev/null || audit_note "$*" ;; esac; }
+# B35 (#233, a fresh host 2026-12-18: "audit found 29 issue(s)" mixed what blocks the install
+# with what the install creates): each counted warn has a kind, set by the wrappers below.
+# A plain warn is "to look at"; its first line is listed again in the audit's last lines.
+audit_note() {
     case "${AUDIT_KIND:-look}" in
         fix)   AUDIT_FIX=$((AUDIT_FIX + 1)) ;;
         block) AUDIT_BLOCK_LIST="${AUDIT_BLOCK_LIST}$*"$'\n' ;;
@@ -5643,13 +5642,13 @@ audit_pve_leftovers() {
     for d in "$PVE_DIR"/nodes/*/; do
         [ -d "$d" ] || continue
         n="${d%/}"; n="${n##*/}"
-        printf '%s\n' "$nodes" | grep -qxF -- "$n" \
+        grep_q -xF -- "$n" <<<"$nodes" \
             || warn_found "$PVE_DIR/nodes/$n: no node of this cluster has that name (left after a node was removed?)"
     done
     command -v pvesr >/dev/null 2>&1 || return 0
     while read -r j t; do
         t="${t#local/}"
-        printf '%s\n' "$nodes" | grep -qxF -- "$t" \
+        grep_q -xF -- "$t" <<<"$nodes" \
             || warn_found "replication job $j (pvesr) targets '$t', which is no node of this cluster -- it fails at every run; pvesr disable $j or pvesr delete $j"
     done < <(pvesr list 2>/dev/null | awk 'NR > 1 && $NF == "yes" { print $1, $2 }')
 }
@@ -6094,9 +6093,9 @@ cron_lock_files_audit() {   # <lock dir> <expected group>  -> 0 all usable, 1 no
     # Named separately: "wrong group" and "not group-writable" have different
     # causes and the operator reads this to decide whether something else is
     # also misconfigured.
-    [ -n "$bad_grp" ] && warn_fix "  lock files in the WRONG GROUP (expected $grp):$bad_grp -- the delegated account is not in that group, so it cannot open them whatever the mode says."
-    [ -n "$bad_mode" ] && warn_fix "  lock files NOT group-writable:$bad_mode -- whichever identity did not create them cannot write that crontab at all."
-    warn_fix "  a run $NOCHECK_HINT repairs this."
+    [ -n "$bad_grp" ] && AUDIT_KIND=fix warn "  lock files in the WRONG GROUP (expected $grp):$bad_grp -- the delegated account is not in that group, so it cannot open them whatever the mode says."
+    [ -n "$bad_mode" ] && AUDIT_KIND=fix warn "  lock files NOT group-writable:$bad_mode -- whichever identity did not create them cannot write that crontab at all."
+    AUDIT_KIND=fix warn "  a run $NOCHECK_HINT repairs this."
     return 1
 }
 

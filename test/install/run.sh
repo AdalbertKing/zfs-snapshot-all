@@ -257,7 +257,7 @@ cat > "$B35/bin/hostname" <<'EOF'
 echo pve
 EOF
 chmod +x "$B35/bin/"*
-{ sed -n '/^warn() {/,/^}/p; /^warn_fix()/p; /^warn_block()/p; /^warn_found()/p; /^audit_summary() {/,/^}/p' "$DEPLOY"
+{ sed -n '/^grep_q() {/p; /^warn() {/p; /^audit_note() {/,/^}/p; /^warn_fix()/p; /^warn_block()/p; /^warn_found()/p; /^audit_summary() {/,/^}/p' "$DEPLOY"
   sed -n '/^url_status() {/,/^}/p; /^audit_apt_reach() {/,/^}/p; /^audit_apt_sources() {/,/^}/p' "$DEPLOY"
   sed -n '/^audit_pve_leftovers() {/,/^}/p; /^OLD_SET_RE=/p; /^audit_old_set() {/,/^}/p' "$DEPLOY"; } > "$B35/fns.sh"
 b35run() {   # <bash code> -> stdout+stderr of the code run over the extracted functions
@@ -271,7 +271,7 @@ APT_SOURCES_D="'"$B35"'/src.d"; OS_RELEASE="'"$B35"'/os-release"; CRON_SYS_FILES
 '"$1" 2>&1
 }
 check "B35 the audit functions were extracted from deploy.sh" \
-      [ "$(grep -cE '^(warn|warn_fix|warn_block|warn_found|audit_summary|url_status|audit_apt_reach|audit_apt_sources|audit_pve_leftovers|audit_old_set)\(\)' "$B35/fns.sh")" = 10 ]
+      [ "$(grep -cE '^(grep_q|warn|audit_note|warn_fix|warn_block|warn_found|audit_summary|url_status|audit_apt_reach|audit_apt_sources|audit_pve_leftovers|audit_old_set)\(\)' "$B35/fns.sh")" = 12 ]
 # #233: the last lines split the count: block / the install fixes / found / to look at.
 o=$(b35run 'warn_fix "  [MISSING] mbuffer"; warn_fix "no command link"; warn_block "apt cannot fetch X"
 warn_found "replication job 100-0"; warn "checkout has local modifications"; warn "    a continuation"; audit_summary')
