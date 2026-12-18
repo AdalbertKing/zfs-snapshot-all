@@ -6,6 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### GUI: the replica beep is Yes or No, and a new replica asks it (REV-20261218-B34)
+
+- The beep window of a replica is a choice: "Nie", "Tak (pon-pt, 08-16)" or "Tak, w innych
+  godzinach…", which then asks the hours. Before, it was a text field for `HH-HH`, "tak" or empty.
+  The window no longer talks about the speaker. When the host cannot beep, the plan says so
+  (`BEEP:`), and Run sets the beep up, as before.
+- The new-replica wizard asks about the beep right after "Wymiana dysku". Before, only editing an
+  existing replica could set it.
+
 ### GUI: the family window says what each answer does; a leaf under a skipped parent (REV-20261218-B33)
 
 - New relation, window "Migawki naszej rodziny już są na źródle": the answers name their effect.
