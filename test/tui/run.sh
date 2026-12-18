@@ -7186,7 +7186,10 @@ TRG=$(trun "$TRD/old.json" 'goto:hdd/data/docs/old,space,enter'); TRGRC=$?
 TRGR="$(tjq "$TRD/out.json" roots)"; TRGE="$(tjq "$TRD/out.json" excl)"
 TRG2=$(trun "$TRD/old.json" 'goto:hdd/data/docs/old,space,goto:hdd/data/docs,space,enter'); TRG2RC=$?
 TRG2R="$(tjq "$TRD/out.json" roots)"; TRG2E="$(tjq "$TRD/out.json" excl)"
+# Właściciel 2026-12-18 („Tak, dołóż [.]”): niezaznaczony przodek z zaznaczonym potomkiem to [.]
+# (hdd, docs), zaznaczony częściowo to [-] (data) -- dawniej oba [-].
 if [ "$TRGRC" -eq 0 ] && has "$TRG" 'MSG: hdd/data/docs/old zaznaczony osobno; hdd/data/docs dalej pominięty.' \
+   && has "$TRG" '- [.] hdd ' && has "$TRG" '- [-] data ' && has "$TRG" '- [.] docs ' && has "$TRG" '[.] nie, coś pod nim tak' \
    && [ "$TRGR" = '["hdd/data","hdd/data/docs/old"]' ] && [ "$TRGE" = '{"hdd/data":["hdd/data/docs"],"hdd/data/docs/old":[]}' ] \
    && [ "$TRG2RC" -eq 0 ] && [ "$TRG2R" = '["hdd/data"]' ] && [ "$TRG2E" = '{"hdd/data":[]}' ]; then
     ok "tree: dataset pod pominietym (docs/old) zaznacza sie osobno, docs dalej pominiety; zdjecie wyjatku docs wchlania korzen docs/old (jedna pozycja)"

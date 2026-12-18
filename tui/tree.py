@@ -29,7 +29,8 @@ OUT:  {"action":"next"|"back", "roots":[w kolejnosci drzewa], "excl":{korzen:[po
 
 MODEL: stanem sa korzenie + wyjatki; obraz jest z nich wyliczany. Dataset jest zaznaczony, gdy
 lezy w korzeniu (lub jest nim) i nie lezy w wyjatku tego korzenia. Kratka [x] = zaznaczony i nic
-widocznego pod nim nie jest odznaczone, [ ] = odwrotnie, [-] = czesciowo albo ZAMKNIETY.
+widocznego pod nim nie jest odznaczone, [ ] = odwrotnie, [-] = zaznaczony czesciowo albo ZAMKNIETY,
+[.] = sam NIE zaznaczony, ale cos pod nim tak (B33).
 ZAMKNIETY (wlasciciel 2026-10-26, "wszystkie obecne dzieci, bez przyszlych"): zaznaczony dataset z
 dziecmi, ktorego przyszle dzieci nie wejda -- pozycja DS:no z obecnymi dziecmi (spec/wynik "closed").
 Spacja:
@@ -39,7 +40,7 @@ Spacja:
   * zaznaczony pod korzeniem r -> staje sie wyjatkiem r (odmowa przy no_exc i przy trybie atomowym);
   * odznaczony przez wyjatek e -> gdy to e, wyjatek znika (korzenie wewnatrz e wchodza w r);
     inaczej n staje sie wlasnym korzeniem, e zostaje pominiety (B33, #238);
-  * odznaczony poza korzeniami (tez [-]) -> staje sie korzeniem, korzenie pod nim znikaja.
+  * odznaczony poza korzeniami (tez [.]) -> staje sie korzeniem, korzenie pod nim znikaja.
 Cel kopii z "hide" lezacy pod nowym zasiegiem jest pomijany sam (wyjatek niewidoczny); gdy to
 niemozliwe (no_exc, tryb atomowy) -- odmowa. Klawisz S (tylko show_mode): flat <-> atomic.
 
@@ -245,7 +246,9 @@ class Tree(object):
         sub = self.nodes[n]["sub"]
         if chk[n]:
             return u"[-]" if (sub and n in self.closed) or any(not chk[s] for s in sub) else u"[x]"
-        return u"[-]" if any(chk[s] for s in sub) else u"[ ]"
+        # B33 (#238, wlasciciel 2026-12-18 „Tak, dołóż [.]”): niezaznaczony przodek z zaznaczonym
+        # potomkiem to [.], nie [-] -- [-] wygladal jak „sam dataset” i Spacja na nim brala cala pule.
+        return u"[.]" if any(chk[s] for s in sub) else u"[ ]"
 
     def need_skip(self, n):
         """Cele kopii (hide) pod n: (blad albo "", lista do pominiecia)."""
@@ -535,7 +538,7 @@ class Tree(object):
         if nd["kids"]:
             out.append((u"", _(u"Pod nim   %d datasetów") % len(nd["sub"])))
         legend = _(self.spec.get("legend") or u"") or (u"" if self.single else
-                 _(u"[x] kopiowane z potomnymi, także przyszłymi   [-] tylko obecne albo część   [ ] nie"))
+                 _(u"[x] kopiowane z potomnymi, także przyszłymi   [-] tylko obecne albo część   [.] nie, coś pod nim tak   [ ] nie"))
         if legend.strip():
             out += [(u"", u""), (u"h", _(u"Oznaczenia") if not self.single else _(u"Opis"))]
         return out, legend.strip()
@@ -738,7 +741,7 @@ class Tree(object):
         mlines = [u" " + l for l in wrap(self.msg, iw - 2)] if self.msg else [u""]
         # Legenda zawijana: po angielsku jest dłuższa niż okno (linie ciała są obcinane do iw).
         legend = _(self.spec.get("legend") or u"") or (_(u" · = sama gałąź (nic do wybrania)") if self.single
-                                                       else _(u" [x] kopiowane z potomnymi, także przyszłymi   [-] tylko obecne albo część   [ ] nie"))
+                                                       else _(u" [x] kopiowane z potomnymi, także przyszłymi   [-] tylko obecne albo część   [.] nie, coś pod nim tak   [ ] nie"))
         llines = [u" " + l for l in wrap(legend.strip(), iw - 2)] or [u""]
         if self.cols:
             # nagłówek kolumn w miejscu legendy (legenda idzie na dół, z prawdziwą ścieżką)
