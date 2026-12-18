@@ -15,7 +15,7 @@ when they change how the tool is used.
 - A package the host lacks is asked of apt: `apt-get install --print-uris` plus a HEAD request
   per file. A file the server answers 404 for blocks the install and is named. For an
   end-of-life Debian release (buster) the audit names archive.debian.org and changes nothing. An
-  apt source whose `Release` answers 404 is reported (`.list` files only).
+  apt source whose `InRelease` and `Release` both answer 404 is reported (`.list` files only).
 - Active cron lines of the old v1.x scripts (`zfs-clone-all.sh`, `zfs-prune-snapshots.sh`,
   `zincrsend.sh`, `zfs-snapshot-all.sh`) are found in root's crontab, `/etc/crontab` and
   `/etc/cron.d`, in any directory, with a count of the `automated_*` snapshots per family. This
