@@ -20,6 +20,10 @@ when they change how the tool is used.
   its own; the parent stays skipped. Before, it refused ("Zaznacz najpierw ..."), and selecting
   the parent put snapshots on empty parents. Such a relation reopened in Edit relation keeps
   that dataset; before, an unchanged save dropped it.
+- The tree marks a dataset that is not selected itself, but has something selected below it, with
+  `[.]`. `[-]` now means only a selected dataset with part of its children, or with the current
+  ones only. Before, both showed `[-]`. The legends of the copy, snapshot and restore windows
+  name `[.]`.
 
 ## [1.0.70] — 2026-12-18
 
