@@ -1108,3 +1108,7 @@ Słowo właściciela 17.12: „Tak, przygotuj zmianę procedury bez ship.sh i be
 ## 2026-12-18 -- #S4: `growth-known diagnose` powyżej 2 GiB (REV-20261218-B32)
 
 Słowo właściciela 18.12: „Tak, rób B32” (zgłoszenie #S4 z hosta produkcyjnego na 1.0.69).
+
+## 2026-12-18 -- wydanie 1.0.70 (REV-20261218-B32)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B32 b7372ba6 (#1751). Wydanie: `growth-known diagnose` dla pary powyżej 2 GiB (pełna liczba zamiast zapisu wykładniczego mawk), czasownik, który się wywróci, kończy skrypt kodem błędu zamiast biegu `--plan`.
