@@ -603,19 +603,31 @@ beep_ask() {   # -> BEEP; 1 = Wstecz
         wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --msgbox "$(T 'Pisk działa tylko z ustawioną „Wymianą dysku”.')" 8 "$W"
         return 0
     fi
-    _b="$BEEP"; [ "$_b" = yes ] && _b="tak"
+    # B34 (#241, właściciel 2026-12-18 u klienta: „beep albo nie beep -- po co jakieś gmatwanki”):
+    # wybór Tak/Nie, godziny tylko jako trzecia pozycja. O głośniku okno nie mówi: plan
+    # add-replica pisze BEEP:, gdy host nie umie piszczeć, a --install go ustawia (#R1).
+    local _d
+    case "$BEEP" in '') _d=nie ;; yes) _d=tak ;; *) _d=godz ;; esac
     while :; do
-        wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-           --inputbox "$(T 'Serwer piszczy (głośnik w obudowie) przy każdym biegu monitora (domyślnie co kwadrans), gdy dysk zalega w slocie dłużej niż „Wymiana dysku”.\nTylko pon-pt w podanych godzinach. Mail przychodzi zawsze.\nGodziny HH-HH (np. 08-16), „tak” = 08-16, puste = wyłączony.\nBez głośnika na hoście: deploy.sh --enable-beep.')" 13 "$W" "$_b" || return 1
-        _b="${WT_OUT// /}"
-        case "$_b" in
-            '') BEEP=""; return 0 ;;
-            tak|yes) BEEP=yes; return 0 ;;
+        wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$_d" \
+           --menu "$(T 'Piszczeć, gdy dysk zalega w slocie dłużej niż „Wymiana dysku”?\nMail przychodzi zawsze.')" 12 "$W" 3 \
+           nie "$(T 'Nie')" \
+           tak "$(T 'Tak (pon-pt, 08-16)')" \
+           godz "$(T 'Tak, w innych godzinach…')" || return 1
+        case "$WT_OUT" in
+            nie) BEEP=""; return 0 ;;
+            tak) BEEP=yes; return 0 ;;
         esac
-        if [[ "$_b" =~ ^([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$ ]] && [ "$((10#${_b%-*}))" -lt "$((10#${_b#*-}))" ]; then
-            BEEP="$_b"; return 0
-        fi
-        wt --title "$(T 'Zła wartość')" --msgbox "$(T 'Podaj godziny HH-HH (np. 08-16, początek przed końcem), „tak” albo zostaw puste.')" 8 "$W"
+        _b="$BEEP"; case "$_b" in ''|yes) _b=08-16 ;; esac
+        while wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+                 --inputbox "$(T 'Godziny pisku, pon-pt: HH-HH (np. 07-15).')" 9 "$W" "$_b"; do
+            _b="${WT_OUT// /}"
+            if [[ "$_b" =~ ^([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$ ]] && [ "$((10#${_b%-*}))" -lt "$((10#${_b#*-}))" ]; then
+                BEEP="$_b"; return 0
+            fi
+            wt --title "$(T 'Zła wartość')" --msgbox "$(T 'Podaj godziny HH-HH (np. 08-16), początek przed końcem.')" 8 "$W"
+        done
+        _d=godz    # Wstecz z godzin -> znów wybór
     done
 }
 one_allows() {   # <krok> -> 0, gdy krok należy do pozycji wybranej z listy
@@ -1096,6 +1108,9 @@ PYEOF
                    --yesno "$(T 'Uruchamiać kopię także po podłączeniu dysku tej repliki?\n\nTak: podłączony dysk -- kopia minutę po podłączeniu (czas na wyjęcie złego dysku),\npotem dalej wg harmonogramu.\nNie: tylko wg harmonogramu. Inny dysk -- nic się nie dzieje.')" 12 "$W"; then ONINS=yes; else ONINS=no; fi
             fi
             rot_ask || continue
+            # B34 (#240, właściciel 2026-12-18: „nie było w GUI tego ustawienia”): pisk pytany
+            # zaraz po wymianie -- dawniej tylko z karty zmiany istniejącej repliki.
+            if [ -n "$ROT" ]; then beep_ask || continue; fi
         fi
         trig_calc
         step=6 ;;
