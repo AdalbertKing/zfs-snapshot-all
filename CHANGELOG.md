@@ -6,6 +6,21 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### GUI: the family window says what each answer does; a leaf under a skipped parent (REV-20261218-B33)
+
+- New relation, window "Migawki naszej rodziny już są na źródle": the answers name their effect.
+  "Przejmij" goes on making the same snapshots and prunes the old ones by retention. "Tylko
+  kopiuj" (a copy) creates and deletes nothing on the source. "Osobna rodzina obok" (snapshots on
+  a remote host) leaves the other family alone. The old words ("resztki", "przyjmuję") read the
+  other way round.
+- A local relation that only makes snapshots (no copy) now asks too when the source already has
+  snapshots of our family. It has one answer, take over, and the plan says so (`PRZEJĘTE`).
+  Before, the old snapshots went into its retention without a word.
+- The dataset tree (new relation and Edit relation) selects a dataset under a skipped parent on
+  its own; the parent stays skipped. Before, it refused ("Zaznacz najpierw ..."), and selecting
+  the parent put snapshots on empty parents. Such a relation reopened in Edit relation keeps
+  that dataset; before, an unchanged save dropped it.
+
 ## [1.0.70] — 2026-12-18
 
 ### `growth-known diagnose` on a pair over 2 GiB (REV-20261218-B32)
