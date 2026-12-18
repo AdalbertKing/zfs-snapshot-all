@@ -285,7 +285,40 @@ log() { echo ">>> $*"; }
 # above it (every such call in this file follows another warn), so it is printed
 # but not counted: --check-only said "2 issue(s)" for one stuck mail queue
 # (first install, 2026-11-04).
-warn() { echo "!!! $*" >&2; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)) ;; esac; }
+# warn stays one line: test/alertmail and others take it from this file with grep.
+warn() { echo "!!! $*" >&2; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)); ! declare -F audit_note >/dev/null || audit_note "$*" ;; esac; }
+# B35 (#233, a fresh host 2026-12-18: "audit found 29 issue(s)" mixed what blocks the install
+# with what the install creates): each counted warn has a kind, set by the wrappers below.
+# A plain warn is "to look at"; its first line is listed again in the audit's last lines.
+audit_note() {
+    case "${AUDIT_KIND:-look}" in
+        fix)   AUDIT_FIX=$((AUDIT_FIX + 1)) ;;
+        block) AUDIT_BLOCK_LIST="${AUDIT_BLOCK_LIST}$*"$'\n' ;;
+        found) AUDIT_FOUND_LIST="${AUDIT_FOUND_LIST}$*"$'\n' ;;
+        *)     AUDIT_LOOK_LIST="${AUDIT_LOOK_LIST}$*"$'\n' ;;
+    esac
+}
+AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""
+# warn_fix: what a run without --check-only creates or repairs by itself (packages, links,
+# config files, cron lines, directories). warn_block: what stops the install until a person
+# fixes it. warn_found: a state of this host the package did not make (decide, nothing breaks).
+warn_fix()   { AUDIT_KIND=fix warn "$@"; }
+warn_block() { AUDIT_KIND=block warn "$@"; }
+warn_found() { AUDIT_KIND=found warn "$@"; }
+# The audit's last lines: the count split by what to do (#233). The first line is as before.
+audit_summary() {
+    local n
+    _alist() { printf '%s' "$1" | grep . | sed 's/^ */!!!       /' >&2; }
+    echo "!!! audit found $PROBLEMS issue(s) on $(hostname -s 2>/dev/null || hostname):" >&2
+    n="$(printf '%s' "$AUDIT_BLOCK_LIST" | grep -c .)"
+    [ "$n" -eq 0 ] || { echo "!!!   $n BLOCK the install -- a person fixes these first:" >&2; _alist "$AUDIT_BLOCK_LIST"; }
+    [ "$AUDIT_FIX" -eq 0 ] || echo "!!!   $AUDIT_FIX the install creates or repairs by itself (${NOCHECK_HINT:-}): packages, links, config, cron lines" >&2
+    n="$(printf '%s' "$AUDIT_FOUND_LIST" | grep -c .)"
+    [ "$n" -eq 0 ] || { echo "!!!   $n found on this host, not made by the package -- decide:" >&2; _alist "$AUDIT_FOUND_LIST"; }
+    n="$(printf '%s' "$AUDIT_LOOK_LIST" | grep -c .)"
+    [ "$n" -eq 0 ] || { echo "!!!   $n to look at:" >&2; _alist "$AUDIT_LOOK_LIST"; }
+    return 0
+}
 die() { echo "FATAL: $*" >&2; exit 1; }
 
 CHECK_ONLY=0
@@ -5503,6 +5536,142 @@ log "Phase 1: dependencies"
 #   optional     -- degrades a feature, not the core; missing => warning
 #
 MISSING_OPTIONAL=""
+MISSING_PKGS=""
+
+# B35 (#232-#235, a fresh PVE 6.4 / Debian 10 host 2026-12-18): what --check-only did not see.
+# The paths are variables so test/install/run.sh can point the functions at a fixture.
+PVE_DIR=/etc/pve
+APT_LISTS_DIR=/var/lib/apt/lists
+APT_SOURCES=/etc/apt/sources.list
+APT_SOURCES_D=/etc/apt/sources.list.d
+OS_RELEASE=/etc/os-release
+CRON_SYS_FILES="/etc/crontab /etc/cron.d"
+
+# url_status <url> -> the HTTP status of a HEAD request; "000" = no answer; empty = no curl/wget.
+url_status() {
+    local s
+    if command -v curl >/dev/null 2>&1; then
+        s="$(curl -s -o /dev/null -I -L --max-time 10 -w '%{http_code}' "$1" 2>/dev/null)"
+        printf '%s' "${s:-000}"
+    elif command -v wget >/dev/null 2>&1; then
+        s="$(wget --spider -S -T 10 -t 1 "$1" 2>&1 | awk '/^ *HTTP\/[0-9.]+ [0-9]+/ { c = $2 } END { print c + 0 }')"
+        [ "$s" = 0 ] && s=000
+        printf '%s' "$s"
+    fi
+}
+
+# #232: a package apt cannot fetch blocks the install, and the audit called it plain "missing".
+# Old lists still name a candidate (buster: lists from 2023, the files 404 since the release
+# moved to archive.debian.org), so the files themselves are asked for, not the lists.
+audit_apt_reach() {
+    [ -n "${MISSING_PKGS// /}" ] || return 0
+    command -v apt-get >/dev/null 2>&1 || return 0
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        log "  cannot ask whether apt can fetch:$MISSING_PKGS (no curl or wget on this host)"
+        return 0
+    fi
+    local uris u st gone="" none="" n=0 code newest age
+    # $MISSING_PKGS: package names from check_dep's own literals, split on purpose.
+    # shellcheck disable=SC2086
+    if ! uris="$(LC_ALL=C apt-get install --print-uris -qq -y $MISSING_PKGS 2>&1)"; then
+        warn_block "apt has no candidate for some of:$MISSING_PKGS -- $(printf '%s\n' "$uris" | grep -m1 '^E:')"
+        return 0
+    fi
+    local other=0
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        # Debian 13 names its files mirror+file:... (a mirror list): no URL to ask (lab, 2026-12-18).
+        case "$u" in http://*|https://*) ;; *) other=$((other + 1)); continue ;; esac
+        n=$((n + 1))
+        st="$(url_status "$u")"
+        case "$st" in
+            2??|3??) ;;
+            404|410) gone="$gone$u"$'\n' ;;
+            *)       none="$none $u ($st)" ;;
+        esac
+    done < <(printf '%s\n' "$uris" | sed -n "s/^'\([^']*\)'.*/\1/p")
+    [ "$other" -eq 0 ] || log "  $other package file(s) of:$MISSING_PKGS come from a mirror list, not a URL -- not asked"
+    [ -z "$none" ] || warn "  apt's server did not answer for:$none -- whether these packages can be fetched is unknown"
+    if [ -z "$gone" ]; then
+        [ "$n" -eq 0 ] || [ -n "$none" ] || log "  apt can fetch all $n file(s) of:$MISSING_PKGS"
+        return 0
+    fi
+    warn_block "apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n package file(s) -- the server answers 404, so the install stops at the packages:"
+    printf '%s' "$gone" | while IFS= read -r u; do warn "    $u"; done
+    newest="$(find "$APT_LISTS_DIR" -maxdepth 1 -name '*Release' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)"
+    newest="${newest%.*}"
+    if [ -n "$newest" ]; then
+        age=$(( ($(date +%s) - newest) / 86400 ))
+        [ "$age" -le 30 ] || warn "    the package lists are $age days old (no apt-get update since): they still name files the server no longer has"
+    fi
+    code="$(awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2 }' "$OS_RELEASE" 2>/dev/null)"
+    if [ -n "$code" ] && [ "$(url_status "http://archive.debian.org/debian/dists/$code/Release")" = 200 ]; then
+        warn "    Debian $code is end-of-life: its packages are on archive.debian.org. Point the Debian lines of"
+        warn "    $APT_SOURCES at http://archive.debian.org/debian (security: http://archive.debian.org/debian-security),"
+        warn "    run apt-get update, then check again. Nothing was changed."
+    fi
+    audit_apt_sources
+}
+
+# #232: a configured apt source that answers 404 (Proxmox's repositories of an old release).
+# 401 (the enterprise repository without a subscription) is not reported: it exists.
+audit_apt_sources() {
+    local f uri suite seen=" " st
+    for f in "$APT_SOURCES" "$APT_SOURCES_D"/*.list; do
+        [ -f "$f" ] || continue
+        while read -r uri suite; do
+            case "$uri" in http://*|https://*) ;; *) continue ;; esac
+            case "$seen" in *" $uri|$suite "*) continue ;; esac
+            seen="$seen$uri|$suite "
+            st="$(url_status "${uri%/}/dists/$suite/InRelease")"
+            [ "$st" = 404 ] || continue
+            st="$(url_status "${uri%/}/dists/$suite/Release")"
+            [ "$st" = 404 ] && warn_found "apt source $uri $suite ($f) answers 404 -- apt-get update fails on it; remove it or point it elsewhere"
+        done < <(sed -e 's/#.*//' -e 's/\[[^]]*\]//' "$f" | awk '$1 == "deb" { print $2, $3 }')
+    done
+}
+
+# #235: Proxmox state the package did not make: a node directory left after a node was removed,
+# and an enabled replication job whose target is no node of this cluster. Read only.
+audit_pve_leftovers() {
+    [ -d "$PVE_DIR/nodes" ] || return 0
+    local me nodes="" d n j t
+    me="$(hostname -s 2>/dev/null || hostname)"
+    [ -r "$PVE_DIR/corosync.conf" ] && nodes="$(awk '/^[[:space:]]+name:[[:space:]]/ { print $2 }' "$PVE_DIR/corosync.conf")"
+    [ -n "$nodes" ] || nodes="$me"
+    for d in "$PVE_DIR"/nodes/*/; do
+        [ -d "$d" ] || continue
+        n="${d%/}"; n="${n##*/}"
+        grep_q -xF -- "$n" <<<"$nodes" \
+            || warn_found "$PVE_DIR/nodes/$n: no node of this cluster has that name (left after a node was removed?)"
+    done
+    command -v pvesr >/dev/null 2>&1 || return 0
+    while read -r j t; do
+        t="${t#local/}"
+        grep_q -xF -- "$t" <<<"$nodes" \
+            || warn_found "replication job $j (pvesr) targets '$t', which is no node of this cluster -- it fails at every run; pvesr disable $j or pvesr delete $j"
+    done < <(pvesr list 2>/dev/null | awk 'NR > 1 && $NF == "yes" { print $1, $2 }')
+}
+
+# #234: the old snapshot scripts (v1.x) use the same automated_<tier>_ prefixes. Run beside the
+# package, two sets make and prune one family, and a relation's keep prunes the old ones too.
+# --move-old knew only $DIR; their cron lines are found wherever the scripts lie.
+OLD_SET_RE='(^|[/[:space:]])(zfs-clone-all|zfs-prune-snapshots|zincrsend|zfs-snapshot-all)\.sh([[:space:]]|$)'
+audit_old_set() {
+    local hits f c p
+    # shellcheck disable=SC2086
+    hits="$( { crontab -u root -l 2>/dev/null
+               for f in $CRON_SYS_FILES; do
+                   if [ -d "$f" ]; then cat "$f"/* 2>/dev/null; elif [ -f "$f" ]; then cat "$f"; fi
+               done; } | grep -v '^[[:space:]]*#' | grep -E "$OLD_SET_RE")"
+    [ -n "$hits" ] || return 0
+    warn_found "the old snapshot scripts (v1.x) still run from cron -- beside the package two sets make and prune the same automated_* snapshots; turn these lines off before the first relation:"
+    printf '%s\n' "$hits" | while IFS= read -r f; do warn "    $f"; done
+    command -v zfs >/dev/null 2>&1 || return 0
+    while read -r c p; do
+        warn "    $p* now: $c snapshot(s) -- a relation over them prunes them to its keep, the old ones too"
+    done < <(zfs list -H -t snapshot -o name 2>/dev/null | sed -n 's/.*@\(automated_[a-z]*_\).*/\1/p' | sort | uniq -c)
+}
 
 # check_dep <command> <apt-package> <severity> <why>
 check_dep() {
@@ -5515,10 +5684,11 @@ check_dep() {
 
     if [ "$CHECK_ONLY" -eq 1 ]; then
         case "$sev" in
-            required) warn "  [MISSING] $cmd (apt: $pkg) -- REQUIRED: $why" ;;
-            *)        warn "  [missing] $cmd (apt: $pkg) -- $why" ;;
+            required) warn_fix "  [MISSING] $cmd (apt: $pkg) -- REQUIRED: $why" ;;
+            *)        warn_fix "  [missing] $cmd (apt: $pkg) -- $why" ;;
         esac
         MISSING_OPTIONAL="$MISSING_OPTIONAL $cmd"
+        MISSING_PKGS="$MISSING_PKGS $pkg"    # B35 (#232): audit_apt_reach asks if apt can fetch them
         return 1
     fi
 
@@ -5568,8 +5738,9 @@ awk_posix_classes_ok() {
 }
 if command -v awk >/dev/null 2>&1 && ! awk_posix_classes_ok; then
     if [ "$CHECK_ONLY" -eq 1 ]; then
-        warn "  [BROKEN]  awk ($(readlink -f "$(command -v awk)" 2>/dev/null)) does not match POSIX character classes ([[:space:]]) -- REQUIRED: gen-cron and the engines read every config and listing with them (apt: gawk)"
+        warn_fix "  [BROKEN]  awk ($(readlink -f "$(command -v awk)" 2>/dev/null)) does not match POSIX character classes ([[:space:]]) -- REQUIRED: gen-cron and the engines read every config and listing with them (apt: gawk)"
         MISSING_OPTIONAL="$MISSING_OPTIONAL awk-posix"
+        MISSING_PKGS="$MISSING_PKGS gawk"
     else
         log "  [broken]  awk does not match POSIX character classes ([[:space:]]) -- installing 'gawk'"
         apt_install_with_fallback gawk >/dev/null 2>&1 || true
@@ -5636,7 +5807,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         [ -n "$d" ] && warn "checkout has local modifications -- 'git pull --ff-only' will fail:
 $d"
     else
-        warn "no git checkout at $REPO_DIR -- run $NOCHECK_HINT to create it"
+        warn_fix "no git checkout at $REPO_DIR -- run $NOCHECK_HINT to create it"
     fi
 else
 
@@ -5716,7 +5887,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ -r "$SETTINGS_FILE" ]; then
         log "settings present: $SETTINGS_FILE"
     else
-        warn "no $SETTINGS_FILE -- run $NOCHECK_HINT to write the documented default"
+        warn_fix "no $SETTINGS_FILE -- run $NOCHECK_HINT to write the documented default"
     fi
 elif settings_write_default "$SETTINGS_FILE"; then
     log "wrote $SETTINGS_FILE (all keys commented -- built-in defaults in force)"
@@ -5747,7 +5918,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ "$(readlink "$CMD_LINK" 2>/dev/null)" = "$REPO_DIR/zfs-backup.sh" ]; then
         log "command link present: $CMD_LINK -> $REPO_DIR/zfs-backup.sh"
     else
-        warn "no command link $CMD_LINK -> $REPO_DIR/zfs-backup.sh -- run $NOCHECK_HINT to create it"
+        warn_fix "no command link $CMD_LINK -> $REPO_DIR/zfs-backup.sh -- run $NOCHECK_HINT to create it"
     fi
 elif [ -e "$CMD_LINK" ] && [ ! -L "$CMD_LINK" ]; then
     warn "$CMD_LINK exists and is not a link -- left exactly as it is; the command is $REPO_DIR/zfs-backup.sh"
@@ -5922,19 +6093,19 @@ cron_lock_files_audit() {   # <lock dir> <expected group>  -> 0 all usable, 1 no
     # Named separately: "wrong group" and "not group-writable" have different
     # causes and the operator reads this to decide whether something else is
     # also misconfigured.
-    [ -n "$bad_grp" ] && warn "  lock files in the WRONG GROUP (expected $grp):$bad_grp -- the delegated account is not in that group, so it cannot open them whatever the mode says."
-    [ -n "$bad_mode" ] && warn "  lock files NOT group-writable:$bad_mode -- whichever identity did not create them cannot write that crontab at all."
-    warn "  a run $NOCHECK_HINT repairs this."
+    [ -n "$bad_grp" ] && AUDIT_KIND=fix warn "  lock files in the WRONG GROUP (expected $grp):$bad_grp -- the delegated account is not in that group, so it cannot open them whatever the mode says."
+    [ -n "$bad_mode" ] && AUDIT_KIND=fix warn "  lock files NOT group-writable:$bad_mode -- whichever identity did not create them cannot write that crontab at all."
+    AUDIT_KIND=fix warn "  a run $NOCHECK_HINT repairs this."
     return 1
 }
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    getent group "$ALERT_GROUP" >/dev/null || warn "  group $ALERT_GROUP missing -- a delegated account could not queue alerts"
+    getent group "$ALERT_GROUP" >/dev/null || warn_fix "  group $ALERT_GROUP missing -- a delegated account could not queue alerts"
 
     if [ -d "$ALERT_SHARED_DIR" ]; then
         log "  $ALERT_SHARED_DIR present ($(stat -c '%a %U:%G' "$ALERT_SHARED_DIR"))"
     else
-        warn "  $ALERT_SHARED_DIR missing -- alert queue would fall back to a root-only path"
+        warn_fix "  $ALERT_SHARED_DIR missing -- alert queue would fall back to a root-only path"
     fi
     # REV-20260803-035: lib-cron.sh's lock directory needs the identical
     # treatment and for the identical reason -- root and the delegated account
@@ -5944,7 +6115,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         log "  $CRON_LOCK_DIR present ($(stat -c '%a %U:%G' "$CRON_LOCK_DIR"))"
         cron_lock_files_audit "$CRON_LOCK_DIR" "$ALERT_GROUP"
     else
-        warn "  $CRON_LOCK_DIR missing -- lib-cron.sh would refuse every crontab write until this is created"
+        warn_fix "  $CRON_LOCK_DIR missing -- lib-cron.sh would refuse every crontab write until this is created"
     fi
     # REV-20261206-B03: the inventory directory and its lock, by lib-cron's own rules.
     if [ -d "$CRON_INVENTORY_DIR" ]; then
@@ -5952,7 +6123,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         cron_inv_dir_safe || warn "  $CRON_ERR"
         cron_lock_files_audit "$CRON_INVENTORY_DIR" "$ALERT_GROUP"
     else
-        warn "  $CRON_INVENTORY_DIR missing -- a delegated account's install of a new job refuses until deploy.sh creates it"
+        warn_fix "  $CRON_INVENTORY_DIR missing -- a delegated account's install of a new job refuses until deploy.sh creates it"
     fi
 else
     getent group "$ALERT_GROUP" >/dev/null || { groupadd --system "$ALERT_GROUP" && log "created group $ALERT_GROUP"; }
@@ -6105,7 +6276,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ -r "$ALERT_CONF" ]; then
         log "  $ALERT_CONF present (mode: $(sed -n 's/^ZFS_ALERT_MODE=\([a-z]*\).*/\1/p' "$ALERT_CONF" | head -1))"
     else
-        warn "  $ALERT_CONF missing -- alerting falls back to built-in defaults (daily)"
+        warn_fix "  $ALERT_CONF missing -- alerting falls back to built-in defaults (daily)"
     fi
 elif [ -e "$ALERT_CONF" ]; then
     log "$ALERT_CONF exists -- NOT overwritten (it is yours to edit; current mode: $(sed -n 's/^ZFS_ALERT_MODE=\([a-z]*\).*/\1/p' "$ALERT_CONF" | head -1))"
@@ -6212,7 +6383,7 @@ fi
 LOGROTATE_CONF="/etc/logrotate.d/zfs-snapshot-all"
 LOGROTATE_MARKER="# zfs-snapshot-all logrotate v1"
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    if [ -f "$LOGROTATE_CONF" ]; then log "  $LOGROTATE_CONF present"; else warn "  $LOGROTATE_CONF missing -- cron.log grows without bound"; fi
+    if [ -f "$LOGROTATE_CONF" ]; then log "  $LOGROTATE_CONF present"; else warn_fix "  $LOGROTATE_CONF missing -- cron.log grows without bound"; fi
 elif [ -e "$LOGROTATE_CONF" ] && grep -qF "$LOGROTATE_MARKER" "$LOGROTATE_CONF" 2>/dev/null; then
     log "$LOGROTATE_CONF already current, leaving it alone"
 else
@@ -6284,11 +6455,11 @@ host_script_ensure() {   # <name> <target> <mode> <what is lost without it> <wha
     fi
     if [ "$CHECK_ONLY" -eq 1 ]; then
         if [ ! -e "$target" ]; then
-            warn "  $target missing -- $missing"
+            AUDIT_KIND=fix warn "  $target missing -- $missing"
         elif [ "$current" -eq 1 ]; then
             log "  $target present (current)"
         else
-            warn "  $target present but not the checkout's copy ($outdated) -- re-run $NOCHECK_HINT to upgrade"
+            AUDIT_KIND=fix warn "  $target present but not the checkout's copy ($outdated) -- re-run $NOCHECK_HINT to upgrade"
         fi
         return 0
     fi
@@ -6420,9 +6591,9 @@ _sched_digest="$(settings_time_to_cron "$(settings_get alerts.digest_time 07:00)
 DIGEST_LINE="${_sched_digest:-0 7 * * *} $DIGEST_SCRIPT 2>>/root/scripts/cron.log"
 if [ "$CHECK_ONLY" -eq 1 ]; then
     if ! crontab -l 2>/dev/null | grep_q -F "$DIGEST_SCRIPT"; then
-        warn "digest cron line MISSING -- findings would queue forever and nobody would ever be told"
+        warn_fix "digest cron line MISSING -- findings would queue forever and nobody would ever be told"
     elif ! crontab -l 2>/dev/null | sed -n "/^# BEGIN $CRON_HOST_BLOCK/,/^# END $CRON_HOST_BLOCK/p" | grep_q -F "$DIGEST_SCRIPT"; then
-        warn "digest cron line is present but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block, keeping its current schedule"
+        warn_fix "digest cron line is present but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block, keeping its current schedule"
     else
         log "digest cron line already in the '$CRON_HOST_BLOCK' block"
     fi
@@ -6490,7 +6661,7 @@ log "Phase 5: auto-pull cron line (keeps this host's copy in sync with GitHub)"
 UPDATE_CONTROL_SRC="$REPO_DIR/update-control.sh"
 UPDATE_CONTROL_DEPLOYED=0
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    [ -x "$DEPLOYED_UPDATE_CONTROL" ] || warn "update-control.sh not yet deployed to $DEPLOYED_UPDATE_CONTROL -- re-run $NOCHECK_HINT so rollback stays enforced across a future version-boundary rollback (REV-20260730-001 F1)"
+    [ -x "$DEPLOYED_UPDATE_CONTROL" ] || warn_fix "update-control.sh not yet deployed to $DEPLOYED_UPDATE_CONTROL -- re-run $NOCHECK_HINT so rollback stays enforced across a future version-boundary rollback (REV-20260730-001 F1)"
 elif [ -r "$UPDATE_CONTROL_SRC" ]; then
     if ensure_update_state_dir; then
         _uc_tmp=$(mktemp "$UPDATE_STATE_DIR/.tmp.XXXXXX" 2>/dev/null)
@@ -6561,11 +6732,11 @@ if [ "$_match_count" -eq 1 ] && [ "$_exact_count" -eq 1 ] && [ "$_in_block" -eq 
     log "auto-update cron line already current, in the '$CRON_HOST_BLOCK' block, leaving it alone"
 elif [ "$CHECK_ONLY" -eq 1 ]; then
     if [ "$_match_count" -eq 0 ]; then
-        warn "auto-update cron line MISSING -- this host would never pick up updates"
+        warn_fix "auto-update cron line MISSING -- this host would never pick up updates"
     elif [ "$_match_count" -eq 1 ] && [ "$_exact_count" -eq 1 ]; then
-        warn "auto-update cron line is present and current but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block"
+        warn_fix "auto-update cron line is present and current but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block"
     else
-        warn "auto-update cron line needs normalization ($_match_count matching line(s) found, $_exact_count already exact) -- re-run $NOCHECK_HINT. Its rollback point is overwritten hourly if it is still the old bare-pull form, see REV-20260729-003."
+        warn_fix "auto-update cron line needs normalization ($_match_count matching line(s) found, $_exact_count already exact) -- re-run $NOCHECK_HINT. Its rollback point is overwritten hourly if it is still the old bare-pull form, see REV-20260729-003."
     fi
 else
     # Every matching line (old shapes, duplicates of the current shape, or a
@@ -6661,9 +6832,9 @@ _sched_cap="$(settings_time_to_cron "$(settings_get capacity.check_time 08:00)" 
 CAPACITY_LINE="${_sched_cap:-0 8 * * *} $CAPACITY_SCRIPT 2>>/root/scripts/cron.log"
 if [ "$CHECK_ONLY" -eq 1 ]; then
     if ! crontab -l 2>/dev/null | grep_q -F "$CAPACITY_SCRIPT"; then
-        warn "capacity-check cron line MISSING -- no early warning before a pool fills up"
+        warn_fix "capacity-check cron line MISSING -- no early warning before a pool fills up"
     elif ! crontab -l 2>/dev/null | sed -n "/^# BEGIN $CRON_HOST_BLOCK/,/^# END $CRON_HOST_BLOCK/p" | grep_q -F "$CAPACITY_SCRIPT"; then
-        warn "capacity-check cron line is present but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block, keeping its current schedule"
+        warn_fix "capacity-check cron line is present but LOOSE, outside the '$CRON_HOST_BLOCK' block -- a plain run adopts it into the block, keeping its current schedule"
     else
         log "capacity-check cron line already in the '$CRON_HOST_BLOCK' block"
     fi
@@ -6695,7 +6866,7 @@ GUARD_LINE="*/15 * * * * $GUARD_SCRIPT 2>>/root/scripts/cron.log"
 if [ "$CHECK_ONLY" -eq 1 ]; then
     crontab -l 2>/dev/null | grep_q -F "$GUARD_SCRIPT" \
         && log "capacity-guard cron line present" \
-        || warn "capacity-guard cron line MISSING -- the guard cannot run even when turned on"
+        || warn_fix "capacity-guard cron line MISSING -- the guard cannot run even when turned on"
 elif cron_block_adopt_line root "$CRON_HOST_BLOCK" "$GUARD_SCRIPT" "$GUARD_LINE" "$CRON_HOST_TAIL"; then
     if [ "${CRON_CHANGED:-0}" -eq 0 ]; then log "capacity-guard cron line already in the '$CRON_HOST_BLOCK' block"
     elif [ "${CRON_ADOPTED:-0}" -gt 0 ]; then log "moved capacity-guard cron line into the '$CRON_HOST_BLOCK' block (schedule unchanged)"
@@ -6716,7 +6887,7 @@ GROWTH_LINE="23 * * * * $GROWTH_SCRIPT 2>>/root/scripts/cron.log"
 if [ "$CHECK_ONLY" -eq 1 ]; then
     crontab -l 2>/dev/null | grep_q -F "$GROWTH_SCRIPT" \
         && log "growth-guard cron line present" \
-        || warn "growth-guard cron line MISSING -- the growth alarm cannot run even when turned on"
+        || warn_fix "growth-guard cron line MISSING -- the growth alarm cannot run even when turned on"
 elif cron_block_adopt_line root "$CRON_HOST_BLOCK" "$GROWTH_SCRIPT" "$GROWTH_LINE" "$CRON_HOST_TAIL"; then
     if [ "${CRON_CHANGED:-0}" -eq 0 ]; then log "growth-guard cron line already in the '$CRON_HOST_BLOCK' block"
     elif [ "${CRON_ADOPTED:-0}" -gt 0 ]; then log "moved growth-guard cron line into the '$CRON_HOST_BLOCK' block (schedule unchanged)"
@@ -6730,19 +6901,24 @@ log "===================================================================="
 log "Dependency summary"
 log "===================================================================="
 if [ -n "$MISSING_OPTIONAL" ]; then
-    warn "still missing:$MISSING_OPTIONAL"
+    warn_fix "still missing:$MISSING_OPTIONAL"
     case "$MISSING_OPTIONAL" in
-        *zstd*) warn "  zstd is the DEFAULT compressor -- every cron line using -z will FAIL on this host until it is installed, or you must pass -g to force pigz instead" ;;
+        *zstd*) warn_fix "  zstd is the DEFAULT compressor -- every cron line using -z will FAIL on this host until it is installed, or you must pass -g to force pigz instead" ;;
     esac
     case "$MISSING_OPTIONAL" in
-        *mail*) warn "  without 'mail' this host can run backups but cannot TELL YOU when one breaks -- fix before relying on it unattended" ;;
+        *mail*) warn_fix "  without 'mail' this host can run backups but cannot TELL YOU when one breaks -- fix before relying on it unattended" ;;
     esac
     case "$MISSING_OPTIONAL" in
-        *ssh*)  warn "  without ssh only local (same-host) jobs will work" ;;
+        *ssh*)  warn_fix "  without ssh only local (same-host) jobs will work" ;;
     esac
 else
     log "all dependencies present"
 fi
+# B35 (#232, #234, #235): can apt fetch what is missing; old v1.x scripts in cron; Proxmox
+# leftovers. The old-set check runs on an install too -- it is about to start the second set.
+[ "$CHECK_ONLY" -eq 1 ] && audit_apt_reach
+audit_old_set
+[ "$CHECK_ONLY" -eq 1 ] && audit_pve_leftovers
 if [ "$PHASES_QUIET_ON" = 1 ]; then
     trap - EXIT
     phases_unquiet
@@ -8643,7 +8819,7 @@ elif [ "$CHECK_ONLY" -eq 1 ]; then
         # Point c: a pull line from before 2026-11-04 does not see root's update hold.
         crontab -u "$BACKUP_USER" -l 2>/dev/null | grep -F "/home/$BACKUP_USER/zfs-snapshot-all && git pull" | grep_q -F "$UPDATE_HOLD_MARKER"             || warn "  $BACKUP_USER's auto-pull line does not check $UPDATE_HOLD_MARKER -- a held host would still pull this account (re-run $NOCHECK_HINT)"
     else
-        warn "  account $BACKUP_USER does not exist -- re-run $NOCHECK_HINT to create it"
+        warn_fix "  account $BACKUP_USER does not exist -- re-run $NOCHECK_HINT to create it"
     fi
 elif [ "$CREATE_ACCOUNT" -eq 0 ] && ! id "$BACKUP_USER" >/dev/null 2>&1; then
     log "no delegated account to maintain -- skipping"
@@ -8975,7 +9151,7 @@ fi
 # has already been done.
 if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ "$PROBLEMS" -gt 0 ]; then
-        warn "audit found $PROBLEMS issue(s) on $(hostname -s 2>/dev/null || hostname)"
+        audit_summary
         exit 1
     fi
     log "audit clean on $(hostname -s 2>/dev/null || hostname)"

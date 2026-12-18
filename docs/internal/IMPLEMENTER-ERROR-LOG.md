@@ -2414,6 +2414,11 @@ Swapping `sed` for `perl` does not change what the rule forbids.
 **Rule.** R16.4 covers any in-place rewrite of code by a shell tool (`sed -i`, `perl -pi`, `awk`
 with a redirect, `ed`): each change goes through the Edit tool, however many there are.
 
+**Repeat, same day (B35).** After CI went red, I fixed three `deploy.sh` lines, two `grep_q`
+lines and two lines of `test/install/run.sh` with one `sed -i` command. The diff was right
+(`bash -n`, a grep count). It is the same cause: a batch of small mechanical fixes after a red CI
+looked like one substitution. The rule is not being applied, it is not missing.
+
 ### E182 — a STAN Pull Request of its own after two releases; `sed -i` and a heredoc on B31 (2026-12-17, R3, R16.4, repeat)
 
 **Genesis.** After 1.0.68 (#1742) and 1.0.69 (#1748) I opened a separate Pull Request that only

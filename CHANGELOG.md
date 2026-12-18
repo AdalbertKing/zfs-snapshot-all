@@ -6,6 +6,25 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### `install.sh --check`: what blocks, what the install makes, what was found (REV-20261218-B35)
+
+- The audit's last lines split its count. They list what blocks the install, count what the
+  install creates or repairs by itself, and list what was found on the host and what to look
+  at. Before, one number ("audit found 29 issue(s)") mixed a missing package that apt installs
+  with one apt cannot fetch. The first line and the exit code are unchanged.
+- A package the host lacks is asked of apt: `apt-get install --print-uris` plus a HEAD request
+  per file. A file the server answers 404 for blocks the install and is named. For an
+  end-of-life Debian release (buster) the audit names archive.debian.org and changes nothing. An
+  apt source whose `InRelease` and `Release` both answer 404 is reported (`.list` files only).
+- Active cron lines of the old v1.x scripts (`zfs-clone-all.sh`, `zfs-prune-snapshots.sh`,
+  `zincrsend.sh`, `zfs-snapshot-all.sh`) are found in root's crontab, `/etc/crontab` and
+  `/etc/cron.d`, in any directory, with a count of the `automated_*` snapshots per family. This
+  runs on an install too. Before, nothing looked outside the package directory. `--move-old`
+  still moves only that directory: scripts elsewhere are named, not moved.
+- Proxmox leftovers: a directory in `/etc/pve/nodes` that is no node of the cluster, and an
+  enabled `pvesr` job whose target is no node of the cluster. The audit reports them and
+  changes nothing.
+
 ### GUI: the replica beep is Yes or No, and a new replica asks it (REV-20261218-B34)
 
 - The beep window of a replica is a choice: "Nie", "Tak (pon-pt, 08-16)" or "Tak, w innych

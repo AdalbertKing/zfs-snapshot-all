@@ -227,6 +227,121 @@ check "#89 Phase 8f compares the account's copy with root's" \
 check "#89 Phase 8f says when a copy is up to date" \
       grep -qF "up to date (copy of root's)" <<<"$b89"
 
+# B35 (#232-#235, a fresh PVE 6.4 / Debian 10 host 2026-12-18): deploy.sh --check-only's new
+# audits, extracted from deploy.sh (its root checks would stop a whole run) and run against stubs:
+# curl answers from a table, apt-get --print-uris from a file, pvesr/crontab/zfs/hostname too.
+B35="$T/b35"; mkdir -p "$B35/bin" "$B35/lists" "$B35/src.d" "$B35/pve/nodes" "$B35/cron.d"
+cat > "$B35/bin/curl" <<'EOF'
+#!/bin/bash
+u="${*: -1}"; c="$(awk -v u="$u" '$1 == u { print $2; exit }' "$STUB_HTTP" 2>/dev/null)"
+printf '%s' "${c:-200}"
+EOF
+cat > "$B35/bin/apt-get" <<'EOF'
+#!/bin/bash
+cat "$STUB_URIS"; exit "${STUB_APT_RC:-0}"
+EOF
+cat > "$B35/bin/pvesr" <<'EOF'
+#!/bin/bash
+[ "${1:-}" = list ] && cat "$STUB_PVESR"
+EOF
+cat > "$B35/bin/crontab" <<'EOF'
+#!/bin/bash
+cat "$STUB_CRON" 2>/dev/null
+EOF
+cat > "$B35/bin/zfs" <<'EOF'
+#!/bin/bash
+cat "$STUB_ZFS" 2>/dev/null
+EOF
+cat > "$B35/bin/hostname" <<'EOF'
+#!/bin/bash
+echo pve
+EOF
+chmod +x "$B35/bin/"*
+{ sed -n '/^grep_q() {/p; /^warn() {/p; /^audit_note() {/,/^}/p; /^warn_fix()/p; /^warn_block()/p; /^warn_found()/p; /^audit_summary() {/,/^}/p' "$DEPLOY"
+  sed -n '/^url_status() {/,/^}/p; /^audit_apt_reach() {/,/^}/p; /^audit_apt_sources() {/,/^}/p' "$DEPLOY"
+  sed -n '/^audit_pve_leftovers() {/,/^}/p; /^OLD_SET_RE=/p; /^audit_old_set() {/,/^}/p' "$DEPLOY"; } > "$B35/fns.sh"
+b35run() {   # <bash code> -> stdout+stderr of the code run over the extracted functions
+    PATH="$B35/bin:$PATH" STUB_HTTP="$B35/http" STUB_URIS="$B35/uris" STUB_PVESR="$B35/pvesr" STUB_CRON="$B35/crontab" \
+    STUB_ZFS="$B35/zfs" bash -c 'set -uo pipefail
+log() { echo ">>> $*"; }
+PROBLEMS=0; AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""; NOCHECK_HINT="install.sh without --check"
+PVE_DIR="'"$B35"'/pve"; APT_LISTS_DIR="'"$B35"'/lists"; APT_SOURCES="'"$B35"'/sources.list"
+APT_SOURCES_D="'"$B35"'/src.d"; OS_RELEASE="'"$B35"'/os-release"; CRON_SYS_FILES="'"$B35"'/cron.d"
+. "'"$B35"'/fns.sh"
+'"$1" 2>&1
+}
+check "B35 the audit functions were extracted from deploy.sh" \
+      [ "$(grep -cE '^(grep_q|warn|audit_note|warn_fix|warn_block|warn_found|audit_summary|url_status|audit_apt_reach|audit_apt_sources|audit_pve_leftovers|audit_old_set)\(\)' "$B35/fns.sh")" = 12 ]
+# #233: the last lines split the count: block / the install fixes / found / to look at.
+o=$(b35run 'warn_fix "  [MISSING] mbuffer"; warn_fix "no command link"; warn_block "apt cannot fetch X"
+warn_found "replication job 100-0"; warn "checkout has local modifications"; warn "    a continuation"; audit_summary')
+check "B35 #233 summary: 5 issues (a continuation is not one)" grep -qF '!!! audit found 5 issue(s) on pve:' <<<"$o"
+check "B35 #233 summary: 1 BLOCK, listed" grep -qF '!!!   1 BLOCK the install -- a person fixes these first:' <<<"$o"
+check "B35 #233 summary: the blocker's text" grep -qF '!!!       apt cannot fetch X' <<<"$o"
+check "B35 #233 summary: 2 the install fixes, not listed again" grep -qF '!!!   2 the install creates or repairs by itself (install.sh without --check)' <<<"$o"
+check "B35 #233 summary: 1 found, 1 to look at" bash -c 'grep -qF "!!!   1 found on this host" <<<"$1" && grep -qF "!!!   1 to look at:" <<<"$1" && grep -qF "!!!       checkout has local modifications" <<<"$1"' _ "$o"
+# #232: one of two files 404 on a buster host with 2-year-old lists; a dead Debian source is
+# reported, Proxmox's enterprise repository (401) is not.
+printf "'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb' mbuffer_1.deb 1 SHA256:a\n'http://ftp.debian.org/debian/pool/main/g/gawk/gawk_1.deb' gawk_1.deb 1 SHA256:b\n" > "$B35/uris"
+printf '%s\n' 'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb 404' 'http://archive.debian.org/debian/dists/buster/Release 200' \
+    'http://ftp.debian.org/debian/dists/buster/InRelease 404' 'http://ftp.debian.org/debian/dists/buster/Release 404' \
+    'https://enterprise.proxmox.com/debian/pve/dists/buster/InRelease 401' > "$B35/http"
+printf 'PRETTY_NAME="Debian GNU/Linux 10 (buster)"\nVERSION_CODENAME=buster\n' > "$B35/os-release"
+printf 'deb http://ftp.debian.org/debian buster main contrib\n# deb http://old.example/debian buster main\n' > "$B35/sources.list"
+printf 'deb [arch=amd64] https://enterprise.proxmox.com/debian/pve buster pve-enterprise\n' > "$B35/src.d/pve.list"
+: > "$B35/lists/ftp.debian.org_debian_dists_buster_InRelease"; touch -d '2023-06-10' "$B35/lists/ftp.debian.org_debian_dists_buster_InRelease"
+o=$(b35run 'MISSING_PKGS=" mbuffer gawk"; audit_apt_reach; echo "P=$PROBLEMS"; audit_summary')
+check "B35 #232 a 404 package file BLOCKS the install" grep -qF 'apt cannot fetch 1 of 2 package file(s) -- the server answers 404' <<<"$o"
+check "B35 #232 the 404 file is named" grep -qF '!!!     http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb' <<<"$o"
+check "B35 #232 the file that answers is not named" bash -c '! grep -qF "!!!     http://ftp.debian.org/debian/pool/main/g/gawk" <<<"$1"' _ "$o"
+check "B35 #232 old lists are said" grep -qE 'the package lists are [0-9]+ days old' <<<"$o"
+check "B35 #232 end-of-life release: archive.debian.org named, nothing changed" \
+      bash -c 'grep -qF "Debian buster is end-of-life" <<<"$1" && grep -qF "Nothing was changed." <<<"$1"' _ "$o"
+check "B35 #232 the dead Debian source is found, the commented and the 401 ones are not" \
+      bash -c 'grep -qF "apt source http://ftp.debian.org/debian buster" <<<"$1" && ! grep -q "old.example\|enterprise.proxmox" <<<"$1"' _ "$o"
+check "B35 #232 counted: one block, one found (P=2)" grep -qx 'P=2' <<<"$o"
+: > "$B35/http"
+o=$(b35run 'MISSING_PKGS=" mbuffer gawk"; audit_apt_reach; echo "P=$PROBLEMS"')
+check "B35 #232 control: every file answers -- no block" bash -c 'grep -qF "apt can fetch all 2 file(s)" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
+printf "'mirror+file:/etc/apt/mirrors/debian.list/pool/main/c/cowsay/cowsay_3.deb' cowsay_3.deb 1 SHA256:c\n" > "$B35/uris"
+o=$(b35run 'MISSING_PKGS=" cowsay"; audit_apt_reach; echo "P=$PROBLEMS"')
+check "B35 #232 a mirror+file: source (Debian 13) is not asked and not counted (lab .94)" \
+      bash -c 'grep -qF "1 package file(s) of: cowsay come from a mirror list" <<<"$1" && ! grep -qF "apt can fetch all" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
+printf 'E: Unable to locate package mbuffer\n' > "$B35/uris"
+o=$(STUB_APT_RC=100 b35run 'MISSING_PKGS=" mbuffer"; audit_apt_reach; echo "P=$PROBLEMS"' )
+check "B35 #232 no candidate at all BLOCKS, with apt's line" \
+      bash -c 'grep -qF "apt has no candidate for some of: mbuffer -- E: Unable to locate package mbuffer" <<<"$1" && grep -qx "P=1" <<<"$1"' _ "$o"
+# #235: a node directory and an enabled replication job to a node not in this (one-node) cluster.
+mkdir -p "$B35/pve/nodes/pve" "$B35/pve/nodes/pve0"
+printf 'JobID                Target                 Schedule  Rate  Enabled\n100-0                local/pve0               */15     -      yes\n101-0                local/pve0           sun 01:00     -       no\n' > "$B35/pvesr"
+o=$(b35run 'audit_pve_leftovers; echo "P=$PROBLEMS"')
+check "B35 #235 node directory pve0 found, own node pve not" \
+      bash -c 'grep -qF "/pve/nodes/pve0: no node of this cluster" <<<"$1" && ! grep -qF "/pve/nodes/pve:" <<<"$1"' _ "$o"
+check "B35 #235 enabled job 100-0 to pve0 found, disabled 101-0 not" \
+      bash -c 'grep -qF "replication job 100-0 (pvesr) targets '"'"'pve0'"'"'" <<<"$1" && ! grep -qF "101-0" <<<"$1" && grep -qx "P=2" <<<"$1"' _ "$o"
+printf 'totem {\n  cluster_name: c1\n}\nnodelist {\n  node {\n    name: pve\n  }\n  node {\n    name: pve0\n  }\n}\n' > "$B35/pve/corosync.conf"
+o=$(b35run 'audit_pve_leftovers; echo "P=$PROBLEMS"')
+check "B35 #235 control: both nodes in corosync.conf -- nothing found" grep -qx 'P=0' <<<"$o"
+# #234: the old set's lines wherever the scripts lie (root crontab, /etc/cron.d), not commented
+# ones, not the package's own; the automated_* families counted.
+printf '%s\n' '0 * * * * /root/skrypty/zfs-snapshot-all/zfs-clone-all.sh -p automated_hourly_ rpool/data' \
+    '# 0 2 * * * /root/skrypty/zincrsend.sh' '0 * * * * /root/scripts/zfs-snapshot-all/snapsend.sh -x' > "$B35/crontab"
+printf '%s\n' '30 1 1 * * root /root/skrypty/zfs-snapshot-all/zfs-prune-snapshots.sh -Rp automated_monthly_ 1y rpool/data' > "$B35/cron.d/old"
+for i in 01 02 03 04 05 06 07 08 09 10 11 12; do echo "rpool/data/subvol-102-disk-0@automated_monthly_2026-$i-01_00.00.01--1y"; done > "$B35/zfs"
+o=$(b35run 'audit_old_set; echo "P=$PROBLEMS"')
+check "B35 #234 the old set found in cron, counted once" \
+      bash -c 'grep -qF "the old snapshot scripts (v1.x) still run from cron" <<<"$1" && grep -qx "P=1" <<<"$1"' _ "$o"
+check "B35 #234 both live lines named (root crontab and cron.d), in any directory" \
+      bash -c 'grep -qF "/root/skrypty/zfs-snapshot-all/zfs-clone-all.sh" <<<"$1" && grep -qF "zfs-prune-snapshots.sh -Rp automated_monthly_" <<<"$1"' _ "$o"
+check "B35 #234 a commented line and the package's own line are not" \
+      bash -c '! grep -qF "zincrsend" <<<"$1" && ! grep -qF "snapsend.sh" <<<"$1"' _ "$o"
+check "B35 #234 the family is counted: automated_monthly_ 12" grep -qF 'automated_monthly_* now: 12 snapshot(s)' <<<"$o"
+: > "$B35/crontab"; rm -f "$B35/cron.d/old"
+o=$(b35run 'audit_old_set; echo "P=$PROBLEMS"')
+check "B35 #234 control: no old lines -- nothing" grep -qx 'P=0' <<<"$o"
+check "B35 deploy.sh runs the three audits after the dependency summary" \
+      bash -c 'grep -qF "[ \"\$CHECK_ONLY\" -eq 1 ] && audit_apt_reach" "$1" && grep -qx "audit_old_set" "$1" && grep -qF "[ \"\$CHECK_ONLY\" -eq 1 ] && audit_pve_leftovers" "$1" && grep -qF "        audit_summary" "$1"' _ "$DEPLOY"
+
 echo
 echo "install: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
