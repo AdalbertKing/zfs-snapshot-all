@@ -1112,3 +1112,7 @@ Słowo właściciela 18.12: „Tak, rób B32” (zgłoszenie #S4 z hosta produkc
 ## 2026-12-18 -- wydanie 1.0.70 (REV-20261218-B32)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B32 b7372ba6 (#1751). Wydanie: `growth-known diagnose` dla pary powyżej 2 GiB (pełna liczba zamiast zapisu wykładniczego mawk), czasownik, który się wywróci, kończy skrypt kodem błędu zamiast biegu `--plan`.
+
+## 2026-12-18 -- #236, #237, #238: okno rodziny, migawki lokalne, liść pod pominiętym (REV-20261218-B33)
+
+Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P5..#P7 sesji wdrożeniowej; numery #232..#238 nadane 18.12). Słowo właściciela 18.12: „należy pilnie poprawić GUI”, potem „Tak, nadaj numery i rób po kolei wg stopnia trudności”. #232..#235 (instalacja) czekają.

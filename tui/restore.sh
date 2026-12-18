@@ -596,7 +596,7 @@ for ln in open(sys.argv[1], encoding="utf-8"):
     ds.append({"name": p[0], "used": used, "type": p[2]})
 spec = {"title": sys.argv[3], "host": sys.argv[4], "show_mode": False, "no_exc": False,
         "no_close": True,      # odzysk: dwa stany Spacji, "bez przyszłych" nic tu nie znaczy
-        "legend": _(u" [x] przywracane   [-] część   [ ] nie"), "snap_tab": True,
+        "legend": _(u" [x] przywracane   [-] część   [.] nie, coś pod nim tak   [ ] nie"), "snap_tab": True,
         "recursion": "flat", "hide": [], "datasets": ds, "excl": {},
         "roots": [r for r in sys.argv[5:] if r not in (os.environ.get("SYSROOTS") or "").split()]}
 if (os.environ.get("SYSROOTS") or "").split():
