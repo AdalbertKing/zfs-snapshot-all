@@ -6455,11 +6455,11 @@ host_script_ensure() {   # <name> <target> <mode> <what is lost without it> <wha
     fi
     if [ "$CHECK_ONLY" -eq 1 ]; then
         if [ ! -e "$target" ]; then
-            warn_fix "  $target missing -- $missing"
+            AUDIT_KIND=fix warn "  $target missing -- $missing"
         elif [ "$current" -eq 1 ]; then
             log "  $target present (current)"
         else
-            warn_fix "  $target present but not the checkout's copy ($outdated) -- re-run $NOCHECK_HINT to upgrade"
+            AUDIT_KIND=fix warn "  $target present but not the checkout's copy ($outdated) -- re-run $NOCHECK_HINT to upgrade"
         fi
         return 0
     fi
