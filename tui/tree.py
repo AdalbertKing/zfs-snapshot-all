@@ -318,14 +318,19 @@ class Tree(object):
             # B33 (#238): korzenie wewnatrz e (zaznaczone osobno) sa teraz pokryte przez r --
             # zostalyby podwojna pozycja relacji (e/...:flat pod e:flat). Ich wyjatki przechodza na r.
             rs = [r for r in self.roots if e in self.excl.get(r, [])]
-            for x in [x for x in self.roots if x != e and x.startswith(e + "/")]:
-                for r in rs:
-                    self.excl[r] += [y for y in self.excl.get(x, []) if y not in self.excl[r]]
+            for r in rs:
+                self.excl[r] = [x for x in self.excl[r] if x != e and x not in hs] + hs
+            # REV-20261218-B33 F4: od najplytszego, i tylko korzen, ktory po scaleniu jest
+            # naprawde pokryty. Korzen pod wyjatkiem wchlonietego (p/e/x/y/z pod p/e/x/y)
+            # zostaje osobnym korzeniem -- wczesniej znikal po cichu.
+            for x in sorted([x for x in self.roots if x != e and x.startswith(e + "/")], key=len):
+                r = next((r for r in rs if under(x, r)
+                          and not any(under(x, y) for y in self.excl[r])), None)
+                if r is None:
+                    continue
+                self.excl[r] += [y for y in self.excl.get(x, []) if y not in self.excl[r]]
                 self.roots.remove(x)
                 self.excl.pop(x, None)
-            for r in self.roots:
-                if e in self.excl.get(r, []):
-                    self.excl[r] = [x for x in self.excl[r] if x != e and x not in hs] + hs
             if hs:
                 self.msg = _(u"Cel kopii %s pominięty automatycznie.") % u", ".join(hs)
             return
