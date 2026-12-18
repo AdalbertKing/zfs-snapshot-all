@@ -303,6 +303,10 @@ check "B35 #232 counted: one block, one found (P=2)" grep -qx 'P=2' <<<"$o"
 : > "$B35/http"
 o=$(b35run 'MISSING_PKGS=" mbuffer gawk"; audit_apt_reach; echo "P=$PROBLEMS"')
 check "B35 #232 control: every file answers -- no block" bash -c 'grep -qF "apt can fetch all 2 file(s)" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
+printf "'mirror+file:/etc/apt/mirrors/debian.list/pool/main/c/cowsay/cowsay_3.deb' cowsay_3.deb 1 SHA256:c\n" > "$B35/uris"
+o=$(b35run 'MISSING_PKGS=" cowsay"; audit_apt_reach; echo "P=$PROBLEMS"')
+check "B35 #232 a mirror+file: source (Debian 13) is not asked and not counted (lab .94)" \
+      bash -c 'grep -qF "1 package file(s) of: cowsay come from a mirror list" <<<"$1" && ! grep -qF "apt can fetch all" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
 printf 'E: Unable to locate package mbuffer\n' > "$B35/uris"
 o=$(STUB_APT_RC=100 b35run 'MISSING_PKGS=" mbuffer"; audit_apt_reach; echo "P=$PROBLEMS"' )
 check "B35 #232 no candidate at all BLOCKS, with apt's line" \

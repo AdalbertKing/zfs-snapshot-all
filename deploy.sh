@@ -5578,8 +5578,11 @@ audit_apt_reach() {
         warn_block "apt has no candidate for some of:$MISSING_PKGS -- $(printf '%s\n' "$uris" | grep -m1 '^E:')"
         return 0
     fi
+    local other=0
     while IFS= read -r u; do
         [ -n "$u" ] || continue
+        # Debian 13 names its files mirror+file:... (a mirror list): no URL to ask (lab, 2026-12-18).
+        case "$u" in http://*|https://*) ;; *) other=$((other + 1)); continue ;; esac
         n=$((n + 1))
         st="$(url_status "$u")"
         case "$st" in
@@ -5588,8 +5591,12 @@ audit_apt_reach() {
             *)       none="$none $u ($st)" ;;
         esac
     done < <(printf '%s\n' "$uris" | sed -n "s/^'\([^']*\)'.*/\1/p")
+    [ "$other" -eq 0 ] || log "  $other package file(s) of:$MISSING_PKGS come from a mirror list, not a URL -- not asked"
     [ -z "$none" ] || warn "  apt's server did not answer for:$none -- whether these packages can be fetched is unknown"
-    [ -n "$gone" ] || { log "  apt can fetch all $n file(s) of:$MISSING_PKGS"; return 0; }
+    if [ -z "$gone" ]; then
+        [ "$n" -eq 0 ] || [ -n "$none" ] || log "  apt can fetch all $n file(s) of:$MISSING_PKGS"
+        return 0
+    fi
     warn_block "apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n package file(s) -- the server answers 404, so the install stops at the packages:"
     printf '%s' "$gone" | while IFS= read -r u; do warn "    $u"; done
     newest="$(find "$APT_LISTS_DIR" -maxdepth 1 -name '*Release' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)"
