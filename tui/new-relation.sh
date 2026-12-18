@@ -843,7 +843,7 @@ sync_from_chain() {   # -> 0, gdy lustro/backup/kopia lokalna/migawki zdalne i k
     # węzeł gościa -- to też łańcuch, tylko po tej samej stronie.
     # Migawki zdalne (U141, 2026-11-03): rodzina bez etykiety kolektora -- gdy na źródle już
     # jest, ktoś musi powiedzieć, kto ją robi (przejmuję resztki / osobna rodzina z etykietą).
-    [ "$MODE" = sync ] || [ "$MODE" = backup ] || [ "$MODE" = snaponly ] || is_local_copy || is_local_snaps || return 1
+    [ "$MODE" = sync ] || [ "$MODE" = backup ] || [ "$MODE" = snaponly ] || is_local_copy || return 1
     local r n c f e
     for r in ${B_ROOT[@]+"${B_ROOT[@]}"}; do
         while IFS=$'\t' read -r n c f e; do
@@ -852,7 +852,7 @@ sync_from_chain() {   # -> 0, gdy lustro/backup/kopia lokalna/migawki zdalne i k
             if [ "$MODE" = sync ]; then [ "$n" = "$r" ] || continue
             else case "$n" in "$r"|"$r"/*) ;; *) continue ;; esac; fi
             # Backup, kopia lokalna, migawki zdalne: tylko NASZA rodzina (automated_*) -- ręczna migawka to nie łańcuch.
-            { [ "$MODE" = backup ] || [ "$MODE" = snaponly ] || is_local_copy || is_local_snaps; } && c="${f:-0}"
+            { [ "$MODE" = backup ] || [ "$MODE" = snaponly ] || is_local_copy; } && c="${f:-0}"
             case "$c" in ''|*[!0-9]*) c=0 ;; esac
             [ "$c" -gt 0 ] && return 0
         done <"$TMPD/own.tsv" 2>/dev/null
@@ -861,8 +861,6 @@ sync_from_chain() {   # -> 0, gdy lustro/backup/kopia lokalna/migawki zdalne i k
 }
 REC_PROFILE=passive-flat
 is_local_copy() { [ "$MODE" = local ] && [ "$NOCOPY" -eq 0 ]; }
-# B33 (#237): relacja lokalna „tylko migawki” -- robi rodzinę na źródle, więc też pyta o zastaną.
-is_local_snaps() { [ "$MODE" = local ] && [ "$NOCOPY" -eq 1 ]; }
 # Kopia lokalna, która przyjmuje cudze migawki (--passive): nic na źródle nie tworzy, więc nie
 # zamraża gości i nie ma retencji źródła (kampania 1.0, 2026-10-25).
 is_passive_copy() {
@@ -962,36 +960,23 @@ step_chain() {   # 0 = odpowiedź zapisana, 1 = wstecz
     local def="${CHAIN_ANS:-chain}" facts
     facts="$(chain_facts)"
     geom
-    # B33 (#236, właściciel 2026-12-18 u klienta: „trzeba poprawić te mylące opisy”): odpowiedzi
-    # mówią SKUTEK, nie pochodzenie. „Resztki” brzmiały jak śmieci, a to historia do przejęcia;
-    # „przyjmuję” brzmiało jak przejęcie, a to tryb, który na źródle niczego nie rusza.
-    if is_local_snaps; then
-        # B33 (#237): relacja lokalna „tylko migawki” robi rodzinę o tych samych nazwach -- stare
-        # wejdą do jej retencji. Osobnej rodziny (--stamp-family) local-backup nie zna: jedna
-        # odpowiedź, a „Wstecz” to droga, gdy przycinać ich nie wolno.
-        wt --title "$(title 5 "$(T 'Migawki naszej rodziny już są na źródle')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item own \
-           --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nTa relacja robi migawki o tych samych nazwach, więc je przejmie: stare\nwejdą do jej retencji i będą przycinane jak nowe.\nJeśli robi je jeszcze stary skrypt albo inny cron, wyłącz go przed Uruchom.\nNie wolno ich przycinać: Wstecz i zmień zbiory danych.' '$HOST' "$(T 'źródle') $(hostname -s)" '$facts' "$facts")" "$H" "$W" 1 \
-           own "$(T 'Przejmij -- robię dalej te same, stare przycinam wg retencji')" || return 1
-        CHAIN_ANS="$WT_OUT"; CHAIN_FOR="${B_ROOT[*]}"
-        return 0
-    fi
     if [ "$MODE" = snaponly ]; then
         # U141: migawki zdalne niczego nie przyjmują -- zawsze robią swoje. Pytanie brzmi, czy
-        # rodzinę na źródle przejmują, czy robią osobną obok (robi ją ktoś inny).
+        # rodzina na źródle jest ich (resztki, przejmuję) czy kogoś innego (osobna rodzina).
         case "$def" in own|stamp) ;; *) def=own ;; esac
         wt --title "$(title 5 "$(T 'Migawki naszej rodziny już są na źródle')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-           --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nKto je dziś robi? Najnowsza sprzed godziny-dwóch zwykle znaczy, że ktoś je robi.\nPrzejmij: ta relacja robi dalej te same i przycina je, stare też, wg swojej retencji.\nOsobna rodzina: ta relacja robi swoje, z etykietą tego kolektora na początku nazwy; tamtych nie rusza.' '$HOST' "$(T 'źródle') $( [ -n "$HOST" ] && hostw || hostname -s)" '$facts' "$facts")" "$H" "$W" 2 \
-           own "$(T 'Przejmij -- robię dalej te same, stare przycinam wg retencji')" \
-           stamp "$(T 'Robi je inny kolektor albo cron -- osobna rodzina obok, tamtych nie ruszam')" || return 1
+           --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nKto je dziś robi? Najnowsza sprzed godziny-dwóch zwykle znaczy, że ktoś je robi.\nResztki: ta relacja przejmuje je do swojej retencji i robi dalej te same.\nInny twórca: ta relacja robi osobną rodzinę, z etykietą tego kolektora na początku nazwy.' '$HOST' "$(T 'źródle') $( [ -n "$HOST" ] && hostw || hostname -s)" '$facts' "$facts")" "$H" "$W" 2 \
+           own "$(T 'Nikt -- to resztki starej relacji, przejmuję je')" \
+           stamp "$(T 'Robi je inny kolektor albo cron -- osobna rodzina z etykietą')" || return 1
         CHAIN_ANS="$WT_OUT"; CHAIN_FOR="${B_ROOT[*]}"
         return 0
     fi
     # U153 (właściciel 2026-11-04, u klienta: „strasznie zagmatwany”, „nie wspominasz o pvesr”):
     # najczęstsze źródło tych migawek -- replika pvesr -- nazwane wprost, odpowiedzi bez żargonu.
     wt --title "$(title 5 "$(T 'Migawki naszej rodziny już są na źródle')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-       --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nSkąd się tu wzięły? Najczęściej przynosi je replikacja Proxmox (pvesr)\nz drugiego węzła, rzadziej robi je inna relacja. Świeże (sprzed 1-2 godz.)\nznaczą, że ktoś je wciąż robi.\n\nTylko kopiuj: kopia bierze te migawki; na źródle nic nie tworzy ani nie kasuje.\nPrzejmij: nikt ich już nie robi -- kopia robi dalej te same, a stare\nprzycina wg retencji źródła.' '$HOST' "$(T 'źródle') $( [ -n "$HOST" ] && hostw || hostname -s)" '$facts' "$facts")" "$H" "$W" 2 \
-       chain "$(T 'Tylko kopiuj -- robi je pvesr albo inna relacja; na źródle nic nie ruszam')" \
-       own "$(T 'Przejmij -- robię dalej te same, stare przycinam wg retencji źródła')" || return 1
+       --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nSkąd się tu wzięły? Najczęściej przynosi je replikacja Proxmox (pvesr)\nz drugiego węzła, rzadziej robi je inna relacja. Świeże (sprzed 1-2 godz.)\nznaczą, że ktoś je wciąż robi.\n\nPrzyjmuję: kopia bierze te migawki; na źródle nic nie tworzy ani nie kasuje.\nResztki: nikt ich już nie robi -- kopia robi własne; stare z czasem znikną.' '$HOST' "$(T 'źródle') $( [ -n "$HOST" ] && hostw || hostname -s)" '$facts' "$facts")" "$H" "$W" 2 \
+       chain "$(T 'Przynosi je pvesr albo robi inna relacja -- przyjmuję je')" \
+       own "$(T 'Nikt ich już nie robi (resztki) -- robię własne')" || return 1
     CHAIN_ANS="$WT_OUT"; CHAIN_FOR="${B_ROOT[*]}"
     # "Resztki" z wybranym wcześniej passive-flat nie robiłyby niczego -- szablon do wyboru od nowa.
     [ "$CHAIN_ANS" = own ] && [ "$PROFILE" = "$REC_PROFILE" ] && { PROFILE=""; src_reset; VIS="${VIS/ profile / }"; }
@@ -1070,8 +1055,7 @@ step_profile() {
     fi
     items=(__manual__ "$(clip_label "$(printf '%-15s %s' "$(T 'Ręcznie…')" "$(T 'tabela szczebli: sposób, szczeble, liczby, zamrażanie')")" $((W - 10)))")
     # passive-flat polecany tylko przy odpowiedzi "łańcuch"; przy "resztki" relacja robi własne.
-    # B33 (#237): relacja lokalna bez kopii zawsze robi swoje -- passive-flat nie dałby nic.
-    sync_from_chain && [ "$(chain_ans)" != own ] && ! is_local_copy && ! is_local_snaps && [ "$MODE" != snaponly ] && chain=1
+    sync_from_chain && [ "$(chain_ans)" != own ] && ! is_local_copy && [ "$MODE" != snaponly ] && chain=1
     while IFS=$'\t' read -r n w c q f sh hd; do
         [ -n "$n" ] || continue
         # Ukryte (od 2026-10-22 także fabryczne spoza piątki) nie idą na listę -- z jednym
@@ -1113,7 +1097,7 @@ step_profile() {
     { [ -n "$def" ] && in_list "$def" "${items[@]}"; } || def=default
     if [ "$chain" -eq 1 ] && in_list "$REC_PROFILE" "${items[@]}"; then
         def="$REC_PROFILE"
-        lead="$(Tv 'Źródło ma już migawki naszej rodziny (łańcuch albo po starej relacji): polecany\n$REC_PROFILE -- odbiera to, co jest, i niczego tam nie tworzy.\n\n' '$REC_PROFILE' "$REC_PROFILE")"
+        lead="$(Tv 'Źródło ma już migawki naszej rodziny (łańcuch albo resztki starej relacji): polecany\n$REC_PROFILE -- odbiera to, co jest, i niczego tam nie tworzy.\n\n' '$REC_PROFILE' "$REC_PROFILE")"
     fi
     local tl=6; [ -n "$lead" ] && tl=9    # trzy linie wstępu więcej nad listą
     in_list "$PROFILE" "${items[@]}" && def="$PROFILE"
@@ -1525,30 +1509,26 @@ summary_text() {
     if sync_from_chain; then
         # Plan mówi to, co wyjdzie (kampania 2026-10-24: obiecywał "WŁASNE migawki", a lustro
         # wychodziło pasywne -- sonda przy generowaniu configu robi je pasywnym mimo szablonu).
-        if is_local_snaps; then
-            # B33 (#237): jedna odpowiedź (przejmij) -- plan mówi ją, zanim padnie, bo innej nie ma.
-            echo "$(T 'PRZEJĘTE: migawki naszej rodziny już są na źródle -- ta relacja robi dalej te same;')"
-            echo "$(T '  stare wejdą do jej retencji i będą przycinane jak nowe. Stary cron, który je robi, wyłącz.')"
-        elif is_local_copy && [ "$(chain_ans)" = chain ]; then
+        if is_local_copy && [ "$(chain_ans)" = chain ]; then
             echo "$(T 'PASYWNIE: migawki na źródle robi kto inny (np. replika pvesr) -- kopia je tylko przyjmuje,')"
             echo "$(T '  niczego na źródle nie tworzy ani nie kasuje (--passive); retencja dotyczy samych kopii.')"
         elif is_local_copy && [ "$(chain_ans)" = own ]; then
-            echo "$(T 'PRZEJĘTE: kopia robi dalej migawki naszej rodziny na źródle,')"
+            echo "$(T 'WŁASNE MIGAWKI: stare migawki naszej rodziny na źródle to resztki -- kopia robi własne,')"
             echo "$(T '  stare wejdą do retencji źródła i z czasem znikną.')"
         elif [ "$MODE" = snaponly ] && [ "$(chain_ans)" = stamp ]; then
             echo "$(T 'OSOBNA RODZINA: migawki naszej rodziny na źródle robi kto inny -- ta relacja robi swoje')"
             echo "$(T '  z etykietą tego kolektora na początku nazwy (--stamp-family); tamtych nie rusza.')"
         elif [ "$(chain_ans)" = own ]; then
-            echo "$(T 'PRZEJĘTE: ta relacja robi dalej migawki naszej rodziny na źródle')"
+            echo "$(T 'WŁASNE MIGAWKI: stare migawki naszej rodziny na źródle to resztki -- ta relacja robi własne')"
             echo "$(T '  (--own-snapshots); stare wejdą do jej retencji i z czasem znikną.')"
         elif [ "$PROFILE" = "$REC_PROFILE" ]; then
             echo "$(Tv 'ŁAŃCUCH: źródło ma już migawki naszej rodziny -- ta relacja kopiuje je BEZ własnych migawek ($PROFILE).' '$PROFILE' "$PROFILE")"
         elif [ "$MODE" = sync ]; then
             echo "$(T 'ŁAŃCUCH: migawki o naszych prefiksach na źródle robi inny kolektor lub inna relacja, albo przenosi je inny mechanizm np. cluster synchro -- lustro będzie PASYWNE:')"
             echo "$(Tv '  niczego tam nie utworzy ani nie skasuje, szablon $PROFILE tego nie zmieni.' '$PROFILE' "$PROFILE")"
-            echo "$(T '  Jeśli nikt ich już nie robi, kopie staną -- wtedy pole Migawki na źródle -> przejmij.')"
+            echo "$(T '  Jeśli nikt ich już nie robi, kopie staną -- wtedy pole Migawki na źródle -> resztki.')"
         else
-            echo "$(T 'UWAGA ŁAŃCUCH: źródło ma już migawki naszej rodziny (kopie innej relacji albo migawki starej relacji).')"
+            echo "$(T 'UWAGA ŁAŃCUCH: źródło ma już migawki naszej rodziny (kopie innej relacji albo resztki starej).')"
             echo "$(Tv '  Szablon $PROFILE dołoży tam WŁASNE migawki -- na kopiach innego kolektora to psuje jego kopie.' '$PROFILE' "$PROFILE")"
             echo "$(Tv '  Bez własnych migawek: pole Harmonogram -> $REC_PROFILE.' '$REC_PROFILE' "$REC_PROFILE")"
         fi
@@ -1840,7 +1820,7 @@ field_applies() {   # <pole> -> 0, gdy pole jest w tej relacji
         fastprune) [ "$MODE" = snaponly ] ;;
         extra)  [ "$NOCOPY" -eq 0 ] ;;
         # Tylko gdy źródło ma już migawki naszej rodziny (lustro, backup).
-        chain)  { [ "$MODE" = sync ] || [ "$MODE" = backup ] || [ "$MODE" = snaponly ] || is_local_copy || is_local_snaps; } && sync_from_chain ;;
+        chain)  { [ "$MODE" = sync ] || [ "$MODE" = backup ] || [ "$MODE" = snaponly ] || is_local_copy; } && sync_from_chain ;;
         *)      return 0 ;;
     esac
 }
@@ -1875,10 +1855,10 @@ field_value() {   # <pole> -> wartość na karcie ("" = jeszcze nie ustawione)
             echo "$PROFILE${a:+ -- $a}" ;;
         srcret) case "$VIS" in *" srcret "*) src_words ;; esac ;;
         chain)  case "$(chain_ans)" in
-                    chain) echo "$(T 'tylko kopiowane -- robi je ktoś inny (łańcuch)')" ;;
-                    own)   echo "$(T 'przejęte -- robię dalej te same')" ;;
+                    chain) echo "$(T 'przyjmowane -- robi je ktoś inny (łańcuch)')" ;;
+                    own)   echo "$(T 'własne -- stare to resztki')" ;;
                     # W16 (kampania 2026-11-03): odpowiedz U141 "inny kolektor" pokazywala sie jako "…".
-                    stamp) echo "$(T 'osobna rodzina obok -- tamtych nie ruszam')" ;;
+                    stamp) echo "$(T 'inny twórca -- osobna rodzina z etykietą')" ;;
                 esac ;;
         name)   echo "$RNAME" ;;
         acct)   a="$(account_name)"; echo "${a:-root}" ;;
