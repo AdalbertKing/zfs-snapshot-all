@@ -1125,6 +1125,6 @@ Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P9, #P10 sesji wdrożeniowej)
 
 Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P1..#P4 sesji wdrożeniowej). Słowo właściciela 18.12: „Rób #232–#235”. Audyt (`install.sh --check`) tylko zgłasza: archive.debian.org podaje jako wskazówkę, źródeł apt, zadań pvesr, katalogów `/etc/pve/nodes` ani crona nie zmienia (zgoda operatora przy wdrożeniu).
 
-## 2026-12-19 -- #S5: defragmentacja Windows w strażniku przyrostu (REV-20261219-B36, projekt)
+## 2026-12-19 -- #S5: defragmentacja Windows w strażniku przyrostu (projekt A6)
 
-Zgłoszenie sesji wdrożeniowej (#S5, trzy lokalizacje). Słowo właściciela 19.12, przekazane przez tę sesję: „uodpornij detektor na to zdarzenie globalnie”; w tej sesji: „Tak, projekt #S5”. Najpierw projekt dla recenzenta (A6), bez kodu. Pytanie S8 (ryzyko szczątkowe, opcja B: zadanie ScheduledDefrag wyłączone w gościach) czeka na właściciela.
+Zgłoszenie sesji wdrożeniowej (#S5, trzy lokalizacje). Słowo właściciela 19.12, przekazane przez tę sesję: „uodpornij detektor na to zdarzenie globalnie”; w tej sesji: „Tak, projekt #S5”. Najpierw projekt dla recenzenta (A6, sprawdzenie w PR na notatkę ANSWER-NEEDED), bez kodu; REV dostanie kod. Pytanie S8 (ryzyko szczątkowe, opcja B: zadanie ScheduledDefrag wyłączone w gościach) czeka na właściciela.
