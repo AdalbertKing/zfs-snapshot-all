@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.70] — 2026-12-18
+
 ### `growth-known diagnose` on a pair over 2 GiB (REV-20261218-B32)
 
 - `diagnose` stopped with `syntax error: invalid arithmetic operator` when the largest pair of
