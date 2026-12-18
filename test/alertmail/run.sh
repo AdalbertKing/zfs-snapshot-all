@@ -4344,6 +4344,21 @@ if [ "$gw_rc1" -eq 0 ] && printf '%s' "$gw_o1" | grep -q 'przyrost: 2000 MiB; no
 else
     bad "growth-guard B31: diagnose" "rc=$gw_rc1" "$gw_o1" "$gw_o2" "$gw_o3"
 fi
+# B32 (#S4, a production host): a pair over 2^31 bytes. mawk printed the largest pair as
+# 5.71401e+09, $(( )) failed, and the verb fell through into a --plan run ("Brak naszych
+# datasetów"). 6000 MiB = 6291456000 bytes.
+gw_T=$(( $(date +%s) - 20000 ))
+( export GW_TOFF=$gw_T ZFS_GROWTH_KNOWN="$gw_dir/known-b31.tsv"; GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 6000 6000; gw_run on ) > /dev/null 2>&1
+GW_KEEP_STATE=1 GW_KNOWN="$gw_dir/known-b31.tsv" gw_v --diagnose tank/d@s5
+gw_o1="$(cat "$gw_dir/out")"
+if [ "$gw_rc" -eq 0 ] && awk -F'\t' '$2 == "tank/d" && $6 == 6291456000 { f = 1 } END { exit !f }' "$gw_dir/state/pairs.tsv" \
+   && printf '%s' "$gw_o1" | grep -q 'przyrost: 6000 MiB; nowe dane: nie zmierzone$' \
+   && printf '%s' "$gw_o1" | grep -q "największa para z ostatnich 8 dni (pairs.tsv): 6000 MiB, $(date -d "@$((gw_T + 14400))" '+%F %H:%M')" \
+   && ! printf '%s' "$gw_o1" | grep -q -e 'syntax error' -e 'e+0' -e 'Brak naszych' -e ' -- w porządku' -e ' -- ALARM'; then
+    ok "growth-guard B32: --diagnose of a pair over 2^31 bytes -- 6000 MiB printed whole (printf %.0f), rc 0, no fall-through into a --plan run"
+else
+    bad "growth-guard B32: diagnose over 2^31" "rc=$gw_rc" "$gw_o1" "$(cat "$gw_dir/state/pairs.tsv" 2>/dev/null)"
+fi
 rm -f "$GW_LOCAL"
 # The shipped file (Owner 2026-12-16, after the measurement on a Windows 11 guest: Store and
 # Defender installs several times a day): every line loads, and win-update has a floor of 40 %
