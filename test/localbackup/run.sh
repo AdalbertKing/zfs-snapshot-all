@@ -429,15 +429,23 @@ mkdir -p "$WORK/covd/etc" "$WORK/covd/dele"
 printf '[dataset:rpool/data]\n\trelation = rel-custom\n' > "$WORK/covd/etc/custom-name.conf"
 printf '[dataset:rpool/db]\n\trelation = rel-dele\n' > "$WORK/covd/dele/own.conf"
 printf '[dataset:rpool/vmstore]\n\trelation = rel-stale\n' > "$WORK/covd/etc/jobs.stale.conf"
+# B36 F5: the crontab READ is stubbed (cron_read writes a managed block naming COV_ROOT / COV_DELE),
+# so cron_block_source and coverage_block_src run for real. COV_DELE_NOSRC: dele's block has a
+# work line and no # Source:. COV_NONROOT: the caller is not root. COV_GREP_FAIL: grep ends rc 2.
+covblk() { [ -n "$1" ] && printf '# BEGIN zfs-backup-managed (generated)\n# Source: %s -- DO NOT EDIT BY HAND, re-run gen-cron.sh instead\n5 * * * * zfs-job.sh "x" --log=l -- true\n# END zfs-backup-managed (generated)\n' "$1"; return 0; }
 covh() {   # [VAR=value...] -- dataset... ; stdout+stderr, rc of cmd_coverage
-    ( id() { case "$1" in -u) echo 0 ;; -un) echo root ;; *) command id "$@" ;; esac; }
+    ( id() { case "$1" in -u) [ -n "${COV_NONROOT:-}" ] && echo 1000 || echo 0 ;; -un) [ -n "${COV_NONROOT:-}" ] && echo tester || echo root ;; *) command id "$@" ;; esac; }
       getent() { return 0; }
       cron_target_user() { echo root; }
       cron_context_resolve() { CRON_CTX_FILE="${COV_CTX:-$WORK/covd/etc/none.conf}"; }
       cron_known_accounts() { printf '%s\n' root dele; }
-      jobs_block_config() { case "$1" in
-          root) printf '%s' "${COV_ROOT:-}" ;;
-          dele) [ -n "${COV_DELE_FAIL:-}" ] && return 1; printf '%s' "${COV_DELE:-}" ;; esac; }
+      cron_read() { case "$1" in
+          root)   covblk "${COV_ROOT:-}" > "$2" ;;
+          dele)   [ -n "${COV_DELE_FAIL:-}" ] && return 1
+                  if [ -n "${COV_DELE_NOSRC:-}" ]; then printf '# BEGIN zfs-backup-managed (generated)\n5 * * * * zfs-job.sh "y" --log=l -- true\n# END zfs-backup-managed (generated)\n' > "$2"
+                  else covblk "${COV_DELE:-}" > "$2"; fi ;;
+          *)      : > "$2" ;; esac; }
+      grep() { [ -n "${COV_GREP_FAIL:-}" ] && { echo "grep: simulated I/O error" >&2; return 2; }; command grep "$@"; }
       while [ "$1" != -- ]; do export "$1"; shift; done; shift
       cmd_coverage "$@" ) 2>&1
 }
@@ -464,6 +472,28 @@ o="$(covh COV_CTX="$WORK/cov.conf" COV_ROOT="$WORK/cov.conf" -- rpool/data)"; rc
 { [ "$rc" -eq 0 ] && [ "$o" = "rpool/data${T}rel-a${T}[dataset:rpool/data]${T}$WORK/cov.conf" ]; } \
     && ok "B36 F4 coverage: the default path named twice (resolver and block) is read once" \
     || bad "B36 F4 coverage: default path" "rc=$rc" "$o"
+# B36 F5, the Reviewer's consolidated matrix (issuecomment-7865986139) beyond the cases above.
+printf '[dataset:rpool/data]\n\trelation = rel-rec\n\trecursive = yes\n[dataset:rpool/db]\n\trelation = rel-flat\n' > "$WORK/covd/etc/m.conf"
+o="$(covh COV_CTX="$WORK/covd/etc/m.conf" -- rpool/data/vm-1 rpool/db/x rpool/data2)"; rc=$?
+{ [ "$rc" -eq 0 ] && [ "$o" = "rpool/data/vm-1${T}rel-rec${T}[dataset:rpool/data]${T}$WORK/covd/etc/m.conf" ]; } \
+    && ok "B36 F5 coverage: a child of a recursive section is covered; a child of a flat one and a sibling prefix (rpool/data2) are not" \
+    || bad "B36 F5 coverage: recursive child / flat child / sibling prefix" "rc=$rc" "$o"
+o="$(covh COV_CTX="$WORK/cov.conf" COV_DELE_FAIL=1 -- rpool/free)"; rc=$?
+{ [ "$rc" -eq 3 ] && ! grep -q "${T}" <<<"$o"; } \
+    && ok "B36 F5 coverage: partial and empty -- rc 3, no row, never 'free'" || bad "B36 F5 coverage: partial empty" "rc=$rc" "$o"
+o="$(covh COV_NONROOT=1 COV_CTX="$WORK/cov.conf" -- rpool/data)"; rc=$?
+{ [ "$rc" -eq 3 ] && grep -qF "rpool/data${T}rel-a${T}" <<<"$o" && grep -q 'not root' <<<"$o"; } \
+    && ok "B36 F5 coverage: a non-root caller is rc 3; its own config's rows still printed" || bad "B36 F5 coverage: non-root" "rc=$rc" "$o"
+mkdir -p "$WORK/covd/dir.conf"
+o="$(covh COV_CTX="$WORK/covd/dir.conf" -- rpool/data)"; rc=$?
+{ [ "$rc" -eq 3 ] && grep -q 'dir.conf: not a regular file' <<<"$o"; } \
+    && ok "B36 F5 coverage: a directory named as the config is rc 3, not free (Reviewer's repro)" || bad "B36 F5 coverage: directory as config" "rc=$rc" "$o"
+o="$(covh COV_CTX="$WORK/covd/etc/custom-name.conf" COV_GREP_FAIL=1 -- rpool/data)"; rc=$?
+{ [ "$rc" -eq 3 ] && grep -q 'grep rc=2' <<<"$o"; } \
+    && ok "B36 F5 coverage: grep ending rc 2 is rc 3, not free (Reviewer's repro)" || bad "B36 F5 coverage: grep rc 2" "rc=$rc" "$o"
+o="$(covh COV_CTX="$WORK/cov.conf" COV_DELE_NOSRC=1 -- rpool/free)"; rc=$?
+{ [ "$rc" -eq 3 ] && grep -q "block of 'dele' names no config" <<<"$o"; } \
+    && ok "B36 F5 coverage: a managed block with a work line and no # Source: is rc 3, not free" || bad "B36 F5 coverage: block without source" "rc=$rc" "$o"
 
 # REV-20260811-098: a section scope may be a comma-separated list; the overlap
 # guard must expand it and check every member, not the comma-joined blob.

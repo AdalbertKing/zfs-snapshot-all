@@ -10331,10 +10331,24 @@ replica_hbytes() { awk -v b="$1" 'BEGIN { split("B K M G T P", u, " "); i = 1; w
 # managed cron block names (# Source:), not a glob of files next to it (a custom path was
 # invisible, a stale file would have been proof). What could not be read is not "free": the
 # lines found are still printed, and rc 3 says the answer is incomplete (stderr says what).
+# B36 F5 (design B36-F5-coverage-advisory.md): a positive ADVISORY. A row is a found relation;
+# silence never proves that no relation makes the snapshots. Every read that did not finish is a
+# gap (rc 3): a managed block without # Source:, a config that is not a regular file, a failed
+# copy, a header probe ending rc >= 2, a failed dedup. Each config is copied once and scanned
+# from the copy, so a read after the check cannot differ. rc 0 only when nothing failed.
+coverage_block_src() {   # <account> -> its block's config path; rc 1 unreadable, rc 2 block without source
+    local acct="$1" tmp src
+    tmp=$(mktemp) || return 1
+    if ! cron_read "$acct" "$tmp" 2>/dev/null; then rm -f "$tmp"; return 1; fi
+    src="$(cron_block_source < "$tmp")"
+    if [ -z "$src" ] && grep -qE '^# BEGIN zfs-backup-managed|zfs-job\.sh' "$tmp"; then rm -f "$tmp"; return 2; fi
+    rm -f "$tmp"
+    printf '%s' "$src"
+}
 cmd_coverage() {
-    local config="" a f r line hdr rel acct src k
+    local config="" a f r line hdr rel acct src k rc wd copy n
     local -a req=() files=() use=() miss=() accts=()
-    local -A seen=()
+    local -A seen=() copyof=()
     for a in "$@"; do
         case "$a" in
             --config=*) config="${a#*=}" ;;
@@ -10361,30 +10375,42 @@ cmd_coverage() {
         for acct in ${accts[@]+"${accts[@]}"}; do
             [ -n "$acct" ] || continue
             getent passwd "$acct" >/dev/null 2>&1 || continue   # a candidate with no account has no crontab
-            if ! src="$(jobs_block_config "$acct")"; then
-                miss+=("the crontab of '$acct' could not be read"); continue
-            fi
-            [ -n "$src" ] && files+=("$(normalize_cron_source "$src")")
+            src="$(coverage_block_src "$acct")"; rc=$?
+            case "$rc" in
+                0) [ -n "$src" ] && files+=("$(normalize_cron_source "$src")") ;;
+                2) miss+=("the managed cron block of '$acct' names no config (# Source:)") ;;
+                *) miss+=("the crontab of '$acct' could not be read") ;;
+            esac
         done
     fi
+    wd="$(mktemp -d)" || die "coverage: mktemp failed"
+    n=0
     for f in ${files[@]+"${files[@]}"}; do
         k="$(readlink -f -- "$f" 2>/dev/null)"; [ -n "$k" ] || k="$f"
         [ -z "${seen[$k]:-}" ] || continue
         seen[$k]=1
         if [ ! -e "$f" ]; then miss+=("$f: named by a managed cron block, missing"); continue; fi
-        if [ ! -r "$f" ]; then miss+=("$f: unreadable"); continue; fi
-        use+=("$f")
+        if [ ! -f "$f" ]; then miss+=("$f: not a regular file"); continue; fi
+        n=$((n + 1)); copy="$wd/c$n"
+        if ! cat -- "$f" > "$copy" 2>/dev/null; then miss+=("$f: could not be read"); continue; fi
+        grep -cE '^\[(dataset|prune):' "$copy" >/dev/null 2>&1; rc=$?
+        if [ "$rc" -ge 2 ]; then miss+=("$f: its sections could not be read (grep rc=$rc)"); continue; fi
+        use+=("$f"); copyof[$f]="$copy"
     done
+    : > "$wd/rows"
     for f in ${use[@]+"${use[@]}"}; do
+        copy="${copyof[$f]}"
         for r in "${req[@]}"; do
             while IFS= read -r line; do
                 [ -n "$line" ] || continue
                 hdr="${line#  }"; hdr="${hdr%% *}"
-                rel="$(section_field "$f" "$hdr" relation)"
-                printf '%s\t%s\t%s\t%s\n' "$r" "${rel:--}" "$hdr" "$f"
-            done < <(config_section_overlap "$f" "$r" "$r"; echo)   # each line starts with \n, the last has none
+                rel="$(section_field "$copy" "$hdr" relation)"
+                printf '%s\t%s\t%s\t%s\n' "$r" "${rel:--}" "$hdr" "$f" >> "$wd/rows"
+            done < <(config_section_overlap "$copy" "$r" "$r"; echo)   # each line starts with \n, the last has none
         done
-    done | awk '!seen[$0]++'
+    done
+    awk '!seen[$0]++' "$wd/rows" || miss+=("the rows found could not be listed")
+    rm -rf "$wd"
     [ "${#miss[@]}" -eq 0 ] && return 0
     printf 'coverage: INCOMPLETE -- %s\n' "${miss[@]}" >&2
     return 3
