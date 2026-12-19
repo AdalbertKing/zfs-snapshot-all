@@ -12,10 +12,17 @@ when they change how the tool is used.
   install creates or repairs by itself, and list what was found on the host and what to look
   at. Before, one number ("audit found 29 issue(s)") mixed a missing package that apt installs
   with one apt cannot fetch. The first line and the exit code are unchanged.
-- A package the host lacks is asked of apt: `apt-get install --print-uris` plus a HEAD request
-  per file. A file the server answers 404 for blocks the install and is named. For an
-  end-of-life Debian release (buster) the audit names archive.debian.org and changes nothing. An
-  apt source whose `InRelease` and `Release` both answer 404 is reported (`.list` files only).
+- Each package the host lacks is asked of apt, as the install asks:
+  `apt-get install --print-uris --no-install-recommends`, plus a HEAD request per file. The
+  files that cannot be fetched are named. What happens depends on the package:
+  - an optional one (`mc`, `zstd`, `mail`, ...) is a degradation: the install goes on without it;
+  - a required one MAY block, because the install retries with `apt-get update` and the
+    main-archive version;
+  - it BLOCKS only when its own source answers 404, so that no update can bring the file back.
+
+  For an end-of-life Debian release (buster) the audit names archive.debian.org and changes
+  nothing. An apt source whose `InRelease` and `Release` both answer 404 is reported (`.list`
+  files only).
 - Active cron lines of the old v1.x scripts (`zfs-clone-all.sh`, `zfs-prune-snapshots.sh`,
   `zincrsend.sh`, `zfs-snapshot-all.sh`) are found in root's crontab, `/etc/crontab` and
   `/etc/cron.d`, in any directory, with a count of the `automated_*` snapshots per family. This
