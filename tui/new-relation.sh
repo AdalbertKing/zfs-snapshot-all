@@ -287,28 +287,8 @@ step_datasets() {
         wt --title "$(T 'Nie udało się pobrać listy')" --msgbox "$(Tv 'list-datasets $HOST:\n\n' '$HOST' "$HOST")$(tail -3 "$TMPD/ds.err" | tr -d '\r')" 12 "$W"
         return 1
     fi
-    while :; do
-        BASKET_LOCAL="$([ "$MODE" = local ] && echo 1)" basket_step || return $?
-        [ "$MODE" = local ] && ! cover_ok && continue
-        break
-    done
+    BASKET_LOCAL="$([ "$MODE" = local ] && echo 1)" basket_step || return $?
     raw_default
-}
-# Kampania marudnego admina 19.12 (#242): dataset, który już obejmuje relacja tego hosta, szedł
-# przez wszystkie kroki i odpadał dopiero w planie ("would overlap coverage"). Ta sama reguła
-# silnika (zfs-backup.sh coverage) zaraz po wyborze. COVER_OK=1 = sprawdzone i wolne (okno
-# rodziny może to powiedzieć); nieudane sprawdzenie nie blokuje -- plan i tak odmówi.
-COVER_OK=0
-cover_ok() {
-    local out list
-    COVER_OK=0
-    [ "${#B_ROOT[@]}" -gt 0 ] || return 0
-    out="$("$ZB" coverage "${B_ROOT[@]}" 2>"$TMPD/cov.err")" || return 0
-    if [ -z "$out" ]; then COVER_OK=1; return 0; fi
-    list="$(printf '%s\n' "$out" | awk -F'\t' '!s[$1 FS $2]++ { printf "  %s -- %s %s\n", $1, rel, $2 }' rel="$(T 'relacja')")"
-    wt --title "$(T 'Te datasety obejmuje już inna relacja')" \
-       --msgbox "$(T 'Na tym hoście te datasety obejmuje już relacja:')\n\n$list\n\n$(T 'Dwie relacje na tych samych datasetach robiłyby i przycinały te same migawki, więc polecenie by odmówiło. Odznacz je albo zmień tamtą relację (F3).')" "$H" "$W"
-    return 1
 }
 # Kampania wariantów 2026-10-22 (W2): domyślne "wyślij zaszyfrowane" ustawiało się dopiero w
 # oknie Dodatkowe -- kto kliknął Utwórz bez zaglądania tam, dostawał kopię zaszyfrowanego
@@ -1008,16 +988,8 @@ step_chain() {   # 0 = odpowiedź zapisana, 1 = wstecz
     fi
     # U153 (właściciel 2026-11-04, u klienta: „strasznie zagmatwany”, „nie wspominasz o pvesr”):
     # najczęstsze źródło tych migawek -- replika pvesr -- nazwane wprost, odpowiedzi bez żargonu.
-    # Kampania 19.12 (#243): przy kopii lokalnej po sprawdzeniu pokrycia (COVER_OK) wiadomo, że
-    # żadna relacja TEGO hosta ich nie robi -- okno mówi to, zamiast zgadywać.
-    local who
-    if [ "$MODE" = local ] && [ "$COVER_OK" = 1 ]; then
-        who="$(T 'Żadna relacja tego hosta ich nie robi (sprawdzone).\nNajczęściej przynosi je replikacja Proxmox (pvesr) z drugiego węzła\nalbo robi je inny host.')"
-    else
-        who="$(T 'Najczęściej przynosi je replikacja Proxmox (pvesr)\nz drugiego węzła, rzadziej robi je inna relacja.')"
-    fi
     wt --title "$(title 5 "$(T 'Migawki naszej rodziny już są na źródle')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-       --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nSkąd się tu wzięły? $who Świeże (sprzed 1-2 godz.)\nznaczą, że ktoś je wciąż robi.\n\nTylko kopiuj: kopia bierze te migawki; na źródle nic nie tworzy ani nie kasuje.\nPrzejmij: nikt ich już nie robi -- kopia robi dalej te same, a stare\nprzycina wg retencji źródła.' '$HOST' "$(T 'źródle') $( [ -n "$HOST" ] && hostw || hostname -s)" '$facts' "$facts" '$who' "$who")" "$H" "$W" 2 \
+       --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nSkąd się tu wzięły? Najczęściej przynosi je replikacja Proxmox (pvesr)\nz drugiego węzła, rzadziej robi je inna relacja. Świeże (sprzed 1-2 godz.)\nznaczą, że ktoś je wciąż robi.\n\nTylko kopiuj: kopia bierze te migawki; na źródle nic nie tworzy ani nie kasuje.\nPrzejmij: nikt ich już nie robi -- kopia robi dalej te same, a stare\nprzycina wg retencji źródła.' '$HOST' "$(T 'źródle') $( [ -n "$HOST" ] && hostw || hostname -s)" '$facts' "$facts")" "$H" "$W" 2 \
        chain "$(T 'Tylko kopiuj -- robi je pvesr albo inna relacja; na źródle nic nie ruszam')" \
        own "$(T 'Przejmij -- robię dalej te same, stare przycinam wg retencji źródła')" || return 1
     CHAIN_ANS="$WT_OUT"; CHAIN_FOR="${B_ROOT[*]}"
