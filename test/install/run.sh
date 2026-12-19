@@ -267,7 +267,7 @@ b35run() {   # <bash code> -> stdout+stderr of the code run over the extracted f
     STUB_ZFS="$B35/zfs" bash -c 'set -uo pipefail
 log() { echo ">>> $*"; }
 PROBLEMS=0; AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_MAY_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""
-MISSING_REQ=""; MISSING_OPT=""; DEAD_SOURCES=""; NOCHECK_HINT="install.sh without --check"
+MISSING_REQ=""; MISSING_OPT=""; NOCHECK_HINT="install.sh without --check"
 PVE_DIR="'"$B35"'/pve"; APT_LISTS_DIR="'"$B35"'/lists"; APT_SOURCES="'"$B35"'/sources.list"
 APT_SOURCES_D="'"$B35"'/src.d"; OS_RELEASE="'"$B35"'/os-release"; CRON_SYS_FILES="'"$B35"'/cron.d"
 . "'"$B35"'/fns.sh"
@@ -298,8 +298,8 @@ printf 'deb http://ftp.debian.org/debian buster main contrib\n# deb http://old.e
 printf 'deb [arch=amd64] https://enterprise.proxmox.com/debian/pve buster pve-enterprise\n' > "$B35/src.d/pve.list"
 : > "$B35/lists/ftp.debian.org_debian_dists_buster_InRelease"; touch -d '2023-06-10' "$B35/lists/ftp.debian.org_debian_dists_buster_InRelease"
 o=$(b35run 'MISSING_REQ=" mbuffer gawk"; MISSING_OPT=" mc"; audit_apt_reach; echo "P=$PROBLEMS"; audit_summary')
-check "B35 #232 F5 a required 404 file from a DEAD source BLOCKS the install" \
-      bash -c 'grep -qF "mbuffer (required): apt cannot fetch 1 of 1 file(s), and their source answers 404" <<<"$1" && grep -qF "!!!   1 BLOCK the install" <<<"$1"' _ "$o"
+check "B35 #232 F6 a required 404 file next to a DEAD source MAY block, never BLOCK (design B35-F6)" \
+      bash -c 'grep -qF "mbuffer (required): apt cannot fetch 1 of 1 file(s) now (404)" <<<"$1" && grep -qF "!!!   1 MAY BLOCK the install" <<<"$1" && ! grep -qF "BLOCK the install -- a person" <<<"$1"' _ "$o"
 check "B35 #232 the 404 file is named" grep -qF '!!!     http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb' <<<"$o"
 check "B35 #232 F5 an optional 404 (mc) does not block: the install goes on" \
       bash -c 'grep -qF "mc (optional): apt cannot fetch 1 of 1 file(s) (404) -- the install goes on without it" <<<"$1" && grep -qF "!!!   1 to look at:" <<<"$1" && grep -qF "!!!       mc (optional)" <<<"$1"' _ "$o"
@@ -311,7 +311,18 @@ check "B35 #232 end-of-life release: archive.debian.org named, nothing changed" 
       bash -c 'grep -qF "Debian buster is end-of-life" <<<"$1" && grep -qF "Nothing was changed." <<<"$1"' _ "$o"
 check "B35 #232 the dead Debian source is found, the commented and the 401 ones are not" \
       bash -c 'grep -qF "apt source http://ftp.debian.org/debian buster" <<<"$1" && ! grep -q "old.example\|enterprise.proxmox" <<<"$1"' _ "$o"
-check "B35 #232 counted: one block, one found, one optional (P=3)" grep -qx 'P=3' <<<"$o"
+check "B35 #232 counted: one may-block, one found, one optional (P=3)" grep -qx 'P=3' <<<"$o"
+# F6 (the Reviewer's reproduction): a dead suite (buster) shares its archive with a live one
+# (bookworm). A pool/ URL names no suite, so the 404 proves nothing permanent: MAY BLOCK.
+printf '%s\n' 'deb http://ftp.debian.org/debian buster main' 'deb http://ftp.debian.org/debian bookworm main' > "$B35/sources.list"
+printf '%s\n' 'http://ftp.debian.org/debian/dists/buster/InRelease 404' 'http://ftp.debian.org/debian/dists/buster/Release 404' \
+    'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb 404' > "$B35/http"
+o=$(b35run 'MISSING_REQ=" mbuffer"; MISSING_OPT=""; audit_apt_reach; audit_summary')
+check "B35 F6 shared archive, dead buster + live bookworm: MAY BLOCK, no BLOCK" \
+      bash -c '! grep -qF "BLOCK the install -- a person" <<<"$1" && grep -qF "!!!   1 MAY BLOCK the install" <<<"$1"' _ "$o"
+check "B35 F6 the dead buster source is still found, the live bookworm one is not" \
+      bash -c 'grep -qF "apt source http://ftp.debian.org/debian buster" <<<"$1" && ! grep -qF "debian bookworm (" <<<"$1"' _ "$o"
+printf 'deb http://ftp.debian.org/debian buster main contrib\n# deb http://old.example/debian buster main\n' > "$B35/sources.list"
 # F5: the same 404, but the source is alive (its Release answers) -- apt-get update may bring
 # the file back, so a required package MAY block, not BLOCK.
 printf '%s\n' 'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb 404' > "$B35/http"

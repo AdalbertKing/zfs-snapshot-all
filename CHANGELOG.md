@@ -17,12 +17,12 @@ when they change how the tool is used.
   files that cannot be fetched are named. What happens depends on the package:
   - an optional one (`mc`, `zstd`, `mail`, ...) is a degradation: the install goes on without it;
   - a required one MAY block, because the install retries with `apt-get update` and the
-    main-archive version;
-  - it BLOCKS only when its own source answers 404, so that no update can bring the file back.
+    main-archive version. It is never a sure BLOCK: the audit sees only today's package lists,
+    and the update refreshes the live sources even when a dead one fails (review F6).
 
   For an end-of-life Debian release (buster) the audit names archive.debian.org and changes
-  nothing. An apt source whose `InRelease` and `Release` both answer 404 is reported (`.list`
-  files only).
+  nothing. An apt source whose `InRelease` and `Release` both answer 404 is reported as found
+  (`.list` files only).
 - Active cron lines of the old v1.x scripts (`zfs-clone-all.sh`, `zfs-prune-snapshots.sh`,
   `zincrsend.sh`, `zfs-snapshot-all.sh`) are found in root's crontab, `/etc/crontab` and
   `/etc/cron.d`, in any directory, with a count of the `automated_*` snapshots per family. This
