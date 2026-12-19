@@ -1107,6 +1107,24 @@ norot=[]" ]; then
 else
     bad "repliki B16: para 'Pisk przy dysku'" "$UBP"
 fi
+# Kampania marudnego admina 19.12 (#244): "(e, Wymiana dysku)" na LIŚCIE F6 posłało "e" do linii
+# poleceń, a Enter wykonał je w powłoce (rc=127). "e" działa w oknie repliki; podpowiedź mówi
+# oba klawisze (litera na liście bez okna zostaje tekstem linii poleceń -- bez zmian).
+UEH="$("$PY" - "$TUI" "$P10/replicas.json" <<'PYEOF'
+import importlib.util, sys, json
+s = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+ch = m.Chars(False)
+base = dict(json.load(open(sys.argv[2]))["replicas"][0], media="removable")
+for k in ("rotate_every", "rotate_beep"): base.pop(k, None)
+print([v for k, v in m.replica_detail_pairs(base, ch) if k == u"Wymiana dysku"])
+PYEOF
+)"
+if has "$UEH" 'Enter na replice, potem e (Wymiana dysku)' && ! has "$UEH" '(e, Wymiana dysku)'; then
+    ok "#244 panel repliki: 'nie pilnowana' mówi Enter na replice, potem e -- nie samo e"
+else
+    bad "#244 panel repliki: podpowiedź wymiany dysku" "$UEH"
+fi
 # #193 (lab pve10 2026-12-08): GUI z `su` po zerwanym SSH -- get_wch od razu zwraca blad i
 # petla krecila sie 6 dni na 93% CPU. Petla glowna konczy sie po 50 szybkich pustych odczytach
 # z rzedu (kazdy jej limit czekania to >= 300 ms). Statycznie: licznik, prog i wyjscie w petli.
@@ -4219,6 +4237,11 @@ case "$1" in
     set-datasets)   echo ">>> atrapa: set-datasets" ;;
     set-tiers)      echo ">>> atrapa: set-tiers" ;;   # A-B63: "Ręcznie" po utworzeniu
     # A-B64: krótka retencja po utworzeniu czyta config relacji -- kształt d7h24
+    # #242: pokrycie przez inne relacje -- NR_COVER (%b) tylko przy pierwszym pytaniu (drugie: wolne);
+    # NR_COVER_FAIL: czytelnik nie odpowiada (kreator nie blokuje, okno rodziny nie mówi „sprawdzone”).
+    coverage)       [ -n "${NR_COVER_FAIL:-}" ] && exit 3
+                    if [ -n "${NR_COVER:-}" ] && [ ! -e "$NR_DIR/covered" ]; then : > "$NR_DIR/covered"; printf '%b' "$NR_COVER"; fi
+                    exit 0 ;;
     show-tiers)     echo '{"target":[{"name":"hourly","send_schedule":"0 * * * *","prune_schedule":"21 * * * *","monitor_warn":"90m","monitor_crit":"150m"},{"name":"daily","send_schedule":"10 1 * * *","prune_schedule":"31 1 * * *","monitor_warn":"26h","monitor_crit":"30h"}]}' ;;
     *)              echo "atrapa zb: nieznany czasownik $1" >&2; exit 9 ;;
 esac
@@ -4256,7 +4279,7 @@ exec /usr/bin/id "$@"
 EOF
 chmod +x "$NR/zbin/id"
 nr_run() {   # <plik odpowiedzi jako tekst> [ENV=...] -> stdout kreatora; dzienniki w $NR
-    rm -f "$NR/wt.log" "$NR/wt.n" "$NR/zb.log" "$NR/installed" "$NR/half" "$NR"/freed-* "$NR"/new-relation-*.cmd "$NR/tree.n" "$NR/tree.log" "$NR/treekeys" "$NR/tree-spec.last"
+    rm -f "$NR/wt.log" "$NR/wt.n" "$NR/zb.log" "$NR/installed" "$NR/half" "$NR"/freed-* "$NR"/new-relation-*.cmd "$NR/tree.n" "$NR/tree.log" "$NR/treekeys" "$NR/tree-spec.last" "$NR/covered"
     printf '%s' "$1" > "$NR/answers"; shift
     ( export HOME="$NR" NR_DIR="$NR" NR_FIX="$P10" WHIPTAIL="$NR/bin/whiptail" ZFS_BACKUP="$NR/bin/zb" PYTHON="$PY" "$@"
       # Drzewo wyboru datasetow (tui/tree.py) bez terminala: klawisze z NR_TREE, jedna linia
@@ -5285,6 +5308,41 @@ if has "$NRLA" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kop
     ok "new-relation: kopia lokalna ze zrodla z rodzina, odpowiedz 'chain' -- komenda z --passive, bez okna 'Retencja źródła', passive-flat niepolecany, podsumowanie PASYWNIE:"
 else
     bad "new-relation: kopia lokalna chain -> --passive" "$NRLA" "$(printf '%s' "$NRLW" | grep -E 'PASYWNIE|polecany|Retencja' | cut -c1-200)" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -12 | tr '\n' ';')"
+fi
+# Kampania marudnego admina 19.12 (#243): kopia lokalna po sprawdzeniu pokrycia (atrapa: wolne)
+# mówi w oknie rodziny, że żadna relacja TEGO hosta tych migawek nie robi; czytelnik, który nie
+# odpowiedział, zostawia dawne zdanie (pvesr albo inna relacja) -- bez „sprawdzone”.
+NRLF=$(nr_run "$(nrl_ans chain)" NR_FIX="$NRL" NR_COVER_FAIL=1 NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|goto:hdd,ins'); NRLFW="$(cat "$NR/wt.log")"
+if has "$NRLW" 'Żadna relacja tego hosta ich nie robi (sprawdzone).' && ! has "$NRLW" 'rzadziej robi je inna relacja' \
+   && has "$NRLFW" 'rzadziej robi je inna relacja' && ! has "$NRLFW" '(sprawdzone)' \
+   && has "$NRLF" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie '; then
+    ok "#243 okno rodziny (kopia lokalna): po sprawdzeniu pokrycia 'żadna relacja tego hosta (sprawdzone)'; bez odpowiedzi czytelnika dawne zdanie, kreator idzie dalej"
+else
+    bad "#243 okno rodziny: kto robi migawki" "$(printf '%s' "$NRLW" | grep -o 'Skąd się tu wzięły[^~]*' | head -1 | cut -c1-200)" "$(printf '%s' "$NRLFW" | grep -o 'Skąd się tu wzięły[^~]*' | head -1 | cut -c1-200)" "$NRLF"
+fi
+# #242: dataset, który już obejmuje relacja tego hosta, odpada zaraz po drzewie (okno z nazwą
+# relacji), drzewo wraca z wyborem, drugi raz wolne -- kreator idzie dalej do komendy.
+NRLC=$(nr_run "0${T}local
+0${T}
+0${T}chain
+0${T}kopie
+0${T}default
+0${T}lokalna-hdd-backups-192.168.28.99-hdd-lab
+0${T}root
+0${T}adv
+0${T}extra
+0${T}__done__
+1${T}
+0${T}create
+0${T}
+" NR_FIX="$NRL" NR_COVER='hdd/backups/192.168.28.99/hdd/lab\tpve11\t[dataset:hdd/backups/192.168.28.99/hdd/lab]\t/etc/zfs-snapshot-all/jobs.pve10.conf\n' \
+     NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|enter|goto:hdd,ins'); NRLCW="$(cat "$NR/wt.log")"
+if has "$NRLCW" '--title ~ Te datasety obejmuje już inna relacja ~' && has "$NRLCW" 'hdd/backups/192.168.28.99/hdd/lab -- relacja pve11' \
+   && [ "$(grep -c '^coverage ' "$NR/zb.log")" -eq 2 ] && [ "$(grep -c '^RC: 0' "$NR/tree.log")" -ge 3 ] \
+   && has "$NRLC" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie '; then
+    ok "#242 kreator: dataset w innej relacji odrzucony zaraz po drzewie (okno nazywa relację), drzewo wraca z wyborem, potem dalej"
+else
+    bad "#242 kreator: pokrycie po drzewie" "$NRLC" "$(grep '^coverage' "$NR/zb.log")" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -8 | tr '\n' ';')"
 fi
 # Tutorial 1.0.25 (2026-11-17): licznik kroków szedł 2 z 7, 3 z 8 (okno rodziny liczyło jeszcze
 # retencję źródła), 4 z 7; krok 1 mówił „z 8” (backup), zanim wybrano rodzaj. Teraz: krok 1 bez

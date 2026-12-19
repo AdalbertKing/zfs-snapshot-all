@@ -5282,9 +5282,12 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
     if r.get("media") == "removable":
         _rv = (r.get("rotate_every") or "").strip()
         if not _rv:
-            # #S3 pkt 5 (Salamon 2026-12-15): samo "nie pilnowana" nie mowilo, co to i jak wlaczyc.
-            pairs.append((_(u"Wymiana dysku"), _(u"nie pilnowana -- po włączeniu (e, Wymiana dysku) przyjdzie "
-                                                 u"mail, gdy ten sam dysk jest w użyciu dłużej niż zadany czas")))
+            # #S3 pkt 5 (u nowego klienta 2026-12-15): samo "nie pilnowana" nie mowilo, co to i jak wlaczyc.
+            # Kampania 19.12 (#244): "e" dziala w oknie repliki (Enter), nie na liscie -- tam litera
+            # idzie do linii polecen. Podpowiedz mowi oba klawisze.
+            pairs.append((_(u"Wymiana dysku"), _(u"nie pilnowana -- włączysz ją: Enter na replice, potem e (Wymiana "
+                                                 u"dysku); wtedy przyjdzie mail, gdy ten sam dysk jest w użyciu "
+                                                 u"dłużej niż zadany czas")))
         else:
             _rs = r.get("rotation_since") or ""
             pairs.append((_(u"Wymiana dysku"), (_(u"co %s; obecny dysk w użyciu od %s") % (_rv, dshow(_rs))) if _rs

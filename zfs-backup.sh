@@ -887,6 +887,12 @@ Inspection / teardown:
                                     to. A profile that does not validate is a row
                                     saying so, never a fatal for the whole catalogue.
   zfs-backup.sh show-config NAME [--json] [--config=PATH]
+  zfs-backup.sh coverage DATASET... [--config=PATH]
+                                    read only: which relation of this host already
+                                    covers a dataset (the overlap rule local-backup
+                                    refuses by), one line each: dataset, relation,
+                                    section, config. All jobs.*.conf next to root's
+                                    config unless --config. Nothing printed = free.
   zfs-backup.sh edit-config [NAME] [--account=USER] [--yes]
                                     crontab -e for the config: opens a copy in
                                     $VISUAL/$EDITOR/nano/vi (with NAME: the config that
@@ -10315,6 +10321,41 @@ replica_disks_json() {   # <name> <media_guids> -> stdout: [ {...}, ... ] withou
 replica_hbytes() { awk -v b="$1" 'BEGIN { split("B K M G T P", u, " "); i = 1; while (b >= 1024 && i < 6) { b /= 1024; i++ }
                                           if (i == 1) printf "%dB", b; else printf "%.1f%s", b, u[i] }'; }
 
+# Kampania 19.12 (#242): the new-relation wizard learned of an overlap only at the plan, seven
+# steps later. This answers it right after the datasets step, by the same rule (each dataset
+# checked as a recursive request: equal, under a recursive section, or a section under it).
+cmd_coverage() {
+    local config="" a f r line hdr rel
+    local -a req=() files=()
+    for a in "$@"; do
+        case "$a" in
+            --config=*) config="${a#*=}" ;;
+            -*)         die "coverage: unknown option '$a'" ;;
+            *)          req+=("$a") ;;
+        esac
+    done
+    [ "${#req[@]}" -gt 0 ] || die "coverage: name at least one dataset"
+    if [ -n "$config" ]; then
+        [ -r "$config" ] || die "coverage: no readable config at $config"
+        files=("$config")
+    else
+        cron_context_resolve adopt "" "$(cron_target_user)" "" ""
+        for f in "$(dirname "$CRON_CTX_FILE")"/jobs.*.conf; do
+            [ -f "$f" ] && [ -r "$f" ] && files+=("$f")
+        done
+    fi
+    for f in ${files[@]+"${files[@]}"}; do
+        for r in "${req[@]}"; do
+            while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                hdr="${line#  }"; hdr="${hdr%% *}"
+                rel="$(section_field "$f" "$hdr" relation)"
+                printf '%s\t%s\t%s\t%s\n' "$r" "${rel:--}" "$hdr" "$f"
+            done < <(config_section_overlap "$f" "$r" "$r")
+        done
+    done | awk '!seen[$0]++'
+}
+
 cmd_list_replicas() {
     local as_json=0 config="" a
     for a in "$@"; do
@@ -11733,6 +11774,9 @@ cmd_local_backup() {
         [ -z "${conflict//[[:space:]]/}" ] && conflict=""
     fi
     if [ -n "$conflict" ]; then
+        # Kampania 19.12 (#242): the flat and the --recursive pass both find an equal path;
+        # each section is said once.
+        conflict=$'\n'"$(printf '%s\n' "$conflict" | awk 'NF && !seen[$0]++')"
         rm -f "$cand"
         die "local-backup: a job for these sources / target '$target' would overlap coverage already in $config:$conflict
 Nothing has been changed. Two jobs covering the same datasets would send and prune the same snapshots under different policy. If the overlap is intended, express it in native CONFIG v4 manually; the high-level path deliberately will not.
@@ -27279,6 +27323,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         local-backup)     shift; cmd_local_backup "$@" ;;
         add-replica)      shift; cmd_add_replica "$@" ;;
         list-replicas)    shift; cmd_list_replicas "$@" ;;
+        coverage)         shift; cmd_coverage "$@" ;;
         zfs-tree)         shift; cmd_zfs_tree "$@" ;;
         zfs-snapshots)    shift; cmd_zfs_snapshots "$@" ;;
         remove-replica)   shift; cmd_remove_replica "$@" ;;
