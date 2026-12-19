@@ -10351,7 +10351,7 @@ cmd_coverage() {
                 hdr="${line#  }"; hdr="${hdr%% *}"
                 rel="$(section_field "$f" "$hdr" relation)"
                 printf '%s\t%s\t%s\t%s\n' "$r" "${rel:--}" "$hdr" "$f"
-            done < <(config_section_overlap "$f" "$r" "$r")
+            done < <(config_section_overlap "$f" "$r" "$r"; echo)   # each line starts with \n, the last has none
         done
     done | awk '!seen[$0]++'
 }
