@@ -287,8 +287,20 @@ step_datasets() {
         wt --title "$(T 'Nie udało się pobrać listy')" --msgbox "$(Tv 'list-datasets $HOST:\n\n' '$HOST' "$HOST")$(tail -3 "$TMPD/ds.err" | tr -d '\r')" 12 "$W"
         return 1
     fi
+    # B36 F5: basket_step zapisuje wybór, zanim pokrycie go sprawdzi. Odrzucony wybór nie może
+    # zostać na karcie, gdy admin wyjdzie Wstecz/Esc: wraca ostatni przyjęty koszyk (pierwszy
+    # przebieg i karta zmiany tak samo).
+    local rc sv_closed sv_rec
+    local -a sv_root=() sv_ex=()
+    sv_root=(${B_ROOT[@]+"${B_ROOT[@]}"}); sv_ex=(${B_EXCL[@]+"${B_EXCL[@]}"})
+    sv_closed="${B_CLOSED:-}"; sv_rec="${RECURSION:-flat}"
     while :; do
-        BASKET_LOCAL="$([ "$MODE" = local ] && echo 1)" basket_step || return $?
+        BASKET_LOCAL="$([ "$MODE" = local ] && echo 1)" basket_step; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            B_ROOT=(${sv_root[@]+"${sv_root[@]}"}); B_EXCL=(${sv_ex[@]+"${sv_ex[@]}"})
+            B_CLOSED="$sv_closed"; RECURSION="$sv_rec"
+            return "$rc"
+        fi
         [ "$MODE" = local ] && ! cover_ok && continue
         break
     done
@@ -296,15 +308,16 @@ step_datasets() {
 }
 # Kampania marudnego admina 19.12 (#242): dataset, który już obejmuje relacja tego hosta, szedł
 # przez wszystkie kroki i odpadał dopiero w planie ("would overlap coverage"). Ta sama reguła
-# silnika (zfs-backup.sh coverage) zaraz po wyborze. COVER_OK=1 = sprawdzone i wolne (okno
-# rodziny może to powiedzieć); nieudane sprawdzenie nie blokuje -- plan i tak odmówi.
+# silnika (zfs-backup.sh coverage) zaraz po wyborze. B36 F5: to ostrzeżenie o ZNALEZIONYM
+# konflikcie, nie dowód braku. COVER_OK=1 = rc 0 i nic nie znaleziono w odczytanych configach
+# (okno rodziny mówi tylko tyle); nieudane sprawdzenie nie blokuje -- plan i tak odmówi.
 COVER_OK=0
 cover_ok() {
     local out list rc
     COVER_OK=0
     [ "${#B_ROOT[@]}" -gt 0 ] || return 0
     # B36 F4: rc 3 = nie wszystko dało się przeczytać -- znalezione linie są pewne, cisza nie
-    # (bez „sprawdzone”); inny błąd niczego nie mówi.
+    # (bez zdania o braku relacji); inny błąd niczego nie mówi.
     out="$("$ZB" coverage "${B_ROOT[@]}" 2>"$TMPD/cov.err")"; rc=$?
     case "$rc" in 0|3) ;; *) return 0 ;; esac
     if [ -z "$out" ]; then [ "$rc" = 0 ] && COVER_OK=1; return 0; fi
@@ -1011,11 +1024,11 @@ step_chain() {   # 0 = odpowiedź zapisana, 1 = wstecz
     fi
     # U153 (właściciel 2026-11-04, u klienta: „strasznie zagmatwany”, „nie wspominasz o pvesr”):
     # najczęstsze źródło tych migawek -- replika pvesr -- nazwane wprost, odpowiedzi bez żargonu.
-    # Kampania 19.12 (#243): przy kopii lokalnej po sprawdzeniu pokrycia (COVER_OK) wiadomo, że
-    # żadna relacja TEGO hosta ich nie robi -- okno mówi to, zamiast zgadywać.
+    # Kampania 19.12 (#243): przy kopii lokalnej, gdy sprawdzenie pokrycia (COVER_OK) nic nie
+    # znalazło w odczytanych configach, okno mówi tylko tyle (B36 F5: to nie dowód braku).
     local who
     if [ "$MODE" = local ] && [ "$COVER_OK" = 1 ]; then
-        who="$(T 'Żadna relacja tego hosta ich nie robi (sprawdzone).\nNajczęściej przynosi je replikacja Proxmox (pvesr) z drugiego węzła\nalbo robi je inny host.')"
+        who="$(T 'W odczytanych konfiguracjach tego hosta nie wykryto relacji, która je robi.\nNajczęściej przynosi je replikacja Proxmox (pvesr) z drugiego węzła\nalbo robi je inny host.')"
     else
         who="$(T 'Najczęściej przynosi je replikacja Proxmox (pvesr)\nz drugiego węzła, rzadziej robi je inna relacja.')"
     fi

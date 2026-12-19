@@ -100,7 +100,8 @@ commit title is not evidence: quote the reviewer's predicate and the line that i
 grep the diff for what the finding says must go.
 
 *Evidence: E3, E9, E15, E24, E25, E28, E52, E92, E112, E114, E116 (the rule known and not
-applied to a "comment-only" commit), E138 (gate-only CI read as the suites).*
+applied to a "comment-only" commit), E138 (gate-only CI read as the suites), E184 (an empty
+answer shown to the operator as "sprawdzone").*
 
 ### R7 — Reproduce a fix's absence, not just its presence
 
@@ -2400,6 +2401,25 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E184 — the product claimed "sprawdzone" from an empty answer; I patched cases, not the claim (2026-12-19, R6, repeat)
+
+**Genesis.** B36 (#242/#243). `zfs-backup.sh coverage` printed nothing, so the wizard told the
+operator that no relation of this host makes the snapshots, "(sprawdzone)".
+- Round 1 (F4): a custom-named config was not read. I added the active configs and rc 3 for an
+  unreadable crontab.
+- Round 2 (F5, class repeated): a directory named as the config, a grep rc 2 and a block without
+  `# Source:` still gave rc 0 and "sprawdzone". The Owner had the Reviewer re-read the whole
+  package, because we were going round in circles.
+
+**Cause.** The F4 text already said that an unreadable config "must not be interpreted as proof of
+absence". I read it as a list of cases to cover, not as the claim to drop. Each round closed the
+cases I was shown. The claim was a categorical statement built on silence, so it stayed open to
+the next case.
+
+**Rule.** R6, from the other side, in the product: an empty answer is shown to the operator as
+"nothing found in what was read", never as "there is none". When a finding says "X is not proof
+of Y", remove the claim of Y first, then fix the cases.
 
 ### E183 — `perl -0pi` on code in B33, the day after E182 (2026-12-18, R16.4, repeat)
 

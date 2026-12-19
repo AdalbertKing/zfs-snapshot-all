@@ -4237,11 +4237,12 @@ case "$1" in
     set-datasets)   echo ">>> atrapa: set-datasets" ;;
     set-tiers)      echo ">>> atrapa: set-tiers" ;;   # A-B63: "Ręcznie" po utworzeniu
     # A-B64: krótka retencja po utworzeniu czyta config relacji -- kształt d7h24
-    # #242: pokrycie przez inne relacje -- NR_COVER (%b) tylko przy pierwszym pytaniu (drugie: wolne);
-    # NR_COVER_FAIL: czytelnik nie odpowiada (kreator nie blokuje, okno rodziny nie mówi „sprawdzone”).
+    # #242: pokrycie przez inne relacje -- NR_COVER (%b) tylko przy pytaniu nr NR_COVER_AT (domyślnie
+    # pierwszym; pozostałe: wolne). NR_COVER_FAIL: czytelnik nie odpowiada (kreator nie blokuje).
     # NR_COVER_RC=3 (B36 F4): odpowiedź niepełna -- linie pewne, cisza niczego nie dowodzi.
     coverage)       [ -n "${NR_COVER_FAIL:-}" ] && exit 9
-                    if [ -n "${NR_COVER:-}" ] && [ ! -e "$NR_DIR/covered" ]; then : > "$NR_DIR/covered"; printf '%b' "$NR_COVER"; fi
+                    cn=$(( $(cat "$NR_DIR/cov.n" 2>/dev/null || echo 0) + 1 )); echo "$cn" > "$NR_DIR/cov.n"
+                    [ -n "${NR_COVER:-}" ] && [ "$cn" = "${NR_COVER_AT:-1}" ] && printf '%b' "$NR_COVER"
                     [ "${NR_COVER_RC:-0}" = 3 ] && echo "coverage: INCOMPLETE -- the crontab of 'dele' could not be read" >&2
                     exit "${NR_COVER_RC:-0}" ;;
     show-tiers)     echo '{"target":[{"name":"hourly","send_schedule":"0 * * * *","prune_schedule":"21 * * * *","monitor_warn":"90m","monitor_crit":"150m"},{"name":"daily","send_schedule":"10 1 * * *","prune_schedule":"31 1 * * *","monitor_warn":"26h","monitor_crit":"30h"}]}' ;;
@@ -4281,7 +4282,7 @@ exec /usr/bin/id "$@"
 EOF
 chmod +x "$NR/zbin/id"
 nr_run() {   # <plik odpowiedzi jako tekst> [ENV=...] -> stdout kreatora; dzienniki w $NR
-    rm -f "$NR/wt.log" "$NR/wt.n" "$NR/zb.log" "$NR/installed" "$NR/half" "$NR"/freed-* "$NR"/new-relation-*.cmd "$NR/tree.n" "$NR/tree.log" "$NR/treekeys" "$NR/tree-spec.last" "$NR/covered"
+    rm -f "$NR/wt.log" "$NR/wt.n" "$NR/zb.log" "$NR/installed" "$NR/half" "$NR"/freed-* "$NR"/new-relation-*.cmd "$NR/tree.n" "$NR/tree.log" "$NR/treekeys" "$NR/tree-spec.last" "$NR/cov.n"
     printf '%s' "$1" > "$NR/answers"; shift
     ( export HOME="$NR" NR_DIR="$NR" NR_FIX="$P10" WHIPTAIL="$NR/bin/whiptail" ZFS_BACKUP="$NR/bin/zb" PYTHON="$PY" "$@"
       # Drzewo wyboru datasetow (tui/tree.py) bez terminala: klawisze z NR_TREE, jedna linia
@@ -5311,14 +5312,14 @@ if has "$NRLA" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kop
 else
     bad "new-relation: kopia lokalna chain -> --passive" "$NRLA" "$(printf '%s' "$NRLW" | grep -E 'PASYWNIE|polecany|Retencja' | cut -c1-200)" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -12 | tr '\n' ';')"
 fi
-# Kampania marudnego admina 19.12 (#243): kopia lokalna po sprawdzeniu pokrycia (atrapa: wolne)
-# mówi w oknie rodziny, że żadna relacja TEGO hosta tych migawek nie robi; czytelnik, który nie
-# odpowiedział, zostawia dawne zdanie (pvesr albo inna relacja) -- bez „sprawdzone”.
+# Kampania marudnego admina 19.12 (#243): kopia lokalna, sprawdzenie pokrycia rc 0 i nic (atrapa:
+# wolne) -- okno rodziny mówi tylko, że w odczytanych configach nie wykryto relacji (B36 F5: nie
+# dowód braku, bez „sprawdzone”); czytelnik, który nie odpowiedział, zostawia dawne zdanie.
 NRLF=$(nr_run "$(nrl_ans chain)" NR_FIX="$NRL" NR_COVER_FAIL=1 NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|goto:hdd,ins'); NRLFW="$(cat "$NR/wt.log")"
-if has "$NRLW" 'Żadna relacja tego hosta ich nie robi (sprawdzone).' && ! has "$NRLW" 'rzadziej robi je inna relacja' \
-   && has "$NRLFW" 'rzadziej robi je inna relacja' && ! has "$NRLFW" '(sprawdzone)' \
+if has "$NRLW" 'W odczytanych konfiguracjach tego hosta nie wykryto relacji, która je robi.' && ! has "$NRLW" 'rzadziej robi je inna relacja' \
+   && ! has "$NRLW" 'sprawdzone' && has "$NRLFW" 'rzadziej robi je inna relacja' && ! has "$NRLFW" 'nie wykryto relacji' \
    && has "$NRLF" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie '; then
-    ok "#243 okno rodziny (kopia lokalna): po sprawdzeniu pokrycia 'żadna relacja tego hosta (sprawdzone)'; bez odpowiedzi czytelnika dawne zdanie, kreator idzie dalej"
+    ok "#243 okno rodziny (kopia lokalna): rc 0 i nic -- 'nie wykryto w odczytanych konfiguracjach' (bez 'sprawdzone'); bez odpowiedzi czytelnika dawne zdanie, kreator idzie dalej"
 else
     bad "#243 okno rodziny: kto robi migawki" "$(printf '%s' "$NRLW" | grep -o 'Skąd się tu wzięły[^~]*' | head -1 | cut -c1-200)" "$(printf '%s' "$NRLFW" | grep -o 'Skąd się tu wzięły[^~]*' | head -1 | cut -c1-200)" "$NRLF"
 fi
@@ -5365,11 +5366,45 @@ NRLI=$(nr_run "0${T}local
 " NR_FIX="$NRL" NR_COVER_RC=3 NR_COVER='hdd/backups/192.168.28.99/hdd/lab\tpve11\t[dataset:hdd/backups/192.168.28.99/hdd/lab]\t/etc/zfs-snapshot-all/jobs.pve10.conf\n' \
      NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|enter|goto:hdd,ins'); NRLIW="$(cat "$NR/wt.log")"
 if has "$NRLIW" '--title ~ Te datasety obejmuje już inna relacja ~' && has "$NRLIW" 'Migawki naszej rodziny już są na źródle' \
-   && ! has "$NRLIW" '(sprawdzone)' && has "$NRLIW" 'rzadziej robi je inna relacja' \
+   && ! has "$NRLIW" 'nie wykryto relacji' && has "$NRLIW" 'rzadziej robi je inna relacja' \
    && has "$NRLI" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie '; then
-    ok "B36 F4 kreator: odpowiedź niepełna (rc 3) -- znaleziona relacja odrzuca, cisza bez '(sprawdzone)', kreator idzie dalej"
+    ok "B36 F4/F5 kreator: odpowiedź niepełna (rc 3) -- znaleziona relacja odrzuca, cisza bez zdania o braku relacji, kreator idzie dalej"
 else
-    bad "B36 F4 kreator: odpowiedź niepełna" "$NRLI" "$(printf '%s' "$NRLIW" | grep -o 'Skąd się tu wzięły[^~]*' | head -1 | cut -c1-200)" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -8 | tr '\n' ';')"
+    bad "B36 F4/F5 kreator: odpowiedź niepełna" "$NRLI" "$(printf '%s' "$NRLIW" | grep -o 'Skąd się tu wzięły[^~]*' | head -1 | cut -c1-200)" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -8 | tr '\n' ';')"
+fi
+# B36 F5 (Reviewer, issuecomment-7865986139): odrzucony wybór nie zostaje po Wstecz/Esc.
+# (a) pierwszy przebieg: odmowa, Esc w drzewie (krok rodzaju), znów „lokalna” -- drzewo dostaje
+#     pusty koszyk (spec ostatniego okna: roots == []), nie odrzucony.
+nr_run "0${T}local
+0${T}
+0${T}local
+" NR_FIX="$NRL" NR_COVER='hdd/backups/192.168.28.99/hdd/lab\tpve11\t[dataset:hdd/backups/192.168.28.99/hdd/lab]\t/etc/zfs-snapshot-all/jobs.pve10.conf\n' \
+   NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|esc|esc' >/dev/null
+f5a=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8")).get("roots"))' "$NR/tree-spec.last" 2>&1)
+f5an=$(cat "$NR/tree.n" 2>/dev/null)
+# (b) karta zmiany: przyjęty koszyk (lab), na karcie „Datasety” zmiana na hdd/backups, odmowa
+#     (pokrycie przy 2. pytaniu), Esc -- karta tworzy relację z PRZYJĘTYM źródłem.
+NRLE=$(nr_run "0${T}local
+0${T}kopie
+0${T}default
+0${T}lokalna-hdd-backups-192.168.28.99-hdd-lab
+0${T}root
+0${T}adv
+0${T}extra
+0${T}__done__
+1${T}
+0${T}ds
+0${T}
+0${T}create
+0${T}
+" NR_COVER_AT=2 NR_COVER='hdd/backups\tpve11\t[dataset:hdd/backups]\t/etc/zfs-snapshot-all/jobs.pve10.conf\n' \
+   NR_TREE='goto:hdd/backups/192.168.28.99/hdd/lab,space,enter|goto:hdd,ins|goto:hdd/backups/192.168.28.99/hdd/lab,space,space,goto:hdd/backups,space,enter|esc'); NRLEW="$(cat "$NR/wt.log")"
+if [ "$f5a" = "[]" ] && [ "$f5an" = 3 ] \
+   && has "$NRLEW" '--title ~ Te datasety obejmuje już inna relacja ~' && has "$NRLEW" 'hdd/backups -- relacja pve11' \
+   && has "$NRLE" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie ' && ! has "$NRLE" 'CMD: --source=hdd/backups --'; then
+    ok "B36 F5 kreator: odmowa i Wstecz/Esc przywraca ostatni przyjęty koszyk (pierwszy przebieg: pusty; karta zmiany: dawne źródło)"
+else
+    bad "B36 F5 kreator: odrzucony wybór po anulowaniu" "pierwszy przebieg: roots=$f5a okna drzewa=$f5an" "$NRLE" "$(grep -o -e '--title ~ [^~]*' "$NR/wt.log" | head -14 | tr '\n' ';')"
 fi
 # Tutorial 1.0.25 (2026-11-17): licznik kroków szedł 2 z 7, 3 z 8 (okno rodziny liczyło jeszcze
 # retencję źródła), 4 z 7; krok 1 mówił „z 8” (backup), zanim wybrano rodzaj. Teraz: krok 1 bez

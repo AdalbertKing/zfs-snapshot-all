@@ -14,12 +14,15 @@ when they change how the tool is used.
   managed cron block names. A dataset that another relation covers is named with that relation,
   and the tree comes back with the selection. Before, the wizard went through all its steps, and
   the plan was refused ("would overlap coverage"). That refusal now names each section once; it
-  listed one twice.
-- `coverage` returns 3 when a crontab or a named config could not be read, or when it runs as
-  non-root. It names the gap on stderr and still prints what it found.
-- The window "Migawki naszej rodziny już są na źródle" of a local copy says that no relation of
-  this host makes those snapshots, once every active config was read. Before, it guessed "most
-  often pvesr".
+  listed one twice. If the operator then goes back, the last accepted selection returns, not
+  the refused one.
+- `coverage` is an advisory: a row is a found relation, and an empty answer proves nothing. It
+  returns 3 for any read it could not finish: a crontab, a managed block without `# Source:`, a
+  config that is missing or not a regular file or could not be read, or a non-root caller. It
+  names the gap on stderr and still prints what it found.
+- The window "Migawki naszej rodziny już są na źródle" of a local copy says only that no relation
+  that makes those snapshots was found in the configs read. It says so only after a complete
+  answer. Before, it guessed "most often pvesr".
 - The replica panel's hint for a disk swap that is not watched says "Enter on the replica, then
   e". Before, it said "e", and `e` on the F6 list goes to the command line.
 
