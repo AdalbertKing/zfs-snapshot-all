@@ -6,7 +6,44 @@ gave hot pairs of 23 GiB and 39.6 GiB (one VM, one run) and 25 GiB (another VM, 
 About once a month on each VM. New logical data 0-1 %. The task is now disabled on those three
 VMs (Owner); this design is for the fleet.
 
-## Invariant
+## Reviewer's ruling (2026-12-19, PR #1756 comment 7856684984): ACCEPTED WITH CHANGE, design only
+
+It does not authorize suppressing any alarm. There is no default global exception until the
+Owner accepts the residual.
+
+- **B first.** Report the ScheduledDefrag state per Windows VM: enabled, disabled or unknown.
+  Read only. Never disable it automatically. Never imply that turning off all SSD optimization
+  or retrim is harmless.
+- **A** is opt-in only. It needs M1-M3 and the Owner's explicit S8 acceptance of the coincident
+  encryption risk, the cap and the digest change. Before any code for A, the invariant below is
+  amended:
+  1. The start and the end proof bind to the SAME successful full-defrag run and to the affected
+     volume or disk, not merely to the VM plus an event in the window. Any of these alarms,
+     never suppresses:
+     - an ambiguous or unmapped run, an aborted one;
+     - a stale or reused event;
+     - a guest-agent error;
+     - clock uncertainty.
+
+     M3 shows the volume mapping, or bounds and accepts its absence explicitly.
+  2. A stable identity for the pair and the run. The cap is cumulative across all pairs and
+     disks of that VM and run. The accounting is durable, atomic and idempotent across a
+     restart, a retry and the collector and source paths. No budget or digest line is counted
+     twice. Nothing resets when state is truncated.
+  3. WAIT only for a positively identified run in progress that overlaps the pair. The deadline
+     is fixed from the pair's end, and no new task start or 258 resets it. The pair stays
+     pending until the verdict; a failure or timeout alarms at once.
+  4. Tests:
+     - a retrim with coincident encryption;
+     - a full defrag on a different volume;
+     - an aborted or rebooted run;
+     - an unrelated 258 before or after;
+     - a duplicate run or a restart;
+     - two disks crossing the cap.
+- A proof is evidence of overlap, not evidence that the I/O was caused by defragmentation.
+- No REV yet; the implementation gets the normal review.
+
+## Invariant (as submitted; amended by the ruling above before A is coded)
 
 The guard stays silent about a hot pair for this cause only when the guest proves that a FULL
 defragmentation (not a retrim) ran in the pair's window. The run's pairs together must be under
