@@ -236,9 +236,11 @@ cat > "$B35/bin/curl" <<'EOF'
 u="${*: -1}"; c="$(awk -v u="$u" '$1 == u { print $2; exit }' "$STUB_HTTP" 2>/dev/null)"
 printf '%s' "${c:-200}"
 EOF
+# Per package (the last argument): $STUB_URIS.<pkg> is the answer, $STUB_URIS.<pkg>.rc its status.
 cat > "$B35/bin/apt-get" <<'EOF'
 #!/bin/bash
-cat "$STUB_URIS"; exit "${STUB_APT_RC:-0}"
+echo "$*" >> "$STUB_URIS.log"
+p="${*: -1}"; cat "$STUB_URIS.$p" 2>/dev/null; exit "$(cat "$STUB_URIS.$p.rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$B35/bin/pvesr" <<'EOF'
 #!/bin/bash
@@ -257,21 +259,22 @@ cat > "$B35/bin/hostname" <<'EOF'
 echo pve
 EOF
 chmod +x "$B35/bin/"*
-{ sed -n '/^grep_q() {/p; /^warn() {/p; /^audit_note() {/,/^}/p; /^warn_fix()/p; /^warn_block()/p; /^warn_found()/p; /^audit_summary() {/,/^}/p' "$DEPLOY"
+{ sed -n '/^grep_q() {/p; /^warn() {/p; /^audit_note() {/,/^}/p; /^warn_fix()/p; /^warn_block()/p; /^warn_may()/p; /^warn_found()/p; /^audit_summary() {/,/^}/p' "$DEPLOY"
   sed -n '/^url_status() {/,/^}/p; /^audit_apt_reach() {/,/^}/p; /^audit_apt_sources() {/,/^}/p' "$DEPLOY"
   sed -n '/^audit_pve_leftovers() {/,/^}/p; /^OLD_SET_RE=/p; /^audit_old_set() {/,/^}/p' "$DEPLOY"; } > "$B35/fns.sh"
 b35run() {   # <bash code> -> stdout+stderr of the code run over the extracted functions
     PATH="$B35/bin:$PATH" STUB_HTTP="$B35/http" STUB_URIS="$B35/uris" STUB_PVESR="$B35/pvesr" STUB_CRON="$B35/crontab" \
     STUB_ZFS="$B35/zfs" bash -c 'set -uo pipefail
 log() { echo ">>> $*"; }
-PROBLEMS=0; AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""; NOCHECK_HINT="install.sh without --check"
+PROBLEMS=0; AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_MAY_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""
+MISSING_REQ=""; MISSING_OPT=""; DEAD_SOURCES=""; NOCHECK_HINT="install.sh without --check"
 PVE_DIR="'"$B35"'/pve"; APT_LISTS_DIR="'"$B35"'/lists"; APT_SOURCES="'"$B35"'/sources.list"
 APT_SOURCES_D="'"$B35"'/src.d"; OS_RELEASE="'"$B35"'/os-release"; CRON_SYS_FILES="'"$B35"'/cron.d"
 . "'"$B35"'/fns.sh"
 '"$1" 2>&1
 }
 check "B35 the audit functions were extracted from deploy.sh" \
-      [ "$(grep -cE '^(grep_q|warn|audit_note|warn_fix|warn_block|warn_found|audit_summary|url_status|audit_apt_reach|audit_apt_sources|audit_pve_leftovers|audit_old_set)\(\)' "$B35/fns.sh")" = 12 ]
+      [ "$(grep -cE '^(grep_q|warn|audit_note|warn_fix|warn_block|warn_may|warn_found|audit_summary|url_status|audit_apt_reach|audit_apt_sources|audit_pve_leftovers|audit_old_set)\(\)' "$B35/fns.sh")" = 13 ]
 # #233: the last lines split the count: block / the install fixes / found / to look at.
 o=$(b35run 'warn_fix "  [MISSING] mbuffer"; warn_fix "no command link"; warn_block "apt cannot fetch X"
 warn_found "replication job 100-0"; warn "checkout has local modifications"; warn "    a continuation"; audit_summary')
@@ -282,35 +285,54 @@ check "B35 #233 summary: 2 the install fixes, not listed again" grep -qF '!!!   
 check "B35 #233 summary: 1 found, 1 to look at" bash -c 'grep -qF "!!!   1 found on this host" <<<"$1" && grep -qF "!!!   1 to look at:" <<<"$1" && grep -qF "!!!       checkout has local modifications" <<<"$1"' _ "$o"
 # #232: one of two files 404 on a buster host with 2-year-old lists; a dead Debian source is
 # reported, Proxmox's enterprise repository (401) is not.
-printf "'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb' mbuffer_1.deb 1 SHA256:a\n'http://ftp.debian.org/debian/pool/main/g/gawk/gawk_1.deb' gawk_1.deb 1 SHA256:b\n" > "$B35/uris"
+# F5 (review): severity per package -- mbuffer and gawk required, mc optional.
+printf "'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb' mbuffer_1.deb 1 SHA256:a\n" > "$B35/uris.mbuffer"
+printf "'http://ftp.debian.org/debian/pool/main/g/gawk/gawk_1.deb' gawk_1.deb 1 SHA256:b\n" > "$B35/uris.gawk"
+printf "'http://ftp.debian.org/debian/pool/main/m/mc/mc_1.deb' mc_1.deb 1 SHA256:c\n" > "$B35/uris.mc"
 printf '%s\n' 'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb 404' 'http://archive.debian.org/debian/dists/buster/Release 200' \
+    'http://ftp.debian.org/debian/pool/main/m/mc/mc_1.deb 404' \
     'http://ftp.debian.org/debian/dists/buster/InRelease 404' 'http://ftp.debian.org/debian/dists/buster/Release 404' \
     'https://enterprise.proxmox.com/debian/pve/dists/buster/InRelease 401' > "$B35/http"
 printf 'PRETTY_NAME="Debian GNU/Linux 10 (buster)"\nVERSION_CODENAME=buster\n' > "$B35/os-release"
 printf 'deb http://ftp.debian.org/debian buster main contrib\n# deb http://old.example/debian buster main\n' > "$B35/sources.list"
 printf 'deb [arch=amd64] https://enterprise.proxmox.com/debian/pve buster pve-enterprise\n' > "$B35/src.d/pve.list"
 : > "$B35/lists/ftp.debian.org_debian_dists_buster_InRelease"; touch -d '2023-06-10' "$B35/lists/ftp.debian.org_debian_dists_buster_InRelease"
-o=$(b35run 'MISSING_PKGS=" mbuffer gawk"; audit_apt_reach; echo "P=$PROBLEMS"; audit_summary')
-check "B35 #232 a 404 package file BLOCKS the install" grep -qF 'apt cannot fetch 1 of 2 package file(s) -- the server answers 404' <<<"$o"
+o=$(b35run 'MISSING_REQ=" mbuffer gawk"; MISSING_OPT=" mc"; audit_apt_reach; echo "P=$PROBLEMS"; audit_summary')
+check "B35 #232 F5 a required 404 file from a DEAD source BLOCKS the install" \
+      bash -c 'grep -qF "mbuffer (required): apt cannot fetch 1 of 1 file(s), and their source answers 404" <<<"$1" && grep -qF "!!!   1 BLOCK the install" <<<"$1"' _ "$o"
 check "B35 #232 the 404 file is named" grep -qF '!!!     http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb' <<<"$o"
+check "B35 #232 F5 an optional 404 (mc) does not block: the install goes on" \
+      bash -c 'grep -qF "mc (optional): apt cannot fetch 1 of 1 file(s) (404) -- the install goes on without it" <<<"$1" && grep -qF "!!!   1 to look at:" <<<"$1" && grep -qF "!!!       mc (optional)" <<<"$1"' _ "$o"
+check "B35 #232 F5 apt is asked as the install asks (--no-install-recommends, one package)" \
+      grep -qxF 'install --print-uris -qq -y --no-install-recommends mbuffer' "$B35/uris.log"
 check "B35 #232 the file that answers is not named" bash -c '! grep -qF "!!!     http://ftp.debian.org/debian/pool/main/g/gawk" <<<"$1"' _ "$o"
 check "B35 #232 old lists are said" grep -qE 'the package lists are [0-9]+ days old' <<<"$o"
 check "B35 #232 end-of-life release: archive.debian.org named, nothing changed" \
       bash -c 'grep -qF "Debian buster is end-of-life" <<<"$1" && grep -qF "Nothing was changed." <<<"$1"' _ "$o"
 check "B35 #232 the dead Debian source is found, the commented and the 401 ones are not" \
       bash -c 'grep -qF "apt source http://ftp.debian.org/debian buster" <<<"$1" && ! grep -q "old.example\|enterprise.proxmox" <<<"$1"' _ "$o"
-check "B35 #232 counted: one block, one found (P=2)" grep -qx 'P=2' <<<"$o"
+check "B35 #232 counted: one block, one found, one optional (P=3)" grep -qx 'P=3' <<<"$o"
+# F5: the same 404, but the source is alive (its Release answers) -- apt-get update may bring
+# the file back, so a required package MAY block, not BLOCK.
+printf '%s\n' 'http://ftp.debian.org/debian/pool/main/m/mbuffer/mbuffer_1.deb 404' > "$B35/http"
+o=$(b35run 'MISSING_REQ=" mbuffer"; audit_apt_reach; echo "P=$PROBLEMS"; audit_summary')
+check "B35 #232 F5 a required 404 from a live source MAY block (the install retries)" \
+      bash -c 'grep -qF "!!!   1 MAY BLOCK the install" <<<"$1" && ! grep -qF "BLOCK the install -- a person" <<<"$1" && grep -qx "P=1" <<<"$1"' _ "$o"
 : > "$B35/http"
-o=$(b35run 'MISSING_PKGS=" mbuffer gawk"; audit_apt_reach; echo "P=$PROBLEMS"')
-check "B35 #232 control: every file answers -- no block" bash -c 'grep -qF "apt can fetch all 2 file(s)" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
-printf "'mirror+file:/etc/apt/mirrors/debian.list/pool/main/c/cowsay/cowsay_3.deb' cowsay_3.deb 1 SHA256:c\n" > "$B35/uris"
-o=$(b35run 'MISSING_PKGS=" cowsay"; audit_apt_reach; echo "P=$PROBLEMS"')
+o=$(b35run 'MISSING_REQ=" mbuffer gawk"; audit_apt_reach; echo "P=$PROBLEMS"')
+check "B35 #232 control: every file answers -- no block" bash -c 'grep -qF "apt can fetch all 1 file(s) of mbuffer" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
+printf "'mirror+file:/etc/apt/mirrors/debian.list/pool/main/c/cowsay/cowsay_3.deb' cowsay_3.deb 1 SHA256:c\n" > "$B35/uris.cowsay"
+o=$(b35run 'MISSING_OPT=" cowsay"; audit_apt_reach; echo "P=$PROBLEMS"')
 check "B35 #232 a mirror+file: source (Debian 13) is not asked and not counted (lab .94)" \
-      bash -c 'grep -qF "1 package file(s) of: cowsay come from a mirror list" <<<"$1" && ! grep -qF "apt can fetch all" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
-printf 'E: Unable to locate package mbuffer\n' > "$B35/uris"
-o=$(STUB_APT_RC=100 b35run 'MISSING_PKGS=" mbuffer"; audit_apt_reach; echo "P=$PROBLEMS"' )
-check "B35 #232 no candidate at all BLOCKS, with apt's line" \
-      bash -c 'grep -qF "apt has no candidate for some of: mbuffer -- E: Unable to locate package mbuffer" <<<"$1" && grep -qx "P=1" <<<"$1"' _ "$o"
+      bash -c 'grep -qF "cowsay: 1 file(s) come from a mirror list" <<<"$1" && ! grep -qF "apt can fetch all" <<<"$1" && grep -qx "P=0" <<<"$1"' _ "$o"
+# F5 mixed: no candidate for a required and for an optional package -- neither is a sure BLOCK.
+printf 'E: Unable to locate package mbuffer\n' > "$B35/uris.mbuffer"; echo 100 > "$B35/uris.mbuffer.rc"
+printf 'E: Unable to locate package mc\n' > "$B35/uris.mc"; echo 100 > "$B35/uris.mc.rc"
+o=$(b35run 'MISSING_REQ=" mbuffer"; MISSING_OPT=" mc"; audit_apt_reach; echo "P=$PROBLEMS"; audit_summary')
+check "B35 #232 F5 no candidate: required MAY block, with apt's line" \
+      grep -qF 'mbuffer (required): apt has no candidate now -- E: Unable to locate package mbuffer' <<<"$o"
+check "B35 #232 F5 no candidate: optional mc goes on (the reviewer's case), no BLOCK at all" \
+      bash -c 'grep -qF "mc (optional): apt has no candidate now -- the install goes on without it" <<<"$1" && ! grep -qF "BLOCK the install -- a person" <<<"$1" && grep -qx "P=2" <<<"$1"' _ "$o"
 # #235: a node directory and an enabled replication job to a node not in this (one-node) cluster.
 mkdir -p "$B35/pve/nodes/pve" "$B35/pve/nodes/pve0"
 printf 'JobID                Target                 Schedule  Rate  Enabled\n100-0                local/pve0               */15     -      yes\n101-0                local/pve0           sun 01:00     -       no\n' > "$B35/pvesr"

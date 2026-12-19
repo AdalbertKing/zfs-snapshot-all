@@ -294,16 +294,19 @@ audit_note() {
     case "${AUDIT_KIND:-look}" in
         fix)   AUDIT_FIX=$((AUDIT_FIX + 1)) ;;
         block) AUDIT_BLOCK_LIST="${AUDIT_BLOCK_LIST}$*"$'\n' ;;
+        may)   AUDIT_MAY_LIST="${AUDIT_MAY_LIST}$*"$'\n' ;;
         found) AUDIT_FOUND_LIST="${AUDIT_FOUND_LIST}$*"$'\n' ;;
         *)     AUDIT_LOOK_LIST="${AUDIT_LOOK_LIST}$*"$'\n' ;;
     esac
 }
-AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""
+AUDIT_FIX=0; AUDIT_BLOCK_LIST=""; AUDIT_MAY_LIST=""; AUDIT_FOUND_LIST=""; AUDIT_LOOK_LIST=""
 # warn_fix: what a run without --check-only creates or repairs by itself (packages, links,
 # config files, cron lines, directories). warn_block: what stops the install until a person
 # fixes it. warn_found: a state of this host the package did not make (decide, nothing breaks).
 warn_fix()   { AUDIT_KIND=fix warn "$@"; }
 warn_block() { AUDIT_KIND=block warn "$@"; }
+# warn_may: a required package apt cannot fetch NOW; the install retries, the audit cannot.
+warn_may()   { AUDIT_KIND=may warn "$@"; }
 warn_found() { AUDIT_KIND=found warn "$@"; }
 # The audit's last lines: the count split by what to do (#233). The first line is as before.
 audit_summary() {
@@ -312,6 +315,8 @@ audit_summary() {
     echo "!!! audit found $PROBLEMS issue(s) on $(hostname -s 2>/dev/null || hostname):" >&2
     n="$(printf '%s' "$AUDIT_BLOCK_LIST" | grep -c .)"
     [ "$n" -eq 0 ] || { echo "!!!   $n BLOCK the install -- a person fixes these first:" >&2; _alist "$AUDIT_BLOCK_LIST"; }
+    n="$(printf '%s' "${AUDIT_MAY_LIST:-}" | grep -c .)"
+    [ "$n" -eq 0 ] || { echo "!!!   $n MAY BLOCK the install -- apt cannot fetch them now; the install retries (apt-get update) and stops if that fails:" >&2; _alist "$AUDIT_MAY_LIST"; }
     [ "$AUDIT_FIX" -eq 0 ] || echo "!!!   $AUDIT_FIX the install creates or repairs by itself (${NOCHECK_HINT:-}): packages, links, config, cron lines" >&2
     n="$(printf '%s' "$AUDIT_FOUND_LIST" | grep -c .)"
     [ "$n" -eq 0 ] || { echo "!!!   $n found on this host, not made by the package -- decide:" >&2; _alist "$AUDIT_FOUND_LIST"; }
@@ -5536,7 +5541,7 @@ log "Phase 1: dependencies"
 #   optional     -- degrades a feature, not the core; missing => warning
 #
 MISSING_OPTIONAL=""
-MISSING_PKGS=""
+MISSING_REQ=""; MISSING_OPT=""    # apt packages of the missing commands, by severity (B35 F5)
 
 # B35 (#232-#235, a fresh PVE 6.4 / Debian 10 host 2026-12-18): what --check-only did not see.
 # The paths are variables so test/install/run.sh can point the functions at a fixture.
@@ -5564,40 +5569,63 @@ url_status() {
 # Old lists still name a candidate (buster: lists from 2023, the files 404 since the release
 # moved to archive.debian.org), so the files themselves are asked for, not the lists.
 audit_apt_reach() {
-    [ -n "${MISSING_PKGS// /}" ] || return 0
+    # REV-20261218-B35 F5: severity per package. An optional one apt cannot fetch is a
+    # degradation (the install warns and goes on). A required one MAY block: the install retries
+    # (apt-get update, then the main-archive version on a 404), which a read-only audit cannot
+    # run. It is a sure BLOCK only when the package's own source is dead (its Release answers 404),
+    # so that no apt-get update can bring the file back.
+    [ -n "${MISSING_REQ// /}${MISSING_OPT// /}" ] || return 0
     command -v apt-get >/dev/null 2>&1 || return 0
     if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        log "  cannot ask whether apt can fetch:$MISSING_PKGS (no curl or wget on this host)"
+        log "  cannot ask whether apt can fetch:$MISSING_REQ$MISSING_OPT (no curl or wget on this host)"
         return 0
     fi
-    local uris u st gone="" none="" n=0 code newest age
-    # $MISSING_PKGS: package names from check_dep's own literals, split on purpose.
-    # shellcheck disable=SC2086
-    if ! uris="$(LC_ALL=C apt-get install --print-uris -qq -y $MISSING_PKGS 2>&1)"; then
-        warn_block "apt has no candidate for some of:$MISSING_PKGS -- $(printf '%s\n' "$uris" | grep -m1 '^E:')"
-        return 0
-    fi
-    local other=0
-    while IFS= read -r u; do
-        [ -n "$u" ] || continue
-        # Debian 13 names its files mirror+file:... (a mirror list): no URL to ask (lab, 2026-12-18).
-        case "$u" in http://*|https://*) ;; *) other=$((other + 1)); continue ;; esac
-        n=$((n + 1))
-        st="$(url_status "$u")"
-        case "$st" in
-            2??|3??) ;;
-            404|410) gone="$gone$u"$'\n' ;;
-            *)       none="$none $u ($st)" ;;
-        esac
-    done < <(printf '%s\n' "$uris" | sed -n "s/^'\([^']*\)'.*/\1/p")
-    [ "$other" -eq 0 ] || log "  $other package file(s) of:$MISSING_PKGS come from a mirror list, not a URL -- not asked"
-    [ -z "$none" ] || warn "  apt's server did not answer for:$none -- whether these packages can be fetched is unknown"
-    if [ -z "$gone" ]; then
-        [ "$n" -eq 0 ] || [ -n "$none" ] || log "  apt can fetch all $n file(s) of:$MISSING_PKGS"
-        return 0
-    fi
-    warn_block "apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n package file(s) -- the server answers 404, so the install stops at the packages:"
-    printf '%s' "$gone" | while IFS= read -r u; do warn "    $u"; done
+    local pkg sev uris u st gone none n other dead code newest age any404=0
+    audit_apt_sources                       # sets DEAD_SOURCES before the packages are judged
+    for pkg in $MISSING_REQ $MISSING_OPT; do
+        sev=optional
+        case " $MISSING_REQ " in *" $pkg "*) sev=required ;; esac
+        # The install's own flags (apt_install_with_fallback): no recommended packages.
+        if ! uris="$(LC_ALL=C apt-get install --print-uris -qq -y --no-install-recommends "$pkg" 2>&1)"; then
+            u="$(printf '%s\n' "$uris" | grep -m1 '^E:')"
+            if [ "$sev" = required ]; then
+                warn_may "$pkg (required): apt has no candidate now -- $u"
+            else
+                warn "  $pkg (optional): apt has no candidate now -- the install goes on without it ($u)"
+            fi
+            continue
+        fi
+        gone=""; none=""; n=0; other=0; dead=""
+        while IFS= read -r u; do
+            [ -n "$u" ] || continue
+            # Debian 13 names its files mirror+file:... (a mirror list): no URL to ask (lab, 2026-12-18).
+            case "$u" in http://*|https://*) ;; *) other=$((other + 1)); continue ;; esac
+            n=$((n + 1))
+            st="$(url_status "$u")"
+            case "$st" in
+                2??|3??) ;;
+                404|410) gone="$gone$u"$'\n'
+                         case " $DEAD_SOURCES " in *" ${u%%/pool/*} "*) dead=1 ;; esac ;;
+                *)       none="$none $u ($st)" ;;
+            esac
+        done < <(printf '%s\n' "$uris" | sed -n "s/^'\([^']*\)'.*/\1/p")
+        [ "$other" -eq 0 ] || log "  $pkg: $other file(s) come from a mirror list, not a URL -- not asked"
+        [ -z "$none" ] || warn "  $pkg: apt's server did not answer for:$none -- whether it can be fetched is unknown"
+        if [ -z "$gone" ]; then
+            [ "$n" -eq 0 ] || [ -n "$none" ] || log "  apt can fetch all $n file(s) of $pkg"
+            continue
+        fi
+        any404=1
+        if [ "$sev" = optional ]; then
+            warn "  $pkg (optional): apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n file(s) (404) -- the install goes on without it"
+        elif [ -n "$dead" ]; then
+            warn_block "$pkg (required): apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n file(s), and their source answers 404 -- apt-get update cannot bring them back:"
+        else
+            warn_may "$pkg (required): apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n file(s) now (404) -- the install retries with apt-get update and the main-archive version:"
+        fi
+        printf '%s' "$gone" | while IFS= read -r u; do warn "    $u"; done
+    done
+    [ "$any404" -eq 1 ] || return 0
     newest="$(find "$APT_LISTS_DIR" -maxdepth 1 -name '*Release' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)"
     newest="${newest%.*}"
     if [ -n "$newest" ]; then
@@ -5610,13 +5638,14 @@ audit_apt_reach() {
         warn "    $APT_SOURCES at http://archive.debian.org/debian (security: http://archive.debian.org/debian-security),"
         warn "    run apt-get update, then check again. Nothing was changed."
     fi
-    audit_apt_sources
 }
 
 # #232: a configured apt source that answers 404 (Proxmox's repositories of an old release).
 # 401 (the enterprise repository without a subscription) is not reported: it exists.
+DEAD_SOURCES=""
 audit_apt_sources() {
     local f uri suite seen=" " st
+    DEAD_SOURCES=""
     for f in "$APT_SOURCES" "$APT_SOURCES_D"/*.list; do
         [ -f "$f" ] || continue
         while read -r uri suite; do
@@ -5626,7 +5655,9 @@ audit_apt_sources() {
             st="$(url_status "${uri%/}/dists/$suite/InRelease")"
             [ "$st" = 404 ] || continue
             st="$(url_status "${uri%/}/dists/$suite/Release")"
-            [ "$st" = 404 ] && warn_found "apt source $uri $suite ($f) answers 404 -- apt-get update fails on it; remove it or point it elsewhere"
+            [ "$st" = 404 ] || continue
+            DEAD_SOURCES="$DEAD_SOURCES ${uri%/}"
+            warn_found "apt source $uri $suite ($f) answers 404 -- apt-get update fails on it; remove it or point it elsewhere"
         done < <(sed -e 's/#.*//' -e 's/\[[^]]*\]//' "$f" | awk '$1 == "deb" { print $2, $3 }')
     done
 }
@@ -5688,7 +5719,8 @@ check_dep() {
             *)        warn_fix "  [missing] $cmd (apt: $pkg) -- $why" ;;
         esac
         MISSING_OPTIONAL="$MISSING_OPTIONAL $cmd"
-        MISSING_PKGS="$MISSING_PKGS $pkg"    # B35 (#232): audit_apt_reach asks if apt can fetch them
+        # B35 (#232, F5): audit_apt_reach asks if apt can fetch them, keeping the severity.
+        if [ "$sev" = required ]; then MISSING_REQ="$MISSING_REQ $pkg"; else MISSING_OPT="$MISSING_OPT $pkg"; fi
         return 1
     fi
 
@@ -5740,7 +5772,7 @@ if command -v awk >/dev/null 2>&1 && ! awk_posix_classes_ok; then
     if [ "$CHECK_ONLY" -eq 1 ]; then
         warn_fix "  [BROKEN]  awk ($(readlink -f "$(command -v awk)" 2>/dev/null)) does not match POSIX character classes ([[:space:]]) -- REQUIRED: gen-cron and the engines read every config and listing with them (apt: gawk)"
         MISSING_OPTIONAL="$MISSING_OPTIONAL awk-posix"
-        MISSING_PKGS="$MISSING_PKGS gawk"
+        MISSING_REQ="$MISSING_REQ gawk"
     else
         log "  [broken]  awk does not match POSIX character classes ([[:space:]]) -- installing 'gawk'"
         apt_install_with_fallback gawk >/dev/null 2>&1 || true
