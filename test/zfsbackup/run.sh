@@ -6902,7 +6902,9 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # 18/30 since 2026-12-10 (#D8): replica-orphans -- reads the replica's source and medium from
 # its config, aimed like replica-restart (a READER; its --yes destroys on the medium, never
 # installs a config).
-if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 30 ]; then
+# 18/31 since 2026-12-19 (#242): coverage -- which relation already covers a dataset; finds
+# root's config dir like local-backup (policy adopt) and reads every jobs.*.conf there (a READER).
+if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 31 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \

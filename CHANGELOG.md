@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### GUI: a dataset another relation covers is refused right after the tree (#242-#244)
+
+- New relation, local copy or local snapshots: right after the datasets tree the wizard asks
+  `zfs-backup.sh coverage` (new, read only). It uses the rule by which `local-backup` refuses an
+  overlap, over every `jobs.*.conf` of the host. A dataset that another relation covers is named
+  with that relation, and the tree comes back with the selection. Before, the wizard went through
+  all its steps, and the plan was refused ("would overlap coverage"). That refusal now names each
+  section once; it listed one twice.
+- The window "Migawki naszej rodziny już są na źródle" of a local copy says that no relation of
+  this host makes those snapshots, once that was checked. Before, it guessed "most often pvesr".
+- The replica panel's hint for a disk swap that is not watched says "Enter on the replica, then
+  e". Before, it said "e", and `e` on the F6 list goes to the command line.
+
 ### `install.sh --check`: what blocks, what the install makes, what was found (REV-20261218-B35)
 
 - The audit's last lines split its count. They list what blocks the install, count what the

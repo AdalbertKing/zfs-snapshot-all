@@ -25,7 +25,8 @@ bad() { echo "FAIL $1"; shift; printf '  %s\n' "$@"; FAIL=$((FAIL+1)); }
 
 # name<TAB>reason. A reason is mandatory: an allowlist without one is a way to
 # silence the suite, not a decision.
-ALLOW='release_orphaned_holds	clean-relationships.sh: unreachable by design, the plug-in point for the reviewer-permitted relational lookup of the real target (its own comment says so)'
+ALLOW='release_orphaned_holds	clean-relationships.sh: unreachable by design, the plug-in point for the reviewer-permitted relational lookup of the real target (its own comment says so)
+warn_block	deploy.sh: the audit category "blocks the install" kept with no caller by the accepted design B35-F6 point 3 (docs/internal/designs/B35-F6-apt-no-block.md), for permanent facts'
 
 # dead_functions <dir> -> "file: fn" per line, allowlist applied
 dead_functions() {

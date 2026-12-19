@@ -385,6 +385,43 @@ out="$(run --source=rpool/other --target=hdd/fresh --config="$WORK/existing.conf
 { [ "$rc" -ne 0 ] && grep -qi 'overlap' <<<"$out"; } \
     && ok "F2/overlap with existing coverage refuses" || bad "F2/overlap with existing coverage refuses" "rc=$rc"
 
+# Kampania marudnego admina 19.12 (#242): the flat and the --recursive pass both found the same
+# equal path, and the refusal listed that section twice. Each section is said once.
+cat > "$WORK/cov.conf" <<'EOF'
+[dataset:rpool/data]
+	relation     = rel-a
+	recursive    = flat
+[dataset:rpool/other]
+	relation     = rel-b
+[prune:hdd/backups/rpool/other]
+	relation     = rel-b
+EOF
+out="$(run --source=rpool/data --target=hdd/fresh --recursive=flat --config="$WORK/cov.conf")"; rc=$?
+n242="$(grep -c 'overlaps requested rpool/data' <<<"$out")"
+{ [ "$rc" -ne 0 ] && [ "$n242" -eq 1 ]; } \
+    && ok "#242: the overlap refusal names each section once (flat and --recursive pass)" \
+    || bad "#242: the overlap refusal names each section once" "rc=$rc lines=$n242" "$(grep -i overlap <<<"$out" | head -5)"
+# #242: `coverage` answers by the same rule, read only, before the wizard's later steps.
+cov() { ( cmd_coverage "$@" ) 2>&1; }
+T=$'\t'
+o="$(cov rpool/data --config="$WORK/cov.conf")"; rc=$?
+[ "$rc" -eq 0 ] && [ "$o" = "rpool/data${T}rel-a${T}[dataset:rpool/data]${T}$WORK/cov.conf" ] \
+    && ok "#242 coverage: an equal path names its relation, section and config" \
+    || bad "#242 coverage: equal path" "rc=$rc" "$o"
+o="$(cov rpool/data/vm-1 rpool/other/x --config="$WORK/cov.conf")"
+{ grep -qF "rpool/data/vm-1${T}rel-a${T}" <<<"$o" && ! grep -qF "rpool/other/x" <<<"$o"; } \
+    && ok "#242 coverage: under a recursive section covered, under a flat one free" \
+    || bad "#242 coverage: under a section" "$o"
+o="$(cov rpool --config="$WORK/cov.conf")"
+[ "$(grep -c "^rpool${T}" <<<"$o")" -eq 2 ] \
+    && ok "#242 coverage: sections under the request are named (the request is recursive)" \
+    || bad "#242 coverage: sections under the request" "$o"
+o="$(cov rpool/free --config="$WORK/cov.conf")"; rc=$?
+{ [ "$rc" -eq 0 ] && [ -z "$o" ]; } \
+    && ok "#242 coverage: a free dataset prints nothing, rc 0" || bad "#242 coverage: free dataset" "rc=$rc" "$o"
+o="$(cov --config="$WORK/cov.conf")"; rc=$?
+[ "$rc" -ne 0 ] && ok "#242 coverage: no dataset is an error" || bad "#242 coverage: no dataset" "rc=$rc" "$o"
+
 # REV-20260811-098: a section scope may be a comma-separated list; the overlap
 # guard must expand it and check every member, not the comma-joined blob.
 cat > "$WORK/multi.conf" <<'EOF'
