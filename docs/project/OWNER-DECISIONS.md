@@ -1128,3 +1128,7 @@ Zgłoszenia z wdrożenia 1.0.70 u nowego klienta (#P1..#P4 sesji wdrożeniowej).
 ## 2026-12-19 -- #S5: defragmentacja Windows w strażniku przyrostu (projekt A6)
 
 Zgłoszenie sesji wdrożeniowej (#S5, trzy lokalizacje). Słowo właściciela 19.12, przekazane przez tę sesję: „uodpornij detektor na to zdarzenie globalnie”; w tej sesji: „Tak, projekt #S5”. Najpierw projekt dla recenzenta (A6, sprawdzenie w PR na notatkę ANSWER-NEEDED), bez kodu; REV dostanie kod. Pytanie S8 (ryzyko szczątkowe, opcja B: zadanie ScheduledDefrag wyłączone w gościach) czeka na właściciela.
+
+## 2026-12-19 -- #242, #243, #244: wady z testu marudnego admina (lab pve10)
+
+Test GUI po B33/B34/B35 na labie, zlecony przez właściciela przed snem. Trzy wady B; słowo właściciela 19.12: „Wszystkie jedną paczką”. Kreator nie odmawia niczego, czego polecenie by nie odmówiło: pyta silnik (`zfs-backup.sh coverage`, ta sama reguła co odmowa `local-backup`), tylko wcześniej. Pokrycie liczone we wszystkich `jobs.*.conf` hosta (także kont delegowanych). Litera na liście bez okna zostaje tekstem linii poleceń; poprawiona jest podpowiedź, nie klawisz.
