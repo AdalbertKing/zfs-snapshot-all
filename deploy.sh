@@ -5572,17 +5572,16 @@ audit_apt_reach() {
     # REV-20261218-B35 F5: severity per package. An optional one apt cannot fetch is a
     # degradation (the install warns and goes on). A required one MAY block: the install retries
     # (apt-get update, then the main-archive version on a 404), which a read-only audit cannot
-    # run. REV-20261218-B35 F6 (design B35-F6-apt-no-block.md): never a BLOCK. The audit sees
-    # today's lists only; apt-get update || true refreshes the live suites even when a dead one
-    # fails, and a pool/ URL names no suite. A dead source is reported on its own, as found.
+    # run. It is a sure BLOCK only when the package's own source is dead (its Release answers 404),
+    # so that no apt-get update can bring the file back.
     [ -n "${MISSING_REQ// /}${MISSING_OPT// /}" ] || return 0
     command -v apt-get >/dev/null 2>&1 || return 0
     if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
         log "  cannot ask whether apt can fetch:$MISSING_REQ$MISSING_OPT (no curl or wget on this host)"
         return 0
     fi
-    local pkg sev uris u st gone none n other code newest age any404=0
-    audit_apt_sources
+    local pkg sev uris u st gone none n other dead code newest age any404=0
+    audit_apt_sources                       # sets DEAD_SOURCES before the packages are judged
     for pkg in $MISSING_REQ $MISSING_OPT; do
         sev=optional
         case " $MISSING_REQ " in *" $pkg "*) sev=required ;; esac
@@ -5596,7 +5595,7 @@ audit_apt_reach() {
             fi
             continue
         fi
-        gone=""; none=""; n=0; other=0
+        gone=""; none=""; n=0; other=0; dead=""
         while IFS= read -r u; do
             [ -n "$u" ] || continue
             # Debian 13 names its files mirror+file:... (a mirror list): no URL to ask (lab, 2026-12-18).
@@ -5605,7 +5604,8 @@ audit_apt_reach() {
             st="$(url_status "$u")"
             case "$st" in
                 2??|3??) ;;
-                404|410) gone="$gone$u"$'\n' ;;
+                404|410) gone="$gone$u"$'\n'
+                         case " $DEAD_SOURCES " in *" ${u%%/pool/*} "*) dead=1 ;; esac ;;
                 *)       none="$none $u ($st)" ;;
             esac
         done < <(printf '%s\n' "$uris" | sed -n "s/^'\([^']*\)'.*/\1/p")
@@ -5618,6 +5618,8 @@ audit_apt_reach() {
         any404=1
         if [ "$sev" = optional ]; then
             warn "  $pkg (optional): apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n file(s) (404) -- the install goes on without it"
+        elif [ -n "$dead" ]; then
+            warn_block "$pkg (required): apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n file(s), and their source answers 404 -- apt-get update cannot bring them back:"
         else
             warn_may "$pkg (required): apt cannot fetch $(printf '%s' "$gone" | grep -c .) of $n file(s) now (404) -- the install retries with apt-get update and the main-archive version:"
         fi
@@ -5640,8 +5642,10 @@ audit_apt_reach() {
 
 # #232: a configured apt source that answers 404 (Proxmox's repositories of an old release).
 # 401 (the enterprise repository without a subscription) is not reported: it exists.
+DEAD_SOURCES=""
 audit_apt_sources() {
     local f uri suite seen=" " st
+    DEAD_SOURCES=""
     for f in "$APT_SOURCES" "$APT_SOURCES_D"/*.list; do
         [ -f "$f" ] || continue
         while read -r uri suite; do
@@ -5652,6 +5656,7 @@ audit_apt_sources() {
             [ "$st" = 404 ] || continue
             st="$(url_status "${uri%/}/dists/$suite/Release")"
             [ "$st" = 404 ] || continue
+            DEAD_SOURCES="$DEAD_SOURCES ${uri%/}"
             warn_found "apt source $uri $suite ($f) answers 404 -- apt-get update fails on it; remove it or point it elsewhere"
         done < <(sed -e 's/#.*//' -e 's/\[[^]]*\]//' "$f" | awk '$1 == "deb" { print $2, $3 }')
     done
