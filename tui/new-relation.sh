@@ -300,11 +300,14 @@ step_datasets() {
 # rodziny może to powiedzieć); nieudane sprawdzenie nie blokuje -- plan i tak odmówi.
 COVER_OK=0
 cover_ok() {
-    local out list
+    local out list rc
     COVER_OK=0
     [ "${#B_ROOT[@]}" -gt 0 ] || return 0
-    out="$("$ZB" coverage "${B_ROOT[@]}" 2>"$TMPD/cov.err")" || return 0
-    if [ -z "$out" ]; then COVER_OK=1; return 0; fi
+    # B36 F4: rc 3 = nie wszystko dało się przeczytać -- znalezione linie są pewne, cisza nie
+    # (bez „sprawdzone”); inny błąd niczego nie mówi.
+    out="$("$ZB" coverage "${B_ROOT[@]}" 2>"$TMPD/cov.err")"; rc=$?
+    case "$rc" in 0|3) ;; *) return 0 ;; esac
+    if [ -z "$out" ]; then [ "$rc" = 0 ] && COVER_OK=1; return 0; fi
     list="$(printf '%s\n' "$out" | awk -F'\t' '!s[$1 FS $2]++ { printf "  %s -- %s %s\n", $1, rel, $2 }' rel="$(T 'relacja')")"
     wt --title "$(T 'Te datasety obejmuje już inna relacja')" \
        --msgbox "$(T 'Na tym hoście te datasety obejmuje już relacja:')\n\n$list\n\n$(T 'Dwie relacje na tych samych datasetach robiłyby i przycinały te same migawki, więc polecenie by odmówiło. Odznacz je albo zmień tamtą relację (F3).')" "$H" "$W"

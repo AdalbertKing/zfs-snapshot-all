@@ -421,6 +421,49 @@ o="$(cov rpool/free --config="$WORK/cov.conf")"; rc=$?
     && ok "#242 coverage: a free dataset prints nothing, rc 0" || bad "#242 coverage: free dataset" "rc=$rc" "$o"
 o="$(cov --config="$WORK/cov.conf")"; rc=$?
 [ "$rc" -ne 0 ] && ok "#242 coverage: no dataset is an error" || bad "#242 coverage: no dataset" "rc=$rc" "$o"
+# B36 F4: without --config, the ACTIVE configs: the resolved one and each account's managed block
+# (# Source:). Only the discovery is stubbed (root caller, accounts root + dele, their blocks, the
+# resolver); cmd_coverage, the overlap rule and the files are real. A stale jobs.*.conf next to
+# the config is not read; an unreadable crontab or a missing named file is rc 3, never "free".
+mkdir -p "$WORK/covd/etc" "$WORK/covd/dele"
+printf '[dataset:rpool/data]\n\trelation = rel-custom\n' > "$WORK/covd/etc/custom-name.conf"
+printf '[dataset:rpool/db]\n\trelation = rel-dele\n' > "$WORK/covd/dele/own.conf"
+printf '[dataset:rpool/vmstore]\n\trelation = rel-stale\n' > "$WORK/covd/etc/jobs.stale.conf"
+covh() {   # [VAR=value...] -- dataset... ; stdout+stderr, rc of cmd_coverage
+    ( id() { case "$1" in -u) echo 0 ;; -un) echo root ;; *) command id "$@" ;; esac; }
+      getent() { return 0; }
+      cron_target_user() { echo root; }
+      cron_context_resolve() { CRON_CTX_FILE="${COV_CTX:-$WORK/covd/etc/none.conf}"; }
+      cron_known_accounts() { printf '%s\n' root dele; }
+      jobs_block_config() { case "$1" in
+          root) printf '%s' "${COV_ROOT:-}" ;;
+          dele) [ -n "${COV_DELE_FAIL:-}" ] && return 1; printf '%s' "${COV_DELE:-}" ;; esac; }
+      while [ "$1" != -- ]; do export "$1"; shift; done; shift
+      cmd_coverage "$@" ) 2>&1
+}
+o="$(covh COV_CTX="$WORK/covd/etc/custom-name.conf" -- rpool/data)"; rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF "rpool/data${T}rel-custom${T}" <<<"$o"; } \
+    && ok "B36 F4 coverage: an adopted custom-named root config is read" || bad "B36 F4 coverage: custom root config" "rc=$rc" "$o"
+o="$(covh COV_DELE="$WORK/covd/dele/own.conf" -- rpool/db rpool/vmstore)"; rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF "rpool/db${T}rel-dele${T}" <<<"$o" && ! grep -q 'rel-stale' <<<"$o"; } \
+    && ok "B36 F4 coverage: a delegated account's own config (named by its block) is read; a stale jobs.*.conf is not" \
+    || bad "B36 F4 coverage: delegated config / stale file" "rc=$rc" "$o"
+o="$(covh COV_CTX="$WORK/covd/etc/custom-name.conf" COV_DELE_FAIL=1 -- rpool/data rpool/free)"; rc=$?
+{ [ "$rc" -eq 3 ] && grep -qF "rpool/data${T}rel-custom${T}" <<<"$o" && grep -q "INCOMPLETE.*'dele'" <<<"$o"; } \
+    && ok "B36 F4 coverage: an unreadable crontab is rc 3 and named; what was found is still printed" \
+    || bad "B36 F4 coverage: unreadable crontab" "rc=$rc" "$o"
+o="$(covh COV_DELE="$WORK/covd/dele/gone.conf" -- rpool/free)"; rc=$?
+{ [ "$rc" -eq 3 ] && grep -q 'gone.conf: named by a managed cron block, missing' <<<"$o"; } \
+    && ok "B36 F4 coverage: a config a block names but which is missing is rc 3, not free" \
+    || bad "B36 F4 coverage: missing named config" "rc=$rc" "$o"
+o="$(covh COV_CTX="$WORK/cov.conf" COV_ROOT="$WORK/cov.conf" COV_DELE="$WORK/covd/dele/own.conf" -- rpool/free)"; rc=$?
+{ [ "$rc" -eq 0 ] && [ -z "$o" ]; } \
+    && ok "B36 F4 coverage: every active config read and none covers it -- rc 0, nothing printed" \
+    || bad "B36 F4 coverage: genuinely free" "rc=$rc" "$o"
+o="$(covh COV_CTX="$WORK/cov.conf" COV_ROOT="$WORK/cov.conf" -- rpool/data)"; rc=$?
+{ [ "$rc" -eq 0 ] && [ "$o" = "rpool/data${T}rel-a${T}[dataset:rpool/data]${T}$WORK/cov.conf" ]; } \
+    && ok "B36 F4 coverage: the default path named twice (resolver and block) is read once" \
+    || bad "B36 F4 coverage: default path" "rc=$rc" "$o"
 
 # REV-20260811-098: a section scope may be a comma-separated list; the overlap
 # guard must expand it and check every member, not the comma-joined blob.
