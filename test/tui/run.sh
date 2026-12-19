@@ -7201,6 +7201,22 @@ if [ "$TRGRC" -eq 0 ] && has "$TRG" 'MSG: hdd/data/docs/old zaznaczony osobno; h
 else
     bad "tree: dataset pod pominietym" "rc=$TRGRC $TRGR $TRGE" "$TRG" "rc=$TRG2RC $TRG2R $TRG2E"
 fi
+# g2) REV-20261218-B33 F4 (repro recenzenta): zdjecie wyjatku p/e wchlania tylko korzen, ktory
+# jest naprawde pokryty -- p/e/x/y/z (pod wyjatkiem p/e/x/y wchlonietego p/e/x) zostaje korzeniem.
+TRG3=$(cd "$REPO/tui" && python3 -c '
+from tree import Tree
+t = Tree({"datasets": ["p", "p/e", "p/e/x", "p/e/x/y", "p/e/x/y/z"], "roots": ["p", "p/e/x", "p/e/x/y/z"],
+          "excl": {"p": ["p/e"], "p/e/x": ["p/e/x/y"]}})
+assert t.checked_map()["p/e/x/y/z"], "before"
+t.space("p/e")
+m = t.checked_map()
+print(sorted(t.roots), {r: sorted(t.excl.get(r, [])) for r in sorted(t.roots)}, m["p/e"], m["p/e/x"], m["p/e/x/y"], m["p/e/x/y/z"])
+' 2>&1)
+if [ "$TRG3" = "['p', 'p/e/x/y/z'] {'p': ['p/e/x/y'], 'p/e/x/y/z': []} True True False True" ]; then
+    ok "tree: B33 F4 -- zdjecie wyjatku p/e nie gubi korzenia p/e/x/y/z pod wyjatkiem wchlonietego p/e/x"
+else
+    bad "tree: B33 F4 -- zagniezdzony korzen" "$TRG3"
+fi
 # h) 60 dzieci przy 24 wierszach: okno przewija, obie strzalki "więcej", zaznaczony wiersz widoczny
 TRH=$(trun "$TRD/many.json" 'pgdn,pgdn,down,space')
 if has "$TRH" '↑ więcej' && has "$TRH" '↓ więcej' && has "$TRH" '[x] vm-030'; then

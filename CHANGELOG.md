@@ -52,6 +52,9 @@ when they change how the tool is used.
   `[.]`. `[-]` now means only a selected dataset with part of its children, or with the current
   ones only. Before, both showed `[-]`. The legends of the copy, snapshot and restore windows
   name `[.]`.
+- Selecting a skipped parent again keeps a dataset that was selected on its own deeper down,
+  under another skipped dataset. Before, that dataset was silently dropped from the relation
+  (review F4).
 
 ## [1.0.70] — 2026-12-18
 

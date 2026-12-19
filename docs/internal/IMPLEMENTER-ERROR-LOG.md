@@ -2419,6 +2419,12 @@ lines and two lines of `test/install/run.sh` with one `sed -i` command. The diff
 (`bash -n`, a grep count). It is the same cause: a batch of small mechanical fixes after a red CI
 looked like one substitution. The rule is not being applied, it is not missing.
 
+**Repeat, 19.12 (B35, A6, B33 F4): appends by shell, the E182 half.** I appended entries to
+`docs/project/OWNER-DECISIONS.md` with `cat >> <<'EOF'` (B35) and `printf >>` (A6). I appended
+the F4 section of `responses/REV-20261218-B33.md` with `cat >> <<'EOF'`. These are docs, not code,
+but E182 already records the same append as a breach. The content was checked (`tail`, `grep`).
+Rule unchanged: a file is written with Write or Edit.
+
 ### E182 — a STAN Pull Request of its own after two releases; `sed -i` and a heredoc on B31 (2026-12-17, R3, R16.4, repeat)
 
 **Genesis.** After 1.0.68 (#1742) and 1.0.69 (#1748) I opened a separate Pull Request that only
