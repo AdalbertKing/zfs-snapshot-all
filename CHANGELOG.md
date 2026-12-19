@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.71] — 2026-12-19
+
 ### GUI: a dataset another relation covers is refused right after the tree (#242-#244)
 
 - New relation, local copy or local snapshots: right after the datasets tree the wizard asks

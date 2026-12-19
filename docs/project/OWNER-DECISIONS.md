@@ -1132,3 +1132,11 @@ Zgłoszenie sesji wdrożeniowej (#S5, trzy lokalizacje). Słowo właściciela 19
 ## 2026-12-19 -- #242, #243, #244: wady z testu marudnego admina (lab pve10)
 
 Test GUI po B33/B34/B35 na labie, zlecony przez właściciela przed snem. Trzy wady B; słowo właściciela 19.12: „Wszystkie jedną paczką”. Kreator nie odmawia niczego, czego polecenie by nie odmówiło: pyta silnik (`zfs-backup.sh coverage`, ta sama reguła co odmowa `local-backup`), tylko wcześniej. Pokrycie liczone w aktywnych configach hosta: rozwiązanym i wskazanym przez blok crona każdego konta, także delegowanego (po B36 F4); czego nie dało się przeczytać, to nie „wolne”. Litera na liście bez okna zostaje tekstem linii poleceń; poprawiona jest podpowiedź, nie klawisz.
+
+## 2026-12-19 -- wydanie 1.0.71 (REV-20261218-B33, B34, B35, REV-20261219-B36)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B33 b952fb67, B34 4511b271, B35 c2f0746f, B36 055e7fba (#1772). Wydanie niesie:
+- okno rodziny, migawki lokalne i liść pod pominiętym rodzicem (B33);
+- pisk repliki jako Tak/Nie, z pytaniem w kreatorze (B34);
+- podział audytu `install.sh --check` (B35);
+- wczesne ostrzeżenie kreatora o datasecie objętym inną relacją, okno rodziny bez twierdzenia o braku relacji i podpowiedź repliki (B36).
