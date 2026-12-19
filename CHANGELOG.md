@@ -10,12 +10,16 @@ when they change how the tool is used.
 
 - New relation, local copy or local snapshots: right after the datasets tree the wizard asks
   `zfs-backup.sh coverage` (new, read only). It uses the rule by which `local-backup` refuses an
-  overlap, over every `jobs.*.conf` of the host. A dataset that another relation covers is named
-  with that relation, and the tree comes back with the selection. Before, the wizard went through
-  all its steps, and the plan was refused ("would overlap coverage"). That refusal now names each
-  section once; it listed one twice.
+  overlap. It reads the active configs of the host: the resolved one and the one each account's
+  managed cron block names. A dataset that another relation covers is named with that relation,
+  and the tree comes back with the selection. Before, the wizard went through all its steps, and
+  the plan was refused ("would overlap coverage"). That refusal now names each section once; it
+  listed one twice.
+- `coverage` returns 3 when a crontab or a named config could not be read, or when it runs as
+  non-root. It names the gap on stderr and still prints what it found.
 - The window "Migawki naszej rodziny już są na źródle" of a local copy says that no relation of
-  this host makes those snapshots, once that was checked. Before, it guessed "most often pvesr".
+  this host makes those snapshots, once every active config was read. Before, it guessed "most
+  often pvesr".
 - The replica panel's hint for a disk swap that is not watched says "Enter on the replica, then
   e". Before, it said "e", and `e` on the F6 list goes to the command line.
 
