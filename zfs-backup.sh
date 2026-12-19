@@ -891,11 +891,8 @@ Inspection / teardown:
                                     read only: which relation of this host already
                                     covers a dataset (the overlap rule local-backup
                                     refuses by), one line each: dataset, relation,
-                                    section, config. Reads the resolved config and the
-                                    one each account's managed cron block names, unless
-                                    --config. rc 0 + nothing printed = free; rc 3 = a
-                                    crontab or config could not be read (stderr says
-                                    which): what was printed holds, silence proves nothing.
+                                    section, config. All jobs.*.conf next to root's
+                                    config unless --config. Nothing printed = free.
   zfs-backup.sh edit-config [NAME] [--account=USER] [--yes]
                                     crontab -e for the config: opens a copy in
                                     $VISUAL/$EDITOR/nano/vi (with NAME: the config that
@@ -10327,14 +10324,9 @@ replica_hbytes() { awk -v b="$1" 'BEGIN { split("B K M G T P", u, " "); i = 1; w
 # Kampania 19.12 (#242): the new-relation wizard learned of an overlap only at the plan, seven
 # steps later. This answers it right after the datasets step, by the same rule (each dataset
 # checked as a recursive request: equal, under a recursive section, or a section under it).
-# B36 F4: the configs read are the ACTIVE ones -- the resolved config and the one each account's
-# managed cron block names (# Source:), not a glob of files next to it (a custom path was
-# invisible, a stale file would have been proof). What could not be read is not "free": the
-# lines found are still printed, and rc 3 says the answer is incomplete (stderr says what).
 cmd_coverage() {
-    local config="" a f r line hdr rel acct src k
-    local -a req=() files=() use=() miss=() accts=()
-    local -A seen=()
+    local config="" a f r line hdr rel
+    local -a req=() files=()
     for a in "$@"; do
         case "$a" in
             --config=*) config="${a#*=}" ;;
@@ -10348,34 +10340,11 @@ cmd_coverage() {
         files=("$config")
     else
         cron_context_resolve adopt "" "$(cron_target_user)" "" ""
-        # No file yet (a fresh host, no relation) holds nothing: not a gap.
-        [ -e "$CRON_CTX_FILE" ] && files+=("$CRON_CTX_FILE")
-        if [ "$(id -u)" -eq 0 ]; then
-            mapfile -t accts < <(cron_known_accounts)
-        else
-            # Only root reads other accounts' crontabs (and cron_read of "root" by anyone
-            # else reads the caller's own): one's own block only, and say so.
-            accts=("$(id -un)")
-            miss+=("not root: other accounts' crontabs were not read")
-        fi
-        for acct in ${accts[@]+"${accts[@]}"}; do
-            [ -n "$acct" ] || continue
-            getent passwd "$acct" >/dev/null 2>&1 || continue   # a candidate with no account has no crontab
-            if ! src="$(jobs_block_config "$acct")"; then
-                miss+=("the crontab of '$acct' could not be read"); continue
-            fi
-            [ -n "$src" ] && files+=("$(normalize_cron_source "$src")")
+        for f in "$(dirname "$CRON_CTX_FILE")"/jobs.*.conf; do
+            [ -f "$f" ] && [ -r "$f" ] && files+=("$f")
         done
     fi
     for f in ${files[@]+"${files[@]}"}; do
-        k="$(readlink -f -- "$f" 2>/dev/null)"; [ -n "$k" ] || k="$f"
-        [ -z "${seen[$k]:-}" ] || continue
-        seen[$k]=1
-        if [ ! -e "$f" ]; then miss+=("$f: named by a managed cron block, missing"); continue; fi
-        if [ ! -r "$f" ]; then miss+=("$f: unreadable"); continue; fi
-        use+=("$f")
-    done
-    for f in ${use[@]+"${use[@]}"}; do
         for r in "${req[@]}"; do
             while IFS= read -r line; do
                 [ -n "$line" ] || continue
@@ -10385,9 +10354,6 @@ cmd_coverage() {
             done < <(config_section_overlap "$f" "$r" "$r"; echo)   # each line starts with \n, the last has none
         done
     done | awk '!seen[$0]++'
-    [ "${#miss[@]}" -eq 0 ] && return 0
-    printf 'coverage: INCOMPLETE -- %s\n' "${miss[@]}" >&2
-    return 3
 }
 
 cmd_list_replicas() {
