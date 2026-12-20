@@ -7496,9 +7496,26 @@ floor_rank() {   # <keep value> -> comparable integer on stdout
 replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> <recursive 0|1> <media> <notify> <history> [warn] [crit] [passive 0|1]
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
     local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}" fcopy="${21:-}" rotate="${22:-}" rbeep="${23:-}"
-    local tmp sec; tmp=$(mktemp) || return 1
-    sec=$(mktemp) || { rm -f "$tmp"; return 1; }
+    local tmp; tmp=$(mktemp) || return 1
+    # REV-20261202-B04 round 3: the header as gen-cron reads it ('#' ends the line,
+    # trimmed, kind and name trimmed around ':') -- "[replica: x]" or a CR at the end
+    # is the same section, and must not survive next to the new one.
+    awk -v want="replica:$name" '
+        function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
+        { line = $0; sub(/#.*/, "", line); t = trim(line) }
+        t ~ /^\[.+\]$/ {
+            h = trim(substr(t, 2, length(t) - 2))
+            if (index(h, ":")) h = trim(substr(h, 1, index(h, ":") - 1)) ":" trim(substr(h, index(h, ":") + 1))
+            skip = (h == want)
+            if (skip) next
+        }
+        skip { next }
+        { print }
+    ' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
     {
+        # #190: one blank line between sections -- the strip above leaves the one that stood
+        # before the old section, and a second one piled up on every edit.
+        if [ -s "$tmp" ] && [ -n "$(tail -n 1 "$tmp")" ]; then printf '\n'; fi
         printf '[replica:%s]\n' "$name"
         printf '\tsource    = %s\n' "$source"
         printf '\tdst       = %s\n' "$dst"
@@ -7526,33 +7543,7 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         [ -n "$rotate" ] && [ -n "$rbeep" ] && printf '\trotate_beep = %s\n' "$rbeep"
         [ "$rraw" = 1 ] && printf '\traw       = yes\n'
         :
-    } > "$sec" || { rm -f "$tmp" "$sec"; return 1; }
-    # REV-20261202-B04 round 3: the header as gen-cron reads it ('#' ends the line,
-    # trimmed, kind and name trimmed around ':') -- "[replica: x]" or a CR at the end
-    # is the same section, and must not survive next to the new one.
-    # #252 (lab pve10 2026-12-19): the section was cut out and appended at the END, so every
-    # edit moved it and the plan's cron diff showed unchanged lines as removed and added. The
-    # new section takes the place of the first old one; a later duplicate is dropped; a new
-    # replica goes at the end. #190: one blank line between sections, never a pile.
-    awk -v want="replica:$name" -v secf="$sec" '
-        function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
-        function emit(  l) { while ((getline l < secf) > 0) { print l; last = l }; close(secf); done = 1 }
-        { line = $0; sub(/#.*/, "", line); t = trim(line) }
-        t ~ /^\[.+\]$/ {
-            h = trim(substr(t, 2, length(t) - 2))
-            if (index(h, ":")) h = trim(substr(h, 1, index(h, ":") - 1)) ":" trim(substr(h, index(h, ":") + 1))
-            if (h == want) {
-                if (!done) { if (n && last != "") print ""; emit() }
-                skip = 1; next
-            }
-            if (skip) print ""
-            skip = 0
-        }
-        skip { next }
-        { print; last = $0; n++ }
-        END { if (!done) { if (n && last != "") print ""; emit() } }
-    ' "$file" > "$tmp" || { rm -f "$tmp" "$sec"; return 1; }
-    rm -f "$sec"
+    } >> "$tmp" || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$file" || { rm -f "$tmp"; return 1; }
     return 0
 }
@@ -18662,12 +18653,7 @@ cmd_delete_relation() {
         [ "$destroy" -eq 0 ] || die "delete-relation: '$name' is a snaponly relationship -- nothing of it is copied to this host, so --destroy-copies has nothing to destroy (and its snapshots on the SOURCE are not this verb's to destroy). Nothing was changed."
         copies=""
     fi
-    # #256 (lab pve10 2026-12-19): a LOCAL snapshots-only relationship (local-backup
-    # --snapshots-only: MANAGED_DATASETS empty) has no copies and no peer either; its plan said
-    # "peer=?" and "copies: KEPT on this host -- pass --destroy-copies". Nothing to derive.
-    local local_nocopy=0
-    [ "${RUX_MODE:-}" = local ] && [ -z "${MANAGED_DATASETS:-}" ] && local_nocopy=1
-    if [ -z "$copies" ] && [ "$state" != removed ] && [ "${RUX_MODE:-}" != snaponly ] && [ "$local_nocopy" -eq 0 ]; then
+    if [ -z "$copies" ] && [ "$state" != removed ] && [ "${RUX_MODE:-}" != snaponly ]; then
         local _derived
         # die_confine_to_subshell: on a record that never got its join (pending_enroll)
         # the load DIES, and without the confinement that die ended the whole verb,
@@ -18713,8 +18699,7 @@ cmd_delete_relation() {
     fi
     [ "$keep_record" -eq 1 ] && do_record=0
 
-    local peer_word="${peer:-?}"; [ -z "$peer" ] && [ "${RUX_MODE:-}" = local ] && peer_word=local
-    echo "delete-relation '$name' (state=${state:-?}, peer=$peer_word):"
+    echo "delete-relation '$name' (state=${state:-?}, peer=${peer:-?}):"
     if [ "$do_collector" -eq 1 ]; then echo "  1. collector : remove-client $name  -- config sections and cron lines of THIS relationship"
     else echo "  1. collector : skipped -- the record already says 'removed'"; fi
     # --check-source (plan only): one BatchMode `true` as root -- the same channel the
@@ -18732,8 +18717,6 @@ cmd_delete_relation() {
     else echo "  3. record    : kept (--keep-record) -- the name '$name' stays taken"; fi
     if [ "${RUX_MODE:-}" = snaponly ]; then
         echo "  4. copies    : none -- a snaponly relationship copies nothing here; its snapshots on the source are NOT destroyed"
-    elif [ "$local_nocopy" -eq 1 ] && [ "$destroy" -eq 0 ]; then
-        echo "  4. copies    : none -- a local snapshots-only relationship copies nothing; its snapshots on this host are NOT destroyed"
     elif [ "$destroy" -eq 1 ]; then
         echo "  4. COPIES    : zfs destroy -r, on THIS host, of (from $copies_from):"
         local d; for d in $copies; do echo "                   $d"; done

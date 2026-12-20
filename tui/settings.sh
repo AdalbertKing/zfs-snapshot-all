@@ -86,9 +86,7 @@ save() {   # plan czasownika, potem Uruchom
         geom; wt --title "$(T 'Polecenie odmówiło -- nic nie zapisano')" --msgbox "$(verb_refusal "$TMPD/plan.txt")" 10 "$W"; return 1; }
     { T 'PLAN -- nic jeszcze nie zostało zmienione:'; echo; echo; grep -v '^plan only' "$TMPD/plan.txt"; echo
       printf '%s  %s settings set' "$(T 'Komenda:')" "$(shq "$ZB")"; for a in "${args[@]}"; do printf ' %s' "$(shq "$a")"; done; echo " --yes"; } >"$TMPD/plan2.txt"
-    # #247: Enter = Uruchom, jak w planach relacji i repliki; „Wstecz” domyślne tylko tam,
-    # gdzie plan kasuje (usunięcie, formatowanie, przywracanie).
-    yesno_text "$TMPD/plan2.txt" "$(T 'Ustawienia -- plan')" "$(T Uruchom)" "$(T Wstecz)" || return 1
+    yesno_text "$TMPD/plan2.txt" "$(T 'Ustawienia -- plan')" "$(T Uruchom)" "$(T Wstecz)" --defaultno || return 1
     : >"$TMPD/run.log"
     RC=0; run_progress "$(T Ustawienia)" "$TMPD/run.log" "$ZB" settings set "${args[@]}" --yes || RC=$?
     [ -n "${ZFS_TUI_LOG:-}" ] && { cat "$TMPD/run.log"; echo "rc=$RC"; } >>"$ZFS_TUI_LOG" 2>/dev/null
