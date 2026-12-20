@@ -1720,10 +1720,25 @@ validate_remote_host() {
     local_machine_id=$(cat /etc/machine-id 2>/dev/null || echo "UNKNOWN")
 
     # Get remote machine ID through SSH
-    local remote_machine_id _vrc=0 _verrf _verr=""
+    local remote_machine_id _vrc=0 _verrf _verr="" _vtry=1 _vwait
     _verrf=$(mktemp 2>/dev/null) || _verrf=/dev/null
-    remote_machine_id=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
-        "cat /etc/machine-id 2>/dev/null || echo 'UNKNOWN'" 2>"$_verrf") || _vrc=$?
+    # #M1 (collector 2026-12-20): several jobs of one relationship start in the same minute;
+    # past sshd's MaxStartups (default 10:30:100) the source drops new connections BEFORE
+    # authentication ("kex_exchange_identification: ... Connection reset by peer"), and one
+    # hourly run ended rc 1. Only that pre-authentication drop is retried, at most twice, after
+    # a short, spread wait; a refusal, a timeout or an authentication failure is not.
+    while :; do
+        _vrc=0
+        remote_machine_id=$(ssh -n "${SSH_OPTS[@]}" "$remote_user@$remote_host" \
+            "cat /etc/machine-id 2>/dev/null || echo 'UNKNOWN'" 2>"$_verrf") || _vrc=$?
+        [ "$_vrc" -eq 255 ] && [ "$_vtry" -lt 3 ] && [ "$_verrf" != /dev/null ] \
+            && grep -Eq 'kex_exchange_identification|ssh_exchange_identification|Connection reset by peer|Connection closed by remote host' "$_verrf" 2>/dev/null \
+            || break
+        _vwait=$(( _vtry * 3 + RANDOM % 4 ))
+        log 1 "ssh to $remote_user@$remote_host was dropped before authentication (sshd busy: MaxStartups?) -- attempt $((_vtry + 1)) of 3 in ${_vwait}s"
+        sleep "$_vwait"
+        _vtry=$((_vtry + 1))
+    done
     # M3 (audit 2026-12-04): a failed ssh gave an empty id, which differs from the local
     # one, so the check "passed" and was cached for the whole run. Unread is not proven:
     # nothing is cached, and the caller does not transfer this dataset. What ssh said goes
@@ -2694,6 +2709,15 @@ QUIESCE_VIA=""
 quiesce_init() {   # <mode>
     [ "$1" = "no" ] && return 0
     [ -n "$QUIESCE_VIA" ] && return 0
+    # #P11/#D13 (B38 adversarial pass): every guest of the job on its skip list = nothing to
+    # freeze, so no privilege is needed (a delegated account without the helper degraded such a
+    # job). The run's DATASETS and RECURSIVE (snapsend and snapget alike) say what the job covers;
+    # 'none' is a route no guest is ever reached through -- quiesce_prepare skips them all first.
+    if quiesce_all_skipped "${RECURSIVE:-0}" ${DATASETS[@]+"${DATASETS[@]}"}; then
+        QUIESCE_VIA=none
+        log 1 "Quiesce: every guest of this job is on its skip list (quiesce_skip) -- nothing to freeze"
+        return 0
+    fi
     if [ "$(id -u)" = "0" ]; then
         if ! qm list >/dev/null 2>&1 && ! pct list >/dev/null 2>&1; then
             # THE DIAGNOSIS COMES FIRST, and that ordering is the whole of the
@@ -2817,6 +2841,10 @@ quiesce_prepare() {
         *" $id "*) log 3 "Quiesce: guest $id already handled in this run"; return 0 ;;
     esac
     QUIESCE_HANDLED+=("$id")
+    if quiesce_skipped "$id"; then
+        log 1 "Quiesce: guest $id is on this job's skip list (quiesce_skip) -- not frozen; its disks are crash-consistent in this snapshot"
+        return 0
+    fi
 
     # quiesce_init already proved the route works, so a guest whose state cannot
     # be read now is a specific refusal -- most likely one that is outside this
@@ -3188,7 +3216,20 @@ quiesce_parse_mode() {   # <raw -q value>
     # them, so `mode` would come out EMPTY and every bare mode -- `auto`, the
     # one production uses -- would be rejected as unknown. Measured here, not
     # reasoned about, because it fails silently in the safe-looking direction.
-    local raw="$1" qual="" deg mode
+    local raw="$1" qual="" deg mode skip=""
+    # #P11/#D13: ',skip=ID[:ID...]' is the LAST part and is taken off first; what is left keeps
+    # the grammar below unchanged. IDs are Proxmox guest numbers, nothing else.
+    case "$raw" in
+        *,skip=*)
+            skip="${raw##*,skip=}"
+            raw="${raw%,skip=*}"
+            case ":$skip:" in
+                *::*|*[!0-9:]*) echo "Error: -q '$1' -- 'skip=' takes guest numbers separated by ':', e.g. skip=106:101." >&2; return 1 ;;
+            esac
+            case "$raw" in *skip=*|no|no,*) echo "Error: -q '$1' -- one 'skip=' list, last, after a mode that freezes." >&2; return 1 ;; esac
+            skip=" ${skip//:/ } " ;;
+        *skip=*) echo "Error: -q '$1' -- 'skip=' comes after the mode, e.g. auto,degrade,skip=106." >&2; return 1 ;;
+    esac
     mode="$raw"
     case "$raw" in
         *,*)
@@ -3227,6 +3268,32 @@ quiesce_parse_mode() {   # <raw -q value>
     esac
     QUIESCE_MODE="$mode"
     QUIESCE_DEGRADE="$deg"
+    QUIESCE_SKIP="$skip"
+    return 0
+}
+
+# #P11/#D13 (2026-12-20): a guest on the skip list (-q MODE[,QUAL],skip=ID[:ID...], from the
+# section's quiesce_skip) is not frozen; the rest of the tree is, and the snapshot is taken as
+# usual. That guest's disks are crash-consistent in it -- the operator chose it, so the run is
+# neither degraded nor renamed '_crash_'.
+quiesce_skipped() {   # <guest id> -> 0 when it is on QUIESCE_SKIP
+    case " ${QUIESCE_SKIP:-} " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+# Local runs (snapsend): 1 when the job HAS a skip list and every guest disk in its scope is on
+# it -- then there is nothing to freeze and no privilege is needed (B38 adversarial pass: a
+# delegated account without the helper degraded such a job). A listing that fails says 0: the
+# ordinary path below refuses it as before.
+quiesce_all_skipped() {   # <recursive 0|1> <dataset>...
+    local rec="$1" ds d l g qs="${QUIESCE_SKIP:-}"; shift
+    [ -n "${qs// /}" ] || return 1
+    for ds in "$@"; do
+        l=$(quiesce_scope "$ds" "$rec") || return 1
+        while IFS= read -r d; do
+            g=$(quiesce_guest_id "$d") || continue
+            quiesce_skipped "$g" || return 1
+        done <<< "$l"
+    done
     return 0
 }
 
@@ -3406,6 +3473,7 @@ quiesce_thaw_all() {
 read -r -d '' ZFS_REMOTE_QUIESCE_SCRIPT <<'REMOTE_QUIESCE_EOF'
 set -u
 mode=$1; deadman=$2; rflag=$3; qwindow=$4; shift 4
+qskip=${QSKIP:-}   # #P11/#D13: guest numbers not to freeze, " 106 101 "; set by quiesce_remote_run
 nscope=$1; shift
 scopes=(); i=0
 while [ "$i" -lt "$nscope" ]; do scopes+=("$1"); shift; i=$((i+1)); done
@@ -3440,7 +3508,13 @@ guest_id() {
 # without the helper refused here (rc 3) and every quiesced tier of a plain dataset
 # degraded to a '_crash_' set with rc 8, every night.
 any_guest=0
-for _s in "${scopes[@]}"; do guest_id "$_s" >/dev/null && { any_guest=1; break; }; done
+# #P11/#D13: a guest on the skip list is not one to freeze -- a scope of skipped guests only
+# needs no privilege either.
+for _s in "${scopes[@]}"; do
+    _g=$(guest_id "$_s") || continue
+    case " $qskip " in *" $_g "*) continue ;; esac
+    any_guest=1; break
+done
 if [ "$any_guest" -eq 0 ]; then
     QVIA=none
     echo "QLOG no guest disk in scope -- nothing to freeze"
@@ -3653,6 +3727,10 @@ prep_one() {
     id=$(guest_id "$ds") || return 0
     case "$handled" in *" $id "*) return 0 ;; esac
     handled="$handled$id "
+    case " $qskip " in *" $id "*)
+        echo "QLOG guest $id is on this job's skip list (quiesce_skip) -- not frozen; its disks are crash-consistent in this snapshot"
+        return 0 ;;
+    esac
     # One status call, whichever way we can reach the guest. Reading
     # /etc/pve/*.conf directly is exactly what a delegated account cannot do
     # (0640 root:www-data), which is why this goes through gq_status.
@@ -3927,8 +4005,11 @@ quiesce_remote_run() {
     done
     local args
     args=$(printf '%q ' "$mode" "$deadman" "$rflag" "$qwindow" "${#scopes[@]}" "${scopes[@]}" "${#snaps[@]}" "${snaps[@]}")
-    local out rc
-    out=$(printf '%s' "$ZFS_REMOTE_QUIESCE_SCRIPT" | ssh "${SSH_OPTS[@]}" "$user@$host" "bash -s -- $args" 2>&1); rc=$?
+    local out rc qenv=""
+    # Digits and spaces only (quiesce_parse_mode), so the assignment needs no quoting beyond %q.
+    local qs="${QUIESCE_SKIP:-}"
+    [ -n "${qs// /}" ] && qenv="QSKIP=$(printf '%q' "$QUIESCE_SKIP") "
+    out=$(printf '%s' "$ZFS_REMOTE_QUIESCE_SCRIPT" | ssh "${SSH_OPTS[@]}" "$user@$host" "${qenv}bash -s -- $args" 2>&1); rc=$?
     local line
     while IFS= read -r line; do
         case "$line" in

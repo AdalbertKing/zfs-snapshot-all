@@ -791,8 +791,30 @@ pending_count() {
     [ "${#P_EDIT[@]}" -gt 0 ] && n=$((n + 1))
     [ "${#P_TIERS[@]}" -gt 0 ] && n=$((n + 1))
     [ "${#P_TRANSFER[@]}" -gt 0 ] && n=$((n + 1))
+    [ -n "$P_QSKIP" ] && n=$((n + 1))
     echo "$n"
 }
+# #P11/#D13 (2026-12-20): VM, których relacja nie zamraża (quiesce-skip). P_QSKIP = nowa lista
+# numerów, "-" = wyczyść (wszystkie zamrażane), "" = bez zmiany.
+QSKIP_CUR="$("$ZB" quiesce-skip "$NAME" --show 2>/dev/null)" || QSKIP_CUR=""
+case "$QSKIP_CUR" in *[!0-9\ ]*) QSKIP_CUR="" ;; esac
+P_QSKIP=""
+qskip_words() { if [ -z "$1" ] || [ "$1" = - ]; then T 'wszystkie zamrażane'; else Tv 'VM $1 bez zamrażania' '$1' "$1"; fi; }
+qskip_flow() {
+    local v cur="${P_QSKIP:-$QSKIP_CUR}" id ok
+    [ "$cur" = - ] && cur=""
+    while :; do
+        wt --title "$(T 'Zamrażanie VM')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+           --inputbox "$(T 'Numery VM, których ta relacja NIE zamraża (np. 106 albo 101 106).\nIch dyski są w migawkach jak po nagłym wyłączeniu -- z wyboru: bez _crash_ i bez rc 8.\nPuste = zamrażane wszystkie, jak mówi harmonogram.')" 12 "$W" "$cur" || return 0
+        v="$(printf '%s' "$WT_OUT" | tr ', \t' '\n\n\n' | grep -v '^$' | sort -u | sort -n | paste -sd' ' -)"; ok=1
+        for id in $v; do case "$id" in *[!0-9]*) ok=0 ;; esac; done
+        [ "$ok" -eq 1 ] && break
+        wt --title "$(T 'Zamrażanie VM')" --msgbox "$(T 'Same numery VM, oddzielone spacją, np. 101 106.')" 8 "$W"
+    done
+    if [ "$v" = "$QSKIP_CUR" ]; then P_QSKIP=""; elif [ -z "$v" ]; then P_QSKIP=-; else P_QSKIP="$v"; fi
+    return 0
+}
+qskip_args() { if [ "$P_QSKIP" = - ]; then echo --none; else echo "--vm=$(printf '%s' "$P_QSKIP" | tr ' ' ',')"; fi; }
 # ZAPISZ ZMIANY: jeden plan wszystkich czekających zmian, jedno Uruchom, potem po kolei:
 # adres, datasety, szablon albo tabela szczebli, ustawienia silnika. Każdy krok to zwykły
 # czasownik z --yes; pierwszy, który odmówi, zatrzymuje resztę (to, co przed nim, zostaje).
@@ -824,12 +846,14 @@ save_all() {
         if [ "${#P_EDIT[@]}" -gt 0 ]; then k=$((k + 1)); echo "$(T '%s. Szablon: %s -> %s' "$k" "$(cur_words)" "$P_EDIT_WORDS")"; sed -n '3,$p' "$TMPD/p_edit.txt" | grep -v '^Komenda:' | plan_words | sed 's/^/   /'; echo; fi
         if [ "${#P_TIERS[@]}" -gt 0 ]; then k=$((k + 1)); if [ -n "$P_FP" ]; then echo "$(T '%s. Krótka retencja źródła:' "$k")"; else echo "$(T '%s. Harmonogram i retencja (tabela):' "$k")"; fi; sed -n '3,$p' "$TMPD/p_tiers.txt" | grep -v '^Komenda:' | plan_words | sed 's/^/   /'; echo; fi
         if [ "${#P_TRANSFER[@]}" -gt 0 ]; then k=$((k + 1)); echo "$(Tv '$k. Ustawienia kopiowania:' '$k' "$k")"; grep "^Relation '" "$TMPD/p_transfer.txt" | sed 's/^/   /'; echo; fi
+        if [ -n "$P_QSKIP" ]; then k=$((k + 1)); echo "$(T '%s. Zamrażanie VM: %s -> %s' "$k" "$(qskip_words "$QSKIP_CUR")" "$(qskip_words "$P_QSKIP")")"; echo; fi
         echo "$(T 'Komendy:')"
         [ -n "$P_HOST" ] && echo "  $(shq "$ZB") activate $NAME --host=$P_HOST --skip-final-catchup --yes"
         [ -n "$P_ENT" ] && echo "  $(shq "$ZB") set-datasets $NAME $(ds_args | tr '\n' ' ')--yes"
         [ "${#P_EDIT[@]}" -gt 0 ] && echo "  $(shq "$ZB") edit-relation $NAME $(for a in "${P_EDIT[@]}"; do printf '%s ' "$(shq "$a")"; done)--yes"
         [ "${#P_TIERS[@]}" -gt 0 ] && echo "  $(shq "$ZB") set-tiers $NAME $(for a in "${P_TIERS[@]}"; do printf '%s ' "$(shq "$a")"; done)--yes"
         [ "${#P_TRANSFER[@]}" -gt 0 ] && echo "  $(shq "$ZB") set-transfer $NAME $(for a in "${P_TRANSFER[@]}"; do printf '%s ' "$(shq "$a")"; done)--yes"
+        [ -n "$P_QSKIP" ] && echo "  $(shq "$ZB") quiesce-skip $NAME $(qskip_args) --yes"
     } >"$TMPD/saveplan.txt"
     # Właściciel 2026-10-29 („Za dużo tych okien potwierdzających”): w oknie zostają zmiany
     # słowami; pełny plan (z liniami crona) idzie do pliku obok dziennika, okno podaje ścieżkę.
@@ -864,6 +888,7 @@ save_all() {
         if [ "$rc" -eq 0 ] && [ "${#P_EDIT[@]}" -gt 0 ]; then run1 "$ZB" edit-relation "$NAME" "${P_EDIT[@]}" --yes || rc=$?; [ "$rc" -eq 0 ] && : >"$TMPD/edit.done"; fi
         if [ "$rc" -eq 0 ] && [ "${#P_TIERS[@]}" -gt 0 ]; then run1 "$ZB" set-tiers "$NAME" "${P_TIERS[@]}" --yes || rc=$?; fi
         if [ "$rc" -eq 0 ] && [ "${#P_TRANSFER[@]}" -gt 0 ]; then run1 "$ZB" set-transfer "$NAME" "${P_TRANSFER[@]}" --yes || rc=$?; fi
+        if [ "$rc" -eq 0 ] && [ -n "$P_QSKIP" ]; then run1 "$ZB" quiesce-skip "$NAME" "$(qskip_args)" --yes || rc=$?; fi
         return "$rc"
     }
     run_progress "$(Tv 'Zmień relację $NAME: wykonuję' '$NAME' "$NAME")" "$TMPD/run.log" apply_steps || rc=$?
@@ -955,6 +980,11 @@ while :; do
     fi
     # Pasywna kopia lokalna (replika pvesr, MIRROR=1): bez historii i bez łącza okno silnika
     # było puste -- "Przywróć fabryczne" i "Gotowe" (właściciel 2026-10-26, pve2-nextcloud).
+    # #P11/#D13: VM bez zamrażania -- relacja, która robi migawki (nie pasywna, nie lustro).
+    if [ "${PASV:-0}" != 1 ] && [ "${MIRROR:-0}" != 1 ]; then
+        _qv="$(qskip_words "$QSKIP_CUR")"; [ -n "$P_QSKIP" ] && _qv="$_qv -> $(qskip_words "$P_QSKIP") $_zm"
+        er_row qskip "$(T 'Zamrażanie VM')" "$_qv" "$([ -n "$P_QSKIP" ] && echo 1 || echo 0)"
+    fi
     _eng=1; [ "$_rodzaj" = "kopia lokalna" ] && [ "${MIRROR:-0}" = 1 ] && _eng=0
     [ "$_eng" -eq 1 ] && case "$_rodzaj" in "migawki zdalne"|"migawki lokalne") ;; *)
         er_row silnik "$(T Silnik)" "$_en" "$([ "${#P_TRANSFER[@]}" -gt 0 ] && echo 1 || echo 0)" ;; esac
@@ -995,6 +1025,7 @@ while :; do
         harm) harm_flow; continue ;;
         fastprune) break ;;
         adres) address_flow; continue ;;
+        qskip) qskip_flow; continue ;;
         szablon) break ;;
         silnik) engine_settings; continue ;;
         config)

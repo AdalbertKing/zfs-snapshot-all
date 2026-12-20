@@ -62,6 +62,11 @@ A mode can be followed by `,strict` or `,degrade`. By default a failed freeze st
 snapshot (named `..._crash_...`, exit code 8, a warning in the daily report); with `,strict` the run
 ends in an error with no snapshot.
 
+When one dataset (e.g. a recursive `rpool/data`) holds several VMs and one of them must not be frozen,
+the section gets `quiesce_skip = 106` (VM numbers, space or comma). That VM is not frozen, the others
+are; its disks are crash-consistent in the snapshot by choice, so no `_crash_` and no exit code 8. Set it
+with `zfs-backup.sh quiesce-skip NAME --vm=106 --yes` or the "VM freeze" row of the relation change.
+
 On a remote source, a quiesced tier whose scope holds no guest disk (`vm-N-disk-M`,
 `subvol-N-disk-M`) takes a plain snapshot and exits 0, and the account needs no quiesce right
 for it; a scope with a guest disk is checked as before.

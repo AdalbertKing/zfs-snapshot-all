@@ -6,6 +6,24 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Freezing: one VM of a dataset left unfrozen; a false agent warning; a dropped connection retried (#P11, #D13, #P12, #M1)
+
+- New `zfs-backup.sh quiesce-skip NAME --vm=ID[,ID...] | --none [--yes] | --show`, and the
+  "VM freeze" row in the relation change (GUI). The named VMs are not frozen by that relation;
+  the others are, as the tiers say. A skipped VM's disks are crash-consistent in the snapshots,
+  by choice: no `_crash_` name, no exit code 8. Before, freezing could be turned off only for a
+  whole tier, so one VM without a working agent (or with a slow VSS) degraded every run of a
+  relation that also froze another VM.
+- Config: `quiesce_skip = 106` (VM numbers) in a `[dataset:]` or `[snaponly:]` section. gen-cron
+  carries it on `-q` as `,skip=106`; `snapsend.sh` and `snapget.sh` (remote source too) skip those
+  guests. `set-datasets` copies the list to a section it adds.
+- gen-cron, as a delegated account: a guest config it cannot read (`/etc/pve/qemu-server/ID.conf`,
+  0640) is now reported as "not checked". Before, that VM was named as having no
+  qemu-guest-agent, which was false.
+- The loopback check (the first ssh to a source) retries a connection that sshd dropped before
+  authentication (`kex_exchange_identification ... Connection reset by peer`, MaxStartups while
+  several jobs start in one minute), at most 3 attempts. Before, that run ended with rc 1.
+
 ## [1.0.72] — 2026-12-20
 
 ### GUI and plans: small faults from the grumpy-admin test (#245-#257, #259)

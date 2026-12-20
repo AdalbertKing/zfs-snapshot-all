@@ -6904,7 +6904,10 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # installs a config).
 # 18/31 since 2026-12-19 (#242): coverage -- which relation already covers a dataset; finds
 # root's config dir like local-backup (policy adopt) and reads every jobs.*.conf there (a READER).
-if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 31 ]; then
+# 19/32 since 2026-12-20 (#P11/#D13): quiesce-skip -- a WRITER (quiesce_skip into the
+# relationship's own sections), aimed like set-datasets: cron_context_resolve record, then
+# assert_cron_config_matches_installed, then a gen-cron-validated candidate.
+if [ "$writers" -eq 19 ] && [ "$resolvers" -eq 32 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \
@@ -9746,6 +9749,50 @@ if [ "$r189g" = "1800000500,1800009000,1800000000,1800000500,," ]; then
     ok "gen-cron #189: monitor_since = the later of section and template; either alone as before; none = no -S"
 else
     bad "gen-cron #189: resolve_monitor_since" "$r189g"
+fi
+# #P11/#D13 (2026-12-20): quiesce-skip writes quiesce_skip into every [dataset:]/[snaponly:]
+# section the relationship owns (never another's, never a prune); set-datasets copies it to a
+# section it adds, so the list stays relationship-wide.
+qs_fn=$(sed -n '/^relation_quiesce_headers() {/,/^}/p; /^update_section_field() {/,/^}/p; /^set_or_remove_section_field() {/,/^}/p; /^mv_preserving_mode() {/,/^}/p' "$ZFSBACKUP")
+cp "$SD/c.conf" "$SD/q.conf"
+gotqs=$(bash -c "$sd_fn
+$qs_fn
+relation_quiesce_headers '$SD/q.conf' so | cut -f1 | while IFS= read -r h; do set_or_remove_section_field '$SD/q.conf' \"\$h\" quiesce_skip '106' || exit 9; done
+printf 'hdd/vm-disks\tflat\nhdd/ct\tflat\n' > '$SD/so.tsv'
+relation_rewrite_sections '$SD/q.conf' so '$SD/so.tsv' 'hdd/ct' > '$SD/q2.conf' || exit 9
+relation_quiesce_headers '$SD/q2.conf' so | tr '\t\n' '=;'; echo
+relation_quiesce_headers '$SD/q2.conf' bk | cut -f2 | tr -d '\n'" 2>&1)
+wantqs="[snaponly:acc@10.0.0.9:hdd/vm-disks]=106;[snaponly:acc@10.0.0.9:hdd/ct]=106;"
+if [ "$(printf '%s' "$gotqs" | head -1)" = "$wantqs" ] && [ -z "$(printf '%s\n' "$gotqs" | sed -n 2p)" ] \
+   && [ "$(grep -c '^[[:space:]]*quiesce_skip' "$SD/q.conf")" = 1 ]; then
+    ok "quiesce-skip #P11: the list lands in the relationship's own sections only, and set-datasets carries it to an added one"
+else
+    bad "quiesce-skip #P11: sections" "got: $gotqs" "want: $wantqs" "$(grep -n quiesce_skip "$SD/q.conf" "$SD/q2.conf")"
+fi
+# B38 adversarial pass: a verb that regenerates the sections (profile change, tier change) must
+# not drop the list -- the install door carries it into the relationship's own sections that
+# lost it; quiesce-skip itself (QSKIP_NO_CARRY=1) may clear it.
+qc_fn=$(sed -n '/^quiesce_skip_carry() {/,/^}/p' "$ZFSBACKUP")
+cp "$SD/c.conf" "$SD/qc1.conf"; cp "$SD/c.conf" "$SD/qc2.conf"
+gotqc=$(bash -c "$qs_fn
+$qc_fn
+log() { :; }
+quiesce_skip_carry '$SD/q.conf' '$SD/qc1.conf' || exit 9
+QSKIP_NO_CARRY=1 quiesce_skip_carry '$SD/q.conf' '$SD/qc2.conf' || exit 9
+relation_quiesce_headers '$SD/qc1.conf' so | cut -f2; echo '|'
+relation_quiesce_headers '$SD/qc2.conf' so | cut -f2" 2>&1 | tr -d '\n')
+if [ "$gotqc" = "106|" ] && [ "$(grep -c '^[[:space:]]*quiesce_skip' "$SD/qc1.conf")" = 1 ]; then
+    ok "quiesce-skip #P11: a rewrite that lost the list gets it back from the installed config (only that relationship's sections); quiesce-skip itself may clear it"
+else
+    bad "quiesce-skip #P11: carry" "got: $gotqc" "$(grep -n quiesce_skip "$SD/qc1.conf" "$SD/qc2.conf")"
+fi
+out=$(bash "$ZFSBACKUP" quiesce-skip r 2>&1); rc=$?
+out2=$(bash "$ZFSBACKUP" quiesce-skip r --vm=10a 2>&1); rc2=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh quiesce-skip NAME' \
+   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'takes Proxmox guest numbers'; then
+    ok "quiesce-skip #P11: no list -> usage; not a guest number -> refused, before anything is read"
+else
+    bad "quiesce-skip #P11: arguments" "rc=$rc $out" "rc=$rc2 $out2"
 fi
 out=$(bash "$ZFSBACKUP" set-datasets 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh set-datasets NAME --dataset=DS:flat|no'; then

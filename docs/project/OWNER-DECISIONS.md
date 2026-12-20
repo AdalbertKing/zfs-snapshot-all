@@ -1148,3 +1148,7 @@ Słowo właściciela 20.12: „Uwagi klasy C” (15 drobnych uwag z testu GUI na
 ## 2026-12-20 -- wydanie 1.0.72 (REV-20261220-B37)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B37 4be30d37 (#1777). Wydanie niesie drobne poprawki GUI i planów z testu marudnego admina (#245-#257, #259) oraz zapis sekcji repliki w miejscu, odmawiający przy nieudanym odczycie (B37 F2).
+
+## 2026-12-20 -- #P11, #D13, #P12, #M1: zamrażanie jednej VM, fałszywe ostrzeżenie o agencie, zerwane połączenie (REV-20261220-B38)
+
+Słowo właściciela 20.12: „Zrób #P11, #D13, #P12 i #M1 jedną paczką”. Zgłoszenia z sesji flotowych (#P11, #P12, #D13, #M1). Wyłączenie zamrażania jednej VM w relacji obejmującej kilka VM: lista numerów VM w sekcjach relacji (`quiesce_skip`), ustawiana poleceniem `quiesce-skip` albo w GUI. Pominięta VM nie degraduje przebiegu (bez `_crash_`, bez rc 8), bo to wybór właściciela, nie awaria. Po stronie hosta (#M1) zmiana `MaxStartups` na źródle zostaje decyzją sesji firmy; pakiet tylko ponawia połączenie zerwane przed logowaniem.
