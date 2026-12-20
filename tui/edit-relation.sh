@@ -182,7 +182,7 @@ if { [ "$STATE" = endpoint_change_pending ] || [ "$STATE" = endpoint_verified ];
     P_HOST=""
     address_flow
     [ -n "${P_HOST:-}" ] || exit 0
-    wt --title "$T_ADR" --yes-button "$(T Uruchom)" --no-button "$(T Wstecz)" --defaultno \
+    wt --title "$T_ADR" --yes-button "$(T Uruchom)" --no-button "$(T Wstecz)" \
        --yesno "$(Tv 'Relacja $NAME: nowy adres źródła $P_HOST.\nSprawdzenie, że to ten sam host, potem cron przez nowy adres.\n\nKomenda:' '$NAME' "$NAME" '$P_HOST' "$P_HOST") $(shq "$ZB") activate $NAME --host=$P_HOST --skip-final-catchup --yes" 12 "$W" || exit 1
     clear 2>/dev/null
     address_apply; rc=$?

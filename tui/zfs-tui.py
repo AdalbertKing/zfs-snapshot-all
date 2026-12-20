@@ -61,12 +61,29 @@ MIN_WIDTH = 80
 # ---------------------------------------------------------------------------
 LANGS = ("pl", "en")
 LANG_CAT = {}
+LANG_PINNED = False     # język z --lang albo ZFS_TUI_LANG przy starcie: F10 go nie zmienia
 
 
-def ui_lang(explicit=None):
-    for v in (explicit, os.environ.get("ZFS_TUI_LANG")):
-        if v in LANGS:
-            return v
+def reload_lang_after_settings():
+    """#245 (test marudnego admina 19.12): zmiana języka w F10 zapisywała się bez słowa, a okna
+    mówiły starym językiem do restartu GUI. Po oknie ustawień: język z settings.ini od nowa
+    (o ile nie przypięty --lang / ZFS_TUI_LANG), katalog przeładowany, środowisko dla okien
+    whiptail i drzewa ustawione. -> linia komunikatu albo u"" (bez zmiany)."""
+    old = os.environ.get("ZFS_TUI_LANG")
+    if LANG_PINNED:
+        if ui_lang_file() not in (None, old):
+            return _(u"   język okien przypięty przy starcie (--lang / ZFS_TUI_LANG): %s") % old
+        return u""
+    new = ui_lang_file() or "en"
+    if new == old:
+        return u""
+    os.environ["ZFS_TUI_LANG"] = new
+    load_lang(new)
+    return _(u"   język okien: %s") % new
+
+
+def ui_lang_file():
+    """[gui] language z settings.ini albo None."""
     path = os.environ.get("SETTINGS_FILE") or "/etc/zfs-snapshot-all/settings.ini"
     sec = "engine"
     try:
@@ -81,7 +98,14 @@ def ui_lang(explicit=None):
                         return v
     except (OSError, UnicodeError):
         pass
-    return "en"
+    return None
+
+
+def ui_lang(explicit=None):
+    for v in (explicit, os.environ.get("ZFS_TUI_LANG")):
+        if v in LANGS:
+            return v
+    return ui_lang_file() or "en"
 
 
 def load_lang(lang):
@@ -6137,6 +6161,7 @@ class UI(object):
         (kampania 3, wlasciciel 2026-10-23: Esc wygladal jak blad)."""
         self.pending_title = _(WINDOW_TITLES.get(verb, verb))
         self.pending_reload = self.RELOAD_AFTER.get(verb)
+        self.pending_verb = verb
         log_path = self.start_verb_log(verb, line)
         status = (log_path + ".status") if log_path else os.path.join(
             "/tmp", "zfs-tui-%d-%s.status" % (os.getpid(), time.strftime("%H%M%S")))
@@ -6287,6 +6312,12 @@ class UI(object):
                     new.errors[k] = old.errors[k]
                 if k in old.pending:                # start: jeszcze nie odpowiedzial
                     new.pending.add(k)
+        # #257 (test marudnego admina 19.12): po kreatorze nowa relacja stała jako „bez monitora”,
+        # bo monitor czytany od nowa dopiero w drugim etapie, a do tego czasu była stara lista bez
+        # niej. Czytany od nowa = w toku: wiersz bez linii monitora mówi „sprawdzam…” (mark_pending),
+        # jak przy starcie; poll_slow zdejmuje znacznik, gdy monitor wejdzie.
+        for k in slow:
+            new.pending.add(k)
         files2 = dict(self.files)
         files2["_data"] = new
         box = {"full": only is None}
@@ -6441,6 +6472,23 @@ class UI(object):
         self.rel_names_before_bg = None
         if before is not None and self.cursor_to_new(before):
             self.message = (self.message or "") + _(u"  --  kursor na nowej relacji")
+        self.cursor_to_replica(getattr(self, "replica_after_bg", None))
+        return True
+
+    def cursor_to_replica(self, name):
+        """#253 (test marudnego admina 19.12): po zmianie repliki lista F6 przyszla w innej
+        kolejnosci, a kursor zostal na tym samym INDEKSIE -- na innej replice. Kursor idzie
+        za nazwa; repliki juz nie ma (usunieta) -- zostaje, jak byl."""
+        if not name:
+            return False
+        got = getattr(self.data, "replicas", None)
+        if got is None:
+            return False                    # lista replik jeszcze nie odczytana: nastepny odczyt
+        self.replica_after_bg = None        # jeden raz -- potem kursor nalezy do operatora
+        names = [r.get("name") for r in ((got or {}).get("replicas", []) or [])]
+        if name not in names:
+            return False
+        self.cursor["nosniki"] = names.index(name)
         return True
 
     def refresh(self, only=None):
@@ -7658,6 +7706,7 @@ class UI(object):
                 # ZMIANA REPLIKI: te same okna co Ins na F6, wypelnione.
                 n = self.window[1]["replica"]
                 self.window, self.scroll = None, 0
+                self.replica_after_bg = n       # #253: kursor wraca na TE replike, nie na ten sam indeks
                 return self.run_dialog([self.zb(), "add-replica", n, "--ask"]) or "stay"
             elif k in ("a", "u") and self.window[0] == "panel" and self.window[1].get("replica") \
                     and k in (self.window[1].get("disks") or ""):
@@ -8501,6 +8550,10 @@ def curses_loop(ui):
                     log_path, ui.pending_log_path = ui.pending_log_path, None
                     if log_path:
                         ui.message += _(u"   dziennik: %s") % log_path
+                # #245: po oknie ustawień język okien od razu z settings.ini.
+                if getattr(ui, "pending_verb", None) == "settings":
+                    ui.message = (ui.message or u"") + reload_lang_after_settings()
+                ui.pending_verb = None
                 # Kursor na nowej relacji -- dopiero gdy świeże dane wejdą (poll_bg).
                 ui.rel_names_before_bg = getattr(ui, "rel_names_before", None)
                 ui.rel_names_before = None
@@ -8560,6 +8613,8 @@ def main(argv):
     ap.add_argument("--lang", choices=LANGS, help="window language (default: [gui] language in settings.ini, then en)")
     a = ap.parse_args(argv)
     # Okna whiptail (tui/*.sh) dziedziczą język przez środowisko.
+    global LANG_PINNED
+    LANG_PINNED = bool(a.lang) or os.environ.get("ZFS_TUI_LANG") in LANGS
     os.environ["ZFS_TUI_LANG"] = ui_lang(a.lang)
     load_lang(os.environ["ZFS_TUI_LANG"])
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

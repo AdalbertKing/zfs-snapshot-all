@@ -54,8 +54,11 @@ MODE="backup"; HOST=""; PORT="22"; HOSTNAME_R=""; RECURSION="flat"; NOCOPY=0
 # Tutorial 1.0.25 (2026-11-17): na pierwszym kroku rodzaj relacji nie jest jeszcze wybrany, a
 # liczba kroków od niego zależy -- „krok 1 z 8” (backup) przechodził w lustrze w „krok 2 z 6”.
 # W kroku 1 bez licznika.
+# #246 (test marudnego admina 19.12): „z ilu” rosło w trakcie („2 z 5”, potem „3 z 6”) -- liczba
+# kroków zależy od odpowiedzi (np. własne migawki dokładają retencję źródła), więc jej nie znamy
+# z góry. Tytuł podaje sam numer kroku.
 title() {
-    if [ -n "${WZ_SN:-}" ] && [ "${WZ_SI:-}" != 1 ]; then T 'Nowa relacja -- krok %s z %s: %s' "$WZ_SI" "$WZ_SN" "$2"
+    if [ -n "${WZ_SN:-}" ] && [ "${WZ_SI:-}" != 1 ]; then T 'Nowa relacja -- krok %s: %s' "$WZ_SI" "$2"
     else T 'Nowa relacja: %s' "$2"; fi
 }
 # Kopia lokalna nie ma drugiego hosta: czytelniki pytamy bez adresu (= ten host).
@@ -1006,7 +1009,7 @@ step_chain() {   # 0 = odpowiedź zapisana, 1 = wstecz
         # wejdą do jej retencji. Osobnej rodziny (--stamp-family) local-backup nie zna: jedna
         # odpowiedź, a „Wstecz” to droga, gdy przycinać ich nie wolno.
         wt --title "$(title 5 "$(T 'Migawki naszej rodziny już są na źródle')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item own \
-           --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nTa relacja robi migawki o tych samych nazwach, więc je przejmie: stare\nwejdą do jej retencji i będą przycinane jak nowe.\nJeśli robi je jeszcze stary skrypt albo inny cron, wyłącz go przed Uruchom.\nNie wolno ich przycinać: Wstecz i zmień zbiory danych.' '$HOST' "$(T 'źródle') $(hostname -s)" '$facts' "$facts")" "$H" "$W" 1 \
+           --menu "$(Tv 'Na $HOST są już migawki naszej rodziny:\n$facts\n\nTa relacja robi migawki o tych samych nazwach, więc je przejmie: stare\nwejdą do jej retencji i będą przycinane jak nowe.\nJeśli robi je jeszcze stary skrypt albo inny cron, wyłącz go przed Uruchom.\nNie wolno ich przycinać: Wstecz i zmień datasety.' '$HOST' "$(T 'źródle') $(hostname -s)" '$facts' "$facts")" "$H" "$W" 1 \
            own "$(T 'Przejmij -- robię dalej te same, stare przycinam wg retencji')" || return 1
         CHAIN_ANS="$WT_OUT"; CHAIN_FOR="${B_ROOT[*]}"
         return 0
@@ -1726,7 +1729,9 @@ $(tail -n 15 "$TMPD/account.log")" "$H" "$W"
           echo "$(Tv 'Plan polecenia -- nic jeszcze nie zostało zmienione (rc=$rc):' '$rc' "$rc")"
           grep -v -- '--grant-remotely is noted' "$TMPD/plan.txt" | plan_only_this "$RNAME"; } >"$TMPD/plan2.txt"
         if [ "$rc" -ne 0 ]; then
-            wt --title "$(title 10 "$(T 'Plan ODRZUCONY przez polecenie')")" --scrolltext --msgbox "$(cat "$TMPD/plan2.txt")" "$H" "$W"
+            # #248 (test marudnego admina 19.12): --scrolltext --msgbox nie zamykał się Enterem
+            # (fokus na tekście). textbox_read: krótki plan -- Enter zamyka; długi -- Tab w tytule.
+            textbox_read "$(title 10 "$(T 'Plan ODRZUCONY przez polecenie')")" "$TMPD/plan2.txt" "$(T Wstecz)"
             # T8 (lab 2026-11-05): `continue` pytał czasownik o TEN SAM plan i pokazywał tę samą
             # odmowę bez końca -- OK i Esc wracały do niej. Z powrotem na podsumowanie: odpowiedzi
             # zostają, a poprawia się tam, gdzie odmowa wskazuje (np. nazwa, datasety).

@@ -420,6 +420,52 @@ if [ "$MIOUT" = "True False" ]; then
 else
     bad "lustro: -M we WLASNEJ linii pobrania czyni zadanie lustrem; cudza linia z -M w tym samym bloku -- nie" "got=$MIOUT"
 fi
+# #245 (test marudnego admina 19.12): zmiana jezyka w F10 -- bez slowa, okna w starym jezyku do
+# restartu. Po oknie ustawien: jezyk z settings.ini, katalog przeladowany, srodowisko dla okien.
+L245D="$(mktemp -d)"; printf '[gui]\nlanguage = pl\n' > "$L245D/settings.ini"
+LNOUT="$(SETTINGS_FILE="$L245D/settings.ini" ZFS_TUI_LANG=en "$PY" - "$TUI" <<'PYEOF'
+import sys, os, importlib.util
+spec = importlib.util.spec_from_file_location("zt", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+m.load_lang("en")
+a = m.reload_lang_after_settings()
+print("free [%s] env=%s cat=%d" % (a.strip(), os.environ["ZFS_TUI_LANG"], len(m.LANG_CAT)))
+print("again [%s]" % m.reload_lang_after_settings().strip())
+os.environ["ZFS_TUI_LANG"] = "en"; m.load_lang("en"); m.LANG_PINNED = True
+b = m.reload_lang_after_settings()
+print("pinned [%s] env=%s cat=%d" % (b.strip(), os.environ["ZFS_TUI_LANG"], len(m.LANG_CAT) > 0))
+PYEOF
+)"; rm -rf "$L245D"
+if has "$LNOUT" 'free [język okien: pl] env=pl cat=0' && has "$LNOUT" 'again []' && has "$LNOUT" 'pinned [' && has "$LNOUT" 'env=en cat=1'; then
+    ok "F10 #245: zmiana jezyka dziala od razu (katalog i srodowisko okien), z komunikatem; --lang przypina jezyk i mowi o tym"
+else
+    bad "F10 #245: jezyk po ustawieniach" "$LNOUT"
+fi
+# #249 (test marudnego admina 19.12): legenda drzewa lamala opis znaku w srodku ("[-] tylko" /
+# "obecne albo czesc"). Kazda pozycja legendy zaczyna linie albo stoi cala po poprzedniej.
+LGOUT="$("$PY" - "$REPO/tui/tree.py" <<'PYEOF'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("tr", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+sys.argv = ["tree.py"]
+spec.loader.exec_module(m)
+L = u" [x] kopiowane z potomnymi, także przyszłymi   [-] tylko obecne albo część   [.] nie, coś pod nim tak   [ ] nie"
+bad = []
+for w in range(30, 100):
+    ls = m.wrap_legend(L, w)
+    j = u"\n".join(ls)
+    for it in (u"[-] tylko obecne albo część", u"[.] nie, coś pod nim tak", u"[ ] nie"):
+        if it not in j: bad.append("%d:%s" % (w, it))
+    if any(len(x) > w for x in ls): bad.append("%d:width" % w)
+print("ok" if not bad else " ".join(bad[:5]))
+PYEOF
+)"
+if [ "$LGOUT" = ok ]; then
+    ok "tree #249: legenda lamana miedzy pozycjami -- opis znaku nie pęka w srodku, nic nie ginie (szer. 30-99)"
+else
+    bad "tree #249: legenda" "$LGOUT"
+fi
 
 # NASTEPNY KROK relacji nieaktywnej = czasownik, ktory ja przyjmie: pending_enroll -> seed (activate
 # odmawia "not seeded yet"), migawki zdalne pending_enroll -> activate (nie maja seeda). Skucha 11
@@ -4099,6 +4145,53 @@ if has "$CUR" 'same False idx 2' && has "$CUR" 'two False idx 1' && has "$CUR" '
 else
     bad "kursor: przypadki bez jednoznacznej nowej relacji" "$CUR"
 fi
+# #257 (test marudnego admina 19.12): po kreatorze nowa relacja stala jako "bez monitora" az do
+# drugiego etapu (monitor czytany od nowa, do tego czasu stara lista). Teraz monitor czytany od
+# nowa jest "w toku": wiersz bez linii monitora mowi "sprawdzam" (mark_pending). collect atrapa.
+CMP="$("$PY" - "$TUI" <<'EOF'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("zt", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.collect = lambda repo, files, keys: files["_data"]
+class U(object):
+    FAST_READERS, SLOW_READERS, BG_NOTE = m.UI.FAST_READERS, m.UI.SLOW_READERS, m.UI.BG_NOTE
+    def __init__(self):
+        self.files, self.exec_log, self.repo, self.screen, self.message = {}, None, ".", "relacje", ""
+        self.data = m.Data(); self.data.monitors = {"monitors": []}
+U.refresh_bg = m.UI.refresh_bg
+u = U(); u.refresh_bg(None); u._bg[0].join()
+d = u._bg[1]["data"]
+rows = m.mark_pending([{"verdict": "BEZ MONITORA", "vword": m._(m.VERDICTS["BEZ MONITORA"][0])}], d)
+print("full pending=%s row=%s" % ("monitors" in d.pending, rows[0]["verdict"]))
+u = U(); u.refresh_bg(("status",)); u._bg[0].join()
+print("only pending=%s" % ("monitors" in u._bg[1]["data"].pending))
+EOF
+)"
+if has "$CMP" 'full pending=True row=SPRAWDZAM' && has "$CMP" 'only pending=False'; then
+    ok "monitor #257: pelne odswiezenie po oknie -- wiersz bez linii monitora mowi 'sprawdzam', nie 'bez monitora'; odczyt celowany bez monitora go nie rusza"
+else
+    bad "monitor #257: nowa relacja 'bez monitora' po kreatorze" "$CMP"
+fi
+# #253 (test marudnego admina 19.12): po zmianie repliki lista F6 przyszla w innej kolejnosci,
+# a kursor zostal na tym samym indeksie -- na innej replice. Kursor idzie za nazwa, jeden raz.
+CRP="$("$PY" - "$TUI" <<'EOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("tui", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+f = m.UI.cursor_to_replica
+class D(object): pass
+class U(object):
+    def __init__(self, names):
+        self.data = D(); self.data.replicas = None if names is None else {"replicas": [{"name": n} for n in names]}
+        self.cursor = {"nosniki": 0}; self.replica_after_bg = "usb2"
+u = U(None); a = f(u, "usb2"); print("unread %s idx %d keep %s" % (a, u.cursor["nosniki"], u.replica_after_bg))
+u = U(["usb1", "usb3", "usb2"]); a = f(u, "usb2"); print("moved %s idx %d keep %s" % (a, u.cursor["nosniki"], u.replica_after_bg))
+u = U(["usb1", "usb3"]); u.cursor["nosniki"] = 1; a = f(u, "usb2"); print("gone %s idx %d keep %s" % (a, u.cursor["nosniki"], u.replica_after_bg))
+EOF
+)"
+if has "$CRP" 'unread False idx 0 keep usb2' && has "$CRP" 'moved True idx 2 keep None' && has "$CRP" 'gone False idx 1 keep None'; then
+    ok "kursor #253: po zmianie repliki kursor F6 staje na tej replice (po nazwie); lista nieodczytana -- czeka; usunieta -- zostaje"
+else
+    bad "kursor #253: replika po zmianie" "$CRP"
+fi
 
 # ============================================================================
 # PARSER CRONA: nastepny bieg, semantyka vixie
@@ -5410,13 +5503,14 @@ fi
 # retencję źródła), 4 z 7; krok 1 mówił „z 8” (backup), zanim wybrano rodzaj. Teraz: krok 1 bez
 # licznika, w przebiegu „przyjmuję” jedna suma na wszystkich krokach; przy „own” retencja
 # źródła dochodzi po odpowiedzi (suma rośnie o ten krok, kontrola).
-nrl_tot() { printf '%s\n' "$1" | grep -o 'Nowa relacja -- krok [0-9]* z [0-9]*' | sed 's/.* z //' | sort -u | tr '\n' ' '; }
-if has "$NRLW" '--title ~ Nowa relacja: Jaka relacja?' && ! has "$NRLW" 'krok 1 z' \
-   && [ "$(nrl_tot "$NRLW")" = "7 " ] && has "$NRLW" 'Nowa relacja -- krok 3 z 7: Migawki naszej rodziny' \
-   && [ "$(nrl_tot "$NRLOW")" = "7 8 " ] && has "$NRLOW" 'Retencja źródła'; then
-    ok "new-relation: licznik kroków -- krok 1 bez sumy; kopia lokalna 'chain': 7 na każdym kroku (okno rodziny 3 z 7); 'own': retencja źródła dochodzi po odpowiedzi"
+# #246 (test marudnego admina 19.12): suma rosnąca w trakcie („2 z 5”, potem „3 z 6”) myliła --
+# tytuł ma sam numer kroku, bez „z N”.
+if has "$NRLW" '--title ~ Nowa relacja: Jaka relacja?' && ! has "$NRLW" 'krok 1' \
+   && has "$NRLW" 'Nowa relacja -- krok 3: Migawki naszej rodziny' && ! printf '%s' "$NRLW$NRLOW" | grep -q 'Nowa relacja -- krok [0-9]* z ' \
+   && has "$NRLOW" 'Retencja źródła'; then
+    ok "new-relation #246: licznik kroków bez sumy (krok 1 bez numeru; okno rodziny 'krok 3'); 'own': retencja źródła dochodzi po odpowiedzi"
 else
-    bad "new-relation: licznik kroków" "chain: $(nrl_tot "$NRLW")" "own: $(nrl_tot "$NRLOW")" "$(printf '%s' "$NRLW" | grep -o 'Nowa relacja[^~]*' | head -10 | tr '\n' ';')"
+    bad "new-relation: licznik kroków" "$(printf '%s' "$NRLW" | grep -o 'Nowa relacja[^~]*' | head -10 | tr '\n' ';')"
 fi
 if has "$NRLO" 'CMD: --source=hdd/backups/192.168.28.99/hdd/lab --target=hdd/kopie ' && ! has "$NRLO" '--passive' \
    && has "$NRLOW" 'PRZEJĘTE: kopia robi dalej migawki naszej rodziny na źródle,' && ! has "$NRLOW" 'PASYWNIE:'; then
@@ -6221,7 +6315,8 @@ case "$1" in
                        echo '{"datasets":[{"name":"hdd"},{"name":"hdd/backups"},{"name":"hdd/backups/192.168.28.96"},{"name":"hdd/backups/192.168.28.96/hdd/vm"},{"name":"hdd/data"},{"name":"hdd/data/mail"},{"name":"hdd/data/docs"}]}'
                    fi ;;
     add-replica) case " $* " in
-            *" --plan "*) echo "--- what will change in the crontab (left side = what IS installed now) ---"
+            *" --plan "*) case " $* " in *" --schedule=auto "*) echo ">>> add-replica: '$2' runs at '7 23 * * *' -- the first night hour no other replica uses" ;; esac
+                          echo "--- what will change in the crontab (left side = what IS installed now) ---"
                           if [ -n "${RP_PLANCRON:-}" ]; then printf '%b\n' "$RP_PLANCRON"; else echo "  +0 22 * * 5 /x/zfs-job.sh \"h replica copy ($2)\" -- ..."; fi; exit 0 ;;
             *) echo ">>> atrapa: zainstalowano"; exit 0 ;;
         esac ;;
@@ -6373,7 +6468,8 @@ RPOUT=$(rp_run "0${T}usb2
 " RP_TREE='goto:hdd/backups,space,enter'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 .* --passive .*--first-copy=second-oldest .*--install' "$RP/zb.log" \
    && ! grep -q 'first-copy=newest' "$RP/zb.log" \
-   && grep -qF 'z pełną historią bez najstarszej' "$RP/wt.log"; then
+   && grep -qF 'od drugiej najstarszej w każdym datasecie' "$RP/wt.log" \
+   && grep -qF 'cała historia od drugiej najstarszej migawki' "$RP/wt.log" && ! grep -qF 'z pełną historią' "$RP/wt.log"; then   # #254
     ok "replica B17: 'z pelna historia' daje --passive --first-copy=second-oldest, plan mowi o najstarszej"
 else
     bad "replica B17: kreator, pelna historia" "rc=$RPRC" "$(cat "$RP/zb.log")" "$(tail -5 "$RP/wt.log" | cut -c1-300)"
@@ -6681,6 +6777,14 @@ if [ "$RPRC" -eq 0 ] && grep -q -- '--schedule=auto' "$RP/zb.log" && grep -qF 'c
     ok "replica: domyslny harmonogram nowej repliki to 'w nocy, o wolnej godzinie' -- --schedule=auto"
 else
     bad "replica: harmonogram auto" "rc=$RPRC" "$(grep -- '--schedule' "$RP/zb.log" | head -2)" "$(grep -o 'default-item ~ [^~]*' "$RP/wt.log" | head -3)"
+fi
+# #255 (test marudnego admina 19.12): plan pisal „Kiedy: auto”, godzina tylko w angielskiej
+#       linii silnika. Teraz godzina z tej linii w „Kiedy”, a angielskiej linii w planie nie ma.
+if grep -qF 'codziennie o 23:07 (wolna godzina nocna, wybrał program)' "$RP/wt.log" \
+   && ! grep -q 'Kiedy: *auto' "$RP/wt.log" && ! grep -qF "runs at '7 23" "$RP/wt.log"; then
+    ok "replica #255: plan nowej repliki podaje godzine z wyboru silnika (23:07), nie 'auto'"
+else
+    bad "replica #255: Kiedy w planie" "$(grep -E 'Kiedy|runs at' "$RP/wt.log" | head -3)"
 fi
 # (4b): regula sprzed P5 (run-replicas BEZ --on-insert uruchamiala wszystkie) -> przy Tak
 #       plan ja ODNAWIA i install-media-trigger idzie po instalacji.
@@ -7043,6 +7147,13 @@ if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb16 --replace .* --rotate-every=
     ok "replica rotate_every: kreator (wymienny + harmonogram) pyta o wymiane, 7 -> --rotate-every=7d; potem o pisk (B34 #240), tak -> --rotate-beep=yes"
 else
     bad "replica rotate_every: kreator pyta o wymiane" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-300)" "$(cat "$RP/err")"
+fi
+# #246 (test marudnego admina 19.12): okna po "6/6 kiedy kopiowac?" nie mialy numeru.
+if grep -q -- '--title ~ Replika [^~]* -- 6/6 wymiana dysku ~' "$RP/wt.log" && grep -q -- '--title ~ Replika [^~]* -- 6/6 pisk ~' "$RP/wt.log" \
+   && ! grep -q -- '--title ~ Replika [^~]* -- \(wymiana dysku\|pisk\) ~' "$RP/wt.log"; then
+    ok "replica #246: wymiana dysku i pisk w nowej replice sa krokiem 6/6"
+else
+    bad "replica #246: okna po 6/6 bez numeru" "$(grep -o -- '--title ~ Replika [^~]*' "$RP/wt.log" | sort -u | tr '\n' ';')"
 fi
 # REV-20261213-B14 (17): plan zmiany pokazuje tez linie USUWANE z crona (lab .95, 2026-12-13: wyczyszczona
 #      "Wymiana dysku" usunela monitor, a plan mowil tylko "Zadanie w cronie:" bez niczego). Plan z

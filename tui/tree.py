@@ -115,6 +115,36 @@ def wrap(text, width):
     return out[:3]
 
 
+def wrap_legend(text, width):
+    """#249 (test marudnego admina 19.12): legenda „[x] ...   [-] tylko obecne albo część ...”
+    łamana po słowach dzieliła opis znaku („[-] tylko” / „obecne albo część”). Pozycje legendy
+    (rozdzielone 2+ spacjami) idą do linii w całości; dłuższa niż linia -- po słowach, ciąg
+    dalszy wcięty. Najwyżej 5 linii (wrap obcinał do 3 i gubił ostatnie znaki)."""
+    items = [i.strip() for i in text.strip().split(u"  ") if i.strip()]
+    out, cur = [], u""
+    for it in items:
+        if cur and len(cur) + 3 + len(it) <= width:
+            cur = cur + u"   " + it
+            continue
+        if cur:
+            out.append(cur)
+        cur = u""
+        if len(it) <= width:
+            cur = it
+            continue
+        line = u""
+        for wd in it.split(u" "):
+            if line and len(line) + 1 + len(wd) > width:
+                out.append(line)
+                line = u"    " + wd
+            else:
+                line = (line + u" " + wd) if line else wd
+        cur = line
+    if cur:
+        out.append(cur)
+    return out[:5]
+
+
 class Tree(object):
     def __init__(self, spec):
         self.spec = spec
@@ -656,7 +686,7 @@ class Tree(object):
             else:
                 for i, l in enumerate(wrap(t, pw - 4) or [u""]):
                     right.append((k, u" " + (l if i == 0 else u"  " + l)))
-        for l in wrap(legend, pw - 4):
+        for l in wrap_legend(legend, pw - 4):
             right.append((u"", u" " + l))
         right = right[:th - 2]
         title = u" %s " % (self.spec.get("title") or _(u"Wybór datasetów"))
@@ -747,7 +777,7 @@ class Tree(object):
         # Legenda zawijana: po angielsku jest dłuższa niż okno (linie ciała są obcinane do iw).
         legend = _(self.spec.get("legend") or u"") or (_(u" · = sama gałąź (nic do wybrania)") if self.single
                                                        else _(u" [x] kopiowane z potomnymi, także przyszłymi   [-] tylko obecne albo część   [.] nie, coś pod nim tak   [ ] nie"))
-        llines = [u" " + l for l in wrap(legend.strip(), iw - 2)] or [u""]
+        llines = [u" " + l for l in wrap_legend(legend, iw - 2)] or [u""]
         if self.cols:
             # nagłówek kolumn w miejscu legendy (legenda idzie na dół, z prawdziwą ścieżką)
             hdr = u"%9s %9s" % (u"USED", u"AVAIL")
@@ -755,7 +785,7 @@ class Tree(object):
         if self.flat:
             # waskie okno nie ma panelu ani zakladki: zdanie o potomnych i naglowek kolumn
             fnw, fcw = self.flat_cols(iw - 1)
-            llines = ([u" " + l for l in wrap(_(self.spec["legend"]).strip(), iw - 2)] if self.spec.get("legend") else []) + \
+            llines = ([u" " + l for l in wrap_legend(_(self.spec["legend"]), iw - 2)] if self.spec.get("legend") else []) + \
                 [self.flat_row(self.flat["heads"][0], self.flat["heads"][1:], fnw, fcw)]
         lh = self.list_height(len(mlines) + len(llines) - 1)
         if self.fit:

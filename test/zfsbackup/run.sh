@@ -16322,6 +16322,22 @@ if [ "$bl_blank" = 1 ] && [ "$(grep -c '^\[replica:bl\]' "$MG/bl.conf")" = 1 ]; 
 else
     bad "replica_section_upsert #190: blank lines before the section" "$bl_blank" "$(cat -A "$MG/bl.conf" | head -8)"
 fi
+# #252 (lab pve10 2026-12-19): an edit cut the section out and appended it at the END, so the
+# order moved on every edit (and the plan's cron diff showed unchanged lines). It stays put;
+# the neighbours keep their text and the one blank line between sections; a new one is appended.
+printf '[defaults]\n\thost_label = h\n\n[replica:a1]\n\tsource = x/a\n\n[replica:mid]\n\tsource = old/src\n\tschedule = 0 1 * * *\n\n[replica:z9]\n\tsource = x/z\n' > "$MG/ip.conf"
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/ip.conf" mid "new/src" "repl/replica" "0 22 * * *" "replica_" 0 removable "" ""
+  replica_section_upsert "$MG/ip.conf" mid "new/src" "repl/replica" "0 22 * * *" "replica_" 0 removable "" ""
+  replica_section_upsert "$MG/ip.conf" nw "n/w" "repl/replica" "0 23 * * *" "replica_" 0 removable "" "" ) >/dev/null 2>&1
+ip_order=$(grep -o '^\[[^]]*\]' "$MG/ip.conf" | tr '\n' ' ')
+ip_blank=$(awk '/^\[/ && NR > 1 {print n} /^[ \t]*$/{n++; next} {n=0}' "$MG/ip.conf" | tr '\n' ' ')
+if [ "$ip_order" = "[defaults] [replica:a1] [replica:mid] [replica:z9] [replica:nw] " ] && [ "$ip_blank" = "1 1 1 1 " ] \
+   && grep -q '^	source    = new/src$' "$MG/ip.conf" && ! grep -q 'old/src' "$MG/ip.conf" \
+   && grep -q '^	source = x/z$' "$MG/ip.conf" && [ "$(grep -c '^\[replica:mid\]' "$MG/ip.conf")" = 1 ]; then
+    ok "replica_section_upsert #252: an edited replica keeps its place in the config (neighbours and blank lines intact); a new one is appended"
+else
+    bad "replica_section_upsert #252: section moved on edit" "order: $ip_order" "blanks: $ip_blank" "$(cat -A "$MG/ip.conf" | head -24)"
+fi
 # #7 (pve0 2026-11-24): the plan says how long the first copy may run -- at the rate measured on
 # an SMR disk over USB (3 MB/s), said as such. 800 GB -> 74 h (3 days). Control: 2 GiB (p2 above,
 # under an hour) gets no such line.

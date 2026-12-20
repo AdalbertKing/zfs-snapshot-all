@@ -1528,6 +1528,20 @@ if printf '%s' "$o165e" | grep -q '^LOG root filesystem is not on ZFS (ext4) -- 
 else
     bad "deploy.sh #165: missing rpool/ROOT/pve-1 on an ext4 root" "ext4: $o165e" "zfs: $o165z"
 fi
+# #259 (lab pve10 2026-12-19): one held update was counted as 2 problems -- the line naming the
+# way out was a second bare warn. The audit block is cut out of deploy.sh with warn counting.
+o259=$( ( PROBLEMS=0; REPO_DIR=/r; UPDATE_HOLD_FILE=$(mktemp)
+          warn() { echo "!!! $*"; case "$*" in "    "*) ;; *) PROBLEMS=$((PROBLEMS + 1)) ;; esac; }
+          read_state_file() { echo "lab test"; }
+          body=$(sed -n '/^        if \[ -e "\$UPDATE_HOLD_FILE" \]; then/,/^        fi/p' "$DEPLOY")
+          [ -n "$body" ] || { echo "NO-BLOCK"; exit 0; }
+          eval "$body"; rm -f "$UPDATE_HOLD_FILE"; echo "PROBLEMS=$PROBLEMS" ) 2>&1 )
+if printf '%s' "$o259" | grep -q '^!!! AUTOMATIC UPDATES ARE HELD: lab test' \
+   && printf '%s' "$o259" | grep -q 'will not move until' && printf '%s' "$o259" | grep -q '^PROBLEMS=1$'; then
+    ok "deploy.sh #259: one held update is one problem (the way out is its continuation line)"
+else
+    bad "deploy.sh #259: a held update counted more than once" "$o259"
+fi
 
 
 # --- #228. A FAILED APPLY IS RETRIED AT THE SAME REVISION ---------------------

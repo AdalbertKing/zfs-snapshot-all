@@ -6810,7 +6810,8 @@ if [ -d "$REPO_DIR/.git" ]; then
     else
         if [ -e "$UPDATE_HOLD_FILE" ]; then
             warn "AUTOMATIC UPDATES ARE HELD: $(read_state_file "$UPDATE_HOLD_FILE")"
-            warn "this host will not move until: bash $REPO_DIR/deploy.sh --resume-updates"
+            # #259: the second line continues the first (four spaces): one hold is one problem
+            warn "    this host will not move until: bash $REPO_DIR/deploy.sh --resume-updates"
         fi
         if [ -f "$PREV_REV_FILE" ]; then
             log "rollback available to $(read_state_file "$PREV_REV_FILE" | cut -c1-8)  (bash $REPO_DIR/deploy.sh --rollback)"
