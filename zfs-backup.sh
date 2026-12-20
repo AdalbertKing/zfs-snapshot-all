@@ -796,12 +796,13 @@ Inspection / teardown:
                                     the truth: the relationship's sections are rewritten
                                     to exactly this list (a remote source's scope follows
                                     it), then the cron. Plans without --yes.
-  zfs-backup.sh quiesce-skip NAME --vm=ID[,ID...] | --none [--yes]
+  zfs-backup.sh quiesce-skip NAME --vm=ID[,ID...] | --none [--yes] | --show
                                     Guests this relationship does NOT freeze (one VM of
                                     several under one dataset); the others are frozen as
                                     the tiers say. A skipped VM's disks are crash-consistent
                                     in the snapshots, by choice: no '_crash_', no rc 8.
-                                    --none freezes every guest again. Plans without --yes.
+                                    --none freezes every guest again; --show prints the
+                                    list. Plans without --yes.
   zfs-backup.sh new-relation
                                     The new-relationship wizard as a chain of whiptail
                                     windows: type, source host, what is on it, WHICH

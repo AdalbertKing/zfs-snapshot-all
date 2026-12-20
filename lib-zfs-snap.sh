@@ -2709,6 +2709,15 @@ QUIESCE_VIA=""
 quiesce_init() {   # <mode>
     [ "$1" = "no" ] && return 0
     [ -n "$QUIESCE_VIA" ] && return 0
+    # #P11/#D13 (B38 adversarial pass): every guest of the job on its skip list = nothing to
+    # freeze, so no privilege is needed (a delegated account without the helper degraded such a
+    # job). The run's DATASETS and RECURSIVE (snapsend and snapget alike) say what the job covers;
+    # 'none' is a route no guest is ever reached through -- quiesce_prepare skips them all first.
+    if quiesce_all_skipped "${RECURSIVE:-0}" ${DATASETS[@]+"${DATASETS[@]}"}; then
+        QUIESCE_VIA=none
+        log 1 "Quiesce: every guest of this job is on its skip list (quiesce_skip) -- nothing to freeze"
+        return 0
+    fi
     if [ "$(id -u)" = "0" ]; then
         if ! qm list >/dev/null 2>&1 && ! pct list >/dev/null 2>&1; then
             # THE DIAGNOSIS COMES FIRST, and that ordering is the whole of the
