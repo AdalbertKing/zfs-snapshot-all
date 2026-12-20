@@ -2094,6 +2094,7 @@ p11c=$( ssh() { printf '%s\n' "${@: -1}" > "$RQ_D/sshcmd"; return 0; }
 check "P11 remote: the list goes to the source as QSKIP=, nothing when empty" "QSKIP=\\ 106\\ |bash -s " "$p11c"
 
 p11l=$( quiesce_guest_status() { echo called >> "$RQ_D/qgs"; return 1; }
+        log() { printf '%s\n' "$2"; }
         rm -f "$RQ_D/qgs"; QUIESCE_HANDLED=(); QUIESCE_DEGRADED=0; QUIESCE_SKIP=" 100 "
         o=$(quiesce_prepare rpool/data/vm-100-disk-0 agent 2>&1); r=$?
         printf '%s %s %s' "$r" "$([ -e "$RQ_D/qgs" ] && echo asked || echo not-asked)" \
