@@ -2101,6 +2101,20 @@ p11l=$( quiesce_guest_status() { echo called >> "$RQ_D/qgs"; return 1; }
                "$(printf '%s' "$o" | grep -c "guest 100 is on this job's skip list")" )
 check "P11 local: a skipped guest is not even asked about, rc 0, said once" "0 not-asked 1" "$p11l"
 
+# B38 adversarial pass: a scope whose guests are ALL skipped needs no privilege -- a delegated
+# account without the helper must not refuse or degrade it (remote: QVIA none; local: the job
+# runs as -q no). One unskipped guest keeps the old path (control).
+: > "$RQ_D/trace"; rm -f "$RQ_D"/qs.*
+out=$(TRACE="$RQ_D/trace" QSTATE="$RQ_D/qs" QSKIP=" 101 " PATH="$RQ_D/bin:$PATH" \
+      bash "$RQ_D/rq.sh" agent 30 "" 30 1 rpool/data/vm-101-disk-0 1 rpool/data/vm-101-disk-0@t 2>&1); rc=$?
+check "P11 remote: only skipped guests -> no guest to freeze, no helper call, rc 0" "0|1|0" \
+      "$rc|$(printf '%s' "$out" | grep -c 'no guest disk in scope')|$(grep -c 'sudo' "$RQ_D/trace")"
+p11a=$( zfs() { printf '%s\n' rpool/data rpool/data/vm-100-disk-0 rpool/data/vm-101-disk-0; }
+        QUIESCE_SKIP=" 100 101 "; quiesce_all_skipped 1 rpool/data && printf all || printf some; printf '|'
+        QUIESCE_SKIP=" 101 ";     quiesce_all_skipped 1 rpool/data && printf all || printf some; printf '|'
+        QUIESCE_SKIP="";          quiesce_all_skipped 1 rpool/data && printf all || printf some )
+check "P11 local: every guest skipped -> nothing to freeze; one left -> the old path; no list -> the old path" "all|some|some" "$p11a"
+
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

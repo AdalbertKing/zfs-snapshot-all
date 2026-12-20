@@ -3037,6 +3037,10 @@ if [ "$QUIESCE" != "no" ] && [ $DRY_RUN -ne 1 ] && [ $USE_EXISTING_SNAPSHOT -ne 
     # time it is 1, the host is in the state it was in before -q was attempted.
     # Every remaining quiesce step is then SKIPPED rather than aborted, and the
     # run continues down the ordinary unquiesced path below.
+    if [ "$QUIESCE" != no ] && quiesce_all_skipped "$RECURSIVE" "${DATASETS[@]}"; then
+        log 1 "Quiesce: every guest of this job is on its skip list (quiesce_skip) -- nothing to freeze"
+        QUIESCE=no
+    fi
     quiesce_init "$QUIESCE" || :
 
     quiesce_snap_suffix="$RUN_SUFFIX"   # one definition, see RUN_SUFFIX above

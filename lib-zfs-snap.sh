@@ -3271,6 +3271,22 @@ quiesce_skipped() {   # <guest id> -> 0 when it is on QUIESCE_SKIP
     case " ${QUIESCE_SKIP:-} " in *" $1 "*) return 0 ;; esac
     return 1
 }
+# Local runs (snapsend): 1 when the job HAS a skip list and every guest disk in its scope is on
+# it -- then there is nothing to freeze and no privilege is needed (B38 adversarial pass: a
+# delegated account without the helper degraded such a job). A listing that fails says 0: the
+# ordinary path below refuses it as before.
+quiesce_all_skipped() {   # <recursive 0|1> <dataset>...
+    local rec="$1" ds d l g qs="${QUIESCE_SKIP:-}"; shift
+    [ -n "${qs// /}" ] || return 1
+    for ds in "$@"; do
+        l=$(quiesce_scope "$ds" "$rec") || return 1
+        while IFS= read -r d; do
+            g=$(quiesce_guest_id "$d") || continue
+            quiesce_skipped "$g" || return 1
+        done <<< "$l"
+    done
+    return 0
+}
 
 # The ONE name builder, so PUSH and PULL cannot drift. The marker goes between
 # the family and the timestamp -- `automated_daily_crash_2026-08-26_20-50-40` --
@@ -3483,7 +3499,13 @@ guest_id() {
 # without the helper refused here (rc 3) and every quiesced tier of a plain dataset
 # degraded to a '_crash_' set with rc 8, every night.
 any_guest=0
-for _s in "${scopes[@]}"; do guest_id "$_s" >/dev/null && { any_guest=1; break; }; done
+# #P11/#D13: a guest on the skip list is not one to freeze -- a scope of skipped guests only
+# needs no privilege either.
+for _s in "${scopes[@]}"; do
+    _g=$(guest_id "$_s") || continue
+    case " $qskip " in *" $_g "*) continue ;; esac
+    any_guest=1; break
+done
 if [ "$any_guest" -eq 0 ]; then
     QVIA=none
     echo "QLOG no guest disk in scope -- nothing to freeze"

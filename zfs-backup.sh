@@ -7018,11 +7018,44 @@ _restore_target_crontab() {   # <file>
     return "$rc"
 }
 
+# #P11/#D13 (B38 adversarial pass): a relationship's VMs left unfrozen (quiesce_skip) must not
+# start being frozen again because another verb regenerated its sections (a profile change,
+# set-datasets, a tier change). Here, at the one door every config change goes through: a
+# relationship whose own sections in the INSTALLED config carry a list gets that list in its
+# own sections of the new one that have none. quiesce-skip itself (QSKIP_NO_CARRY=1) is the
+# only writer that may change or clear it.
+quiesce_skip_carry() {   # <installed config> <candidate>
+    [ "${QSKIP_NO_CARRY:-0}" = 1 ] && return 0
+    [ -r "$1" ] && [ -f "$2" ] || return 0
+    grep -q '^[[:space:]]*quiesce_skip[[:space:]]*=' "$1" 2>/dev/null || return 0
+    local owner list h qs
+    while IFS=$'\t' read -r owner list; do
+        [ -n "$owner" ] && [ -n "$list" ] || continue
+        while IFS=$'\t' read -r h qs; do
+            [ -n "$h" ] && [ -z "$qs" ] || continue
+            set_or_remove_section_field "$2" "$h" quiesce_skip "$list" || return 1
+            log "quiesce_skip: '$owner' keeps VM $list unfrozen in $h"
+        done < <(relation_quiesce_headers "$2" "$owner")
+    done < <(awk '
+        function val(s) { sub(/^[^=]*=[ \t]*/, "", s); sub(/[ \t]+$/, "", s); return s }
+        function flush() { o = (mb != "" ? mb : pl); if (on && o != "" && qs != "" && !(o in L)) { L[o] = qs; ord[++n] = o }
+                           on = 0; mb = ""; pl = ""; qs = "" }
+        /^\[/ { flush(); k = substr($0, 2); sub(/:.*/, "", k); on = (k == "dataset" || k == "snaponly"); next }
+        { line = $0; sub(/^[ \t]+/, "", line)
+          if (line ~ /^# managed-by: zfs-backup\.sh client=/) { mb = line; sub(/.*client=/, "", mb); sub(/[ \t].*/, "", mb) }
+          else if (line ~ /^pair_label[ \t]*=/) pl = val(line)
+          else if (line ~ /^quiesce_skip[ \t]*=/) qs = val(line) }
+        END { flush(); for (i = 1; i <= n; i++) printf "%s\t%s\n", ord[i], L[ord[i]] }' "$1")
+    return 0
+}
+
 atomic_replace_and_install() {
     # Before anything is swapped: is this block somebody else's? Said here rather
     # than in each caller, because this is the one door they all go through.
     warn_if_block_has_other_source "${1:-}"
     local realfile="$1" workfile="$2"
+    quiesce_skip_carry "$realfile" "$workfile" \
+        || { rm -f "$workfile"; die "could not carry quiesce_skip into the new $realfile -- nothing was replaced"; }
     # From here the candidate is THIS function's: every path below either moves
     # it into place or removes it explicitly, so the exit-time net must let go
     # of it now. Releasing a path that has become the live config would be a
@@ -17592,6 +17625,7 @@ status_quiesce_from_cron() {   # <relationship name> -> one line
               }
               q = "-"
               for (i = 1; i <= NF; i++) if ($i == "-q" && i < NF) q = $(i + 1)
+              sub(/,skip=.*/, "", q)   # #P11: the skip list is a property of the relationship (quiesce-skip --show), not of the tier
               print rank(t) "\t" t "\t" q
           }' \
       | sort -u | sort -t "$(printf '\t')" -k1,1n -k2,2 \
@@ -19605,7 +19639,8 @@ cmd_set_datasets() {
 # #P11/#D13 (2026-12-20; owner: "VM 101: wyłączyć zamrażanie", "Wyłącz quiesce VM 106"): the
 # guests named here are not frozen by this relationship's runs; the others are, as the tiers
 # say. Written as quiesce_skip into EVERY [dataset:]/[snaponly:] section the relationship owns
-# (the relationship-wide list; set-datasets copies it to sections it adds), validated by
+# (the relationship-wide list; set-datasets copies it to sections it adds, and every other
+# rewrite of the relationship's sections keeps it: quiesce_skip_carry), validated by
 # gen-cron as the target account and installed with the cron. A skipped guest's disks are
 # crash-consistent in the snapshots, by choice: no '_crash_' name, no rc 8. --none clears it.
 # Without --yes: the plan, nothing changed.
@@ -19633,6 +19668,7 @@ cmd_quiesce_skip() {
             --show) show=1 ;;
             --vm=*) for id in $(printf '%s' "${a#--vm=}" | tr ',' ' '); do
                         case "$id" in ''|*[!0-9]*) die "quiesce-skip: --vm takes Proxmox guest numbers, e.g. --vm=106 or --vm=101,106 -- got '${a#--vm=}'" ;; esac
+                        id=$((10#$id))
                         case " $want " in *" $id "*) ;; *) want="${want:+$want }$id" ;; esac
                     done ;;
             -*) die "quiesce-skip: unknown option '$a'" ;;
@@ -19679,7 +19715,7 @@ cmd_quiesce_skip() {
     chmod 0644 "$workfile" 2>/dev/null || :
     gencron_as_target -c "$workfile" >/dev/null 2>&1 \
         || die "quiesce-skip: the changed config did not validate, so NOTHING here was replaced"
-    atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
+    QSKIP_NO_CARRY=1 atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
         || die "quiesce-skip: could not install the changed config"
     if [ "$none" -eq 1 ]; then log "quiesce-skip: '$name' freezes every guest again"
     else log "quiesce-skip: '$name' no longer freezes VM $want -- from the next run"; fi

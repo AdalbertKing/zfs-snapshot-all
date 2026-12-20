@@ -9766,6 +9766,23 @@ if [ "$(printf '%s' "$gotqs" | head -1)" = "$wantqs" ] && [ -z "$(printf '%s\n' 
 else
     bad "quiesce-skip #P11: sections" "got: $gotqs" "want: $wantqs" "$(grep -n quiesce_skip "$SD/q.conf" "$SD/q2.conf")"
 fi
+# B38 adversarial pass: a verb that regenerates the sections (profile change, tier change) must
+# not drop the list -- the install door carries it into the relationship's own sections that
+# lost it; quiesce-skip itself (QSKIP_NO_CARRY=1) may clear it.
+qc_fn=$(sed -n '/^quiesce_skip_carry() {/,/^}/p' "$ZFSBACKUP")
+cp "$SD/c.conf" "$SD/qc1.conf"; cp "$SD/c.conf" "$SD/qc2.conf"
+gotqc=$(bash -c "$qs_fn
+$qc_fn
+log() { :; }
+quiesce_skip_carry '$SD/q.conf' '$SD/qc1.conf' || exit 9
+QSKIP_NO_CARRY=1 quiesce_skip_carry '$SD/q.conf' '$SD/qc2.conf' || exit 9
+relation_quiesce_headers '$SD/qc1.conf' so | cut -f2; echo '|'
+relation_quiesce_headers '$SD/qc2.conf' so | cut -f2" 2>&1 | tr -d '\n')
+if [ "$gotqc" = "106|" ] && [ "$(grep -c '^[[:space:]]*quiesce_skip' "$SD/qc1.conf")" = 1 ]; then
+    ok "quiesce-skip #P11: a rewrite that lost the list gets it back from the installed config (only that relationship's sections); quiesce-skip itself may clear it"
+else
+    bad "quiesce-skip #P11: carry" "got: $gotqc" "$(grep -n quiesce_skip "$SD/qc1.conf" "$SD/qc2.conf")"
+fi
 out=$(bash "$ZFSBACKUP" quiesce-skip r 2>&1); rc=$?
 out2=$(bash "$ZFSBACKUP" quiesce-skip r --vm=10a 2>&1); rc2=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh quiesce-skip NAME' \

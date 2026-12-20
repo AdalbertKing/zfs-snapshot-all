@@ -719,6 +719,7 @@ quiesce_with_skip() {   # <quiesce value> <quiesce_skip value> <context> -> the 
         case "$id" in
             *[!0-9]*) die "$ctx: quiesce_skip='$s' -- Proxmox guest numbers only, e.g. 'quiesce_skip = 106' or '101 106'" ;;
         esac
+        id=$((10#$id))   # '0106' is VM 106: the engine compares numbers as written
         case ":$out:" in *":$id:"*) ;; *) out="${out:+$out:}$id" ;; esac
     done
     case "$q" in ""|no) printf '%s' "$q"; return 0 ;; esac
