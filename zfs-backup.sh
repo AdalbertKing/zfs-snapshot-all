@@ -19708,7 +19708,9 @@ cmd_quiesce_skip() {
             --show) show=1 ;;
             --vm=*) for id in $(printf '%s' "${a#--vm=}" | tr ',' ' '); do
                         case "$id" in ''|*[!0-9]*) die "quiesce-skip: --vm takes Proxmox guest numbers, e.g. --vm=106 or --vm=101,106 -- got '${a#--vm=}'" ;; esac
-                        id=$((10#$id))
+                        # B38 F4: zeros as text, never arithmetic (wraps at 2^64); a PVE VMID.
+                        id="${id#"${id%%[!0]*}"}"
+                        [[ "$id" =~ ^[1-9][0-9]{2,8}$ ]] || die "quiesce-skip: --vm takes Proxmox guest numbers (100..999999999) -- got '${a#--vm=}'"
                         case " $want " in *" $id "*) ;; *) want="${want:+$want }$id" ;; esac
                     done ;;
             -*) die "quiesce-skip: unknown option '$a'" ;;

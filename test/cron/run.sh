@@ -2645,6 +2645,12 @@ pl_conf "	quiesce      = auto
 fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
 check "P11h '0106' is VM 106, once" "0|1" \
       "$frc|$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE -- '-q auto,skip=106( |"|$)')"
+# B38 F4: 2^64+106 once became VM 106 by arithmetic wrap; not a Proxmox VMID -> refused.
+pl_conf "	quiesce      = auto
+	quiesce_skip = 18446744073709551722"
+fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "P11i a number past 2^64 is refused, never wrapped onto VM 106" "1|1|0" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0)|$(printf '%s\n' "$fo" | grep -c '100..999999999')|$(printf '%s\n' "$fo" | grep -c 'skip=106')"
 # #P12 (2026-12-20): run as the delegated account the guest config is unreadable (0640
 # root:www-data); that VM was named as having no agent although it had one. Unreadable is now
 # "not checked", and only VMs whose config WAS read and lacks the agent are named.
