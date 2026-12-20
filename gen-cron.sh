@@ -714,9 +714,6 @@ lint_quiesce() {
 # reads it with the mode; without a freezing mode it asks for nothing and is left out.
 quiesce_skip_norm() {   # <quiesce_skip value> <context> -> "101 106" (canonical numbers, once each)
     local s="$1" id out=""
-    # B38 F6: the raw value is checked before it is split -- an unquoted '*' or '10?' would
-    # otherwise expand against the files of the working directory (a file '106' -> VM 106).
-    [[ "$s" =~ ^[0-9,[:space:]]*$ ]] || die "$2: quiesce_skip='$s' -- Proxmox guest numbers only, e.g. 'quiesce_skip = 106' or '101 106'"
     for id in ${s//,/ }; do
         case "$id" in
             *[!0-9]*) die "$2: quiesce_skip='$s' -- Proxmox guest numbers only, e.g. 'quiesce_skip = 106' or '101 106'" ;;

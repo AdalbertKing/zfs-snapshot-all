@@ -19706,9 +19706,7 @@ cmd_quiesce_skip() {
             --yes|-y) yes=1 ;;
             --none) none=1 ;;
             --show) show=1 ;;
-            --vm=*) # B38 F6: checked raw, before the split -- '*' must not expand to a file name.
-                    [[ "${a#--vm=}" =~ ^[0-9,]+$ ]] || die "quiesce-skip: --vm takes Proxmox guest numbers, e.g. --vm=106 or --vm=101,106 -- got '${a#--vm=}'"
-                    for id in $(printf '%s' "${a#--vm=}" | tr ',' ' '); do
+            --vm=*) for id in $(printf '%s' "${a#--vm=}" | tr ',' ' '); do
                         case "$id" in ''|*[!0-9]*) die "quiesce-skip: --vm takes Proxmox guest numbers, e.g. --vm=106 or --vm=101,106 -- got '${a#--vm=}'" ;; esac
                         # B38 F4: zeros as text, never arithmetic (wraps at 2^64); a PVE VMID.
                         id="${id#"${id%%[!0]*}"}"
