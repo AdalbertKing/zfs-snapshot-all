@@ -19715,7 +19715,8 @@ cmd_quiesce_skip() {
     chmod 0644 "$workfile" 2>/dev/null || :
     gencron_as_target -c "$workfile" >/dev/null 2>&1 \
         || die "quiesce-skip: the changed config did not validate, so NOTHING here was replaced"
-    QSKIP_NO_CARRY=1 atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
+    local QSKIP_NO_CARRY=1   # this verb is the one writer that may change or clear the list
+    atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
         || die "quiesce-skip: could not install the changed config"
     if [ "$none" -eq 1 ]; then log "quiesce-skip: '$name' freezes every guest again"
     else log "quiesce-skip: '$name' no longer freezes VM $want -- from the next run"; fi

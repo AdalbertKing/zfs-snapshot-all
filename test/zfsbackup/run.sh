@@ -6904,7 +6904,10 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # installs a config).
 # 18/31 since 2026-12-19 (#242): coverage -- which relation already covers a dataset; finds
 # root's config dir like local-backup (policy adopt) and reads every jobs.*.conf there (a READER).
-if [ "$writers" -eq 18 ] && [ "$resolvers" -eq 31 ]; then
+# 19/32 since 2026-12-20 (#P11/#D13): quiesce-skip -- a WRITER (quiesce_skip into the
+# relationship's own sections), aimed like set-datasets: cron_context_resolve record, then
+# assert_cron_config_matches_installed, then a gen-cron-validated candidate.
+if [ "$writers" -eq 19 ] && [ "$resolvers" -eq 32 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \
@@ -9750,7 +9753,7 @@ fi
 # #P11/#D13 (2026-12-20): quiesce-skip writes quiesce_skip into every [dataset:]/[snaponly:]
 # section the relationship owns (never another's, never a prune); set-datasets copies it to a
 # section it adds, so the list stays relationship-wide.
-qs_fn=$(sed -n '/^relation_quiesce_headers() {/,/^}/p; /^update_section_field() {/,/^}/p; /^set_or_remove_section_field() {/,/^}/p' "$ZFSBACKUP")
+qs_fn=$(sed -n '/^relation_quiesce_headers() {/,/^}/p; /^update_section_field() {/,/^}/p; /^set_or_remove_section_field() {/,/^}/p; /^mv_preserving_mode() {/,/^}/p' "$ZFSBACKUP")
 cp "$SD/c.conf" "$SD/q.conf"
 gotqs=$(bash -c "$sd_fn
 $qs_fn
