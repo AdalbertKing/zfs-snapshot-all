@@ -7022,67 +7022,31 @@ _restore_target_crontab() {   # <file>
 # #P11/#D13 (B38 adversarial pass): a relationship's VMs left unfrozen (quiesce_skip) must not
 # start being frozen again because another verb regenerated its sections (a profile change,
 # set-datasets, a tier change). Here, at the one door every config change goes through: a
-# relationship whose own sections in the INSTALLED config carry a list keeps it in the new one.
-# quiesce-skip itself (QSKIP_NO_CARRY=1) is the only writer that may change or clear it.
-# REV-20261220-B38 F3: carried SECTION BY SECTION -- a section that is in both configs and lost
-# its key gets back exactly its own old value (none stays none); a NEW section of that
-# relationship gets the list only when all its old sections had one and the same list. A
-# relationship with mixed lists and a new section is refused (which list would it be?), and so
-# is any read or parse failure at either end: rc 1, and the caller replaces nothing.
+# relationship whose own sections in the INSTALLED config carry a list gets that list in its
+# own sections of the new one that have none. quiesce-skip itself (QSKIP_NO_CARRY=1) is the
+# only writer that may change or clear it.
 quiesce_skip_carry() {   # <installed config> <candidate>
     [ "${QSKIP_NO_CARRY:-0}" = 1 ] && return 0
-    [ -f "$2" ] || return 0
-    [ -e "$1" ] || return 0   # first install: nothing to carry
-    local rc=0 old hdrs o h v qs
-    grep -q '^[[:space:]]*quiesce_skip[[:space:]]*=' "$1" 2>/dev/null || rc=$?
-    [ "$rc" -eq 1 ] && return 0
-    [ "$rc" -eq 0 ] || { echo "quiesce_skip: could not read $1 (grep rc $rc) -- the list kept in it cannot be carried" >&2; return 1; }
-    old="$(awk '
+    [ -r "$1" ] && [ -f "$2" ] || return 0
+    grep -q '^[[:space:]]*quiesce_skip[[:space:]]*=' "$1" 2>/dev/null || return 0
+    local owner list h qs
+    while IFS=$'\t' read -r owner list; do
+        [ -n "$owner" ] && [ -n "$list" ] || continue
+        while IFS=$'\t' read -r h qs; do
+            [ -n "$h" ] && [ -z "$qs" ] || continue
+            set_or_remove_section_field "$2" "$h" quiesce_skip "$list" || return 1
+            log "quiesce_skip: '$owner' keeps VM $list unfrozen in $h"
+        done < <(relation_quiesce_headers "$2" "$owner")
+    done < <(awk '
         function val(s) { sub(/^[^=]*=[ \t]*/, "", s); sub(/[ \t]+$/, "", s); return s }
-        function flush() { o = (mb != "" ? mb : pl); if (h != "" && o != "") printf "%s\t%s\t%s\n", o, h, qs
-                           h = ""; mb = ""; pl = ""; qs = "" }
-        /^\[/ { flush(); k = substr($0, 2); sub(/:.*/, "", k)
-                if (k == "dataset" || k == "snaponly") { h = $0; sub(/[ \t\r]+$/, "", h) }
-                next }
+        function flush() { o = (mb != "" ? mb : pl); if (on && o != "" && qs != "" && !(o in L)) { L[o] = qs; ord[++n] = o }
+                           on = 0; mb = ""; pl = ""; qs = "" }
+        /^\[/ { flush(); k = substr($0, 2); sub(/:.*/, "", k); on = (k == "dataset" || k == "snaponly"); next }
         { line = $0; sub(/^[ \t]+/, "", line)
           if (line ~ /^# managed-by: zfs-backup\.sh client=/) { mb = line; sub(/.*client=/, "", mb); sub(/[ \t].*/, "", mb) }
           else if (line ~ /^pair_label[ \t]*=/) pl = val(line)
           else if (line ~ /^quiesce_skip[ \t]*=/) qs = val(line) }
-        END { flush() }' "$1")" \
-        || { echo "quiesce_skip: could not parse $1 -- the list kept in it cannot be carried" >&2; return 1; }
-    local -A OLD=() UNI=() MIXED=() HAS=()
-    while IFS= read -r v; do
-        [ -n "$v" ] || continue
-        o="${v%%$'\t'*}"; v="${v#*$'\t'}"; h="${v%%$'\t'*}"; qs="${v#*$'\t'}"
-        OLD["$o|$h"]="$qs"
-        [ -n "$qs" ] && HAS["$o"]=1
-        if [ -z "${UNI[$o]+x}" ]; then UNI["$o"]="$qs"
-        elif [ "${UNI[$o]}" != "$qs" ]; then MIXED["$o"]=1; fi
-    done <<< "$old"
-    # Decide everything first, write after: a refusal leaves the candidate as it was.
-    local -a SET_H=() SET_V=() SET_O=()
-    for o in "${!HAS[@]}"; do
-        hdrs="$(relation_quiesce_headers "$2" "$o")" \
-            || { echo "quiesce_skip: could not read the sections of '$o' in the new config" >&2; return 1; }
-        while IFS=$'\t' read -r h qs; do
-            [ -n "$h" ] && [ -z "$qs" ] || continue
-            if [ -n "${OLD[$o|$h]+x}" ]; then
-                v="${OLD[$o|$h]}"
-            elif [ -n "${MIXED[$o]:-}" ]; then
-                echo "quiesce_skip: '$o' has different lists in its sections, and $h is new -- which VMs it must leave unfrozen is not known. Set one list first: zfs-backup.sh quiesce-skip $o --vm=ID[,ID] --yes (or --none)" >&2
-                return 1
-            else
-                v="${UNI[$o]}"
-            fi
-            [ -n "$v" ] || continue
-            SET_O+=("$o"); SET_H+=("$h"); SET_V+=("$v")
-        done <<< "$hdrs"
-    done
-    local i
-    for i in "${!SET_H[@]}"; do
-        set_or_remove_section_field "$2" "${SET_H[$i]}" quiesce_skip "${SET_V[$i]}" || return 1
-        log "quiesce_skip: '${SET_O[$i]}' keeps VM ${SET_V[$i]} unfrozen in ${SET_H[$i]}"
-    done
+        END { flush(); for (i = 1; i <= n; i++) printf "%s\t%s\n", ord[i], L[ord[i]] }' "$1")
     return 0
 }
 
@@ -19512,9 +19476,6 @@ relation_rewrite_sections() {   # <config> <name> <entries file> [added datasets
                         b = body[t, j]; line = b; sub(/^[ \t]+/, "", line)
                         if (line ~ /^exclude_child_[0-9]+[ \t]*=/) continue
                         if (line ~ /^monitor_since[ \t]*=/) continue
-                        # B38 F3: the freeze exclusions of a section are its own; quiesce_skip_carry
-                        # gives each rebuilt section back its old list, a new one the uniform list.
-                        if (line ~ /^quiesce_skip[ \t]*=/) continue
                         if (line ~ /^recursive[ \t]*=/) { sub(/=.*/, "= " rv, b); hasrec = 1 }
                         else if (line ~ /^src[ \t]*=/) { v = b; sub(/^[^=]*=[ \t]*/, "", v); sub(/=.*/, "= ", b); b = b subst_tail(v, sib, ds) }
                         else if (line ~ /^notify[ \t]*=/) { gsub(base(sib), base(ds), b) }
