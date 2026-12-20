@@ -7496,9 +7496,12 @@ floor_rank() {   # <keep value> -> comparable integer on stdout
 replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> <recursive 0|1> <media> <notify> <history> [warn] [crit] [passive 0|1]
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
     local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}" fcopy="${21:-}" rotate="${22:-}" rbeep="${23:-}"
-    local tmp sec; tmp=$(mktemp) || return 1
+    local tmp sec body got; tmp=$(mktemp) || return 1
     sec=$(mktemp) || { rm -f "$tmp"; return 1; }
-    {
+    # B37 F2 (reviewer 2026-12-20): the section is built here, kept in $body, and the candidate
+    # is compared with it before it replaces the config -- a failed read of $sec must refuse,
+    # not drop the replica (a --replace edit skips the lossless gate).
+    body="$( {
         printf '[replica:%s]\n' "$name"
         printf '\tsource    = %s\n' "$source"
         printf '\tdst       = %s\n' "$dst"
@@ -7526,7 +7529,8 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         [ -n "$rotate" ] && [ -n "$rbeep" ] && printf '\trotate_beep = %s\n' "$rbeep"
         [ "$rraw" = 1 ] && printf '\traw       = yes\n'
         :
-    } > "$sec" || { rm -f "$tmp" "$sec"; return 1; }
+    } )" || { rm -f "$tmp" "$sec"; return 1; }
+    printf '%s\n' "$body" > "$sec" || { rm -f "$tmp" "$sec"; return 1; }
     # REV-20261202-B04 round 3: the header as gen-cron reads it ('#' ends the line,
     # trimmed, kind and name trimmed around ':') -- "[replica: x]" or a CR at the end
     # is the same section, and must not survive next to the new one.
@@ -7536,7 +7540,11 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
     # replica goes at the end. #190: one blank line between sections, never a pile.
     awk -v want="replica:$name" -v secf="$sec" '
         function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
-        function emit(  l) { while ((getline l < secf) > 0) { print l; last = l }; close(secf); done = 1 }
+        function emit(  l, r, k) {
+            while ((r = (getline l < secf)) > 0) { print l; last = l; k++ }
+            close(secf); done = 1
+            if (r < 0 || k == 0) { bad = 1; exit 2 }     # B37 F2: unread or empty section = refuse
+        }
         { line = $0; sub(/#.*/, "", line); t = trim(line) }
         t ~ /^\[.+\]$/ {
             h = trim(substr(t, 2, length(t) - 2))
@@ -7550,9 +7558,22 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         }
         skip { next }
         { print; last = $0; n++ }
-        END { if (!done) { if (n && last != "") print ""; emit() } }
+        END { if (bad) exit 2; if (!done) { if (n && last != "") print ""; emit() } }
     ' "$file" > "$tmp" || { rm -f "$tmp" "$sec"; return 1; }
     rm -f "$sec"
+    # B37 F2: the candidate must hold this section once, exactly as built -- anything else
+    # (a short write, a lost read) leaves the config as it was.
+    got="$(awk -v want="replica:$name" '
+        function trim(x) { sub(/^[ \t\r\f\v]+/, "", x); sub(/[ \t\r\f\v]+$/, "", x); return x }
+        { line = $0; sub(/#.*/, "", line); t = trim(line) }
+        t ~ /^\[.+\]$/ {
+            h = trim(substr(t, 2, length(t) - 2))
+            if (index(h, ":")) h = trim(substr(h, 1, index(h, ":") - 1)) ":" trim(substr(h, index(h, ":") + 1))
+            if (h == want) { c++; on = 1 } else on = 0
+        }
+        on { print }
+        END { if (c != 1) exit 3 }
+    ' "$tmp")" && [ "$got" = "$body" ] || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$file" || { rm -f "$tmp"; return 1; }
     return 0
 }

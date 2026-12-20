@@ -16338,6 +16338,30 @@ if [ "$ip_order" = "[defaults] [replica:a1] [replica:mid] [replica:z9] [replica:
 else
     bad "replica_section_upsert #252: section moved on edit" "order: $ip_order" "blanks: $ip_blank" "$(cat -A "$MG/ip.conf" | head -24)"
 fi
+# B37 F2 (reviewer 2026-12-20): the new section is read back from a temp file; a failed read
+# was taken as its end, and the config was replaced WITHOUT the edited replica, rc 0. Faults
+# injected at that read: the file gone, the file cut to its header. Both must refuse (rc 1)
+# and leave the config byte for byte; a plain edit and a new replica still pass.
+printf '[defaults]\n\thost_label = h\n\n[replica:a]\n\tsource = pool/a\n\tdst = repl/a\n\tschedule = 0 22 * * *\n\tprefix = replica_\n\n[replica:b]\n\tsource = pool/b\n\tdst = repl/b\n\tschedule = 0 23 * * *\n\tprefix = replica_\n' > "$MG/f2.orig"
+f2=""
+for f2m in gone cut; do
+    cp "$MG/f2.orig" "$MG/f2.conf"
+    ( source "$ZFSBACKUP"
+      awk() { local x; for x in "$@"; do case "$x" in secf=*) case "$F2M" in gone) rm -f -- "${x#secf=}" ;; cut) head -1 "${x#secf=}" > "${x#secf=}.h"; mv -f "${x#secf=}.h" "${x#secf=}" ;; esac ;; esac; done; command awk "$@"; }
+      F2M="$f2m" replica_section_upsert "$MG/f2.conf" a pool/new repl/a "0 22 * * *" replica_ 0 removable "" "" ) >/dev/null 2>&1
+    rc=$?
+    cmp -s "$MG/f2.conf" "$MG/f2.orig" && [ "$rc" -ne 0 ] || f2="$f2 $f2m(rc=$rc,$(grep -c '^\[' "$MG/f2.conf") headers)"
+done
+cp "$MG/f2.orig" "$MG/f2.conf"
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/f2.conf" a pool/new repl/a "0 22 * * *" replica_ 0 removable "" "" \
+  && replica_section_upsert "$MG/f2.conf" c pool/c repl/c "0 1 * * *" replica_ 0 removable "" "" ) >/dev/null 2>&1 || f2="$f2 plain-rc"
+[ "$(grep -o '^\[[^]]*\]' "$MG/f2.conf" | tr '\n' ' ')" = "[defaults] [replica:a] [replica:b] [replica:c] " ] \
+   && grep -q '^	source    = pool/new$' "$MG/f2.conf" || f2="$f2 plain-order"
+if [ -z "$f2" ]; then
+    ok "replica_section_upsert B37 F2: a lost or cut read of the new section refuses (rc 1, config unchanged); a plain edit and a new replica pass"
+else
+    bad "replica_section_upsert B37 F2: fail-closed" "$f2" "$(cat "$MG/f2.conf")"
+fi
 # #7 (pve0 2026-11-24): the plan says how long the first copy may run -- at the rate measured on
 # an SMR disk over USB (3 MB/s), said as such. 800 GB -> 74 h (3 days). Control: 2 GiB (p2 above,
 # under an hour) gets no such line.
