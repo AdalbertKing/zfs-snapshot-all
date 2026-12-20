@@ -3228,15 +3228,8 @@ quiesce_parse_mode() {   # <raw -q value>
             esac
             case "$raw" in *skip=*|no|no,*) echo "Error: -q '$1' -- one 'skip=' list, last, after a mode that freezes." >&2; return 1 ;; esac
             # B38 F2: canonical numbers -- 'skip=0106' is VM 106, the name guest_id reads.
-            # B38 F4: leading zeros go as text, never by arithmetic (which wraps at 2^64 onto
-            # another guest); what is left must be a Proxmox VMID, ^[1-9][0-9]{2,8}$
-            # (PVE::JSONSchema pve_verify_vmid), or the whole -q is refused.
             local _id _n=""
-            for _id in ${skip//:/ }; do
-                _id="${_id#"${_id%%[!0]*}"}"
-                [[ "$_id" =~ ^[1-9][0-9]{2,8}$ ]] || { echo "Error: -q '$1' -- 'skip=' takes Proxmox guest numbers (100..999999999)." >&2; return 1; }
-                _n="$_n $_id"
-            done
+            for _id in ${skip//:/ }; do _n="$_n $((10#$_id))"; done
             skip="$_n " ;;
         *skip=*) echo "Error: -q '$1' -- 'skip=' comes after the mode, e.g. auto,degrade,skip=106." >&2; return 1 ;;
     esac
