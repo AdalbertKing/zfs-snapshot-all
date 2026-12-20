@@ -2012,6 +2012,30 @@ if [ -r /etc/machine-id ]; then
     check "M3: another machine -> rc 0, cached (control)" "0|1" "$(m3 0 0123456789abcdef0123456789abcdef)"
     check "M3: the same machine -> the run exits 1 (as before)" "1" "$(m3 0 "$(cat /etc/machine-id)" >/dev/null; echo $?)"
 fi
+# #M1 (collector 2026-12-20): sshd's MaxStartups drops a connection BEFORE authentication
+# ("kex_exchange_identification: read: Connection reset by peer", exit 255) when several jobs
+# start in one minute. That drop is retried (at most 3 attempts); any other 255 is not.
+m1() (   # <stderr of the failing attempts> <attempts that fail> -> "<rc>|<ssh calls>|<sleeps>"
+    log() { :; }; sleep() { echo s >> "$M1_D/sleeps"; }
+    ssh() { n=$(( $(cat "$M1_D/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$M1_D/n"
+            if [ "$n" -le "$M1_FAIL" ]; then printf '%s\n' "$M1_ERR" >&2; return 255; fi
+            printf '%s\n' 0123456789abcdef0123456789abcdef; }
+    M1_D=$(mktemp -d); M1_ERR="$1" M1_FAIL="$2"
+    VALIDATED_REMOTE_CACHE=()
+    validate_remote_host u h >/dev/null 2>&1; rc=$?
+    printf '%s|%s|%s' "$rc" "$(cat "$M1_D/n")" "$(grep -c s "$M1_D/sleeps" 2>/dev/null || echo 0)"
+    rm -f "$M1_D/n" "$M1_D/sleeps"; rmdir "$M1_D"
+)
+if [ -r /etc/machine-id ]; then
+    check "M1: a pre-authentication reset, then an answer -> rc 0 on the 2nd attempt" "0|2|1" \
+          "$(m1 'kex_exchange_identification: read: Connection reset by peer' 1)"
+    check "M1: three resets -> rc 1 after 3 attempts" "1|3|2" \
+          "$(m1 'kex_exchange_identification: Connection closed by remote host' 5)"
+    check "M1: a refusal is not retried (control)" "1|1|0" \
+          "$(m1 'ssh: connect to host h port 22: Connection refused' 5)"
+    check "M1: an authentication failure is not retried (control)" "1|1|0" \
+          "$(m1 'u@h: Permission denied (publickey).' 5)"
+fi
 
 # --- W5 (audit 2026-12-04): a run killed with -9 inside the freeze window ----
 # The EXIT trap is all that thawed a guest frozen on THIS host; `kill -9` (or the OOM
@@ -2036,6 +2060,45 @@ w5() (   # <kill9|thaw-then-kill9> -> the VMs thawed after the run died, sorted
 )
 check "W5: run killed -9 while frozen -> the deadman thaws both VMs" "107 108 " "$(w5 kill9)"
 check "W5: run thawed, then killed -9 -> the deadman thaws nothing (control)" "" "$(w5 thaw-then-kill9)"
+
+# ---- #P11/#D13 (2026-12-20): one guest of a tree left unfrozen (quiesce_skip) ----------------
+# Owner: "VM 101: wyłączyć zamrażanie", "Wyłącz quiesce VM 106" -- one job covers several VMs.
+# The list rides on -q as ',skip=ID:ID'; the skipped guest is not frozen (local and remote), the
+# others are, and the run is neither degraded nor refused.
+p11=""
+for v in 'auto,degrade,skip=106|auto 1 [ 106 ]' 'agent,strict,skip=101:106|agent 0 [ 101 106 ]' 'auto|auto 1 []'; do
+    QUIESCE_SKIP=X; quiesce_parse_mode "${v%%|*}" 2>/dev/null || { p11="$p11 refused:${v%%|*}"; continue; }
+    [ "$QUIESCE_MODE $QUIESCE_DEGRADE [$QUIESCE_SKIP]" = "${v#*|}" ] || p11="$p11 ${v%%|*}=>$QUIESCE_MODE $QUIESCE_DEGRADE [$QUIESCE_SKIP]"
+done
+for v in 'no,skip=1' 'auto,skip=' 'auto,skip=1a' 'skip=1,auto' 'auto,skip=1,degrade'; do
+    quiesce_parse_mode "$v" 2>/dev/null && p11="$p11 accepted:$v"
+done
+check "P11: -q takes ',skip=ID:ID' last, after a freezing mode; anything else is refused" "" "$p11"
+QUIESCE_SKIP=""
+
+: > "$RQ_D/trace"; rm -f "$RQ_D"/qs.*
+out=$(TRACE="$RQ_D/trace" QSTATE="$RQ_D/qs" QSKIP=" 101 " PATH="$RQ_D/bin:$PATH" \
+      bash "$RQ_D/rq.sh" agent 30 "" 30 2 rpool/data/vm-100-disk-0 rpool/data/vm-101-disk-0 \
+           1 rpool/data/vm-100-disk-0@t 2>&1); rc=$?
+check "P11 remote: the run with VM 101 skipped succeeds" "0" "$rc"
+check "P11 remote: VM 100 is frozen, VM 101 is not" "1 0" \
+      "$(grep -c ' freeze 100' "$RQ_D/trace") $(grep -c ' freeze 101' "$RQ_D/trace")"
+case "$out" in *"guest 101 is on this job's skip list"*) check "P11 remote: the skip is said" y y ;;
+    *) check "P11 remote: the skip is said" y "n ($out)" ;; esac
+
+p11c=$( ssh() { printf '%s\n' "${@: -1}" > "$RQ_D/sshcmd"; return 0; }
+        QUIESCE_SKIP=" 106 "; quiesce_remote_run u h agent 30 "" rpool/data -- rpool/data@t >/dev/null 2>&1
+        head -c 13 "$RQ_D/sshcmd"; printf '|'
+        QUIESCE_SKIP="";      quiesce_remote_run u h agent 30 "" rpool/data -- rpool/data@t >/dev/null 2>&1
+        head -c 8 "$RQ_D/sshcmd" )
+check "P11 remote: the list goes to the source as QSKIP=, nothing when empty" "QSKIP=\\ 106\\ |bash -s " "$p11c"
+
+p11l=$( quiesce_guest_status() { echo called >> "$RQ_D/qgs"; return 1; }
+        rm -f "$RQ_D/qgs"; QUIESCE_HANDLED=(); QUIESCE_DEGRADED=0; QUIESCE_SKIP=" 100 "
+        o=$(quiesce_prepare rpool/data/vm-100-disk-0 agent 2>&1); r=$?
+        printf '%s %s %s' "$r" "$([ -e "$RQ_D/qgs" ] && echo asked || echo not-asked)" \
+               "$(printf '%s' "$o" | grep -c "guest 100 is on this job's skip list")" )
+check "P11 local: a skipped guest is not even asked about, rc 0, said once" "0 not-asked 1" "$p11l"
 
 echo "--------------------------------------------"
 echo "PASS=$PASS FAIL=$FAIL"

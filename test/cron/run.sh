@@ -2602,6 +2602,36 @@ check "R3a quiesce=auto on a local source: VM 100 and 102 (no agent enabled) nam
 pl_conf ""
 fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
 check "R3b control: no quiesce -> no agent warning" "0|0" "$frc|$(printf '%s\n' "$fo" | grep -c 'qemu-guest-agent')"
+# #P11/#D13 (2026-12-20): quiesce_skip on the section rides on -q as ',skip=ID:ID' (one list,
+# duplicates dropped); a skipped VM is not named by the agent check; anything but guest numbers
+# is refused; without a freezing mode it asks for nothing.
+pl_conf "	quiesce      = auto
+	quiesce_skip = 106, 101 106"
+fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "P11a quiesce_skip renders as -q auto,skip=106:101" "0|1" \
+      "$frc|$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE -- '-q auto,skip=106:101( |"|$)')"
+pl_conf "	quiesce      = auto
+	quiesce_skip = 100"
+fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "P11b the agent check leaves the skipped VM 100 out, still names 102" "0|1" \
+      "$frc|$(printf '%s\n' "$fo" | grep -c 'quiesce is set, but VM 102 has no qemu-guest-agent enabled')"
+pl_conf "	quiesce      = auto
+	quiesce_skip = 10a"
+fo=$(for_run); frc=$?
+check "P11c quiesce_skip that is not guest numbers is refused" "1|1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0)|$(printf '%s\n' "$fo" | grep -c 'Proxmox guest numbers only')"
+pl_conf "	quiesce_skip = 106"
+fo=$(for_run); frc=$?
+check "P11d quiesce_skip without a freezing mode: no -q" "0|0" "$frc|$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE ' -q( |$)')"
+# #P12 (2026-12-20): run as the delegated account the guest config is unreadable (0640
+# root:www-data); that VM was named as having no agent although it had one. Unreadable is now
+# "not checked", and only VMs whose config WAS read and lacks the agent are named.
+mkdir -p "$QA/bin2"; _realsed=$(command -v sed)
+printf '#!/bin/sh\ncase "$*" in *100.conf*) echo "sed: can'"'"'t read $*: Permission denied" >&2; exit 2 ;; esac\nexec %s "$@"\n' "$_realsed" > "$QA/bin2/sed"; chmod +x "$QA/bin2/sed"
+pl_conf "	quiesce      = auto"
+fo=$(PATH="$QA/bin2:$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "P12 an unreadable guest config is 'not checked', not 'no agent'; a read one without the agent is still named" "0|1|1" \
+      "$frc|$(printf '%s\n' "$fo" | grep -c 'quiesce is set, but VM 102 has no qemu-guest-agent enabled')|$(printf '%s\n' "$fo" | grep -c 'the agent setting of VM 100 was NOT checked')"
 
 # MONITOR LINE UNDER CRON'S LIMIT (Site-A pve2 -> pve1, 2026-10-25): one monitor group
 # lists every member dataset on ONE check-snap-age line; with long paths (or a remote

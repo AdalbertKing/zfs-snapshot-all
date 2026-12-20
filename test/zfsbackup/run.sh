@@ -9747,6 +9747,33 @@ if [ "$r189g" = "1800000500,1800009000,1800000000,1800000500,," ]; then
 else
     bad "gen-cron #189: resolve_monitor_since" "$r189g"
 fi
+# #P11/#D13 (2026-12-20): quiesce-skip writes quiesce_skip into every [dataset:]/[snaponly:]
+# section the relationship owns (never another's, never a prune); set-datasets copies it to a
+# section it adds, so the list stays relationship-wide.
+qs_fn=$(sed -n '/^relation_quiesce_headers() {/,/^}/p; /^update_section_field() {/,/^}/p; /^set_or_remove_section_field() {/,/^}/p' "$ZFSBACKUP")
+cp "$SD/c.conf" "$SD/q.conf"
+gotqs=$(bash -c "$sd_fn
+$qs_fn
+relation_quiesce_headers '$SD/q.conf' so | cut -f1 | while IFS= read -r h; do set_or_remove_section_field '$SD/q.conf' \"\$h\" quiesce_skip '106' || exit 9; done
+printf 'hdd/vm-disks\tflat\nhdd/ct\tflat\n' > '$SD/so.tsv'
+relation_rewrite_sections '$SD/q.conf' so '$SD/so.tsv' 'hdd/ct' > '$SD/q2.conf' || exit 9
+relation_quiesce_headers '$SD/q2.conf' so | tr '\t\n' '=;'; echo
+relation_quiesce_headers '$SD/q2.conf' bk | cut -f2 | tr -d '\n'" 2>&1)
+wantqs="[snaponly:acc@10.0.0.9:hdd/vm-disks]=106;[snaponly:acc@10.0.0.9:hdd/ct]=106;"
+if [ "$(printf '%s' "$gotqs" | head -1)" = "$wantqs" ] && [ -z "$(printf '%s\n' "$gotqs" | sed -n 2p)" ] \
+   && [ "$(grep -c '^[[:space:]]*quiesce_skip' "$SD/q.conf")" = 1 ]; then
+    ok "quiesce-skip #P11: the list lands in the relationship's own sections only, and set-datasets carries it to an added one"
+else
+    bad "quiesce-skip #P11: sections" "got: $gotqs" "want: $wantqs" "$(grep -n quiesce_skip "$SD/q.conf" "$SD/q2.conf")"
+fi
+out=$(bash "$ZFSBACKUP" quiesce-skip r 2>&1); rc=$?
+out2=$(bash "$ZFSBACKUP" quiesce-skip r --vm=10a 2>&1); rc2=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh quiesce-skip NAME' \
+   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'takes Proxmox guest numbers'; then
+    ok "quiesce-skip #P11: no list -> usage; not a guest number -> refused, before anything is read"
+else
+    bad "quiesce-skip #P11: arguments" "rc=$rc $out" "rc=$rc2 $out2"
+fi
 out=$(bash "$ZFSBACKUP" set-datasets 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh set-datasets NAME --dataset=DS:flat|no'; then
     ok "set-datasets: without a target list it refuses with its usage, nothing read"

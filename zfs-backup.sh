@@ -796,6 +796,12 @@ Inspection / teardown:
                                     the truth: the relationship's sections are rewritten
                                     to exactly this list (a remote source's scope follows
                                     it), then the cron. Plans without --yes.
+  zfs-backup.sh quiesce-skip NAME --vm=ID[,ID...] | --none [--yes]
+                                    Guests this relationship does NOT freeze (one VM of
+                                    several under one dataset); the others are frozen as
+                                    the tiers say. A skipped VM's disks are crash-consistent
+                                    in the snapshots, by choice: no '_crash_', no rc 8.
+                                    --none freezes every guest again. Plans without --yes.
   zfs-backup.sh new-relation
                                     The new-relationship wizard as a chain of whiptail
                                     windows: type, source host, what is on it, WHICH
@@ -19593,6 +19599,92 @@ cmd_set_datasets() {
     log "set-datasets: '$name' now covers: $(awk -F'\t' '{ printf "%s%s ", $1, ($2 == "flat" ? "[x]" : "[-]") }' "$entf")"
 }
 
+# ------------------------------------------------------------------------------
+# quiesce-skip NAME --vm=ID[,ID...] | --none [--yes]
+#
+# #P11/#D13 (2026-12-20; owner: "VM 101: wyłączyć zamrażanie", "Wyłącz quiesce VM 106"): the
+# guests named here are not frozen by this relationship's runs; the others are, as the tiers
+# say. Written as quiesce_skip into EVERY [dataset:]/[snaponly:] section the relationship owns
+# (the relationship-wide list; set-datasets copies it to sections it adds), validated by
+# gen-cron as the target account and installed with the cron. A skipped guest's disks are
+# crash-consistent in the snapshots, by choice: no '_crash_' name, no rc 8. --none clears it.
+# Without --yes: the plan, nothing changed.
+relation_quiesce_headers() {   # <config> <name> -> "[kind:path]<TAB>quiesce_skip" per owned section
+    awk -v N="$2" '
+        function val(s) { sub(/^[^=]*=[ \t]*/, "", s); sub(/[ \t]+$/, "", s); return s }
+        function flush() { if (h != "" && (mb == N || (mb == "" && pl == N))) printf "%s\t%s\n", h, qs
+                           h = ""; mb = ""; pl = ""; qs = "" }
+        /^\[/ { flush(); k = substr($0, 2); sub(/:.*/, "", k)
+                if (k == "dataset" || k == "snaponly") { h = $0; sub(/[ \t\r]+$/, "", h) }
+                next }
+        { line = $0; sub(/^[ \t]+/, "", line)
+          if (line ~ /^# managed-by: zfs-backup\.sh client=/) { mb = line; sub(/.*client=/, "", mb); sub(/[ \t].*/, "", mb) }
+          else if (line ~ /^pair_label[ \t]*=/) pl = val(line)
+          else if (line ~ /^quiesce_skip[ \t]*=/) qs = val(line) }
+        END { flush() }' "$1"
+}
+
+cmd_quiesce_skip() {
+    local name="" yes=0 none=0 show=0 want="" a id
+    for a in "$@"; do
+        case "$a" in
+            --yes|-y) yes=1 ;;
+            --none) none=1 ;;
+            --show) show=1 ;;
+            --vm=*) for id in $(printf '%s' "${a#--vm=}" | tr ',' ' '); do
+                        case "$id" in ''|*[!0-9]*) die "quiesce-skip: --vm takes Proxmox guest numbers, e.g. --vm=106 or --vm=101,106 -- got '${a#--vm=}'" ;; esac
+                        case " $want " in *" $id "*) ;; *) want="${want:+$want }$id" ;; esac
+                    done ;;
+            -*) die "quiesce-skip: unknown option '$a'" ;;
+            *) [ -z "$name" ] || die "quiesce-skip: one relationship at a time"; name="$a" ;;
+        esac
+    done
+    [ -n "$name" ] && [ $(( (${#want} > 0) + none + show )) -eq 1 ] \
+        || die "usage: zfs-backup.sh quiesce-skip NAME --vm=ID[,ID...] | --none [--yes] | --show"
+
+    local cpath; cpath=$(client_conf_path "$name")
+    [ -r "$cpath" ] || die "quiesce-skip: no relationship '$name' on this host"
+    record_load client "$cpath"
+    [ "${STATE:-}" = active ] || die "quiesce-skip: '$name' is in state '${STATE:-unknown}' -- only an installed relationship is changed this way"
+    cron_context_resolve record "" "" "${CRON_CONFIG:-}" "${LOCAL_USER:-}"
+    CRON_CONFIG="$CRON_CTX_FILE"
+    [ -n "${CRON_CONFIG:-}" ] && [ -f "$CRON_CONFIG" ] || die "quiesce-skip: '$name' has no config file to change"
+    local secs; secs=$(relation_quiesce_headers "$CRON_CONFIG" "$name")
+    [ -n "$secs" ] || die "quiesce-skip: '$name' owns no [dataset:] or [snaponly:] section in $CRON_CONFIG -- nothing to change"
+    # --show (the GUI's row): the guests left unfrozen by ANY of the sections, one line, read-only.
+    if [ "$show" -eq 1 ]; then
+        printf '%s\n' "$secs" | cut -f2 | tr ', ' '\n\n' | grep -E '^[0-9]+$' | sort -nu | paste -sd' ' -
+        return 0
+    fi
+
+    echo "quiesce-skip '$name' (config $CRON_CONFIG):"
+    printf '%s\n' "$secs" | awk -F'\t' '{ printf "  %-60s now: %s\n", $1, ($2 == "" ? "every guest is frozen" : "not frozen: VM " $2) }'
+    if [ "$none" -eq 1 ]; then
+        echo "  after: every guest under these sections is frozen, as the tiers say"
+    else
+        echo "  after: VM $want NOT frozen (its disks crash-consistent in the snapshots, no '_crash_' name, no rc 8); the other guests frozen as the tiers say"
+    fi
+    echo "  the sections are rewritten; gen-cron validates; the cron is installed"
+    if [ "$yes" -ne 1 ]; then echo "plan only. Re-run with --yes to do it. Nothing was changed."; return 0; fi
+
+    assert_cron_config_matches_installed "$CRON_CONFIG"
+    assert_no_foreign_managed_block "$CRON_CONFIG"
+    local workfile h; workfile=$(mktemp "$(dirname "$CRON_CONFIG")/.zfsbackup-work.XXXXXX") || die "quiesce-skip: mktemp failed next to $CRON_CONFIG"
+    workfile_track "$workfile"
+    cp -p -- "$CRON_CONFIG" "$workfile" || die "quiesce-skip: could not copy $CRON_CONFIG -- nothing was changed"
+    while IFS=$'\t' read -r h _; do
+        set_or_remove_section_field "$workfile" "$h" quiesce_skip "$want" \
+            || die "quiesce-skip: could not write quiesce_skip into $h -- nothing here was replaced"
+    done <<< "$secs"
+    chmod 0644 "$workfile" 2>/dev/null || :
+    gencron_as_target -c "$workfile" >/dev/null 2>&1 \
+        || die "quiesce-skip: the changed config did not validate, so NOTHING here was replaced"
+    atomic_replace_and_install "$CRON_CONFIG" "$workfile" \
+        || die "quiesce-skip: could not install the changed config"
+    if [ "$none" -eq 1 ]; then log "quiesce-skip: '$name' freezes every guest again"
+    else log "quiesce-skip: '$name' no longer freezes VM $want -- from the next run"; fi
+}
+
 cmd_add_source() {
     local name="" ds="" yes=0 source_only=0 a
     for a in "$@"; do
@@ -27584,6 +27676,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         remove-source)    shift; cmd_remove_source "$@" ;;
         add-source)       shift; cmd_add_source "$@" ;;
         set-datasets)     shift; cmd_set_datasets "$@" ;;
+        quiesce-skip)     shift; cmd_quiesce_skip "$@" ;;
         relation-sources) shift; cmd_relation_sources "$@" ;;
         gui)              shift; cmd_gui "$@" ;;
         progress)         shift; cmd_progress "$@" ;;
