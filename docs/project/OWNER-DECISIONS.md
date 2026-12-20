@@ -1144,3 +1144,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-20 -- #245-#259: uwagi klasy C z testu marudnego admina (REV-20261220-B37)
 
 Słowo właściciela 20.12: „Uwagi klasy C” (15 drobnych uwag z testu GUI na pve10, 19.12). Jedna paczka. Domyślny przycisk: „Uruchom” także w planach ustawień, poczty, zapisu szablonu i nowego adresu źródła (jak w planach relacji i repliki); pozostałe okna bez zmian. Licznik kroków nowej relacji bez sumy (zależy od odpowiedzi). #258 bez zmiany, do odtworzenia na labie.
+
+## 2026-12-20 -- wydanie 1.0.72 (REV-20261220-B37)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B37 4be30d37 (#1777). Wydanie niesie drobne poprawki GUI i planów z testu marudnego admina (#245-#257, #259) oraz zapis sekcji repliki w miejscu, odmawiający przy nieudanym odczycie (B37 F2).

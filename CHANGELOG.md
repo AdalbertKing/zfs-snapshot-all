@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.72] — 2026-12-20
+
 ### GUI and plans: small faults from the grumpy-admin test (#245-#257, #259)
 
 - F10: a changed window language takes effect at once, and the status line names it. Before,
