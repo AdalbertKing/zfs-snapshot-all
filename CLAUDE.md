@@ -117,10 +117,7 @@ security impact, the evidence lines above, manual checks still owed, docs update
   costs 13-25 minutes here and can lie (`localbackup` 56/1 here, green in CI on the same SHA).
   The hook refuses it.
 - **Green for the final head, once:**
-  1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; dirty tree refused; not the release PR);
-     then wait for the CI gates of that head (1-2 min). Steps 2 and 3 start only when they are
-     green (R21). A merge of `main` or any other change to the code tree waits until the
-     running battery finishes (R22);
+  1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; dirty tree refused; not the release PR); 2-3 only after its gates are green (R21); no code-tree change mid-battery (R22);
   2. dispatch the matrix: `./test/gh-api.sh POST actions/workflows/tests.yml/dispatches body.json`
      with `{"ref":"<branch>"}`. It runs only the impacted suites; its summary names what is owed
      on the lab;
