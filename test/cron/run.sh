@@ -2651,6 +2651,17 @@ pl_conf "	quiesce      = auto
 fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
 check "P11i a number past 2^64 is refused, never wrapped onto VM 106" "1|1|0" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0)|$(printf '%s\n' "$fo" | grep -c '100..999999999')|$(printf '%s\n' "$fo" | grep -c 'skip=106')"
+# B38 F6: the value is checked before it is split; '*' and '10?' once expanded against the
+# working directory, so a file named 106 there excluded VM 106.
+mkdir -p "$QA/glob" && : > "$QA/glob/106"
+p11j=""
+for g in '*' '10?'; do
+    pl_conf "	quiesce      = auto
+	quiesce_skip = $g"
+    fo=$(cd "$QA/glob" && PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+    p11j="$p11j $g:$([ "$frc" -ne 0 ] && echo 1 || echo 0)$(printf '%s\n' "$fo" | grep -c 'skip=106')"
+done
+check "P11j '*' and '10?' are refused, never matched to a file named 106" " *:10 10?:10" "$p11j"
 # #P12 (2026-12-20): run as the delegated account the guest config is unreadable (0640
 # root:www-data); that VM was named as having no agent although it had one. Unreadable is now
 # "not checked", and only VMs whose config WAS read and lacks the agent are named.

@@ -9824,13 +9824,17 @@ out2=$(bash "$ZFSBACKUP" quiesce-skip r --vm=10a 2>&1); rc2=$?
 # B38 F4: 2^64+106 once wrapped onto VM 106; 000 is no VMID either.
 out3=$(bash "$ZFSBACKUP" quiesce-skip r --vm=18446744073709551722 2>&1); rc3=$?
 out4=$(bash "$ZFSBACKUP" quiesce-skip r --vm=000 2>&1); rc4=$?
+# B38 F6: '--vm=*' once expanded against the working directory (a file 106 -> VM 106).
+mkdir -p "$SD/glob" && : > "$SD/glob/106"
+out5=$(cd "$SD/glob" && bash "$ZFSBACKUP" quiesce-skip r '--vm=*' 2>&1); rc5=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh quiesce-skip NAME' \
    && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'takes Proxmox guest numbers' \
    && [ "$rc3" -ne 0 ] && printf '%s' "$out3" | grep -q '100..999999999' \
-   && [ "$rc4" -ne 0 ] && printf '%s' "$out4" | grep -q '100..999999999'; then
-    ok "quiesce-skip #P11/B38 F4: no list -> usage; not a guest number, past 2^64 or zero -> refused, before anything is read"
+   && [ "$rc4" -ne 0 ] && printf '%s' "$out4" | grep -q '100..999999999' \
+   && [ "$rc5" -ne 0 ] && printf '%s' "$out5" | grep -q "got '\*'"; then
+    ok "quiesce-skip #P11/B38 F4/F6: no list -> usage; not a guest number, past 2^64, zero or '*' beside a file 106 -> refused, before anything is read"
 else
-    bad "quiesce-skip #P11: arguments" "rc=$rc $out" "rc=$rc2 $out2" "rc=$rc3 $out3" "rc=$rc4 $out4"
+    bad "quiesce-skip #P11: arguments" "rc=$rc $out" "rc=$rc2 $out2" "rc=$rc3 $out3" "rc=$rc4 $out4" "rc=$rc5 $out5"
 fi
 out=$(bash "$ZFSBACKUP" set-datasets 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh set-datasets NAME --dataset=DS:flat|no'; then
