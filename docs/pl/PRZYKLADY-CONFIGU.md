@@ -62,6 +62,11 @@ Po trybie można dopisać `,strict` albo `,degrade`. Domyślnie nieudane zamroż
 spójną po awarii (nazwa `..._crash_...`, kod wyjścia 8, ostrzeżenie w raporcie dziennym); z `,strict` przebieg
 kończy się błędem bez migawki.
 
+Gdy jeden dataset (np. rekursywne `rpool/data`) obejmuje kilka VM, a jednej nie wolno zamrażać,
+sekcja dostaje `quiesce_skip = 106` (numery VM, spacja albo przecinek). Ta VM nie jest zamrażana,
+pozostałe tak; jej dyski są w migawce spójne jak po awarii, z wyboru, więc bez `_crash_` i bez kodu 8.
+Ustawia to `zfs-backup.sh quiesce-skip NAZWA --vm=106 --yes` albo wiersz „Zamrażanie VM” w zmianie relacji.
+
 Na zdalnym źródle szczebel z `quiesce`, w którego zakresie nie ma dysku gościa (`vm-N-disk-M`,
 `subvol-N-disk-M`), robi zwykłą migawkę i kończy się kodem 0, a konto nie potrzebuje do tego prawa
 zamrażania; zakres z dyskiem gościa jest sprawdzany jak dotąd.
