@@ -1027,7 +1027,7 @@
 "pominie": "will skip",
 "pokaż wykonane": "show past",
 "Kopia kolektora -- historia od dziś (od pierwszej kopii); starsze migawki nie trafią": "Collector copy -- history from today (from the first copy); older snapshots do not reach it",
-"Kopia kolektora -- cała historia od drugiej najstarszej migawki każdego datasetu": "Collector copy -- the whole history from each dataset's second-oldest snapshot",
+"Kopia kolektora -- od drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)": "Collector copy -- from each dataset's second-oldest snapshot (the oldest left out)",
 "migawki kolektora od drugiej najstarszej w każdym datasecie, póki kolektor je trzyma (bez własnych)": "the collector's snapshots from each dataset's second-oldest on, while the collector keeps them (none of its own)",
 "Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w tym samym biegu; najstarsza pominięta": "History:    the first copy starts at each dataset's second-oldest snapshot (weekly, monthly or yearly; otherwise the newest), the rest in the same run; the oldest is left out",
 "Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk": "History:    from the first copy (from today); older snapshots of the source do not reach the disk",

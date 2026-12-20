@@ -6469,7 +6469,8 @@ RPOUT=$(rp_run "0${T}usb2
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 .* --passive .*--first-copy=second-oldest .*--install' "$RP/zb.log" \
    && ! grep -q 'first-copy=newest' "$RP/zb.log" \
    && grep -qF 'od drugiej najstarszej w każdym datasecie' "$RP/wt.log" \
-   && grep -qF 'cała historia od drugiej najstarszej migawki' "$RP/wt.log" && ! grep -qF 'z pełną historią' "$RP/wt.log"; then   # #254
+   && grep -qF 'od drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)' "$RP/wt.log" \
+   && ! grep -qE 'z pełną historią|cała historia' "$RP/wt.log"; then   # #254
     ok "replica B17: 'z pelna historia' daje --passive --first-copy=second-oldest, plan mowi o najstarszej"
 else
     bad "replica B17: kreator, pelna historia" "rc=$RPRC" "$(cat "$RP/zb.log")" "$(tail -5 "$RP/wt.log" | cut -c1-300)"

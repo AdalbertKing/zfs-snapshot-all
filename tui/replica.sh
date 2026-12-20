@@ -925,7 +925,7 @@ PYEOF
         wt --title "$(rtitle 3 "$(T 'co ma być na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
            --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 15)" "$W" 5 \
            collector "$(T 'Kopia kolektora -- historia od dziś (od pierwszej kopii); starsze migawki nie trafią')" \
-           full "$(T 'Kopia kolektora -- cała historia od drugiej najstarszej migawki każdego datasetu')" \
+           full "$(T 'Kopia kolektora -- od drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)')" \
            newest "$(T 'Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca')" \
            keep "$(T 'N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich')" \
            vacuum "$(T 'Odkurzacz -- zbiera migawki źródła i trzyma je, gdy źródło je skasuje')" || { step=2; continue; }
