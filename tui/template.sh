@@ -348,7 +348,7 @@ PYEOF
         echo
         printf '%s  ' "$(T 'Komenda:')"; for a in "${ARGV[@]}"; do printf '%s ' "$(shq "$a")"; done; echo
     } >"$TMPD/plan.txt"
-    if yesno_text "$TMPD/plan.txt" "$TITLE -- $(T plan)" "$(T Uruchom)" "$(T Wstecz)" --defaultno; then
+    if yesno_text "$TMPD/plan.txt" "$TITLE -- $(T plan)" "$(T Uruchom)" "$(T Wstecz)"; then   # #247: Enter = Uruchom
         run_cmd "$(Tv 'szablon '\''$NEW'\'' zapisany' '$NEW' "$NEW")" "${ARGV[@]}"
     fi
 done

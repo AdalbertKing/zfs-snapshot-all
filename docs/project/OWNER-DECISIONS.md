@@ -1140,3 +1140,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 - pisk repliki jako Tak/Nie, z pytaniem w kreatorze (B34);
 - podział audytu `install.sh --check` (B35);
 - wczesne ostrzeżenie kreatora o datasecie objętym inną relacją, okno rodziny bez twierdzenia o braku relacji i podpowiedź repliki (B36).
+
+## 2026-12-20 -- #245-#259: uwagi klasy C z testu marudnego admina (REV-20261220-B37)
+
+Słowo właściciela 20.12: „Uwagi klasy C” (15 drobnych uwag z testu GUI na pve10, 19.12). Jedna paczka. Domyślny przycisk: „Uruchom” także w planach ustawień, poczty, zapisu szablonu i nowego adresu źródła (jak w planach relacji i repliki); pozostałe okna bez zmian. Licznik kroków nowej relacji bez sumy (zależy od odpowiedzi). #258 bez zmiany, do odtworzenia na labie.

@@ -6,6 +6,38 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### GUI and plans: small faults from the grumpy-admin test (#245-#257, #259)
+
+- F10: a changed window language takes effect at once, and the status line names it. Before,
+  it was saved without a word and the windows spoke the old language until the GUI restarted.
+  A language given at start (`--lang`, `ZFS_TUI_LANG`) stays, and the line says so.
+- New relation: the step title is "krok N" without a total. The total depends on later answers,
+  so it grew during the wizard ("2 z 5", then "3 z 6"). New replica: the windows after "6/6"
+  (custom schedule, warning, on connect, disk swap, beep) are numbered 6/6.
+- The plans of settings, mail, a saved template and a new source address start on "Uruchom",
+  as the plans of a relation and a replica do. The other windows keep their default.
+- "Plan ODRZUCONY" closes with Enter when it fits the window. Before, it needed Tab first.
+- The tree legend wraps between its marks, never inside one mark's description, in up to five
+  lines (before, three).
+- "zbiory danych" in one window is "datasety", as in the rest of the GUI.
+- Changing a replica: the plan no longer says the history starts "today". It says each
+  dataset's history runs from its own first copy, and datasets already on the disk keep theirs.
+  The edited `[replica:]` section keeps its place in the config. Before, it moved to the end,
+  so the list order changed, and the plan showed unchanged cron lines as removed and added.
+- F6: after a replica is changed, the cursor stays on that replica.
+- F3 after a full refresh (e.g. after a wizard): a relation without a monitor line says
+  "sprawdzam…" until the monitor has been read again. Before, a new relation said "bez
+  monitora" until then, from the list read before the wizard.
+- The option "Kopia kolektora z pełną historią -- bez najstarszej migawki" is reworded as "od
+  drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)". The behaviour is
+  unchanged.
+- New replica plan, "Kiedy": the hour the program chose (e.g. "codziennie o 23:07"), not "auto".
+  The English engine line with that hour is no longer repeated under the plan.
+- Deleting a local snapshots-only relation: the plan says `peer=local` and "copies: none".
+  Before, it said `peer=?` and advised `--destroy-copies`, though there was nothing to destroy.
+- `install.sh --check` / `deploy.sh --check-only`: one held update is one problem. The line
+  naming the way out is its continuation.
+
 ## [1.0.71] — 2026-12-19
 
 ### GUI: a dataset another relation covers is refused right after the tree (#242-#244)

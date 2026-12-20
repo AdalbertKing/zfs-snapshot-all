@@ -115,6 +115,11 @@ rtitle() {   # <nr kroku> <tekst>
     if [ "${EDIT:-0}" -eq 1 ]; then T 'Zmiana repliki %s: %s' "${NAME:-}" "$2"
     else T 'Replika %s -- %s/6 %s' "${NAME:-}" "$1" "$2"; fi
 }
+# #246 (test marudnego admina 19.12): po „6/6 kiedy kopiować?” szły jeszcze okna bez numeru
+# (własny harmonogram, ostrzeżenie, po podłączeniu, wymiana, pisk) -- to dalsza część kroku 6.
+rstep6() {   # <tytuł „Replika X -- coś”> -> przy zakładaniu „Replika X -- 6/6 coś”; w zmianie bez zmian
+    if [ "${EDIT:-0}" -eq 1 ]; then printf '%s' "$1"; else printf '%s' "${1/ -- / -- 6\/6 }"; fi
+}
 basket_from_replica() {   # SRCS + CURX (wzorce -X) -> B_ROOT/B_EXCL; '^x$' to pominięty x, '^x/' jego dzieci
     local r x e own
     B_ROOT=(); B_EXCL=(); B_CLOSED=""; B_XRAW=(); B_XPAIR=()
@@ -577,7 +582,7 @@ rot_words() {
 rot_ask() {   # -> ROT; 1 = Wstecz
     local _d="${ROT%d}"
     while :; do
-        wt --title "$(Tv 'Replika $NAME -- wymiana dysku' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+        wt --title "$(rstep6 "$(Tv 'Replika $NAME -- wymiana dysku' '$NAME' "$NAME")")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
            --inputbox "$(T 'Co ile dni dysk ma być wymieniony (wyjęty z serwera)?\nPo tym czasie bez wymiany przyjdzie mail „dysk nie wymieniony”.\nKilka dysków: wymiana = inny dysk. Jeden dysk: wyjęty i włożony ponownie.\nPuste = bez pilnowania wymiany.')" 13 "$W" "$_d" || return 1
         _d="${WT_OUT// /}"
         case "$_d" in
@@ -600,7 +605,7 @@ beep_words() {
 beep_ask() {   # -> BEEP; 1 = Wstecz
     local _b
     if [ -z "$ROT" ]; then
-        wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --msgbox "$(T 'Pisk działa tylko z ustawioną „Wymianą dysku”.')" 8 "$W"
+        wt --title "$(rstep6 "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")")" --msgbox "$(T 'Pisk działa tylko z ustawioną „Wymianą dysku”.')" 8 "$W"
         return 0
     fi
     # B34 (#241, właściciel 2026-12-18 u klienta: „beep albo nie beep -- po co jakieś gmatwanki”):
@@ -609,7 +614,7 @@ beep_ask() {   # -> BEEP; 1 = Wstecz
     local _d
     case "$BEEP" in '') _d=nie ;; yes) _d=tak ;; *) _d=godz ;; esac
     while :; do
-        wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$_d" \
+        wt --title "$(rstep6 "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$_d" \
            --menu "$(T 'Piszczeć, gdy dysk zalega w slocie dłużej niż „Wymiana dysku”?\nMail przychodzi zawsze.')" 12 "$W" 3 \
            nie "$(T 'Nie')" \
            tak "$(T 'Tak (pon-pt, 08-16)')" \
@@ -619,7 +624,7 @@ beep_ask() {   # -> BEEP; 1 = Wstecz
             tak) BEEP=yes; return 0 ;;
         esac
         _b="$BEEP"; case "$_b" in ''|yes) _b=08-16 ;; esac
-        while wt --title "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+        while wt --title "$(rstep6 "$(Tv 'Replika $NAME -- pisk' '$NAME' "$NAME")")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
                  --inputbox "$(T 'Godziny pisku, pon-pt: HH-HH (np. 07-15).')" 9 "$W" "$_b"; do
             _b="${WT_OUT// /}"
             if [[ "$_b" =~ ^([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$ ]] && [ "$((10#${_b%-*}))" -lt "$((10#${_b#*-}))" ]; then
@@ -920,7 +925,7 @@ PYEOF
         wt --title "$(rtitle 3 "$(T 'co ma być na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
            --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 15)" "$W" 5 \
            collector "$(T 'Kopia kolektora -- historia od dziś (od pierwszej kopii); starsze migawki nie trafią')" \
-           full "$(T 'Kopia kolektora z pełną historią -- bez najstarszej migawki każdego datasetu')" \
+           full "$(T 'Kopia kolektora -- od drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)')" \
            newest "$(T 'Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca')" \
            keep "$(T 'N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich')" \
            vacuum "$(T 'Odkurzacz -- zbiera migawki źródła i trzyma je, gdy źródło je skasuje')" || { step=2; continue; }
@@ -1055,7 +1060,7 @@ PYEOF
             _c="$(case "$SCHED" in on-insert|auto) ;; *) echo "$SCHED" ;; esac)"
             _back=0
             while :; do
-                wt --title "$(Tv 'Replika $NAME -- własny harmonogram' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+                wt --title "$(rstep6 "$(Tv 'Replika $NAME -- własny harmonogram' '$NAME' "$NAME")")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
                    --inputbox "$(T 'Pięć pól crona: minuta godzina dzień miesiąc dzień-tygodnia. Najpierw MINUTA. Przykłady: 7 0 * * * = codziennie 00:07; 0 22 * * 5 = piątek 22:00.')" 11 "$W" "$_c" || { _back=1; break; }
                 _c="$(printf '%s' "$WT_OUT" | tr -s ' ' | sed 's/^ //; s/ $//')"
                 # Kampania 2026-10-22: "0 22 * * *zle" przechodził aż do planu. Pięć pól ze znaków crona.
@@ -1090,7 +1095,7 @@ PYEOF
         MONDAYS=""
         _defdays=""; case "${CURWARN:-}" in *d) _defdays="${CURWARN%d}" ;; esac
         if [ "$SCHED" = on-insert ]; then
-            wt --title "$(Tv 'Replika $NAME -- ostrzeżenie' '$NAME' "$NAME")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+            wt --title "$(rstep6 "$(Tv 'Replika $NAME -- ostrzeżenie' '$NAME' "$NAME")")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
                --inputbox "$(T 'Po ilu dniach bez kopii na tym nośniku ostrzec (mail z raportu dziennego)?\nAlarm przyjdzie po półtora raza tylu dniach. Puste = bez ostrzeżenia.')" 10 "$W" "$_defdays" || continue
             MONDAYS="${WT_OUT// /}"
             case "$MONDAYS" in ''|*[!0-9]*) [ -n "$MONDAYS" ] && { wt --title "$(T 'To nie liczba')" --msgbox "$(T 'Podaj liczbę dni albo zostaw puste.')" 8 "$W"; continue; } ;; esac
@@ -1104,7 +1109,7 @@ PYEOF
         if [ "$MEDIA" = removable ] && [ "$MENU" -eq 0 ]; then
             if [ "$SCHED" != on-insert ]; then
                 _dn=""; [ "$ONINS" = yes ] || _dn="--defaultno"
-                if wt --title "$(Tv 'Replika $NAME -- także po podłączeniu?' '$NAME' "$NAME")" --yes-button "$(T Tak)" --no-button "$(T Nie)" $_dn \
+                if wt --title "$(rstep6 "$(Tv 'Replika $NAME -- także po podłączeniu?' '$NAME' "$NAME")")" --yes-button "$(T Tak)" --no-button "$(T Nie)" $_dn \
                    --yesno "$(T 'Uruchamiać kopię także po podłączeniu dysku tej repliki?\n\nTak: podłączony dysk -- kopia minutę po podłączeniu (czas na wyjęcie złego dysku),\npotem dalej wg harmonogramu.\nNie: tylko wg harmonogramu. Inny dysk -- nic się nie dzieje.')" 12 "$W"; then ONINS=yes; else ONINS=no; fi
             fi
             rot_ask || continue
@@ -1157,7 +1162,7 @@ PYEOF
             # #45: the plan names the same three choices the window offered.
             if [ -n "$VAC" ]; then echo "$(T 'Na dysku:   ')$(T 'odkurzacz -- %s' "$(vac_words "$VAC")")"
             elif [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Na dysku:   ')$(T 'najnowsza migawka kolektora z każdego biegu; starsze -- póki kolektor je trzyma')"
-            elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Na dysku:   ')$(T 'migawki kolektora z pełną historią bez najstarszej, póki kolektor je trzyma (bez własnych)')"
+            elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Na dysku:   ')$(T 'migawki kolektora od drugiej najstarszej w każdym datasecie, póki kolektor je trzyma (bez własnych)')"
             elif [ "$PASSIVE" = yes ]; then echo "$(T 'Na dysku:   ')$(T 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma (bez własnych)')"
             else echo "$(T 'Migawki:    ')$(T 'stan na chwilę kopii (własne, replica_)')"; fi
             [ "$PASSIVE" = yes ] && echo "$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')"
@@ -1195,15 +1200,31 @@ PYEOF
             if [ -n "$VAC" ]; then echo "$(T 'Historia:   pierwsza kopia = najnowsza migawka, potem wszystkie; skasowane na źródle zostają na dysku')"
             elif [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)')"
             elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w tym samym biegu; najstarsza pominięta')"
+            elif [ "$PASSIVE" = yes ] && [ "$EDIT" -eq 1 ]; then echo "$(T 'Historia:   od pierwszej kopii każdego datasetu; starsze migawki źródła nie trafią na dysk')"
             elif [ "$PASSIVE" = yes ]; then echo "$(T 'Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk')"
             elif [ -n "$KEEP" ]; then echo "$(T 'Historia:   tylko najnowsza migawka replica_ (pośrednie nie trafiają)')"
             else echo "$(T 'Historia:   ')$(eng_hist_words "$HIST")"; fi
+            # #251 (test marudnego admina 19.12): zmiana repliki z kopiami od 15.12 mówiła „od dziś”.
+            # Pierwsza kopia dotyczy tylko datasetu, którego na dysku jeszcze nie ma (silnik pomija
+            # obecne przy wyborze pierwszej kopii, add-replica); te, które są, zostają.
+            if [ "$EDIT" -eq 1 ] && [ "$PASSIVE" = yes ] && [ -z "$VAC" ] && [ "$HIST" != newest ]; then
+                echo "            $(T 'Datasety już na dysku: bez zmian, ich kopie zostają; ta reguła dotyczy dopisanych.')"
+            fi
             echo "$(T 'Nośnik:     ')$DST  ($([ "$MEDIA" = fixed ] && T 'stały' || T 'wymienny'))"
             if [ "$MEDIA" = removable ]; then
                 if [ -n "$GUIDS" ]; then echo "$(Tv 'Dyski:      $_gn (po ID puli: $_gl) -- inny dysk z tą nazwą puli nie zostanie użyty' '$_gn' "$(printf '%s' "$GUIDS" | tr ',' '\n' | grep -c .)" '$_gl' "${GUIDS//,/, }")"
                 else echo "$(T 'Dyski:      rozpoznawane po nazwie puli (ID nieznane -- dysk odłączony)')"; fi
             fi
-            echo "$(T 'Kiedy:      ')$([ "$SCHED" = on-insert ] && T 'tylko po podłączeniu dysku' || echo "$SCHED")"
+            # #255 (test marudnego admina 19.12): „Kiedy: auto”, a godzina tylko w angielskiej linii
+            # silnika („runs at 'M H * * *'”). Godzina z tej linii; bez niej -- słowa z menu.
+            _when="$SCHED"
+            if [ "$SCHED" = on-insert ]; then _when="$(T 'tylko po podłączeniu dysku')"
+            elif [ "$SCHED" = auto ]; then
+                _slot="$(sed -n "s/.* runs at '\([0-9][0-9]*\) \([0-9][0-9]*\) \* \* \*'.*/\2 \1/p" "$TMPD/plan.txt" | head -1)"
+                if [ -n "$_slot" ]; then _when="$(T 'codziennie o %s (wolna godzina nocna, wybrał program)' "$(printf '%02d:%02d' $_slot)")"
+                else _when="$(T 'codziennie w nocy, o wolnej godzinie (wybierze program)')"; fi
+            fi
+            echo "$(T 'Kiedy:      ')$_when"
             if [ -n "$MONDAYS" ]; then echo "$(Tv 'Ostrzeżenie: po $MONDAYS dniach bez kopii, krytyczny po $_crit' '$MONDAYS' "$MONDAYS" '$_crit' "$(( (MONDAYS * 3 + 1) / 2 ))")"
             elif [ "$SCHED" = on-insert ]; then echo "$(T 'Ostrzeżenie: brak (replika po podłączeniu bez progu)')"
             else echo "$(T 'Ostrzeżenie: z harmonogramu (dobowo 2/4 dni, tygodniowo 9/14, miesięcznie 35/45)')"; fi
@@ -1226,7 +1247,7 @@ PYEOF
                 echo "$(T 'Reguła udev "po podłączeniu" ZOSTANIE ZDJĘTA -- żadna replika z niej nie korzysta')"
                 echo "             $(T '(remove-media-trigger --install; jedna na host)')"
             fi
-            grep -E '^(!!!|WARNING|>>> )' "$TMPD/plan.txt" | grep -iv 'plan' | sed 's/^/  /' | head -4
+            grep -E '^(!!!|WARNING|>>> )' "$TMPD/plan.txt" | grep -iv 'plan' | grep -v " runs at '" | sed 's/^/  /' | head -4   # #255: godzina jest w „Kiedy”
             echo
             echo "$(T 'Zadanie w cronie:')"
             # Both sides of the diff: a line that goes ("-") is a change too (REV-20261213-B14: a

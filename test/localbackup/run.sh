@@ -1642,6 +1642,22 @@ csl=""; for c in "hdd/backups/rpool:hdd/backups::local:0" "hdd/backups:hdd/backu
 done
 [ -z "$csl" ] && ok "local relationship: delete-relation climbs empty shells strictly below <target> for a local copy, below <target>/<peer> for a remote one" \
               || bad "local relationship: copy_shell_level" "$csl"
+# #256 (lab pve10 2026-12-19): the plan of deleting a LOCAL snapshots-only relationship said
+# "peer=?" and "copies: KEPT on this host -- pass --destroy-copies", though it has no copies.
+D256="$WORK/d256"; rm -rf "$D256"; mkdir -p "$D256"
+printf 'CLIENT_NAME=lm\nRUX_MODE=local\nSTATE=active\nCLIENT_TARGET=\nREQUESTED_DATASETS=rpool/data\nMANAGED_DATASETS=\n' > "$D256/lm.conf"
+printf 'CLIENT_NAME=lc\nRUX_MODE=local\nSTATE=active\nCLIENT_TARGET=hdd/backups\nREQUESTED_DATASETS=rpool/data\nMANAGED_DATASETS=hdd/backups/rpool/data\n' > "$D256/lc.conf"
+o256m="$( ( CLIENTS_DIR="$D256"; cmd_delete_relation lm ) 2>&1 )"
+o256c="$( ( CLIENTS_DIR="$D256"; cmd_delete_relation lc ) 2>&1 )"
+if grep -q "^delete-relation 'lm' (state=active, peer=local):" <<<"$o256m" \
+   && grep -q '4. copies    : none -- a local snapshots-only relationship copies nothing' <<<"$o256m" \
+   && ! grep -q -- '--destroy-copies' <<<"$o256m" && ! grep -q 'peer=?' <<<"$o256m" \
+   && grep -q '4. copies    : KEPT on this host (hdd/backups/rpool/data) -- pass --destroy-copies' <<<"$o256c"; then
+    ok "#256: delete-relation plan of a local snapshots-only relationship -- peer=local, copies: none (no --destroy-copies advice); a local copy still offers it"
+else
+    bad "#256: delete-relation plan, local snapshots-only" "$o256m" "$(grep '4\. ' <<<"$o256c")"
+fi
+rm -rf "$D256"
 
 # ---- REV-20260812-112 F1: the Usage text must advertise the install verb -----
 # The delivered command grew --install/--yes while the top-level Usage still

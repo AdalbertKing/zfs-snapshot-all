@@ -86,7 +86,7 @@ save() {
       T 'Po zapisie pójdzie mail próbny; jego wynik z logu postfixa zobaczysz na końcu.'; echo
       printf '%s  %s mail set' "$(T 'Komenda:')" "$(shq "$ZB")"; for a in "${args[@]}"; do printf ' %s' "$(shq "$a")"; done
       [ -n "$PW" ] && printf ' --password-file=%s' "$(T '<plik z hasłem>')"; echo " --yes"; } >"$TMPD/plan2.txt"
-    yesno_text "$TMPD/plan2.txt" "$(T 'Poczta -- plan')" "$(T Uruchom)" "$(T Wstecz)" --defaultno || return 1
+    yesno_text "$TMPD/plan2.txt" "$(T 'Poczta -- plan')" "$(T Uruchom)" "$(T Wstecz)" || return 1   # #247: Enter = Uruchom
     : >"$TMPD/run.log"
     RC=0; run_progress "$(T Poczta)" "$TMPD/run.log" "$ZB" mail set "${args[@]}" "${pwa[@]}" --yes || RC=$?
     rm -f "$TMPD/pw"; PW=""
