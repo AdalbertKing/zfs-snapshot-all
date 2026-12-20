@@ -738,7 +738,8 @@ quiesce_skip_flags_conflict() {   # <raw flags> <quiesce_skip value> <context>
     [ -n "${2//[ ,]/}" ] || return 0
     local pairs
     pairs="$(flags_opt_pairs "$1")" || die "$3: could not read flags='$1' to check it against quiesce_skip"
-    if printf '%s\n' "$pairs" | cut -f1 | grep -qx q; then
+    local letters; letters=$'\n'"$(printf '%s\n' "$pairs" | cut -f1)"$'\n'
+    if [[ "$letters" == *$'\n'q$'\n'* ]]; then
         die "$3: quiesce_skip = $2 next to a -q in flags='$1' -- that -q would still freeze VM $2. Put the mode in 'quiesce =' (auto, auto,strict, auto,degrade) and take -q out of flags"
     fi
 }
