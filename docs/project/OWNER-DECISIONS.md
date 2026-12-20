@@ -1152,3 +1152,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-20 -- #P11, #D13, #P12, #M1: zamrażanie jednej VM, fałszywe ostrzeżenie o agencie, zerwane połączenie (REV-20261220-B38)
 
 Słowo właściciela 20.12: „Zrób #P11, #D13, #P12 i #M1 jedną paczką”. Zgłoszenia z sesji flotowych (#P11, #P12, #D13, #M1). Wyłączenie zamrażania jednej VM w relacji obejmującej kilka VM: lista numerów VM w sekcjach relacji (`quiesce_skip`), ustawiana poleceniem `quiesce-skip` albo w GUI. Pominięta VM nie degraduje przebiegu (bez `_crash_`, bez rc 8), bo to wybór właściciela, nie awaria. Po stronie hosta (#M1) zmiana `MaxStartups` na źródle zostaje decyzją sesji firmy; pakiet tylko ponawia połączenie zerwane przed logowaniem.
+
+## 2026-12-20 -- odczyt `zpool` dozwolony w regułach sesji
+
+Słowo właściciela 20.12: „Pusta lista napraw, wyjątek na zpool” i „przenieś zmianę settings.json do osobnego PR”. W `.claude/settings.json` szerokie blokady `zpool *` (lokalnie, przez plink i ssh) zastępuje 25 blokad poleceń zmieniających pulę (`*zpool <podkomenda>*`). Odczyt (`status`, `list`, `get`, `iostat`, `history`, `events` bez `-c`) jest dozwolony, żeby przegląd floty i sesje firm widziały stan pul i scrubu. `zpool scrub` zostaje zablokowany. Sprawdzone 20.12 na PAGOK: `zpool status -x` przechodzi, a `plink ... 'echo; zpool export ...'` jest odrzucany.
