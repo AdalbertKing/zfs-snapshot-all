@@ -9821,11 +9821,16 @@ else
 fi
 out=$(bash "$ZFSBACKUP" quiesce-skip r 2>&1); rc=$?
 out2=$(bash "$ZFSBACKUP" quiesce-skip r --vm=10a 2>&1); rc2=$?
+# B38 F4: 2^64+106 once wrapped onto VM 106; 000 is no VMID either.
+out3=$(bash "$ZFSBACKUP" quiesce-skip r --vm=18446744073709551722 2>&1); rc3=$?
+out4=$(bash "$ZFSBACKUP" quiesce-skip r --vm=000 2>&1); rc4=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh quiesce-skip NAME' \
-   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'takes Proxmox guest numbers'; then
-    ok "quiesce-skip #P11: no list -> usage; not a guest number -> refused, before anything is read"
+   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'takes Proxmox guest numbers' \
+   && [ "$rc3" -ne 0 ] && printf '%s' "$out3" | grep -q '100..999999999' \
+   && [ "$rc4" -ne 0 ] && printf '%s' "$out4" | grep -q '100..999999999'; then
+    ok "quiesce-skip #P11/B38 F4: no list -> usage; not a guest number, past 2^64 or zero -> refused, before anything is read"
 else
-    bad "quiesce-skip #P11: arguments" "rc=$rc $out" "rc=$rc2 $out2"
+    bad "quiesce-skip #P11: arguments" "rc=$rc $out" "rc=$rc2 $out2" "rc=$rc3 $out3" "rc=$rc4 $out4"
 fi
 out=$(bash "$ZFSBACKUP" set-datasets 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'usage: zfs-backup.sh set-datasets NAME --dataset=DS:flat|no'; then

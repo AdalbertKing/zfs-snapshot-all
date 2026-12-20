@@ -718,7 +718,10 @@ quiesce_skip_norm() {   # <quiesce_skip value> <context> -> "101 106" (canonical
         case "$id" in
             *[!0-9]*) die "$2: quiesce_skip='$s' -- Proxmox guest numbers only, e.g. 'quiesce_skip = 106' or '101 106'" ;;
         esac
-        id=$((10#$id))   # '0106' is VM 106
+        # '0106' is VM 106. B38 F4: zeros go as text, never by arithmetic (it wraps at 2^64
+        # onto another guest); the rest must be a Proxmox VMID (pve_verify_vmid).
+        id="${id#"${id%%[!0]*}"}"
+        [[ "$id" =~ ^[1-9][0-9]{2,8}$ ]] || die "$2: quiesce_skip='$s' -- Proxmox guest numbers only (100..999999999), e.g. 'quiesce_skip = 106' or '101 106'"
         case " $out " in *" $id "*) ;; *) out="${out:+$out }$id" ;; esac
     done
     printf '%s' "$out"

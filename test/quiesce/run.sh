@@ -2071,7 +2071,11 @@ for v in 'auto,degrade,skip=106|auto 1 [ 106 ]' 'agent,strict,skip=101:106|agent
     QUIESCE_SKIP=X; quiesce_parse_mode "${v%%|*}" 2>/dev/null || { p11="$p11 refused:${v%%|*}"; continue; }
     [ "$QUIESCE_MODE $QUIESCE_DEGRADE [$QUIESCE_SKIP]" = "${v#*|}" ] || p11="$p11 ${v%%|*}=>$QUIESCE_MODE $QUIESCE_DEGRADE [$QUIESCE_SKIP]"
 done
-for v in 'no,skip=1' 'auto,skip=' 'auto,skip=1a' 'skip=1,auto' 'auto,skip=1,degrade'; do
+# B38 F4: 2^64+106 once wrapped onto VM 106 by arithmetic; zero, a 10-digit number and one below
+# 100 are no Proxmox VMID (pve_verify_vmid ^[1-9][0-9]{2,8}$): refused, the policy unchanged.
+for v in 'no,skip=1' 'auto,skip=' 'auto,skip=1a' 'skip=1,auto' 'auto,skip=1,degrade' \
+         'auto,strict,skip=18446744073709551722' 'auto,skip=106:18446744073709551722' 'auto,skip=000' \
+         'auto,skip=1000000000' 'auto,skip=0099'; do
     quiesce_parse_mode "$v" 2>/dev/null && p11="$p11 accepted:$v"
 done
 check "P11: -q takes ',skip=ID:ID' last, after a freezing mode; anything else is refused" "" "$p11"
