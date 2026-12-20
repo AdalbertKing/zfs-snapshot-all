@@ -712,18 +712,36 @@ lint_quiesce() {
 # #P11/#D13 (2026-12-20): quiesce_skip = guest numbers of this section's tree that are NOT frozen
 # ("106" or "101 106" or "101,106"). It rides on the -q value as ',skip=101:106', so the engine
 # reads it with the mode; without a freezing mode it asks for nothing and is left out.
-quiesce_with_skip() {   # <quiesce value> <quiesce_skip value> <context> -> the -q value
-    local q="$1" s="$2" ctx="$3" id out=""
-    [ -n "${s//[ ,]/}" ] || { printf '%s' "$q"; return 0; }
+quiesce_skip_norm() {   # <quiesce_skip value> <context> -> "101 106" (canonical numbers, once each)
+    local s="$1" id out=""
     for id in ${s//,/ }; do
         case "$id" in
-            *[!0-9]*) die "$ctx: quiesce_skip='$s' -- Proxmox guest numbers only, e.g. 'quiesce_skip = 106' or '101 106'" ;;
+            *[!0-9]*) die "$2: quiesce_skip='$s' -- Proxmox guest numbers only, e.g. 'quiesce_skip = 106' or '101 106'" ;;
         esac
-        id=$((10#$id))   # '0106' is VM 106: the engine compares numbers as written
-        case ":$out:" in *":$id:"*) ;; *) out="${out:+$out:}$id" ;; esac
+        id=$((10#$id))   # '0106' is VM 106
+        case " $out " in *" $id "*) ;; *) out="${out:+$out }$id" ;; esac
     done
+    printf '%s' "$out"
+}
+quiesce_with_skip() {   # <quiesce value> <quiesce_skip value> <context> -> the -q value
+    local q="$1" out
+    out="$(quiesce_skip_norm "$2" "$3")" || exit 1
+    [ -n "$out" ] || { printf '%s' "$q"; return 0; }
     case "$q" in ""|no) printf '%s' "$q"; return 0 ;; esac
-    printf '%s,skip=%s' "$q" "$out"
+    printf '%s,skip=%s' "$q" "${out// /:}"
+}
+# REV-20261220-B38 F2: a -q written in 'flags' wins over the 'quiesce' field (maybe_add_quiesce
+# keeps it as it is), so a skip list next to it would be shown and checked but never reach the
+# engine -- the VM would be frozen after all. Such a section is refused at render, nothing is
+# installed; the explicit flag's own strict/degrade is not rewritten behind its back.
+quiesce_skip_flags_conflict() {   # <raw flags> <quiesce_skip value> <context>
+    [ -n "${2//[ ,]/}" ] || return 0
+    local pairs
+    pairs="$(flags_opt_pairs "$1")" || die "$3: could not read flags='$1' to check it against quiesce_skip"
+    local letters; letters=$'\n'"$(printf '%s\n' "$pairs" | cut -f1)"$'\n'
+    if [[ "$letters" == *$'\n'q$'\n'* ]]; then
+        die "$3: quiesce_skip = $2 next to a -q in flags='$1' -- that -q would still freeze VM $2. Put the mode in 'quiesce =' (auto, auto,strict, auto,degrade) and take -q out of flags"
+    fi
 }
 
 maybe_add_quiesce() {
@@ -2818,6 +2836,8 @@ build_dataset() {
             lint_quiesce "$quiesce" "[dataset:$ds_path] tier=$tier" "$direction"
             local qskip
             resolve_field_v qskip quiesce_skip "$ds" || qskip=""
+            qskip="$(quiesce_skip_norm "$qskip" "[dataset:$ds_path]")" || exit 1
+            quiesce_skip_flags_conflict "$flags" "$qskip" "[dataset:$ds_path] tier=$tier"
             quiesce="$(quiesce_with_skip "$quiesce" "$qskip" "[dataset:$ds_path]")" || exit 1
             flags="$(maybe_add_quiesce "$flags" "$quiesce")"
             case " $flags " in *" -q "*) if [ "$direction" = push ]; then quiesce_agent_check "$ds_path" "[dataset:$ds_path] tier=$tier" "$qskip"; fi ;; esac
@@ -3086,6 +3106,7 @@ build_snaponly_section() {
             lint_quiesce "$quiesce" "$tctx" pull
             local qskip
             resolve_field_v qskip quiesce_skip "$sec" || qskip=""
+            qskip="$(quiesce_skip_norm "$qskip" "$tctx")" || exit 1
             quiesce="$(quiesce_with_skip "$quiesce" "$qskip" "$tctx")" || exit 1
             local flags=""
             [ -n "$rec_flag" ] && flags="$rec_flag"

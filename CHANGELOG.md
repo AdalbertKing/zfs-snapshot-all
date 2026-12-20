@@ -16,7 +16,10 @@ when they change how the tool is used.
   relation that also froze another VM.
 - Config: `quiesce_skip = 106` (VM numbers) in a `[dataset:]` or `[snaponly:]` section. gen-cron
   carries it on `-q` as `,skip=106`; `snapsend.sh` and `snapget.sh` (remote source too) skip those
-  guests. `set-datasets` copies the list to a section it adds.
+  guests. Every change to the relation's sections keeps each section's own list; a section
+  `set-datasets` adds gets the list when all sections have the same one, and with different
+  lists that change is refused. A section with `quiesce_skip` and a `-q` in its `flags` is
+  refused by gen-cron, because that `-q` would still freeze the VM.
 - gen-cron, as a delegated account: a guest config it cannot read (`/etc/pve/qemu-server/ID.conf`,
   0640) is now reported as "not checked". Before, that VM was named as having no
   qemu-guest-agent, which was false.

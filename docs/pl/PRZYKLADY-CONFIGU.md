@@ -66,6 +66,8 @@ Gdy jeden dataset (np. rekursywne `rpool/data`) obejmuje kilka VM, a jednej nie 
 sekcja dostaje `quiesce_skip = 106` (numery VM, spacja albo przecinek). Ta VM nie jest zamrażana,
 pozostałe tak; jej dyski są w migawce spójne jak po awarii, z wyboru, więc bez `_crash_` i bez kodu 8.
 Ustawia to `zfs-backup.sh quiesce-skip NAZWA --vm=106 --yes` albo wiersz „Zamrażanie VM” w zmianie relacji.
+Tryb idzie w `quiesce =`: sekcja z `quiesce_skip` i z `-q` w `flags` jest odrzucana, bo to `-q`
+i tak zamroziłoby tę VM.
 
 Na zdalnym źródle szczebel z `quiesce`, w którego zakresie nie ma dysku gościa (`vm-N-disk-M`,
 `subvol-N-disk-M`), robi zwykłą migawkę i kończy się kodem 0, a konto nie potrzebuje do tego prawa

@@ -3227,7 +3227,10 @@ quiesce_parse_mode() {   # <raw -q value>
                 *::*|*[!0-9:]*) echo "Error: -q '$1' -- 'skip=' takes guest numbers separated by ':', e.g. skip=106:101." >&2; return 1 ;;
             esac
             case "$raw" in *skip=*|no|no,*) echo "Error: -q '$1' -- one 'skip=' list, last, after a mode that freezes." >&2; return 1 ;; esac
-            skip=" ${skip//:/ } " ;;
+            # B38 F2: canonical numbers -- 'skip=0106' is VM 106, the name guest_id reads.
+            local _id _n=""
+            for _id in ${skip//:/ }; do _n="$_n $((10#$_id))"; done
+            skip="$_n " ;;
         *skip=*) echo "Error: -q '$1' -- 'skip=' comes after the mode, e.g. auto,degrade,skip=106." >&2; return 1 ;;
     esac
     mode="$raw"
