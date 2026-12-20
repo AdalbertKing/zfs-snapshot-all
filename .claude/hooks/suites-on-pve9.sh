@@ -34,7 +34,9 @@ done
 # "Code edits through the Edit tool only" stood as text and was broken a third time on
 # 2026-11-28, about twenty times in one session. An inline program (python - <<, python -c)
 # that opens a file for writing is refused; reading with Python stays allowed.
-if printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])python3?[[:space:]]+(-[[:space:]]|-c[[:space:]])' \
+# E185 (2026-12-20): options before '-' or '-c' (`python -I -`, `python3 -u -I -c`) slipped past
+# the first form of this pattern; any run of short options is matched now.
+if printf '%s' "$cmd" | grep -Eq '(^|[;&|[:space:]])python3?([[:space:]]+-[A-Za-z]+)*[[:space:]]+(-[[:space:]]|-c[[:space:]])' \
    && printf '%s' "$cmd" | grep -Eq "open\\([^)]*,[[:space:]]*['\"][wa]"; then
     echo "REFUSED (rule R16.4, .claude/hooks/suites-on-pve9.sh): an inline Python program that writes a file. Edit code and text with the Edit tool (one exact replacement at a time); create a file with the Write tool." >&2
     exit 2
