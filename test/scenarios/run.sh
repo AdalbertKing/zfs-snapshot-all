@@ -711,6 +711,15 @@ zfs snapshot "$S16@C"
 "$SNAPGET" -v 1 -e "$S16" "$ROOT/s16dst" >>"$TMPD/s16.log" 2>&1
 _r16=$?
 check "run 2: the copy goes through" "0" "$_r16"
+# B38 F5: 4 failures in 30 runs on 192.168.28.92 since 2026-12-08 (rc 1, hold kept) left no
+# trace: the engine's log is in $TMPD, which goes. On a failure the evidence is printed here.
+if [ "$_r16" -ne 0 ]; then
+    echo "       S16 evidence: run-2 rc $_r16; engine log (last 25 lines):"
+    tail -25 "$TMPD/s16.log" 2>&1 | sed 's/^/         | /'
+    echo "       resume tokens: $(zfs get -H -r -o name,value receive_resume_token "$ROOT/s16dst" 2>&1 | grep -v '	-$' | tr '\n' ';')"
+    echo "       holds: $(zfs holds -H -r "$S16" 2>&1 | tr '\t\n' ' ;')"
+    echo "       left processes: $(pgrep -af 'zfs (send|recv|receive)' 2>/dev/null | tr '\n' ';')"
+fi
 check "...the hold left on the renamed snapshot is released (found by its GUID)" "0" \
       "$(zfs holds -H "$S16@recv-5252-1" 2>/dev/null | grep -c zfssnapall)"
 zfs destroy "$S16@recv-5252-1" 2>/dev/null
