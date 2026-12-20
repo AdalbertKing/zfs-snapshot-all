@@ -2623,6 +2623,28 @@ check "P11c quiesce_skip that is not guest numbers is refused" "1|1" \
 pl_conf "	quiesce_skip = 106"
 fo=$(for_run); frc=$?
 check "P11d quiesce_skip without a freezing mode: no -q" "0|0" "$frc|$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE ' -q( |$)')"
+# REV-20261220-B38 F2: a -q written in flags wins over 'quiesce', so a skip list next to it
+# would never reach the engine. Refused at render, whatever the spelling (separate, attached);
+# without a list the raw -q stays as it was (control).
+pl_conf "	flags        = -q auto
+	quiesce_skip = 106"
+fo=$(for_run); frc=$?
+check "P11e quiesce_skip next to a raw '-q auto' in flags is refused" "1|1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0)|$(printf '%s\n' "$fo" | grep -c 'next to a -q in flags')"
+pl_conf "	flags        = -qauto,strict
+	quiesce_skip = 106"
+fo=$(for_run); frc=$?
+check "P11f ...and next to an attached '-qauto,strict'" "1|1" \
+      "$([ "$frc" -ne 0 ] && echo 1 || echo 0)|$(printf '%s\n' "$fo" | grep -c 'next to a -q in flags')"
+pl_conf "	flags        = -q auto,strict"
+fo=$(for_run); frc=$?
+check "P11g control: a raw -q without quiesce_skip renders as before" "0|1" \
+      "$frc|$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE -- '-q auto,strict( |"|$)')"
+pl_conf "	quiesce      = auto
+	quiesce_skip = 0106 106"
+fo=$(PATH="$QA/bin:$PATH" QUIESCE_PVE_DIR="$QA/pve" for_run); frc=$?
+check "P11h '0106' is VM 106, once" "0|1" \
+      "$frc|$(printf '%s\n' "$fo" | grep 'snapget\.sh' | grep -cE -- '-q auto,skip=106( |"|$)')"
 # #P12 (2026-12-20): run as the delegated account the guest config is unreadable (0640
 # root:www-data); that VM was named as having no agent although it had one. Unreadable is now
 # "not checked", and only VMs whose config WAS read and lacks the agent are named.

@@ -9751,21 +9751,25 @@ else
     bad "gen-cron #189: resolve_monitor_since" "$r189g"
 fi
 # #P11/#D13 (2026-12-20): quiesce-skip writes quiesce_skip into every [dataset:]/[snaponly:]
-# section the relationship owns (never another's, never a prune); set-datasets copies it to a
-# section it adds, so the list stays relationship-wide.
-qs_fn=$(sed -n '/^relation_quiesce_headers() {/,/^}/p; /^update_section_field() {/,/^}/p; /^set_or_remove_section_field() {/,/^}/p; /^mv_preserving_mode() {/,/^}/p' "$ZFSBACKUP")
+# section the relationship owns (never another's, never a prune); set-datasets does not copy it
+# from the sibling's body (B38 F3) -- the install door's carry gives the added section the
+# relationship's one list, so the list stays relationship-wide.
+qs_fn=$(sed -n '/^relation_quiesce_headers() {/,/^}/p; /^update_section_field() {/,/^}/p; /^set_or_remove_section_field() {/,/^}/p; /^mv_preserving_mode() {/,/^}/p; /^quiesce_skip_carry() {/,/^}/p' "$ZFSBACKUP")
 cp "$SD/c.conf" "$SD/q.conf"
 gotqs=$(bash -c "$sd_fn
 $qs_fn
 relation_quiesce_headers '$SD/q.conf' so | cut -f1 | while IFS= read -r h; do set_or_remove_section_field '$SD/q.conf' \"\$h\" quiesce_skip '106' || exit 9; done
 printf 'hdd/vm-disks\tflat\nhdd/ct\tflat\n' > '$SD/so.tsv'
 relation_rewrite_sections '$SD/q.conf' so '$SD/so.tsv' 'hdd/ct' > '$SD/q2.conf' || exit 9
+[ \"\$(grep -c '^[[:space:]]*quiesce_skip' '$SD/q2.conf')\" = 0 ] || { echo 'rewrite copied quiesce_skip'; exit 9; }
+log() { :; }
+quiesce_skip_carry '$SD/q.conf' '$SD/q2.conf' || exit 9
 relation_quiesce_headers '$SD/q2.conf' so | tr '\t\n' '=;'; echo
 relation_quiesce_headers '$SD/q2.conf' bk | cut -f2 | tr -d '\n'" 2>&1)
 wantqs="[snaponly:acc@10.0.0.9:hdd/vm-disks]=106;[snaponly:acc@10.0.0.9:hdd/ct]=106;"
 if [ "$(printf '%s' "$gotqs" | head -1)" = "$wantqs" ] && [ -z "$(printf '%s\n' "$gotqs" | sed -n 2p)" ] \
    && [ "$(grep -c '^[[:space:]]*quiesce_skip' "$SD/q.conf")" = 1 ]; then
-    ok "quiesce-skip #P11: the list lands in the relationship's own sections only, and set-datasets carries it to an added one"
+    ok "quiesce-skip #P11: the list lands in the relationship's own sections only; set-datasets copies no list from the sibling, the carry gives the added section the one list"
 else
     bad "quiesce-skip #P11: sections" "got: $gotqs" "want: $wantqs" "$(grep -n quiesce_skip "$SD/q.conf" "$SD/q2.conf")"
 fi
@@ -9785,6 +9789,35 @@ if [ "$gotqc" = "106|" ] && [ "$(grep -c '^[[:space:]]*quiesce_skip' "$SD/qc1.co
     ok "quiesce-skip #P11: a rewrite that lost the list gets it back from the installed config (only that relationship's sections); quiesce-skip itself may clear it"
 else
     bad "quiesce-skip #P11: carry" "got: $gotqc" "$(grep -n quiesce_skip "$SD/qc1.conf" "$SD/qc2.conf")"
+fi
+# REV-20261220-B38 F3 (Reviewer's three reproductions, plus the controls): the carry is per
+# section -- different lists stay different, a section without one stays without, a read
+# failure is rc 1 (nothing installed); a new section gets the list only when it is one list,
+# with different lists it is refused; quiesce-skip itself (QSKIP_NO_CARRY=1) clears.
+f3=$(bash -c "$qs_fn
+log() { :; }
+d='$SD/f3'; mkdir -p \"\$d\"
+printf '[dataset:rpool/a]\n\tpair_label = r\n\tquiesce_skip = 106\n\n[dataset:rpool/b]\n\tpair_label = r\n\tquiesce_skip = 101\n' > \"\$d/old\"
+printf '[dataset:rpool/a]\n\tpair_label = r\n\n[dataset:rpool/b]\n\tpair_label = r\n' > \"\$d/new\"
+quiesce_skip_carry \"\$d/old\" \"\$d/new\"; printf 'r1=%s ' \$?; relation_quiesce_headers \"\$d/new\" r | cut -f2 | paste -sd, -
+printf '[dataset:rpool/a]\n\tpair_label = r\n\tquiesce_skip = 106\n\n[dataset:rpool/b]\n\tpair_label = r\n' > \"\$d/old\"
+cp \"\$d/old\" \"\$d/new\"; quiesce_skip_carry \"\$d/old\" \"\$d/new\"; printf 'r2=%s ' \$?; relation_quiesce_headers \"\$d/new\" r | cut -f2 | paste -sd, -
+printf '[dataset:rpool/a]\n\tpair_label = r\n' > \"\$d/new\"
+awk() { return 2; }
+quiesce_skip_carry \"\$d/old\" \"\$d/new\" 2>/dev/null; printf 'r3=%s ' \$?; grep -c quiesce_skip \"\$d/new\"; unset -f awk
+printf '[dataset:rpool/a]\n\tpair_label = r\n\n[dataset:rpool/c]\n\tpair_label = r\n' > \"\$d/new\"
+quiesce_skip_carry \"\$d/old\" \"\$d/new\" 2>/dev/null; printf 'r4=%s ' \$?; grep -c quiesce_skip \"\$d/new\"
+printf '[dataset:rpool/a]\n\tpair_label = r\n\tquiesce_skip = 106\n\n[dataset:rpool/b]\n\tpair_label = r\n\tquiesce_skip = 106\n' > \"\$d/old\"
+printf '[dataset:rpool/a]\n\tpair_label = r\n\n[dataset:rpool/c]\n\tpair_label = r\n' > \"\$d/new\"
+quiesce_skip_carry \"\$d/old\" \"\$d/new\"; printf 'r5=%s ' \$?; relation_quiesce_headers \"\$d/new\" r | cut -f2 | paste -sd, -
+printf '[dataset:rpool/a]\n\tpair_label = r\n\n[dataset:rpool/b]\n\tpair_label = r\n' > \"\$d/new\"
+QSKIP_NO_CARRY=1 quiesce_skip_carry \"\$d/old\" \"\$d/new\"; printf 'r6=%s ' \$?; grep -c quiesce_skip \"\$d/new\"
+" 2>&1 | tr '\n' ' ')
+wantf3="r1=0 106,101 r2=0 106, r3=1 0 r4=1 0 r5=0 106,106 r6=0 0 "
+if [ "$f3" = "$wantf3" ]; then
+    ok "quiesce-skip B38 F3: carry per section (lists kept apart, none stays none), read failure refused, new section only from one list, mixed + new refused, explicit clear"
+else
+    bad "quiesce-skip B38 F3: carry" "got:  $f3" "want: $wantf3"
 fi
 out=$(bash "$ZFSBACKUP" quiesce-skip r 2>&1); rc=$?
 out2=$(bash "$ZFSBACKUP" quiesce-skip r --vm=10a 2>&1); rc2=$?

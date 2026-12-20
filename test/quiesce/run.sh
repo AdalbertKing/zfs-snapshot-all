@@ -2066,7 +2066,8 @@ check "W5: run thawed, then killed -9 -> the deadman thaws nothing (control)" ""
 # The list rides on -q as ',skip=ID:ID'; the skipped guest is not frozen (local and remote), the
 # others are, and the run is neither degraded nor refused.
 p11=""
-for v in 'auto,degrade,skip=106|auto 1 [ 106 ]' 'agent,strict,skip=101:106|agent 0 [ 101 106 ]' 'auto|auto 1 []'; do
+# B38 F2: 'skip=0106' is VM 106 -- the engine reads canonical numbers, as gen-cron writes them.
+for v in 'auto,degrade,skip=106|auto 1 [ 106 ]' 'agent,strict,skip=101:106|agent 0 [ 101 106 ]' 'auto|auto 1 []' 'auto,skip=0106:00101|auto 1 [ 106 101 ]'; do
     QUIESCE_SKIP=X; quiesce_parse_mode "${v%%|*}" 2>/dev/null || { p11="$p11 refused:${v%%|*}"; continue; }
     [ "$QUIESCE_MODE $QUIESCE_DEGRADE [$QUIESCE_SKIP]" = "${v#*|}" ] || p11="$p11 ${v%%|*}=>$QUIESCE_MODE $QUIESCE_DEGRADE [$QUIESCE_SKIP]"
 done
