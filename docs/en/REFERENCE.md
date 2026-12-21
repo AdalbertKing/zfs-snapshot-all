@@ -1540,7 +1540,7 @@ config of its own has nothing to watch: exit 0, no mail.
 Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout and changed by
 a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (written by `growth-known add`, below). Before it alarms on a local zvol `vm-<id>-disk-<n>` that is a disk of a Windows VM
-running on this host (`qm config` and `pvesm path`), the guard reads the guest's event log through the QEMU guest agent (`qm guest exec`,
+running on this host (`qm config` and `pvesm path`), the guard asks the guest (its event log, or for `win-dir` its directories) through the QEMU guest agent (`qm guest exec`,
 read only) for the pair's window. Each line of the file names one check: `win-event` (any of the
 listed events of one log and provider), `win-update-kb` (a Windows Update install, event 19,
 whose title names a KB number, minus the listed services and KBs; the shipped `win-update` leaves
@@ -1548,7 +1548,7 @@ out Store apps and three frequent small updates: Defender definitions, the remov
 Defender platform) or `win-dir` (a directory matching the given guest path, with `*` and `?`,
 created in the pair's window; the shipped `edge-update` is a new Microsoft Edge version
 directory, cap 6144 MiB, no floor of new data, since Edge rewrites its files in place as
-encryption does). Such an event in the window is a correlation, not proof of
+encryption does). Such an event or directory in the window is a correlation, not proof of
 what wrote the data; it counts only from a completed guest command that exited 0, its answer read
 as one complete JSON document by `python3` (without `python3` nothing is proved). A cause found
 there with the increment under its cap

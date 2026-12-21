@@ -8,7 +8,7 @@ when they change how the tool is used.
 
 ### Growth guard: a Microsoft Edge update is a known cause (#260)
 
-- New check kind `win-dir` in `hostscripts/growth-known.tsv`: proved when a directory matching
+- New check kind `win-dir` for the known causes (`hostscripts/growth-known.tsv`): proved when a directory matching
   an absolute guest path (wildcards `*` and `?` only) was created between the two snapshots of
   the pair, read through the QEMU guest agent like the other checks. A path with a quote, `$`,
   brackets, a backquote, `;`, `|` or no drive letter is a bad line and never reaches the guest.
