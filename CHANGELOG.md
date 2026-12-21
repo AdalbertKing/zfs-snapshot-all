@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.73] — 2026-12-21
+
 ### Freezing: one VM of a dataset left unfrozen; a false agent warning; a dropped connection retried (#P11, #D13, #P12, #M1)
 
 - New `zfs-backup.sh quiesce-skip NAME --vm=ID[,ID...] | --none [--yes] | --show`, and the

@@ -1156,3 +1156,7 @@ Słowo właściciela 20.12: „Zrób #P11, #D13, #P12 i #M1 jedną paczką”. Z
 ## 2026-12-20 -- odczyt `zpool` dozwolony w regułach sesji
 
 Słowo właściciela 20.12: „Pusta lista napraw, wyjątek na zpool” i „przenieś zmianę settings.json do osobnego PR”. W `.claude/settings.json` szerokie blokady `zpool *` (lokalnie, przez plink i ssh) zastępuje 25 blokad poleceń zmieniających pulę (`*zpool <podkomenda>*`). Odczyt (`status`, `list`, `get`, `iostat`, `history`, `events` bez `-c`) jest dozwolony, żeby przegląd floty i sesje firm widziały stan pul i scrubu. `zpool scrub` zostaje zablokowany. Sprawdzone 20.12 na PAGOK: `zpool status -x` przechodzi, a `plink ... 'echo; zpool export ...'` jest odrzucany.
+
+## 2026-12-21 -- wydanie 1.0.73 (REV-20261220-B38)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B38 db551d3c (#1788). Wydanie niesie wyłączenie zamrażania wybranej VM w relacji obejmującej kilka VM (`quiesce_skip`, `quiesce-skip`, #P11, #D13), poprawne ostrzeżenie o agencie przy nieczytelnym configu gościa (#P12) i ponowienie zerwanego połączenia przy sprawdzaniu machine-id (#M1).
