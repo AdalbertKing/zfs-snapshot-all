@@ -3965,6 +3965,76 @@ if [ "$gw_rc" -eq 1 ] && grep -q 'PODEJRZANY PRZYROST danych na źródle zfsback
 else
     bad "growth-guard U172: zdalne zrodlo" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -8)" "$(head -3 "$gw_dir/ssh" 2>/dev/null)"
 fi
+# #M2 (owner 2026-12-21): an hours entry for a remote source's dataset, named as pairs.tsv
+# names it (ACCOUNT@HOST:DATASET); add and diagnose reach the source only through the
+# relation of this host's configs, with its ssh options.
+gw_m2l="$gw_dir/conf/m2.local.tsv"; gw_m2x="$(date -d '+5 days' +%F)"
+gw_m2() {   # [env...] -- one guard run with the local file $gw_m2l
+    rm -f "$gw_dir/ssh"
+    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="$gw_dir/m2-none.tsv" ZFS_GROWTH_KNOWN_LOCAL="$gw_m2l"; gw_run on ${GW_M2_ARGS:-} ); gw_rc=$?
+}
+printf 'm2-bim\tdataset-hours\tzfsbackup-pve1@pve0:rp/v|00-24\t4096\tkopie BIM\t-\t%s\n' "$gw_m2x" > "$gw_m2l"; chmod 644 "$gw_m2l"
+gw_m2
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] \
+   && grep -q 'znana przyczyna, bez alarmu: zfsbackup-pve1@pve0:rp/v (relacja rel1): przyrost 2000 MiB.*m2-bim -- kopie BIM, para w godzinach 00-24, przyrost poniżej pułapu 4096 MiB, wpis lokalny' "$gw_dir/out" \
+   && grep -q 'zfsbackup-pve1@pve0:rp/v.*m2-bim' "$gw_dir/state/known"; then
+    ok "growth-guard #M2: an hours entry named zfsbackup-pve1@pve0:rp/v proves the remote source's pair under its cap -- no mail, log line, state/known"
+else
+    bad "growth-guard #M2: remote hours entry" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -8)"
+fi
+printf 'm2-bim\tdataset-hours\tzfsbackup-pve1@pve0:rp/v|00-24\t1000\tkopie BIM\t-\t%s\n' "$gw_m2x" > "$gw_m2l"
+gw_m2
+if [ "$gw_rc" -eq 1 ] && grep -q 'zfsbackup-pve1@pve0:rp/v (relacja rel1): przyrost 2000 MiB.*m2-bim: para w godzinach 00-24 (kopie BIM), ale przyrost ponad pułap 1000 MiB' "$gw_dir/mail"; then
+    ok "growth-guard #M2: the remote pair over the entry's cap -- the alarm goes out and says so"
+else
+    bad "growth-guard #M2: remote over cap" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -8)"
+fi
+printf 'm2-bim\tdataset-hours\trp/v|00-24\t4096\tkopie BIM\t-\t%s\n' "$gw_m2x" > "$gw_m2l"
+gw_m2
+if [ "$gw_rc" -eq 1 ] && grep -q 'PODEJRZANY PRZYROST danych na źródle zfsbackup-pve1@pve0:rp/v' "$gw_dir/mail" && ! grep -q 'znana przyczyna' "$gw_dir/out"; then
+    ok "growth-guard #M2: an entry for the bare name rp/v (this host's) does not cover the source's rp/v -- alarm"
+else
+    bad "growth-guard #M2: bare name" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -8)"
+fi
+rm -f "$gw_m2l"
+GW_M2_ARGS="--known-add m2-add --dataset=zfsbackup-pve1@pve0:rp/v --hours=00-24 --cap=3000 --why=BIM" gw_m2
+if [ "$gw_rc" -eq 0 ] && grep -q "^m2-add	dataset-hours	zfsbackup-pve1@pve0:rp/v|00-24	3000	BIM	-	" "$gw_m2l" \
+   && grep -q -- "-o IdentitiesOnly=yes -i /k/id -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/k/kh -p 2222 .*BatchMode=yes.* zfsbackup-pve1@pve0 zfs 'list' '-H' '-o' 'name' 'rp/v'" "$gw_dir/ssh" \
+   && grep -q 'wpis tylko lokalny' "$gw_dir/out"; then
+    ok "growth-guard #M2: add --dataset=zfsbackup-pve1@pve0:rp/v checks the dataset on the source through the relation's ssh options (key, known_hosts, port) and writes the local entry"
+else
+    bad "growth-guard #M2: add remote" "rc=$gw_rc" "$(cat "$gw_dir/out" "$gw_m2l" "$gw_dir/ssh" 2>/dev/null | head -8)"
+fi
+GW_M2_ARGS="--diagnose zfsbackup-pve1@pve0:rp/v@s5" gw_m2
+if [ "$gw_rc" -eq 0 ] && grep -qxF 'para: zfsbackup-pve1@pve0:rp/v@s4 -> zfsbackup-pve1@pve0:rp/v@s5' "$gw_dir/out" \
+   && grep -q 'przyrost: 2000 MiB' "$gw_dir/out" && grep -q 'm2-add (lokalny, BIM, ważny do .*): POTWIERDZONA, para w godzinach 00-24, przyrost poniżej pułapu 3000 MiB -- bez alarmu' "$gw_dir/out" \
+   && grep -q 'dataset źródła zdalnego' "$gw_dir/out" && grep -q "zfsbackup-pve1@pve0 zfs 'send' '-nP' '-i' 'rp/v@s4' 'rp/v@s5'" "$gw_dir/ssh" \
+   && ! grep -q 'trailing slash' "$gw_dir/out"; then
+    ok "growth-guard #M2: diagnose zfsbackup-pve1@pve0:rp/v@s5 reads the pair on the source through the relation and judges the hours entry (proved, under the cap)"
+else
+    bad "growth-guard #M2: diagnose remote" "rc=$gw_rc" "$(cat "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -12)"
+fi
+cp "$gw_m2l" "$gw_dir/m2.before"
+gw_m2n=0
+for gw_p in "zfsbackup-pve1@other:rp/v" "zfsbackup-pve1@pve0:rp/w" "-oProxyCommand=x@pve0:rp/v" "zfsbackup-pve1@pve0:rp/v'x"; do
+    gw_m2n=$((gw_m2n + 1))
+    GW_M2_ARGS="--known-add m2-bad$gw_m2n --dataset=$gw_p --hours=02-06 --cap=3000 --why=BIM" gw_m2
+    if [ "$gw_rc" -eq 2 ] && grep -q '^ODMOWA' "$gw_dir/out" && cmp -s "$gw_m2l" "$gw_dir/m2.before" \
+       && ! grep -q -e 'other' -e 'ProxyCommand' -e "rp/v'x" "$gw_dir/ssh" 2>/dev/null; then
+        ok "growth-guard #M2: add --dataset=$gw_p refused (no relation, outside its root, or a bad name) -- no ssh to it, local file unchanged"
+    else
+        bad "growth-guard #M2: add $gw_p" "rc=$gw_rc" "$(cat "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -6)"
+    fi
+done
+for gw_p in "zfsbackup-pve1@other:rp/v@s5" "zfsbackup-pve1@pve0:rp/v@s5'x"; do
+    GW_M2_ARGS="--diagnose $gw_p" gw_m2
+    if [ "$gw_rc" -eq 2 ] && ! grep -q -e 'other' -e "s5'x" "$gw_dir/ssh" 2>/dev/null; then
+        ok "growth-guard #M2: diagnose $gw_p refused before any ssh"
+    else
+        bad "growth-guard #M2: diagnose $gw_p" "rc=$gw_rc" "$(cat "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -6)"
+    fi
+done
+rm -f "$gw_m2l"
 mv "$gw_dir/cron/root.u172" "$gw_dir/cron/root"; rm -f "$gw_dir/bin/ssh"
 gw_data 2000 2000
 GW_LOCK="$gw_dir/nie-ma/g.lock" gw_run on; gw_rc=$?
