@@ -310,9 +310,13 @@ known_valid() {
     # dataset-hours (REV-20261217-B31, owner 2026-12-17): DATASET|HH-HH, a pair of that dataset
     # lying wholly inside those hours (local time, one day, start < end) under the cap. Local only.
     local dh='^[A-Za-z0-9_.:/-]{1,200}\|([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$'
+    # win-dir (#260, owner 2026-12-21): an absolute guest path, "*" and "?" the only wildcards,
+    # proved by a DIRECTORY it matches created in the pair's window. It goes into a
+    # single-quoted PowerShell string: no quote, "$", "[", "]", backquote or separator here.
+    local wd='^[A-Za-z]:\\[A-Za-z0-9 _.()*?\\-]{1,200}$'
     [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$4" =~ ^[0-9]{1,7}$ \
        && ( ( "$2" == win-event && "$3" =~ $ev ) || ( "$2" == win-update-kb && "$3" =~ $kb ) \
-            || ( "$2" == dataset-hours && "$3" =~ $dh ) ) \
+            || ( "$2" == dataset-hours && "$3" =~ $dh ) || ( "$2" == win-dir && "$3" =~ $wd ) ) \
        && "$5" =~ ^[^[:cntrl:]]{1,120}$ && "$mn" =~ ^(-|[0-9]{1,3})$ && "$ex" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
     [ "$mn" = - ] || [ "$mn" -le 100 ] || return 1
     if [ "$2" = dataset-hours ]; then
@@ -453,6 +457,12 @@ cause_count() {
         # 11 guest: 0 the title (in the guest's language; the KB number is not), 3 the service.
         IFS='|' read -r svc kbs <<< "$5"
         guest_ps "$1" "$(ps_window "$2" "$3")\$xs=$(ps_list "$svc");\$xk=$(ps_list "$kbs");\$n=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WindowsUpdateClient';Id=19;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue | Where-Object { \$k=[regex]::Match([string]\$_.Properties[0].Value,'KB[0-9]+').Value; \$k -ne '' -and \$xk -notcontains \$k -and \$xs -notcontains ([string]\$_.Properties[3].Value) }).Count;Write-Output ('KNOWN='+\$n)"
+    elif [ "$4" = win-dir ]; then
+        # Directories the path matches, created in the window (#260). Measured on a Windows 10
+        # host, 2026-12-21: the Edge update to 159.0.4402.72 created Edge\Application\159.0.4402.72
+        # and EdgeWebView\Application\159.0.4402.72 at the time it wrote them; the folders it only
+        # rewrites (SetupMetrics, PlatformExperiencesHelper) keep their creation time. Compared in UTC.
+        guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-Item -Path '$5' -Force -ErrorAction SilentlyContinue | Where-Object { \$_.PSIsContainer -and \$_.CreationTimeUtc -ge \$s.ToUniversalTime() -and \$_.CreationTimeUtc -le \$e.ToUniversalTime() }).Count;Write-Output ('KNOWN='+\$n)"
     else
         IFS='|' read -r log prov ids <<< "$5"
         guest_ps "$1" "$(ps_window "$2" "$3")\$n=@(Get-WinEvent -FilterHashtable @{LogName='$log';ProviderName='$prov';Id=$ids;StartTime=\$s;EndTime=\$e} -ErrorAction SilentlyContinue).Count;Write-Output ('KNOWN='+\$n)"
@@ -492,7 +502,7 @@ dh_match() {
     return 2
 }
 known_check() {
-    local dsn="$1" t0="$2" t1="$3" L="$4" dlr="${5:--}" src id_ c arg cap why mn ex p isvm=0 vm=-1 dhn=""
+    local dsn="$1" t0="$2" t1="$3" L="$4" dlr="${5:--}" src id_ c arg cap why mn ex p what isvm=0 vm=-1 dhn=""
     KC_WHY=""; KC_NOTE=""; KC_CAP=""; KC_MN=""; KC_NOVM=0
     [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] && isvm=1
     known_load
@@ -538,11 +548,12 @@ known_check() {
             KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: brak odpowiedzi z VM $KV_ID ($KQ_OUT)"; continue
         fi
         if [ "$KQ_N" -eq 0 ]; then KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: nie ($why)"; continue; fi
+        what="zdarzeń"; [ "$c" = win-dir ] && what="nowych katalogów"
         if [ "$L" -gt $((cap * 1048576)) ]; then
-            KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: TAK ($why, $KQ_N zdarzeń), ale przyrost ponad pułap $cap MiB"; continue
+            KC_NOTE="${KC_NOTE:+$KC_NOTE; }$id_: TAK ($why, $KQ_N $what), ale przyrost ponad pułap $cap MiB"; continue
         fi
         KC_CAP="$cap"; KC_MN="$mn"
-        KC_WHY="$id_ -- $why, VM $KV_ID, $KQ_N zdarzeń w oknie pary, przyrost poniżej pułapu $cap MiB$([ "$src" = lokalny ] && echo ', wpis lokalny')"
+        KC_WHY="$id_ -- $why, VM $KV_ID, $KQ_N $what w oknie pary, przyrost poniżej pułapu $cap MiB$([ "$src" = lokalny ] && echo ', wpis lokalny')"
         return 0
     done < "$WORK/kl"
     # A VM zvol that is no disk of a running Windows VM here: KC_NOVM=1 -- on a collector, a

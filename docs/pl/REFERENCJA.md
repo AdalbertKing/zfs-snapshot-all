@@ -1559,12 +1559,15 @@ opcjami, z którymi łączy się ta linia, i progami `[growth]` kolektora; temat
 Znane przyczyny: `hostscripts/growth-known.tsv`, czytany z zainstalowanego checkoutu i
 zmieniany wydaniem, razem z własnym plikiem hosta `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (pisze go `growth-known add`, niżej). Strażnik może alarmować o lokalnym zvolu `vm-<id>-disk-<n>`, który
-jest dyskiem VM z Windows działającej na tym hoście (`qm config` i `pvesm path`). Przed takim alarmem czyta dziennik zdarzeń gościa w oknie
+jest dyskiem VM z Windows działającej na tym hoście (`qm config` i `pvesm path`). Przed takim alarmem pyta gościa (jego dziennik zdarzeń, a dla `win-dir` jego katalogi) w oknie
 pary migawek, przez agenta QEMU (`qm guest exec`, tylko odczyt). Każda linia pliku to jedno
-sprawdzenie: `win-event` (któreś z podanych zdarzeń jednego dziennika i dostawcy) albo
+sprawdzenie: `win-event` (któreś z podanych zdarzeń jednego dziennika i dostawcy),
 `win-update-kb` (instalacja Windows Update, zdarzenie 19, z numerem KB w tytule, bez podanych
 usług i KB; dostarczany `win-update` pomija aplikacje ze Sklepu i trzy częste drobne aktualizacje:
-definicje Defendera, narzędzie do usuwania złośliwego oprogramowania, platformę Defendera). Takie zdarzenie w oknie to zbieżność w
+definicje Defendera, narzędzie do usuwania złośliwego oprogramowania, platformę Defendera) albo
+`win-dir` (katalog pasujący do podanej ścieżki gościa, z `*` i `?`, utworzony w oknie pary;
+dostarczany `edge-update` to nowy katalog wersji Microsoft Edge, pułap 6144 MiB, bez progu nowych
+danych, bo Edge nadpisuje pliki w miejscu jak szyfrowanie). Takie zdarzenie lub katalog w oknie to zbieżność w
 czasie, nie dowód, co zapisało dane; liczy się tylko z zakończonego polecenia gościa z kodem 0,
 a jego odpowiedź czyta `python3` jako jeden pełny dokument JSON (bez `python3` nic nie jest
 potwierdzone).

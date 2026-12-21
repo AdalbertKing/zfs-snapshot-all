@@ -1160,3 +1160,7 @@ Słowo właściciela 20.12: „Pusta lista napraw, wyjątek na zpool” i „prz
 ## 2026-12-21 -- wydanie 1.0.73 (REV-20261220-B38)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B38 db551d3c (#1788). Wydanie niesie wyłączenie zamrażania wybranej VM w relacji obejmującej kilka VM (`quiesce_skip`, `quiesce-skip`, #P11, #D13), poprawne ostrzeżenie o agencie przy nieczytelnym configu gościa (#P12) i ponowienie zerwanego połączenia przy sprawdzaniu machine-id (#M1).
+
+## 2026-12-21 -- #260: aktualizacja Microsoft Edge jako znana przyczyna strażnika przyrostu (REV-20261221-B39)
+
+Słowo właściciela 21.12: „Tak, rób #260”, na kształt zaproponowany przez dewelopera: nowy rodzaj sprawdzenia `win-dir` (katalog wersji Edge pod `C:\Program Files (x86)\Microsoft\Edge*\Application`, utworzony w oknie pary, odczyt przez agenta QEMU), wpis `edge-update` z pułapem 6144 MiB i bez `min_new_pct`. Ryzyko przyjęte z kształtem: szyfrowanie w oknie aktualizacji Edge i poniżej pułapu nie daje alarmu.

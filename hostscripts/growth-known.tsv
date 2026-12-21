@@ -10,6 +10,8 @@
 #   proved when the guest logged a Windows Update install (event 19) whose title names a KB
 #   that is not listed, from a service that is not listed (the KB number is the same in every
 #   language; the title is not).
+#   check win-dir (#260): argument = an absolute guest path, "*" and "?" the only wildcards;
+#   proved when a DIRECTORY it matches was created between the two snapshots of the pair.
 #   cap_MiB: above it the alarm goes out even with the cause proved.
 #   min_new_pct (optional, "-" or absent = none): the least share of NEW logical data in the
 #   increment (logicalreferenced, #52); below it, or unmeasured, the cause is not proved.
@@ -28,4 +30,13 @@
 # KB5143579, KB5137299, KB5135566 once each, from service 8b24b027-..., not from 9482f4b4-...
 # (Windows Update): a filter on that one service would have missed them. Listed out: the Store
 # service and the three small KBs. Left: the OS updates.
+# edge-update (#260, owner 2026-12-21): the Microsoft Edge update to 159.0.4402.72 raised false
+# alarms on three Windows guests at once (2026-12-19/20, 1.9 to 3.6 GiB in one pair). Edge
+# rewrites its files in place: logicalreferenced grew about 0 %, so no min_new_pct tells it from
+# in-place encryption, and one guest logged no AppX or MsiInstaller event for it. Both updates
+# measured on a Windows 10 host (2026-12-21: 159.0.4402.55 and .72) created a new version
+# directory (Edge\Application\<version>, EdgeWebView\Application\<version>) when they wrote it.
+# Cap 6144 MiB, no min_new_pct: encryption that falls in the window of an Edge update and stays
+# under the cap sends no alarm (owner's choice).
 win-update	win-update-kb	855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830,KB4052623	4096	aktualizacja Windows (instalacja KB)	40
+edge-update	win-dir	C:\Program Files (x86)\Microsoft\Edge*\Application\*.*.*.*	6144	aktualizacja Microsoft Edge (nowy katalog wersji)	-

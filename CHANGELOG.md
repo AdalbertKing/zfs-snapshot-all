@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Growth guard: a Microsoft Edge update is a known cause (#260)
+
+- New check kind `win-dir` for the known causes (`hostscripts/growth-known.tsv`): proved when a directory matching
+  an absolute guest path (wildcards `*` and `?` only) was created between the two snapshots of
+  the pair, read through the QEMU guest agent like the other checks. A path with a quote, `$`,
+  brackets, a backquote, `;`, `|` or no drive letter is a bad line and never reaches the guest.
+- Shipped entry `edge-update`: a new version directory under
+  `C:\Program Files (x86)\Microsoft\Edge*\Application\`, cap 6144 MiB, no floor of new data. The
+  Edge update to 159.0.4402.72 raised false alarms on three Windows guests at once; Edge rewrites
+  its files in place, so the share of new data does not tell it from encryption, and one guest
+  logged no install event. Remaining risk, the owner's choice: encryption within the window of
+  an Edge update and under 6144 MiB sends no alarm.
+
 ## [1.0.73] — 2026-12-21
 
 ### Freezing: one VM of a dataset left unfrozen; a false agent warning; a dropped connection retried (#P11, #D13, #P12, #M1)
