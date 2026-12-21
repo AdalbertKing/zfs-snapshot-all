@@ -4366,8 +4366,9 @@ rm -f "$GW_LOCAL"
 rm -f "$GW_LOCAL"
 GW_KNOWN="$HS/growth-known.tsv" gw_v --known-list
 if [ "$gw_rc" -eq 0 ] && ! grep -q 'UWAGA' "$gw_dir/out" \
-   && grep -qxF "$(printf 'repo\twin-update\twin-update-kb\t855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830,KB4052623\t4096\taktualizacja Windows (instalacja KB)\t40\t-')" "$gw_dir/out"; then
-    ok "growth-known.tsv as shipped: every line valid, win-update is the KB check (Store and three small KBs out) and needs at least 40% new data"
+   && grep -qxF "$(printf 'repo\twin-update\twin-update-kb\t855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830,KB4052623\t4096\taktualizacja Windows (instalacja KB)\t40\t-')" "$gw_dir/out" \
+   && grep -qxF "$(printf 'repo\tedge-update\twin-dir\t%s\t6144\taktualizacja Microsoft Edge (nowy katalog wersji)\t-\t-' 'C:\Program Files (x86)\Microsoft\Edge*\Application\*.*.*.*')" "$gw_dir/out"; then
+    ok "growth-known.tsv as shipped: every line valid, win-update is the KB check (Store and three small KBs out) and needs at least 40% new data; edge-update (#260) is the Edge version directory, cap 6144 MiB, no floor"
 else
     bad "growth-known.tsv as shipped" "rc=$gw_rc" "$(cat "$gw_dir/out")"
 fi
@@ -4398,6 +4399,35 @@ else
 fi
 printf 'kb\twin-update-kb\tSystem|Microsoft-Windows-WindowsUpdateClient|19\t4096\taktualizacja KB\n' > "$gw_dir/known-kbx.tsv"
 gw_a5_alarm "win-update-kb with a win-event argument" "zła linia 'kb'" GW_KNOWN="$gw_dir/known-kbx.tsv"
+# #260 (owner 2026-12-21): win-dir asks the guest for DIRECTORIES the path matches, created in
+# the pair's window (an Edge update creates Edge\Application\<version>); the path reaches
+# PowerShell as one single-quoted string, wildcards "*" and "?" only.
+gw_edge='C:\Program Files (x86)\Microsoft\Edge*\Application\*.*.*.*'
+printf '%s\t%s\t%s\t%s\t%s\n' edge win-dir "$gw_edge" 6144 'aktualizacja Edge' > "$gw_dir/known-dir.tsv"
+gw_a5 GW_KNOWN="$gw_dir/known-dir.tsv"
+if [ "$gw_rc" -eq 1 ] && ! grep -q 'vm-105' "$gw_dir/mail" \
+   && grep -q 'znana przyczyna, bez alarmu: tank/vm-105-disk-0.*edge -- aktualizacja Edge, VM 105, 3 nowych katalogów w oknie pary' "$gw_dir/out" \
+   && grep -qF "FromUnixTimeSeconds(14400)" "$gw_dir/qmcalls" && grep -qF "FromUnixTimeSeconds(18000)" "$gw_dir/qmcalls" \
+   && grep -qF "\$n=@(Get-Item -Path '$gw_edge' -Force -ErrorAction SilentlyContinue | Where-Object { \$_.PSIsContainer -and \$_.CreationTimeUtc -ge \$s.ToUniversalTime() -and \$_.CreationTimeUtc -le \$e.ToUniversalTime() }).Count;Write-Output ('KNOWN='+\$n)" "$gw_dir/qmcalls" \
+   && ! grep 'guest exec' "$gw_dir/qmcalls" | grep -q '"'; then
+    ok "growth-guard #260 win-dir: a directory matching the Edge path created in the window (single-quoted path, UTC, directories only) -- proved, no mail"
+else
+    bad "growth-guard #260 win-dir" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/qmcalls" 2>/dev/null)"
+fi
+gw_a5_alarm "win-dir, no new directory in the window" 'edge: nie (aktualizacja Edge)' GW_KNOWN="$gw_dir/known-dir.tsv" GW_QM_N=0
+printf '%s\t%s\t%s\t%s\t%s\n' edge win-dir "$gw_edge" 1000 'aktualizacja Edge' > "$gw_dir/known-dircap.tsv"
+gw_a5_alarm "win-dir proved but over the cap (2000 > 1000 MiB)" 'edge: TAK (aktualizacja Edge, 3 nowych katalogów), ale przyrost ponad pułap 1000 MiB' GW_KNOWN="$gw_dir/known-dircap.tsv"
+gw_n=0
+for gw_p in "C:\\x');Remove-Item y;('" 'C:\a$b' 'C:\a[1]' 'Program Files\Microsoft' 'C:\a`b' 'C:\a;b' 'C:/Program Files' 'C:\'; do
+    gw_n=$((gw_n + 1))
+    printf '%s\t%s\t%s\t%s\t%s\n' edge win-dir "$gw_p" 6144 'aktualizacja Edge' > "$gw_dir/known-dirbad$gw_n.tsv"
+    gw_a5_alarm "win-dir with a bad path ($gw_p)" "zła linia 'edge'" GW_KNOWN="$gw_dir/known-dirbad$gw_n.tsv"
+    if [ ! -s "$gw_dir/qmcalls" ] || ! grep -q 'guest exec' "$gw_dir/qmcalls"; then
+        ok "growth-guard #260 win-dir: the bad path ($gw_p) never reaches the guest"
+    else
+        bad "growth-guard #260 win-dir: bad path reached the guest ($gw_p)" "$(cat "$gw_dir/qmcalls")"
+    fi
+done
 # Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;
 # in-place encryption rewrites (#52). 40%: +1000 MiB of 2000 (50%) proves; +0 or unmeasured
 # does not, and then the guest is not even asked.
