@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.75] — 2026-12-21
+
 ### Growth guard: hours entries for a remote source's dataset (#M2)
 
 - A "snapshots on the source only" relation names its source's dataset `ACCOUNT@HOST:DATASET`

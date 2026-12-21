@@ -1172,3 +1172,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-21 -- #M2: wpis godzin strażnika przyrostu dla datasetu źródła zdalnego (REV-20261221-B40)
 
 Słowo właściciela 21.12: „Zrób #M2”. Zgłoszenie z sesji floty: na kolektorze z relacją „tylko migawki na źródle” nie da się dodać wyjątku dla datasetu źródła, bo `growth-known add --dataset` i `diagnose` znają tylko datasety tego hosta, a para zdalna nie była sprawdzana. Wpis godzin (lokalny, z pułapem i datą ważności) przyjmuje teraz nazwę `KONTO@HOST:DATASET`, tak jak w `pairs.tsv`. Źródło jest czytane tylko przez relację z configów tego hosta.
+
+## 2026-12-21 -- wydanie 1.0.75 (REV-20261221-B40)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B40 09925a10 (#1794). Wydanie niesie wpis godzin strażnika przyrostu dla datasetu źródła zdalnego (`KONTO@HOST:DATASET`, #M2).
