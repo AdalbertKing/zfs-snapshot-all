@@ -71,6 +71,8 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
   (blokada celu pvesr; poprawka silnika wydana w 1.0.32). Sprzątanie `@recv-…` w tym odświeżeniu niesprawdzone.
 - Site-B 2026-12-02: `rpool/data` wyjęte ze źródeł repliki `weekly-rotate` (za zgodą właściciela, #46c). Stare
   `replica/rpool/data` (565G) zostaje na nośniku do osobnej zgody. Pierwszy bieg po zmianie (22:00) nieodczytany.
+- scenarios S16 niestabilny na .92: 4 porażki na 30 przebiegów od 2026-12-08 (run 2 rc 1, hold zostaje, S7 za nim);
+  przyczyna nieznana; od c163dabd test przy porażce wypisuje log silnika, tokeny, holdy i żywe send/recv (B38 F5).
 - Po 1.0.27: odmowa B02 bez komunikatu ZFS; ręczne `gen-cron.sh --install` dla konfiguracji konta wpisuje ścieżki roota; ekrany F4 w tutorialu nieaktualne.
 - SPROSTOWANIE 2026-11-15: awaria repliki z 2026-11-14 (poprawka pvesr w 1.0.23) była u trzeciej firmy (osobny projekt),
   nie na Site-B (źródło: HANDOFF `2026-11-09-usb-media`, sekcja 6a). Na Site-B `pvesr list` (20:40 CET) pokazuje
