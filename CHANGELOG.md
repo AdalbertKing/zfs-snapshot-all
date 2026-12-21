@@ -6,6 +6,19 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Growth guard: hours entries for a remote source's dataset (#M2)
+
+- A "snapshots on the source only" relation names its source's dataset `ACCOUNT@HOST:DATASET`
+  (as in `pairs.tsv`). `growth-known add ID --dataset=ACCOUNT@HOST:DATASET --hours=HH-HH --cap=`
+  now accepts that name, and a hot pair of that remote dataset is checked against it, as a local
+  dataset's is; no guest is asked. Before, a remote pair was never checked, and both `add` and
+  `diagnose` failed on such a name ("trailing slash in name").
+- `add` and `growth-known diagnose ACCOUNT@HOST:DATASET@SNAPSHOT` read the source only through a
+  relation of this host's configs whose root is that dataset or, recursive, above it, with that
+  relation's ssh options and host-key checking. Any other account, host or dataset is refused
+  before any connection, as is a remote name with a leading dash or a quote.
+- An entry for the bare name (`rpool/data/vm-106-disk-0`) still covers only this host's dataset.
+
 ## [1.0.74] — 2026-12-21
 
 ### Growth guard: a Microsoft Edge update is a known cause (#260)

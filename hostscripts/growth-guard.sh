@@ -31,7 +31,8 @@
 # dziennik zdarzeń gościa przez agenta QEMU w oknie pary. Potwierdzona i przyrost poniżej
 # pułapu tej przyczyny = bez maila, linia w logu i w $STATE/known. Każdy inny wynik = alarm
 # jak dotąd, z dopiskiem, co sprawdzono. Zvol musi być dyskiem tej VM (pvesm path): replika
-# na kolektorze nie jest, więc tam bez sprawdzania; zdalne wpisy (U172) też bez.
+# na kolektorze nie jest, więc tam bez sprawdzania; zdalne wpisy (U172) też bez -- dla nich
+# tylko lokalne okna godzin pod nazwą konto@host:dataset (#M2).
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -308,8 +309,11 @@ known_valid() {
     local ev='^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.$-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$'
     local kb="^(-|$g(,$g){0,9})\|(-|KB[0-9]{4,9}(,KB[0-9]{4,9}){0,49})$"
     # dataset-hours (REV-20261217-B31, owner 2026-12-17): DATASET|HH-HH, a pair of that dataset
-    # lying wholly inside those hours (local time, one day, start < end) under the cap. Local only.
-    local dh='^[A-Za-z0-9_.:/-]{1,200}\|([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$'
+    # lying wholly inside those hours (local time, one day, start < end) under the cap. Only in
+    # this host's local file (the repository file refuses it).
+    # #M2 (owner 2026-12-21): the DATASET may be a remote source's, named as in pairs.tsv,
+    # ACCOUNT@HOST:DATASET (a "snapshots on the source only" relation of this host).
+    local dh='^([A-Za-z0-9_][A-Za-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}:)?[A-Za-z0-9_.:/-]{1,200}\|([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$'
     # win-dir (#260, owner 2026-12-21): an absolute guest path, "*" and "?" the only wildcards,
     # proved by a DIRECTORY it matches created in the pair's window. It goes into a
     # single-quoted PowerShell string: no quote, "$", "[", "]", backquote or separator here.
@@ -504,7 +508,9 @@ dh_match() {
 known_check() {
     local dsn="$1" t0="$2" t1="$3" L="$4" dlr="${5:--}" src id_ c arg cap why mn ex p what isvm=0 vm=-1 dhn=""
     KC_WHY=""; KC_NOTE=""; KC_CAP=""; KC_MN=""; KC_NOVM=0
-    [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] && isvm=1
+    # A remote source's dataset (#M2) is named ACCOUNT@HOST:DATASET: only hours entries, no
+    # guest of this host is asked about it (a ZFS dataset name has no "@").
+    [[ "$dsn" != *@* && "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] && isvm=1
     known_load
     # Any other dataset hears only of its own trouble: a bad, expired or untrusted LOCAL entry
     # (B31 round 2, F2) -- the place its hours entries live.
@@ -567,6 +573,27 @@ known_check() {
 }
 
 # ---- #A5: the verbs (growth-guard.sh --known-*, --diagnose; zfs-backup.sh growth-known) ---
+# remote_src <name> (#M2): a name ACCOUNT@HOST:DATASET, as pairs.tsv writes a remote source's
+# dataset. 0: a relation in this host's configs (roots) has that account@host and a root that
+# is DATASET or, with -R, above it; UH and SSHO are set from that relation (its own ssh
+# options, its host-key checking), RS_DS = DATASET. 1: no "@", a local name. 2: refused,
+# RS_NOTE says why. No other host is ever contacted: the account@host comes from the configs.
+remote_src() {
+    local re='^([A-Za-z0-9_][A-Za-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}):([A-Za-z0-9_.:/-]{1,200})$'
+    local want r rec uh so lbl
+    RS_DS=""; RS_NOTE=""
+    [[ "$1" == *@* ]] || return 1
+    [[ "$1" =~ $re ]] || { RS_NOTE="zła nazwa '$1' -- konto@host:dataset, jak w pairs.tsv"; return 2; }
+    want="${BASH_REMATCH[1]}"; RS_DS="${BASH_REMATCH[2]}"
+    roots > "$WORK/roots" 2> "$WORK/roots.err" || { RS_NOTE="odczyt configów: $(head -1 "$WORK/roots.err")"; return 2; }
+    while IFS=$'\t' read -r r rec uh so lbl; do
+        [ -n "$uh" ] && [ "$uh" = "$want" ] || continue
+        if [ "$r" = "$RS_DS" ] || { [ "$rec" = 1 ] && [[ "$RS_DS" == "$r"/* ]]; }; then
+            use_src "$uh" "$so"; return 0
+        fi
+    done < "$WORK/roots"
+    RS_NOTE="żadna relacja w configach tego hosta nie obejmuje $1"; return 2
+}
 known_write() {   # <contents file> -> $KNOWN_LOCAL replaced in one step, 0644
     local d t
     d="$(dirname "$KNOWN_LOCAL")"
@@ -576,7 +603,7 @@ known_write() {   # <contents file> -> $KNOWN_LOCAL replaced in one step, 0644
     rm -f "$t"; echo "ODMOWA: zapis $KNOWN_LOCAL nie powiódł się" >&2; return 1
 }
 known_cmd() {
-    local id_ ev="" cap="" why="" mn="-" ex="" hrs="" dsn="" a line rep spec t0 t1 t0x t1x prev L src c arg n v lr0 lr1 p mx
+    local id_ ev="" cap="" why="" mn="-" ex="" hrs="" dsn="" a line rep spec t0 t1 t0x t1x prev L src c arg n v lr0 lr1 p mx rem zs
     case "$MODE" in
     known-list)
         known_load
@@ -615,8 +642,17 @@ known_cmd() {
             echo "ODMOWA: zły wpis. ID: [a-z0-9-], do 40 znaków; --event=DZIENNIK|DOSTAWCA|ID[,ID] (litery, cyfry, spacja, / _ . -, w dostawcy także \$; do 20 ID) albo --dataset=DATASET --hours=GG-GG (00..24, początek < koniec); --cap=MiB (cyfry); --why=opis bez znaków sterujących, do 120 znaków; --min-new=0..100 (opcja); --expires=RRRR-MM-DD (opcja, domyślnie za 30 dni)" >&2
             return 2
         fi
-        if [ "$c" = dataset-hours ] && [ "$(Z list -H -o name "$dsn" 2>/dev/null)" != "$dsn" ]; then
-            echo "ODMOWA: nie ma datasetu $dsn na tym hoście" >&2; return 2
+        if [ "$c" = dataset-hours ]; then
+            remote_src "$dsn"
+            case $? in
+                0) if [ "$(Z list -H -o name "$RS_DS" 2>/dev/null)" != "$RS_DS" ]; then
+                       echo "ODMOWA: nie ma datasetu $RS_DS na źródle $UH (albo źródło nie odpowiada)" >&2; return 2
+                   fi ;;
+                2) echo "ODMOWA: $RS_NOTE" >&2; return 2 ;;
+                *) if [ "$(Z list -H -o name "$dsn" 2>/dev/null)" != "$dsn" ]; then
+                       echo "ODMOWA: nie ma datasetu $dsn na tym hoście" >&2; return 2
+                   fi ;;
+            esac
         fi
         if [[ "$ex" < "$(date +%F)" ]]; then echo "ODMOWA: --expires=$ex już minęło" >&2; return 2; fi
         known_load
@@ -634,7 +670,7 @@ known_cmd() {
         known_write "$WORK/new" || return 1
         echo "dodano na tym hoście ($HOST): $KNOWN_LOCAL -- działa od następnego biegu strażnika, ważny do $ex"
         if [ "$c" = dataset-hours ]; then
-            echo "wpis tylko lokalny (nazwa datasetu tego hosta) -- nie zgłasza się go do repo"; return 0
+            echo "wpis tylko lokalny (nazwa datasetu tego hosta albo źródła jego relacji) -- nie zgłasza się go do repo"; return 0
         fi
         echo "ZGŁOSZENIE do repo (hostscripts/growth-known.tsv), jedna linia, pola oddzielone tabulatorem (bez daty ważności):"
         printf '%s\n' "$rep"
@@ -659,14 +695,24 @@ known_cmd() {
         spec="${1:-}"
         case "$spec" in ?*@?*) ;; *) echo "użycie: --diagnose DATASET@MIGAWKA" >&2; return 2 ;; esac
         dsn="${spec%@*}"
-        Z list -H -p -t snapshot -o name,creation,logicalreferenced -s creation -d 1 "$dsn" > "$WORK/dg" 2>"$WORK/e" \
+        # #M2: ACCOUNT@HOST:DATASET@SNAPSHOT, a remote source's pair as pairs.tsv names it; read
+        # on that source through its relation's ssh (zs = the name there). The snapshot name is
+        # checked here too: it reaches the source's shell inside single quotes.
+        rem=0; zs="$spec"
+        remote_src "$dsn"
+        case $? in
+            0) rem=1; zs="$RS_DS@${spec##*@}"
+               [[ "${spec##*@}" =~ ^[A-Za-z0-9_.:-]{1,200}$ ]] || { echo "zła nazwa migawki '${spec##*@}'" >&2; return 2; } ;;
+            2) echo "$RS_NOTE" >&2; return 2 ;;
+        esac
+        Z list -H -p -t snapshot -o name,creation,logicalreferenced -s creation -d 1 "${zs%@*}" > "$WORK/dg" 2>"$WORK/e" \
             || { echo "zfs list migawek $dsn: $(head -1 "$WORK/e")" >&2; return 1; }
-        read -r prev t0 t1 lr0 lr1 < <(awk -F'\t' -v s="$spec" '$1 == s { if (p != "") print p "\t" pc "\t" $2 "\t" (pl == "" ? "-" : pl) "\t" ($3 == "" ? "-" : $3); exit } { p = $1; pc = $2; pl = $3 }' "$WORK/dg")
+        read -r prev t0 t1 lr0 lr1 < <(awk -F'\t' -v s="$zs" '$1 == s { if (p != "") print p "\t" pc "\t" $2 "\t" (pl == "" ? "-" : pl) "\t" ($3 == "" ? "-" : $3); exit } { p = $1; pc = $2; pl = $3 }' "$WORK/dg")
         [ -n "${t1:-}" ] || { echo "brak migawki $spec albo nie ma przed nią żadnej -- nie ma pary" >&2; return 1; }
-        L="$(size_of "" "$prev" "$spec")" || L=""
+        L="$(size_of "" "$prev" "$zs")" || L=""
         p=""
         if [[ "$lr0$lr1" =~ ^[0-9]+$ && "$lr0" =~ ^[0-9]+$ && "$lr1" =~ ^[0-9]+$ ]] && [ -n "$L" ]; then p="$(new_pct "$((lr1 - lr0))" "$L")" || p=""; fi
-        echo "para: $prev -> $spec"
+        echo "para: ${UH:+$UH:}$prev -> $spec"
         # REV-20261217-B31: a set value printed once (${X:+a}${X:-b} printed both).
         if [ -n "$L" ]; then a="$((L / 1048576)) MiB"; else a="nieznany (zfs send -nP)"; fi
         if [ -n "$p" ]; then v="$p%"; else v="nie zmierzone"; fi
@@ -700,6 +746,11 @@ known_cmd() {
             n=$((n + 1))
             echo "  $id_ ($src, $why${ex:+$([ "$ex" != - ] && echo ", ważny do $ex")}): $v"
         done < "$WORK/kl"
+        if [ "$rem" -eq 1 ]; then
+            echo "dataset źródła zdalnego: znane przyczyny zdarzeń Windows sprawdza strażnik na źródle, tu tylko okna godzin"
+            echo "okno godzin dla datasetu: zfs-backup.sh growth-known add ID --dataset=$dsn --hours=GG-GG --cap=MiB --why='opis' [--expires=RRRR-MM-DD]"
+            [ "$n" -gt 0 ]; return $?
+        fi
         if ! vm_of "$dsn"; then
             echo "znane przyczyny zdarzeń Windows nie do sprawdzenia: $KV_NOTE"
             echo "okno godzin dla datasetu: zfs-backup.sh growth-known add ID --dataset=$dsn --hours=GG-GG --cap=MiB --why='opis' [--expires=RRRR-MM-DD]"
@@ -970,6 +1021,10 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
                 src_verdict "$dsn" "$bpg" "$bg" "$L" "$dlr" "$t1"; sv=$?
                 case "$sv" in 0) KC_WHY="$SV_WHY" ;; *) KC_NOTE="${KC_NOTE:+$KC_NOTE; }$SV_NOTE" ;; esac
             fi
+        elif [ "$hot" -eq 1 ]; then
+            # #M2 (owner 2026-12-21): a remote source's dataset -- this host's hours entries
+            # under the name pairs.tsv gives it (ACCOUNT@HOST:DATASET); no guest is asked.
+            known_check "$ds" "$t0" "$t1" "$L" "$dlr" && sv=0
         fi
         if [ "$sv" -eq 2 ]; then
             # Owner 2026-12-16 "Tak, 1 bieg": not seen, so the next run judges it again.
