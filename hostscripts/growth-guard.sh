@@ -309,7 +309,8 @@ known_valid() {
     local ev='^[A-Za-z0-9\ /_.-]{1,80}\|[A-Za-z0-9\ /_.$-]{1,80}\|[0-9]{1,5}(,[0-9]{1,5}){0,19}$'
     local kb="^(-|$g(,$g){0,9})\|(-|KB[0-9]{4,9}(,KB[0-9]{4,9}){0,49})$"
     # dataset-hours (REV-20261217-B31, owner 2026-12-17): DATASET|HH-HH, a pair of that dataset
-    # lying wholly inside those hours (local time, one day, start < end) under the cap. Local only.
+    # lying wholly inside those hours (local time, one day, start < end) under the cap. Only in
+    # this host's local file (the repository file refuses it).
     # #M2 (owner 2026-12-21): the DATASET may be a remote source's, named as in pairs.tsv,
     # ACCOUNT@HOST:DATASET (a "snapshots on the source only" relation of this host).
     local dh='^([A-Za-z0-9_][A-Za-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}:)?[A-Za-z0-9_.:/-]{1,200}\|([01][0-9]|2[0-3])-([01][0-9]|2[0-4])$'
