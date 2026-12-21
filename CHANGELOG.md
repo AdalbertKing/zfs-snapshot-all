@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.74] — 2026-12-21
+
 ### Growth guard: a Microsoft Edge update is a known cause (#260)
 
 - New check kind `win-dir` for the known causes (`hostscripts/growth-known.tsv`): proved when a directory matching
