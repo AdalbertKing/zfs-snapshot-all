@@ -1168,3 +1168,7 @@ Słowo właściciela 21.12: „Tak, rób #260”, na kształt zaproponowany prze
 ## 2026-12-21 -- wydanie 1.0.74 (REV-20261221-B39)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B39 f877849d (#1791). Wydanie niesie nowy rodzaj sprawdzenia `win-dir` strażnika przyrostu i dostarczany wpis `edge-update` (aktualizacja Microsoft Edge jako znana przyczyna, #260).
+
+## 2026-12-21 -- #M2: wpis godzin strażnika przyrostu dla datasetu źródła zdalnego (REV-20261221-B40)
+
+Słowo właściciela 21.12: „Zrób #M2”. Zgłoszenie z sesji floty: na kolektorze z relacją „tylko migawki na źródle” nie da się dodać wyjątku dla datasetu źródła, bo `growth-known add --dataset` i `diagnose` znają tylko datasety tego hosta, a para zdalna nie była sprawdzana. Wpis godzin (lokalny, z pułapem i datą ważności) przyjmuje teraz nazwę `KONTO@HOST:DATASET`, tak jak w `pairs.tsv`. Źródło jest czytane tylko przez relację z configów tego hosta.
