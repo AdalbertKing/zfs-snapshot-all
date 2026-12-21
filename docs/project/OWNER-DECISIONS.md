@@ -1164,3 +1164,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-21 -- #260: aktualizacja Microsoft Edge jako znana przyczyna strażnika przyrostu (REV-20261221-B39)
 
 Słowo właściciela 21.12: „Tak, rób #260”, na kształt zaproponowany przez dewelopera: nowy rodzaj sprawdzenia `win-dir` (katalog wersji Edge pod `C:\Program Files (x86)\Microsoft\Edge*\Application`, utworzony w oknie pary, odczyt przez agenta QEMU), wpis `edge-update` z pułapem 6144 MiB i bez `min_new_pct`. Ryzyko przyjęte z kształtem: szyfrowanie w oknie aktualizacji Edge i poniżej pułapu nie daje alarmu.
+
+## 2026-12-21 -- wydanie 1.0.74 (REV-20261221-B39)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B39 f877849d (#1791). Wydanie niesie nowy rodzaj sprawdzenia `win-dir` strażnika przyrostu i dostarczany wpis `edge-update` (aktualizacja Microsoft Edge jako znana przyczyna, #260).
