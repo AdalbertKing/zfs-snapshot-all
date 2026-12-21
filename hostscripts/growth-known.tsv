@@ -33,9 +33,10 @@
 # edge-update (#260, owner 2026-12-21): the Microsoft Edge update to 159.0.4402.72 raised false
 # alarms on three Windows guests at once (2026-12-19/20, 1.9 to 3.6 GiB in one pair). Edge
 # rewrites its files in place: logicalreferenced grew about 0 %, so no min_new_pct tells it from
-# in-place encryption, and one guest logged no AppX or MsiInstaller event for it. Every update
-# creates a new version directory (Edge\Application\<version>, EdgeWebView\Application\<version>;
-# measured 2026-12-21 on a Windows 10 host). Cap 6144 MiB, no min_new_pct: encryption that falls
-# in the window of an Edge update and stays under the cap sends no alarm (owner's choice).
+# in-place encryption, and one guest logged no AppX or MsiInstaller event for it. Both updates
+# measured on a Windows 10 host (2026-12-21: 159.0.4402.55 and .72) created a new version
+# directory (Edge\Application\<version>, EdgeWebView\Application\<version>) when they wrote it.
+# Cap 6144 MiB, no min_new_pct: encryption that falls in the window of an Edge update and stays
+# under the cap sends no alarm (owner's choice).
 win-update	win-update-kb	855e8a7c-ecb4-4ca3-b045-1dfa50104289|KB2267602,KB890830,KB4052623	4096	aktualizacja Windows (instalacja KB)	40
 edge-update	win-dir	C:\Program Files (x86)\Microsoft\Edge*\Application\*.*.*.*	6144	aktualizacja Microsoft Edge (nowy katalog wersji)	-
