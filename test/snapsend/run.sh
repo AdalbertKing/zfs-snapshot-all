@@ -2535,6 +2535,33 @@ check "REV-197 r3 F1c: rotating disks of one pool name -- B holds A's head and r
       "0 0 0 0|yes|yes|0 0" "$r1 $r2 $r3 $r4|$onb|$ahs|$r5 $i5"
 zpool destroy "$RP" 2>/dev/null; zpool import -d "$RD" "$RP" >/dev/null 2>&1 && zpool destroy "$RP" 2>/dev/null
 rm -rf "$RD"; zfs destroy -r "$SA" 2>/dev/null
+# #Z20261222-1 (owner 2026-12-22): the owner's case. A new deployment, a first copy and at once
+# the first replica onto disk A; A goes to the safe. Disk B (same pool name, other pool GUID)
+# carries the replica; the source's retention removes every snapshot A holds; the age-based
+# bookmark prune runs ("tgt-", as gen-cron's default); A comes back. Each disk has its own
+# anchor, med-<pool GUID>-<tag> -- a medium is a pool with the gate's <label>.disk.<guid>
+# record -- so A gets an increment. Before: one #tgt- anchor, moved to B, and A was refused.
+ZD="$(mktemp -d)"; ZP="z1rot$$"; ZS="$POOL/sz1rot"; zfs create -p "$ZS"; mkdir -p "$ZD/media"
+truncate -s 128M "$ZD/a.img" "$ZD/b.img"
+zr() { MEDIA_STATE_DIR="$ZD/media" run_get_out -v 2 -m "rep_" "$ZS" "$1"; }
+zseen() { : > "$ZD/media/z1.disk.$(zpool get -H -o value guid "$ZP")"; }   # what attach writes
+zmk() { zfs list -H -o name -t bookmark "$ZS" 2>/dev/null | sed 's/.*#//' | grep -c "^$1"; }
+zpool create -O mountpoint=none "$ZP" "$ZD/a.img" && zfs create "$ZP/rep"; zseen; ga=$(zpool get -H -o value guid "$ZP")
+tick; zr "$ZP/rep"; z1=$RC
+zpool export "$ZP"
+zpool create -O mountpoint=none "$ZP" "$ZD/b.img" && zfs create "$ZP/rep"; zseen; gb=$(zpool get -H -o value guid "$ZP")
+tick; zr "$ZP/rep"; z2=$RC; tick; zr "$ZP/rep"; z3=$RC
+zfs list -H -o name -t snapshot -s createtxg -d 1 "$ZS" | grep '@rep_' | head -n -1 | while read -r s; do zfs destroy "$s"; done
+zm="$(zmk med-) $(zmk "med-$ga-") $(zmk "med-$gb-") $(zmk tgt-)"
+"$REPO/delsnaps.sh" -B "$ZS" "tgt-" -h0 >/dev/null 2>&1; zp=$(zmk med-)
+zpool export "$ZP"; zpool import -d "$ZD" "$ga" >/dev/null 2>&1
+tick; zr "$ZP/rep"; z4=$RC; zf=$(printf '%s\n' "$OUT" | grep -c 'full pull')
+# Control: a target that is not a medium (no record for its pool) keeps the #tgt- name.
+zfs create -p "$POOL/z1fix"; tick; zr "$POOL/z1fix"; z5=$RC
+check "#Z20261222-1: two disks of one pool name -- one med- anchor each, kept by the tgt- age prune; A back after retention is incremental; a fixed target keeps tgt-" \
+      "0 0 0|2 1 1 0|2|0 0|0 1" "$z1 $z2 $z3|$zm|$zp|$z4 $zf|$z5 $(zmk tgt-)"
+zpool destroy "$ZP" 2>/dev/null; zpool import -d "$ZD" "$ZP" >/dev/null 2>&1 && zpool destroy "$ZP" 2>/dev/null
+rm -rf "$ZD"; zfs destroy -r "$ZS" 2>/dev/null; zfs destroy -r "$POOL/z1fix" 2>/dev/null
 # Round 3 (F2): a successful local quiesce window makes the snapshot before the loop;
 # it is stamped too, so retention holds (fake /etc/pve with container 901, pct stub).
 QD="$(mktemp -d)"; mkdir -p "$QD/bin" "$QD/pve/lxc" "$QD/pve/qemu-server"

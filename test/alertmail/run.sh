@@ -3300,12 +3300,35 @@ if ! grep -qE 'tank/a@automated_(hourly_3|daily_3)$' "$gs_dir/destroyed" && grep
 else
     bad "capacity-guard: baza z zakladki" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/out" 2>/dev/null)"
 fi
+# #Z20261222-1: kotwice dyskow wymiennych med-<GUID puli>-<tag>, jedna na dysk. Sama kotwica
+# jednego dysku liczy sie jak #tgt- tego celu; dwie -- podloga to najstarsza (dysk dluzej w szafie).
+printf 'tank/a#med-111-%s\t1003\t300\n' "$(gs_tag tank/back/tank/a)" > "$gs_dir/marks"
+GS_KEEP=1 gs_run 99 1 on; gs_rc=$?
+if ! grep -qE 'tank/a@automated_(hourly_3|daily_3)$' "$gs_dir/destroyed" && grep -q 'tank/a@automated_hourly_2$' "$gs_dir/destroyed"; then
+    ok "capacity-guard: #Z20261222-1 kotwica dysku med-<guid>-<tag> celu = baza jak #tgt-; baza i nowsze zostaja"
+else
+    bad "capacity-guard: #Z20261222-1 kotwica med-" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/out" 2>/dev/null)"
+fi
+printf 'tank/a#med-111-%s\t1003\t300\ntank/a#med-222-%s\t1002\t200\n' "$(gs_tag tank/back/tank/a)" "$(gs_tag tank/back/tank/a)" > "$gs_dir/marks"
+GS_KEEP=1 gs_run 99 1 on; gs_rc=$?
+if ! grep -qE 'tank/a@automated_hourly_[234]$' "$gs_dir/destroyed" && grep -q 'tank/a@automated_hourly_1$' "$gs_dir/destroyed"; then
+    ok "capacity-guard: #Z20261222-1 dwa dyski -- podloga z najstarszej kotwicy (hourly_2 zostaje, hourly_1 idzie)"
+else
+    bad "capacity-guard: #Z20261222-1 dwa dyski" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/out" 2>/dev/null)"
+fi
+printf 'tank/a#med-111-deadbeef\t1003\t300\n' > "$gs_dir/marks"
+gs_run 99 1 on; gs_rc=$?
+if [ "$gs_rc" -eq 1 ] && ! grep -q '^tank/a@' "$gs_dir/destroyed" && grep -q "ani #med-\*-$(gs_tag tank/back/tank/a)" "$gs_dir/mail"; then
+    ok "capacity-guard: #Z20261222-1 kotwica med- innego celu nie zastepuje -- zablokowany"
+else
+    bad "capacity-guard: #Z20261222-1 med- innego celu" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
+fi
 # Brak zakladki TEGO celu, za to osierocona zakladka innego -- nie zastepuje jej:
 # baza nieznana -> tank/a zablokowany, tank/b dalej czyszczony.
 printf 'tank/a#tgt-deadbeef\t1001\t100\n' > "$gs_dir/marks"
 gs_run 99 1 on; gs_rc=$?
 if [ "$gs_rc" -eq 1 ] && ! grep -q '^tank/a@' "$gs_dir/destroyed" && grep -q 'tank/b@pve9_automated_hourly_1' "$gs_dir/destroyed" \
-   && grep -q 'Zablokowane datasety' "$gs_dir/mail" && grep -q "tank/a: brak zakładki #tgt-$(gs_tag tank/back/tank/a) dla celu tank/back" "$gs_dir/mail"; then
+   && grep -q 'Zablokowane datasety' "$gs_dir/mail" && grep -q "tank/a: brak zakładki #tgt-$(gs_tag tank/back/tank/a) (ani #med-\*-$(gs_tag tank/back/tank/a)) dla celu tank/back" "$gs_dir/mail"; then
     ok "capacity-guard: zrodlo kopii bez SWOJEJ zakladki (osierocona innego celu nie liczy sie) -- zablokowany, powod w alercie"
 else
     bad "capacity-guard: zrodlo bez zakladki" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"

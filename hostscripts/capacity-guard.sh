@@ -343,9 +343,15 @@ candidates() {   # <pula>
                 nf = split(l, f, "\t")
                 if (nf != 3 || f[1] !~ /#/ || f[2] !~ /^[0-9]+$/ || f[3] !~ /^[0-9]+$/) { print "E\tzły wiersz zakładki: " l; bad = 1; continue }
                 d = f[1]; sub(/#.*/, "", d); m = f[1]; sub(/^[^#]*#/, "", m)
-                if (m ~ /^tgt-/) {
+                # #Z20261222-1: kotwica dysku wymiennego to med-<GUID puli>-<tag>, jedna na dysk;
+                # cel zna tylko tag, więc liczy się najstarsza z kotwic jego dysków (MED).
+                if (m ~ /^tgt-/ || m ~ /^med-[0-9]+-/) {
                     MK[d]++; MG[d, f[2]] = 1; MC[d, m] = f[3]
                     if (!(d in MOLD) || f[3] + 0 < MOLD[d] + 0) MOLD[d] = f[3]
+                }
+                if (m ~ /^med-[0-9]+-[0-9a-f]+$/) {
+                    t8 = m; sub(/^med-[0-9]+-/, "", t8)
+                    if (!((d, t8) in MED) || f[3] + 0 < MED[d, t8] + 0) MED[d, t8] = f[3]
                 }
             }
         }
@@ -362,9 +368,10 @@ candidates() {   # <pula>
                     t = MOLD[ds]
                 } else {
                     if (!((ds, k) in TG)) { BL[ds] = "nazwa zakładki dla celu " SDst[k] " nie wyliczona -- baza nieznana"; return SST[ds] = 2 }
-                    tg = TG[ds, k]
-                    if (!((ds, tg) in MC)) { BL[ds] = "brak zakładki #" tg " dla celu " SDst[k] " -- baza nieznana"; return SST[ds] = 2 }
-                    t = MC[ds, tg]
+                    tg = TG[ds, k]; t8 = substr(tg, 5); t = ""
+                    if ((ds, tg) in MC) t = MC[ds, tg]
+                    if ((ds, t8) in MED && (t == "" || MED[ds, t8] + 0 < t + 0)) t = MED[ds, t8]
+                    if (t == "") { BL[ds] = "brak zakładki #" tg " (ani #med-*-" t8 ") dla celu " SDst[k] " -- baza nieznana"; return SST[ds] = 2 }
                 }
                 if (fl == "" || t + 0 < fl + 0) fl = t
             }
@@ -400,7 +407,7 @@ candidates() {   # <pula>
                 st = source_state(ds)
                 if (st == 2) continue
                 if (st == 1 && CR[x] + 0 >= FLOOR[ds] + 0) PROT[x] = 1
-                if ((ds, GU[x]) in MG) PROT[x] = 1             # każda zakładka #tgt- chroni swoją migawkę
+                if ((ds, GU[x]) in MG) PROT[x] = 1             # każda zakładka #tgt-/#med- chroni swoją migawkę
                 k2 = ds SUBSEP best; cnt[k2]++; I[k2, cnt[k2]] = x; R[k2] = rank(best)
             }
             for (ds in BL) print "B\t" ds "\t" BL[ds]

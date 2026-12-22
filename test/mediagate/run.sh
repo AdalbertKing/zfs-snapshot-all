@@ -669,7 +669,7 @@ gen() {   # <conf> -> stdout in GEN_OUT, stderr in GEN_ERR
                    -u CRON_LOG -u DIGEST_SCHEDULE bash "$GEN" -c "$1" 2>"$TMPD/gen.err")"
     GEN_ERR="$(cat "$TMPD/gen.err")"
 }
-warned() { case "$GEN_ERR" in *"anchor bookmark that replica depends on"*) return 0 ;; *) return 1 ;; esac; }
+warned() { case "$GEN_ERR" in *"the source of a replica onto REMOVABLE media"*) return 0 ;; *) return 1 ;; esac; }
 
 # H1. The collision itself.
 mkconf "$TMPD/h1.conf" removable tank/a "tgt-" 0 -
@@ -702,6 +702,24 @@ mkconf "$TMPD/h4.conf" removable tank "tgt-" 0 -
 gen "$TMPD/h4.conf"
 warned && bad "H4: a PARENT scope without recursive does not reach the child" "$GEN_ERR" \
        || ok "H4: a PARENT scope without recursive does not reach the child"
+
+# #Z20261222-1: a medium's anchor is med-<pool GUID>-<tag>. "tgt-" now reaches only the
+# anchors made before (said as such); a pattern that can match med- is said as the danger.
+gen "$TMPD/h1.conf"
+case "$GEN_ERR" in
+    *"a tgt- anchor made before anchors were per disk"*) ok "Z1: pattern tgt- -- the warning names the old anchors only" ;;
+    *) bad "Z1: pattern tgt- -- the warning names the old anchors only" "$GEN_ERR" ;;
+esac
+mkconf "$TMPD/z1m.conf" removable tank/a "med-" 0 -
+gen "$TMPD/z1m.conf"
+case "$GEN_ERR" in
+    *"med- anchor bookmark each disk of that replica depends on"*) ok "Z1: pattern med- -- warned about the disks' own anchors" ;;
+    *) bad "Z1: pattern med- -- warned about the disks' own anchors" "$GEN_ERR" ;;
+esac
+mkconf "$TMPD/z1e.conf" removable tank/a "m" 0 -
+gen "$TMPD/z1e.conf"
+warned && ok "Z1: a pattern that is a prefix of med- is warned about" \
+       || bad "Z1: a pattern that is a prefix of med- is warned about" "$GEN_ERR"
 
 # H5. ...but with recursive it does, and that is the shape a real config uses.
 mkconf "$TMPD/h5.conf" removable tank "tgt-" 1 -

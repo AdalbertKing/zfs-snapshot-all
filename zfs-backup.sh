@@ -10167,6 +10167,43 @@ REPEOF
         done
         echo "      To list such copies later: zfs-backup.sh replica-orphans $name (nothing removes them; remove one by hand if it is not needed)."
     fi
+    # #Z20261222-1 (owner 2026-12-22, "Wycofanie dysku"): each disk of a removable replica has
+    # its own anchor bookmarks on the sources, med-<its pool GUID>-<tag> (lib-zfs-snap.sh
+    # anchor_mark), and the age-based bookmark prune does not take them. A disk that leaves
+    # media_guids takes its anchors with it; its data stays. Removing the whole replica does
+    # not (W12: the disks keep their copies). Only when both lists name disks: an empty list
+    # admits any disk of that pool name, so nothing is withdrawn by it. The pool GUID is
+    # unique to the disk, so every #med-<guid>- bookmark under a source is that disk's.
+    local _og _ng _g _ws _b _wd=""; local -a _wmarks=()
+    _og=$(printf '%s\n' "$_oldsec" | awk -F'\t' '$1 == "media_guids" { print $2; exit }')
+    _ng=$(replica_section_read "$cand" "$name" 2>/dev/null | awk -F'\t' '$1 == "media_guids" { print $2; exit }')
+    if [ -n "$_og" ] && [ -n "$_ng" ]; then
+        for _g in ${_og//,/ }; do
+            case "$_g" in ''|*[!0-9]*) continue ;; esac
+            case ",$_ng," in *",$_g,"*) continue ;; esac
+            _wd="$_wd $_g"
+        done
+    fi
+    if [ -n "$_wd" ]; then
+        # A source under another source lists the same bookmark twice: sort -u.
+        mapfile -t _wmarks < <(for _ws in $(printf '%s\n' ${_osrc//,/ } ${source//,/ } | sort -u); do
+            zfs list -H -t bookmark -o name -r "$_ws" 2>/dev/null | while IFS= read -r _b; do
+                for _g in $_wd; do
+                    case "$_b" in *"#med-$_g-"*) printf '%s\n' "$_b" ;; esac
+                done
+            done
+        done | sort -u)
+        echo
+        for _g in $_wd; do
+            echo "DISK $_g leaves this replica. Its data stays on it; its anchor bookmarks on the sources go with --install, so added back later it starts from a full copy."
+        done
+        if [ "${#_wmarks[@]}" -gt 0 ]; then
+            echo "      Removed with --install (${#_wmarks[@]}):"
+            printf '        %s\n' "${_wmarks[@]}"
+        else
+            echo "      No anchor bookmark of it was found on the sources."
+        fi
+    fi
     # #R1 (a production host 2026-12-15): a beep the host cannot make is said in the plan, and
     # --install sets it up (deploy.sh --enable-beep --yes) instead of failing at the first alarm.
     local _bneed=0 _bwhy=""
@@ -10194,6 +10231,15 @@ REPEOF
     ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" \
         || die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
     log "replica '$name' installed: $source -> $dst"
+    local _wfail=0
+    for _b in "${_wmarks[@]+"${_wmarks[@]}"}"; do
+        if zfs destroy "$_b"; then
+            log "replica '$name': anchor of a withdrawn disk removed: $_b"
+        else
+            echo "WARNING: could not remove $_b (an anchor of a withdrawn disk) -- remove it by hand: zfs destroy '$_b'" >&2
+            _wfail=1
+        fi
+    done
     if [ "$_bneed" = 1 ]; then
         # REV-20261215-B22 F1: success is what --beep-status reads AFTER the set-up (the mixer as it
         # is now), not the set-up's rc -- it warns and returns 0 when the beep did not play.
@@ -10206,6 +10252,7 @@ REPEOF
             return 1
         fi
     fi
+    return "$_wfail"
 }
 
 

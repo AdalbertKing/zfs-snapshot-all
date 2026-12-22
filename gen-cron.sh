@@ -4040,18 +4040,28 @@ validate_media_anchor_prune() {
         # "tgt-" (it matches every anchor) or "tgt-" is a prefix of the pattern
         # (it matches some of them). Anything else cannot touch an anchor and is
         # not worth a word.
-        case "tgt-" in
-            "$pattern"*) : ;;
-            *) case "$pattern" in "tgt-"*) : ;; *) continue ;; esac ;;
-        esac
-        for ds in "${removable[@]}"; do
-            hit=0
-            [ "$scope" = "$ds" ] && hit=1
-            [ "$recursive" = "1" ] && case "$ds" in "$scope"/*) hit=1 ;; esac
-            [ "$hit" -eq 1 ] || continue
-            warn "[prune-bookmarks:$scope] covers '$ds', the source of a replica onto REMOVABLE media, and its pattern '$pattern' can match the tgt- anchor bookmark that replica depends on."
-            warn "  That anchor is refreshed only when the disk is plugged in, so a medium rotated less often than '$age' looks orphaned to -B and is pruned. The next sync after the disk returns is then a FULL re-seed instead of an increment."
-            warn "  Not refused, and nothing has been excluded for you: narrow the scope, lengthen the age past your longest rotation, or accept the re-seed. It is your disk rotation, not the generator's to guess."
+        # #Z20261222-1: a medium's anchor is now med-<pool GUID>-<tag>, which the
+        # default pattern "tgt-" does not match; a tgt- anchor left from before still is the
+        # only base of a disk that has not been copied to since. Both are said.
+        local pf
+        for pf in med- tgt-; do
+            case "$pf" in
+                "$pattern"*) : ;;
+                *) case "$pattern" in "$pf"*) : ;; *) continue ;; esac ;;
+            esac
+            for ds in "${removable[@]}"; do
+                hit=0
+                [ "$scope" = "$ds" ] && hit=1
+                [ "$recursive" = "1" ] && case "$ds" in "$scope"/*) hit=1 ;; esac
+                [ "$hit" -eq 1 ] || continue
+                if [ "$pf" = med- ]; then
+                    warn "[prune-bookmarks:$scope] covers '$ds', the source of a replica onto REMOVABLE media, and its pattern '$pattern' can match the med- anchor bookmark each disk of that replica depends on."
+                else
+                    warn "[prune-bookmarks:$scope] covers '$ds', the source of a replica onto REMOVABLE media, and its pattern '$pattern' can match a tgt- anchor made before anchors were per disk -- the only base of a disk not copied to since."
+                fi
+                warn "  That anchor is refreshed only when the disk is plugged in, so a medium rotated less often than '$age' looks orphaned to -B and is pruned. The next sync after the disk returns is then a FULL re-seed instead of an increment."
+                warn "  Not refused, and nothing has been excluded for you: narrow the scope, lengthen the age past your longest rotation, or accept the re-seed. It is your disk rotation, not the generator's to guess."
+            done
         done
     done
 }

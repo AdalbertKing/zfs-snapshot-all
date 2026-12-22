@@ -1176,3 +1176,7 @@ Słowo właściciela 21.12: „Zrób #M2”. Zgłoszenie z sesji floty: na kolek
 ## 2026-12-21 -- wydanie 1.0.75 (REV-20261221-B40)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B40 09925a10 (#1794). Wydanie niesie wpis godzin strażnika przyrostu dla datasetu źródła zdalnego (`KONTO@HOST:DATASET`, #M2).
+
+## 2026-12-22 -- #Z20261222-1: osobna kotwica na każdy dysk wymiennej repliki (REV-20261222-B41)
+
+Zgłoszenie z przeglądu floty 22.12: dwa dyski rotacji jednej repliki dzieliły jedną zakładkę `#tgt-`, więc dysk wracający po retencji źródła dostawał odmowę. Słowa właściciela 22.12: „Tak, zakładki” (sesja główna; odrzucone: wymuszona migawka w źródle i hold na ostatniej wspólnej migawce), „Tak, rób” na zakres: kotwica `med-<GUID puli>-<tag>` na każdy dysk, poza domyślnym wzorcem czyszczenia po wieku `tgt-`. Pytany, co ma usuwać kotwice wycofanych dysków, wybrał „Wycofanie dysku”: znikają, gdy dysk wypada z `media_guids` (a lista wymienia jeszcze inne dyski); usunięcie całej repliki ich nie rusza. Poza zakresem: dysk, który już dostał odmowę (pełna kopia albo inny dysk, decyzja właściciela), alarm monitora wieku po odmowie (osobna decyzja), wydanie i wdrożenie.
