@@ -16283,7 +16283,7 @@ fi
 z1w() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data") return 0 ;;
-        "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
+        "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
             printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'; return 0 ;;
         destroy\ *) printf '%s\n' "${*#destroy }" >> "$MG/z1w.log"; return 0 ;;
