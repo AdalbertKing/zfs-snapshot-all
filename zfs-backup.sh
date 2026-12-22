@@ -9720,124 +9720,6 @@ replica_lossless_gate() {   # <old pairs> <new pairs>  (cmd_add_replica's scope:
 Nothing was written. Name the option for that field, or give the whole set with --replace."
 }
 
-# replica_anchor_list "<guid> <guid>..." "<source>,<source>..." -> RAL_MARKS, rc 0; or rc 1 and
-# RAL_ERR. The med-<guid>- anchors of disks that leave a replica, under its sources.
-# REV-20261222-B41 F1: each source's inventory is read with its status checked. Once the GUID
-# leaves the config no later edit can find its anchors, so an unknown read (rc != 0, also after
-# partial output) is rc 1 and the caller refuses before the config changes or anything is
-# destroyed. Only a source that positively does not exist (zfs: "dataset does not exist", no
-# output) holds nothing. A source under another lists a bookmark twice: sort -u.
-RAL_MARKS=(); RAL_ERR=""
-replica_anchor_list() {
-    local guids="$1" srcs="$2" s o rc ef b g l=""
-    RAL_MARKS=(); RAL_ERR=""
-    ef=$(mktemp) || { RAL_ERR="mktemp failed"; return 1; }
-    for s in $(printf '%s\n' ${srcs//,/ } | sort -u); do
-        o=$(zfs list -H -t bookmark -o name -r "$s" 2>"$ef"); rc=$?
-        if [ "$rc" -ne 0 ]; then
-            [ -z "$o" ] && grep -q 'dataset does not exist' "$ef" && continue
-            o=$(head -c 300 "$ef" | tr '\n' ' '); rm -f "$ef"
-            RAL_ERR="cannot read the bookmarks under '$s' (zfs list rc $rc: ${o:-no message}) -- the anchors of the disk(s) leaving this replica ($guids ) cannot be listed, and after this edit nothing could find them again"
-            return 1
-        fi
-        while IFS= read -r b; do
-            for g in $guids; do
-                case "$b" in *"#med-$g-"*) l="$l$b"$'\n' ;; esac
-            done
-        done <<< "$o"
-    done
-    rm -f "$ef"
-    [ -z "$l" ] || mapfile -t RAL_MARKS < <(printf '%s' "$l" | sort -u)
-    return 0
-}
-
-# replica_withdraw_hold <pool> <name> <state dir>: nothing copies this replica while a disk is
-# withdrawn from it (#Z20261222-2). A copy that ends after the withdrawal writes the disk's
-# record and its anchor again; both would stay for good and hold the capacity guard's floor.
-# The gate's own hold does it under the run lock: refused while a copy runs, and after it no
-# scheduled run starts. The operator lock orders it against media-attach / media-detach. A hold
-# that is already there belongs to an operator using the medium: refused, never taken over.
-# rc 1 = not held, RWH_ERR says why.
-RWH_ERR=""; RWH_FD=""
-replica_withdraw_hold() {
-    local pool="$1" name="$2" sd="$3" gate="$SCRIPT_DIR/zfs-media-gate.sh" out o rc
-    RWH_ERR=""; RWH_FD=""
-    mkdir -p "$sd" 2>/dev/null || :
-    ( : >> "$sd/$name.operator.lock" ) 2>/dev/null || { RWH_ERR="cannot open $sd/$name.operator.lock, so copies of '$name' cannot be held off while a disk is withdrawn."; return 1; }
-    exec {RWH_FD}>>"$sd/$name.operator.lock"
-    flock -w 30 "$RWH_FD" || { exec {RWH_FD}>&-; RWH_ERR="another media-attach, media-detach or disk withdrawal of '$name' is running -- run this again when it ends."; return 1; }
-    out=$(mktemp) || { exec {RWH_FD}>&-; RWH_ERR="mktemp failed."; return 1; }
-    # --idle: also refused while a run is putting its medium away, or was cut short with the
-    # pool still in. The gate asks under its run lock, in one step with the hold.
-    MEDIA_OUTCOME="$out" bash "$gate" hold "$pool" "$name" --idle; rc=$?
-    o=$(head -n 1 "$out" 2>/dev/null); rm -f "$out"
-    [ "$rc" -eq 0 ] && [ "$o" = held ] && return 0
-    exec {RWH_FD}>&-
-    case "$rc/$o" in
-        75/still_imported) RWH_ERR="the medium '$pool' is still imported by a copy of '$name' -- run this again when it has been put away. If no copy is running, put it away first: zfs-backup.sh media-detach $name." ;;
-        75/*) RWH_ERR="a copy of '$name' is running now, and a disk is not withdrawn during a copy -- wait for it to end, or stop it: zfs-backup.sh stop-replica $name." ;;
-        0/already_held) RWH_ERR="the medium of '$name' is held by the operator (media-attach) -- put it away first: zfs-backup.sh media-detach $name." ;;
-        *)    RWH_ERR="copies of '$name' could not be held off (gate rc=$rc, outcome '${o:-none}'), so it is not known that none is running."
-              # Whose hold it is cannot be proved here, so it is named, not ended.
-              [ ! -e "$sd/$name.held-by-operator" ] || RWH_ERR="$RWH_ERR A hold on '$name' is there now and its scheduled copies are skipped until: zfs-backup.sh media-detach $name." ;;
-    esac
-    return 1
-}
-# The mark of a withdrawn disk, <name>.withdrawn.<guid>, one line (REV-20261222-B42 F2):
-#   <epoch>                      the withdrawal is finished
-#   pending <src>[,<src>] end    it is not; the disk's anchors are under these sources
-# After the config swap a pending mark can be the ONLY record of a source the same edit dropped,
-# so it is replaced whole (temp file, sync, rename) and never rewritten in place, and a mark
-# that is neither line is unknown, not "no other sources".
-replica_withdraw_mark_read() {   # <file> -> rc 0 pending (RWM_SRCS), 1 finished, 2 unknown
-    local l="" w s e x
-    RWM_SRCS=""
-    { IFS= read -r l < "$1"; } 2>/dev/null || return 2   # no newline at the end = cut off
-    case "$l" in ''|*[!0-9]*) ;; *) return 1 ;; esac
-    read -r w s e x <<< "$l"
-    [ "$w" = pending ] && [ "$e" = end ] && [ -z "$x" ] || return 2
-    for x in ${s//,/ }; do zfs_list_name_ok "$x" || return 2; done
-    RWM_SRCS="$s"
-    return 0
-}
-RWM_SRCS=""
-replica_withdraw_mark_write() {   # <file> <line> -> rc 0: on disk and reads back
-    local t="${1%.withdrawn.*}.withdrawn-new" l=""   # one writer: the operator lock is held
-    { printf '%s\n' "$2" > "$t" && sync "$t" && mv -fT "$t" "$1"; } 2>/dev/null || { rm -f "$t" 2>/dev/null; return 1; }
-    { IFS= read -r l < "$1"; } 2>/dev/null && [ "$l" = "$2" ]
-}
-# replica_withdraw_scope <state dir> <name> <new media_guids> <guids> <sources>: adds what the
-# pending marks say to a withdrawal -> RWS_GUIDS, RWS_SRCS (comma list, each once). A disk on
-# the new list is not leaving, whatever its mark says. rc 1 and RWS_ERR = a mark is unknown.
-RWS_GUIDS=""; RWS_SRCS=""; RWS_ERR=""
-replica_withdraw_scope() {
-    local f g rc
-    RWS_GUIDS="$4"; RWS_SRCS="$5"; RWS_ERR=""
-    if [ -n "$3" ]; then
-        for f in "$1/$2.withdrawn."[0-9]*; do
-            g="${f##*.}"
-            case "$g" in ''|*[!0-9]*) continue ;; esac
-            case ",$3," in *",$g,"*) continue ;; esac
-            replica_withdraw_mark_read "$f"; rc=$?
-            [ "$rc" -ne 1 ] || continue
-            if [ "$rc" -ne 0 ]; then
-                RWS_ERR="$f (disk $g, withdrawn before) cannot be read as a mark, so it is not known whether that withdrawal was finished or under which sources the disk's anchors are. Find them: zfs list -H -t bookmark -o name | grep '#med-$g-'. Remove by hand those under a source this replica has or had, then: rm $f"
-                return 1
-            fi
-            case " $RWS_GUIDS " in *" $g "*) ;; *) RWS_GUIDS="$RWS_GUIDS $g" ;; esac
-            RWS_SRCS="$RWS_SRCS,$RWM_SRCS"
-        done
-    fi
-    RWS_SRCS=$(printf '%s\n' ${RWS_SRCS//,/ } | sort -u | paste -sd, -)
-}
-replica_withdraw_release() {   # <pool> <name>: ends the hold made above
-    local rc=0
-    bash "$SCRIPT_DIR/zfs-media-gate.sh" release "$1" "$2" || rc=1
-    exec {RWH_FD}>&-
-    [ "$rc" -eq 0 ] || echo "WARNING: the hold on '$2' could not be ended -- its scheduled copies are skipped until: zfs-backup.sh media-detach $2" >&2
-    return "$rc"
-}
-
 cmd_add_replica() {   # <name> --source=DS [--source=DS2 ...] --dst=POOL/BASE [...]
     # --ask [NAME]: the same questions as whiptail windows (F6 in the GUI: Ins =
     # a new replica, Enter + 'e' = change one). The windows only ask and show
@@ -10302,18 +10184,30 @@ REPEOF
             _wd="$_wd $_g"
         done
     fi
-    # #Z20261222-2: a withdrawal never overlaps a copy of this replica (see replica_withdraw_hold).
-    local _wpool="${_odst:-$dst}" _wsd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
-    _wpool="${_wpool%%/*}"
-    # A withdrawal that did not get to its end left a pending mark: the config no longer lists
-    # the disk, so only the mark tells this edit to finish it, and under which sources.
-    local _wsrc _wm
-    replica_withdraw_scope "$_wsd" "$name" "$_ng" "$_wd" "$_osrc,$source" || { rm -f "$cand"; die "add-replica: $RWS_ERR
-Nothing was changed."; }
-    _wd="$RWS_GUIDS"; _wsrc="$RWS_SRCS"
     if [ -n "$_wd" ]; then
-        replica_anchor_list "$_wd" "$_wsrc" || { rm -f "$cand"; die "add-replica: $RAL_ERR. Nothing was changed."; }
-        _wmarks=("${RAL_MARKS[@]+"${RAL_MARKS[@]}"}")
+        # REV-20261222-B41 F1: each source's inventory is read with its status checked. Once
+        # the GUID leaves the config no later edit can find its anchors, so an unknown read
+        # (rc != 0, also after partial output) refuses before the config changes or anything
+        # is destroyed. Only a source that positively does not exist (zfs: "dataset does not
+        # exist", no output) holds nothing. A source under another lists a bookmark twice: sort -u.
+        local _wl="" _wo _wrc _wef
+        _wef=$(mktemp) || { rm -f "$cand"; die "add-replica: mktemp failed. Nothing was changed."; }
+        for _ws in $(printf '%s\n' ${_osrc//,/ } ${source//,/ } | sort -u); do
+            _wo=$(zfs list -H -t bookmark -o name -r "$_ws" 2>"$_wef"); _wrc=$?
+            if [ "$_wrc" -ne 0 ]; then
+                [ -z "$_wo" ] && grep -q 'dataset does not exist' "$_wef" && continue
+                _wo=$(head -c 300 "$_wef" | tr '\n' ' ')
+                rm -f "$_wef" "$cand"
+                die "add-replica: cannot read the bookmarks under '$_ws' (zfs list rc $_wrc: ${_wo:-no message}) -- the anchors of the disk(s) leaving this replica ($_wd ) cannot be listed, and after this edit nothing could find them again. Nothing was changed."
+            fi
+            while IFS= read -r _b; do
+                for _g in $_wd; do
+                    case "$_b" in *"#med-$_g-"*) _wl="$_wl$_b"$'\n' ;; esac
+                done
+            done <<< "$_wo"
+        done
+        rm -f "$_wef"
+        mapfile -t _wmarks < <(printf '%s' "$_wl" | sort -u | grep .)
         echo
         for _g in $_wd; do
             echo "DISK $_g leaves this replica. Its data stays on it; its anchor bookmarks on the sources go with --install, so added back later it starts from a full copy."
@@ -10323,9 +10217,6 @@ Nothing was changed."; }
             printf '        %s\n' "${_wmarks[@]}"
         else
             echo "      No anchor bookmark of it was found on the sources."
-        fi
-        if bash "$SCRIPT_DIR/zfs-media-gate.sh" running "$_wpool" "$name" >/dev/null 2>&1; then
-            echo "      A copy of '$name' is running now: --install refuses until it ends (or stop it: zfs-backup.sh stop-replica $name)."
         fi
     fi
     # #R1 (a production host 2026-12-15): a beep the host cannot make is said in the plan, and
@@ -10352,74 +10243,10 @@ Nothing was changed."; }
         read -rp "Install the above? [y/N] " _ans </dev/tty 2>/dev/null || _ans=""
         case "$_ans" in t|T|tak|TAK|y|Y|yes|YES) ;; *) rm -f "$cand"; die "not confirmed -- nothing was installed" ;; esac
     fi
-    local _wfail=0
-    if [ -n "$_wd" ]; then
-        # The hold is ended on every way out: a signal ends the running step (it is not
-        # ignored there), and this shell goes on to the release. The install runs in a
-        # subshell because it dies on a refusal of its own.
-        trap : INT TERM HUP
-        replica_withdraw_hold "$_wpool" "$name" "$_wsd" || { rm -f "$cand"; die "add-replica: $RWH_ERR Nothing was changed."; }
-        # Read again under the hold: a copy may have ended between the plan and the answer, and
-        # another edit may have left a mark whose sources must not be lost here.
-        if ! replica_withdraw_scope "$_wsd" "$name" "$_ng" "$_wd" "$_wsrc"; then
-            rm -f "$cand"
-            replica_withdraw_release "$_wpool" "$name" || :
-            die "add-replica: $RWS_ERR
-Nothing was changed."
-        fi
-        _wd="$RWS_GUIDS"; _wsrc="$RWS_SRCS"
-        if ! replica_anchor_list "$_wd" "$_wsrc"; then
-            rm -f "$cand"
-            replica_withdraw_release "$_wpool" "$name" || :
-            die "add-replica: $RAL_ERR. Nothing was changed."
-        fi
-        _wmarks=("${RAL_MARKS[@]+"${RAL_MARKS[@]}"}")
-        # The mark goes in BEFORE the config changes. It refuses the disk to a run that still
-        # carries the old --guids (the gate's attach) and it is what a repeated add-replica
-        # finishes from when this one is cut short.
-        local _wnew=""
-        for _g in $_wd; do
-            _wm="$_wsd/$name.withdrawn.$_g"
-            [ -e "$_wm" ] || _wnew="$_wnew $_g"
-            replica_withdraw_mark_write "$_wm" "pending $_wsrc end" && replica_withdraw_mark_read "$_wm" && continue
-            for _g in $_wnew; do rm -f "$_wsd/$name.withdrawn.$_g" 2>/dev/null; done
-            rm -f "$cand"
-            replica_withdraw_release "$_wpool" "$name" || :
-            die "add-replica: cannot write $_wm, so the withdrawal could not be finished after a break. Nothing was changed."
-        done
-        if ! ( ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" ); then
-            # What the config says NOW decides, not a claim of a rollback: a disk it still lists
-            # was not withdrawn and loses the mark made above; one it no longer lists keeps it.
-            local _cg _cut=""
-            _cg=$(replica_section_read "$config" "$name" 2>/dev/null) || _cut=1
-            _cg=$(printf '%s\n' "$_cg" | awk -F'\t' '$1 == "media_guids" { print $2; exit }')
-            for _g in $_wnew; do
-                case ",$_cg," in
-                    *",$_g,"*) rm -f "$_wsd/$name.withdrawn.$_g" 2>/dev/null
-                               [ ! -e "$_wsd/$name.withdrawn.$_g" ] || echo "WARNING: could not remove $_wsd/$name.withdrawn.$_g -- copies onto disk $_g are refused until it is gone; remove it by hand" >&2 ;;
-                    *)         _cut=1 ;;
-                esac
-            done
-            replica_withdraw_release "$_wpool" "$name" || :
-            [ -z "$_cut" ] || die "add-replica: the install was cut short: $config no longer lists disk(s)$_wd, and the crontab may not match it. The withdrawal is NOT finished -- run the same add-replica --install again, it finishes it."
-            [ "$(cksum < "$config" 2>/dev/null)" = "$_pin" ] || die "add-replica: the install failed -- see above. Nothing was withdrawn."
-            die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
-        fi
-    else
-        ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" \
-            || die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
-    fi
+    ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" \
+        || die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
     log "replica '$name' installed: $source -> $dst"
-    # A disk that is on the list again is no longer withdrawn.
-    for _g in ${_ng//,/ }; do
-        [ -e "$_wsd/$name.withdrawn.$_g" ] || continue
-        rm -f "$_wsd/$name.withdrawn.$_g" 2>/dev/null
-        [ ! -e "$_wsd/$name.withdrawn.$_g" ] || { echo "WARNING: could not remove $_wsd/$name.withdrawn.$_g -- copies onto disk $_g are refused until it is gone; remove it by hand" >&2; _wfail=1; }
-    done
-    for _g in $_wd; do   # the record names the disk's anchors med-<guid>- (anchor_mark)
-        rm -f "$_wsd/$name.disk.$_g" 2>/dev/null
-        [ ! -e "$_wsd/$name.disk.$_g" ] || { echo "WARNING: could not remove $_wsd/$name.disk.$_g (the record of a withdrawn disk) -- remove it by hand" >&2; _wfail=1; }
-    done
+    local _wfail=0
     for _b in "${_wmarks[@]+"${_wmarks[@]}"}"; do
         if zfs destroy "$_b"; then
             log "replica '$name': anchor of a withdrawn disk removed: $_b"
@@ -10428,19 +10255,6 @@ Nothing was changed."
             _wfail=1
         fi
     done
-    if [ -n "$_wd" ]; then
-        # Finished only when everything went; otherwise the mark stays pending and the next
-        # add-replica of this replica tries again.
-        if [ "$_wfail" -eq 0 ]; then
-            for _g in $_wd; do
-                replica_withdraw_mark_write "$_wsd/$name.withdrawn.$_g" "$(date '+%s')" \
-                    || { echo "WARNING: could not write $_wsd/$name.withdrawn.$_g" >&2; _wfail=1; }
-            done
-        fi
-        [ "$_wfail" -eq 0 ] || echo "WARNING: the withdrawal of disk(s)$_wd is not finished -- see above; the next add-replica --install of '$name' tries again" >&2
-        replica_withdraw_release "$_wpool" "$name" || _wfail=1
-        trap - INT TERM HUP
-    fi
     if [ "$_bneed" = 1 ]; then
         # REV-20261215-B22 F1: success is what --beep-status reads AFTER the set-up (the mixer as it
         # is now), not the set-up's rc -- it warns and returns 0 when the beep did not play.

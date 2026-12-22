@@ -105,9 +105,7 @@ Usage: zfs-media-gate.sh <attach|detach|status|age|rotation|forget|running|scrub
   hold     the operator holds this medium (zfs-backup.sh media-attach): until
            `release`, a scheduled attach skips the run (rc 1: nothing copied,
            nothing written) and a detach leaves the pool imported. Imports
-           nothing itself. 0 held; 75 a copy is running now. --idle: 75 also
-           while a run's medium is still imported (being put away, or the run
-           was cut short); 2 if that cannot be told.
+           nothing itself. 0 held; 75 a copy is running now.
   release  end the operator's hold (zfs-backup.sh media-detach). 0 always.
 EOF
     exit 2
@@ -164,7 +162,7 @@ _msrc_add() {
         case "$_v" in *,*) _v="${_v#*,}" ;; *) _v="" ;; esac
     done
 }
-IMPORT_DIRS=(); HOLD_IDLE=0
+IMPORT_DIRS=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -V|--version) echo "$VERSION"; exit 0 ;;
@@ -183,8 +181,7 @@ while [ "$#" -gt 0 ]; do
         # Measured on pve9 2026-08-30 -- the one-source replica line was
         # already 934 characters.
         --recursive)  RECURSIVE=1; shift ;;
-        --idle)       HOLD_IDLE=1; shift ;;   # hold: only with no run's medium still imported
-        --source)    _msrc_add "${2:-}"; shift 2 ;;
+        --source)     _msrc_add "${2:-}"; shift 2 ;;
         --source=*)   _msrc_add "${1#--source=}"; shift ;;
         --expect)     STOP_PIN="${2:-}"; STOP_PIN="${STOP_PIN/:/ }"; STOP_PIN_SET=1; shift 2 ;;
         --engine-rc)   ENGINE_RC="${2:-}"; shift 2 ;;
@@ -353,10 +350,6 @@ disk_record() {   # <guid> key=value... -> rc 0 written (or nothing to write), 1
             printf '%s\n' "$_kv" | tr -d '\000-\011\013-\037' | head -1
         done
     } > "$_t" 2>/dev/null && mv -f "$_t" "$_f" 2>/dev/null || { rm -f "$_t" 2>/dev/null; return 1; }
-    # #Z20261222-2: a disk withdrawn from this replica gets no record back, also from the detach
-    # of a run that began before. Looked at AFTER the write: add-replica marks first and removes
-    # the record second, so one of the two always removes it.
-    [ ! -e "$STATE_DIR/$LABEL.withdrawn.$_g" ] || rm -f "$_f" 2>/dev/null
 }
 disk_seen() {   # <guid>: attach accepted this disk -- when, and what it is
     # #S3 decision 2 (owner 2026-12-16): the run's disk, in a line job-stats --runs reads by
@@ -1400,7 +1393,6 @@ forget)
     h=$(running_holder)
     rm -f "$SEEN" "$SYNCED" "$CURRENT" "$WATCHED" "$TREE" "$STATE_DIR/$LABEL.rotation" 2>/dev/null
     rm -f "$STATE_DIR/$LABEL".disk.[0-9]* 2>/dev/null   # #S3: the per-disk records go with the replica
-    rm -f "$STATE_DIR/$LABEL".withdrawn.[0-9]* "$STATE_DIR/$LABEL.withdrawn-new" 2>/dev/null  # #Z20261222-2: and its withdrawn-disk marks
     if [ -n "$h" ]; then
         say "a copy of '$LABEL' is running since $(running_since "$h") (pid ${h%% *}); its run records in $STATE_DIR stay until it ends."
         emit forget_running; exit 75
@@ -1429,21 +1421,6 @@ hold)
     if [ -e "$HELD" ]; then
         say "the operator already holds '$LABEL' since $(held_since) -- the hold stays as it is"
         emit already_held; exit 0
-    fi
-    # #Z20261222-2 (REV-20261222-B42 F1): --idle also refuses while the medium is still in from a
-    # run. The run's holder ends BEFORE its detach (see clear_running), and a detach that meets a
-    # hold leaves the pool imported with nobody told. Asked here, under the lock a run claims the
-    # medium with: no run can import and end between this answer and the hold. Our marker is
-    # removed only after the export. Only "no such pool" says the pool is out.
-    if [ "$HOLD_IDLE" = 1 ] && { [ -e "$OURS" ] || [ -L "$OURS" ]; }; then
-        _zl="$(LC_ALL=C zpool list -H -o name "$POOL" 2>&1)"; _zr=$?
-        if [ "$_zr" -eq 0 ]; then
-            say "'$POOL' is still imported by a copy onto '$LABEL' (being put away, or the run was cut short) -- '$LABEL' is not held"
-            emit still_imported; exit 75
-        elif ! grep -q 'no such pool' <<< "$_zl"; then
-            say "cannot tell whether '$POOL' is still imported (zpool list rc $_zr: ${_zl:-no message}) -- '$LABEL' is not held"
-            emit failed; exit 2
-        fi
     fi
     { printf '%s %s\n' "$(date +%s)" "${SUDO_USER:-${USER:-unknown}}" > "$HELD.tmp.$$" && mv -f "$HELD.tmp.$$" "$HELD"; } 2>/dev/null \
         || { rm -f "$HELD.tmp.$$" 2>/dev/null; say "cannot write $HELD -- '$LABEL' is not held"; emit failed; exit 2; }
@@ -1552,24 +1529,6 @@ attach)
         rm -f "$RUNNING.kind" 2>/dev/null || :
     fi
     exec 8>&-
-
-    # #Z20261222-2: A RUN STARTED FROM AN OLDER LINE. run-replicas renders every replica's
-    # line first and runs them one after another, so a line can still carry --guids from
-    # before add-replica withdrew a disk. Letting that disk in would write its record and its
-    # anchor again, for good. add-replica marks the disk (<label>.withdrawn.<guid>, removed
-    # when the disk is added back); a marked GUID is not on this run's list, whatever the line
-    # says. "0" is no pool's GUID: an emptied list must not turn into "any disk".
-    if [ -n "$ALLOWED_GUIDS" ]; then
-        _wl=""
-        for _g in ${ALLOWED_GUIDS//,/ }; do
-            if [ -e "$STATE_DIR/$LABEL.withdrawn.$_g" ]; then
-                say "disk $_g was withdrawn from '$LABEL' (zfs-backup.sh add-replica), but this run still lists it -- it is not used. If it was put back into media_guids by hand, remove $STATE_DIR/$LABEL.withdrawn.$_g"
-                continue
-            fi
-            _wl="${_wl:+$_wl,}$_g"
-        done
-        ALLOWED_GUIDS="${_wl:-0}"
-    fi
 
     # NOTHING TO SEND MEANS NOTHING TO RISK.
     #
