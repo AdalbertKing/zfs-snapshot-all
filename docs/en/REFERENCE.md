@@ -387,7 +387,15 @@ removed every snapshot it holds gets an increment from its own bookmark. The def
 `[prune-bookmarks:]` pattern `tgt-` does not match `med-`, so a disk kept away longer than the
 prune age keeps its bookmark. A disk removed from `media_guids` (`add-replica`, "remove disk")
 takes its `med-<guid>-` bookmarks on the sources with it on `--install` when the list still names
-other disks (an empty list admits any disk of that pool name); the plan lists them.
+other disks (an empty list admits any disk of that pool name); the plan lists them. That
+`--install` refuses while a copy of the replica runs or still has its medium imported, or the
+operator holds the medium (`media-attach`), and holds scheduled copies off until it is done
+(#Z20261222-2). If it is cut short, the next `add-replica --install` of the replica finishes it. The disk's record
+goes too, and `<label>.withdrawn.<guid>` in `MEDIA_STATE_DIR` keeps a copy started from an older
+schedule off the disk; adding the disk back with `add-replica` removes that file (after a
+hand edit of `media_guids`, remove it by hand).
+The capacity guard needs the bookmark of every disk in `media_guids`: while one is missing it
+destroys nothing in that dataset, and its alert names the disk.
 Removing the whole replica leaves them. A `tgt-` bookmark made before this change is still used
 (bases are matched by GUID) until it is pruned.
 
