@@ -1180,3 +1180,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-22 -- #Z20261222-1: osobna kotwica na każdy dysk wymiennej repliki (REV-20261222-B41)
 
 Zgłoszenie z przeglądu floty 22.12: dwa dyski rotacji jednej repliki dzieliły jedną zakładkę `#tgt-`, więc dysk wracający po retencji źródła dostawał odmowę. Słowa właściciela 22.12: „Tak, zakładki” (sesja główna; odrzucone: wymuszona migawka w źródle i hold na ostatniej wspólnej migawce), „Tak, rób” na zakres: kotwica `med-<GUID puli>-<tag>` na każdy dysk, poza domyślnym wzorcem czyszczenia po wieku `tgt-`. Pytany, co ma usuwać kotwice wycofanych dysków, wybrał „Wycofanie dysku”: znikają, gdy dysk wypada z `media_guids` (a lista wymienia jeszcze inne dyski); usunięcie całej repliki ich nie rusza. Poza zakresem: dysk, który już dostał odmowę (pełna kopia albo inny dysk, decyzja właściciela), alarm monitora wieku po odmowie (osobna decyzja), wydanie i wdrożenie.
+
+## 2026-12-22 -- wydanie 1.0.76 (REV-20261222-B41)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B41 runda 2 (#1799). Wydanie niesie osobne kotwice dysków wymiennej repliki (`med-<GUID puli>-<tag>`, #Z20261222-1). Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa.
