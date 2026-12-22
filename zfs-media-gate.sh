@@ -350,6 +350,10 @@ disk_record() {   # <guid> key=value... -> rc 0 written (or nothing to write), 1
             printf '%s\n' "$_kv" | tr -d '\000-\011\013-\037' | head -1
         done
     } > "$_t" 2>/dev/null && mv -f "$_t" "$_f" 2>/dev/null || { rm -f "$_t" 2>/dev/null; return 1; }
+    # #Z20261222-2: a disk withdrawn from this replica gets no record back, also from the detach
+    # of a run that began before. Looked at AFTER the write: add-replica marks first and removes
+    # the record second, so one of the two always removes it.
+    [ ! -e "$STATE_DIR/$LABEL.withdrawn.$_g" ] || rm -f "$_f" 2>/dev/null
 }
 disk_seen() {   # <guid>: attach accepted this disk -- when, and what it is
     # #S3 decision 2 (owner 2026-12-16): the run's disk, in a line job-stats --runs reads by

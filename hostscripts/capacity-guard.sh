@@ -206,7 +206,13 @@ read_managed() {
             if (c == " " || c == "\t") { i++; continue }
             if (c == "\"") {
                 t = ""; i++
-                while (i <= length(s) && substr(s, i, 1) != "\"") { if (substr(s, i, 1) == "\\" || substr(s, i, 1) < " ") return -1; t = t substr(s, i, 1); i++ }
+                while (i <= length(s) && substr(s, i, 1) != "\"") {
+                    # jak sh w cudzysłowie: \ znosi znaczenie tylko \ " $ i odwrotnego apostrofu
+                    # (gen-cron flags_sh pisze tak -X "^tank/a\$"), przed innym znakiem zostaje
+                    if (substr(s, i, 1) == "\\" && index("\\\"$`", substr(s, i + 1, 1)) && i < length(s)) i++
+                    if (substr(s, i, 1) < " ") return -1
+                    t = t substr(s, i, 1); i++
+                }
                 if (i > length(s)) return -1
                 i++; T[++n] = t; continue
             }

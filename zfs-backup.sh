@@ -9766,6 +9766,15 @@ replica_withdraw_hold() {
     ( : >> "$sd/$name.operator.lock" ) 2>/dev/null || { RWH_ERR="cannot open $sd/$name.operator.lock, so copies of '$name' cannot be held off while a disk is withdrawn."; return 1; }
     exec {RWH_FD}>>"$sd/$name.operator.lock"
     flock -w 30 "$RWH_FD" || { exec {RWH_FD}>&-; RWH_ERR="another media-attach, media-detach or disk withdrawal of '$name' is running -- run this again when it ends."; return 1; }
+    # A run that is putting its medium away (reading it, scrubbing it) is no longer a running
+    # copy to the gate, and a hold taken now would make its detach leave the pool imported with
+    # nobody told. The run's own marker with the pool still imported is that state, or a run
+    # that was cut short.
+    if [ ! -e "$sd/$name.held-by-operator" ] && [ -e "$sd/$name.imported-by-us" ] && zpool list -H -o name "$pool" >/dev/null 2>&1; then
+        exec {RWH_FD}>&-
+        RWH_ERR="the medium '$pool' is still imported by a copy of '$name' -- run this again when it has been put away. If no copy is running, put it away first: zfs-backup.sh media-detach $name."
+        return 1
+    fi
     out=$(mktemp) || { exec {RWH_FD}>&-; RWH_ERR="mktemp failed."; return 1; }
     MEDIA_OUTCOME="$out" bash "$gate" hold "$pool" "$name"; rc=$?
     o=$(head -n 1 "$out" 2>/dev/null); rm -f "$out"
@@ -9774,7 +9783,9 @@ replica_withdraw_hold() {
     case "$rc/$o" in
         75/*) RWH_ERR="a copy of '$name' is running now, and a disk is not withdrawn during a copy -- wait for it to end, or stop it: zfs-backup.sh stop-replica $name." ;;
         0/already_held) RWH_ERR="the medium of '$name' is held by the operator (media-attach) -- put it away first: zfs-backup.sh media-detach $name." ;;
-        *)    RWH_ERR="copies of '$name' could not be held off (gate rc=$rc, outcome '${o:-none}'), so it is not known that none is running." ;;
+        *)    RWH_ERR="copies of '$name' could not be held off (gate rc=$rc, outcome '${o:-none}'), so it is not known that none is running."
+              # Whose hold it is cannot be proved here, so it is named, not ended.
+              [ ! -e "$sd/$name.held-by-operator" ] || RWH_ERR="$RWH_ERR A hold on '$name' is there now and its scheduled copies are skipped until: zfs-backup.sh media-detach $name." ;;
     esac
     return 1
 }
@@ -10253,8 +10264,23 @@ REPEOF
     # #Z20261222-2: a withdrawal never overlaps a copy of this replica (see replica_withdraw_hold).
     local _wpool="${_odst:-$dst}" _wsd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
     _wpool="${_wpool%%/*}"
+    # A withdrawal that did not get to its end left its mark as "pending <sources>": the config
+    # no longer lists the disk, so only the mark tells this edit to finish it, and under which
+    # sources (the same edit may have dropped one).
+    local _wsrc="$_osrc,$source" _wm _wp _ws2
+    if [ -n "$_ng" ]; then
+        for _wm in "$_wsd/$name.withdrawn."[0-9]*; do
+            _g="${_wm##*.}"
+            case "$_g" in ''|*[!0-9]*) continue ;; esac
+            case ",$_ng," in *",$_g,"*) continue ;; esac
+            _wp=""; _ws2=""; { read -r _wp _ws2 < "$_wm"; } 2>/dev/null
+            [ "$_wp" = pending ] || continue
+            case " $_wd " in *" $_g "*) ;; *) _wd="$_wd $_g" ;; esac
+            for _s in ${_ws2//,/ }; do zfs_list_name_ok "$_s" && _wsrc="$_wsrc,$_s"; done
+        done
+    fi
     if [ -n "$_wd" ]; then
-        replica_anchor_list "$_wd" "$_osrc,$source" || { rm -f "$cand"; die "add-replica: $RAL_ERR. Nothing was changed."; }
+        replica_anchor_list "$_wd" "$_wsrc" || { rm -f "$cand"; die "add-replica: $RAL_ERR. Nothing was changed."; }
         _wmarks=("${RAL_MARKS[@]+"${RAL_MARKS[@]}"}")
         echo
         for _g in $_wd; do
@@ -10302,14 +10328,41 @@ REPEOF
         trap : INT TERM HUP
         replica_withdraw_hold "$_wpool" "$name" "$_wsd" || { rm -f "$cand"; die "add-replica: $RWH_ERR Nothing was changed."; }
         # Read again under the hold: a copy may have ended between the plan and the answer.
-        if ! replica_anchor_list "$_wd" "$_osrc,$source"; then
+        if ! replica_anchor_list "$_wd" "$_wsrc"; then
             rm -f "$cand"
             replica_withdraw_release "$_wpool" "$name" || :
             die "add-replica: $RAL_ERR. Nothing was changed."
         fi
         _wmarks=("${RAL_MARKS[@]+"${RAL_MARKS[@]}"}")
-        if ! ( ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" ); then
+        # The mark goes in BEFORE the config changes. It refuses the disk to a run that still
+        # carries the old --guids (the gate's attach) and it is what a repeated add-replica
+        # finishes from when this one is cut short.
+        local _wnew=""
+        for _g in $_wd; do
+            _wm="$_wsd/$name.withdrawn.$_g"
+            [ -e "$_wm" ] || _wnew="$_wnew $_g"
+            ( printf 'pending %s\n' "$_wsrc" > "$_wm" ) 2>/dev/null && continue
+            for _g in $_wnew; do rm -f "$_wsd/$name.withdrawn.$_g" 2>/dev/null; done
+            rm -f "$cand"
             replica_withdraw_release "$_wpool" "$name" || :
+            die "add-replica: cannot write $_wm, so the withdrawal could not be finished after a break. Nothing was changed."
+        done
+        if ! ( ARI_PIN="$_pin" atomic_replace_and_install "$config" "$cand" ); then
+            # What the config says NOW decides, not a claim of a rollback: a disk it still lists
+            # was not withdrawn and loses the mark made above; one it no longer lists keeps it.
+            local _cg _cut=""
+            _cg=$(replica_section_read "$config" "$name" 2>/dev/null) || _cut=1
+            _cg=$(printf '%s\n' "$_cg" | awk -F'\t' '$1 == "media_guids" { print $2; exit }')
+            for _g in $_wnew; do
+                case ",$_cg," in
+                    *",$_g,"*) rm -f "$_wsd/$name.withdrawn.$_g" 2>/dev/null
+                               [ ! -e "$_wsd/$name.withdrawn.$_g" ] || echo "WARNING: could not remove $_wsd/$name.withdrawn.$_g -- copies onto disk $_g are refused until it is gone; remove it by hand" >&2 ;;
+                    *)         _cut=1 ;;
+                esac
+            done
+            replica_withdraw_release "$_wpool" "$name" || :
+            [ -z "$_cut" ] || die "add-replica: the install was cut short: $config no longer lists disk(s)$_wd, and the crontab may not match it. The withdrawal is NOT finished -- run the same add-replica --install again, it finishes it."
+            [ "$(cksum < "$config" 2>/dev/null)" = "$_pin" ] || die "add-replica: the install failed -- see above. Nothing was withdrawn."
             die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
         fi
     else
@@ -10323,11 +10376,7 @@ REPEOF
         rm -f "$_wsd/$name.withdrawn.$_g" 2>/dev/null
         [ ! -e "$_wsd/$name.withdrawn.$_g" ] || { echo "WARNING: could not remove $_wsd/$name.withdrawn.$_g -- copies onto disk $_g are refused until it is gone; remove it by hand" >&2; _wfail=1; }
     done
-    for _g in $_wd; do
-        # The mark first: a run that still carries the old --guids is refused by it (the gate's
-        # attach). Then the disk's record, which names its anchors med-<guid>- (anchor_mark).
-        ( date '+%s' > "$_wsd/$name.withdrawn.$_g" ) 2>/dev/null \
-            || { echo "WARNING: could not write $_wsd/$name.withdrawn.$_g -- a copy started from an older schedule could still use disk $_g; keep it unplugged until such runs have ended" >&2; _wfail=1; }
+    for _g in $_wd; do   # the record names the disk's anchors med-<guid>- (anchor_mark)
         rm -f "$_wsd/$name.disk.$_g" 2>/dev/null
         [ ! -e "$_wsd/$name.disk.$_g" ] || { echo "WARNING: could not remove $_wsd/$name.disk.$_g (the record of a withdrawn disk) -- remove it by hand" >&2; _wfail=1; }
     done
@@ -10340,6 +10389,14 @@ REPEOF
         fi
     done
     if [ -n "$_wd" ]; then
+        # Finished only when everything went; otherwise the mark stays pending and the next
+        # add-replica of this replica tries again.
+        if [ "$_wfail" -eq 0 ]; then
+            for _g in $_wd; do
+                ( date '+%s' > "$_wsd/$name.withdrawn.$_g" ) 2>/dev/null || _wfail=1
+            done
+        fi
+        [ "$_wfail" -eq 0 ] || echo "WARNING: the withdrawal of disk(s)$_wd is not finished -- see above; the next add-replica --install of '$name' tries again" >&2
         replica_withdraw_release "$_wpool" "$name" || _wfail=1
         trap - INT TERM HUP
     fi

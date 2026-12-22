@@ -1237,8 +1237,17 @@ POOLS="hdd"; IMPORTABLE=""; g forget rotpool rep >/dev/null 2>&1
 check "#Z20261222-2: forget removes the mark" "" "$(ls "$STATE"/rep.withdrawn.* 2>/dev/null)"
 date +%s > "$STATE/other.withdrawn.22222222"
 wd_try 11111111,22222222; check "#Z20261222-2: control -- no mark of this replica, the listed disk is used" "0 rotpool 22222222" "$wd_got"
-POOLS="hdd rotpool"; IMPORTABLE=""; POOL_GUID=22222222 g detach rotpool rep >/dev/null 2>&1
-rm -f "$STATE"/rep.disk.* "$STATE/rep.imported-by-us" "$STATE/other.withdrawn.22222222" "$SYNCFILE"
+# A run that began before the withdrawal puts its medium away after it: exported, no record
+# comes back. Control: without the mark the same detach writes the record.
+for wd_m in rep other; do
+    rm -f "$STATE"/*.withdrawn.22222222; wd_try 11111111,22222222; rm -f "$STATE"/rep.disk.*
+    date +%s > "$STATE/$wd_m.withdrawn.22222222"; : > "$EXPORTED_LOG"
+    POOLS="hdd rotpool"; IMPORTABLE=""; POOL_GUID=22222222 g detach rotpool rep --engine-rc 2 >/dev/null 2>&1
+    wd_got="$(cat "$EXPORTED_LOG") $(ls "$STATE"/rep.disk.* 2>/dev/null | sed 's/.*\.//')"
+    if [ "$wd_m" = rep ]; then check "#Z20261222-2: detach after the withdrawal exports and writes no record" "rotpool " "$wd_got"
+    else check "#Z20261222-2: control -- detach of a disk not withdrawn writes its record" "rotpool 22222222" "$wd_got"; fi
+done
+rm -f "$STATE"/rep.disk.* "$STATE/rep.imported-by-us" "$STATE"/*.withdrawn.22222222 "$SYNCFILE"
 # L9e. AN ENCRYPTED MEDIUM (W19b, owner 2026-10-11/13). Import does not load keys:
 #      attach loads the key of the dataset's encryption root and goes on; a key that
 #      cannot be loaded is refused in words and the pool goes back out. Control: a
