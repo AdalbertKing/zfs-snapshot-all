@@ -935,7 +935,12 @@ tx_close() {   # <rev> <approval-commit> <expected-parent>
 
 # ---- respond: the Implementer's range writer (PROTOCOL V4.5) -----------------
 #
-#   respond REV --implementation=REF --base=REF
+#   respond REV [--batch] --implementation=REF --base=REF
+#
+# --batch also writes '<!-- submission: batch -->' (PROTOCOL): the Implementer's own
+# submission that no review artifact precedes, so the header is never typed by hand
+# (WORKFLOW S5). Only under an id REV-YYYYMMDD-BNN, as the derivation requires. Without
+# --batch an existing batch header is kept as it is.
 #
 # Writes the response's machine headers from resolved Git refs, so nobody types a
 # SHA into a header (E129, twice on 2026-11-12) and a resubmission cannot narrow
@@ -962,9 +967,15 @@ tx_resolve() {   # <label> <ref> -> full sha on stdout, or refuse
         || tx_die "$1 '$2' does not resolve to a commit in this repository"
     printf '%s' "$sha"
 }
-tx_respond() {   # <rev> <impl-ref> <base-ref>
-    local rev="$1" g impl base pfile pimpl pbase line eb ei tmp
+tx_respond() {   # <rev> <impl-ref> <base-ref> [batch]
+    local rev="$1" g impl base pfile pimpl pbase line eb ei tmp batch="${4:-}" hasbatch=0
     tx_rev_id "$rev"
+    if [ "$batch" = batch ]; then
+        case "$rev" in
+            REV-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-B[0-9][0-9]) ;;
+            *) tx_die "$rev: --batch needs an id REV-YYYYMMDD-BNN (PROTOCOL: a batch submission)" ;;
+        esac
+    fi
     impl="$(tx_resolve --implementation "$2")" || exit 1
     base="$(tx_resolve --base "$3")" || exit 1
     g="$(gitrepo)"
@@ -993,7 +1004,9 @@ tx_respond() {   # <rev> <impl-ref> <base-ref>
     elif [ -n "$pimpl" ] && [ "$pbase" != "$base" ] && [ -n "$pbase" ]; then
         tx_die "$rev: ${impl:0:12} is already submitted with base ${pbase:0:12}; changing only the base of the same implementation would rewrite a submitted range -- resubmit with a new implementation instead"
     fi
-    if [ "$pimpl" = "$impl" ] && [ "$pbase" = "$base" ] && [ "$(hdr "$pfile" response-status)" = IMPLEMENTED ]; then
+    [ "$(hdr "$pfile" submission)" = batch ] && hasbatch=1
+    if [ "$pimpl" = "$impl" ] && [ "$pbase" = "$base" ] && [ "$(hdr "$pfile" response-status)" = IMPLEMENTED ] \
+       && { [ "$batch" != batch ] || [ "$hasbatch" = 1 ]; }; then
         echo "reviewctl: $rev already submits ${impl:0:12} from ${base:0:12} -- nothing to write"
         return 0
     fi
@@ -1002,7 +1015,7 @@ tx_respond() {   # <rev> <impl-ref> <base-ref>
     # The header block is the run of '<!-- field: value -->' lines at the top. Drop
     # the fields this tool owns and rewrite them after 'rev:', keeping every other
     # header and all prose byte for byte.
-    awk -v impl="$impl" -v base="$base" -v keep="$keep" '
+    awk -v impl="$impl" -v base="$base" -v keep="$keep" -v batch="$batch" '
         function flush(   i, k, dup) {
             for (i = 1; i <= ns; i++) print sv[i]
             if (keep != "") { k = "<!-- submitted: " keep " -->"; dup = 0
@@ -1014,8 +1027,10 @@ tx_respond() {   # <rev> <impl-ref> <base-ref>
         inhdr && /^<!-- [a-z-]+: .* -->$/ {
             if ($0 ~ /^<!-- (response-status|implementation|base): /) next
             if ($0 ~ /^<!-- submitted: /) { sv[++ns] = $0; next }
+            if (batch == "batch" && $0 ~ /^<!-- submission: /) next
             print
             if ($0 ~ /^<!-- rev: /) {
+                if (batch == "batch") print "<!-- submission: batch -->"
                 print "<!-- response-status: IMPLEMENTED -->"
                 print "<!-- implementation: " impl " -->"
                 print "<!-- base: " base " -->"
@@ -1028,6 +1043,8 @@ tx_respond() {   # <rev> <impl-ref> <base-ref>
     ' "$pfile" > "$tmp" || tx_die "could not rewrite the headers of ${pfile#$REPO/}"
     grep -q "^<!-- implementation: $impl -->$" "$tmp" && grep -q "^<!-- base: $base -->$" "$tmp" \
         || tx_die "$rev: the rewritten headers did not come out as intended -- nothing written"
+    [ "$batch" != batch ] || [ "$(grep -c '^<!-- submission: batch -->$' "$tmp")" = 1 ] \
+        || tx_die "$rev: the batch header did not come out exactly once -- nothing written"
     cat "$tmp" > "$pfile"
     echo "reviewctl: $rev submits ${impl:0:12} from ${base:0:12}${keep:+; earlier range kept as submitted: ${keep%% *} ${keep##* }}"
     echo "reviewctl: commit the response; nothing is published yet (the views are derived, PROTOCOL V4.4)."
@@ -1099,17 +1116,18 @@ fi
 if [ "${1:-}" = "respond" ]; then
     shift
     tx_rev="${1:-}"; shift || true
-    [ -n "$tx_rev" ] || { echo "usage: $0 respond REV --implementation=REF --base=REF" >&2; exit 1; }
-    tx_impl=""; tx_base=""
+    [ -n "$tx_rev" ] || { echo "usage: $0 respond REV [--batch] --implementation=REF --base=REF" >&2; exit 1; }
+    tx_impl=""; tx_base=""; tx_batch=""
     tx_begin
     for a in "$@"; do
         case "$a" in
             --implementation=*) tx_impl="${a#*=}" ;;
             --base=*)           tx_base="${a#*=}" ;;
-            *) tx_die "unknown option '$a' (respond takes --implementation=REF and --base=REF)" ;;
+            --batch)            tx_batch=batch ;;
+            *) tx_die "unknown option '$a' (respond takes --batch, --implementation=REF and --base=REF)" ;;
         esac
     done
-    tx_respond "$tx_rev" "$tx_impl" "$tx_base"
+    tx_respond "$tx_rev" "$tx_impl" "$tx_base" "$tx_batch"
     tx_cleanup
     exit 0
 fi
