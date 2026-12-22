@@ -16283,10 +16283,11 @@ fi
 z1w() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data") return 0 ;;
+        "list -H -o name repl/replica") [ "${Z1W_MODE:-}" = poolin ]; return ;;
         "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
             case "${Z1W_MODE:-}" in
-                io)      echo 'cannot open hdd/data: I/O error' >&2; return 1 ;;
+                io)     echo 'cannot open hdd/data: I/O error' >&2; return 1 ;;
                 partial) printf 'hdd/data/c#med-222-bbbb2222\n'; echo 'cannot iterate: I/O error' >&2; return 1 ;;
                 absent)  echo "cannot open 'hdd/data': dataset does not exist" >&2; return 1 ;;
                 empty)   return 0 ;;
