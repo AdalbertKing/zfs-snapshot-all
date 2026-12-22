@@ -2455,6 +2455,22 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E189 — under the E188 rule a review session still read 1260 lines of helpers itself (2026-12-22, delegation)
+
+**Genesis.** Cold-start test 2: a fresh session reviewed B17 (`a4488bce..97c8db3b`) blind. It found
+both Reviewer blockers (the #S1 destroy, the migration's `CLIENT_TARGET` read). It called
+`repo-greper` once, for callers, and read 3818 lines itself: about 370 of rules, 850 of the diff,
+840 of the engine path under test, 1260 of helper bodies and code nearby, the rest in the
+source report and small reads.
+
+**Cause.** E188's item 6 split "the code path under test" from "who calls it", but not from the
+helpers the diff only calls (`record_get`, `atomic_replace_and_install`, lib functions). The
+session counted every helper as the path.
+
+**Rule.** `CLAUDE.md` item 6: the session reads the diff and the functions it changes; a helper
+the diff only calls goes first to `repo-greper` (args, rc, errors), and its body is read only
+when a finding rests on it.
+
 ### E188 — a review session read 2535 lines itself under a brief that said both "read all" and "delegate" (2026-12-22, delegation)
 
 **Genesis.** The cold-start test: a fresh session reviewed B41 round 1 (`96214440..083a197e`)
