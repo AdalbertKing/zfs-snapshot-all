@@ -274,9 +274,13 @@ only a VM stop/start frees it.
 ### R21 — The battery waits for the gates of its own head
 
 Owner, 2026-12-20 ("Co należy zrobić, żebyś nie powtarzał tego błędu?"). The CI gates (syntax,
-`evalfree`, graph, ledger; 1-2 min) run on every push. The lab battery (~19 min) and the matrix
+`evalfree`, graph, ledger; 1-2 min) run on every push to a Pull Request. The lab battery (~19 min) and the matrix
 start only after those gates are green on that same head. A red gate changes the head, and a
 battery already running on the old one is lost. *(E185)*
+
+*Also:* the cost is said before the start. A diff that touches `test/deps.conf` selects every
+suite (a full battery: 1611 s on the lab on 2026-12-22, plus the whole matrix); say so to the Owner before
+the first push. The gates run on a Pull Request, so it is opened right after `ship.sh`. *(E187)*
 
 ### R22 — A request that moves the head waits for the running battery
 
@@ -2450,6 +2454,25 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E187 — an hour for a docs change: a full battery nobody announced, a dead host, gates with no Pull Request (2026-12-22, R21, R3)
+
+**Genesis.** The handbook PR (#1802): the new handbook, edits to `CLAUDE.md`, two read-only scripts moved
+from the scratchpad into `test/`. The Owner asked three times what was taking so long.
+- The scripts needed `[file:]` entries in `test/deps.conf`. A graph change selects every suite,
+  so the lab battery ran 27 minutes and the whole matrix ran too. I learned it from the battery's
+  output, not before the push.
+- The first `ship.sh` went to pve9, which was down, and waited for a timeout. The session
+  memory names the host that answers.
+- I waited for gates on a pushed branch with no Pull Request, and the gates did not start until
+  the Pull Request existed. The first gate run was then red: `CLAUDE.md` had 206 lines, and CI
+  caps it at 200.
+
+**Cause.** I treated it as a docs change and did not price it: which files select which suites,
+which host answers, what starts the gates, which file has a cap. Each was knowable in seconds.
+
+**Rule.** R21 *Also* (the cost is said before the start; open the Pull Request right after
+`ship.sh`). The handbook names the caps and the host variable.
 
 ### E186 — an unreadable inventory read as an empty one, under a rule that names the shape (2026-12-22, R4 repeat; new: R23)
 

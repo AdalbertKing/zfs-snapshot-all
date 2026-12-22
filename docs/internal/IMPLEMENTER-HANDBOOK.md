@@ -47,12 +47,12 @@ The order matters more than speed in any step (R16; R21; R22). For one REV or Ow
    refusal gets its answers; the ones that are not obvious go under "Remaining risk".
 6. **The prose once:** CHANGELOG, docs, the response. Over ~20 lines, `text-checker` once.
 7. **`./test/reviewctl.sh respond REV --implementation=<last code commit> --base=<start>`.**
-   `implementation` names the last commit that changes code, not a docs commit. Open point:
-   PROTOCOL marks a batch with `<!-- submission: batch -->`, `reviewctl` does not write it, and
-   WORKFLOW S5 says headers are never written by hand. Until the Owner settles it, it has been
-   put into the file before `respond`, which keeps it (B41).
+   `implementation` names the last commit that changes code, not a docs commit. A batch (my own
+   submission, no review artifact before it) adds `--batch`, which writes
+   `<!-- submission: batch -->` (PROTOCOL); no header is typed by hand.
 8. **Green once, on the final head** (`CLAUDE.md`, "Executors and tests"):
-   - `./test/ship.sh`, then `./test/wait-checks.sh <full sha>` for the gates;
+   - `./test/ship.sh`, then open the Pull Request (the gates run on it), then
+     `./test/wait-checks.sh <full sha>` for the gates;
    - then the matrix dispatch and `./test/remote-battery.sh <head> origin/main`;
    - then `./test/wait-checks.sh <full sha>` on the head that will be merged.
 9. **Merge** (section 6), then the mailbox note with its Ack (section 6). Check the submission:
@@ -129,6 +129,9 @@ entry and a question here; a repeat goes into the evidence of its rule.
   rewrite is refused (R16.4). Put the change into `lib-zfs-snap.sh`, where a function can tell
   the engine by `${0##*/}` (as `anchor_mark` does), or ask the Owner.
 - A shipped file or a repo doc names no customer and no lab host (R15).
+- CI caps `CLAUDE.md` at 200 lines and `WORKFLOW.md` at 240: cut text, never append past them.
+- A diff touching `test/deps.conf` selects every suite: a full battery (~27 min) and the whole
+  matrix. Say the cost before the push (R21).
 - Untracked directories of other sessions (`docs/runbooks/`) are never staged.
 - When the main lab host is down, the scripts take `REMOTE_SUITE_HOST` and `PUBLISH_HOST`. The
   host that answers is in the session's memory, never in a shipped file.

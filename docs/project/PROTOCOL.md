@@ -80,7 +80,8 @@ as `DISPUTED` or `NEEDS-OWNER` are evidence, not states.
 - `<!-- submission: batch -->` marks a batch submission: merged work that no REV covers, under the
   id `REV-YYYYMMDD-BNN`. `reviewctl` accepts such a response without a review artifact, and only
   with that header; `implementation:` names the merged `main` commit and `base:` the last released
-  `main`.
+  `main`. It is written by `./test/reviewctl.sh respond REV --batch --implementation=REF
+  --base=REF`, never by hand; a later `respond` without `--batch` keeps it.
 - `<!-- design: <sha> -->` is written by `./test/reviewctl.sh design REV --design=REF`. It counts
   only when it descends from the rejected implementation.
 
