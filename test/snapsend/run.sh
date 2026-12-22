@@ -81,6 +81,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The images are sparse. When the host's disk fills up under them the pools are SUSPENDED and a
+# receive waits for ever (lab, 2026-12-22): refuse now instead.
+free_mb=$(df -Pm "$TMPD" | awk 'NR == 2 { print $4 }')
+[ "${free_mb:-0}" -ge 900 ] || { echo "refusing to run: ${free_mb:-?} MB free under $TMPD, the pool images need 900" >&2; exit 1; }
 truncate -s 512M "$IMG"
 zpool create -f -m none "$POOL" "$IMG" || { echo "zpool create failed" >&2; exit 1; }
 
@@ -2706,10 +2710,10 @@ zfs destroy -r "$W5Q" 2>/dev/null; zfs destroy -r "$W5D" 2>/dev/null
 # and the guard's list of pools (this pool only -- it must not weigh the host's own).
 BD="$TMPD/b42"; BP="b42src$$"; BM="b42med$$"; BS="$BP/src"; BC="$BD/conf/jobs.h.conf"
 mkdir -p "$BD/media" "$BD/conf" "$BD/bin" "$BD/peers" "$BD/a" "$BD/b" "$BD/mnt"
-truncate -s 512M "$BD/src.img" "$BD/a/a.img" "$BD/b/b.img"; : > "$BD/settings.ini"
+truncate -s 256M "$BD/src.img"; truncate -s 128M "$BD/a/a.img" "$BD/b/b.img"; : > "$BD/settings.ini"
 printf '#!/bin/bash\n[ "$*" = "list -H -o name" ] && { echo "%s"; exit 0; }\nexec "%s" "$@"\n' "$BP" "$(command -v zpool)" > "$BD/bin/zpool"
 printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/mail"\n' "$BD" > "$BD/bin/notify"; chmod 755 "$BD/bin/zpool" "$BD/bin/notify"
-b42snap() { local n; for n in "$@"; do dd if=/dev/urandom of="$BD/mnt/f" bs=1M count=12 2>/dev/null; sync -f "$BD/mnt"; zfs snapshot "$BS@automated_hourly_$n"; tick; done; }
+b42snap() { local n; for n in "$@"; do dd if=/dev/urandom of="$BD/mnt/f" bs=1M count=6 2>/dev/null; sync -f "$BD/mnt"; zfs snapshot "$BS@automated_hourly_$n"; tick; done; }
 b42have() { zfs list -H -o name -t snapshot -s createtxg -d 1 "$BS" | sed 's/.*_//' | tr -d '\n'; }
 b42marks() { zfs list -H -o name -t bookmark -d 1 "$BS" | sed -n "s/.*#med-\([0-9]*\)-.*/\1/p" | sed "s/^$ga\$/A/; s/^$gb\$/B/" | sort | tr -d '\n'; }
 b42copy() { MEDIA_STATE_DIR="$BD/media" run_get_out -v 2 -e -M "$BS" "$BM/rep"; }
@@ -2732,7 +2736,7 @@ b42withdrawA() {   # -> OUT, RC: disk A leaves the replica, B stays
 }
 b42show() { [ "$1" = "$2" ] || { echo "     --- output:"; printf '%s\n' "$3" | tail -25; }; }
 zpool create -O mountpoint=none "$BP" "$BD/src.img" && zfs create -o mountpoint="$BD/mnt" "$BS" && zfs create -o mountpoint="$BD/ballast" "$BP/ballast"
-dd if=/dev/urandom of="$BD/ballast/f" bs=1M count=220 2>/dev/null
+dd if=/dev/urandom of="$BD/ballast/f" bs=1M count=110 2>/dev/null
 b42snap 1 2; b42new "$BD/b/b.img"; gb=$(zpool get -H -o value guid "$BM"); b42copy; b1=$RC; b42show 0 "$b1" "$OUT"; zpool export "$BM"
 b42snap 3 4; b42new "$BD/a/a.img"; ga=$(zpool get -H -o value guid "$BM"); b42copy; b2=$RC; b42show 0 "$b2" "$OUT"; zpool export "$BM"
 b42snap 5 6; zpool sync "$BP"; bcap=$(zpool list -H -o capacity "$BP" | tr -d '%')
