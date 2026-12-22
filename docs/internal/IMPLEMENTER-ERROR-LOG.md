@@ -290,7 +290,7 @@ or before it starts. If the Owner wants it at once, say first that it costs anot
 Owner, 2026-12-22: "Chciałbym, żebyś analizował znaleziska i fitback recenzenta i starał się w
 kolejnych krokach poprawiać swoje kodowanie przewidując znaleziska recenzenta". The counts below
 are the Reviewer's 124 findings of 2026-11-04..12-22, by class (E186). Before the response is
-written, go through the diff once with these questions, the most frequent first. Write each
+written, go through the diff once with these questions, the unknown read first. Write each
 answer down for every new read, destroy or refusal. Put the non-obvious ones under "Remaining
 risk".
 
