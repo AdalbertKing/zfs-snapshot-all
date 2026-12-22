@@ -3342,8 +3342,10 @@ gs_rrun() { GS_KEEP=1 GS_GENCRON="$gs_dir/bin/gencron-real" GS_CONFDIR="$gs_dir/
 gs_med() { printf '%s#med-%s-%s\t%s\t%s\n' "$1" "$3" "$(gs_tag "$2/$1")" "$4" "$5"; }   # <ds> <cel> <guid puli> <guid migawki> <creation>
 gs_long="tank/a"; for gs_i in 1 2 3 4 5 6 7 8 9 10 11 12; do gs_long="$gs_long,tank/zrodlo-wypelniajace-numer-$gs_i"; done
 gs_cron; gs_snaps > "$gs_dir/snaps"
-for gs_shape in jedno kilka keep dluga dwukropek; do
+for gs_shape in jedno kilka keep dluga dwukropek wyjatek; do
     case "$gs_shape" in
+        # -X z GUI ("nie kopiuj dziecka"): gen-cron pisze "^tank/zz\$", cudzyslow z odwrotnym ukosnikiem
+        wyjatek)   gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" "recursive = yes" "keep = 5" 'flags = -X ^tank/zz$' ;;
         jedno)     gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" ;;
         kilka)     gs_repl tank/zz,tank/a usb/replica "media = removable" "media_guids = 111,222" "recursive = yes" ;;
         keep)      gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" "keep = 5" ;;
