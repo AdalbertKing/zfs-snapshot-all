@@ -4085,6 +4085,35 @@ bookmark_target_tag() {
     printf '%s\0%s' "$1" "${2:-}" | md5sum | cut -c1-8
 }
 
+# #Z20261222-1 (owner 2026-12-22, a production collector: two rotating disks of one replica
+# share the pool name, so they shared one #tgt-<tag> anchor -- each copy moved it to its own
+# disk, and the other disk came back with no base: "shares no common snapshot"). The anchor
+# of a REMOVABLE medium is the disk's own: med-<pool GUID>-<tag>. A different prefix, so the
+# age-based [prune-bookmarks:] (default pattern "tgt-") never takes the anchor of a disk that
+# sits in a safe for months; the pool GUID first, so withdrawing a disk can find its anchors
+# by name. The tag stays bookmark_target_tag, so a reader that knows the target and -j
+# (capacity-guard) matches med-*-<tag> without the GUID of a disk that is not here.
+# A medium is a pool the media gate has accepted (its <label>.disk.<guid> record, written at
+# attach before the engine runs). Only for an engine whose target is LOCAL: snapget.sh,
+# known by its name ($0), or ANCHOR_TARGET_LOCAL=1 (a test that sources this file). snapsend
+# pushes to another host, where a local pool of the same name would be the wrong disk. A pool
+# GUID or record that cannot be read gives the old name, as before. find_bookmark_base
+# matches by GUID, so either name anchors.
+anchor_mark() {   # <tgt_dataset> [identifier] -> the anchor's bookmark name, without '#'
+    local tag pg f loc="${ANCHOR_TARGET_LOCAL:-}"
+    tag=$(bookmark_target_tag "$1" "${2:-}")
+    [ -n "$loc" ] || case "${0##*/}" in snapget.sh) loc=1 ;; esac
+    if [ "$loc" = 1 ]; then
+        pg=$(zpool get -H -o value guid "${1%%/*}" 2>/dev/null)
+        if [[ "$pg" =~ ^[0-9]+$ ]]; then
+            for f in "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"/*.disk."$pg"; do
+                [ -f "$f" ] && { printf 'med-%s-%s\n' "$pg" "$tag"; return 0; }
+            done
+        fi
+    fi
+    printf 'tgt-%s\n' "$tag"
+}
+
 # Look for a bookmark on $src_dataset whose GUID matches $tgt_head_guid --
 # the ZFS-level proof that the bookmark's txg is a valid incremental base for
 # whatever the target currently holds. Echoes "src_dataset#mark" on a match,
@@ -4155,8 +4184,7 @@ record_send_bookmark() {
     # The callers release the in-flight hold only AFTER this, so pvesr cannot destroy the
     # snapshot between the lookup and the bookmark; a rename still can, hence the GUID check
     # of every bookmark made here before the old one is destroyed.
-    tag=$(bookmark_target_tag "$tgt_dataset" "$identifier")
-    mark="tgt-${tag}"
+    mark=$(anchor_mark "$tgt_dataset" "$identifier")
     full="${src_dataset}#${mark}"
     new="${full}-new"
     if [ -z "$sent_guid" ]; then

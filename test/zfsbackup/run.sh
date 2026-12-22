@@ -16277,6 +16277,41 @@ if grep -q "^$(printf '\t')media_guids = 4242,777\$" "$MG/c.conf" && [ "$(grep -
 else
     bad "addreplica: guids / on_insert" "$(cat "$MG/c.conf")" "$lr"
 fi
+# #Z20261222-1 (owner 2026-12-22, "Wycofanie dysku"): a disk that leaves media_guids takes its
+# med-<guid>- anchors on the sources (also under a source); the other disk's, a GUID that only
+# starts the same, and the tgt- ones stay. The plan names them; --install removes them.
+z1w() { ( source "$ZFSBACKUP"
+    zfs() { case "$*" in
+        "list -H -o name hdd/data") return 0 ;;
+        "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
+        "list -H -t bookmark -o name -r hdd/data")
+            printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'; return 0 ;;
+        destroy\ *) printf '%s\n' "${*#destroy }" >> "$MG/z1w.log"; return 0 ;;
+        esac; return 1; }
+    zpool() { return 1; }
+    atomic_replace_and_install() { cp "$2" "$1"; }
+    cmd_add_replica rw --source=hdd/data --dst=repl/replica --config="$MG/z1w.conf" "$@" ) 2>&1; }
+printf '[defaults]\n\thost_label = h\n' > "$MG/z1w.conf"; : > "$MG/z1w.log"
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+zp=$(z1w --media-guid=111)
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+if printf '%s' "$zp" | grep -q 'DISK 222 leaves this replica' && printf '%s' "$zp" | grep -q 'hdd/data/c#med-222-bbbb2222' \
+   && ! printf '%s' "$zp" | grep -qE 'DISK 111|med-111-|med-2223-|tgt-dddd' \
+   && [ "$zrc" -eq 0 ] && [ "$(cat "$MG/z1w.log")" = "hdd/data/c#med-222-bbbb2222" ] \
+   && grep -q "media_guids = 111\$" "$MG/z1w.conf"; then
+    ok "addreplica: #Z20261222-1 a withdrawn disk's med- anchors are named in the plan and removed by --install; nothing else"
+else
+    bad "addreplica: #Z20261222-1 withdrawn disk anchors" "plan: $zp" "install rc=$zrc: $zi" "destroyed: $(cat "$MG/z1w.log")" "$(cat "$MG/z1w.conf")"
+fi
+# Control: an edit that keeps both disks removes nothing and says nothing about anchors.
+: > "$MG/z1w.log"
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+zi=$(z1w --media-guid=111 --media-guid=222 --install --yes); zrc=$?
+if [ "$zrc" -eq 0 ] && [ ! -s "$MG/z1w.log" ] && ! printf '%s' "$zi" | grep -q 'leaves this replica'; then
+    ok "addreplica: #Z20261222-1 control -- both disks kept, no anchor removed"
+else
+    bad "addreplica: #Z20261222-1 control" "rc=$zrc: $zi" "destroyed: $(cat "$MG/z1w.log")"
+fi
 out=$(bash "$ZFSBACKUP" add-replica mg --source=hdd/data --dst=repl/replica --media-guid=12x 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'a pool GUID is digits'; then
     ok "addreplica: --media-guid that is not digits is refused"
