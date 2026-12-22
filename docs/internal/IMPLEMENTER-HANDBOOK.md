@@ -98,10 +98,11 @@ entry and a question here; a repeat goes into the evidence of its rule.
   old SHA, the case and the failure seen. `git push --delete` is denied to the session, so the
   branch goes on the Owner's list.
 - **Destructive lane-D steps** are proved on real ZFS on the lab, on pools over files (R17).
-- **A brief for another session** names what it reads itself (the diff, the code path under
-  test, the rules it must apply) and what goes to `repo-greper` (who calls it, where else it is
-  used). A general "delegate reading over 150 lines" next to "read all of it" is a contradiction;
-  the session then reads everything, which is the failure in E188.
+- **A brief for another session** names what it reads itself (the diff, the functions it
+  changes, the rules it must apply) and what goes to `repo-greper` (who calls it, where else it
+  is used, the contract of a helper it only calls; E189). A general "delegate reading over 150
+  lines" next to "read all of it" is a contradiction; the session then reads everything, which
+  is the failure in E188.
 
 ## 6. Tool forms the hooks accept
 

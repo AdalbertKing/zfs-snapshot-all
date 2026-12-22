@@ -173,9 +173,9 @@ security impact, the evidence lines above, manual checks still owed, docs update
 4. **Suites** run on the lab or in CI, output trimmed (`> file; grep FAIL; tail -1`), never streamed.
 5. **A plain command needs no agent.** Waiting for CI and merging is a polling script with a
    timeout. An audit runs as an Opus session with Sonnet readers; Fable only as a second opinion.
-6. The session keeps: design, diagnosis, guards, engines, git, hosts, merge. Never delegated. A
-   review or diagnosis reads the diff and the code path under test itself; who calls it and where
-   else it is used go to `repo-greper`, only its excerpts are read; long output goes to a file (E188).
+6. The session keeps: design, diagnosis, guards, engines, git, hosts, merge. A review reads the diff
+   and the functions it changes itself; a helper the diff only calls goes first to `repo-greper`
+   (args, rc, errors), its body only when a finding rests on it. Long output to a file (E188, E189).
 
 | agent (`.claude/agents/`) | model | use it for | may not |
 |---|---|---|---|
