@@ -4,9 +4,10 @@
 #   ./test/wait-verdict.sh <REV-id> <implementation sha> [<REV-id> <implementation sha> ...]
 #
 # Every 5 min: fetch origin/main and read docs/internal/reviews/<REV-id>.md there. A REV is
-# answered when its `reviewed-implementation` header names that sha; ends when every REV is.
-# Moved here from a session's scratchpad (Owner 2026-12-22). Run it in the background: it only
-# reads. A verdict sitting in an open review Pull Request is not on main yet (read the mailbox,
+# answered when its `reviewed-implementation` header names that sha and it has a `verdict`
+# header; ends when every REV is. Moved here from a session's scratchpad (Owner 2026-12-22).
+# Run it in the background: it changes nothing but the remote-tracking ref `git fetch` moves.
+# A verdict sitting in an open review Pull Request is not on main yet (read the mailbox,
 # WORKFLOW S3, for that).
 #
 # rc 0  every REV has a verdict on its sha (printed: REV=VERDICT ...)

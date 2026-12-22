@@ -37,14 +37,25 @@ st="unread"; cr="unread"
 for _ in $(seq 1 80); do
     st=$(./test/gh-api.sh GET "actions/runs/$run" 2>/dev/null | python -c "
 import sys,json; d=json.load(sys.stdin); print(d['status'], d['conclusion'])" 2>/dev/null) || st=""
-    cr=$(./test/gh-api.sh GET "commits/$sha/check-runs?per_page=100" 2>/dev/null | python -c "
+    # Every page of check runs (a head has carried 120). gh-api.sh takes one query parameter
+    # (no `&`), so pages are GitHub's default 30. A page that cannot be read makes the whole
+    # count unknown, never "all green".
+    total=0; pending=0; bad=""; cr=""
+    for page in 1 2 3 4 5 6 7 8 9 10; do
+        pg=$(./test/gh-api.sh GET "commits/$sha/check-runs?page=$page" 2>/dev/null | python -c "
 import sys,json; d=json.load(sys.stdin)['check_runs']
 pend=[c['name'] for c in d if c['status']!='completed']
-bad=[c['name']+':'+str(c['conclusion']) for c in d if c['status']=='completed' and c['conclusion'] not in ('success','skipped','neutral')]
-print(len(d), len(pend), ' '.join(bad) or '-')" 2>/dev/null) || cr=""
-    read -r total pending bad <<< "${cr:-x x x}"
+bad=[c['name'].replace(' ','_')+':'+str(c['conclusion']) for c in d if c['status']=='completed' and c['conclusion'] not in ('success','skipped','neutral')]
+print(len(d), len(pend), ' '.join(bad))" 2>/dev/null) || pg=""
+        read -r n p b <<< "$pg"
+        [[ "${n:-}" =~ ^[0-9]+$ ]] && [[ "${p:-}" =~ ^[0-9]+$ ]] || { total=x; break; }
+        total=$((total + n)); pending=$((pending + p)); bad="$bad${b:+ $b}"
+        [ "$n" -lt 30 ] && break
+        [ "$page" = 10 ] && total=x    # more than 300: not counted, so not green
+    done
+    bad="${bad# }"; bad="${bad:--}"; cr="total $total, pending $pending, failed: $bad"
     if [[ "$st" == completed* ]] && [[ "$total" =~ ^[0-9]+$ ]] && [ "$total" -gt 0 ] && [ "$pending" = 0 ]; then
-        echo "run $run: $st; checks: total $total, failed: $bad"
+        echo "run $run: $st; checks: $cr"
         [ "$st" = "completed success" ] && [ "$bad" = "-" ] && exit 0
         exit 1
     fi
