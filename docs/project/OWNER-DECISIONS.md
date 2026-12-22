@@ -1188,3 +1188,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-22 -- nagłówek paczki zapisuje `reviewctl respond --batch`
 
 PROTOCOL oznacza paczkę zgłoszoną przez implementatora nagłówkiem `<!-- submission: batch -->`, wyprowadzenie stanu go wymaga, a WORKFLOW S5 zabrania pisania nagłówków ręcznie; `respond` nie umiał go zapisać. Pytany „poprawka w protokole czy workflow?”, właściciel przyjął propozycję naprawy narzędzia („Tak, rób”): `respond --batch` zapisuje nagłówek (tylko pod `REV-YYYYMMDD-BNN`), PROTOCOL dostaje jedną linię składni, WORKFLOW bez zmian. Zmiana w tym, co bramkuje: sprawdzenie recenzenta przed scaleniem (WORKFLOW S5).
+
+## 2026-12-22 -- delegowanie przy recenzji i diagnozie (CLAUDE.md, E188)
+
+Test zimnego startu: świeża sesja przejrzała rundę 1 B41 bez agentów i wczytała do kontekstu 2535 linii. Przyczyna: `CLAUDE.md` punkt 1 (czytanie ponad ~150 linii do `repo-greper`) przeczy punktowi 6 (diagnozy sesja nie oddaje), a brief kazał jednocześnie czytać całość i delegować. Słowo właściciela 22.12: „Tak, dopisz tę regułę do CLAUDE.md”. Punkt 6: recenzja i diagnoza czytają diff i badaną ścieżkę same; kto ją woła i gdzie jeszcze jest używana, idzie do `repo-greper`, czytane są tylko jego wycinki; długi wynik do pliku. Punkty 2 i 4 skrócone (limit 200 linii). Handbook: co nazywa brief dla innej sesji.

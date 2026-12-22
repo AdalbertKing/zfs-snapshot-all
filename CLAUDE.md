@@ -165,17 +165,17 @@ security impact, the evidence lines above, manual checks still owed, docs update
 **Hard gate, before the call:**
 
 1. **Reading** more than ~150 lines, more than two files, or "where is X / who calls it":
-   `repo-greper` or `Explore`. The session reads only the excerpt it is about to edit.
-2. **Typing a fully specified change** of ~150 lines or more (test sequences, fixtures, docs from
-   notes): `simple-coder`, with files, functions, inputs and the expected result in the brief.
-   Below that the session types; a delegation for its own sake is waste.
+   `repo-greper` or `Explore` (a review: item 6). The session reads only the excerpt it edits.
+2. **Typing a decided change** of ~150+ lines (tests, fixtures, docs from notes): `simple-coder`,
+   with files, functions, inputs and the expected result in the brief; below that, the session.
 3. **A red CI check:** `ci-reader`. **Prose of more than ~20 lines before its commit:**
    `text-checker`, once per batch; shorter prose the session checks against the diff itself.
-4. **Suites** run on the lab or in CI with output trimmed (`> file; grep FAIL; tail -1`), never
-   streamed into the session.
+4. **Suites** run on the lab or in CI, output trimmed (`> file; grep FAIL; tail -1`), never streamed.
 5. **A plain command needs no agent.** Waiting for CI and merging is a polling script with a
    timeout. An audit runs as an Opus session with Sonnet readers; Fable only as a second opinion.
-6. The session keeps: design, diagnosis, guards, engines, git, hosts, merge. Never delegated.
+6. The session keeps: design, diagnosis, guards, engines, git, hosts, merge. Never delegated. A
+   review or diagnosis reads the diff and the code path under test itself; who calls it and where
+   else it is used go to `repo-greper`, only its excerpts are read; long output goes to a file (E188).
 
 | agent (`.claude/agents/`) | model | use it for | may not |
 |---|---|---|---|

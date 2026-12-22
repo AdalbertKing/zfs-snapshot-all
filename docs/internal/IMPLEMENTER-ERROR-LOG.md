@@ -2455,6 +2455,23 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E188 — a review session read 2535 lines itself under a brief that said both "read all" and "delegate" (2026-12-22, delegation)
+
+**Genesis.** The cold-start test: a fresh session reviewed B41 round 1 (`96214440..083a197e`)
+before seeing the Reviewer's findings. It called no agent. Its 22 Bash reads put 2535 lines into
+its context: about 470 lines of rules, about 1080 of the diff and the code under review, about
+650 of who calls what nearby, the rest in small reads. It said so only at the end.
+
+**Cause.** My brief said "read the rules", "answer R23 on the whole diff" and, as a last line,
+"reading over 150 lines goes to haiku". `CLAUDE.md` item 1 sends reading over 150 lines to
+`repo-greper`; item 6 keeps diagnosis, guards and engines in the session. A review is all
+diagnosis, so item 1 never applied, and no rule said how to split one. Nothing enforces
+delegation; reading through `sed -n` and `git show` passes no size check.
+
+**Rule.** `CLAUDE.md` Delegation item 6: a review or diagnosis reads the diff and the code path
+under test itself; who calls it and where else it is used go to `repo-greper`; long output goes
+to a file. The handbook (Techniques) says what a brief for another session names.
+
 ### E187 — an hour for a docs change: a full battery nobody announced, a dead host, gates with no Pull Request (2026-12-22, R21, R3)
 
 **Genesis.** The handbook PR (#1802): the new handbook, edits to `CLAUDE.md`, two read-only scripts moved
