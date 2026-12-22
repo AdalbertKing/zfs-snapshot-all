@@ -1001,6 +1001,35 @@ if tx respond "$RS" --implementation="$P2" --base="$P1" \
 else
     bad "respond RS13: duplicate submitted line" "$(rsf | head -8; cat "$TMPD/out")"
 fi
+# RS14-RS17: --batch writes '<!-- submission: batch -->' (PROTOCOL), so no header is typed by hand
+# (WORKFLOW S5). A batch has no review artifact yet: the derived state must accept it.
+RB=REV-20990101-B51
+rbf() { cat "$W/docs/internal/reviews/responses/$RB.md"; }
+rbworld() { world "$1"; printf '<!-- rev: %s -->\n\n# Response\n\nprose that must survive\n' "$RB" > "$W/docs/internal/reviews/responses/$RB.md"; }
+rbworld rs14
+if tx respond "$RB" --batch --implementation="$P1" --base="$P0" \
+   && [ "$(rbf | sed -n 1,5p)" = "$(printf '<!-- rev: %s -->\n<!-- submission: batch -->\n<!-- response-status: IMPLEMENTED -->\n<!-- implementation: %s -->\n<!-- base: %s -->' "$RB" "$P1" "$P0")" ] \
+   && rbf | grep -q '^prose that must survive$' \
+   && [ "$(state "$RB")" = IMPLEMENTED ]; then
+    ok "respond RS14: --batch writes the batch header; the derived state accepts the batch (IMPLEMENTED)"
+else
+    bad "respond RS14: --batch" "$(cat "$TMPD/out"; rbf | head -6; state "$RB")"
+fi
+before="$(rbf)"
+if tx respond "$RB" --batch --implementation="$P1" --base="$P0" && grep -q 'nothing to write' "$TMPD/out" && [ "$(rbf)" = "$before" ]; then
+    ok "respond RS15: the same batch submission twice writes nothing"
+else
+    bad "respond RS15: batch replay" "$(cat "$TMPD/out")"
+fi
+tx respond "$RB" --implementation="$P2" --base="$P1"
+if [ "$(rbf | grep -c '^<!-- submission: batch -->$')" -eq 1 ] && rbf | grep -q "^<!-- implementation: $P2 -->$"; then
+    ok "respond RS16: a resubmission without --batch keeps the batch header, once (old responses unchanged)"
+else
+    bad "respond RS16: batch header kept" "$(rbf | head -7)"
+fi
+rsworld rs17
+rsrefuses "respond RS17: --batch under a plain REV id refuses, the response untouched" "needs an id REV-YYYYMMDD-BNN" \
+    --batch --implementation="$P1" --base="$P0"
 
 # ==============================================================================
 # --derive SHA -- the state at one pinned commit (PROTOCOL V4.4, 2026-11-12).
