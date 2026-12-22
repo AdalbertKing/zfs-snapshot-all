@@ -9787,7 +9787,7 @@ replica_withdraw_hold() {
 #   <epoch>                      the withdrawal is finished
 #   pending <src>[,<src>] end    it is not; the disk's anchors are under these sources
 # After the config swap a pending mark can be the ONLY record of a source the same edit dropped,
-# so it is replaced whole (temp file, sync, rename) and never rewritten in place, and a mark
+# so it is replaced whole (temp file, sync, rename, sync of the directory) and never rewritten in place, and a mark
 # that is neither line is unknown, not "no other sources".
 replica_withdraw_mark_read() {   # <file> -> rc 0 pending (RWM_SRCS), 1 finished, 2 unknown
     local l="" w s e x
@@ -9803,7 +9803,7 @@ replica_withdraw_mark_read() {   # <file> -> rc 0 pending (RWM_SRCS), 1 finished
 RWM_SRCS=""
 replica_withdraw_mark_write() {   # <file> <line> -> rc 0: on disk and reads back
     local t="${1%.withdrawn.*}.withdrawn-new" l=""   # one writer: the operator lock is held
-    { printf '%s\n' "$2" > "$t" && sync "$t" && mv -fT "$t" "$1"; } 2>/dev/null || { rm -f "$t" 2>/dev/null; return 1; }
+    { printf '%s\n' "$2" > "$t" && sync "$t" && mv -fT "$t" "$1" && sync "${1%/*}"; } 2>/dev/null || { rm -f "$t" 2>/dev/null; return 1; }
     { IFS= read -r l < "$1"; } 2>/dev/null && [ "$l" = "$2" ]
 }
 # replica_withdraw_scope <state dir> <name> <new media_guids> <guids> <sources>: adds what the

@@ -16552,10 +16552,11 @@ u183p() { ( source "$ZFSBACKUP"
     cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ${U46_X:+--exclude-child=$U46_X} ${U46_NR:+--recursive=no} ) 2>&1; }
 p1=$(U183_IMP=1 U183_FREE=1073741824 u183p); p2=$(U183_IMP=1 U183_FREE=3221225472 u183p); p3=$(U183_FREE=1 u183p)
 p4=$(U183_IMP=1 U183_ON=1 U183_FREE=1 u183p)
-if printf '%s' "$p1" | grep -qE "^!!! the first copy of hdd/data needs about 2\.0G and 'repl/replica' has 1\.0G free" \
-   && printf '%s' "$p2" | grep -qE "^>>> first copy: hdd/data -- about 2\.0G, 'repl/replica' has 3\.0G free" && ! printf '%s' "$p2" | grep -q 'cannot fit' \
-   && printf '%s' "$p3" | grep -qE "^>>> first copy: hdd/data -- about 2\.0G; the medium's free space is checked when the copy starts" \
-   && ! printf '%s' "$p4" | grep -q 'first copy'; then
+# Here-strings: under pipefail an early `grep -q` makes the printf's pipe fail on a match (U149).
+if grep -qE "^!!! the first copy of hdd/data needs about 2\.0G and 'repl/replica' has 1\.0G free" <<< "$p1" \
+   && grep -qE "^>>> first copy: hdd/data -- about 2\.0G, 'repl/replica' has 3\.0G free" <<< "$p2" && ! grep -q 'cannot fit' <<< "$p2" \
+   && grep -qE "^>>> first copy: hdd/data -- about 2\.0G; the medium's free space is checked when the copy starts" <<< "$p3" \
+   && ! grep -q 'first copy' <<< "$p4"; then
     ok "addreplica U183: the plan sizes the first copy -- too small '!!!' with both numbers; room enough '>>>'; not imported: size only; already on the medium: nothing"
 else
     bad "addreplica U183: first copy size in the plan" "small: $(printf '%s' "$p1" | grep -i 'first copy')" "room: $(printf '%s' "$p2" | grep -i 'first copy')" \

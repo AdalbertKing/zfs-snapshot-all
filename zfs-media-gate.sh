@@ -184,7 +184,7 @@ while [ "$#" -gt 0 ]; do
         # already 934 characters.
         --recursive)  RECURSIVE=1; shift ;;
         --idle)       HOLD_IDLE=1; shift ;;   # hold: only with no run's medium still imported
-        --source)    _msrc_add "${2:-}"; shift 2 ;;
+        --source)     _msrc_add "${2:-}"; shift 2 ;;
         --source=*)   _msrc_add "${1#--source=}"; shift ;;
         --expect)     STOP_PIN="${2:-}"; STOP_PIN="${STOP_PIN/:/ }"; STOP_PIN_SET=1; shift 2 ;;
         --engine-rc)   ENGINE_RC="${2:-}"; shift 2 ;;
