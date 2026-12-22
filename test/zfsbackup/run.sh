@@ -16285,6 +16285,7 @@ z1w() { ( source "$ZFSBACKUP"
         "list -H -o name hdd/data") return 0 ;;
         "list -H -o name repl/replica") [ "${Z1W_MODE:-}" = poolin ]; return ;;
         "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
+        "list -H -t bookmark -o name -r hdd/old") grep -q '^hdd/old#' "$MG/z1w.log" || echo 'hdd/old#med-222-ffff6666'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
             case "${Z1W_MODE:-}" in
                 io)     echo 'cannot open hdd/data: I/O error' >&2; return 1 ;;
@@ -16314,7 +16315,16 @@ z1w() { ( source "$ZFSBACKUP"
     # the real media gate runs here (hold, release, running); it wants zfs and zpool in PATH
     export MEDIA_STATE_DIR="${Z1W_STATE:-$MG/media}" PATH="$MG/bin:$PATH"
     cmd_add_replica rw --source=hdd/data --dst=repl/replica --config="$MG/z1w.conf" "$@" ) 2>&1; }
-mkdir -p "$MG/bin" "$MG/media"; printf '#!/bin/bash\nexit 1\n' > "$MG/bin/zfs"; cp "$MG/bin/zfs" "$MG/bin/zpool"; chmod +x "$MG/bin/zfs" "$MG/bin/zpool"
+mkdir -p "$MG/bin" "$MG/media"; printf '#!/bin/bash\nexit 1\n' > "$MG/bin/zfs"
+cat > "$MG/bin/zpool" <<'ZP'
+#!/bin/bash
+case "${Z1W_MODE:-}" in
+    poolin) echo repl; exit 0 ;;
+    poolio) echo 'internal error: I/O error' >&2; exit 1 ;;
+esac
+echo "cannot open '${*: -1}': no such pool" >&2; exit 1
+ZP
+chmod +x "$MG/bin/zfs" "$MG/bin/zpool"
 printf '[defaults]\n\thost_label = h\n' > "$MG/z1w.conf"; : > "$MG/z1w.log"
 ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
 zp=$(z1w --media-guid=111)
@@ -16398,7 +16408,17 @@ z2_check "copies that cannot be held off refuse the withdrawal" x "$z2_intact" "
 z2_reset; echo 'guid=222' > "$MG/media/rw.imported-by-us"; zi=$(Z1W_MODE=poolin z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "a medium still imported by a run refuses the withdrawal" x "$z2_intact" "still imported by a copy of 'rw'"
 zi=$(Z1W_MODE=poolio z1w --media-guid=111 --install --yes); zrc=$?
-z2_check "a pool state that cannot be read refuses the withdrawal" x "$z2_intact" "cannot tell whether the medium"
+z2_check "a pool state that cannot be read refuses the withdrawal" x "$z2_intact" "cannot tell whether 'repl' is still imported"
+# REV-20261222-B42 F1: a run that arrives, imports and ends while the withdrawal is on its way
+# to the hold -- its detach has not begun. The run lock is held here until add-replica has the
+# operator lock and is past anything it looks at before the hold; then the run's marker appears.
+z2_reset
+( exec 9>>"$MG/media/rw.running.lock"; flock 9; : > "$MG/z1w.locked"
+  for z2i in $(seq 100); do [ -e "$MG/media/rw.operator.lock" ] && break; sleep 0.1; done
+  sleep 2; echo 'guid=222' > "$MG/media/rw.imported-by-us" ) & z2p=$!
+for z2i in $(seq 100); do [ -e "$MG/z1w.locked" ] && break; sleep 0.1; done
+zi=$(Z1W_MODE=poolin z1w --media-guid=111 --install --yes); zrc=$?; wait "$z2p"; rm -f "$MG/z1w.locked"
+z2_check "B42 F1 a run that came and ended before the hold: refused, no hold left for its detach to meet" x "$z2_intact" "still imported by a copy of 'rw'"
 zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "control -- the marker without the pool does not refuse" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
 z2_reset; zi=$(Z1W_MODE=other z1w --media-guid=111 --install --yes); zrc=$?
@@ -16411,9 +16431,37 @@ zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "...the same command again finishes it" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' "DISK 222 leaves this replica"
 z2_reset; zi=$(Z1W_MODE=nodestroy z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "an anchor that cannot be removed: rc 1, not finished" x '111||111 |222 |' "is not finished"
-: > "$MG/media/rw.withdrawn.222"   # an empty mark is not a finished one
 zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "...and the next edit removes it" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
+# REV-20261222-B42 F2: the edit that withdrew the disk also dropped a source (hdd/old) and was
+# cut short after the swap: the pending mark is the only record of that source.
+z2_reset
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/old,hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+zi=$(Z1W_MODE=cut z1w --media-guid=111 --install --yes); zrc=$?
+z2_mark=$(cat "$MG/media/rw.withdrawn.222")
+z2_check "B42 F2 cut short: the mark names the dropped source too" x '111||111 222 |222 |' "NOT finished"
+if [ "$z2_mark" = 'pending hdd/data,hdd/old end' ]; then ok "addreplica: B42 F2 the mark's sources"; else bad "addreplica: B42 F2 the mark's sources" "$z2_mark"; fi
+# The retry cannot write its mark: refused, and the old one is still whole.
+mkdir "$MG/media/rw.withdrawn-new"; zi=$(z1w --media-guid=111 --install --yes); zrc=$?; rmdir "$MG/media/rw.withdrawn-new"
+z2_check "B42 F2 a mark that cannot be rewritten: refused" x '111||111 222 |222 |' "cannot write"
+if [ "$(cat "$MG/media/rw.withdrawn.222")" = "$z2_mark" ]; then ok "addreplica: B42 F2 ...and the old mark is whole"; else bad "addreplica: B42 F2 ...and the old mark is whole" "$(cat "$MG/media/rw.withdrawn.222")"; fi
+# A mark that is not whole is unknown: refused in the plan and in --install, never "no anchor".
+for z2t in '' 'pending' 'pending hdd/old' 'pending hdd/data,hdd/o' 'pending hdd/$x end' '17664'; do
+    printf '%s' "$z2t" > "$MG/media/rw.withdrawn.222"
+    zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+    z2_check "B42 F2 the mark cut to '$z2t' refuses, nothing destroyed" x '111||111 222 |222 |' "cannot be read as a mark"
+    [ "$(cat "$MG/media/rw.withdrawn.222")" = "$z2t" ] || bad "addreplica: B42 F2 the unknown mark '$z2t' is left as it is" "$(cat "$MG/media/rw.withdrawn.222")"
+done
+printf '%s\n' "$z2_mark" > "$MG/media/rw.withdrawn.222"
+# A retry that is partly done (one anchor cannot go) keeps the whole scope; the next one ends it.
+zi=$(Z1W_MODE=nodestroy z1w --media-guid=111 --install --yes); zrc=$?
+if [ "$(cat "$MG/media/rw.withdrawn.222")" = "$z2_mark" ]; then ok "addreplica: B42 F2 a partial retry keeps the dropped source in the mark"; else bad "addreplica: B42 F2 a partial retry keeps the dropped source in the mark" "$(cat "$MG/media/rw.withdrawn.222")"; fi
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "B42 F2 the retry removes the anchor under the dropped source" 0 '111|hdd/data/c#med-222-bbbb2222 hdd/old#med-222-ffff6666 |111 |222 |' ""
+# Two empty inventories are a finished withdrawal, not an unknown one.
+z2_reset; zi=$(Z1W_MODE=empty z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "B42 F2 control -- no anchor anywhere: finished" 0 '111||111 |222 |' "No anchor bookmark of it was found"
+if grep -qxE '[0-9]+' "$MG/media/rw.withdrawn.222"; then ok "addreplica: B42 F2 control -- ...and the mark is a time"; else bad "addreplica: B42 F2 control -- ...and the mark is a time" "$(cat "$MG/media/rw.withdrawn.222")"; fi
 out=$(bash "$ZFSBACKUP" add-replica mg --source=hdd/data --dst=repl/replica --media-guid=12x 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'a pool GUID is digits'; then
     ok "addreplica: --media-guid that is not digits is refused"

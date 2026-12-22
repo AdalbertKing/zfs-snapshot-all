@@ -76,6 +76,7 @@ NOLZ4="nolz4test$$"
 cleanup() {
     zpool destroy -f "$POOL" 2>/dev/null
     zpool destroy -f "$NOLZ4" 2>/dev/null
+    zpool destroy -f "b42med$$" 2>/dev/null; zpool destroy -f "b42src$$" 2>/dev/null
     rm -rf "$TMPD"
 }
 trap cleanup EXIT
@@ -2697,6 +2698,96 @@ zfs destroy -r "$S7" 2>/dev/null; zfs destroy -r "$A7" 2>/dev/null; zfs destroy 
 rm -rf "$R197D"
 zfs destroy -r "$W5S" 2>/dev/null; zfs destroy -r "$W5R" 2>/dev/null; zfs destroy -r "$W5P" 2>/dev/null
 zfs destroy -r "$W5Q" 2>/dev/null; zfs destroy -r "$W5D" 2>/dev/null
+
+# --- B42 (REV-20261222-B42): the capacity guard and a disk's withdrawal, on real ZFS ---
+# Two rotating disks of one pool name carry a passive replica: disk B's last copy is snapshot 2,
+# disk A's is 4, the source has 1..6. Real: pools, snapshots, bookmarks, copies, gen-cron.sh,
+# the guard, the media gate, add-replica. Replaced: the crontab install (config swap only), mail,
+# and the guard's list of pools (this pool only -- it must not weigh the host's own).
+BD="$TMPD/b42"; BP="b42src$$"; BM="b42med$$"; BS="$BP/src"; BC="$BD/conf/jobs.h.conf"
+mkdir -p "$BD/media" "$BD/conf" "$BD/bin" "$BD/peers" "$BD/a" "$BD/b" "$BD/mnt"
+truncate -s 512M "$BD/src.img" "$BD/a/a.img" "$BD/b/b.img"; : > "$BD/settings.ini"
+printf '#!/bin/bash\n[ "$*" = "list -H -o name" ] && { echo "%s"; exit 0; }\nexec "%s" "$@"\n' "$BP" "$(command -v zpool)" > "$BD/bin/zpool"
+printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/mail"\n' "$BD" > "$BD/bin/notify"; chmod 755 "$BD/bin/zpool" "$BD/bin/notify"
+b42snap() { local n; for n in "$@"; do dd if=/dev/urandom of="$BD/mnt/f" bs=1M count=12 2>/dev/null; sync -f "$BD/mnt"; zfs snapshot "$BS@automated_hourly_$n"; tick; done; }
+b42have() { zfs list -H -o name -t snapshot -s createtxg -d 1 "$BS" | sed 's/.*_//' | tr -d '\n'; }
+b42marks() { zfs list -H -o name -t bookmark -d 1 "$BS" | sed -n "s/.*#med-\([0-9]*\)-.*/\1/p" | sed "s/^$ga\$/A/; s/^$gb\$/B/" | sort | tr -d '\n'; }
+b42copy() { MEDIA_STATE_DIR="$BD/media" run_get_out -v 2 -e -M "$BS" "$BM/rep"; }
+b42new() { zpool create -O mountpoint=none "$BM" "$1" && zfs create "$BM/rep"; : > "$BD/media/r1.disk.$(zpool get -H -o value guid "$BM")"; }
+b42guard() {   # -> G: "rc snapshots-left"; the alert in $BD/mail
+    : > "$BD/mail"
+    PATH="$BD/bin:$PATH" SETTINGS_FILE="$BD/settings.ini" ZFS_ALERT_CONF=/dev/null ZFS_NOTIFY_SCRIPT="$BD/bin/notify" \
+        ZFS_GUARD=on ZFS_GUARD_AT=50 ZFS_GUARD_TARGET=40 ZFS_GUARD_MIN_KEEP=1 ZFS_GUARD_CONFDIR="$BD/conf" ZFS_GUARD_CONFHOST=h \
+        ZFS_GUARD_GENCRON="$REPO/gen-cron.sh" ZFS_GUARD_PEERS="$BD/peers" ZFS_GUARD_LOCK="$BD/lock" \
+        bash "$REPO/hostscripts/capacity-guard.sh" > "$BD/guard.out" 2>&1
+    G="$? $(b42have)"
+}
+b42gate() { MEDIA_STATE_DIR="$BD/media" bash "$REPO/zfs-media-gate.sh" "$@" 2>&1; }
+b42withdrawA() {   # -> OUT, RC: disk A leaves the replica, B stays
+    OUT="$( ( source "$REPO/zfs-backup.sh"
+        show_activation_proposal() { :; }
+        atomic_replace_and_install() { cp "$2" "$1"; }
+        export MEDIA_STATE_DIR="$BD/media"
+        cmd_add_replica r1 --source="$BS" --dst="$BM/rep" --config="$BC" --media-guid="$gb" --install --yes ) 2>&1 )"; RC=$?
+}
+b42show() { [ "$1" = "$2" ] || { echo "     --- output:"; printf '%s\n' "$3" | tail -25; }; }
+zpool create -O mountpoint=none "$BP" "$BD/src.img" && zfs create -o mountpoint="$BD/mnt" "$BS" && zfs create -o mountpoint="$BD/ballast" "$BP/ballast"
+dd if=/dev/urandom of="$BD/ballast/f" bs=1M count=220 2>/dev/null
+b42snap 1 2; b42new "$BD/b/b.img"; gb=$(zpool get -H -o value guid "$BM"); b42copy; b1=$RC; b42show 0 "$b1" "$OUT"; zpool export "$BM"
+b42snap 3 4; b42new "$BD/a/a.img"; ga=$(zpool get -H -o value guid "$BM"); b42copy; b2=$RC; b42show 0 "$b2" "$OUT"; zpool export "$BM"
+b42snap 5 6; zpool sync "$BP"; bcap=$(zpool list -H -o capacity "$BP" | tr -d '%')
+cat > "$BC" <<CONFEOF
+[defaults]
+	host_label = h
+
+[template:hourly]
+	prune_schedule = 35 * * * *
+	pattern = automated_hourly
+	keep = 24
+
+[prune:$BS]
+	use_template = hourly
+
+[replica:r1]
+	source = $BS
+	dst = $BM/rep
+	schedule = 0 3 * * *
+	media = removable
+	media_guids = $ga,$gb
+	passive = yes
+CONFEOF
+chmod 644 "$BC"
+check "B42 premise: both disks copied, an anchor each, the pool over the guard's 50%" "0 0|AB|123456|1" \
+      "$b1 $b2|$(b42marks)|$(b42have)|$([ "${bcap:-0}" -ge 50 ] && echo 1)"
+# 1. Disk B has no anchor (a copy from before 1.0.76): its base is unknown, so nothing goes.
+#    Old code: A's anchor stood for both, and 1..3 went -- with B's base, 2.
+bb=$(zfs list -H -o name -t bookmark -d 1 "$BS" | grep "#med-$gb-"); zfs destroy "$bb"
+b42guard; bw="1 123456"; check "B42 guard, a listed disk without its anchor: nothing destroyed" "$bw" "$G"; b42show "$bw" "$G" "$(cat "$BD/guard.out")"
+check "B42 ...and the alert names that disk" "1" "$(grep -c "dysk $gb repliki" "$BD/mail")"
+# 2. Both anchored: what is below the older anchor goes, the base of B (2) and all above stay.
+zfs bookmark "$BS@automated_hourly_2" "$bb"
+b42guard; bw="1 23456"; check "B42 guard, both anchored: only the snapshot below the oldest base is destroyed" "$bw" "$G"; b42show "$bw" "$G" "$(cat "$BD/guard.out")"
+zpool import -d "$BD/b" "$BM"; b42copy
+check "B42 ...and disk B comes back incrementally" "0 0" "$RC $(printf '%s\n' "$OUT" | grep -c 'full pull')"; b42show 0 "$RC" "$OUT"; zpool export "$BM"
+# 3. A run imported disk A and has ended; its detach has not started (the gate's own attach).
+bash -c 'MEDIA_STATE_DIR="$1" bash "$2" attach "$3" r1 --dataset "$3/rep" --dir "$4" --guids "$5"; exit $?' _ \
+    "$BD/media" "$REPO/zfs-media-gate.sh" "$BM" "$BD/a" "$ga,$gb" > "$BD/attach.out" 2>&1; b3=$?; b42show 0 "$b3" "$(cat "$BD/attach.out")"
+b42withdrawA
+bw="0 x AB 23456 $ga,$gb"; bg="$b3 $([ "$RC" -eq 0 ] || echo x) $(b42marks) $(b42have) $(sed -n 's/^[[:space:]]*media_guids = //p' "$BC")"
+check "B42 withdrawal between a run's end and its detach: refused, anchors and config as before" "$bw" "$bg"; b42show "$bw" "$bg" "$OUT"
+bo=$(b42gate detach "$BM" r1); b4=$?
+check "B42 ...and that detach exports the disk" "0 out" "$b4 $(zpool list -H -o name "$BM" >/dev/null 2>&1 && echo in || echo out)"
+# 4. Now it goes: A's anchor only. No snapshot, and not B's anchor.
+b42withdrawA
+bw="0 B 23456 $gb"; bg="$RC $(b42marks) $(b42have) $(sed -n 's/^[[:space:]]*media_guids = //p' "$BC")"
+check "B42 withdrawal: the disk's anchor is destroyed; the other disk's anchor and every snapshot stay" "$bw" "$bg"; b42show "$bw" "$bg" "$OUT"
+check "B42 ...its record is gone, the mark says finished, no hold is left" "0 1 0" \
+      "$(ls "$BD/media" | grep -c "^r1.disk.$ga\$") $(grep -cxE '[0-9]+' "$BD/media/r1.withdrawn.$ga" 2>/dev/null) $(ls "$BD/media" | grep -c held-by-operator)"
+# 5. The guard no longer waits for A: everything below B's base (6) goes, B stays incremental.
+b42guard; bw="1 6"; check "B42 guard after the withdrawal: destroys up to the remaining disk's base" "$bw" "$G"; b42show "$bw" "$G" "$(cat "$BD/guard.out")"
+b42snap 7; zpool import -d "$BD/b" "$BM"; b42copy
+check "B42 ...and disk B is still incremental" "0 0" "$RC $(printf '%s\n' "$OUT" | grep -c 'full pull')"; b42show 0 "$RC" "$OUT"
+zpool destroy -f "$BM" 2>/dev/null; zpool destroy -f "$BP" 2>/dev/null; rm -rf "$BD"
 
 # --- PVESR target: a planned snapshot destroyed before its step (pve1 2026-11-14) ---
 # pvesr receives with `zfs recv -F` from a -R -I stream and destroys the snapshots its
