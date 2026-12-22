@@ -2710,7 +2710,8 @@ zfs destroy -r "$W5Q" 2>/dev/null; zfs destroy -r "$W5D" 2>/dev/null
 # and the guard's list of pools (this pool only -- it must not weigh the host's own).
 BD="$TMPD/b42"; BP="b42src$$"; BM="b42med$$"; BS="$BP/src"; BC="$BD/conf/jobs.h.conf"
 mkdir -p "$BD/media" "$BD/conf" "$BD/bin" "$BD/peers" "$BD/a" "$BD/b" "$BD/mnt"
-truncate -s 256M "$BD/src.img"; truncate -s 128M "$BD/a/a.img" "$BD/b/b.img"; : > "$BD/settings.ini"
+# Sizes: ZFS keeps 128 MB of slop (half the pool, when smaller), so 384 MB hold ~224 of data.
+truncate -s 384M "$BD/src.img"; truncate -s 256M "$BD/a/a.img" "$BD/b/b.img"; : > "$BD/settings.ini"
 printf '#!/bin/bash\n[ "$*" = "list -H -o name" ] && { echo "%s"; exit 0; }\nexec "%s" "$@"\n' "$BP" "$(command -v zpool)" > "$BD/bin/zpool"
 printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/mail"\n' "$BD" > "$BD/bin/notify"; chmod 755 "$BD/bin/zpool" "$BD/bin/notify"
 b42snap() { local n; for n in "$@"; do dd if=/dev/urandom of="$BD/mnt/f" bs=1M count=6 2>/dev/null; sync -f "$BD/mnt"; zfs snapshot "$BS@automated_hourly_$n"; tick; done; }
@@ -2736,7 +2737,7 @@ b42withdrawA() {   # -> OUT, RC: disk A leaves the replica, B stays
 }
 b42show() { [ "$1" = "$2" ] || { echo "     --- output:"; printf '%s\n' "$3" | tail -25; }; }
 zpool create -O mountpoint=none "$BP" "$BD/src.img" && zfs create -o mountpoint="$BD/mnt" "$BS" && zfs create -o mountpoint="$BD/ballast" "$BP/ballast"
-dd if=/dev/urandom of="$BD/ballast/f" bs=1M count=110 2>/dev/null
+dd if=/dev/urandom of="$BD/ballast/f" bs=1M count=160 2>/dev/null
 b42snap 1 2; b42new "$BD/b/b.img"; gb=$(zpool get -H -o value guid "$BM"); b42copy; b1=$RC; b42show 0 "$b1" "$OUT"; zpool export "$BM"
 b42snap 3 4; b42new "$BD/a/a.img"; ga=$(zpool get -H -o value guid "$BM"); b42copy; b2=$RC; b42show 0 "$b2" "$OUT"; zpool export "$BM"
 b42snap 5 6; zpool sync "$BP"; bcap=$(zpool list -H -o capacity "$BP" | tr -d '%')
