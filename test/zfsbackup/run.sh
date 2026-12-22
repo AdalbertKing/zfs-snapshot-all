@@ -16286,9 +16286,10 @@ z1w() { ( source "$ZFSBACKUP"
         "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
             printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'; return 0 ;;
-        destroy\ *) printf '%s\n' "${*#destroy }" >> "$MG/z1w.log"; return 0 ;;
+        destroy\ *) printf '%s\n' "$2" >> "$MG/z1w.log"; return 0 ;;
         esac; return 1; }
     zpool() { return 1; }
+    show_activation_proposal() { :; }
     atomic_replace_and_install() { cp "$2" "$1"; }
     cmd_add_replica rw --source=hdd/data --dst=repl/replica --config="$MG/z1w.conf" "$@" ) 2>&1; }
 printf '[defaults]\n\thost_label = h\n' > "$MG/z1w.conf"; : > "$MG/z1w.log"
