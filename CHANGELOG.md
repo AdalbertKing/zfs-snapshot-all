@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.76] — 2026-12-22
+
 ### Removable replicas: each disk has its own anchor bookmarks (#Z20261222-1)
 
 Two rotating disks with the same pool name shared one `#tgt-` anchor on the source. A copy to
