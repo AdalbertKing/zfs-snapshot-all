@@ -16285,6 +16285,12 @@ z1w() { ( source "$ZFSBACKUP"
         "list -H -o name hdd/data") return 0 ;;
         "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
+            case "${Z1W_MODE:-}" in
+                io)      echo 'cannot open hdd/data: I/O error' >&2; return 1 ;;
+                partial) printf 'hdd/data/c#med-222-bbbb2222\n'; echo 'cannot iterate: I/O error' >&2; return 1 ;;
+                absent)  echo "cannot open 'hdd/data': dataset does not exist" >&2; return 1 ;;
+                empty)   return 0 ;;
+            esac
             printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'; return 0 ;;
         destroy\ *) printf '%s\n' "$2" >> "$MG/z1w.log"; return 0 ;;
         esac; return 1; }
@@ -16304,6 +16310,24 @@ if printf '%s' "$zp" | grep -q 'DISK 222 leaves this replica' && printf '%s' "$z
 else
     bad "addreplica: #Z20261222-1 withdrawn disk anchors" "plan: $zp" "install rc=$zrc: $zi" "destroyed: $(cat "$MG/z1w.log")" "$(cat "$MG/z1w.conf")"
 fi
+# REV-20261222-B41 F1: an inventory that cannot be read (rc != 0, also after partial output)
+# refuses before the config changes or anything is destroyed; a source that does not exist and
+# an empty successful list both go on, with no anchor to remove.
+for z1m in io partial absent empty; do
+    : > "$MG/z1w.log"
+    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+    zi=$(Z1W_MODE=$z1m z1w --media-guid=111 --install --yes); zrc=$?
+    case $z1m in
+        io|partial) want="rc!=0 kept refused" ;;
+        *)          want="rc=0 changed none" ;;
+    esac
+    got="$([ "$zrc" -ne 0 ] && echo 'rc!=0' || echo rc=0) $(grep -q 'media_guids = 111,222$' "$MG/z1w.conf" && echo kept || echo changed) $(printf '%s' "$zi" | grep -q 'cannot read the bookmarks under' && echo refused || { printf '%s' "$zi" | grep -q 'No anchor bookmark of it was found' && echo none || echo other; })"
+    if [ "$got" = "$want" ] && [ ! -s "$MG/z1w.log" ]; then
+        ok "addreplica: REV-20261222-B41 F1 inventory '$z1m' -- $want, nothing destroyed"
+    else
+        bad "addreplica: REV-20261222-B41 F1 inventory '$z1m'" "want [$want] got [$got]" "$zi" "destroyed: $(cat "$MG/z1w.log")"
+    fi
+done
 # Control: an edit that keeps both disks removes nothing and says nothing about anchors.
 : > "$MG/z1w.log"
 ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1

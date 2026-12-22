@@ -10185,14 +10185,29 @@ REPEOF
         done
     fi
     if [ -n "$_wd" ]; then
-        # A source under another source lists the same bookmark twice: sort -u.
-        mapfile -t _wmarks < <(for _ws in $(printf '%s\n' ${_osrc//,/ } ${source//,/ } | sort -u); do
-            zfs list -H -t bookmark -o name -r "$_ws" 2>/dev/null | while IFS= read -r _b; do
+        # REV-20261222-B41 F1: each source's inventory is read with its status checked. Once
+        # the GUID leaves the config no later edit can find its anchors, so an unknown read
+        # (rc != 0, also after partial output) refuses before the config changes or anything
+        # is destroyed. Only a source that positively does not exist (zfs: "dataset does not
+        # exist", no output) holds nothing. A source under another lists a bookmark twice: sort -u.
+        local _wl="" _wo _wrc _wef
+        _wef=$(mktemp) || { rm -f "$cand"; die "add-replica: mktemp failed. Nothing was changed."; }
+        for _ws in $(printf '%s\n' ${_osrc//,/ } ${source//,/ } | sort -u); do
+            _wo=$(zfs list -H -t bookmark -o name -r "$_ws" 2>"$_wef"); _wrc=$?
+            if [ "$_wrc" -ne 0 ]; then
+                [ -z "$_wo" ] && grep -q 'dataset does not exist' "$_wef" && continue
+                _wo=$(head -c 300 "$_wef" | tr '\n' ' ')
+                rm -f "$_wef" "$cand"
+                die "add-replica: cannot read the bookmarks under '$_ws' (zfs list rc $_wrc: ${_wo:-no message}) -- the anchors of the disk(s) leaving this replica ($_wd ) cannot be listed, and after this edit nothing could find them again. Nothing was changed."
+            fi
+            while IFS= read -r _b; do
                 for _g in $_wd; do
-                    case "$_b" in *"#med-$_g-"*) printf '%s\n' "$_b" ;; esac
+                    case "$_b" in *"#med-$_g-"*) _wl="$_wl$_b"$'\n' ;; esac
                 done
-            done
-        done | sort -u)
+            done <<< "$_wo"
+        done
+        rm -f "$_wef"
+        mapfile -t _wmarks < <(printf '%s' "$_wl" | sort -u | grep .)
         echo
         for _g in $_wd; do
             echo "DISK $_g leaves this replica. Its data stays on it; its anchor bookmarks on the sources go with --install, so added back later it starts from a full copy."
