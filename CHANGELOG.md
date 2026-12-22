@@ -6,6 +6,33 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Capacity guard: every replica, every disk (#Z20261222-2)
+
+- The guard recognised a replica as a transfer only when its line had one source and no `keep` or
+  `vacuum`. It now also reads replicas with several sources, with `keep`/`vacuum`, with a line over cron's
+  1000 bytes, and with `:` in a source name. Their sources get the same protection as any other
+  transfer's: nothing from the oldest anchor bookmark up is destroyed, and a dataset without the
+  anchor is left alone.
+- A removable replica with `media_guids` needs the anchor of **each** listed disk
+  (`med-<pool GUID>-<hash>`). Before, one disk's anchor stood for all, so the base of a disk without
+  one could be destroyed. **What changes for you:** such a dataset is blocked for the guard, and the
+  alert names the disk, until that disk has been back for a copy or is withdrawn from the
+  replica. This includes a new disk that has had no copy yet. An old `tgt-` anchor does not
+  replace a disk's own.
+
+### Withdrawing a disk from a replica (#Z20261222-2)
+
+`add-replica --install` that takes a disk off `media_guids` refuses while a copy of that replica is
+running or its medium is still imported by one, or while the operator holds the medium (`media-attach`). Before, a copy ending after
+the withdrawal made the disk's anchor again, and nothing removed it. Scheduled copies of the replica are skipped
+during the install, the disk's record goes with its anchors, and a copy started from an older
+schedule no longer uses the withdrawn disk. Adding the disk back lifts that. A withdrawal that was
+cut short, or could not remove an anchor, is finished by the next `add-replica --install` of that
+replica.
+
+Known limit: a dataset left out of a replica with `-X` still counts for the guard as one of its
+sources. It never gets an anchor, so the guard destroys nothing in it.
+
 ## [1.0.76] — 2026-12-22
 
 ### Removable replicas: each disk has its own anchor bookmarks (#Z20261222-1)

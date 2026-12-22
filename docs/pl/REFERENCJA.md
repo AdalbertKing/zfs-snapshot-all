@@ -389,7 +389,15 @@ przyrost od własnego bookmarka. Domyślny wzorzec `[prune-bookmarks:]` `tgt-` n
 więc dysk trzymany poza maszyną dłużej niż wiek czyszczenia zachowuje bookmark. Dysk usunięty z
 `media_guids` (`add-replica`, „usuń dysk”) zabiera przy `--install` swoje bookmarki `med-<guid>-`
 na źródłach, gdy lista wymienia jeszcze inne dyski (pusta lista przyjmuje każdy dysk o tej nazwie
-puli); plan je wymienia. Usunięcie całej repliki ich nie rusza. Bookmark `tgt-` sprzed tej
+puli); plan je wymienia. Takie `--install` odmawia, gdy trwa kopia tej repliki albo jej nośnik jest jeszcze przez kopię
+zaimportowany, i gdy operator trzyma nośnik (`media-attach`); na czas instalacji wstrzymuje kopie
+z harmonogramu (#Z20261222-2). Przerwane wycofanie kończy następne `add-replica --install` tej repliki.
+Znika też zapis dysku, a plik `<etykieta>.withdrawn.<guid>` w `MEDIA_STATE_DIR` nie wpuszcza na ten
+dysk kopii uruchomionej ze starszego harmonogramu; ponowne dodanie dysku przez `add-replica` usuwa ten
+plik (po ręcznej zmianie `media_guids` trzeba go usunąć ręcznie).
+Strażnik pojemności wymaga bookmarka każdego dysku z `media_guids`: dopóki któregoś brakuje, nic
+nie usuwa z tego datasetu, a alert podaje dysk.
+Usunięcie całej repliki ich nie rusza. Bookmark `tgt-` sprzed tej
 zmiany dalej służy (bazy są dopasowywane po GUID), dopóki nie zostanie usunięty.
 
 **Ograniczenie `-r`, które z tego wynika** (z kodu, bez pomiaru): pobieranie

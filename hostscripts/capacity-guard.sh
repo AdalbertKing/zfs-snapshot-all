@@ -19,6 +19,8 @@
 #     snapget.sh z celem albo zakres peera (/etc/zfs-snapshot-all/peers/*.scope: tu
 #     ciągnie zdalny kolektor): każdy cel linii musi mieć SWOJĄ zakładkę (nazwa jak w
 #     silniku: tgt- + md5(cel lądowania, -j)); u peera -- co najmniej jedna #tgt-;
+#     replika na dyskach wymiennych z listą media_guids: swoją zakładkę
+#     #med-<GUID puli>-<md5> musi mieć KAŻDY dysk z listy (#Z20261222-2);
 #     transfer -r zakładki nie zapisuje. Brak = baza nieznana = w tym datasecie nic.
 #     Chronione wszystko od najstarszej wymaganej zakładki w górę;
 #   - w każdym datasecie i rodzinie zostaje dodatkowo N najnowszych (guard_min_keep, 2);
@@ -186,7 +188,9 @@ read_managed() {
     for c in "$CONFDIR/jobs.$CONFHOST.conf" "$CONFDIR/jobs.$CONFHOST".*.conf; do
         [ -e "$c" ] || continue
         trusted_path "$c" || { echo "nie ufam $c (właściciel inny niż root albo zapisywalny dla grupy/innych)"; return 1; }
-        if ! bash "$GENCRON" -c "$c" >> "$WORK/managed" 2> "$WORK/gc.err"; then
+        # --replica-full (#Z20261222-2): linia repliki ponad limit crona jest inaczej skracana do
+        # "run-replicas --name=X --inner", bez silnika -- i transferu nie widać.
+        if ! bash "$GENCRON" -c "$c" --replica-full >>"$WORK/managed" 2> "$WORK/gc.err"; then
             # Config bez żadnej reguły to nie błąd -- po prostu nic z niego nie wynika.
             grep -q 'no send/prune/monitor rules resolved' "$WORK/gc.err" \
                 || { echo "gen-cron $c: $(head -1 "$WORK/gc.err")"; return 1; }
@@ -202,7 +206,13 @@ read_managed() {
             if (c == " " || c == "\t") { i++; continue }
             if (c == "\"") {
                 t = ""; i++
-                while (i <= length(s) && substr(s, i, 1) != "\"") { if (substr(s, i, 1) == "\\" || substr(s, i, 1) < " ") return -1; t = t substr(s, i, 1); i++ }
+                while (i <= length(s) && substr(s, i, 1) != "\"") {
+                    # jak sh w cudzysłowie: \ znosi znaczenie tylko \ " $ i odwrotnego apostrofu
+                    # (gen-cron flags_sh pisze tak -X "^tank/a\$"), przed innym znakiem zostaje
+                    if (substr(s, i, 1) == "\\" && index("\\\"$`", substr(s, i + 1, 1)) && i < length(s)) i++
+                    if (substr(s, i, 1) < " ") return -1
+                    t = t substr(s, i, 1); i++
+                }
                 if (i > length(s)) return -1
                 i++; T[++n] = t; continue
             }
@@ -218,14 +228,39 @@ read_managed() {
     function emit_list(kind, list, rec, pat, dst,    a, m, k) {
         m = split(list, a, ",")
         for (k = 1; k <= m; k++) {
-            if (a[k] == "" || a[k] ~ /:/) continue          # zdalny -- nie nasz lokalnie
+            if (a[k] == "" || (a[k] ~ /:/ && !loc)) continue   # zdalny -- nie nasz lokalnie
             if (kind == "OWN") print "OWN\t" a[k] "\t" rec "\t" pat
             else print "SRC\t" a[k] "\t" rec "\t" dst
         }
     }
+    # Źródła linii repliki z kilkoma źródłami (gen-cron emit_replicas):
+    #   for s in "a" "b"; do .../snapget.sh ... "$s" "cel"
+    # -> lista po przecinku; "" = nie umiem odczytać (wołający daje BAD).
+    function loop_sources(before,    q, r, seg, m, j, out) {
+        q = 0; seg = before
+        while ((r = index(seg, "for s in ")) > 0) { q = 1; seg = substr(seg, r + 9) }
+        if (!q || (r = index(seg, "; do ")) == 0) return ""
+        m = tok(substr(seg, 1, r - 1)); if (m < 1) return ""
+        out = ""
+        for (j = 1; j <= m; j++) {
+            if (T[j] == "" || T[j] ~ /[,$]/) return ""
+            out = out (j > 1 ? "," : "") T[j]
+        }
+        return out
+    }
+    # GUID-y dysków repliki z linii attach (media_guids): "" = brak listy, "?" = nieczytelna.
+    function line_guids(s,    r, g) {
+        if ((r = index(s, "/zfs-media-gate.sh attach ")) == 0) return ""
+        s = substr(s, r); if ((r = index(s, ";")) > 0) s = substr(s, 1, r - 1)
+        if ((r = index(s, " --guids ")) == 0) return ""
+        g = substr(s, r + 9); sub(/ .*/, "", g)
+        return (g ~ /^[0-9,]*[0-9][0-9,]*$/) ? g : "?"
+    }
     {
-        line = $0
-        if ((p = index(line, "/delsnaps.sh ")) > 0) {
+        line = $0; loc = 0
+        # Linia z silnikiem jest transferem, także gdy po kopii przycina nośnik (keep/vacuum:
+        # delsnaps.sh -A na celu, #Z20261222-2) -- własności nie daje.
+        if (index(line, "/snapsend.sh ") == 0 && index(line, "/snapget.sh ") == 0 && (p = index(line, "/delsnaps.sh ")) > 0) {
             n = tok(substr(line, p + 13)); if (n < 0) next
             rec = 0; skip = 0; i = 1
             while (i <= n && T[i] ~ /^-/) {
@@ -246,12 +281,24 @@ read_managed() {
         eng = ""
         if ((p = index(line, "/snapsend.sh ")) > 0) { eng = "send"; rest = substr(line, p + 13) }
         else if ((p = index(line, "/snapget.sh ")) > 0) { eng = "get"; rest = substr(line, p + 12) }
-        if (eng == "") next
+        if (eng == "") {
+            if (line ~ /\/zfs-backup\.sh run-replicas --name=/) print "BAD\tlinia repliki bez polecenia silnika (run-replicas)"
+            next
+        }
+        gds = line_guids(line)
+        if (gds == "?") { print "BAD\tnieczytelna lista dysków (--guids) w linii repliki"; next }
+        before = substr(line, 1, p)
         n = tok(rest); if (n < 0) { print "BAD\tlinia transferu z nieczytelnymi cudzysłowami"; next }
         argopts = (eng == "send") ? "mlvjpkqToxcbXKOLE" : "mlvjpkTqQoxcbXKOLE"
         known = (eng == "send") ? "mezZgNlvrRtniHjuUfwVpkAqToxcbFXSKOLE" : "mezZgNlvrRtniHjuUfwVpkATqQoxcbFMXSKOLEs"
         rec = 0; atomic = 0; sonly = 0; id = ""; i = 1; bad = 0
         while (i <= n && T[i] ~ /^-./) {
+            if (T[i] ~ /^--/) {                              # długie opcje silnika (tylko --x=wartość)
+                if (T[i] == "--recursive=atomic") { rec = 1; atomic = 1 }
+                else if (T[i] == "--recursive=flat") rec = 1
+                else if (T[i] !~ /^--(recursive=no|source-keep=[0-9]+|first-copy=(newest|second-oldest))$/) { bad = 1; break }
+                i++; continue
+            }
             o = substr(T[i], 2); j = 1
             while (j <= length(o)) {
                 c = substr(o, j, 1)
@@ -272,9 +319,14 @@ read_managed() {
         if (bad) { print "BAD\tnieznana opcja w linii " eng; next }
         if (i > n) { print "BAD\tlinia " eng " bez argumentów"; next }
         src = T[i]; dst = (i + 1 <= n) ? T[i + 1] : ""
-        if (eng == "get" && (src ~ /:/ || sonly)) next      # pull albo same migawki: źródło nie tutaj
+        # ":ds" to zapis silnika dla źródła lokalnego, którego nazwa może zawierać ":" (REV-20261112-194)
+        if (eng == "get" && src ~ /^:/) { loc = 1; src = substr(src, 2) }
+        if (eng == "get" && ((src ~ /:/ && !loc) || sonly)) next   # pull albo same migawki: źródło nie tutaj
         if (dst == "") next                                  # same migawki: nic nie jest wysyłane
-        emit_list("SRC", src, rec, "", dst "\t" id "\t" atomic)
+        # tok() zapisuje T[], więc pętla jest czytana dopiero, gdy src i dst są już wzięte.
+        if (src == "$s") src = loop_sources(before)
+        if (src == "" || src ~ /[$]/) { print "BAD\tnieczytelne źródła w linii transferu"; next }
+        emit_list("SRC", src, rec, "", dst "\t" id "\t" atomic "\t" gds)
     }' "$WORK/managed" > "$WORK/facts" || { echo "błąd analizy linii crona"; return 1; }
     # Źródło PULL dla zdalnego kolektora nie ma tu linii transferu (kolektor ciągnie i
     # sam prunuje źródło przez ssh), ale ma trwały zapis udostępnienia: zakres peera
@@ -311,10 +363,10 @@ candidates() {   # <pula>
     # Wynik: "ds<TAB>nr linii SRC<TAB>tgt-xxxxxxxx".
     cut -f1 "$WORK/snaps" | sed 's/@.*//' | sort -u > "$WORK/dslist"
     : > "$WORK/tags"
-    local k=0 kind root rec dst id at ds L
+    local k=0 kind root rec dst id at gds ds L
     # Separator \037, nie tabulator: `read` skleja kolejne tabulatory (biały znak IFS), więc
     # puste -j przesuwałoby pola i liczyło md5 z cudzej wartości.
-    while IFS=$'\037' read -r kind root rec dst id at; do
+    while IFS=$'\037' read -r kind root rec dst id at gds; do   # gds (dyski) czyta awk niżej
         [ "$kind" = SRC ] || continue
         k=$((k + 1))
         case "$dst" in peer:*) continue ;; esac
@@ -337,7 +389,7 @@ candidates() {   # <pula>
             while ((getline l < facts) > 0) {
                 split(l, f, "\t")
                 if (f[1] == "OWN") { no++; ORoot[no] = f[2]; ORec[no] = f[3]; OPat[no] = f[4] }
-                else if (f[1] == "SRC") { ns++; SRoot[ns] = f[2]; SRec[ns] = f[3]; SDst[ns] = f[4]; SId[ns] = f[5]; SAt[ns] = f[6] }
+                else if (f[1] == "SRC") { ns++; SRoot[ns] = f[2]; SRec[ns] = f[3]; SDst[ns] = f[4]; SId[ns] = f[5]; SAt[ns] = f[6]; SGd[ns] = f[7] }
             }
             while ((getline l < marks) > 0) {
                 nf = split(l, f, "\t")
@@ -356,7 +408,7 @@ candidates() {   # <pula>
             }
         }
         # Dla datasetu ds: 0 = nie źródło; 1 = źródło, FLOOR[ds] ustawione; 2 = zablokowany (BL).
-        function source_state(ds,    k, need, t, fl) {
+        function source_state(ds,    k, need, t, fl, ng, gi, G, md, miss) {
             if (ds in SST) return SST[ds]
             need = 0; fl = ""
             for (k = 1; k <= ns; k++) {
@@ -370,7 +422,19 @@ candidates() {   # <pula>
                     if (!((ds, k) in TG)) { BL[ds] = "nazwa zakładki dla celu " SDst[k] " nie wyliczona -- baza nieznana"; return SST[ds] = 2 }
                     tg = TG[ds, k]; t8 = substr(tg, 5); t = ""
                     if ((ds, tg) in MC) t = MC[ds, tg]
-                    if ((ds, t8) in MED && (t == "" || MED[ds, t8] + 0 < t + 0)) t = MED[ds, t8]
+                    if (SGd[k] != "") {
+                        # #Z20261222-2: replika z listą dysków (media_guids) -- KAŻDY dysk jest celem i
+                        # musi mieć swoją kotwicę. Stara wspólna #tgt- nie mówi, którego dysku jest:
+                        # obniża podłogę, ale żadnego dysku nie zastępuje.
+                        ng = split(SGd[k], G, ","); miss = ""
+                        for (gi = 1; gi <= ng; gi++) {
+                            if (G[gi] == "") continue
+                            md = "med-" G[gi] "-" t8
+                            if (!((ds, md) in MC)) { miss = miss (miss == "" ? "" : ", ") G[gi]; continue }
+                            if (t == "" || MC[ds, md] + 0 < t + 0) t = MC[ds, md]
+                        }
+                        if (miss != "") { BL[ds] = "dysk " miss " repliki " SDst[k] " nie ma zakładki #med-<GUID>-" t8 " -- jego baza nieznana (włóż dysk i zrób kopię albo wycofaj go z repliki)"; return SST[ds] = 2 }
+                    } else if ((ds, t8) in MED && (t == "" || MED[ds, t8] + 0 < t + 0)) t = MED[ds, t8]
                     if (t == "") { BL[ds] = "brak zakładki #" tg " (ani #med-*-" t8 ") dla celu " SDst[k] " -- baza nieznana"; return SST[ds] = 2 }
                 }
                 if (fl == "" || t + 0 < fl + 0) fl = t

@@ -1185,6 +1185,10 @@ Zgłoszenie z przeglądu floty 22.12: dwa dyski rotacji jednej repliki dzieliły
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B41 runda 2 (#1799). Wydanie niesie osobne kotwice dysków wymiennej repliki (`med-<GUID puli>-<tag>`, #Z20261222-1). Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa.
 
+## 2026-12-22 -- #Z20261222-2: dwie luki kotwic per-dysk (REV-20261222-B42)
+
+Znalezione w teście zimnego startu 1.0.76. Słowa właściciela 22.12: „Tak, zrób z F3 i F4 polecenie do następnej paczki”, „Tak, zacznij paczkę #Z20261222-2”. Przed kodem wyszło, że strażnik pojemności nie rozpoznaje linii replik z kilkoma źródłami ani z `keep`; pytany o zakres, właściciel odpowiedział: „Tak, wszystkie kształty replik w tej paczce”. Przyjęty koszt z pytania: dataset repliki jest dla strażnika zablokowany, dopóki każdy dysk z `media_guids` nie ma swojej kotwicy (dysk wraca i robi kopię albo zostaje wycofany; dotyczy też nowego dysku bez kopii); przy pełnej puli strażnik alarmuje, zamiast zwalniać miejsce z tego datasetu.
+
 ## 2026-12-22 -- nagłówek paczki zapisuje `reviewctl respond --batch`
 
 PROTOCOL oznacza paczkę zgłoszoną przez implementatora nagłówkiem `<!-- submission: batch -->`, wyprowadzenie stanu go wymaga, a WORKFLOW S5 zabrania pisania nagłówków ręcznie; `respond` nie umiał go zapisać. Pytany „poprawka w protokole czy workflow?”, właściciel przyjął propozycję naprawy narzędzia („Tak, rób”): `respond --batch` zapisuje nagłówek (tylko pod `REV-YYYYMMDD-BNN`), PROTOCOL dostaje jedną linię składni, WORKFLOW bez zmian. Zmiana w tym, co bramkuje: sprawdzenie recenzenta przed scaleniem (WORKFLOW S5).

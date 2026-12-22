@@ -16283,21 +16283,38 @@ fi
 z1w() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data") return 0 ;;
+        "list -H -o name repl/replica") [ "${Z1W_MODE:-}" = poolin ]; return ;;
         "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
             case "${Z1W_MODE:-}" in
-                io)      echo 'cannot open hdd/data: I/O error' >&2; return 1 ;;
+                io)     echo 'cannot open hdd/data: I/O error' >&2; return 1 ;;
                 partial) printf 'hdd/data/c#med-222-bbbb2222\n'; echo 'cannot iterate: I/O error' >&2; return 1 ;;
                 absent)  echo "cannot open 'hdd/data': dataset does not exist" >&2; return 1 ;;
                 empty)   return 0 ;;
             esac
-            printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'; return 0 ;;
-        destroy\ *) printf '%s\n' "$2" >> "$MG/z1w.log"; return 0 ;;
+            printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'
+            # late: a copy ended after the plan and made one more anchor (the 2nd reading sees it)
+            if [ "${Z1W_MODE:-}" = late ]; then echo x >> "$MG/z1w.reads"; [ "$(grep -c x "$MG/z1w.reads")" -lt 2 ] || echo 'hdd/data/new#med-222-eeee5555'; fi
+            return 0 ;;
+        destroy\ *) [ "${Z1W_MODE:-}" != nodestroy ] || return 1; printf '%s\n' "$2" >> "$MG/z1w.log"; return 0 ;;
         esac; return 1; }
-    zpool() { return 1; }
+    zpool() { case "${Z1W_MODE:-}" in   # poolin: the medium is still imported; poolio: not known
+        poolin) return 0 ;;
+        poolio) echo 'internal error: I/O error' >&2; return 1 ;;
+        esac; echo "cannot open '${*: -1}': no such pool" >&2; return 1; }
     show_activation_proposal() { :; }
-    atomic_replace_and_install() { cp "$2" "$1"; }
+    # cut: ended after the config swap (a signal); other: another edit came first (ARI_PIN refuses)
+    atomic_replace_and_install() { ls "$MG/media" > "$MG/z1w.during"
+        case "${Z1W_MODE:-}" in
+            instfail) die "stub: the install is refused" ;;
+            other)    printf '\n# another edit\n' >> "$1"; die "stub: the config changed" ;;
+            cut)      cp "$2" "$1"; kill -TERM "$BASHPID" ;;
+        esac
+        cp "$2" "$1"; }
+    # the real media gate runs here (hold, release, running); it wants zfs and zpool in PATH
+    export MEDIA_STATE_DIR="${Z1W_STATE:-$MG/media}" PATH="$MG/bin:$PATH"
     cmd_add_replica rw --source=hdd/data --dst=repl/replica --config="$MG/z1w.conf" "$@" ) 2>&1; }
+mkdir -p "$MG/bin" "$MG/media"; printf '#!/bin/bash\nexit 1\n' > "$MG/bin/zfs"; cp "$MG/bin/zfs" "$MG/bin/zpool"; chmod +x "$MG/bin/zfs" "$MG/bin/zpool"
 printf '[defaults]\n\thost_label = h\n' > "$MG/z1w.conf"; : > "$MG/z1w.log"
 ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
 zp=$(z1w --media-guid=111)
@@ -16337,6 +16354,66 @@ if [ "$zrc" -eq 0 ] && [ ! -s "$MG/z1w.log" ] && ! printf '%s' "$zi" | grep -q '
 else
     bad "addreplica: #Z20261222-1 control" "rc=$zrc: $zi" "destroyed: $(cat "$MG/z1w.log")"
 fi
+# #Z20261222-2 (F4): a disk is not withdrawn during a copy of its replica, and nothing of the
+# disk comes back afterwards. The real media gate answers; its state is in $MG/media.
+z2_reset() {   # a replica with disks 111 and 222, both with a record
+    rm -rf "$MG/media"; mkdir -p "$MG/media"; : > "$MG/z1w.log"; : > "$MG/z1w.reads"; : > "$MG/z1w.during"
+    echo current=1 > "$MG/media/rw.disk.111"; echo current=1 > "$MG/media/rw.disk.222"
+    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+}
+z2_state() {   # config | destroyed | records | marks | hold
+    printf '%s|%s|%s|%s|%s' "$(sed -n 's/^[[:space:]]*media_guids = //p' "$MG/z1w.conf")" "$(sort "$MG/z1w.log" | tr '\n' ' ')" \
+        "$(cd "$MG/media" && ls rw.disk.* 2>/dev/null | sed 's/.*\.//' | tr '\n' ' ')" "$(cd "$MG/media" && ls rw.withdrawn.* 2>/dev/null | sed 's/.*\.//' | tr '\n' ' ')" \
+        "$([ -e "$MG/media/rw.held-by-operator" ] && echo held)"
+}
+z2_check() {   # <name> <want rc: 0|x> <want state> <text in the output, or "">
+    local got; got="$([ "$zrc" -eq 0 ] && echo 0 || echo x)#$(z2_state)"
+    if [ "$got" = "$2#$3" ] && { [ -z "$4" ] || grep -qF -- "$4" <<< "$zi"; }; then ok "addreplica: #Z20261222-2 $1"
+    else bad "addreplica: #Z20261222-2 $1" "want [$2#$3] got [$got]" "$zi"; fi
+}
+z2_intact='111,222||111 222 ||'
+z2_reset; printf '%s %s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" "$(date +%s)" > "$MG/media/rw.running"
+zi=$(z1w --media-guid=111); zrc=$?
+z2_check "the plan says a copy is running" 0 "$z2_intact" "A copy of 'rw' is running now"
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a running copy refuses the withdrawal, nothing changed" x "$z2_intact" "a disk is not withdrawn during a copy"
+z2_reset; zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "withdrawn: anchor and record gone, disk marked, hold ended" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
+if grep -qx 'rw.held-by-operator' "$MG/z1w.during" && grep -qx 'rw.withdrawn.222' "$MG/z1w.during"; then ok "addreplica: #Z20261222-2 copies are held off and the disk is marked during the install"
+else bad "addreplica: #Z20261222-2 copies are held off and the disk is marked during the install" "$(cat "$MG/z1w.during")"; fi
+# A finished mark is not "pending": the next edit does not withdraw the disk a second time.
+: > "$MG/z1w.log"; zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a finished withdrawal is not repeated" 0 '111||111 |222 |' ""
+: > "$MG/z1w.log"; zi=$(z1w --media-guid=111 --media-guid=222 --install --yes); zrc=$?
+z2_check "the disk added back is no longer marked" 0 '111,222||111 ||' ""
+z2_reset; zi=$(Z1W_MODE=late z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "an anchor made between the plan and the hold goes too" 0 '111|hdd/data/c#med-222-bbbb2222 hdd/data/new#med-222-eeee5555 |111 |222 |' ""
+z2_reset; echo '1 op' > "$MG/media/rw.held-by-operator"; zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "the operator's hold refuses and stays" x "${z2_intact}held" "media-detach rw"
+z2_reset; zi=$(Z1W_MODE=instfail z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a failed install ends the hold, nothing changed" x "$z2_intact" "the install failed"
+z2_reset; : > "$MG/notadir"; zi=$(Z1W_STATE="$MG/notadir" z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "copies that cannot be held off refuse the withdrawal" x "$z2_intact" "cannot be held off"
+# A run that is putting its medium away (or was cut short) still has it imported.
+z2_reset; echo 'guid=222' > "$MG/media/rw.imported-by-us"; zi=$(Z1W_MODE=poolin z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a medium still imported by a run refuses the withdrawal" x "$z2_intact" "still imported by a copy of 'rw'"
+zi=$(Z1W_MODE=poolio z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a pool state that cannot be read refuses the withdrawal" x "$z2_intact" "cannot tell whether the medium"
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "control -- the marker without the pool does not refuse" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
+z2_reset; zi=$(Z1W_MODE=other z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "another edit came first: the disk stays, unmarked" x "$z2_intact" "Nothing was withdrawn"
+# Cut short after the config swap: said as it is, and the same command again finishes it.
+z2_reset; zi=$(Z1W_MODE=cut z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "cut short after the swap: NOT finished, the disk marked, no rollback claimed" x '111||111 222 |222 |' "NOT finished"
+if grep -q 'rolled back' <<< "$zi"; then bad "addreplica: #Z20261222-2 a cut-short install claims no rollback" "$zi"; else ok "addreplica: #Z20261222-2 a cut-short install claims no rollback"; fi
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "...the same command again finishes it" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' "DISK 222 leaves this replica"
+z2_reset; zi=$(Z1W_MODE=nodestroy z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "an anchor that cannot be removed: rc 1, not finished" x '111||111 |222 |' "is not finished"
+: > "$MG/media/rw.withdrawn.222"   # an empty mark is not a finished one
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "...and the next edit removes it" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
 out=$(bash "$ZFSBACKUP" add-replica mg --source=hdd/data --dst=repl/replica --media-guid=12x 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'a pool GUID is digits'; then
     ok "addreplica: --media-guid that is not digits is refused"
