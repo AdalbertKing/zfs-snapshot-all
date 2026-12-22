@@ -23,12 +23,13 @@ when they change how the tool is used.
 ### Withdrawing a disk from a replica (#Z20261222-2)
 
 `add-replica --install` that takes a disk off `media_guids` refuses while a copy of that replica is
-running or its medium is still imported by one, or while the operator holds the medium (`media-attach`). Before, a copy ending after
+running or its medium is still imported by such a copy, or while the operator holds the medium (`media-attach`). Before, a copy ending after
 the withdrawal made the disk's anchor again, and nothing removed it. Scheduled copies of the replica are skipped
 during the install, the disk's record goes with its anchors, and a copy started from an older
 schedule no longer uses the withdrawn disk. Adding the disk back lifts that. A withdrawal that was
 cut short, or could not remove an anchor, is finished by the next `add-replica --install` of that
-replica.
+replica. A record of such a withdrawal that cannot be read whole stops the command, which names the
+file and what to check; nothing is changed.
 
 Known limit: a dataset left out of a replica with `-X` still counts for the guard as one of its
 sources. It never gets an anchor, so the guard destroys nothing in it.
