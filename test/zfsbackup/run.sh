@@ -16298,7 +16298,10 @@ z1w() { ( source "$ZFSBACKUP"
             return 0 ;;
         destroy\ *) [ "${Z1W_MODE:-}" != nodestroy ] || return 1; printf '%s\n' "$2" >> "$MG/z1w.log"; return 0 ;;
         esac; return 1; }
-    zpool() { [ "${Z1W_MODE:-}" = poolin ]; }   # poolin: the medium is still imported
+    zpool() { case "${Z1W_MODE:-}" in   # poolin: the medium is still imported; poolio: not known
+        poolin) return 0 ;;
+        poolio) echo 'internal error: I/O error' >&2; return 1 ;;
+        esac; echo "cannot open '${*: -1}': no such pool" >&2; return 1; }
     show_activation_proposal() { :; }
     # cut: ended after the config swap (a signal); other: another edit came first (ARI_PIN refuses)
     atomic_replace_and_install() { ls "$MG/media" > "$MG/z1w.during"
@@ -16394,6 +16397,8 @@ z2_check "copies that cannot be held off refuse the withdrawal" x "$z2_intact" "
 # A run that is putting its medium away (or was cut short) still has it imported.
 z2_reset; echo 'guid=222' > "$MG/media/rw.imported-by-us"; zi=$(Z1W_MODE=poolin z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "a medium still imported by a run refuses the withdrawal" x "$z2_intact" "still imported by a copy of 'rw'"
+zi=$(Z1W_MODE=poolio z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a pool state that cannot be read refuses the withdrawal" x "$z2_intact" "cannot tell whether the medium"
 zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "control -- the marker without the pool does not refuse" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
 z2_reset; zi=$(Z1W_MODE=other z1w --media-guid=111 --install --yes); zrc=$?
@@ -16406,6 +16411,7 @@ zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "...the same command again finishes it" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' "DISK 222 leaves this replica"
 z2_reset; zi=$(Z1W_MODE=nodestroy z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "an anchor that cannot be removed: rc 1, not finished" x '111||111 |222 |' "is not finished"
+: > "$MG/media/rw.withdrawn.222"   # an empty mark is not a finished one
 zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "...and the next edit removes it" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
 out=$(bash "$ZFSBACKUP" add-replica mg --source=hdd/data --dst=repl/replica --media-guid=12x 2>&1); rc=$?

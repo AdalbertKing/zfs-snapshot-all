@@ -9769,11 +9769,18 @@ replica_withdraw_hold() {
     # A run that is putting its medium away (reading it, scrubbing it) is no longer a running
     # copy to the gate, and a hold taken now would make its detach leave the pool imported with
     # nobody told. The run's own marker with the pool still imported is that state, or a run
-    # that was cut short.
-    if [ ! -e "$sd/$name.held-by-operator" ] && [ -e "$sd/$name.imported-by-us" ] && zpool list -H -o name "$pool" >/dev/null 2>&1; then
-        exec {RWH_FD}>&-
-        RWH_ERR="the medium '$pool' is still imported by a copy of '$name' -- run this again when it has been put away. If no copy is running, put it away first: zfs-backup.sh media-detach $name."
-        return 1
+    # that was cut short. Only "no such pool" says it is out; any other failure is unknown.
+    if [ ! -e "$sd/$name.held-by-operator" ] && [ -e "$sd/$name.imported-by-us" ]; then
+        o=$(LC_ALL=C zpool list -H -o name "$pool" 2>&1); rc=$?
+        if [ "$rc" -eq 0 ]; then
+            exec {RWH_FD}>&-
+            RWH_ERR="the medium '$pool' is still imported by a copy of '$name' -- run this again when it has been put away. If no copy is running, put it away first: zfs-backup.sh media-detach $name."
+            return 1
+        elif ! grep -q 'no such pool' <<< "$o"; then
+            exec {RWH_FD}>&-
+            RWH_ERR="cannot tell whether the medium '$pool' is still imported by a copy of '$name' (zpool list rc $rc: ${o:-no message})."
+            return 1
+        fi
     fi
     out=$(mktemp) || { exec {RWH_FD}>&-; RWH_ERR="mktemp failed."; return 1; }
     MEDIA_OUTCOME="$out" bash "$gate" hold "$pool" "$name"; rc=$?
@@ -10274,7 +10281,8 @@ REPEOF
             case "$_g" in ''|*[!0-9]*) continue ;; esac
             case ",$_ng," in *",$_g,"*) continue ;; esac
             _wp=""; _ws2=""; { read -r _wp _ws2 < "$_wm"; } 2>/dev/null
-            [ "$_wp" = pending ] || continue
+            # only a time (digits) says finished; empty or unreadable is not known to be
+            case "$_wp" in ''|*[!0-9]*) ;; *) continue ;; esac
             case " $_wd " in *" $_g "*) ;; *) _wd="$_wd $_g" ;; esac
             for _s in ${_ws2//,/ }; do zfs_list_name_ok "$_s" && _wsrc="$_wsrc,$_s"; done
         done
