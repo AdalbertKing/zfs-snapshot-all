@@ -16291,13 +16291,19 @@ z1w() { ( source "$ZFSBACKUP"
                 absent)  echo "cannot open 'hdd/data': dataset does not exist" >&2; return 1 ;;
                 empty)   return 0 ;;
             esac
-            printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'; return 0 ;;
+            printf 'hdd/data#med-111-aaaa1111\nhdd/data/c#med-222-bbbb2222\nhdd/data#med-2223-cccc3333\nhdd/data#tgt-dddd4444\n'
+            # late: a copy ended after the plan and made one more anchor (the 2nd reading sees it)
+            if [ "${Z1W_MODE:-}" = late ]; then echo x >> "$MG/z1w.reads"; [ "$(grep -c x "$MG/z1w.reads")" -lt 2 ] || echo 'hdd/data/new#med-222-eeee5555'; fi
+            return 0 ;;
         destroy\ *) printf '%s\n' "$2" >> "$MG/z1w.log"; return 0 ;;
         esac; return 1; }
     zpool() { return 1; }
     show_activation_proposal() { :; }
-    atomic_replace_and_install() { cp "$2" "$1"; }
+    atomic_replace_and_install() { [ "${Z1W_MODE:-}" != instfail ] || die "stub: the install is refused"; ls "$MG/media" > "$MG/z1w.during"; cp "$2" "$1"; }
+    # the real media gate runs here (hold, release, running); it wants zfs and zpool in PATH
+    export MEDIA_STATE_DIR="${Z1W_STATE:-$MG/media}" PATH="$MG/bin:$PATH"
     cmd_add_replica rw --source=hdd/data --dst=repl/replica --config="$MG/z1w.conf" "$@" ) 2>&1; }
+mkdir -p "$MG/bin" "$MG/media"; printf '#!/bin/bash\nexit 1\n' > "$MG/bin/zfs"; cp "$MG/bin/zfs" "$MG/bin/zpool"; chmod +x "$MG/bin/zfs" "$MG/bin/zpool"
 printf '[defaults]\n\thost_label = h\n' > "$MG/z1w.conf"; : > "$MG/z1w.log"
 ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
 zp=$(z1w --media-guid=111)
@@ -16337,6 +16343,43 @@ if [ "$zrc" -eq 0 ] && [ ! -s "$MG/z1w.log" ] && ! printf '%s' "$zi" | grep -q '
 else
     bad "addreplica: #Z20261222-1 control" "rc=$zrc: $zi" "destroyed: $(cat "$MG/z1w.log")"
 fi
+# #Z20261222-2 (F4): a disk is not withdrawn during a copy of its replica, and nothing of the
+# disk comes back afterwards. The real media gate answers; its state is in $MG/media.
+z2_reset() {   # a replica with disks 111 and 222, both with a record
+    rm -rf "$MG/media"; mkdir -p "$MG/media"; : > "$MG/z1w.log"; : > "$MG/z1w.reads"; : > "$MG/z1w.during"
+    echo current=1 > "$MG/media/rw.disk.111"; echo current=1 > "$MG/media/rw.disk.222"
+    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+}
+z2_state() {   # config | destroyed | records | marks | hold
+    printf '%s|%s|%s|%s|%s' "$(sed -n 's/^[[:space:]]*media_guids = //p' "$MG/z1w.conf")" "$(sort "$MG/z1w.log" | tr '\n' ' ')" \
+        "$(cd "$MG/media" && ls rw.disk.* 2>/dev/null | sed 's/.*\.//' | tr '\n' ' ')" "$(cd "$MG/media" && ls rw.withdrawn.* 2>/dev/null | sed 's/.*\.//' | tr '\n' ' ')" \
+        "$([ -e "$MG/media/rw.held-by-operator" ] && echo held)"
+}
+z2_check() {   # <name> <want rc: 0|x> <want state> <text in the output, or "">
+    local got; got="$([ "$zrc" -eq 0 ] && echo 0 || echo x)#$(z2_state)"
+    if [ "$got" = "$2#$3" ] && { [ -z "$4" ] || grep -qF -- "$4" <<< "$zi"; }; then ok "addreplica: #Z20261222-2 $1"
+    else bad "addreplica: #Z20261222-2 $1" "want [$2#$3] got [$got]" "$zi"; fi
+}
+z2_intact='111,222||111 222 ||'
+z2_reset; printf '%s %s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" "$(date +%s)" > "$MG/media/rw.running"
+zi=$(z1w --media-guid=111); zrc=$?
+z2_check "the plan says a copy is running" 0 "$z2_intact" "A copy of 'rw' is running now"
+zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a running copy refuses the withdrawal, nothing changed" x "$z2_intact" "a disk is not withdrawn during a copy"
+z2_reset; zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "withdrawn: anchor and record gone, disk marked, hold ended" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
+if grep -qx 'rw.held-by-operator' "$MG/z1w.during"; then ok "addreplica: #Z20261222-2 copies are held off during the install"
+else bad "addreplica: #Z20261222-2 copies are held off during the install" "$(cat "$MG/z1w.during")"; fi
+: > "$MG/z1w.log"; zi=$(z1w --media-guid=111 --media-guid=222 --install --yes); zrc=$?
+z2_check "the disk added back is no longer marked" 0 '111,222||111 ||' ""
+z2_reset; zi=$(Z1W_MODE=late z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "an anchor made between the plan and the hold goes too" 0 '111|hdd/data/c#med-222-bbbb2222 hdd/data/new#med-222-eeee5555 |111 |222 |' ""
+z2_reset; echo '1 op' > "$MG/media/rw.held-by-operator"; zi=$(z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "the operator's hold refuses and stays" x "${z2_intact}held" "media-detach rw"
+z2_reset; zi=$(Z1W_MODE=instfail z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "a failed install ends the hold, nothing changed" x "$z2_intact" "the install failed"
+z2_reset; : > "$MG/notadir"; zi=$(Z1W_STATE="$MG/notadir" z1w --media-guid=111 --install --yes); zrc=$?
+z2_check "copies that cannot be held off refuse the withdrawal" x "$z2_intact" "cannot be held off"
 out=$(bash "$ZFSBACKUP" add-replica mg --source=hdd/data --dst=repl/replica --media-guid=12x 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'a pool GUID is digits'; then
     ok "addreplica: --media-guid that is not digits is refused"

@@ -3237,7 +3237,7 @@ gs_run() {   # <cap> <step> <settings guard> [args] -> rc; destroyed/mail/out in
     ( [ -n "${GS_ENV_KEEP:-}" ] || unset ZFS_GUARD ZFS_GUARD_AT ZFS_GUARD_TARGET ZFS_GUARD_MIN_KEEP
       PATH="$gs_dir/bin:$PATH" GS_DIR="$gs_dir" GS_STEP="$step" SETTINGS_FILE="$gs_dir/settings.ini" \
       ZFS_ALERT_CONF="${GS_CONF:-/dev/null}" ZFS_GUARD_CRONTABS="$gs_dir/cron" ZFS_GUARD_PEERS="$gs_dir/peers" \
-      ZFS_GUARD_CONFDIR="${GS_CONFDIR:-$gs_dir/conf}" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="$gs_dir/bin/gencron" ZFS_GUARD_TRUST_UID="$(id -u)" \
+      ZFS_GUARD_CONFDIR="${GS_CONFDIR:-$gs_dir/conf}" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="${GS_GENCRON:-$gs_dir/bin/gencron}" ZFS_GUARD_TRUST_UID="$(id -u)" \
       ZFS_NOTIFY_SCRIPT="$gs_dir/bin/notify" ZFS_GUARD_LOCK="${GS_LOCK:-$gs_dir/lock}" TMPDIR="${GS_TMP:-${TMPDIR:-/tmp}}" \
       bash "$gs_dir/guard.sh" "$@" ) > "$gs_dir/out" 2>&1
 }
@@ -3323,6 +3323,87 @@ if [ "$gs_rc" -eq 1 ] && ! grep -q '^tank/a@' "$gs_dir/destroyed" && grep -q "an
 else
     bad "capacity-guard: #Z20261222-1 med- innego celu" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
 fi
+# #Z20261222-2 (F3): linie replik z PRAWDZIWEGO gen-cron.sh, nie pisane reka. Kazdy dysk z
+# media_guids musi miec SWOJA kotwice; ksztalty: jedno zrodlo, kilka zrodel ("$s" w petli),
+# keep (delsnaps po kopii w tej samej linii), linia ponad limit crona, nosnik staly, ":" w nazwie.
+cat > "$gs_dir/bin/gencron-real" <<GC
+#!/bin/bash
+bash "$REPO/gen-cron.sh" "\$@" || exit \$?
+cat "\$GS_DIR/cron/root"
+GC
+chmod 755 "$gs_dir/bin/gencron-real"; mkdir -p "$gs_dir/conf-real"
+gs_repl() {   # <zrodla> <cel> <linie sekcji...> -> config z jedna replika
+    local src="$1" dst="$2"; shift 2
+    { printf '[defaults]\nhost_label = h\n\n[replica:r1]\nsource = %s\ndst = %s\nschedule = 0 3 * * *\nprefix = replica_\n' "$src" "$dst"
+      [ $# -eq 0 ] || printf '%s\n' "$@"; } > "$gs_dir/conf-real/jobs.h.conf"
+    chmod 644 "$gs_dir/conf-real/jobs.h.conf"
+}
+gs_rrun() { GS_KEEP=1 GS_GENCRON="$gs_dir/bin/gencron-real" GS_CONFDIR="$gs_dir/conf-real" gs_run 99 1 on; gs_rc=$?; }
+gs_med() { printf '%s#med-%s-%s\t%s\t%s\n' "$1" "$3" "$(gs_tag "$2/$1")" "$4" "$5"; }   # <ds> <cel> <guid puli> <guid migawki> <creation>
+gs_long="tank/a"; for gs_i in 1 2 3 4 5 6 7 8 9 10 11 12; do gs_long="$gs_long,tank/zrodlo-wypelniajace-numer-$gs_i"; done
+gs_cron; gs_snaps > "$gs_dir/snaps"
+for gs_shape in jedno kilka keep dluga dwukropek; do
+    case "$gs_shape" in
+        jedno)     gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" ;;
+        kilka)     gs_repl tank/zz,tank/a usb/replica "media = removable" "media_guids = 111,222" "recursive = yes" ;;
+        keep)      gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" "keep = 5" ;;
+        dluga)     gs_repl "$gs_long" usb/replica "media = removable" "media_guids = 111,222"
+                   bash "$REPO/gen-cron.sh" -c "$gs_dir/conf-real/jobs.h.conf" 2>/dev/null | grep -q 'run-replicas --name=r1 --inner' \
+                       || bad "capacity-guard: F3 przeslanka -- linia miala przekroczyc limit crona" ;;
+        dwukropek) gs_repl "tank/a,tank/x:y" usb/replica "media = removable" "media_guids = 111,222" ;;
+    esac
+    # Dysk 111 ma kotwice, 222 nie -- takze gdy zostala stara wspolna #tgt- (nie wiadomo czyja).
+    for gs_old in "" tgt; do
+        gs_med tank/a usb/replica 111 1003 300 > "$gs_dir/marks"
+        [ -z "$gs_old" ] || printf 'tank/a#tgt-%s\t1002\t200\n' "$(gs_tag usb/replica/tank/a)" >> "$gs_dir/marks"
+        gs_rrun
+        if [ "$gs_rc" -eq 1 ] && ! grep -q '^tank/a@' "$gs_dir/destroyed" && grep -q '^tank/b@pve9_automated_hourly_1$' "$gs_dir/destroyed" \
+           && grep -q 'tank/a: dysk 222 repliki usb/replica nie ma zakładki' "$gs_dir/mail"; then
+            ok "capacity-guard: #Z20261222-2 replika '$gs_shape'${gs_old:+ ze stara #tgt-}: dysk 222 bez kotwicy -- dataset zablokowany, GUID w alercie"
+        else
+            bad "capacity-guard: #Z20261222-2 replika '$gs_shape'${gs_old:+ ze stara #tgt-}: dysk bez kotwicy" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
+        fi
+    done
+    # Oba dyski maja kotwice: podloga = starsza (200), nizej czysci, od niej w gore nic
+    # (daily_2 @250 nie ma zakladki, chroni ja tylko podloga).
+    { gs_med tank/a usb/replica 111 1003 300; gs_med tank/a usb/replica 222 1002 200; } > "$gs_dir/marks"
+    gs_rrun
+    if grep -q '^tank/a@automated_hourly_1$' "$gs_dir/destroyed" && ! grep -qE '^tank/a@automated_(hourly_[234]|daily_[23])$' "$gs_dir/destroyed"; then
+        ok "capacity-guard: #Z20261222-2 replika '$gs_shape': oba dyski maja kotwice -- podloga ze starszej, nizej czysci"
+    else
+        bad "capacity-guard: #Z20261222-2 replika '$gs_shape': podloga z dwoch dyskow" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
+    fi
+done
+# Nosnik staly: cel to jedna pula, wiec jedna #tgt-; kilka zrodel i keep tez sa transferem.
+for gs_shape in kilka keep; do
+    case "$gs_shape" in
+        kilka) gs_repl tank/zz,tank/a tank2/replica ;;
+        keep)  gs_repl tank/a tank2/replica "keep = 5" ;;
+    esac
+    : > "$gs_dir/marks"; gs_rrun
+    gs_blk=0; ! grep -q '^tank/a@' "$gs_dir/destroyed" && grep -q "tank/a: brak zakładki #tgt-$(gs_tag tank2/replica/tank/a)" "$gs_dir/mail" && gs_blk=1
+    printf 'tank/a#tgt-%s\t1002\t200\n' "$(gs_tag tank2/replica/tank/a)" > "$gs_dir/marks"; gs_rrun
+    if [ "$gs_blk" = 1 ] && grep -q '^tank/a@automated_hourly_1$' "$gs_dir/destroyed" && ! grep -q '^tank/a@automated_daily_2$' "$gs_dir/destroyed"; then
+        ok "capacity-guard: #Z20261222-2 replika na stale '$gs_shape': bez zakladki zablokowany, z zakladka podloga"
+    else
+        bad "capacity-guard: #Z20261222-2 replika na stale '$gs_shape'" "blk=$gs_blk rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
+    fi
+done
+# Linia, z ktorej nie da sie odczytac transferu repliki: nic nie usuwa, rc 1, alert.
+gs_n=0
+for gs_l in "0 3 * * * $GS_J /r/zfs-backup.sh run-replicas --name=r1 --inner" \
+            "0 3 * * * $GS_J /bin/sh -c '( m=0; /r/snapget.sh -m \"replica_\" -M \"\$s\" \"usb/replica\"; exit \$m )'" \
+            "0 3 * * * $GS_J /bin/sh -c '( /r/zfs-media-gate.sh attach usb r1 --dataset usb/replica --guids 11x; /r/snapget.sh -m \"replica_\" -M \"tank/a\" \"usb/replica\"; m=\$? )'"; do
+    gs_cron "$gs_l"; : > "$gs_dir/marks"; gs_run 99 1 on; gs_rc=$?
+    [ "$gs_rc" -eq 1 ] && gs_none && grep -q 'NIE zadziałał' "$gs_dir/mail" && gs_n=$((gs_n + 1))
+done
+if [ "$gs_n" = 3 ]; then
+    ok "capacity-guard: #Z20261222-2 linia repliki bez silnika, bez listy zrodel albo z nieczytelnymi --guids -- nic nie usuwa, alert"
+else
+    bad "capacity-guard: #Z20261222-2 nieczytelna linia repliki" "$gs_n z 3" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
+fi
+gs_cron "31 * * * * $GS_J /r/snapget.sh -m \"automated_hourly_\" -L x \"tank/a\" \"tank/back\"" \
+        "32 1 * * * $GS_J /r/snapget.sh -m \"automated_daily_\" -q auto,degrade -L x \"tank/a\" \"tank/back\" 2>>/l"
 # Brak zakladki TEGO celu, za to osierocona zakladka innego -- nie zastepuje jej:
 # baza nieznana -> tank/a zablokowany, tank/b dalej czyszczony.
 printf 'tank/a#tgt-deadbeef\t1001\t100\n' > "$gs_dir/marks"
