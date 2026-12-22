@@ -7,14 +7,10 @@ commands, delegation, the response format. `PROTOCOL.md` and `reviews/README.md`
 (syntax, tools). The session's private memory holds current state only (WORKFLOW S0).
 
 **Before every work round, read section 1 of `docs/internal/IMPLEMENTER-ERROR-LOG.md`** (Owner,
-2026-08-27). A mistake that teaches a new lesson or repeats a known one goes in with its genesis,
-cause and rule. A repeat is added to the existing rule's evidence: the rule is not being applied.
-
-**At the start of every session, read `docs/internal/IMPLEMENTER-HANDBOOK.md`** (Owner,
-2026-12-22): the shape of a round, techniques, the forms the hooks accept, the traps of this
-tree. Nothing from another session's context or scratchpad carries over. Before writing a
-response file, answer the Reviewer's questions (error log R23) on the whole diff; the first: a
-read that fails, returns half, or returns nothing with rc 0 is unknown, and refuses.
+2026-08-27). A new mistake goes in with its genesis, cause and rule; a repeat goes into the
+existing rule's evidence: the rule is not being applied. **At session start, read
+`docs/internal/IMPLEMENTER-HANDBOOK.md`** (Owner, 2026-12-22): how a round is done here; nothing
+carries over from another session. Before a response file, answer R23 on the whole diff.
 
 **SUITES = TWO COMMANDS, NOTHING ELSE (Owner, 2026-11-28, "Dlaczego wciąż to robisz?", E148).**
 One suite (an edited one, or a re-run after a fix) is `./test/remote-suite.sh <suite> <ref>`;
@@ -64,10 +60,10 @@ origin/main`, and if that refuses, the work goes on from a fresh branch off `ori
 together; `./test/reviewctl.sh respond REV --implementation=<last code commit> --base=<start>`
 writes the headers, and the response commit sits on top. A Pull Request that changes what gates
 or proves (WORKFLOW S5) gets a mailbox note `To: Reviewer -- ANSWER-NEEDED` and waits for that
-one check before the merge. One Owner instruction is one Pull
-Request as well: code, response and the Owner's decision line together, never a chain of
-one-line Pull Requests. Waiting for CI and verdicts runs in the background
-(`./test/wait-checks.sh`, `./test/wait-verdict.sh`); the Owner gets one report at the end.
+one check before the merge. One Owner instruction is one Pull Request as well: code, response
+and the Owner's decision line together, never a chain of one-line Pull Requests. CI and
+verdicts are awaited in the background (`test/wait-checks.sh`, `test/wait-verdict.sh`); one
+report to the Owner at the end.
 
 **An open Pull Request is not a submission.** It is submitted when a fresh read shows all of:
 the implementation SHA named by the response is reachable from `main`; `main` contains the
@@ -152,8 +148,7 @@ security impact, the evidence lines above, manual checks still owed, docs update
   run on the rejected SHA. Record old SHA, case, the failure seen; delete the branch.
 - **Two suites at once** need separate clones (`REMOTE_SUITE_CLONE=/tmp/tt2/...`); a `tester` suite
   (alertmail, cleanclone, quiesce, restoregrant) runs alone on its host whatever the clone (E180).
-- **Never block on the CI queue.** If GitHub has not scheduled the run, say so and keep working.
-  Read CI once: `./test/gh-api.sh GET "actions/runs?per_page=6"`, compare `head_sha`.
+- **Never block on the CI queue:** `./test/wait-checks.sh <sha>` in the background; keep working.
 - **Batches, not rounds** (Owner, 2026-11-03, 2026-11-07): collect every defect of a lab scenario or
   a deployment first, work around each by hand if needed, then fix them as one batch on one
   branch. One text-checker pass, one green, one Pull Request.
@@ -192,8 +187,7 @@ security impact, the evidence lines above, manual checks still owed, docs update
 Models are named by alias, never by ID. Independent pieces run in parallel; two `simple-coder`s
 never edit the same file (use `isolation: "worktree"`). An agent's report is a lead, not
 evidence: re-check a claim before repeating it, read a delegated diff like an enemy, and run
-`bash -n` plus the targeted check yourself. Why it pays: everything the session reads is re-read
-from cache on every later turn, so reading goes to the cheapest model.
+`bash -n` plus the targeted check yourself. Why: what the session reads is re-read every turn.
 
 ## Reporting
 
