@@ -10,6 +10,12 @@ commands, delegation, the response format. `PROTOCOL.md` and `reviews/README.md`
 2026-08-27). A mistake that teaches a new lesson or repeats a known one goes in with its genesis,
 cause and rule. A repeat is added to the existing rule's evidence: the rule is not being applied.
 
+**At the start of every session, read `docs/internal/IMPLEMENTER-HANDBOOK.md`** (Owner,
+2026-12-22): the shape of a round, techniques, the forms the hooks accept, the traps of this
+tree. Nothing from another session's context or scratchpad carries over. Before writing a
+response file, answer the Reviewer's questions (error log R23) on the whole diff; the first: a
+read that fails, returns half, or returns nothing with rc 0 is unknown, and refuses.
+
 **SUITES = TWO COMMANDS, NOTHING ELSE (Owner, 2026-11-28, "Dlaczego wciąż to robisz?", E148).**
 One suite (an edited one, or a re-run after a fix) is `./test/remote-suite.sh <suite> <ref>`;
 nonroot suites are handled there. The lab part of green is `./test/remote-battery.sh <head>
@@ -60,8 +66,8 @@ writes the headers, and the response commit sits on top. A Pull Request that cha
 or proves (WORKFLOW S5) gets a mailbox note `To: Reviewer -- ANSWER-NEEDED` and waits for that
 one check before the merge. One Owner instruction is one Pull
 Request as well: code, response and the Owner's decision line together, never a chain of
-one-line Pull Requests. Waiting for CI and the merge runs in the background (`wait-merge.sh` in
-the scratchpad); the Owner gets one report at the end.
+one-line Pull Requests. Waiting for CI and verdicts runs in the background
+(`./test/wait-checks.sh`, `./test/wait-verdict.sh`); the Owner gets one report at the end.
 
 **An open Pull Request is not a submission.** It is submitted when a fresh read shows all of:
 the implementation SHA named by the response is reachable from `main`; `main` contains the
