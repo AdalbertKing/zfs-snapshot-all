@@ -1200,3 +1200,7 @@ Test zimnego startu: świeża sesja przejrzała rundę 1 B41 bez agentów i wczy
 ## 2026-12-22 -- granica delegowania: funkcje pomocnicze (CLAUDE.md, E189)
 
 Drugi test zimnego startu (B17): sesja znalazła oba blokery recenzenta i raz użyła `repo-greper`, ale sama przeczytała 1260 linii funkcji pomocniczych. Słowo właściciela 22.12: „Doprecyzuj regułę delegowania w CLAUDE.md”. Punkt 6: sesja czyta diff i funkcje, które diff zmienia; funkcja pomocnicza, którą diff tylko woła, idzie najpierw do `repo-greper` (argumenty, rc, błędy), a jej treść czyta się tylko wtedy, gdy opiera się na niej znalezisko.
+
+## 2026-12-22 -- wydanie 1.0.77 (REV-20261222-B42)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B42 runda 2 (#1810). Wydanie niesie #Z20261222-2: strażnik pojemności chroni bazę każdego dysku wymiennej repliki, a dysku nie wycofuje się w trakcie kopii. Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa. Redukcja opcji replik (#1809) to osobny etap po tym wydaniu.

@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.77] — 2026-12-22
+
 ### Capacity guard: every replica, every disk (#Z20261222-2)
 
 - The guard recognised a replica as a transfer only when its line had one source and no `keep` or
