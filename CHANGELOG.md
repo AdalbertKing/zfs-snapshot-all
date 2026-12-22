@@ -6,15 +6,15 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
-### Removable replicas: one anchor bookmark per disk (#Z20261222-1)
+### Removable replicas: each disk has its own anchor bookmarks (#Z20261222-1)
 
 Two rotating disks with the same pool name shared one `#tgt-` anchor on the source. A copy to
 one disk moved it, so the other disk, back after the source's retention, was refused ("shares
 no common snapshot"). Each accepted disk now has its own anchor, `med-<pool GUID>-<hash>`
 (`snapget.sh`), which the default age-based bookmark prune (`tgt-`) does not match. The
 capacity guard counts these anchors as the target's base, taking the oldest disk's. Removing
-a disk from a replica's `media_guids` with `--install` removes that disk's anchors; removing
-the replica does not. A disk that already got the refusal has no anchor: a full copy or
+a disk from a replica's `media_guids` with `--install` removes that disk's anchors when the list
+still names other disks; removing the replica does not. A disk that already got the refusal has no anchor: a full copy or
 another disk. A disk away at the update still depends on its old `tgt-` anchor until its
 first copy.
 

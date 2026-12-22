@@ -380,7 +380,7 @@ na parę (cel, identyfikator) się kumuluje, aż cel zostanie wycofany; o ich sp
 [Prune bookmarków](#prune-bookmarków). Przy `-r` (jeden atomowy strumień) silniki nie trzymają
 żadnego bookmarka.
 
-**Nośnik wymienny ma jeden bookmark na dysk** (#Z20261222-1): `med-<GUID puli>-<8 znaków hex>`,
+**Na nośniku wymiennym każdy dysk ma własne bookmarki** (#Z20261222-1): `med-<GUID puli>-<8 znaków hex>`,
 ten sam skrót po GUID puli dysku. `snapget.sh` nadaje tę nazwę, gdy pula celu jest dyskiem
 przyjętym przez bramkę nośnika (jej zapis `<etykieta>.disk.<guid>` w `MEDIA_STATE_DIR`); poza tym,
 i w `snapsend.sh`, nazwa zostaje `tgt-`. Dwa dyski rotacji o tej samej nazwie puli mają więc osobne
@@ -388,7 +388,8 @@ bazy, a dysk, który wraca po tym, jak retencja źródła usunęła wszystkie je
 przyrost od własnego bookmarka. Domyślny wzorzec `[prune-bookmarks:]` `tgt-` nie pasuje do `med-`,
 więc dysk trzymany poza maszyną dłużej niż wiek czyszczenia zachowuje bookmark. Dysk usunięty z
 `media_guids` (`add-replica`, „usuń dysk”) zabiera przy `--install` swoje bookmarki `med-<guid>-`
-na źródłach; plan je wymienia. Usunięcie całej repliki ich nie rusza. Bookmark `tgt-` sprzed tej
+na źródłach, gdy lista wymienia jeszcze inne dyski (pusta lista przyjmuje każdy dysk o tej nazwie
+puli); plan je wymienia. Usunięcie całej repliki ich nie rusza. Bookmark `tgt-` sprzed tej
 zmiany dalej służy (bazy są dopasowywane po GUID), dopóki nie zostanie usunięty.
 
 **Ograniczenie `-r`, które z tego wynika** (z kodu, bez pomiaru): pobieranie

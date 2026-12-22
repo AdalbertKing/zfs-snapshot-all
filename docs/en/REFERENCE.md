@@ -378,7 +378,7 @@ identifier, if any). Nothing else on the source touches them, so exactly one boo
 [Bookmark pruning](#bookmark-pruning) for cleaning those up. Under `-r` (one atomic stream) the
 engines keep no bookmark.
 
-**A removable medium has one bookmark per disk** (#Z20261222-1): `med-<pool GUID>-<8 hex chars>`,
+**On a removable medium each disk has its own bookmarks** (#Z20261222-1): `med-<pool GUID>-<8 hex chars>`,
 the same hash after the GUID of the disk's pool. `snapget.sh` uses that name when the target's pool
 is a disk the media gate has accepted (its `<label>.disk.<guid>` record in `MEDIA_STATE_DIR`);
 otherwise, and for `snapsend.sh`, the name stays `tgt-`. Two rotating disks with the same pool
@@ -386,7 +386,8 @@ name therefore keep separate bases, and a disk that comes back after the source'
 removed every snapshot it holds gets an increment from its own bookmark. The default
 `[prune-bookmarks:]` pattern `tgt-` does not match `med-`, so a disk kept away longer than the
 prune age keeps its bookmark. A disk removed from `media_guids` (`add-replica`, "remove disk")
-takes its `med-<guid>-` bookmarks on the sources with it on `--install`; the plan lists them.
+takes its `med-<guid>-` bookmarks on the sources with it on `--install` when the list still names
+other disks (an empty list admits any disk of that pool name); the plan lists them.
 Removing the whole replica leaves them. A `tgt-` bookmark made before this change is still used
 (bases are matched by GUID) until it is pruned.
 
