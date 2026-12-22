@@ -68,7 +68,7 @@ content; never behind a pipe (`| tail` reports `tail`'s status, `| tr` hides `zp
 with rc=0" and "probe failed" are two findings, and `for x in $(cmd)` over a failed `cmd` runs
 zero times, which reads as "all fine".
 
-*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook).*
+*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook), E186 (2026-12-22, `zfs list` in a process substitution with `2>/dev/null`: an unreadable anchor inventory read as "no anchors"; REV-20261222-B41 F1).*
 
 ### R5 — Do not modify state something else is reading
 
@@ -284,6 +284,41 @@ A peer's or the Owner's request to merge `main` into the branch, or any commit t
 code tree (`test/code-tree.sh`; `.claude/` counts), is done after the running battery finishes,
 or before it starts. If the Owner wants it at once, say first that it costs another battery
 (~19 min). Docs and Markdown outside the code tree may go in at any time. *(E185)*
+
+### R23 — Before submitting, answer the Reviewer's questions yourself
+
+Owner, 2026-12-22: "Chciałbym, żebyś analizował znaleziska i fitback recenzenta i starał się w
+kolejnych krokach poprawiać swoje kodowanie przewidując znaleziska recenzenta". The counts below
+are the Reviewer's 124 findings of 2026-11-04..12-22, by class (E186). Before the response is
+written, go through the diff once with these questions, the most frequent first. Write each
+answer down for every new read, destroy or refusal. Put the non-obvious ones under "Remaining
+risk".
+
+1. **An unknown read is not an empty one** (fail-open 30, partial output 10, lost status 6:
+   37%). For every read that decides something (`zfs list/get`, `zpool get`, `ps`, a file, JSON,
+   ssh), ask three things. What happens when it fails? When it returns half its output? When it
+   returns nothing with rc 0? Unknown must refuse before the first mutation. In the diff, look
+   for `2>/dev/null`, `|| true`, `$( )` feeding `for`, `< <( )`, `| while`, `mapfile`, `| head`,
+   a tab `IFS` (`$'\t'`, `"$(printf '\t')"`) with empty fields. Each needs a checked rc, or a comment saying why unknown is
+   safe. Negative control: one case per outcome (fails / partial / empty-ok).
+2. **Identity by GUID or ownership, never by name, prefix or path** (5 + scope 6). Before a
+   destroy, hold, prune or rewrite: could another object carry this name? Could a prefix or
+   pattern match more than it should (`222` vs `2223`, regex vs literal)?
+3. **Check and act are two moments** (race 9). Can the state change between them (another run,
+   pvesr, a rename, an import)? Lock, re-check by GUID, or order the mutation so a stale check
+   does no harm.
+4. **Every value that enters a shell, cron, regex, JSON or awk program** (8): literal, quoted,
+   validated? Test spaces, quotes, `$`, `*`, backslash, a leading dash, and an empty field.
+5. **The guard runs on the operator's path, before the mutation** (R1; 7). Build the input that
+   triggers it and watch it trigger in the real command (`--install`, the GUI path), not in a
+   helper.
+6. **Old meaning stays** (compat 4). Old configs, flags, carried fields and names (`tgt-`
+   anchors, legacy `-q`) still do the same thing after an edit, and a transition state is named.
+7. **Evidence the Reviewer will ask for** (11). `impact.sh` names the live, real-media, GUI or
+   second-host obligations; each is run or reported as `MANUAL / NOT RUN` with the reason, and
+   every new refusal path has a negative control on the old SHA.
+
+*Evidence: E186 (B41 F1, question 1, already R4).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2415,6 +2450,30 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E186 — an unreadable inventory read as an empty one, under a rule that names the shape (2026-12-22, R4 repeat; new: R23)
+
+**Genesis.** B41 (#Z20261222-1). `add-replica --install` lists the anchors of a disk that leaves
+`media_guids` and destroys them after the install. I wrote the listing as
+`mapfile < <(for s ...; do zfs list ... 2>/dev/null | while read ...; done | sort -u)`. A failed
+`zfs list` gave an empty list. The plan said so and the reduced config was
+installed with rc 0 ("No anchor bookmark of it was found on the sources."). The GUID was then gone from the config, so no later edit could find those
+anchors again. The Reviewer reproduced it with a stub (CHANGES-REQUIRED, F1). The fix reads each
+source with its rc checked, refuses before the install on an unknown read, and counts only
+"dataset does not exist" as absent. Its negative control on the submitted SHA: `io` and
+`partial` installed with no refusal.
+
+**Cause.** R4's *Also* names this family: `for x in $(cmd)` over a failed `cmd` runs zero times,
+which reads as "all fine"; a process substitution with `2>/dev/null` loses the status the same way. I knew the fail-closed pattern: the same function refuses an
+unreadable encryption read earlier on. I did not copy it, because I wrote the new block
+as "listing" and not as "a read that decides a destroy". My test covered the destroy scope
+(a GUID `2223` next to `222`) but not the read in front of it. Of the Reviewer's 124 findings
+from 2026-11-04 to 2026-12-22 (152 reviews), 46 (37%) are this class: an unknown read taken as
+empty or as success (30), partial output taken as whole (10), a status lost in a pipe or
+subshell (6). So this is a habit, not an accident.
+
+**Rule.** R4 (repeat). New R23: before the response, go through the diff with the Reviewer's
+questions, the unknown read first, and write the answer for each new read.
 
 ### E185 — three batteries for one round: battery before the gates, a merge mid-battery, a test patched with inline Python past the hook (2026-12-20, R16.4 repeat; new: R21, R22)
 
