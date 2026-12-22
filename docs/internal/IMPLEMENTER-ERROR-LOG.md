@@ -33,7 +33,7 @@ constructed, assertion helpers, and error paths.
 *Also:* a hard refusal is a curtain: what lies behind it never ran. After lifting one, render
 and COUNT (sends, prunes, ranges) against an invariant; "now rc=0" says nothing.
 
-*Evidence: E1, E2, E3, E9, E30, E46, E47, E49, E56, E63, E93, E96.*
+*Evidence: E1, E2, E3, E9, E30, E46, E47, E49, E56, E63, E93, E96, E190.*
 
 ### R2 — A fact is true on ONE side of a boundary until measured on the other
 
@@ -322,7 +322,7 @@ risk".
    second-host obligations; each is run or reported as `MANUAL / NOT RUN` with the reason, and
    every new refusal path has a negative control on the old SHA.
 
-*Evidence: E186 (B41 F1, question 1, already R4).*
+*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2454,6 +2454,23 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E190 — a check beside the lock, an intent rewritten in place, a destroy proved on stubs (2026-12-22, R1, R7)
+
+**Genesis.** REV-20261222-B42 round 1, three blockers. The disk withdrawal asked "is the medium
+still imported" before it took the gate's hold, so a run could import and end between the two.
+The pending mark, after the config swap the only record of a dropped source, was rewritten with
+`>`; cut off there, it was read as "no other sources" and the withdrawal finished without that
+source. And the lane-D destroys were shown on stubbed `zfs` only, listed as `MANUAL / NOT RUN`.
+
+**Cause.** The first two were fixes for the adversarial pass, written after the path map and not
+put on it: each closed the case that was reported, not the state it belongs to. The third: a lab
+with file pools was at hand, and "not run" was written where S1 asks for the run.
+
+**Rule.** R1, R7. A check that decides whether a lock may be taken is made under that lock. A
+record that is the only copy of an intent is replaced whole and closed by an end word, and every
+other content is unknown. A fix from an adversarial pass goes on the path map before the code.
+A new destroy gets its real-ZFS case (`test/snapsend`, section B42) in the first submission.
 
 ### E189 — under the E188 rule a review session still read 1260 lines of helpers itself (2026-12-22, delegation)
 

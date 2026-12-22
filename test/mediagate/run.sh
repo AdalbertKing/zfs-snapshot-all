@@ -2891,6 +2891,22 @@ check "HD10 second hold: rc 0, outcome already_held, the hold file untouched" "0
       "$rc|$(head -n 1 "$TMPD/hd.out" 2>/dev/null)|$([ "$(cat "$STATE/hd.held-by-operator")" = "$_hd10_before" ] && echo 1)"
 has "already holds" "$out" && ok "HD10 ...and says the operator already holds it" || bad "HD10 ...says already holds" "$out"
 
+# HD14 (REV-20261222-B42 F1): hold --idle, the disk withdrawal's hold. The run has ended (its
+#       holder is dead) and its detach has not started: the medium is ours and imported. A hold
+#       now would make that detach leave the pool in. Refused, and the detach exports as usual.
+#       Controls: once it is out, --idle holds; without --idle (media-attach) nothing changed.
+hd14() {   # <args of hold> -> "rc|outcome|hold file"
+    rm -f "$TMPD/hd.out"; out="$(MEDIA_OUTCOME="$TMPD/hd.out" g hold rotpool hd "$@")"; rc=$?
+    hd14_got="$rc|$(head -n 1 "$TMPD/hd.out" 2>/dev/null)|$([ -e "$STATE/hd.held-by-operator" ] && echo held)"
+}
+hd_reset; hd_up; printf '999999999 1 %s\n' "$(date +%s)" > "$STATE/hd.running"
+hd14 --idle; check "HD14 hold --idle between a run's end and its detach: refused, no hold" "75|still_imported|" "$hd14_got"
+hd_det;      check "HD14 ...and that detach exports the medium" "rotpool|0" "$(cat "$EXPORTED_LOG")|$rc"
+POOLS="hdd"; hd14 --idle; check "HD14 ...then --idle holds" "0|held|held" "$hd14_got"
+hd_reset; hd_up; ZP_LIST_ERR='internal error: I/O error' hd14 --idle
+check "HD14 a pool state that cannot be read: refused, no hold" "2|failed|" "$hd14_got"
+hd14; check "HD14 control: hold without --idle takes an imported medium as before" "0|held|held" "$hd14_got"
+
 # HD11: release with no hold file. rc 0, outcome not_held, 'nothing to release'.
 #       Old code: no outcome word and the plain 'released' text over nothing.
 hd_reset
