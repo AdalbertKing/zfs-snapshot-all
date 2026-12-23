@@ -197,23 +197,23 @@ rm -rf "$SEL"
 # end in rc 0, and a suite that only a person can run must not be counted as run.
 BATTERY="${BATTERY:-$REPO/test/remote-battery.sh}"
 BAT="$(mktemp -d)"; mkdir -p "$BAT/test" && cp "$BATTERY" "$BAT/test/remote-battery.sh"
-printf '#!/bin/bash\n[ "$1" = list ] && { echo "impact.sh: git diff failed" >&2; exit 2; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo "impact.sh: git diff failed" >&2; exit 2; }\necho PASS=1 FAIL=0; echo remote-suite: RESULT suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0\n' > "$BAT/test/remote-suite.sh"
 chmod +x "$BAT/test/remote-battery.sh" "$BAT/test/remote-suite.sh"
 "$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
 check "199: battery: a failed selection is not rc 0" "1" "$(( rc != 0 ))"
-printf '#!/bin/bash\n[ "$1" = list ] && { printf "remote\\nsnapsend\\n"; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo tree:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; printf "remote\\nsnapsend\\n"; exit 0; }\necho PASS=1 FAIL=0; echo remote-suite: RESULT suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0\n' > "$BAT/test/remote-suite.sh"
 OUT="$("$BAT/test/remote-battery.sh" somesha 2>&1)"; rc=$?
 check "199: battery: the manual suite is reported NOT run" "1" \
       "$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '1 suite(s) run at somesha.*rc=3; NOT run (manual): remote')"
 check "199: battery: a manual suite still owed is rc 3, not 0" "3" "$rc"
-printf '#!/bin/bash\n[ "$1" = list ] && { echo remote; exit 0; }\necho PASS=1 FAIL=0\n' > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo tree:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; echo remote; exit 0; }\necho PASS=1 FAIL=0; echo remote-suite: RESULT suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0\n' > "$BAT/test/remote-suite.sh"
 "$BAT/test/remote-battery.sh" somesha >/dev/null 2>&1; rc=$?
 check "199: battery: only the manual suite impacted -> rc 3, not 0" "3" "$rc"
 
 # Workflow V6 S6 (owner 2026-11-28, "Testy na lab?"): the lab runs only what CI cannot. The
 # battery ran every impacted suite serially (37 suites: 1754 s) and the dispatched matrix
 # ran the CI-capable ones again. With a ci-suites.sh beside it, those are left to CI.
-printf '#!/bin/bash\n[ "$1" = list ] && { printf "tui\\nsnapsend\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo tree:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; printf "tui\\nsnapsend\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0; echo remote-suite: RESULT suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
 printf '#!/bin/bash\necho tui\necho cron\n' > "$BAT/test/ci-suites.sh"; chmod +x "$BAT/test/ci-suites.sh"
 echo '[suite:tui]' > "$BAT/test/deps.conf"
 git -C "$BAT" init -q; git -C "$BAT" config user.email t@example.invalid; git -C "$BAT" config user.name t
@@ -243,14 +243,97 @@ check "V6: battery: no CI list -> everything runs here" "ran tui ran snapsend" "
 # exist in this checkout, and the suites run are the host's names, not this checkout's
 # runners: `oncand` has no runner here and this checkout's own `zz` is not run.
 mkdir -p "$BAT/test/zz"; printf '#!/bin/bash\n' > "$BAT/test/zz/run.sh"; chmod +x "$BAT/test/zz/run.sh"
-printf '#!/bin/bash\n[ "$1" = list ] && { printf "__ALL__\\nall:gencron\\nall:oncand\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo tree:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; printf "__ALL__\\nall:gencron\\nall:oncand\\n"; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0; echo remote-suite: RESULT suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
 : > "$BAT/ran"; "$BAT/test/remote-battery.sh" --all nosuchref nosuchbase >/dev/null 2>&1; rc=$?
 check "E: battery: __ALL__ from the host, refs missing here -> the host's suites run" "ran gencron ran oncand:0" "$(tr '\n' ' ' < "$BAT/ran" | sed 's/ $//'):$rc"
 # Fail closed: __ALL__ that names no suite is a failed selection, not an empty run.
-printf '#!/bin/bash\n[ "$1" = list ] && { echo __ALL__; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
+printf '#!/bin/bash\n[ "$1" = list ] && { echo tree:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; echo __ALL__; exit 0; }\necho "ran $1" >> "%s/ran"; echo PASS=1 FAIL=0; echo remote-suite: RESULT suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0\n' "$BAT" > "$BAT/test/remote-suite.sh"
 : > "$BAT/ran"; "$BAT/test/remote-battery.sh" nosuchref >/dev/null 2>&1; rc=$?
 check "E: battery: __ALL__ without suite names -> rc 2, nothing runs" "2:" "$rc:$(cat "$BAT/ran")"
+# IN PARALLEL (owner 2026-12-23): REMOTE_BATTERY_SLOTS. The stand-in writes when each suite starts
+# and ends, on which host and in which clone; `slowa`/`slowb` can only end once both have started.
+bat_par() {   # <slots> <list> [env] -> OUT, rc, $BAT/ev
+    : > "$BAT/ev"; rm -f "$BAT"/up.*
+    OUT="$(env ${3:-X=1} BAT_LIST="$2" BATD="$BAT" REMOTE_BATTERY_POLL=0.1 REMOTE_BATTERY_SLOTS="$1" "$BAT/test/remote-battery.sh" --all HEAD base1 2>&1)"; rc=$?
+}
+cat > "$BAT/test/remote-suite.sh" <<'ST'
+#!/bin/bash
+[ "$1" = list ] && { echo "list $REMOTE_SUITE_HOST" >> "$BATD/ev"; [ "$BAT_LIST" = none ] && exit 0; echo tree:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; printf '%s\n' $BAT_LIST; exit 0; }
+echo "start $1 $REMOTE_SUITE_HOST $REMOTE_SUITE_CLONE $(ls "$BATD"/up.* 2>/dev/null | wc -l)" >> "$BATD/ev"; : > "$BATD/up.$1"
+case "$1" in
+    slowa) o=slowb ;; slowb) o=slowa ;; *) o="" ;;
+esac
+if [ -n "$o" ]; then : > "$BATD/met.$1"; for _ in $(seq 100); do [ -e "$BATD/met.$o" ] && break; sleep 0.1; done; [ -e "$BATD/met.$o" ] || { echo "FAIL $1 ran alone"; exit 1; }; fi
+sleep 0.2; rm -f "$BATD/up.$1"
+[ "$1" = badone ] && { echo "FAIL the case"; echo "PASS=1 FAIL=1"; exit 1; }
+[ "$1" = skipone ] && { echo "SKIP: no parent dataset hdd -- nothing was tested"; exit 3; }
+[ "$1" = mute ] && exit 0
+r="suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0"
+case "$1" in noreceipt) r="" ;; othertree) r="suite=$1 tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab rc=0" ;; othersuite) r="suite=aaa tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0" ;; otherrc) r="${r%0}1" ;; esac
+echo "PASS=1 FAIL=0"; [ -z "$r" ] || echo "remote-suite: RESULT $r"
+ST
+rm -f "$BAT"/met.*; bat_par "h1 h1" "slowa slowb"
+check "slots: two suites run at the same time, one host twice, a clone each" "0:2:1" \
+      "$rc:$(grep '^start' "$BAT/ev" | cut -d' ' -f4 | sort -u | wc -l):$(grep '^start' "$BAT/ev" | cut -d' ' -f3 | sort -u | wc -l)"
+bat_par "h1=aaa,bbb h2" "ccc ddd aaa"
+check "slots: a limited slot gets only its suites, the selection is asked on the first host" "list h1|ccc h2|ddd h2" \
+      "$(grep '^list' "$BAT/ev")|$(grep '^start \(ccc\|ddd\)' "$BAT/ev" | cut -d' ' -f2,3 | sort | tr '\n' '|' | sed 's/|$//')"
+check "slots: every suite reports, with its host" "0:3:1" \
+      "$rc:$(printf '%s\n' "$OUT" | grep -c '^PASS .*\[h[12]\]$'):$(printf '%s\n' "$OUT" | tail -n 1 | grep -c '3 suite(s) run')"
+bat_par "h1=aaa h2=bbb" "aaa ccc"
+check "slots: a suite no slot takes -> rc 2, nothing starts" "2:0" "$rc:$(grep -c '^start' "$BAT/ev")"
+bat_par "h1 h2" "aaa badone bbb"
+check "slots: a failing suite is rc 1, is not tried on the other host, the others still run" "1:1:3" \
+      "$rc:$(grep -c '^start badone' "$BAT/ev"):$(grep -c '^start' "$BAT/ev")"
+bat_par "h1 h2" "skipone remote"
+check "slots: a suite that tested nothing is a failure and says why; remote stays manual" "1:1:0" \
+      "$rc:$(printf '%s\n' "$OUT" | grep -c '^FAIL skipone  SKIP: no parent'):$(grep -c '^start remote' "$BAT/ev")"
+bat_par "h1 h2 h2" "alertmail quiesce aaa bbb"
+check "slots: tester suites run last, each alone" "0:alertmail 0 quiesce 0" \
+      "$rc:$(grep '^start \(alertmail\|quiesce\)' "$BAT/ev" | awk '{ print $2, $5 }' | sort | tr '\n' ' ' | sed 's/ $//')"
+bat_par 'h1;id' "aaa"; a=$rc; bat_par "h1=" "aaa"
+check "slots: a word that is not HOST or HOST=suites -> rc 2, nothing asked" "2:2:0" "$a:$rc:$(wc -l < "$BAT/ev" | tr -d ' ')"
+bat_par "" "aaa badone"
+check "slots: unset -> one after another, a failure is rc 1" "1:aaa 0 badone 0" \
+      "$rc:$(grep '^start' "$BAT/ev" | awk '{ print $2, $NF }' | tr '\n' ' ' | sed 's/ $//')"
+# rc 0 is not a result (Reviewer, PR #1821 F1): silence, no receipt, or a receipt of another tree,
+# suite or rc is a failure, with slots and without them; a selection that says nothing is rc 2.
+bat_par "h1 h2" "mute noreceipt othertree othersuite otherrc aaa"; a="$rc:$(printf '%s\n' "$OUT" | grep -c '^FAIL .* rc 0 without a result'):$(printf '%s\n' "$OUT" | grep -c '^PASS')"
+bat_par "" "mute aaa"
+check "battery: rc 0 without this suite's result on this tree is a failure" "1:5:1 1:1:1" "$a $rc:$(printf '%s\n' "$OUT" | grep -c '^FAIL mute'):$(printf '%s\n' "$OUT" | grep -c '^PASS aaa')"
+bat_par "h1" "none"; check "battery: a selection with rc 0 and no output is rc 2, not an empty run" "2" "$rc"
 rm -rf "$BAT"
+
+# test/wait-gates.sh (owner 2026-12-23): may the lab battery start? Only the gates count, every one
+# of them has to be listed and to have succeeded, and what cannot be read is never green.
+WG="$(mktemp -d)"; mkdir -p "$WG/test"; cp "$REPO/test/wait-gates.sh" "$WG/test/"
+printf '#!/bin/bash\ncat "%s/p${2##*page=}.json"\n' "$WG" > "$WG/test/gh-api.sh"; chmod +x "$WG/test/"*
+wg() {   # <name=status:conclusion>... -> "rc"; page 1 holds 30 suites, the gates are on page 2
+    local g sep="" st i; rm -f "$WG"/p*.json
+    { printf '{"check_runs":['; for i in $(seq 30); do printf '%s{"name":"suite %s","status":"completed","conclusion":"failure"}' "$sep" "$i"; sep=,; done; echo ']}'; } > "$WG/p1.json"
+    sep=""; { printf '{"check_runs":['
+    while IFS= read -r g; do
+        st=completed:success; for i in "$@"; do case "$g" in "${i%%=*}"*) st="${i#*=}" ;; esac; done
+        [ "$st" = absent ] && continue
+        printf '%s{"name":"%s","status":"%s","conclusion":"%s"}' "$sep" "$g" "${st%%:*}" "${st#*:}"; sep=,
+    done <<< "$WGATES"; echo ']}'; } > "$WG/p2.json"
+    [ -z "${WG_CUT:-}" ] || echo 'not json' > "$WG/p$WG_CUT.json"
+    WAIT_GATES_TRIES=1 WAIT_GATES_POLL=0 "$WG/test/wait-gates.sh" 5a83a5433a4de0a3ec8c2884aa4b4293a2ebc74f > "$WG/out" 2>&1; echo $?
+}
+WGATES="$(sed -n '/^GATES="/,/"$/p' "$REPO/test/wait-gates.sh" | sed 's/^GATES="//; s/"$//')"
+check "wait-gates: its list is every gate job of the workflow, and evalfree" \
+      "$( { sed -n '/^jobs:/,$p' "$REPO/.github/workflows/tests.yml" | sed -n 's/^    name: //p' | grep -v 'matrix.suite\|which suites this run owes\|merge a reviewer-only\|what this workflow did NOT run'; echo evalfree; } | tr -d '\r' | sort)" \
+      "$(printf '%s\n' "$WGATES" | sort)"
+check "wait-gates: gates green on page 2, suites red on page 1 -> rc 0" "0" "$(wg)"
+check "wait-gates: a red gate -> rc 1, named" "1:1" "$(wg dependency=completed:failure):$(grep -c 'FAILED: dependency graph' "$WG/out")"
+check "wait-gates: a skipped or cancelled gate is not green" "1:1" "$(wg review\ cov=completed:skipped):$(wg evalfree=completed:cancelled)"
+check "wait-gates: a gate running, or not listed yet -> rc 2" "2:2" "$(wg release=in_progress:null):$(wg evalfree=absent)"
+check "wait-gates: a page that cannot be read -> rc 2, never green" "2:2" "$(WG_CUT=2 wg):$(WG_CUT=1 wg)"
+wg > /dev/null; printf '#!/bin/bash\ncat "%s/p${2##*page=}.json"; exit 1\n' "$WG" > "$WG/test/gh-api.sh"
+WAIT_GATES_TRIES=1 WAIT_GATES_POLL=0 "$WG/test/wait-gates.sh" 5a83a5433a4de0a3ec8c2884aa4b4293a2ebc74f > /dev/null 2>&1
+check "wait-gates: a failed call is not read, whatever it printed -> rc 2" "2" "$?"
+"$WG/test/wait-gates.sh" HEAD > /dev/null 2>&1; check "wait-gates: a short or symbolic ref -> rc 3" "3" "$?"
+rm -rf "$WG"
 
 # E-R1 (reviewer, #1391): whether a suite exists is asked on the test host, at <ref>. A
 # suite that only the candidate has must not be refused by an older local checkout. A
@@ -267,6 +350,50 @@ rm -f "$RS/cmd"
 PATH="$RS/bin:$PATH" "$RS/test/remote-suite.sh" 'only;cand' somesha >/dev/null 2>&1; rc=$?
 check "E-R1: a name that is not a bare word is refused here" "1:0" "$rc:$([ -f "$RS/cmd" ] && echo 1 || echo 0)"
 rm -rf "$RS"
+
+# remote-suite.sh for real, its host being this machine: the stand-in plink runs the command it is
+# given, with the repository, the key and the result store moved into a temporary directory.
+RL="$(mktemp -d)"; mkdir -p "$RL/test" "$RL/bin" "$RL/o/test/one" "$RL/cache"; cp "$RSUITE" "$RL/test/remote-suite.sh"
+cat > "$RL/bin/plink" <<ST
+#!/bin/bash
+echo \$\$ > "$RL/plink.pid"
+c="\${3//\/var\/tmp\/remote-suite-cache/$RL/cache}"; c="\${c//https:\/\/github.com\/AdalbertKing\/zfs-snapshot-all.git/$RL/o}"
+bash -c "\${c//\/root\/.ssh\/zfs-dev-readonly/$RL/nokey}"; exit \$?
+ST
+cat > "$RL/o/test/one/run.sh" <<'ST'
+#!/bin/bash
+[ "$(cat tree)" = mute ] && exit 0
+echo "ran" >> "$RLD/runs"; a=$(cat tree); [ "$a" = slow ] && { : > "$RLD/started"; sleep 3; }
+echo "began $a ended $(cat tree)"; echo "PASS=1 FAIL=0"
+ST
+chmod +x "$RL/test/remote-suite.sh" "$RL/bin/plink" "$RL/o/test/one/run.sh"
+git -C "$RL/o" init -q; git -C "$RL/o" config user.email t@example.invalid; git -C "$RL/o" config user.name t
+for i in fast slow mute; do echo "$i" > "$RL/o/tree"; git -C "$RL/o" add -A; git -C "$RL/o" commit -qm "$i"; git -C "$RL/o" branch "$i"; done
+rl() { RLD="$RL" PATH="$RL/bin:$PATH" REMOTE_SUITE_CLONE="$RL/${2:-c}/clone" "$RL/test/remote-suite.sh" one "origin/$1" 2>&1; }
+OUT="$(rl fast)"; rc=$?; r1="$(printf '%s\n' "$OUT" | grep '^remote-suite: RESULT suite=one tree=[0-9a-f]\{40\} rc=0$')"
+OUT="$(rl fast)"; check "remote-suite: a run ends with its receipt, and the stored result with the same one" "0:0:1:1:1" \
+      "$rc:$?:$(printf '%s\n' "$OUT" | grep -c CACHED):$(printf '%s\n' "$OUT" | grep -cxF -- "${r1:-none}"):$(wc -l < "$RL/runs" | tr -d ' ')"
+for i in "$RL"/cache/one-*.rc; do : > "$i"; done; OUT="$(rl fast)"
+check "remote-suite: a stored log without its rc is not a result, the suite runs again" "0:2" "$(printf '%s\n' "$OUT" | grep -c CACHED):$(wc -l < "$RL/runs" | tr -d ' ')"
+OUT="$(rl mute)"; rc=$?; OUT="$OUT
+$(rl mute)"
+check "remote-suite: a suite that exits 0 and prints nothing gives no result, and none is stored" "1:0:2" \
+      "$rc:$(printf '%s\n' "$OUT" | grep -c 'RESULT suite\|CACHED'):$(printf '%s\n' "$OUT" | grep -c 'NO RESULT: it printed nothing')"
+# Two calls on one clone (Reviewer, PR #1821 F2): the second starts while the first one's suite runs.
+# `cut`: the first caller is killed there, as when its connection drops, and the suite lives on.
+for how in both cut; do
+    rm -rf "$RL"/cache/one-* "$RL/started"; rl slow > "$RL/a" & p=$!
+    for _ in $(seq 100); do [ -e "$RL/started" ] && break; sleep 0.1; done
+    [ "$how" = both ] || kill -9 "$(cat "$RL/plink.pid")"
+    rl fast > "$RL/b"; rcb=$?; wait "$p" 2>/dev/null
+    check "remote-suite: a second run on the same clone waits, each tests its own tree ($how)" "0:1:0:1" \
+          "$rcb:$(grep -c '^began fast ended fast$' "$RL/b"):$(cat "$RL"/cache/one-*.log | grep -vc '^began slow ended slow$\|^began fast ended fast$\|^PASS='):$(cat "$RL"/cache/one-*.log | grep -c '^began slow ended slow$')"
+done
+# The same suite in two clones of one host: one runs, the other gets its stored result.
+rm -rf "$RL"/cache/one-* "$RL/started" "$RL/runs"; rl slow c > "$RL/a" & p=$!; rl slow d > "$RL/b"; wait "$p"
+check "remote-suite: the same suite on two clones runs once, both get the result" "1:2" \
+      "$(wc -l < "$RL/runs" | tr -d ' '):$(cat "$RL/a" "$RL/b" | grep -c '^remote-suite: RESULT suite=one .* rc=0$')"
+rm -rf "$RL"
 
 # ci-suites.sh --impacted: a dispatched matrix ran all 51 suites for any diff. The list is
 # cut to what impact.sh names, and every doubt widens it back to the whole list.

@@ -275,7 +275,8 @@ only a VM stop/start frees it.
 
 Owner, 2026-12-20 ("Co należy zrobić, żebyś nie powtarzał tego błędu?"). The CI gates (syntax,
 `evalfree`, graph, ledger; 1-2 min) run on every push to a Pull Request. The lab battery (~19 min) and the matrix
-start only after those gates are green on that same head. A red gate changes the head, and a
+start only after those gates are green on that same head: `./test/wait-gates.sh <sha>`, which does not
+wait for the suites of the same run (2026-12-23: 7 idle minutes a round). A red gate changes the head, and a
 battery already running on the old one is lost. *(E185)*
 
 *Also:* the cost is said before the start. A diff that touches `test/deps.conf` selects every
@@ -322,7 +323,7 @@ risk".
    second-host obligations; each is run or reported as `MANUAL / NOT RUN` with the reason, and
    every new refusal path has a negative control on the old SHA.
 
-*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4), E192 (B44, question 7).*
+*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4), E192 (B44, question 7), E193 (PR #1821, questions 1 and 3).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2454,6 +2455,21 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E193 — a green without a result, a shared clone taken for a private one (2026-12-23, R23 questions 1 and 3)
+
+**Genesis.** PR #1821, the lab battery in parallel slots, two blockers. The battery took a suite's
+rc 0 as a pass although its output was empty; the text beside it said "a suite without a result is
+never green". And each slot had "a clone of its own", but the path was the same in every run of the
+battery: a second one, or one resumed after a break, would have checked out its tree under the
+first one's running suite, and the result would have been stored under the wrong key.
+
+**Cause.** My nine cases asked whether the slots of ONE battery disturb each other. The word
+"result" was tested as "the process ended", which is question 1 (empty with rc 0) not asked of my own tool.
+
+**Rule.** R23, questions 1 and 3, hold for test tools too. A pass needs a positive receipt that names what was
+tested; a path on a shared host is locked there for as long as it is in use, by whoever uses it
+(here `ship.sh` and `derive` as well).
 
 ### E192 — an edge written as prose, a selected suite waived by my own argument (2026-12-23, R23 question 7)
 

@@ -119,14 +119,14 @@ security impact, the evidence lines above, manual checks still owed, docs update
   costs 13-25 minutes here and can lie (`localbackup` 56/1 here, green in CI on the same SHA).
   The hook refuses it.
 - **Green for the final head, once:**
-  1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; dirty tree refused; not the release PR); 2-3 only after its gates are green (R21); no code-tree change mid-battery (R22);
-  2. dispatch the matrix: `./test/gh-api.sh POST actions/workflows/tests.yml/dispatches body.json`
-     with `{"ref":"<branch>"}`. It runs only the impacted suites; its summary names what is owed
-     on the lab;
-  3. `./test/remote-battery.sh <head> origin/main` for that lab part (rc 0; rc 3 = `remote` owed:
-     run it by hand and record it; rc 1 = a suite failed; rc 2 = the selection failed, never
-     green);
-  4. put the run URL and the battery's last line in the Pull Request body, with every manual
+  1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; dirty tree refused; not the release PR), open the
+     PR, `./test/wait-gates.sh <head>` (~30 s): 3 only after it is green (R21); no code-tree change mid-battery (R22);
+  2. the matrix is the PR's own run; dispatch it (`./test/gh-api.sh POST actions/workflows/tests.yml/dispatches
+     body.json`, `{"ref":"<branch>"}`) only when that run holds no suites (a private repository);
+  3. the lab part: `REMOTE_BATTERY_SLOTS="192.168.28.95=snapsend,scenarios,reviewctl 192.168.28.96 192.168.28.96"
+     ./test/remote-battery.sh <head> origin/main` (.95 fails delsnaps #47 and has no `hdd`). rc 3 = `remote`
+     owed: by hand, at the same time, from another host; rc 1 = a suite failed; rc 2 = the selection failed, never green;
+  4. `./test/wait-checks.sh <head>`; the run URL and the battery's last line in the PR body, with every manual
      obligation `impact.sh` names that did not run as `MANUAL / NOT RUN`; merge on green.
 
   A diff that selects no suite (docs, this file) needs the gates only. When pve9 is down, the same

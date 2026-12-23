@@ -34,6 +34,16 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 all=0; [ "${1:-}" = --all ] && { all=1; shift; }
 ref="${1:?usage: $0 [--all] <ref> [base]}"; base="${2:-origin/main}"
+# IN PARALLEL (owner 2026-12-23, "Tak, przyspiesz"): REMOTE_BATTERY_SLOTS="HOST HOST HOST=suite,suite".
+# One word is one suite at a time in a clone of its own; the same host may stand twice; `=...`
+# limits a slot to the suites that host can run, stated in the command and never guessed from a
+# failure (a suite that fails is a failure, it is not tried elsewhere). The selection is asked on
+# the first host. Unset: one suite after another on REMOTE_SUITE_HOST, as before.
+read -r -a slots <<< "${REMOTE_BATTERY_SLOTS:-}"
+for i in "${slots[@]+"${slots[@]}"}"; do
+    [[ "$i" =~ ^[A-Za-z0-9.-]+(=[a-z0-9,]+)?$ ]] || { echo "remote-battery: '$i' is not HOST or HOST=suite,suite" >&2; exit 2; }
+done
+[ "${#slots[@]}" -eq 0 ] || export REMOTE_SUITE_HOST="${slots[0]%%=*}"
 
 list=$(./test/remote-suite.sh list "$ref" "$base") || { echo "remote-battery: cannot list the suites" >&2; exit 2; }
 suites=$(printf '%s\n' "$list" | tr -d '\r' | grep -E '^[a-z0-9_]+$' || true)
@@ -46,6 +56,10 @@ if printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
     [ -n "$suites" ] || { echo "remote-battery: the selection is __ALL__ but names no suite" >&2; exit 2; }
     echo "remote-battery: every suite of $ref (the test host's selection is __ALL__)" >&2
 fi
+# The code tree the results have to name. A selection without it is not a selection, not even an
+# empty one: rc 0 with no output must not read as "nothing to run".
+tree=$(printf '%s\n' "$list" | tr -d '\r' | sed -n 's/^tree:\([0-9a-f]\{40\}\)$/\1/p')
+[ -n "$tree" ] || { echo "remote-battery: the selection names no code tree" >&2; exit 2; }
 [ -n "$suites" ] || { echo "remote-battery: no suite is impacted by $base...$ref"; exit 0; }
 
 ci=""
@@ -59,18 +73,83 @@ if [ "$all" -eq 0 ]; then
     fi
 fi
 
-rc=0; ran=0; manual=""; left=""; t0=$(date +%s)
+rc=0; ran=0; manual=""; left=""; todo=""; t0=$(date +%s)
 for s in $suites; do
-    if [ -n "$ci" ] && printf '%s\n' "$ci" | grep -qx -- "$s"; then echo "CI   $s  left to the dispatched CI matrix"; left="$left $s"; continue; fi
+    if [ -n "$ci" ] && printf '%s\n' "$ci" | grep -qx -- "$s"; then echo "CI   $s  left to the CI matrix"; left="$left $s"; continue; fi
     # `remote` needs a SECOND host (test/deps.conf: --peer user@host); it is a manual
     # obligation, run by hand and recorded in the PR, never an unattended FAIL.
     if [ "$s" = remote ]; then echo "MANUAL $s  needs a second host (--peer), run by hand"; manual="$manual $s"; continue; fi
-    ran=$((ran + 1))
-    out=$(./test/remote-suite.sh "$s" "$ref" 2>&1); r=$?
-    tot=$(printf '%s\n' "$out" | grep -E '^PASS=|passed, [0-9]+ failed' | tail -n 1)
-    if [ "$r" -eq 0 ]; then echo "PASS $s  $tot"
-    else rc=1; echo "FAIL $s  $tot"; printf '%s\n' "$out" | grep -E '^FAIL ' | head -n 5 | sed 's/^/    /'; fi
+    todo="$todo $s"
 done
+
+report() {   # <suite> <rc> <output file> [where] -> its line; a failure sets rc
+    local tot; tot=$(grep -E '^PASS=|passed, [0-9]+ failed' "$3" | tail -n 1)
+    [ -n "$tot" ] || tot=$(grep -v '^remote-suite: RESULT ' "$3" | tail -n 1 | cut -c1-200)
+    ran=$((ran + 1))
+    # An rc of 0 is not a result by itself (Reviewer, PR #1821 F1): remote-suite.sh has to say that
+    # THIS suite ended with it on the tree of the selection.
+    if [ "$2" = 0 ] && ! tr -d '\r' < "$3" | grep -xF "remote-suite: RESULT suite=$1 tree=$tree rc=0" >/dev/null; then
+        rc=1; echo "FAIL $1  rc 0 without a result for tree ${tree:0:12}: $tot${4:+  [$4]}"
+    elif [ "$2" = 0 ]; then echo "PASS $1  $tot${4:+  [$4]}"
+    else rc=1; echo "FAIL $1  $tot${4:+  [$4]}"; grep -E '^FAIL ' "$3" | head -n 5 | sed 's/^/    /'; fi
+}
+OUTD=$(mktemp -d) || { echo "remote-battery: no temporary directory" >&2; exit 2; }
+trap 'rm -rf "$OUTD"' EXIT
+
+if [ "${#slots[@]}" -eq 0 ]; then
+    for s in $todo; do ./test/remote-suite.sh "$s" "$ref" > "$OUTD/$s" 2>&1; report "$s" "$?" "$OUTD/$s"; done
+else
+    # The longest first, measured 2026-12-23 (snapsend 829 s of 1753); a name not listed goes last.
+    order=""; for s in snapsend scenarios delsnaps slowmedium reviewctl $todo; do
+        case " $order " in *" $s "*) continue ;; esac
+        case " $todo " in *" $s "*) order="$order $s" ;; esac
+    done
+    # A `tester` suite is alone on its host whatever the clone (E180): these run last, one at a time.
+    tail_=""; par=""
+    for s in $order; do case " alertmail cleanclone quiesce restoregrant " in *" $s "*) tail_="$tail_ $s" ;; *) par="$par $s" ;; esac; done
+    pids=(); busy=()
+    takes() { case "${slots[$1]}" in *=*) case ",${slots[$1]#*=}," in *",$2,"*) return 0 ;; esac; return 1 ;; esac; }
+    # Each slot has its own clone, so two may share a host. A second battery uses the same clones;
+    # remote-suite.sh locks them on the host, so it waits instead of changing a running suite's tree.
+    start() {   # <slot> <suite>
+        REMOTE_SUITE_HOST="${slots[$1]%%=*}" REMOTE_SUITE_CLONE="/tmp/tt2/slot$1/zfs-snapshot-all" \
+            ./test/remote-suite.sh "$2" "$ref" > "$OUTD/$2" 2>&1 &
+        pids[$1]=$!; busy[$1]=$2
+    }
+    reap() {   # the finished slots report; -> 0 while one is still working
+        local i r=1
+        for i in "${!slots[@]}"; do
+            [ -n "${busy[$i]:-}" ] || continue
+            if kill -0 "${pids[$i]}" 2>/dev/null; then r=0; continue; fi
+            wait "${pids[$i]}"; report "${busy[$i]}" "$?" "$OUTD/${busy[$i]}" "${slots[$i]%%=*}"; busy[$i]=""
+        done
+        return $r
+    }
+    # Every suite must have a slot that takes it before anything starts.
+    for s in $order; do
+        ok=0; for i in "${!slots[@]}"; do takes "$i" "$s" && ok=1; done
+        [ "$ok" = 1 ] || { echo "remote-battery: no slot of REMOTE_BATTERY_SLOTS takes '$s'" >&2; exit 2; }
+    done
+    while [ -n "${par// /}" ]; do
+        reap
+        for i in "${!slots[@]}"; do
+            [ -z "${busy[$i]:-}" ] || continue
+            for s in $par; do
+                takes "$i" "$s" || continue
+                start "$i" "$s"; par=$(printf ' %s' $par | sed "s/ $s\$//; s/ $s / /"); break
+            done
+        done
+        sleep "${REMOTE_BATTERY_POLL:-2}"
+    done
+    while reap; do sleep "${REMOTE_BATTERY_POLL:-2}"; done
+    for s in $tail_; do
+        for i in "${!slots[@]}"; do takes "$i" "$s" && break; done
+        start "$i" "$s"; while reap; do sleep "${REMOTE_BATTERY_POLL:-2}"; done
+    done
+fi
+# A suite that has no result is a failure, whatever lost it.
+owed=$(echo $todo | wc -w)
+[ "$ran" -eq "$owed" ] || { rc=1; echo "FAIL battery  $ran of $owed suites reported a result"; }
 [ "$rc" -eq 0 ] && [ -n "$manual" ] && rc=3
 echo "remote-battery: $ran suite(s) run at $ref against $base, $(( $(date +%s) - t0 ))s, rc=$rc${manual:+; NOT run (manual):$manual}${left:+; left to the CI matrix: $(echo $left | wc -w)}"
 exit $rc
