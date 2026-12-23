@@ -6,7 +6,31 @@ Owner, 23.12 (#D14): "warto strażnika nauczyć odporności na ten proces"; "Tak
 in place, compressed data, no new logical data: the shape of encryption. Three false alarms on
 20.12. Switching that copy off is asked for separately; this design is for the next such share.
 
-## Invariant
+## Reviewer's ruling (2026-12-23, PR #1815 comment 8004709371): design only, no code authorized
+
+- **Part 1: ACCEPTED**, first, on the Owner's word. The alarm stays unconditional. Time and output
+  are bounded over the WHOLE run, not 60 s for each dataset. A failed, cut-off or unknown list is
+  reported as unavailable or incomplete. Names are sanitized for mail and log; no shell, mount or
+  permission change. Tests: an error, a timeout, unusual names, a later dataset still alarming.
+- **Part 2: ACCEPTED WITH CHANGES**, and only after the Owner accepts the residual. Before code the
+  contract below is amended:
+  1. The entry names ONE existing backup folder in the dataset, not any folder of that name.
+  2. Canonical containment and exact snapshot identity; only regular files of the end snapshot, no
+     symlink followed, no other dataset or mount entered. A file with a hard link outside the
+     folder does not qualify.
+  3. Directory `M` is not "only the time changed": owner, permissions, ACL and identity are
+     verified as unchanged, or the pair alarms.
+  4. The image deleted or renamed, or a companion or catalog file removed: alarm by default. An
+     exception for Windows' own cleanup needs evidence. (Measured: the pair at the start of a copy,
+     22.12 22:17-23:17, holds 18 removed files and 2 renames in the folder; it was no alarm.)
+  5. The three signatures do not show that the image is intact or can be restored.
+  6. Tests added: symlink, hard link, directory metadata, deletion, a foreign folder of the same
+     name, a cut-off diff, a vanished snapshot, an ordinary file outside. Nothing privileged on production.
+- **Cap:** per pair is reasonable, but does not bound the sum. Either a rolling 24-hour total
+  derived from it, or the Owner is told plainly that repeated pairs under the cap can hide any amount
+  of change inside that folder.
+
+## Invariant (as submitted; the ruling above amends Part 2)
 
 The guard stays silent about a hot pair for this cause only when `zfs diff` of exactly this pair
 ended well and EVERY changed object belongs to a Windows image backup (or is a directory above its
