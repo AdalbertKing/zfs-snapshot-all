@@ -1216,3 +1216,7 @@ Słowo właściciela 23.12: „warto strażnika nauczyć odporności na ten proc
 ## 2026-12-23 -- wydanie 1.0.78 (REV-20261223-B43)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B43 runda 2 (#1816). Wydanie niesie #A6: kolektor przed alarmem o dysku VM na zdalnym źródle czyta werdykt strażnika tego źródła, a uszkodzona liczba w werdykcie nie gubi już alarmu. Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa.
+
+## 2026-12-23 -- strażnik przyrostu: lista zmienionych plików w mailu (#D14, A7 część 1)
+
+Słowo właściciela 23.12: „Tak, zacznij część 1 #D14” (kod, testy, recenzja, wydanie po `APPROVED`). Lista tylko informuje: o niczym nie decyduje i żadnego alarmu nie wstrzymuje. Część 2 (rozpoznanie kopii obrazu Windows) czeka na osobną zgodę na ryzyko szczątkowe.

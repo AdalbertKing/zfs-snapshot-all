@@ -2954,6 +2954,36 @@ run_get_out -t -e "$SRCBASE/$POOL/aw4" "/$POOL/aw4t/"
 check "A-W4 pull -t: exact target '/$POOL/aw4t/' -- rc 0" "0" "$RC"
 check "A-W4 pull -t: exact target '/$POOL/aw4t/' -- the copy is $POOL/aw4t" "s1" "$(snaps_of "$POOL/aw4t")"
 
+# --- A7 part 1 (#D14): the growth guard's list of changed files, on real ZFS -----------------
+# The whole guard on a mounted file dataset: three quiet pairs, then 8 MiB of random data with
+# files made, changed, removed and renamed; names with a space, a Polish letter and a newline, a
+# mountpoint with a space. Replaced: gen-cron.sh (one retention line) and mail.
+A7D="$TMPD/a7"; A7M="$A7D/m p"; A7S="$POOL/a7"; mkdir -p "$A7D/bin" "$A7D/conf"; : > "$A7D/conf/jobs.h.conf"; : > "$A7D/bin/lib-cron.sh"
+zfs create -o compression=lz4 -o mountpoint="$A7M" "$A7S" || exit 1
+printf '#!/bin/bash\necho "# BEGIN zfs-backup-managed"\necho "1 * * * * /r/zfs-job.sh \\"h prune\\" --log=/l --notify=/n --detail=8 -- /r/delsnaps.sh -L x \\"%s\\" \\"s\\" -H24"\necho "# END zfs-backup-managed"\n' "$A7S" > "$A7D/bin/gencron"
+printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/mail"\n' "$A7D" > "$A7D/bin/notify"
+chmod 755 "$A7D/bin/gencron" "$A7D/bin/notify"; printf '[growth]\nalert = on\n' > "$A7D/settings.ini"
+mkdir -p "$A7M/Dział/sub dir" "$A7M/x"
+echo a > "$A7M/x/old.doc"; echo b > "$A7M/x/gone.doc"; echo c > "$A7M/x/same.doc"
+for a7n in 1 2 3 4; do echo "$a7n" > "$A7M/x/tick"; zfs snapshot "$A7S@s$a7n"; tick; done
+dd if=/dev/urandom of="$A7M/Dział/sub dir/enc.LOCKED" bs=1M count=8 2>/dev/null
+echo z > "$A7M/Dział/sub dir/$(printf 'a\nb').locked"; echo changed > "$A7M/x/same.doc"
+rm "$A7M/x/gone.doc"; mv "$A7M/x/old.doc" "$A7M/x/old.doc.locked"
+sync -f "$A7M"; zfs snapshot "$A7S@s5"
+a7before="$(zfs list -H -o name -t snapshot -d 1 "$A7S")"
+( unset ZFS_GROWTH_ALERT ZFS_GROWTH_FACTOR ZFS_GROWTH_MAX_RATIO_PCT ZFS_GROWTH_DAYS
+  SETTINGS_FILE="$A7D/settings.ini" ZFS_ALERT_CONF=/dev/null ZFS_GROWTH_MIN_MIB=1 ZFS_GUARD_CONFDIR="$A7D/conf" ZFS_GUARD_CONFHOST=h \
+  ZFS_GUARD_GENCRON="$A7D/bin/gencron" ZFS_GROWTH_STATE="$A7D/state" ZFS_NOTIFY_SCRIPT="$A7D/bin/notify" ZFS_GROWTH_LOCK="$A7D/lock" \
+  ZFS_GROWTH_VERDICTS="$A7D/v/verdicts.tsv" ZFS_GROWTH_KNOWN="$REPO/hostscripts/growth-known.tsv" \
+  bash "$REPO/hostscripts/growth-guard.sh" ) > "$A7D/out" 2>&1; a7rc=$?
+a7l="$(grep -F "$A7S@s5: " "$A7D/mail" 2>/dev/null | grep -F 'pliki nowe')"
+check "A7: the pair alarms" "1 1" "$a7rc $(grep -c "^  $A7S: przyrost" "$A7D/mail" 2>/dev/null)"
+check "A7: the real zfs diff -- 2 new, 1 changed, 1 removed, 1 renamed; names decoded, under the mountpoint" \
+      "  $A7S@s5: pliki nowe 2, zmienione 1, usunięte 1, przemianowane 1; inne (katalogi, dowiązania) 2; najwięcej w: x (3), Dział/sub dir (2); rozszerzenia nowych i przemianowanych: .locked (3)" "$a7l"
+[ -n "$a7l" ] || { echo "     --- mail and log:"; head -c 2000 "$A7D/mail" "$A7D/out" 2>/dev/null; }
+check "A7: no snapshot made, none mounted" "$a7before|0" "$(zfs list -H -o name -t snapshot -d 1 "$A7S")|$(grep -c "^$A7S@" /proc/mounts)"
+zfs destroy -r "$A7S" 2>/dev/null
+
 # --- summary ----------------------------------------------------------------
 
 echo "--------------------------------------------"

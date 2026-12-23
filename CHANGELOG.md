@@ -6,6 +6,16 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Growth guard: the alarm of a file dataset says what changed (#D14, part 1)
+
+- The alarm mail now lists, for a mounted file dataset of this host (a container, a file share), how
+  many files are new, changed, removed and renamed, where most of them are, and the most frequent
+  extensions of new and renamed files. A copy that rewrote one image and thousands of files turned
+  into `.locked` no longer look the same in the mail.
+- The list never stops, changes or silences an alarm. All lists of a run together take at most a minute;
+  what could not be read is named as missing or incomplete. A VM's disk and a dataset on a remote
+  source have no list.
+
 ## [1.0.78] — 2026-12-23
 
 ### Growth guard: a remote source's own verdict stops a false alarm (#A6)

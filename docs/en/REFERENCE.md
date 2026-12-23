@@ -1558,6 +1558,14 @@ source over ssh, with the options that line connects with, under the collector's
 thresholds; the alarm subject names the source, the dataset and the relation. A host with no
 config of its own has nothing to watch: exit 0, no mail.
 
+For an alarm on a mounted file dataset of this host the mail also says what changed between the
+two snapshots (`zfs diff`): how many files are new, changed, removed and renamed, the three places
+(two directory levels) with most of them, and the three most frequent extensions of new and
+renamed files. This list decides nothing. It is read after all datasets are judged, at most 60 s
+and 10 pairs a run. When `zfs diff` fails, is cut off by the limit or has over 200000 changes, the mail says
+`lista zmian: brak (...)` or `lista zmian NIEPEŁNA (...)`, and the alarm goes out all the same. A zvol
+and a dataset on a remote source have no list.
+
 Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout and changed by
 a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (written by `growth-known add`, below). Before it alarms on a local zvol `vm-<id>-disk-<n>` that is a disk of a Windows VM

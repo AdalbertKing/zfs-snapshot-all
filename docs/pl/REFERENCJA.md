@@ -1576,6 +1576,14 @@ Strażnik przyrostu (`growth-guard.sh`, cron co godzinę) pilnuje datasetów z l
 opcjami, z którymi łączy się ta linia, i progami `[growth]` kolektora; temat alarmu podaje
 źródło, dataset i relację. Host bez własnego configu nie ma czego pilnować: kod 0, bez maila.
 
+Przy alarmie o zamontowanym datasecie plikowym tego hosta mail mówi też, co się zmieniło między
+dwiema migawkami (`zfs diff`): ile plików jest nowych, zmienionych, usuniętych i przemianowanych,
+trzy miejsca (dwa poziomy katalogów), w których jest ich najwięcej, i trzy najczęstsze
+rozszerzenia plików nowych i przemianowanych. Ta lista o niczym nie decyduje. Powstaje po ocenie
+wszystkich datasetów, najwyżej 60 s i 10 par na bieg. Gdy `zfs diff` zawiedzie, przerwie go limit albo zmian
+jest ponad 200000, mail podaje `lista zmian: brak (...)` albo `lista zmian NIEPEŁNA (...)`, a alarm i tak
+wychodzi. Zvol i dataset na zdalnym źródle listy nie mają.
+
 Znane przyczyny: `hostscripts/growth-known.tsv`, czytany z zainstalowanego checkoutu i
 zmieniany wydaniem, razem z własnym plikiem hosta `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (pisze go `growth-known add`, niżej). Strażnik może alarmować o lokalnym zvolu `vm-<id>-disk-<n>`, który
