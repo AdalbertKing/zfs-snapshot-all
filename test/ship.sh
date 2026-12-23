@@ -41,6 +41,9 @@ git push -q -u origin "$branch" || die "push failed"
 fetch="set -e
 k=/root/.ssh/zfs-dev-readonly; u=https://github.com/AdalbertKing/zfs-snapshot-all.git
 if [ -f \$k ]; then u=git@github.com:AdalbertKing/zfs-snapshot-all.git; export GIT_SSH_COMMAND=\"ssh -i \$k -o IdentitiesOnly=yes -o BatchMode=yes\"; fi
+# The clone's lock, as in remote-suite.sh: never change the tree under a running suite.
+mkdir -p \$(dirname $CLONE); exec 8>$CLONE.lock
+flock -w 3600 8 || { echo 'ship: FAIL: the clone stayed in use for an hour' >&2; exit 75; }
 [ -d $CLONE/.git ] || git clone -q \$u $CLONE
 cd $CLONE
 git remote set-url origin \$u

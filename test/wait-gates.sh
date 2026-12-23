@@ -33,11 +33,13 @@ for _ in $(seq 1 "${WAIT_GATES_TRIES:-60}"); do
     # Every page (30 a page); a page that cannot be read makes this look "not finished".
     all=""; read_ok=0
     for page in 1 2 3 4 5 6 7 8 9 10; do
-        pg=$(./test/gh-api.sh GET "commits/$sha/check-runs?page=$page" 2>/dev/null | python -c "
+        # The transfer's own rc first: a failed call is not read, whatever it printed.
+        raw=$(./test/gh-api.sh GET "commits/$sha/check-runs?page=$page" 2>/dev/null) || break
+        pg=$(python -c "
 import sys,json
 d=json.load(sys.stdin)['check_runs']
 print('n', len(d))
-for c in d: print(c['status'] + ':' + str(c['conclusion']) + '|' + c['name'])" 2>/dev/null | tr -d '\r') || pg=""
+for c in d: print(c['status'] + ':' + str(c['conclusion']) + '|' + c['name'])" 2>/dev/null <<< "$raw" | tr -d '\r') || pg=""
         n=$(sed -n '1s/^n //p' <<< "$pg")
         [[ "$n" =~ ^[0-9]+$ ]] || break
         all="$all$(sed 1d <<< "$pg")"$'\n'

@@ -40,6 +40,20 @@ die() { echo "remote-suite: $*" >&2; exit 1; }
 DEVSRC="k=/root/.ssh/zfs-dev-readonly; u=https://github.com/AdalbertKing/zfs-snapshot-all.git
 if [ -f \$k ]; then u=git@github.com:AdalbertKing/zfs-snapshot-all.git; export GIT_SSH_COMMAND=\"ssh -i \$k -o IdentitiesOnly=yes -o BatchMode=yes\"; fi
 "
+# ONE USER OF A CLONE AT A TIME (Reviewer, PR #1821 F2). Every command below checks out its own ref
+# in the clone, so a second one must not start while a first still works there: it would test the
+# wrong tree and store the result under the first one's key. The lock is taken on the test host
+# before the checkout and held until the command ends. Its descriptor is inherited, so a suite
+# that outlives a dropped connection still holds it. Whoever waits an hour gives up: no result.
+lockwait="${REMOTE_SUITE_LOCK_WAIT:-3600}"
+case "$lockwait" in ""|*[!0-9]*) die "REMOTE_SUITE_LOCK_WAIT is a number of seconds" ;; esac
+LOCKSRC="mkdir -p \$(dirname $CLONE); exec 8>$CLONE.lock
+flock -n 8 || { echo 'remote-suite: waiting, $CLONE is in use' >&2; flock -w $lockwait 8 || { echo 'remote-suite: $CLONE is still in use, nothing was run' >&2; exit 75; }; }
+"
+# The code tree a result belongs to (test/code-tree.sh; an older ref: the tree without docs/, *.md).
+KEYSRC="key=\$([ -x test/code-tree.sh ] && ./test/code-tree.sh) || key=
+[ -n \"\$key\" ] || key=\$(git ls-tree -r HEAD | grep -vP '\t(docs/|.*\.md\$)' | git hash-object --stdin)
+"
 
 suite="${1:-}"
 ref="${2:-origin/main}"
@@ -55,7 +69,7 @@ if [ "$suite" = derive ]; then
     case "${3:-}" in "") ;; threads) extra=" --threads" ;; *) die "derive takes [ref] [threads], not '$3'" ;; esac
     case "$ref" in *[!A-Za-z0-9./_-]*) die "'$ref' is not a plain git ref" ;; esac
     remote_cmd="set -e
-$DEVSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
+$DEVSRC$LOCKSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
 cd $CLONE
 git remote set-url origin \$u
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
@@ -72,7 +86,7 @@ if [ "$suite" = list ]; then
     base="${3:-origin/main}"
     case "$ref$base" in *[!A-Za-z0-9./_-]*) die "'$ref' / '$base' is not a plain git ref" ;; esac
     remote_cmd="set -e
-$DEVSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
+$DEVSRC$LOCKSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
 cd $CLONE
 git remote set-url origin \$u
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
@@ -83,6 +97,8 @@ b=\$(git rev-parse --verify -q '$base^{commit}') || { echo 'remote-suite: base $
 [ \"\$b\" != \"\$(git rev-parse HEAD)\" ] || { echo 'remote-suite: base $base and ref $ref are the same commit; a regression run needs a distinct base' >&2; exit 2; }
 sel=\$(./test/impact.sh --suites $base...$ref)
 printf '%s\n' \"\$sel\"
+# The tree every result of this selection must name (PR #1821 F1); no suite name has a colon.
+${KEYSRC}echo tree:\$key
 # __ALL__: name every suite of the CANDIDATE checkout (all:<suite>), so the battery never
 # enumerates its own, possibly stale, runners (Reviewer, PR #1391 B2).
 if printf '%s\n' \"\$sel\" | grep -qx __ALL__; then
@@ -142,7 +158,7 @@ else
     runline="ZFS_PROGRESS_DIR=\$pd ${only:+SUITE_ONLY=$only }$runner 2>&1 | tee \"\$cache.part\""
 fi
 remote_cmd="set -e
-$DEVSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
+$DEVSRC$LOCKSRC[ -d $CLONE/.git ] || git clone -q \$u $CLONE
 cd $CLONE
 git remote set-url origin \$u
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
@@ -159,21 +175,35 @@ set +e
 #    REMOTE_SUITE_FRESH=1 forces a new run.
 # 2. Every run is timed; past ${budget}s it says SLOW -- a slow suite is a defect
 #    to measure (one engine call), not a wait.
-key=\$([ -x test/code-tree.sh ] && ./test/code-tree.sh)
-[ -n \"\$key\" ] || key=\$(git ls-tree -r HEAD | grep -vP '\t(docs/|.*\.md\$)' | git hash-object --stdin)
-cache=/var/tmp/remote-suite-cache/$suite${only:+-$only}-\$key
+${KEYSRC}cache=/var/tmp/remote-suite-cache/$suite${only:+-$only}-\$key
 mkdir -p /var/tmp/remote-suite-cache
-if [ -z \"$fresh\" ] && [ -f \"\$cache.log\" ]; then
+# 3. One run of a suite at a time on this host, whatever the clone, and one \`tester\` suite of any
+#    name (they share its home): whoever waited finds the stored result, or runs alone.
+exec 9>/var/tmp/remote-suite-cache/${asuser:-$suite}.lock
+flock -n 9 || { echo 'remote-suite: waiting, ${asuser:-$suite} runs on this host' >&2; flock -w $lockwait 9 || { echo 'remote-suite: ${asuser:-$suite} still runs here, nothing was run' >&2; exit 75; }; }
+# 4. RESULT is the receipt test/remote-battery.sh asks for (PR #1821 F1): printed only for a suite
+#    that ended, left output and an rc, on the tree it was asked for. Stored and new runs alike;
+#    a stored result without both parts is not a result, the suite runs again.
+receipt() { echo \"remote-suite: RESULT suite=$suite tree=\$key rc=\$1\"; }
+if [ -z \"$fresh\" ] && [ -s \"\$cache.log\" ] && grep -qxE '[0-9]+' \"\$cache.rc\" 2>/dev/null; then
     echo \"remote-suite: CACHED -- same code (tree \${key:0:12}) as the run of \$(date -r \"\$cache.log\" '+%F %T'); REMOTE_SUITE_FRESH=1 reruns\"
-    cat \"\$cache.log\"; exit \$(cat \"\$cache.rc\")
+    rc=\$(cat \"\$cache.rc\"); cat \"\$cache.log\"; receipt \$rc; exit \$rc
 fi
+head=\$(git rev-parse HEAD)
 # A fresh progress directory per run (2026-11-13): suites left their records in the
 # host's real one, and 2999 of them made every engine call 9.7 s instead of 0.4 s.
 pd=\$(mktemp -d); t0=\$(date +%s)
 $runline
-rc=\${PIPESTATUS[0]}
+st=(\"\${PIPESTATUS[@]}\"); rc=\${st[0]}
 rm -rf \"\$pd\"
-mv -f \"\$cache.part\" \"\$cache.log\"; echo \$rc > \"\$cache.rc\"
+bad=
+[ \"\${st[1]}\" = 0 ] || bad='its output could not be stored'
+[ -s \"\$cache.part\" ] || bad='it printed nothing'
+[ \"\$(git rev-parse HEAD)\" = \"\$head\" ] || bad='the clone changed during the run'
+# The log goes last: a stored log means its rc is stored too.
+[ -n \"\$bad\" ] || { rm -f \"\$cache.log\"; echo \$rc > \"\$cache.rc\" && mv -f \"\$cache.part\" \"\$cache.log\"; } || bad='the result could not be stored'
+[ -z \"\$bad\" ] || { echo \"remote-suite: $suite gave NO RESULT: \$bad (its rc was \$rc)\"; exit 1; }
+receipt \$rc
 el=\$(( \$(date +%s) - t0 ))
 echo \"remote-suite: $suite${only:+ only=$only} took \${el}s, rc=\$rc (tree \${key:0:12})\"
 [ \$el -le $budget ] || echo \"remote-suite: SLOW -- \${el}s is over ${budget}s. Measure one engine call before running it again.\"
