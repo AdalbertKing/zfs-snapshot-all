@@ -3802,7 +3802,7 @@ case "$1 $2" in
     m="${GW_DIFF:-}"; [ -z "${GW_DIFF_AT:-}" ] || case "$4" in "$GW_DIFF_AT@"*) ;; *) m="" ;; esac
     case "$m" in
       fail)  echo "Unable to obtain diffs: No such file or directory" >&2; exit 1 ;;
-      hang)  trap '' TERM; cat "$GW_DIR/diff"; sleep 30 & wait; sleep 30 ;;
+      hang)  trap '' TERM; cat "$GW_DIR/diff"; exec sleep 30 ;;   # one process, as the real zfs diff
       stuck) setsid sleep 25 & sleep 25 ;;   # outlives the kill and keeps the pipe open
       many)  seq 200100 | awk '{ printf "+\tF\t/mp/tank/d/a/f%d.x\n", $1 }' ;;
     esac
