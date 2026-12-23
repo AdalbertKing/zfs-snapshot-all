@@ -2456,6 +2456,21 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E193 — a green without a result, a shared clone taken for a private one (2026-12-23, R23 questions 1 and 3)
+
+**Genesis.** PR #1821, the lab battery in parallel slots, two blockers. The battery took a suite's
+rc 0 as a pass although its output was empty; the text beside it said "a suite without a result is
+never green". And each slot had "a clone of its own", but the path was the same in every run of the
+battery: a second one, or one resumed after a break, would have checked out its tree under the
+first one's running suite, and the result would have been stored under the wrong key.
+
+**Cause.** My nine cases asked whether the slots of ONE battery disturb each other. The word
+"result" was tested as "the process ended", which is question 1 (empty with rc 0) not asked of my own tool.
+
+**Rule.** R23, questions 1 and 3, hold for test tools too. A pass needs a positive receipt that names what was
+tested; a path on a shared host is locked there for as long as it is in use, by whoever uses it
+(here `ship.sh` and `derive` as well).
+
 ### E192 — an edge written as prose, a selected suite waived by my own argument (2026-12-23, R23 question 7)
 
 **Genesis.** REV-20261223-B44 round 1, two blockers, neither in the code. The new real-ZFS test of
@@ -4415,17 +4430,3 @@ cannot walk -- the piece I wrote, not what comes out of the program.
 input goes through. `--keys` now uses `live_key_name()` (the loop's rules),
 and `test/tui/pty-keys.py` drives the real curses loop in a pty with terminal
 byte sequences.
-### E193 — a green without a result, a shared clone taken for a private one (2026-12-23, R23 questions 1 and 3)
-
-**Genesis.** PR #1821, the lab battery in parallel slots, two blockers. The battery took a suite's
-rc 0 as a pass although its output was empty; the text beside it said "a suite without a result is
-never green". And each slot had "a clone of its own", but the path was the same in every run of the
-battery: a second one, or one resumed after a break, would have checked out its tree under the
-first one's running suite, and the result would have been stored under the wrong key.
-
-**Cause.** My nine cases asked whether the slots of ONE battery disturb each other. The word
-"result" was tested as "the process ended", which is question 1 (empty with rc 0) not asked of my own tool.
-
-**Rule.** R23, questions 1 and 3, hold for test tools too. A pass needs a positive receipt that names what was
-tested; a path on a shared host is locked there for as long as it is in use, by whoever uses it
-(here `ship.sh` and `derive` as well).
