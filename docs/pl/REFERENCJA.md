@@ -1630,7 +1630,7 @@ migawka ma ponad 2 dni, alarmuje od razu. Dwie linie dla jednej migawki końcowe
 Dysk VM z relacji „tylko migawki na źródle” podlega tym samym zasadom (#A6). Strażnik czyta plik
 źródła przez ssh z opcjami linii retencji tej relacji (konto, klucz, sprawdzanie klucza hosta,
 port), a nazwa datasetu musi być dokładnie ta sama. Inny dataset takiego źródła (kontener, udział
-plikowy) nigdy nie ma werdyktu: strażnik o niego nie pyta, a jego para alarmuje od razu.
+plikowy) nigdy nie ma werdyktu: strażnik o niego nie pyta, a jego para, jeśli nie obejmuje jej wpis godzin, alarmuje od razu.
 
 Każda oceniona para o przyroście co najmniej `min_mib` dopisuje jedną linię do
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (zostaje ostatnie 20000). Kolumny: bieg

@@ -1608,7 +1608,7 @@ A VM disk of a "snapshots on the source only" relationship follows the same rule
 guard reads the source's file over ssh with the options of that relationship's retention line
 (account, key, host-key checking, port), and the dataset name must be exactly the same. Any other
 dataset of such a source (a container, a file share) never has a verdict: its pair is not asked
-about and alarms at once.
+about, and unless an hours entry covers it, it alarms at once.
 
 Every judged pair of at least `min_mib` adds one line to
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (the last 20000 kept). The columns are: run

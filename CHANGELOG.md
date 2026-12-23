@@ -15,7 +15,7 @@ when they change how the tool is used.
 - No verdict, no answer from the source, or growth over the cap: the alarm goes out as before, and
   its line says why. When the source's guard has not run since the snapshot, the pair waits one run.
 - The source needs `[growth] alert = on`, or it writes no verdicts. A container or a file share is
-  not affected: its alarm goes out at once.
+  not asked about: as before, only an hours entry of this host can stop its alarm.
 
 ## [1.0.77] — 2026-12-22
 
