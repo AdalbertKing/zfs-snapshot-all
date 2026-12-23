@@ -28,6 +28,7 @@
 #
 #   ./test/alertmail/run.sh
 set -u
+umask 022   # the guards trust no group-writable file; a Debian 13 login gives 0002 and the stubs would fail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
