@@ -3936,7 +3936,8 @@ else
 fi
 gw_data 2000 2000
 for gw_b in "ZFS_GROWTH_FACTOR=1:factor='1'" "ZFS_GROWTH_MIN_MIB=0:min_mib='0'" "ZFS_GROWTH_MAX_RATIO_PCT=99:max_ratio_pct='99'" \
-            "ZFS_GROWTH_DAYS=1:days='1'" "ZFS_GROWTH_FACTOR=x:factor='x'" "ZFS_GROWTH_ALERT=ON:alert = 'ON'"; do
+            "ZFS_GROWTH_DAYS=1:days='1'" "ZFS_GROWTH_FACTOR=x:factor='x'" "ZFS_GROWTH_ALERT=ON:alert = 'ON'" \
+            "ZFS_GROWTH_MIN_MIB=0900:min_mib='0900'" "ZFS_GROWTH_FACTOR=05:factor='05'"; do   # B43 F1: a leading zero
     gw_v="${gw_b%%:*}"; gw_t="${gw_b#*:}"
     ( export GW_ENV_KEEP=1 "$gw_v"; gw_run on ); gw_rc=$?
     if [ "$gw_rc" -eq 1 ] && [ ! -s "$gw_dir/calls" ] && grep -qF "$gw_t" "$gw_dir/mail"; then
@@ -4314,6 +4315,12 @@ printf 'win-update\twin-event\tSystem|x;rm -rf /|19\t4096\tx\n' > "$gw_dir/known
 gw_a5_alarm "a line with a shell character" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-bad.tsv"
 if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5: a bad line runs nothing in the guest"
 else bad "growth-guard #A5: bad line ran" "$(cat "$gw_dir/qmcalls")"; fi
+# REV-20261223-B43 F1: a cap or a share with a leading zero is a bad line. $(( )) broke off the loop
+# over the datasets on 0900 (this pair's alarm lost) and read 0100 as 64.
+for gw_n in "0900|-" "4096|040"; do
+    printf 'win-update\twin-event\tSystem|P|19\t%s\tx\t%s\n' "${gw_n%|*}" "${gw_n#*|}" > "$gw_dir/known-zero.tsv"
+    gw_a5_alarm "a cap|min-new with a leading zero ($gw_n)" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-zero.tsv"
+done
 chmod g+w "$gw_dir/known.tsv"
 gw_a5_alarm "a group-writable file" 'nie ufam'
 chmod g-w "$gw_dir/known.tsv"
@@ -4895,6 +4902,48 @@ gw_a6_alarm "the whole file came, but ssh ended with 255" 'brak werdyktu źród�
 gw_a6_alarm "an empty answer with rc 0" 'brak werdyktu źródła: zły plik werdyktów źródła' GW_CAT=empty
 rm -f "$gw_dir/vsrc"
 gw_a6_alarm "the source has no file" 'brak werdyktu źródła: cat: .*No such file'
+# REV-20261223-B43 F1: a number outside its form or range makes the file bad: the alarm goes out,
+# nothing is known or waits, and the dataset after it (the guard takes them sorted by name, so
+# tank/zshare, not tank/share) is still judged. A cap of 23 digits broke off the loop over the
+# datasets: both alarms lost, rc 0. A "ran" over 64 bits read as "wait a run".
+printf 'tank/zshare\tlz4\n' >> "$gw_dir/ds"
+gw_a6_cron "$GW_A6" "zfsbackup-pve1@pve0:tank/zshare"; GW_A6DS="tank/vm-105-disk-0 tank/zshare"
+gw_big=99999999999999999999999
+while IFS='~' read -r gw_n gw_ran gw_l; do
+    [ "$gw_ran" != - ] || gw_ran=$((GW_T + 20000))
+    gw_vs "$gw_ran" "$GW_VS" "${gw_l//T1/$((GW_T + 18000))}"
+    gw_a6_alarm "$gw_n" 'brak werdyktu źródła: zły plik werdyktów źródła' GW_TOFF=$GW_T
+    if grep -q 'zfsbackup-pve1@pve0:tank/zshare (relacja rel1): przyrost 2000 MiB' "$gw_dir/mail" && [ ! -s "$gw_dir/state/defer" ]; then
+        ok "growth-guard #A6: $gw_n -- the next dataset alarms too, nothing waits"
+    else
+        bad "growth-guard #A6: $gw_n, the next dataset" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
+    fi
+done <<EOT
+a cap of 23 digits~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|$gw_big|-|T1
+a cap of 8 digits~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|10000000|-|T1
+a cap with a leading zero~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|09000|-|T1
+a cap in scientific notation~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|1e+23|-|T1
+min_new 101~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|101|T1
+min_new of 23 digits~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|$gw_big|T1
+a growth of 23 digits~-~7005|7004|tank/vm-105-disk-0|known:win-update|$gw_big|4096|-|T1
+an end time of 23 digits~-~7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|-|$gw_big
+a 'ran' of 23 digits, no verdict~$gw_big~8005|8004|tank/vm-105-disk-0|small|1|-|-|T1
+a 'ran' with a leading zero, no verdict~0$((GW_T + 10000))~8005|8004|tank/vm-105-disk-0|small|1|-|-|T1
+EOT
+gw_a6_cron "$GW_A6"; unset GW_A6DS
+# The limits themselves are good: the largest cap, growth, times and GUID, and a share of 0 and 100.
+gw_vs 9999999999 "18446744073709551615|18446744073709551614|tank/vm-1-disk-0|small|9223372036854775807|-|-|9999999999" \
+    "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|9223372036854775807|9999999|-|18000"
+gw_a6
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -q "przyrost tutaj poniżej pułapu 9999999 MiB" "$gw_dir/state/known"; then
+    ok "growth-guard #A6: cap 9999999, a growth of 2^63-1, a GUID of 2^64-1 and 10-digit times are read -- no mail"
+else
+    bad "growth-guard #A6: the largest values" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+for gw_n in 0 100; do
+    gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|$gw_n|18000"
+    gw_a6_alarm "min_new $gw_n is a good value" "tutaj brak pomiaru nowych danych, wymagane co najmniej $gw_n%"
+done
 # One run's wait, then the alarm.
 gw_vs $((GW_T + 10000)) "$GW_VS"
 gw_a6 GW_TOFF=$GW_T
