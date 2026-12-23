@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.78] — 2026-12-23
+
 ### Growth guard: a remote source's own verdict stops a false alarm (#A6)
 
 - With a "snapshots on the source only" relationship, the collector alarmed on a VM disk's growth

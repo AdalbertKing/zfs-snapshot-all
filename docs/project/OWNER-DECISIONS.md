@@ -1208,3 +1208,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-23 -- strażnik przyrostu: werdykt źródła także dla relacji „tylko migawki na źródle” (#A6)
 
 Słowo właściciela 23.12: „Tak, zacznij #A6” (kod, testy, recenzja, wydanie po `APPROVED`). Kolektor przed alarmem o dysku VM na zdalnym źródle czyta werdykt strażnika tego źródła, kontem i kluczem relacji, na zasadach B30. Brak odpowiedzi albo werdyktu = alarm jak dotąd; gdy strażnik źródła nie biegł jeszcze od tej migawki, para czeka najpierw jeden bieg. Progi strażnika bez zmian.
+
+## 2026-12-23 -- wydanie 1.0.78 (REV-20261223-B43)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B43 runda 2 (#1816). Wydanie niesie #A6: kolektor przed alarmem o dysku VM na zdalnym źródle czyta werdykt strażnika tego źródła, a uszkodzona liczba w werdykcie nie gubi już alarmu. Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa.
