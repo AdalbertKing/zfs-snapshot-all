@@ -1224,3 +1224,7 @@ Słowo właściciela 23.12: „Tak, zacznij część 1 #D14” (kod, testy, rece
 ## 2026-12-23 -- szybsze testy: zestaw labowy równolegle, start po bramkach
 
 Słowo właściciela 23.12: „Zaproponuj modyfikację mająca na celu przyśpieszenie procesu”, a na propozycję zmian 1 i 2: „Tak, przyspiesz”. (1) Zestaw labowy biegnie równolegle na kilku hostach (`REMOTE_BATTERY_SLOTS`); (2) rusza po samych bramkach CI, bez czekania na suity (`test/wait-gates.sh`). Liczba testów się nie zmienia. Zmiana 3 (węższy dobór testów po zmianie `test/deps.conf`) nie jest objęta tym słowem.
+
+## 2026-12-23 -- wydanie 1.0.79 (REV-20261223-B44)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B44 runda 2 (#1822). Wydanie niesie #D14 część 1: mail z alarmem strażnika przyrostu o datasecie plikowym podaje, co się zmieniło. Część 2 nie wchodzi w to wydanie. Wdrożenie na produkcję: cron aktualizacji hostów.
