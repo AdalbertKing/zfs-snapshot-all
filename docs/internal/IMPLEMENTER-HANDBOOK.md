@@ -52,8 +52,9 @@ The order matters more than speed in any step (R16; R21; R22). For one REV or Ow
    `<!-- submission: batch -->` (PROTOCOL); no header is typed by hand.
 8. **Green once, on the final head** (`CLAUDE.md`, "Executors and tests"):
    - `./test/ship.sh`, then open the Pull Request (the gates run on it), then
-     `./test/wait-checks.sh <full sha>` for the gates;
-   - then the matrix dispatch and `./test/remote-battery.sh <head> origin/main`;
+     `./test/wait-gates.sh <full sha>` for the gates (half a minute);
+   - then, while the matrix of the Pull Request runs, `./test/remote-battery.sh <head> origin/main`
+     with `REMOTE_BATTERY_SLOTS` (`CLAUDE.md`), and `remote` by hand if it is owed;
    - then `./test/wait-checks.sh <full sha>` on the head that will be merged.
 9. **Merge** (section 6), then the mailbox note with its Ack (section 6). Check the submission:
    `main` holds the implementation and the response, and #1383 shows `IMPLEMENTED | Reviewer`.

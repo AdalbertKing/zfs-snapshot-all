@@ -275,7 +275,8 @@ only a VM stop/start frees it.
 
 Owner, 2026-12-20 ("Co należy zrobić, żebyś nie powtarzał tego błędu?"). The CI gates (syntax,
 `evalfree`, graph, ledger; 1-2 min) run on every push to a Pull Request. The lab battery (~19 min) and the matrix
-start only after those gates are green on that same head. A red gate changes the head, and a
+start only after those gates are green on that same head: `./test/wait-gates.sh <sha>`, which does not
+wait for the suites of the same run (2026-12-23: 7 idle minutes a round). A red gate changes the head, and a
 battery already running on the old one is lost. *(E185)*
 
 *Also:* the cost is said before the start. A diff that touches `test/deps.conf` selects every

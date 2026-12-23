@@ -1220,3 +1220,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-23 -- strażnik przyrostu: lista zmienionych plików w mailu (#D14, A7 część 1)
 
 Słowo właściciela 23.12: „Tak, zacznij część 1 #D14” (kod, testy, recenzja, wydanie po `APPROVED`). Lista tylko informuje: o niczym nie decyduje i żadnego alarmu nie wstrzymuje. Część 2 (rozpoznanie kopii obrazu Windows) czeka na osobną zgodę na ryzyko szczątkowe.
+
+## 2026-12-23 -- szybsze testy: zestaw labowy równolegle, start po bramkach
+
+Słowo właściciela 23.12: „Zaproponuj modyfikację mająca na celu przyśpieszenie procesu”, a na propozycję zmian 1 i 2: „Tak, przyspiesz”. (1) Zestaw labowy biegnie równolegle na kilku hostach (`REMOTE_BATTERY_SLOTS`); (2) rusza po samych bramkach CI, bez czekania na suity (`test/wait-gates.sh`). Liczba testów się nie zmienia. Zmiana 3 (węższy dobór testów po zmianie `test/deps.conf`) nie jest objęta tym słowem.
