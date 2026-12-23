@@ -9,11 +9,13 @@ in place, compressed data, no new logical data: the shape of encryption. Three f
 ## Invariant
 
 The guard stays silent about a hot pair for this cause only when `zfs diff` of exactly this pair
-ended well and EVERY changed object belongs to a Windows image backup, the image still opens as
-one, and the pair is under the cap of an entry the operator made for this dataset. One other
-changed file, one unknown line, an error or a timeout: the alarm goes out as today.
+ended well and EVERY changed object belongs to a Windows image backup (or is a directory above its
+folder with only its time changed), the image still has its signatures, and the pair is under the
+cap of an entry the operator made for this dataset. One other changed file, one unknown line, an
+error or a timeout: the alarm goes out as today.
 
-Unlike #S5 this is no overlap in time: the list names everything that changed in the pair.
+Unlike the Windows defragmentation proof (#S5, A6) this is no overlap in time: the list names
+everything that changed in the pair.
 
 ## Measured (production file server, 566 GiB referenced, ZFS 2.1.9; read only, 23.12)
 
@@ -43,7 +45,7 @@ zmian: brak (<reason>)", and the alarm goes out just the same. This is the file 
 
 ## Part 2 -- the proof `win-image` (opt-in, one dataset)
 
-`growth-known add ID --dataset=DATASET --image-backup --cap=MiB --why=TEXT [--expires=...]`: a local
+Proposed: `growth-known add ID --dataset=DATASET --image-backup --cap=MiB --why=TEXT [--expires=...]`, a local
 entry, checked and expiring like an hours entry. The repository file refuses this kind: no
 global exception. Checked by the guard on the host that holds the dataset, in this order:
 
@@ -95,4 +97,4 @@ keeps them. An attacker who writes nothing but valid `.vhd` files into that fold
 1. Is Part 1 ready to be coded on its own? It changes only the text of an alarm.
 2. Is the invariant of Part 2 sufficient for an opt-in entry, given the residual above?
 3. Is one cap per pair enough here? #S5 needed a cumulative one because its proof was an overlap
-   in time; here everything outside the folder alarms whatever its size.
+   in time; here every file changed outside the folder alarms whatever its size.
