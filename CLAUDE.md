@@ -120,17 +120,13 @@ security impact, the evidence lines above, manual checks still owed, docs update
   The hook refuses it.
 - **Green for the final head, once:**
   1. `./test/ship.sh` (push; `impact.sh --verify` on pve9; dirty tree refused; not the release PR), open the
-     Pull Request, then `./test/wait-gates.sh <head>` (about half a minute): 3 only after it says
-     green (R21); no code-tree change mid-battery (R22);
-  2. the matrix is the Pull Request's own run. Dispatch it (`./test/gh-api.sh POST
-     actions/workflows/tests.yml/dispatches body.json`, `{"ref":"<branch>"}`) only when that run
-     holds no suites (a private repository): a second run of the same tree proves nothing;
-  3. `REMOTE_BATTERY_SLOTS="..." ./test/remote-battery.sh <head> origin/main` for the lab part, in
-     parallel, while the matrix runs. Slots today:
-     `192.168.28.95=snapsend,scenarios,reviewctl 192.168.28.96 192.168.28.96` (.95: ZFS 2.4.4, fails
-     delsnaps #47, has no pool `hdd`). rc 0; rc 3 = `remote` owed: run it by hand at the same time,
-     from another host, and record it; rc 1 = a suite failed; rc 2 = the selection failed, never green;
-  4. `./test/wait-checks.sh <head>`; put the run URL and the battery's last line in the Pull Request body, with every manual
+     PR, `./test/wait-gates.sh <head>` (~30 s): 3 only after it is green (R21); no code-tree change mid-battery (R22);
+  2. the matrix is the PR's own run; dispatch it (`./test/gh-api.sh POST actions/workflows/tests.yml/dispatches
+     body.json`, `{"ref":"<branch>"}`) only when that run holds no suites (a private repository);
+  3. the lab part: `REMOTE_BATTERY_SLOTS="192.168.28.95=snapsend,scenarios,reviewctl 192.168.28.96 192.168.28.96"
+     ./test/remote-battery.sh <head> origin/main` (.95 fails delsnaps #47 and has no `hdd`). rc 3 = `remote`
+     owed: by hand, at the same time, from another host; rc 1 = a suite failed; rc 2 = the selection failed, never green;
+  4. `./test/wait-checks.sh <head>`; the run URL and the battery's last line in the PR body, with every manual
      obligation `impact.sh` names that did not run as `MANUAL / NOT RUN`; merge on green.
 
   A diff that selects no suite (docs, this file) needs the gates only. When pve9 is down, the same
