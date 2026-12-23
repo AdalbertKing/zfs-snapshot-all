@@ -4823,6 +4823,121 @@ if [ ! -s "$gw_dir/state/defer" ] && grep -q 'czeka jeden bieg na werdykt źród
 else
     bad "growth-guard B30 collector: --plan" "$(cat "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
 fi
+# #A6 (owner 2026-12-23): a relation "snapshots on the source only" (U172). The hot pair of a VM
+# disk ON the source asks that source's verdicts over ssh with the options of the relation's line,
+# under the B30 rules. The stub ssh answers exactly two kinds of command: zfs (evaluated) and the
+# cat of the source's file (GW_CAT: fail255, partial, empty); anything else fails.
+cat > "$gw_dir/bin/ssh" <<'SS'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GW_DIR/ssh"
+c="${@: -1}"
+case "$c" in
+    "zfs "*) eval "$c" ;;
+    "cat -- '/var/lib/zfs-growth-verdicts/verdicts.tsv'")
+        case "${GW_CAT:-}" in
+            fail255) echo "ssh: connect to host pve0 port 2222: Connection timed out" >&2; exit 255 ;;
+            partial) cat "$GW_DIR/vsrc"; echo "client_loop: send disconnect: Broken pipe" >&2; exit 255 ;;
+            empty)   exit 0 ;;
+        esac
+        cat "$GW_DIR/vsrc" ;;
+    *) echo "stub ssh: unexpected command: $c" >&2; exit 99 ;;
+esac
+SS
+chmod +x "$gw_dir/bin/ssh"
+GW_A6=zfsbackup-pve1@pve0:tank/vm-105-disk-0
+gw_a6_cron() {   # <delsnaps targets>... -- the first is remote, the others as given
+    { echo "# BEGIN zfs-backup-managed"
+      for l in "$@"; do echo "21 * * * * $GW_J /r/delsnaps.sh -p 2222 -k /k/kh -K /k/id -L rel1 \"$l\" \"automated_hourly\" -H24"; done
+      echo "# END zfs-backup-managed"; } > "$gw_dir/cron/root"
+}
+gw_a6() {   # [env...] -- one collector run over $GW_A6DS (default: the source's VM disk)
+    rm -f "$gw_dir/ssh" "$gw_dir/zbcalls" "$gw_dir/qmcalls"
+    ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="$gw_dir/known.tsv"
+      GW_DSS="${GW_A6DS:-tank/vm-105-disk-0}" gw_data 2000 2000; gw_run on ${GW_COL_ARGS:-} ); gw_rc=$?
+}
+gw_a6_alarm() {   # <case> <text expected in the alarm line> [env...]
+    local c="$1" t="$2"; shift 2
+    gw_a6 "$@"
+    if [ "$gw_rc" -eq 1 ] && grep -q "$GW_A6 (relacja rel1): przyrost 2000 MiB.*\[.*$t" "$gw_dir/mail" && [ ! -s "$gw_dir/state/known" ]; then
+        ok "growth-guard #A6: $c -- the alarm goes out, saying: $t"
+    else
+        bad "growth-guard #A6: $c" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -20)"
+    fi
+}
+gw_a6_cron "$GW_A6"
+printf 'tank/vm-105-disk-0\tlz4\nrep/tank/vm-105-disk-0\tlz4\ntank/share\tlz4\n' > "$gw_dir/ds"
+gw_vs 20000 "$GW_VS" "$GW_VK"
+gw_a6
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] \
+   && grep -q "znana przyczyna, bez alarmu: $GW_A6 (relacja rel1): przyrost 2000 MiB.*win-update -- werdykt źródła" "$gw_dir/out" \
+   && grep -q "$GW_A6.*werdykt źródła" "$gw_dir/state/known" && grep -qx 7005 "$gw_dir/state/seen" \
+   && [ "$(grep -c " zfsbackup-pve1@pve0 cat -- '/var/lib/zfs-growth-verdicts/verdicts.tsv'\$" "$gw_dir/ssh")" -eq 1 ] \
+   && grep -q -- "-o IdentitiesOnly=yes -i /k/id -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/k/kh -p 2222 .*BatchMode=yes.* zfsbackup-pve1@pve0 cat -- " "$gw_dir/ssh" \
+   && [ ! -s "$gw_dir/zbcalls" ] && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
+    ok "growth-guard #A6: the source proved win-update for its own VM disk -- no mail, a log line, state/known, seen; one cat with the relation's key, known_hosts and port, no guest here"
+else
+    bad "growth-guard #A6: proved" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -20)"
+fi
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|none|1|-|-|18000"
+gw_a6_alarm "the source's verdict none" 'werdykt źródła: brak znanej przyczyny w tej parze'
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|1000|-|18000"
+gw_a6_alarm "over the source's cap" 'werdykt źródła: TAK (win-update), ale przyrost tutaj ponad pułap 1000 MiB'
+gw_vs 20000 "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|40|18000"
+gw_a6_alarm "min_new 40, not measured" 'werdykt źródła: TAK (win-update), ale tutaj brak pomiaru nowych danych, wymagane co najmniej 40%'
+# On the source itself the name must be equal: the replica's rule (a name ending in /<name>)
+# would take another dataset's verdict here.
+gw_vs 20000 "$GW_VS" "7005|7004|vm-105-disk-0|known:win-update|1|4096|-|18000"
+gw_a6_alarm "a verdict of a dataset whose name is only a tail of this one" 'brak werdyktu źródła (strażnik źródła sprawdzał po tej migawce)'
+gw_vs 20000 "$GW_VS" "$GW_VK"
+gw_a6_alarm "ssh fails" 'brak werdyktu źródła: ssh: connect to host pve0 port 2222: Connection timed out' GW_CAT=fail255
+gw_a6_alarm "the whole file came, but ssh ended with 255" 'brak werdyktu źródła: client_loop: send disconnect: Broken pipe' GW_CAT=partial
+gw_a6_alarm "an empty answer with rc 0" 'brak werdyktu źródła: zły plik werdyktów źródła' GW_CAT=empty
+rm -f "$gw_dir/vsrc"
+gw_a6_alarm "the source has no file" 'brak werdyktu źródła: cat: .*No such file'
+# One run's wait, then the alarm.
+gw_vs $((GW_T + 10000)) "$GW_VS"
+gw_a6 GW_TOFF=$GW_T
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -q "czeka jeden bieg na werdykt źródła: $GW_A6" "$gw_dir/out" \
+   && grep -qx "7005	$((GW_T + 18000))" "$gw_dir/state/defer" && ! grep -qx 7005 "$gw_dir/state/seen"; then
+    ok "growth-guard #A6: no verdict, the source has not run since the snapshot -- the pair waits (defer, not seen, no mail)"
+else
+    bad "growth-guard #A6: wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
+fi
+gw_a6_keep() { GW_KEEP_STATE=1 gw_a6 GW_TOFF=$GW_T; }
+gw_a6_keep
+if [ "$gw_rc" -eq 1 ] && grep -q "$GW_A6 (relacja rel1): przyrost 2000 MiB.*brak werdyktu źródła (czekał jeden bieg)" "$gw_dir/mail" && grep -qx 7005 "$gw_dir/state/seen"; then
+    ok "growth-guard #A6: the next run still without a verdict -- the alarm, the pair seen"
+else
+    bad "growth-guard #A6: after the wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+# The source's disk and its replica here in one run: the same GUIDs. Both wait; the marker the
+# first one leaves must not read as "waited already" for the second. Then the verdict comes.
+gw_a6_cron "$GW_A6" "rep/tank/vm-105-disk-0"
+GW_A6DS="tank/vm-105-disk-0 rep/tank/vm-105-disk-0"
+gw_a6 GW_TOFF=$GW_T
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && [ "$(grep -c 'czeka jeden bieg na werdykt źródła: ' "$gw_dir/out")" -eq 2 ]; then
+    ok "growth-guard #A6: the source's disk and its replica here, no verdict yet -- both wait in the same run, no mail"
+else
+    bad "growth-guard #A6: disk and replica wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+gw_vs $((GW_T + 20000)) "$GW_VS" "7005|7004|tank/vm-105-disk-0|known:win-update|1|4096|-|$((GW_T + 18000))"
+gw_a6_keep
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && grep -q 'znana przyczyna, bez alarmu: ' "$gw_dir/out" && grep -qx 7005 "$gw_dir/state/seen"; then
+    ok "growth-guard #A6: the verdict came for the next run -- no mail for the disk or the replica"
+else
+    bad "growth-guard #A6: verdict after the wait" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -20)"
+fi
+# A file share on the source never gets a verdict: not asked, and the alarm is not delayed.
+gw_a6_cron "zfsbackup-pve1@pve0:tank/share"; GW_A6DS="tank/share"
+gw_vs $((GW_T + 10000)) "$GW_VS"
+gw_a6 GW_TOFF=$GW_T
+if [ "$gw_rc" -eq 1 ] && grep -q 'zfsbackup-pve1@pve0:tank/share (relacja rel1): przyrost 2000 MiB' "$gw_dir/mail" \
+   && ! grep -q 'cat -- ' "$gw_dir/ssh" && [ ! -s "$gw_dir/state/defer" ]; then
+    ok "growth-guard #A6: a file share on the source -- the alarm at once, no verdict asked, no wait"
+else
+    bad "growth-guard #A6: file share" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -20)"
+fi
+unset GW_A6DS; rm -f "$gw_dir/bin/ssh"
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 rm -rf "$gw_dir"
 
