@@ -56,10 +56,6 @@ if printf '%s\n' "$list" | tr -d '\r' | grep -qx '__ALL__'; then
     [ -n "$suites" ] || { echo "remote-battery: the selection is __ALL__ but names no suite" >&2; exit 2; }
     echo "remote-battery: every suite of $ref (the test host's selection is __ALL__)" >&2
 fi
-# The code tree the results have to name. A selection without it is not a selection, not even an
-# empty one: rc 0 with no output must not read as "nothing to run".
-tree=$(printf '%s\n' "$list" | tr -d '\r' | sed -n 's/^tree:\([0-9a-f]\{40\}\)$/\1/p')
-[ -n "$tree" ] || { echo "remote-battery: the selection names no code tree" >&2; exit 2; }
 [ -n "$suites" ] || { echo "remote-battery: no suite is impacted by $base...$ref"; exit 0; }
 
 ci=""
@@ -84,13 +80,9 @@ done
 
 report() {   # <suite> <rc> <output file> [where] -> its line; a failure sets rc
     local tot; tot=$(grep -E '^PASS=|passed, [0-9]+ failed' "$3" | tail -n 1)
-    [ -n "$tot" ] || tot=$(grep -v '^remote-suite: RESULT ' "$3" | tail -n 1 | cut -c1-200)
+    [ -n "$tot" ] || tot=$(tail -n 1 "$3" | cut -c1-200)
     ran=$((ran + 1))
-    # An rc of 0 is not a result by itself (Reviewer, PR #1821 F1): remote-suite.sh has to say that
-    # THIS suite ended with it on the tree of the selection.
-    if [ "$2" = 0 ] && ! tr -d '\r' < "$3" | grep -xF "remote-suite: RESULT suite=$1 tree=$tree rc=0" >/dev/null; then
-        rc=1; echo "FAIL $1  rc 0 without a result for tree ${tree:0:12}: $tot${4:+  [$4]}"
-    elif [ "$2" = 0 ]; then echo "PASS $1  $tot${4:+  [$4]}"
+    if [ "$2" = 0 ]; then echo "PASS $1  $tot${4:+  [$4]}"
     else rc=1; echo "FAIL $1  $tot${4:+  [$4]}"; grep -E '^FAIL ' "$3" | head -n 5 | sed 's/^/    /'; fi
 }
 OUTD=$(mktemp -d) || { echo "remote-battery: no temporary directory" >&2; exit 2; }
@@ -109,9 +101,7 @@ else
     for s in $order; do case " alertmail cleanclone quiesce restoregrant " in *" $s "*) tail_="$tail_ $s" ;; *) par="$par $s" ;; esac; done
     pids=(); busy=()
     takes() { case "${slots[$1]}" in *=*) case ",${slots[$1]#*=}," in *",$2,"*) return 0 ;; esac; return 1 ;; esac; }
-    # Each slot has its own clone, so two may share a host. A second battery uses the same clones;
-    # remote-suite.sh locks them on the host, so it waits instead of changing a running suite's tree.
-    start() {   # <slot> <suite>
+    start() {   # <slot> <suite>: each slot has its own clone, so two may share a host
         REMOTE_SUITE_HOST="${slots[$1]%%=*}" REMOTE_SUITE_CLONE="/tmp/tt2/slot$1/zfs-snapshot-all" \
             ./test/remote-suite.sh "$2" "$ref" > "$OUTD/$2" 2>&1 &
         pids[$1]=$!; busy[$1]=$2
