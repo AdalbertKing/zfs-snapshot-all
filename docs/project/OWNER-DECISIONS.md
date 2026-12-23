@@ -1220,3 +1220,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-23 -- strażnik przyrostu: lista zmienionych plików w mailu (#D14, A7 część 1)
 
 Słowo właściciela 23.12: „Tak, zacznij część 1 #D14” (kod, testy, recenzja, wydanie po `APPROVED`). Lista tylko informuje: o niczym nie decyduje i żadnego alarmu nie wstrzymuje. Część 2 (rozpoznanie kopii obrazu Windows) czeka na osobną zgodę na ryzyko szczątkowe.
+
+## 2026-12-23 -- wydanie 1.0.79 (REV-20261223-B44)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B44 runda 2 (#1822). Wydanie niesie #D14 część 1: mail z alarmem strażnika przyrostu o datasecie plikowym podaje, co się zmieniło. Część 2 nie wchodzi w to wydanie. Wdrożenie na produkcję: cron aktualizacji hostów.

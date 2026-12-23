@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.79] — 2026-12-23
+
 ### Growth guard: the alarm of a file dataset says what changed (#D14, part 1)
 
 - The alarm mail now lists, for a mounted file dataset of this host (a container, a file share), how
