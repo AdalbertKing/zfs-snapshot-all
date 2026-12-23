@@ -1188,7 +1188,7 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             if [ "$PLAN" -eq 1 ]; then echo "$line -- ALARM"; else alarms="$alarms
   $line"; alarm_guids="$alarm_guids $bg"
                 # A7 part 1: the pair for the list of changed files; only this host's datasets.
-                [ -n "$uh" ] || printf '%s\t%s\t%s\n' "$dsn" "$(awk -F'\t' -v g="$bpg" '($2 "") == (g "") { print $1; exit }' "$WORK/s")" "$bn" >> "$WORK/al"
+                [ -n "$uh" ] || printf '%s\t%s\t%s\n' "$dsn" "$(awk -F'\t' -v g="$bpg" '($2 "") == (g "") { print $1; f = 1; exit } END { if (!f) print "-" }' "$WORK/s")" "$bn" >> "$WORK/al"
                 # U172: alarm ze źródła -- temat mówi, które źródło, dataset i relacja.
                 if [ -n "$uh" ]; then nrem=$((nrem + 1)); [ -n "$asub" ] || asub="$ds${lbl:+ (relacja $lbl)}"; fi; fi
         else
