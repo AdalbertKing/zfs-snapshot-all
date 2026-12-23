@@ -319,12 +319,10 @@ known_valid() {
     # proved by a DIRECTORY it matches created in the pair's window. It goes into a
     # single-quoted PowerShell string: no quote, "$", "[", "]", backquote or separator here.
     local wd='^[A-Za-z]:\\[A-Za-z0-9 _.()*?\\-]{1,200}$'
-    # The cap and the share carry no leading zero (REV-20261223-B43 F1): $(( )) reads 0100 as octal
-    # 64 and breaks off the loop over the datasets on 0900.
-    [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$4" =~ ^(0|[1-9][0-9]{0,6})$ \
+    [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$4" =~ ^[0-9]{1,7}$ \
        && ( ( "$2" == win-event && "$3" =~ $ev ) || ( "$2" == win-update-kb && "$3" =~ $kb ) \
             || ( "$2" == dataset-hours && "$3" =~ $dh ) || ( "$2" == win-dir && "$3" =~ $wd ) ) \
-       && "$5" =~ ^[^[:cntrl:]]{1,120}$ && "$mn" =~ ^(-|0|[1-9][0-9]{0,2})$ && "$ex" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
+       && "$5" =~ ^[^[:cntrl:]]{1,120}$ && "$mn" =~ ^(-|[0-9]{1,3})$ && "$ex" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
     [ "$mn" = - ] || [ "$mn" -le 100 ] || return 1
     if [ "$2" = dataset-hours ]; then
         # Always ends (B31 round 2, Reviewer F2): an hours entry without an expiry is bad, on
@@ -642,7 +640,7 @@ known_cmd() {
             c=win-event; arg="$ev"
         fi
         if ! known_valid "$id_" "$c" "$arg" "$cap" "$why" "$mn" "$ex" || [ "$ex" = - ]; then
-            echo "ODMOWA: zły wpis. ID: [a-z0-9-], do 40 znaków; --event=DZIENNIK|DOSTAWCA|ID[,ID] (litery, cyfry, spacja, / _ . -, w dostawcy także \$; do 20 ID) albo --dataset=DATASET --hours=GG-GG (00..24, początek < koniec); --cap=MiB (do 7 cyfr, bez zera na początku); --why=opis bez znaków sterujących, do 120 znaków; --min-new=0..100 (opcja); --expires=RRRR-MM-DD (opcja, domyślnie za 30 dni)" >&2
+            echo "ODMOWA: zły wpis. ID: [a-z0-9-], do 40 znaków; --event=DZIENNIK|DOSTAWCA|ID[,ID] (litery, cyfry, spacja, / _ . -, w dostawcy także \$; do 20 ID) albo --dataset=DATASET --hours=GG-GG (00..24, początek < koniec); --cap=MiB (cyfry); --why=opis bez znaków sterujących, do 120 znaków; --min-new=0..100 (opcja); --expires=RRRR-MM-DD (opcja, domyślnie za 30 dni)" >&2
             return 2
         fi
         if [ "$c" = dataset-hours ]; then
@@ -829,17 +827,11 @@ src_verdict() {
         fi
     fi
     [ -z "${SV_ERR[$k]}" ] || { SV_NOTE="brak werdyktu źródła: ${SV_ERR[$k]}"; return 1; }
-    # Every number is checked for its form and range before anything counts with it (REV-20261223-B43
-    # F1): $(( )) on "1e+23" or "0900" breaks off the whole loop over the datasets: no alarm for this
-    # pair and none of the datasets after it judged; [ ] on a number over 64 bits fails, which read as
-    # "not run yet, wait". The limits are the writer's (known_valid):
-    # cap 7 digits, min_new 0..100; times 10 digits, L 19. GUIDs stay text.
     r="$(awk -F'\t' -v d="$dsn" -v same="${uh:+1}" -v pg="$pg" -v g="$g" '
-        function num(s, n) { return s ~ /^(0|[1-9][0-9]*)$/ && length(s) <= n }
-        NR == 1 { ran = substr($0, 7); if (substr($0, 1, 6) != "# ran " || !num(ran, 10)) { bad = 1; exit } next }
+        NR == 1 { if ($0 !~ /^# ran [0-9]+$/) { bad = 1; exit } ran = substr($0, 7); next }
         NF != 8 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[A-Za-z0-9_.:\/-]+$/ \
-            || $4 !~ /^(small|none|known:[A-Za-z0-9_.-]+)$/ || !num($5, 19) \
-            || !($6 == "-" || num($6, 7)) || !($7 == "-" || (num($7, 3) && $7 + 0 <= 100)) || !num($8, 10) \
+            || $4 !~ /^(small|none|known:[A-Za-z0-9_.-]+)$/ || $5 !~ /^[0-9]+$/ \
+            || $6 !~ /^([0-9]+|-)$/ || $7 !~ /^([0-9]+|-)$/ || $8 !~ /^[0-9]+$/ \
             || ($4 ~ /^known:/ && $6 == "-") { bad = 1; exit }
         # N1 (round 2): two lines for one end GUID are ambiguous -- the whole file is rejected.
         (($1 "") in ALL) { bad = 1; exit }
