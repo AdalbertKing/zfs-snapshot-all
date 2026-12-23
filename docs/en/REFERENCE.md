@@ -1581,8 +1581,10 @@ that share, or with the share not measured, the guest is not asked. In every oth
 as before, and its line says what was checked and why it proved nothing. The reasons are: no
 agent, no event, over the cap, too little new data, the share of new data not measured, not Windows, the VM not running here, not a
 disk of that VM, an expired local entry, a bad line, or the file missing or not trusted. A remote
-entry (a "snapshots on the source only" relationship) is checked only against this host's hours
-entries named `ACCOUNT@HOST:DATASET`, as `pairs.tsv` names it; no guest is asked. `--plan` shows the same.
+entry (a "snapshots on the source only" relationship) is checked here only against this host's hours
+entries named `ACCOUNT@HOST:DATASET`, as `pairs.tsv` names it; no guest is asked. When such a
+dataset is a VM disk (`vm-<id>-disk-<n>`), the guard then asks for its source's verdict (below).
+`--plan` shows the same.
 
 A replica on a collector (a zvol `vm-<id>-disk-<n>` that is no VM's disk here) is judged by its
 source (REV-20261216-B30). Each run, with or without a config, the guard on a host judges the
@@ -1601,6 +1603,12 @@ Otherwise the alarm goes out, and its line names the reason: `werdykt źródła:
 `brak werdyktu źródła: ...`. When the source has no verdict yet and has not run since the end
 snapshot, the pair waits one run (`growth-guard/defer`), then alarms; a pair whose end snapshot
 is older than 2 days alarms at once. Two lines for one end snapshot make the source file bad.
+
+A VM disk of a "snapshots on the source only" relationship follows the same rules (#A6). The
+guard reads the source's file over ssh with the options of that relationship's retention line
+(account, key, host-key checking, port), and the dataset name must be exactly the same. Any other
+dataset of such a source (a container, a file share) never has a verdict: its pair is not asked
+about, and unless an hours entry covers it, it alarms at once.
 
 Every judged pair of at least `min_mib` adds one line to
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (the last 20000 kept). The columns are: run

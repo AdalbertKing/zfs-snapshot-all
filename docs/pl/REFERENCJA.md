@@ -1600,9 +1600,10 @@ na prawdziwym ataku. Przy mniejszym udziale albo bez pomiaru gościa się nie py
 alarm idzie jak dotąd. Jego linia mówi, co sprawdzono i czemu niczego to nie dowiodło. Możliwe
 powody: brak agenta, brak zdarzenia, ponad pułap, za mało nowych danych, brak pomiaru nowych danych, nie Windows, VM nie
 działa tutaj, to nie dysk tej VM, wygasły wpis lokalny, zła linia, brak pliku lub plik
-niezaufany. Zdalny wpis (relacja „tylko migawki na źródle”) jest sprawdzany tylko z wpisami
-godzin tego hosta o nazwie `KONTO@HOST:DATASET`, takiej jak w `pairs.tsv`; gość nie jest pytany. `--plan`
-pokazuje to samo.
+niezaufany. Zdalny wpis (relacja „tylko migawki na źródle”) jest tu sprawdzany tylko z wpisami
+godzin tego hosta o nazwie `KONTO@HOST:DATASET`, takiej jak w `pairs.tsv`; gość nie jest pytany.
+Gdy taki dataset jest dyskiem VM (`vm-<id>-disk-<n>`), strażnik pyta potem o werdykt jego źródła
+(niżej). `--plan` pokazuje to samo.
 
 Replikę na kolektorze (zvol `vm-<id>-disk-<n>`, który nie jest tu dyskiem żadnej VM) ocenia jej
 źródło (REV-20261216-B30). W każdym biegu, z configiem albo bez, strażnik hosta ocenia dyski
@@ -1625,6 +1626,11 @@ W przeciwnym razie idzie alarm, a jego linia podaje powód: `werdykt źródła: 
 `brak werdyktu źródła: ...`. Gdy źródło nie ma jeszcze werdyktu i nie biegło od końcowej
 migawki, para czeka jeden bieg (`growth-guard/defer`), potem idzie alarm; para, której końcowa
 migawka ma ponad 2 dni, alarmuje od razu. Dwie linie dla jednej migawki końcowej psują plik źródła.
+
+Dysk VM z relacji „tylko migawki na źródle” podlega tym samym zasadom (#A6). Strażnik czyta plik
+źródła przez ssh z opcjami linii retencji tej relacji (konto, klucz, sprawdzanie klucza hosta,
+port), a nazwa datasetu musi być dokładnie ta sama. Inny dataset takiego źródła (kontener, udział
+plikowy) nigdy nie ma werdyktu: strażnik o niego nie pyta, a jego para, jeśli nie obejmuje jej wpis godzin, alarmuje od razu.
 
 Każda oceniona para o przyroście co najmniej `min_mib` dopisuje jedną linię do
 `/var/lib/zfs-snapshot-all/growth-guard/pairs.tsv` (zostaje ostatnie 20000). Kolumny: bieg

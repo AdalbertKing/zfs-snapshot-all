@@ -31,8 +31,9 @@
 # dziennik zdarzeń gościa przez agenta QEMU w oknie pary. Potwierdzona i przyrost poniżej
 # pułapu tej przyczyny = bez maila, linia w logu i w $STATE/known. Każdy inny wynik = alarm
 # jak dotąd, z dopiskiem, co sprawdzono. Zvol musi być dyskiem tej VM (pvesm path): replika
-# na kolektorze nie jest, więc tam bez sprawdzania; zdalne wpisy (U172) też bez -- dla nich
-# tylko lokalne okna godzin pod nazwą konto@host:dataset (#M2).
+# na kolektorze nie jest, więc tam kolektor czyta werdykt strażnika źródła (B30); tak samo dla
+# zdalnego wpisu (U172) będącego dyskiem VM (#A6), po lokalnych oknach godzin pod nazwą
+# konto@host:dataset (#M2).
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -747,7 +748,7 @@ known_cmd() {
             echo "  $id_ ($src, $why${ex:+$([ "$ex" != - ] && echo ", ważny do $ex")}): $v"
         done < "$WORK/kl"
         if [ "$rem" -eq 1 ]; then
-            echo "dataset źródła zdalnego: znane przyczyny zdarzeń Windows sprawdza strażnik na źródle, tu tylko okna godzin"
+            echo "dataset źródła zdalnego: znane przyczyny zdarzeń Windows sprawdza strażnik na źródle, tu tylko okna godzin (dysk VM: przed alarmem strażnik czyta werdykt źródła)"
             echo "okno godzin dla datasetu: zfs-backup.sh growth-known add ID --dataset=$dsn --hours=GG-GG --cap=MiB --why='opis' [--expires=RRRR-MM-DD]"
             [ "$n" -gt 0 ]; return $?
         fi
@@ -785,30 +786,48 @@ if [ -n "$MODE" ]; then ( known_cmd "$@" ); exit $?; fi
 # once per dataset and run. Snapshot GUIDs survive send/receive, so the pair is the chain of the
 # source's pairs from the end GUID back to the start GUID, each of the same dataset (the replica
 # name ends in /<source name>).
+# With a 7th argument, <account@host> (#A6, owner 2026-12-23): the dataset lives on that source
+# itself. The file is read with the ssh options of the relation's own line (SSHO, set by
+# use_src for this dataset: account, key, host-key checking), and the names must be equal.
+# The caller keeps other datasets out: only VM disks ever get a verdict.
 #   0: every link small or known, at least one known, L under the least cap and the share of new
 #      data at least the largest min_new -> SV_WHY;
 #   2: no verdict for the end GUID, the source has not run since the end snapshot, and this pair
 #      did not wait yet -> it waits one run ($STATE/defer, not seen);
 #   1: alarm, SV_NOTE says why (no relationship, no answer, a bad line, a broken chain, "none").
+# Only markers of EARLIER runs count as a wait ($WORK/defer0, copied before the loop): one source
+# pair can be judged twice in a run, as the source's dataset and as its replica here (same GUIDs).
 declare -A SV_FILE=() SV_ERR=()
+# The source's own file, at its fixed place (GROWTH_VERDICTS_FILE in zfs-backup.sh); this host's
+# ZFS_GROWTH_VERDICTS says nothing about it.
+SRC_VERDICTS=/var/lib/zfs-growth-verdicts/verdicts.tsv
 src_verdict() {
-    local dsn="$1" pg="$2" g="$3" L="$4" dlr="$5" t1="$6" f x r st ran cap mn ids p
+    local dsn="$1" pg="$2" g="$3" L="$4" dlr="$5" t1="$6" uh="${7:-}" k f x r st ran cap mn ids p
     SV_WHY=""; SV_NOTE=""
-    if [ -z "${SV_FILE[$dsn]+x}" ]; then
-        f="$WORK/sv.${#SV_FILE[@]}"; SV_FILE[$dsn]="$f"; SV_ERR[$dsn]=""; : > "$f"
-        # zfs-backup.sh runs as root and sources its lib-*.sh: all of them must be trusted.
-        trusted_path "$BACKUP" || SV_ERR[$dsn]="nie ufam $BACKUP"
-        for x in "$(dirname "$BACKUP")"/lib-*.sh; do
-            [ -z "${SV_ERR[$dsn]}" ] && [ -e "$x" ] || continue
-            trusted_path "$x" || SV_ERR[$dsn]="nie ufam $x"
-        done
-        if [ -z "${SV_ERR[$dsn]}" ] && ! timeout 120 bash "$BACKUP" growth-verdicts "$dsn" > "$f" 2> "$WORK/sv.err" < /dev/null; then
-            x="$(grep -v '^[[:space:]]*$' "$WORK/sv.err" | tail -1 | tr -c '[:print:]' ' ' | cut -c1-200)"
-            SV_ERR[$dsn]="${x:-zfs-backup growth-verdicts nie odpowiedział}"
+    # The same dataset name can be a replica here and a disk on a source: one answer for each.
+    k="${uh:+$uh:}$dsn"
+    if [ -z "${SV_FILE[$k]+x}" ]; then
+        f="$WORK/sv.${#SV_FILE[@]}"; SV_FILE[$k]="$f"; SV_ERR[$k]=""; : > "$f"
+        if [ -n "$uh" ]; then
+            if ! timeout 120 ssh -n "${SSHO[@]}" "$uh" "cat -- '$SRC_VERDICTS'" > "$f" 2> "$WORK/sv.err"; then
+                x="$(grep -v '^[[:space:]]*$' "$WORK/sv.err" | tail -1 | tr -c '[:print:]' ' ' | cut -c1-200)"
+                SV_ERR[$k]="${x:-źródło $uh nie odpowiedziało}"
+            fi
+        else
+            # zfs-backup.sh runs as root and sources its lib-*.sh: all of them must be trusted.
+            trusted_path "$BACKUP" || SV_ERR[$k]="nie ufam $BACKUP"
+            for x in "$(dirname "$BACKUP")"/lib-*.sh; do
+                [ -z "${SV_ERR[$k]}" ] && [ -e "$x" ] || continue
+                trusted_path "$x" || SV_ERR[$k]="nie ufam $x"
+            done
+            if [ -z "${SV_ERR[$k]}" ] && ! timeout 120 bash "$BACKUP" growth-verdicts "$dsn" > "$f" 2> "$WORK/sv.err" < /dev/null; then
+                x="$(grep -v '^[[:space:]]*$' "$WORK/sv.err" | tail -1 | tr -c '[:print:]' ' ' | cut -c1-200)"
+                SV_ERR[$k]="${x:-zfs-backup growth-verdicts nie odpowiedział}"
+            fi
         fi
     fi
-    [ -z "${SV_ERR[$dsn]}" ] || { SV_NOTE="brak werdyktu źródła: ${SV_ERR[$dsn]}"; return 1; }
-    r="$(awk -F'\t' -v d="$dsn" -v pg="$pg" -v g="$g" '
+    [ -z "${SV_ERR[$k]}" ] || { SV_NOTE="brak werdyktu źródła: ${SV_ERR[$k]}"; return 1; }
+    r="$(awk -F'\t' -v d="$dsn" -v same="${uh:+1}" -v pg="$pg" -v g="$g" '
         NR == 1 { if ($0 !~ /^# ran [0-9]+$/) { bad = 1; exit } ran = substr($0, 7); next }
         NF != 8 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[A-Za-z0-9_.:\/-]+$/ \
             || $4 !~ /^(small|none|known:[A-Za-z0-9_.-]+)$/ || $5 !~ /^[0-9]+$/ \
@@ -817,7 +836,7 @@ src_verdict() {
         # N1 (round 2): two lines for one end GUID are ambiguous -- the whole file is rejected.
         (($1 "") in ALL) { bad = 1; exit }
         { ALL[$1 ""] = 1 }
-        length(d) > length($3) && substr(d, length(d) - length($3)) == "/" $3 { S[$1] = $2; V[$1] = $4; CP[$1] = $6; MN[$1] = $7 }
+        same ? ($3 == d) : (length(d) > length($3) && substr(d, length(d) - length($3)) == "/" $3) { S[$1] = $2; V[$1] = $4; CP[$1] = $6; MN[$1] = $7 }
         END {
             if (bad || ran == "") { print "bad"; exit }
             cur = g; k = 0; cap = -1; mn = -1; known = 0; ids = ""
@@ -836,7 +855,7 @@ src_verdict() {
             }
             if (!known) { print "small\t" ran; exit }
             print "known\t" ran "\t" cap "\t" mn "\t" ids
-        }' "${SV_FILE[$dsn]}")"
+        }' "${SV_FILE[$k]}")"
     IFS=$'\t' read -r st ran cap mn ids <<< "$r"
     case "$st" in
         known)
@@ -852,7 +871,7 @@ src_verdict() {
         none|small) SV_NOTE="werdykt źródła: brak znanej przyczyny w tej parze"; return 1 ;;
         missing)
             if [ "$ran" -ge "$t1" ]; then SV_NOTE="brak werdyktu źródła (strażnik źródła sprawdzał po tej migawce)"; return 1; fi
-            if awk -F'\t' -v k="$g" '($1 "") == (k "") { f = 1; exit } END { exit !f }' "$STATE/defer" 2>/dev/null; then
+            if awk -F'\t' -v k="$g" '($1 "") == (k "") { f = 1; exit } END { exit !f }' "$WORK/defer0" 2>/dev/null; then
                 SV_NOTE="brak werdyktu źródła (czekał jeden bieg)"; return 1
             fi
             # The same age rule that removes a wait marker forces the alarm: a pair older than
@@ -931,6 +950,7 @@ DEFER_MAX=172800   # B30: the source's verdict is waited for only while the end 
 vec() { [ "$PLAN" -eq 1 ] || [ "$L" -lt $((MINMIB * 1048576)) ] || printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$RUN0" "$ds" "$bn" "$t0" "$t1" "$L" "$C" "$rate" "$med" "${dlr:--}" "$1" "${KC_NOTE:--}" >> "$STATE/pairs.tsv" 2>/dev/null; }
 alarms=""; alarm_guids=""; nds=0; asub=""; nrem=0
+cat "$STATE/defer" > "$WORK/defer0" 2>/dev/null   # the waits of earlier runs (src_verdict)
 win=$((DAYS * 86400))
 while IFS=$'\t' read -r dsn comp uh so lbl; do
     [ -n "$dsn" ] || continue
@@ -1014,17 +1034,22 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
         esac
         shown=1
         KC_WHY=""; KC_NOTE=""; KC_NOVM=0; sv=1
-        if [ "$hot" -eq 1 ] && [ -z "$uh" ]; then
-            if known_check "$dsn" "$t0" "$t1" "$L" "$dlr"; then sv=0
-            elif [ "$KC_NOVM" -eq 1 ]; then
-                # B30: no VM disk here -- a replica; its source's guard may have judged it.
-                src_verdict "$dsn" "$bpg" "$bg" "$L" "$dlr" "$t1"; sv=$?
-                case "$sv" in 0) KC_WHY="$SV_WHY" ;; *) KC_NOTE="${KC_NOTE:+$KC_NOTE; }$SV_NOTE" ;; esac
+        if [ "$hot" -eq 1 ]; then
+            # $ds is $dsn for a local dataset. #M2 (owner 2026-12-21): a remote source's dataset
+            # goes under the name pairs.tsv gives it (ACCOUNT@HOST:DATASET): this host's hours
+            # entries only, no guest is asked.
+            if known_check "$ds" "$t0" "$t1" "$L" "$dlr"; then sv=0
+            else
+                # Is there a source whose guard may have judged it? B30: a zvol that is no VM disk
+                # here -- a replica. #A6 (owner 2026-12-23): a VM disk on a remote source ("snapshots
+                # on the source only"). Any other dataset has no verdict and must not wait for one.
+                askv=$KC_NOVM
+                [ -n "$uh" ] && [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] && askv=1
+                if [ "$askv" -eq 1 ]; then
+                    src_verdict "$dsn" "$bpg" "$bg" "$L" "$dlr" "$t1" "$uh"; sv=$?
+                    case "$sv" in 0) KC_WHY="$SV_WHY" ;; *) KC_NOTE="${KC_NOTE:+$KC_NOTE; }$SV_NOTE" ;; esac
+                fi
             fi
-        elif [ "$hot" -eq 1 ]; then
-            # #M2 (owner 2026-12-21): a remote source's dataset -- this host's hours entries
-            # under the name pairs.tsv gives it (ACCOUNT@HOST:DATASET); no guest is asked.
-            known_check "$ds" "$t0" "$t1" "$L" "$dlr" && sv=0
         fi
         if [ "$sv" -eq 2 ]; then
             # Owner 2026-12-16 "Tak, 1 bieg": not seen, so the next run judges it again.

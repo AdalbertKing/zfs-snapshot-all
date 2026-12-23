@@ -1204,3 +1204,7 @@ Drugi test zimnego startu (B17): sesja znalazła oba blokery recenzenta i raz u�
 ## 2026-12-22 -- wydanie 1.0.77 (REV-20261222-B42)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B42 runda 2 (#1810). Wydanie niesie #Z20261222-2: strażnik pojemności chroni bazę każdego dysku wymiennej repliki, a dysku nie wycofuje się w trakcie kopii. Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa. Redukcja opcji replik (#1809) to osobny etap po tym wydaniu.
+
+## 2026-12-23 -- strażnik przyrostu: werdykt źródła także dla relacji „tylko migawki na źródle” (#A6)
+
+Słowo właściciela 23.12: „Tak, zacznij #A6” (kod, testy, recenzja, wydanie po `APPROVED`). Kolektor przed alarmem o dysku VM na zdalnym źródle czyta werdykt strażnika tego źródła, kontem i kluczem relacji, na zasadach B30. Brak odpowiedzi albo werdyktu = alarm jak dotąd; gdy strażnik źródła nie biegł jeszcze od tej migawki, para czeka najpierw jeden bieg. Progi strażnika bez zmian.

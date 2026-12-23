@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Growth guard: a remote source's own verdict stops a false alarm (#A6)
+
+- With a "snapshots on the source only" relationship, the collector alarmed on a VM disk's growth
+  even when the source's guard had already proved the cause (a Windows or Edge update). It now
+  reads the source's verdict first, by the rules used for replicas since 1.0.68: a proved
+  cause under its cap means no mail and a log line.
+- No verdict, no answer from the source, or growth over the cap: the alarm goes out as before, and
+  its line says why. When the source's guard has not run since the snapshot, the pair waits one run.
+- The source needs `[growth] alert = on`, or it writes no verdicts. A container or a file share is
+  not asked about: as before, only an hours entry of this host can stop its alarm.
+
 ## [1.0.77] — 2026-12-22
 
 ### Capacity guard: every replica, every disk (#Z20261222-2)
