@@ -1209,6 +1209,10 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 
 Słowo właściciela 23.12: „Tak, zacznij #A6” (kod, testy, recenzja, wydanie po `APPROVED`). Kolektor przed alarmem o dysku VM na zdalnym źródle czyta werdykt strażnika tego źródła, kontem i kluczem relacji, na zasadach B30. Brak odpowiedzi albo werdyktu = alarm jak dotąd; gdy strażnik źródła nie biegł jeszcze od tej migawki, para czeka najpierw jeden bieg. Progi strażnika bez zmian.
 
+## 2026-12-23 -- strażnik przyrostu: kopia obrazu Windows na udziale plików (#D14, projekt A7)
+
+Słowo właściciela 23.12: „warto strażnika nauczyć odporności na ten proces”; kolejność: „Wpierw strażnik przyrostu” (przed etapem A1 z #1809); „Tak, przygotuj projekt #D14 teraz”. Najpierw projekt dla recenzenta (A7, sprawdzenie w PR na notatkę ANSWER-NEEDED), bez kodu. Pytanie S8 o ryzyko szczątkowe (zaszyfrowanie samego środka obrazu kopii) czeka na właściciela, po odpowiedzi recenzenta.
+
 ## 2026-12-23 -- wydanie 1.0.78 (REV-20261223-B43)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B43 runda 2 (#1816). Wydanie niesie #A6: kolektor przed alarmem o dysku VM na zdalnym źródle czyta werdykt strażnika tego źródła, a uszkodzona liczba w werdykcie nie gubi już alarmu. Wdrożenie na produkcję: przez cron aktualizacji hostów; zmiany na hostach poza nim wymagają osobnego słowa.
