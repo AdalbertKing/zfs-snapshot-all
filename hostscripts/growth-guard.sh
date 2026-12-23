@@ -832,8 +832,8 @@ src_verdict() {
     # Every number is checked for its form and range before anything counts with it (REV-20261223-B43
     # F1): $(( )) on "1e+23" or "0900" breaks off the whole loop over the datasets: no alarm for this
     # pair and none of the datasets after it judged; [ ] on a number over 64 bits fails, which read as
-    # "not run yet, wait". The limits are the writer's (known_valid):
-    # cap 7 digits, min_new 0..100; times 10 digits, L 19. GUIDs stay text.
+    # "not run yet, wait". Cap up to 7 digits and min_new 0..100 as in known_valid; times up to 10
+    # digits; L up to 19 (nothing here counts with the file's L). GUIDs stay text.
     r="$(awk -F'\t' -v d="$dsn" -v same="${uh:+1}" -v pg="$pg" -v g="$g" '
         function num(s, n) { return s ~ /^(0|[1-9][0-9]*)$/ && length(s) <= n }
         NR == 1 { ran = substr($0, 7); if (substr($0, 1, 6) != "# ran " || !num(ran, 10)) { bad = 1; exit } next }
