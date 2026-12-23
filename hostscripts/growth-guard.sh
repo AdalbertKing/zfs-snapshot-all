@@ -108,7 +108,7 @@ alert() {   # <temat> <treść>
     return 1     # alarm pary nie jest zapisany jako oceniony -- następny bieg spróbuje znowu
 }
 in_range() {   # <wartość> <min> <max>
-    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    case "$1" in ''|*[!0-9]*|0?*) return 1 ;; esac   # 0?*: $(( )) takes 0100 for octal, 0900 breaks it (B43 F1)
     [ "${#1}" -le 9 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
 }
 

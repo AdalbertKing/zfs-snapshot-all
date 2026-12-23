@@ -63,6 +63,8 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 
 - To jest lista właściciela (WORKFLOW S4.3): nowe pozycje tylko tutaj, jedna linia każda. Starszy backlog
   trybu FINISZ (10.2026): `docs/project/FINISZ-BACKLOG.md`.
+- Strażnik przyrostu czyta plik werdyktów źródła bez sprawdzenia, kto jest jego właścicielem i kto może go
+  zapisać (REV-20261223-B43 N1); źródło sprawdza to przy zapisie.
 - Strażnik pojemności liczy dataset wyłączony z repliki przez `-X` jako jej źródło: nie ma on kotwicy, więc strażnik nic
   w nim nie usuwa; przy replice wymiennej alert radzi włożyć dysk, co nie pomoże (REV-20261222-B42, z kodu).
 - Dwie repliki na jednym dysku wymiennym: wycofanie dysku z jednej usuwa na wspólnych źródłach także kotwice drugiej

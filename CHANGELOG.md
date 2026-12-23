@@ -20,7 +20,8 @@ when they change how the tool is used.
   replicas, since 1.0.68). Before, that dataset's alarm was lost and the datasets after it were not
   checked in that run. Now the file counts as bad, the alarm goes out and the check goes on.
 - A cap or a `--min-new` with a leading zero (`0900`) is refused by `growth-known add` and skipped
-  as a bad line in the file. Such a cap could break off the check or be read as another number.
+  as a bad line in the file. Such a cap could break off the check or be read as another number. A
+  `[growth]` number with a leading zero is now reported as a bad setting, for the same reason.
 
 ## [1.0.77] — 2026-12-22
 

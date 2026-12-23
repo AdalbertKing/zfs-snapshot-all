@@ -3936,7 +3936,8 @@ else
 fi
 gw_data 2000 2000
 for gw_b in "ZFS_GROWTH_FACTOR=1:factor='1'" "ZFS_GROWTH_MIN_MIB=0:min_mib='0'" "ZFS_GROWTH_MAX_RATIO_PCT=99:max_ratio_pct='99'" \
-            "ZFS_GROWTH_DAYS=1:days='1'" "ZFS_GROWTH_FACTOR=x:factor='x'" "ZFS_GROWTH_ALERT=ON:alert = 'ON'"; do
+            "ZFS_GROWTH_DAYS=1:days='1'" "ZFS_GROWTH_FACTOR=x:factor='x'" "ZFS_GROWTH_ALERT=ON:alert = 'ON'" \
+            "ZFS_GROWTH_MIN_MIB=0900:min_mib='0900'" "ZFS_GROWTH_FACTOR=05:factor='05'"; do   # B43 F1: a leading zero
     gw_v="${gw_b%%:*}"; gw_t="${gw_b#*:}"
     ( export GW_ENV_KEEP=1 "$gw_v"; gw_run on ); gw_rc=$?
     if [ "$gw_rc" -eq 1 ] && [ ! -s "$gw_dir/calls" ] && grep -qF "$gw_t" "$gw_dir/mail"; then
