@@ -34,8 +34,6 @@
 # na kolektorze nie jest, więc tam kolektor czyta werdykt strażnika źródła (B30); tak samo dla
 # zdalnego wpisu (U172) będącego dyskiem VM (#A6), po lokalnych oknach godzin pod nazwą
 # konto@host:dataset (#M2).
-# A7 część 1 (#D14, właściciel 2026-12-23): mail o datasecie plikowym tego hosta podaje też, co się
-# zmieniło (`zfs diff` pary). Tylko informacja: o niczym nie decyduje i nie wstrzymuje alarmu.
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -949,106 +947,6 @@ src_write() {
     fi
 }
 
-# ---- A7 part 1 (#D14, owner 2026-12-23): what changed, in the alarm of a file dataset --------
-# Evidence only: it is read after every dataset has been judged, and no result of it stops, changes
-# or silences an alarm. One limit for the whole run (CHG_SECS, at most CHG_PAIRS pairs), whatever
-# the number of alarms. It runs in the background, because a zfs stuck in the kernel dies of no
-# signal: changes_wait gives up on it, and it holds neither the run's lock (fd 9) nor the mail.
-CHG_SECS=60; CHG_PAIRS=10; CHG_LINES=200000
-in_range "${ZFS_GROWTH_DIFF_SECS:-}" 1 600 && CHG_SECS="$ZFS_GROWTH_DIFF_SECS"   # the suite shortens it
-: > "$WORK/al"   # dataset, start snapshot, end snapshot: this host's alarm pairs
-# changes_one <dataset> <start snapshot> <end snapshot> <seconds> -> one line of text; nothing for
-# a zvol. Names come from users of the share: they are data in awk, never in a shell word; control
-# and direction characters are taken out, and the length is cut.
-changes_one() {
-    local p t m mp st rcd why="" k v w top="" ext="" n=0 c=0 d=0 r=0 o=0 bad=0 over=0
-    p="$(timeout "$4" zfs list -H -o type,mounted,mountpoint "$1" 2>/dev/null)" || { echo "lista zmian: brak (zfs list nie podał typu datasetu)"; return; }
-    IFS=$'\t' read -r t m mp <<< "$p"
-    [ "$t" != volume ] || return 0
-    [ "$t" = filesystem ] || { echo "lista zmian: brak (nieznany typ datasetu)"; return; }
-    [ "$m" = yes ] || { echo "lista zmian: brak (dataset nie jest zamontowany)"; return; }
-    : > "$WORK/ce"; echo 1 > "$WORK/cr"
-    { timeout -k 5 "$4" nice -n 19 zfs diff -H -F "$2" "$3" 2> "$WORK/ce"; echo "$?" > "$WORK/cr"; } \
-        | LC_ALL=C CHG_MP="${mp%/}" awk -F'\t' -v max="$CHG_LINES" '
-        # zfs diff writes a byte outside "!".."~" and the backslash as \0ooo.
-        function dec(s,   o, i, q, b) {
-            o = ""
-            while ((i = index(s, "\\")) > 0) {
-                o = o substr(s, 1, i - 1); q = substr(s, i + 1, 4)
-                if (q ~ /^0[0-3][0-7][0-7]$/) {
-                    b = substr(q, 2, 1) * 64 + substr(q, 3, 1) * 8 + substr(q, 4, 1)
-                    o = o ((b < 32 || b == 127) ? "?" : sprintf("%c", b)); s = substr(s, i + 5)
-                } else { o = o "?"; s = substr(s, i + 1) }
-            }
-            o = o s; gsub(/[\001-\037\177]/, "?", o); return o
-        }
-        function top(A, tag,   i, j, best) {   # the three largest, by count, then by name
-            for (j = 0; j < 3; j++) {
-                best = ""
-                for (i in A) if (best == "" || A[i] > A[best] || (A[i] == A[best] && i < best)) best = i
-                if (best == "") return
-                print tag "\t" A[best] "\t" best; delete A[best]
-            }
-        }
-        NR > max { over = 1; exit }
-        $1 !~ /^[-+MR]$/ || length($2) != 1 || $3 !~ /^\// || ($1 == "R" ? (NF != 4 || $4 !~ /^\//) : (NF != 3 && !(NF == 4 && $4 ~ /^\([-+][0-9]+\)$/))) { bad++; next }
-        $2 != "F" { other++; next }
-        {
-            C[$1]++; f = dec($1 == "R" ? $4 : $3)
-            if (index(f, ENVIRON["CHG_MP"] "/") == 1) f = substr(f, length(ENVIRON["CHG_MP"]) + 2)
-            k = split(f, q, "/")
-            D[substr(k == 1 ? "(katalog główny)" : q[1] (k > 2 ? "/" q[2] : ""), 1, 80)]++
-            if ($1 == "+" || $1 == "R") {
-                x = q[k]; if (x ~ /^.+\.[^.]+$/) { sub(/^.*\./, "", x); x = "." tolower(x) } else x = "(bez rozszerzenia)"
-                E[substr(x, 1, 20)]++
-            }
-        }
-        END {
-            print "n\t" C["+"] + 0 "\t" C["M"] + 0 "\t" C["-"] + 0 "\t" C["R"] + 0 "\t" other + 0 "\t" bad + 0 "\t" over + 0
-            top(D, "d"); top(E, "e")
-        }' > "$WORK/cs"
-    st=$?; rcd="$(cat "$WORK/cr" 2>/dev/null)"
-    while IFS=$'\t' read -r k v w; do
-        case "$k" in
-            n) IFS=$'\t' read -r n c d r o bad over <<< "$v	$w" ;;
-            d) top="$top${top:+, }$w ($v)" ;;
-            e) ext="$ext${ext:+, }$w ($v)" ;;
-        esac
-    done < "$WORK/cs"
-    if [ "$over" = 1 ]; then why="ponad $CHG_LINES zmian"
-    elif [ "$rcd" = 124 ] || [ "$rcd" = 137 ]; then why="limit czasu"
-    elif [ "$rcd" != 0 ] || [ "$st" -ne 0 ]; then why="zfs diff: $(head -c 400 "$WORK/ce" | tr -cs '[:print:]' ' ' | cut -c1-150)"
-    elif [ -s "$WORK/ce" ] || [ "$bad" != 0 ]; then why="zfs diff podał niezrozumiałe linie"; fi
-    if [ -n "$why" ] && [ "$((n + c + d + r + o))" -eq 0 ]; then echo "lista zmian: brak ($why)"; return; fi
-    printf '%s' "${why:+lista zmian NIEPEŁNA ($why), co najmniej: }pliki nowe $n, zmienione $c, usunięte $d, przemianowane $r; inne (katalogi, dowiązania) $o"
-    printf '%s\n' "${top:+; najwięcej w: $top}${ext:+; rozszerzenia nowych i przemianowanych: $ext}"
-}
-changes_all() {
-    local d a b left n=0 all end=$((SECONDS + CHG_SECS)) x
-    all="$(grep -c . "$WORK/al")"
-    while IFS=$'\t' read -r d a b; do
-        n=$((n + 1)); left=$((end - SECONDS))
-        if [ "$n" -gt "$CHG_PAIRS" ]; then echo "  dalsze pary ($((all - CHG_PAIRS))): lista zmian pominięta (limit $CHG_PAIRS par)"; break; fi
-        if [ "$left" -lt 1 ]; then echo "  ${b:-$d}: lista zmian: brak (limit czasu biegu)"; continue; fi
-        x="$(changes_one "$d" "$a" "$b" "$left" < /dev/null)"
-        [ -z "$x" ] || printf '  %s: %s\n' "$b" "$x"
-    done < "$WORK/al"
-}
-# changes_wait -> CHANGES: the lines ready within the limit (and 10 s for the kill), else what is there.
-changes_wait() {
-    local pid end=$((SECONDS + CHG_SECS + 10))
-    CHANGES=""
-    [ -s "$WORK/al" ] || return 0
-    changes_all > "$WORK/chg" 2> /dev/null < /dev/null 9>&- & pid=$!
-    while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 0.2; done
-    if kill -0 "$pid" 2>/dev/null; then
-        kill "$pid" 2>/dev/null; echo "  lista zmian: przerwana (zfs nie odpowiada)" >> "$WORK/chg"
-    else wait "$pid" 2>/dev/null || echo "  lista zmian: przerwana (błąd)" >> "$WORK/chg"; fi
-    # Names may hold any bytes: only valid UTF-8, without C1 controls and direction marks.
-    CHANGES="$(iconv -f UTF-8 -t UTF-8 -c "$WORK/chg" 2>/dev/null | LC_ALL=C sed 's/\xc2[\x80-\x9f]//g; s/\xe2\x80[\x8b-\x8f\xa8-\xae]//g; s/\xe2\x81[\xa0-\xaf]//g')"
-    [ -n "$CHANGES" ] || CHANGES="$(LC_ALL=C tr -cd '\012\040-\176' < "$WORK/chg")"
-}
-
 # Owner 2026-12-16 ("Tak", to keeping the features of each pair, to build signatures of the
 # processes behind a growth later): one line per judged pair of at least MIN MiB into
 # $STATE/pairs.tsv -- run, dataset, snapshot, window (t0 t1), L, C, rate, median rate, change
@@ -1187,8 +1085,6 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             # Para z alarmem trafia do seen dopiero po wysłanym alercie (niżej).
             if [ "$PLAN" -eq 1 ]; then echo "$line -- ALARM"; else alarms="$alarms
   $line"; alarm_guids="$alarm_guids $bg"
-                # A7 part 1: the pair for the list of changed files; only this host's datasets.
-                [ -n "$uh" ] || printf '%s\t%s\t%s\n' "$dsn" "$(awk -F'\t' -v g="$bpg" '($2 "") == (g "") { print $1; exit }' "$WORK/s")" "$bn" >> "$WORK/al"
                 # U172: alarm ze źródła -- temat mówi, które źródło, dataset i relacja.
                 if [ -n "$uh" ]; then nrem=$((nrem + 1)); [ -n "$asub" ] || asub="$ds${lbl:+ (relacja $lbl)}"; fi; fi
         else
@@ -1216,11 +1112,6 @@ if [ -n "$alarms" ]; then
     say "PODEJRZANY PRZYROST:$alarms"
     sub="$HOST: PODEJRZANY PRZYROST danych (możliwe szyfrowanie)"
     [ -n "$asub" ] && sub="$HOST: PODEJRZANY PRZYROST danych na źródle $asub$([ "$nrem" -gt 1 ] && echo " i $((nrem - 1)) inne") (możliwe szyfrowanie)"
-    changes_wait
-    [ -z "$CHANGES" ] || { say "zmienione pliki:
-$CHANGES"; alarms="$alarms
-Co się zmieniło w plikach (zfs diff pary migawek):
-$CHANGES"; }
     if alert "$sub" "Przyrost między migawkami jest wielokrotnie większy niż zwykle i prawie się nie kompresuje -- tak wygląda szyfrowanie plików (ransomware), ale też np. wgranie dużej ilości już skompresowanych danych.$alarms
 Strażnik niczego nie zatrzymał (tylko alarm). Sprawdź, co się dzieje na tym datasecie, zanim retencja usunie starsze, czyste migawki."; then
         for g in $alarm_guids; do printf '%s\n' "$g" >> "$STATE/seen"; done
