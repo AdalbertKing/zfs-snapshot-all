@@ -992,6 +992,7 @@ changes_one() {
         }
         NR > max { over = 1; exit }
         $1 !~ /^[-+MR]$/ || length($2) != 1 || $3 !~ /^\// || ($1 == "R" ? (NF != 4 || $4 !~ /^\//) : (NF != 3 && !(NF == 4 && $4 ~ /^\([-+][0-9]+\)$/))) { bad++; next }
+        $2 !~ /^[F\/@BC|=>P]$/ { bad++; next }   # "?" and any kind not known here
         $2 != "F" { other++; next }
         {
             C[$1]++; f = dec($1 == "R" ? $4 : $3)
