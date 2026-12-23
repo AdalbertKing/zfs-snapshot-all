@@ -748,7 +748,7 @@ known_cmd() {
             echo "  $id_ ($src, $why${ex:+$([ "$ex" != - ] && echo ", ważny do $ex")}): $v"
         done < "$WORK/kl"
         if [ "$rem" -eq 1 ]; then
-            echo "dataset źródła zdalnego: znane przyczyny zdarzeń Windows sprawdza strażnik na źródle, tu tylko okna godzin"
+            echo "dataset źródła zdalnego: znane przyczyny zdarzeń Windows sprawdza strażnik na źródle, tu tylko okna godzin (dysk VM: przed alarmem strażnik czyta werdykt źródła)"
             echo "okno godzin dla datasetu: zfs-backup.sh growth-known add ID --dataset=$dsn --hours=GG-GG --cap=MiB --why='opis' [--expires=RRRR-MM-DD]"
             [ "$n" -gt 0 ]; return $?
         fi
