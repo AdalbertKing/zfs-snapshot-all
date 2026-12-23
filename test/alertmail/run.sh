@@ -5052,9 +5052,9 @@ if [ $((SECONDS - gw_t0)) -le 28 ] && flock -n "$gw_dir/lock" true; then ok "gro
 else bad "growth-guard A7: limit or lock" "$((SECONDS - gw_t0)) s"; fi
 gw_a7 tank/d GW_DIFF=many
 gw_a7_ok "more than 200000 changes -- counted up to the limit and called incomplete" 'lista zmian NIEPEŁNA \(ponad 200000 zmian\), co najmniej: pliki nowe 200000,.*\.x \(200000\)'
-printf 'M\tF\t/mp/tank/d/a/1\nX\tF\t/mp/tank/d/a/2\nR\tF\t/mp/tank/d/a/3\n' > "$gw_dir/diff"
+printf 'M\tF\t/mp/tank/d/a/1\nM\t?\t/mp/tank/d/a/4\nX\tF\t/mp/tank/d/a/2\nR\tF\t/mp/tank/d/a/3\n' > "$gw_dir/diff"
 gw_a7 tank/d
-gw_a7_ok "a line of an unknown shape -- the list is called incomplete" 'NIEPEŁNA \(zfs diff podał niezrozumiałe linie\), co najmniej: pliki nowe 0, zmienione 1, usunięte 0, przemianowane 0;'
+gw_a7_ok "a line of an unknown shape or object kind -- the list is called incomplete" 'NIEPEŁNA \(zfs diff podał niezrozumiałe linie\), co najmniej: pliki nowe 0, zmienione 1, usunięte 0, przemianowane 0; inne \(katalogi, dowiązania\) 0;'
 rm -f "$gw_dir/diff"
 gw_a7 "tank/d $(printf 'tank/n%s ' 1 2 3 4 5 6 7 8 9 10 11)"
 gw_a7_ok "12 alarms in one run -- 10 lists, the rest named as left out" 'tank/n9: przyrost 2000 MiB' 'dalsze pary \(2\): lista zmian pominięta \(limit 10 par\)'

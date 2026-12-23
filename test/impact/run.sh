@@ -144,6 +144,11 @@ check "a lib-profile.sh change resolves to the profiles suite" "1"       "$(prin
 check "a lib-profile.sh change ALSO resolves to the runtime suite that consumes it" "1"       "$(printf '%s
 ' "$plan" | grep -c 'test/zfsbackup/run.sh')"
 
+# REV-20261223-B44 F1: the guard's list of changed files is proved on real ZFS in test/snapsend
+# (section A7); a change to the guard alone has to select it.
+check "growth-guard.sh selects its real-ZFS suite too" "alertmail snapsend" \
+      "$("$IMPACT" --suites -f hostscripts/growth-guard.sh 2>&1 | tr -s ' \n' '\n\n' | grep -x 'alertmail\|snapsend' | sort | tr '\n' ' ' | sed 's/ $//')"
+
 OUT="$("$IMPACT" --graph)"
 check "the graph renders as mermaid" "1" "$(echo "$OUT" | grep -c '^graph LR')"
 check "the graph includes contract nodes" "1" \

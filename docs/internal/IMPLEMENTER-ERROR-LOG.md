@@ -322,7 +322,7 @@ risk".
    second-host obligations; each is run or reported as `MANUAL / NOT RUN` with the reason, and
    every new refusal path has a negative control on the old SHA.
 
-*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4).*
+*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4), E192 (B44, question 7).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2454,6 +2454,21 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E192 — an edge written as prose, a selected suite waived by my own argument (2026-12-23, R23 question 7)
+
+**Genesis.** REV-20261223-B44 round 1, two blockers, neither in the code. The new real-ZFS test of
+the growth guard went into `test/snapsend`, and `test/deps.conf` got a sentence about it, not the
+suite in `suites =`. The run for that Pull Request took everything (`deps.conf` had changed), so
+nothing showed the gap. The same selection named `remote`; I recorded it `MANUAL / NOT RUN`
+because "this change touches no transfer". It ran by hand once the Reviewer asked.
+
+**Cause.** The battery's rc was read, not `impact.sh --suites -f <the changed file>` alone. For
+`remote` I put my own judgement in the place of the selection, which exists to replace it.
+
+**Rule.** A test that proves a file from another suite's directory needs that suite in the file's `suites =`;
+check it with `impact.sh --suites -f <file>` on the lab. A selected suite that can run is run;
+`MANUAL / NOT RUN` is for one that cannot, with the reason it cannot.
 
 ### E191 — "a bad file: alarm" stated, and no bad number tried (2026-12-23, R23 question 4, R12)
 
