@@ -3782,6 +3782,8 @@ case "$1 $2" in
         [ -n "${GW_FAIL_DS:-}" ] && { echo "cannot open" >&2; exit 1; }
         if [[ "$*" == *" -r "* ]]; then awk -F'\t' -v r="$last" '$1 == r || index($1, r "/") == 1' "$GW_DIR/ds"
         else awk -F'\t' -v r="$last" '$1 == r' "$GW_DIR/ds"; fi ;;
+      *"-o type,mounted,mountpoint "*)   # A7: a vm-* name is a zvol, any other a mounted filesystem
+        case "$last" in */vm-*) printf 'volume\t-\t-\n' ;; *) printf 'filesystem\t%s\t/mp/%s\n' "${GW_MOUNTED:-yes}" "$last" ;; esac ;;
       *"-o name -t volume"*) printf '%s\n' ${GW_ZVOLS:-} ;;   # B30: the source's zvols
       "list -H -o name "[!-]*) awk -F'\t' -v d="$last" '$1 == d { print $1 }' "$GW_DIR/ds" ;;   # B31: add --dataset checks it exists
       *"-o name,creation,logicalreferenced "*)   # --diagnose (#A5): "-" when snaps has no 4th column
@@ -3796,6 +3798,16 @@ case "$1 $2" in
     a="$2"; b="$3"
     v=$(awk -v a="$a" -v b="$b" -v c="$c" '$1 == a && $2 == b { print (c ? $4 : $3); exit }' "$GW_DIR/sizes")
     printf 'incremental\t%s\t%s\t%s\nsize\t%s\n' "$a" "$b" "$v" "$v" ;;
+  "diff -H")   # A7: $GW_DIR/diff is the answer; GW_DIFF says how it goes wrong, GW_DIFF_AT for which dataset only
+    m="${GW_DIFF:-}"; [ -z "${GW_DIFF_AT:-}" ] || case "$4" in "$GW_DIFF_AT@"*) ;; *) m="" ;; esac
+    case "$m" in
+      fail)  echo "Unable to obtain diffs: No such file or directory" >&2; exit 1 ;;
+      hang)  trap '' TERM; cat "$GW_DIR/diff"; sleep 30 & wait; sleep 30 ;;
+      stuck) setsid sleep 25 & sleep 25 ;;   # outlives the kill and keeps the pipe open
+      many)  seq 200100 | awk '{ printf "+\tF\t/mp/tank/d/a/f%d.x\n", $1 }' ;;
+    esac
+    [ ! -r "$GW_DIR/diff" ] || cat "$GW_DIR/diff"
+    [ "$m" != partial ] || { echo "Connection lost" >&2; exit 1; } ;;
   destroy*) echo "DESTROY $*" >> "$GW_DIR/destroyed" ;;
 esac
 exit 0
@@ -4989,6 +5001,70 @@ else
 fi
 unset GW_A6DS; rm -f "$gw_dir/bin/ssh"
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
+# A7 part 1 (#D14, owner 2026-12-23): the alarm of a file dataset says what changed (zfs diff of the
+# pair). Evidence only: whatever zfs diff does, each alarm goes out.
+gw_a7() {   # <datasets> [env...] -- one run in which each of them alarms
+    local d="$1" x; shift
+    { echo "# BEGIN zfs-backup-managed"
+      for x in $d; do echo "21 * * * * $GW_J /r/delsnaps.sh -L x \"$x\" \"automated_hourly\" -H24"; done
+      echo "# END zfs-backup-managed"; } > "$gw_dir/cron/root"
+    printf '%s\tlz4\n' $d > "$gw_dir/ds"
+    ( [ "$#" -eq 0 ] || export "$@"; GW_DSS="$d" gw_data "${GW_NEW:-2000}" 2000; gw_run on ); gw_rc=$?
+}
+gw_a7_ok() {   # <case> <ERE expected in the mail>... -- and the alarm of tank/d itself
+    local c="$1" p miss=""; shift
+    [ "$gw_rc" -eq 1 ] || miss="rc"
+    for p in '^  tank/d: przyrost 2000 MiB' "$@"; do grep -qE -- "$p" "$gw_dir/mail" 2>/dev/null || miss="$miss|$p"; done
+    if [ -z "$miss" ]; then ok "growth-guard A7: $c"
+    else bad "growth-guard A7: $c" "rc=$gw_rc missing: $miss" "$(head -c 3000 "$gw_dir/mail" 2>/dev/null; head -c 1500 "$gw_dir/out")"; fi
+}
+# Bytes as zfs diff writes them: \0040 a space, \0304\0205 "ą", \0012 a newline, \0342\0200\0256 RLO.
+{ printf '%s\t%s\t%s\n' M / /mp/tank/d/Dzia\\0304\\0205/A + F '/mp/tank/d/Dzia\0304\0205/A\0040b/c/1.LOCKED' + F '/mp/tank/d/Dzia\0304\0205/A\0040b/2.locked' \
+      M F /mp/tank/d/inne/x/y.doc - F /mp/tank/d/plik.txt + F '/mp/tank/d/z\0012ALARM\0342\0200\0256/q/r.a' + F '/mp/tank/d/z\0012ALARM\0342\0200\0256/q/s.a' + @ /mp/tank/d/link
+  printf 'R\tF\t/mp/tank/d/inne/x/s.doc\t/mp/tank/d/inne/x/s.doc.locked\nM\tF\t/mp/tank/d/inne/x/h.doc\t(+1)\n'; } > "$gw_dir/diff"
+gw_a7 tank/d
+gw_a7_ok "the counts, the directories and the new extensions, with a space and a Polish letter decoded" \
+    '^  tank/d@s5: pliki nowe 4, zmienione 2, usunięte 1, przemianowane 1; inne \(katalogi, dowiązania\) 2; ' \
+    'najwięcej w: inne/x \(3\), Dziaą/A b \(2\), z\?ALARM/q \(2\); ' \
+    'rozszerzenia nowych i przemianowanych: \.locked \(3\), \.a \(2\)$'
+if ! grep -q "$(printf '\342\200\256')" "$gw_dir/mail" && ! grep -q '^ALARM' "$gw_dir/mail" \
+   && grep -q '^zfs diff -H -F tank/d@s4 tank/d@s5$' "$gw_dir/calls" && grep -q 'pliki nowe 4' "$gw_dir/out"; then
+    ok "growth-guard A7: a newline and a direction mark in a name do not reach the mail; the pair asked is s4..s5; the log has the list too"
+else
+    bad "growth-guard A7: names" "$(cat -A "$gw_dir/mail" 2>/dev/null | head -20; grep diff "$gw_dir/calls")"
+fi
+gw_a7 "tank/d tank/x" GW_DIFF=fail GW_DIFF_AT=tank/d
+gw_a7_ok "zfs diff fails for one dataset -- both alarm, the reason stands there, the other has its list" \
+    'tank/x: przyrost 2000 MiB' '^  tank/d@s5: lista zmian: brak \(zfs diff: Unable to obtain diffs: No such file' '^  tank/x@s5: pliki nowe 4,'
+gw_a7 tank/d GW_DIFF=partial
+gw_a7_ok "zfs diff breaks off after some lines -- the list is called incomplete" \
+    'tank/d@s5: lista zmian NIEPEŁNA \(zfs diff: Connection lost ?\), co najmniej: pliki nowe 4,'
+gw_a7 tank/d GW_MOUNTED=no
+gw_a7_ok "a dataset not mounted -- named, no zfs diff" 'tank/d@s5: lista zmian: brak \(dataset nie jest zamontowany\)'
+if grep -q '^zfs diff' "$gw_dir/calls"; then bad "growth-guard A7: not mounted, yet asked" "$(grep diff "$gw_dir/calls")"; else ok "growth-guard A7: not mounted -- zfs diff not run"; fi
+gw_t0=$SECONDS
+gw_a7 "tank/d tank/x" GW_DIFF=hang ZFS_GROWTH_DIFF_SECS=1
+gw_a7_ok "zfs diff hangs and ignores TERM, limit 1 s for the run -- both alarm, both say why" 'tank/x: przyrost 2000 MiB' \
+    'tank/d@s5: lista zmian: brak \(limit czasu\)|tank/d@s5: lista zmian NIEPEŁNA \(limit czasu\)' 'tank/x@s5: lista zmian: brak \(limit czasu biegu\)'
+gw_a7 tank/d GW_DIFF=stuck ZFS_GROWTH_DIFF_SECS=1
+gw_a7_ok "a zfs that outlives the kill -- the guard gives up on it and the alarm goes out" 'lista zmian: przerwana \(zfs nie odpowiada\)'
+if [ $((SECONDS - gw_t0)) -le 28 ] && flock -n "$gw_dir/lock" true; then ok "growth-guard A7: both within the limit, and the stuck one does not hold the run's lock"
+else bad "growth-guard A7: limit or lock" "$((SECONDS - gw_t0)) s"; fi
+gw_a7 tank/d GW_DIFF=many
+gw_a7_ok "more than 200000 changes -- counted up to the limit and called incomplete" 'lista zmian NIEPEŁNA \(ponad 200000 zmian\), co najmniej: pliki nowe 200000,.*\.x \(200000\)'
+printf 'M\tF\t/mp/tank/d/a/1\nX\tF\t/mp/tank/d/a/2\nR\tF\t/mp/tank/d/a/3\n' > "$gw_dir/diff"
+gw_a7 tank/d
+gw_a7_ok "a line of an unknown shape -- the list is called incomplete" 'NIEPEŁNA \(zfs diff podał niezrozumiałe linie\), co najmniej: pliki nowe 0, zmienione 1, usunięte 0, przemianowane 0;'
+rm -f "$gw_dir/diff"
+gw_a7 "tank/d $(printf 'tank/n%s ' 1 2 3 4 5 6 7 8 9 10 11)"
+gw_a7_ok "12 alarms in one run -- 10 lists, the rest named as left out" 'tank/n9: przyrost 2000 MiB' 'dalsze pary \(2\): lista zmian pominięta \(limit 10 par\)'
+gw_a7 "tank/d tank/vm-7-disk-0"
+gw_a7_ok "a zvol alarms without a list" 'tank/vm-7-disk-0: przyrost 2000 MiB'
+if grep -q 'vm-7-disk-0@s5: ' "$gw_dir/mail" || grep -q '^zfs diff.*vm-7' "$gw_dir/calls"; then bad "growth-guard A7: a zvol was asked for files" "$(cat "$gw_dir/mail")"
+else ok "growth-guard A7: a zvol is not asked for files"; fi
+GW_NEW=100 gw_a7 tank/d
+if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && ! grep -q '^zfs diff' "$gw_dir/calls"; then ok "growth-guard A7: no alarm -- zfs diff is not run"
+else bad "growth-guard A7: no alarm" "rc=$gw_rc" "$(cat "$gw_dir/mail" 2>/dev/null; grep diff "$gw_dir/calls")"; fi
 rm -rf "$gw_dir"
 
 # U184 (owner 2026-11-10): the subject says the KIND of mail, so a mail rule can sort it
