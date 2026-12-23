@@ -312,7 +312,7 @@ risk".
    pvesr, a rename, an import)? Lock, re-check by GUID, or order the mutation so a stale check
    does no harm.
 4. **Every value that enters a shell, cron, regex, JSON or awk program** (8): literal, quoted,
-   validated? Test spaces, quotes, `$`, `*`, backslash, a leading dash, and an empty field.
+   validated? A number: form and range before `$(( ))`. Test spaces, quotes, `$`, `*`, backslash, a leading dash, and an empty field.
 5. **The guard runs on the operator's path, before the mutation** (R1; 7). Build the input that
    triggers it and watch it trigger in the real command (`--install`, the GUI path), not in a
    helper.
@@ -322,7 +322,7 @@ risk".
    second-host obligations; each is run or reported as `MANUAL / NOT RUN` with the reason, and
    every new refusal path has a negative control on the old SHA.
 
-*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7).*
+*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2454,6 +2454,23 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E191 — "a bad file: alarm" stated, and no bad number tried (2026-12-23, R23 question 4, R12)
+
+**Genesis.** REV-20261223-B43 F1. The response's table of unknown reads said that a bad verdicts
+file ends in an alarm. The cases covered no file, an empty one, a cut-off one and a missing field,
+never a number out of range. A cap of 23 digits passed the check "digits only", awk printed it as
+`1e+23`, and the error in `$(( ))` broke off the guard's loop: that dataset's alarm was lost and
+the datasets after it were not checked; the script itself went on and ended normally. My first
+regression looked at a dataset sorted BEFORE the bad one and passed on the old guard too; only the
+negative control showed it (R7).
+
+**Cause.** The parser came from B30 and was approved, so the new path reused it without question 4
+being asked of its values. "Digits only" was read as "a number bash can count with".
+
+**Rule.** R23, question 4: a number from a file or another host is checked for form (no leading
+zero) and range before `$(( ))` or `[ -lt ]`. `$(( ))` on a bad value drops the whole
+enclosing top-level command (a loop with everything left in it), and `[ ]` fails, which reads as "no". The bad-input cases of a parser include one per number.
 
 ### E190 — a check beside the lock, an intent rewritten in place, a destroy proved on stubs (2026-12-22, R1, R7)
 

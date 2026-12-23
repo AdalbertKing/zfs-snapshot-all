@@ -320,7 +320,7 @@ known_valid() {
     # single-quoted PowerShell string: no quote, "$", "[", "]", backquote or separator here.
     local wd='^[A-Za-z]:\\[A-Za-z0-9 _.()*?\\-]{1,200}$'
     # The cap and the share carry no leading zero (REV-20261223-B43 F1): $(( )) reads 0100 as octal
-    # 64 and ends the script on 0900.
+    # 64 and breaks off the loop over the datasets on 0900.
     [[ "$1" =~ ^[a-z0-9-]{1,40}$ && "$4" =~ ^(0|[1-9][0-9]{0,6})$ \
        && ( ( "$2" == win-event && "$3" =~ $ev ) || ( "$2" == win-update-kb && "$3" =~ $kb ) \
             || ( "$2" == dataset-hours && "$3" =~ $dh ) || ( "$2" == win-dir && "$3" =~ $wd ) ) \
@@ -830,8 +830,9 @@ src_verdict() {
     fi
     [ -z "${SV_ERR[$k]}" ] || { SV_NOTE="brak werdyktu źródła: ${SV_ERR[$k]}"; return 1; }
     # Every number is checked for its form and range before anything counts with it (REV-20261223-B43
-    # F1): $(( )) on "1e+23" or "0900" ends the whole script, so no alarm at all; [ ] on a number
-    # over 64 bits fails and read as "not run yet, wait". The limits are the writer's (known_valid):
+    # F1): $(( )) on "1e+23" or "0900" breaks off the whole loop over the datasets: no alarm for this
+    # pair and none of the datasets after it judged; [ ] on a number over 64 bits fails, which read as
+    # "not run yet, wait". The limits are the writer's (known_valid):
     # cap 7 digits, min_new 0..100; times 10 digits, L 19. GUIDs stay text.
     r="$(awk -F'\t' -v d="$dsn" -v same="${uh:+1}" -v pg="$pg" -v g="$g" '
         function num(s, n) { return s ~ /^(0|[1-9][0-9]*)$/ && length(s) <= n }

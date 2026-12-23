@@ -4314,13 +4314,11 @@ printf 'win-update\twin-event\tSystem|x;rm -rf /|19\t4096\tx\n' > "$gw_dir/known
 gw_a5_alarm "a line with a shell character" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-bad.tsv"
 if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5: a bad line runs nothing in the guest"
 else bad "growth-guard #A5: bad line ran" "$(cat "$gw_dir/qmcalls")"; fi
-# REV-20261223-B43 F1: a cap or a share with a leading zero is a bad line. $(( )) ended the guard on
-# 0900 (no mail at all, the next dataset not judged) and read 0100 as 64.
+# REV-20261223-B43 F1: a cap or a share with a leading zero is a bad line. $(( )) broke off the loop
+# over the datasets on 0900 (this pair's alarm lost) and read 0100 as 64.
 for gw_n in "0900|-" "4096|040"; do
     printf 'win-update\twin-event\tSystem|P|19\t%s\tx\t%s\n' "${gw_n%|*}" "${gw_n#*|}" > "$gw_dir/known-zero.tsv"
     gw_a5_alarm "a cap|min-new with a leading zero ($gw_n)" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-zero.tsv"
-    if grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail"; then ok "growth-guard #A5: $gw_n -- the next dataset is still judged and alarms"
-    else bad "growth-guard #A5: $gw_n, the next dataset" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head)"; fi
 done
 chmod g+w "$gw_dir/known.tsv"
 gw_a5_alarm "a group-writable file" 'nie ufam'
@@ -4904,15 +4902,17 @@ gw_a6_alarm "an empty answer with rc 0" 'brak werdyktu źródła: zły plik werd
 rm -f "$gw_dir/vsrc"
 gw_a6_alarm "the source has no file" 'brak werdyktu źródła: cat: .*No such file'
 # REV-20261223-B43 F1: a number outside its form or range makes the file bad: the alarm goes out,
-# nothing is known or waits, and the next dataset is still judged. A cap of 23 digits ended the
-# guard before any mail; a "ran" over 64 bits read as "wait a run".
-gw_a6_cron "$GW_A6" "zfsbackup-pve1@pve0:tank/share"; GW_A6DS="tank/vm-105-disk-0 tank/share"
+# nothing is known or waits, and the dataset after it (the guard takes them sorted by name, so
+# tank/zshare, not tank/share) is still judged. A cap of 23 digits broke off the loop over the
+# datasets: both alarms lost, rc 0. A "ran" over 64 bits read as "wait a run".
+printf 'tank/zshare\tlz4\n' >> "$gw_dir/ds"
+gw_a6_cron "$GW_A6" "zfsbackup-pve1@pve0:tank/zshare"; GW_A6DS="tank/vm-105-disk-0 tank/zshare"
 gw_big=99999999999999999999999
 while IFS='~' read -r gw_n gw_ran gw_l; do
     [ "$gw_ran" != - ] || gw_ran=$((GW_T + 20000))
     gw_vs "$gw_ran" "$GW_VS" "${gw_l//T1/$((GW_T + 18000))}"
     gw_a6_alarm "$gw_n" 'brak werdyktu źródła: zły plik werdyktów źródła' GW_TOFF=$GW_T
-    if grep -q 'zfsbackup-pve1@pve0:tank/share (relacja rel1): przyrost 2000 MiB' "$gw_dir/mail" && [ ! -s "$gw_dir/state/defer" ]; then
+    if grep -q 'zfsbackup-pve1@pve0:tank/zshare (relacja rel1): przyrost 2000 MiB' "$gw_dir/mail" && [ ! -s "$gw_dir/state/defer" ]; then
         ok "growth-guard #A6: $gw_n -- the next dataset alarms too, nothing waits"
     else
         bad "growth-guard #A6: $gw_n, the next dataset" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/state/defer" 2>/dev/null | head -20)"
