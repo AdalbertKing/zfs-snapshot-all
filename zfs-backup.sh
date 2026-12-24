@@ -9107,9 +9107,12 @@ media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
 # WHAT IS ON A DISK: one reading, one row per device, every caller works from it (B45 round 2).
 # #Z20261224-1 (Site-B 2026-12-24): lsblk answers from the udev database, and after a format that
 # database can stay empty -- the disk holding a replica's pool was listed as "empty", one click from
-# being erased. So the disk itself is asked first (blkid -p, read-only); lsblk's record counts only
-# where the disk says nothing. An inventory that fails, comes back empty or in another shape, and a
-# device that cannot be read, is "unreadable" -- never blank. A blank device has no row.
+# being erased. THREE STATES, one invariant (B45 round 3): an ID comes only from the disk itself.
+#   read, with content -- blkid -p (read-only) rc 0 with a TYPE: type, name and ID from the disk;
+#   read, and blank    -- rc 0 without a TYPE or rc 2, AND the device really gives its first MiB: no row;
+#   not known          -- anything else, and an inventory that fails or has another shape: "unreadable".
+# lsblk's record may be stale, so it only warns: its type and name stay as a row (another replica's
+# disk stays protected from a format), always with ID "-".
 media_fs_of() {   # <device> -> "NAME TYPE LABEL UUID" rows ("-" = not known)
     local rows line n t l u out rc bt
     local re='^KNAME="([^"]+)" FSTYPE="([^"]*)" LABEL="([^"]*)" UUID="([^"]*)"$'
@@ -9117,16 +9120,17 @@ media_fs_of() {   # <device> -> "NAME TYPE LABEL UUID" rows ("-" = not known)
         || { printf '%s unreadable - -\n' "${1##*/}"; return 0; }
     while IFS= read -r line; do
         [[ "$line" =~ $re ]] || { printf '%s unreadable - -\n' "${1##*/}"; continue; }
-        n="${BASH_REMATCH[1]}" t="${BASH_REMATCH[2]}" l="${BASH_REMATCH[3]}" u="${BASH_REMATCH[4]}"
+        n="${BASH_REMATCH[1]}" t="${BASH_REMATCH[2]}" l="${BASH_REMATCH[3]}" u=""
         out=$(blkid -p -o export "/dev/$n" 2>/dev/null); rc=$?
         bt=$(sed -n 's/^TYPE=//p' <<<"$out" | head -1)
-        if [ -n "$bt" ]; then
+        if [ "$rc" -eq 0 ] && [ -n "$bt" ]; then
             t="$bt"; l=$(sed -n 's/^LABEL=//p' <<<"$out" | head -1); u=$(sed -n 's/^UUID=//p' <<<"$out" | head -1)
-        elif [ -z "$t" ]; then
-            # rc 0 = read, only a partition table; rc 2 = nothing found OR not readable at all.
-            [ "$rc" -eq 0 ] && continue
-            [ "$rc" -eq 2 ] && head -c 1048576 "/dev/$n" >/dev/null 2>&1 && continue
-            t=unreadable l="" u=""
+        else
+            case "$rc" in
+                0|2) head -c 1048576 "/dev/$n" >/dev/null 2>&1 || printf '%s unreadable - -\n' "$n" ;;
+                *) printf '%s unreadable - -\n' "$n" ;;
+            esac
+            [ -n "$t" ] || continue
         fi
         l="${l//[[:space:],=]/_}"; u="${u//[[:space:]]/_}"
         # The UUID of a zfs_member is its pool's GUID: digits, or it is not known.
@@ -9278,7 +9282,12 @@ cmd_prepare_media() {
     _own=$(media_pool_guids "$real" "$pool")
     [ -n "$_own" ] && echo "  note:     THIS disk holds pool '$pool' (ID $_own) -- formatting erases it; the disk gets a new ID"
     _oth=$(zpool import 2>/dev/null | awk -v p="$pool" -v own=",$_own," '$1 == "pool:" {inp = ($2 == p)} inp && $1 == "id:" && index(own, "," $2 ",") == 0 {print $2}' | paste -sd, -)
-    [ -n "$_oth" ] && echo "  note:     another disk with a pool '$pool' is in the slot (not imported, ID $_oth) -- a rotation pair, told apart by GUID"
+    # Whose the importable pool is, is known only when this disk was read (B45 F3).
+    if [ -n "$_oth" ] && media_fs_of "$real" | awk -v p="$pool" '$2 == "unreadable" || ($2 == "zfs_member" && $3 == p && $4 == "-") {f = 1} END {exit !f}'; then
+        echo "  note:     a pool '$pool' is connected (not imported, ID $_oth); whether it is on THIS disk could not be read -- it may be the one erased"
+    elif [ -n "$_oth" ]; then
+        echo "  note:     another disk with a pool '$pool' is in the slot (not imported, ID $_oth) -- a rotation pair, told apart by GUID"
+    fi
     if [ "$yes" -ne 1 ]; then
         echo ">>> plan only. Re-run with --yes to do it."
         return 0
