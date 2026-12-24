@@ -7091,6 +7091,40 @@ if has "$RP13O" 'USB-O  (UWAGA: dysk TEJ repliki, kasuje jej kopie;' \
 else
     bad "replica B25: wlasny dysk na liscie" "rc=$?" "$(printf '%s' "$RP13O" | cut -c1-700)" "$(cat "$RP/zb.log")"
 fi
+# #Z20261224-1 (2026-12-24): dysk sformatowany, a zapis repliki sie nie udal -- na dysku jest pula
+# tej repliki (repl), jej ID (9999) replika nie zna. DISK_DO=add: "Dodaj bez kasowania" dopisuje ID
+# i nie wola prepare-media --yes. Kontrole: "Sformatuj" kasuje jak dotad; Esc -- nic; pusty dysk
+# (usb-N) i dysk juz zapisany (usb-O, 4242) nie maja tego pytania.
+RPK_R='RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}'
+RPK_D='RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\n'
+RPOUT=$(rp_run "0${T}/dev/disk/by-id/usb-S
+0${T}
+0${T}
+0${T}
+" "$RPK_R" "$RPK_D" RP_NAME=usb13k DISK_DO=add)
+RPK1="$(cat "$RP/zb.log")"; RPK1W="$(cat "$RP/wt.log")"
+rp_run "0${T}/dev/disk/by-id/usb-S
+255${T}
+" "$RPK_R" "$RPK_D" RP_NAME=usb13k DISK_DO=add >/dev/null; RPK2="$(cat "$RP/zb.log")"
+rp_run "0${T}/dev/disk/by-id/usb-S
+1${T}
+1${T}
+0${T}
+0${T}
+0${T}
+" "$RPK_R" "$RPK_D" RP_NAME=usb13k DISK_DO=add >/dev/null; RPK3="$(cat "$RP/zb.log")"
+RPK4=""; for _d in N O; do
+    rp_run "0${T}/dev/disk/by-id/usb-$_d
+" "$RPK_R" "$RPK_D" RP_NAME=usb13k DISK_DO=add >/dev/null; RPK4="$RPK4$(grep -c 'jest już przygotowany' "$RP/wt.log")"
+done
+if printf '%s\n' "$RPK1" | grep -q '^add-replica usb13k --replace .*--media-guid=4242,9999 .*--install --yes$' \
+   && ! printf '%s\n' "$RPK1" | grep -q '^prepare-media .*--yes' && has "$RPK1W" 'jest już przygotowany' \
+   && ! printf '%s\n' "$RPK2" | grep -q '^add-replica\|^prepare-media .*--yes' \
+   && printf '%s\n' "$RPK3" | grep -q '^prepare-media repl /dev/disk/by-id/usb-S .*--yes$' && [ "$RPK4" = 00 ]; then
+    ok "replica #Z20261224-1: dysk z pula tej repliki i nieznanym ID -- 'Dodaj bez kasowania' dopisuje 9999 bez formatowania; Esc nic; 'Sformatuj' kasuje jak dotad; pusty i wlasny dysk bez pytania"
+else
+    bad "replica #Z20261224-1: dodanie przygotowanego dysku" "1: $RPK1" "2: $RPK2" "3: $RPK3" "4: $RPK4" "$(printf '%s' "$RPK1W" | cut -c1-300)"
+fi
 # rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
 #      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).
 #      Kontrola: replika bez rotate_every nie dostaje --rotate-every.

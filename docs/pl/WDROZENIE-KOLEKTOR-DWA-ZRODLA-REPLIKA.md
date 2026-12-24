@@ -396,7 +396,7 @@ Linia zadania wygląda tak:
 Koperta (`ZFS-JOB BEGIN/END`, przechwycenie stderr, powiadomienie) siedzi w
 `zfs-job.sh`, a **polecenie silnika zostaje widoczne** po `--`. Linię można
 skopiować i uruchomić z ręki — zachowa się dokładnie tak, jak pod cronem. Powód
-jest twardy: cron przyjmuje polecenie do **1000 bajtów**.
+jest twardy: cron przyjmuje polecenie do **998 bajtów**.
 
 ## 8. Scenariusz A: rotacja nośnika, czasy i statystyki
 
@@ -631,7 +631,7 @@ czyści się formatowaniem: w GUI, przy replice wymiennej, okno repliki na F6 ->
 | dwa ogniwa łańcucha tworzące jedną rodzinę snapshotów | ogniwo B z istniejącej rodziny jest PASYWNE i niczego nie tworzy ani nie przycina; nie omijaj tego ręcznym configiem |
 | konto delegowane dostaje **uwolniony UID** po poprzednim | `--leave` zabiera katalog bramki; audyt musi kończyć się „nothing orphaned" |
 | ta sama nazwa relacji użyta ponownie | stary rekord ląduje jako `*.conf.removed-<ts>`; audyt je **wypisuje**, nie kasuje |
-| linia crona blisko 1000 bajtów | koperta jest w `zfs-job.sh`; jeśli `crontab` odmówi, komunikat nazwie każde polecenie ponad limit z jego długością |
+| linia crona ponad 998 bajtów | koperta jest w `zfs-job.sh`; jeśli `crontab` odmówi, komunikat nazwie każde polecenie ponad limit z jego długością |
 | harmonogram po reinstalacji | zawsze porównaj przed instalacją: regeneracja z configu vs żywy `crontab -l` |
 | `--leave` odmawia przy niedomkniętym `zfs unallow` | wykonaj `zfs unallow` wskazany w komunikacie i ponów to samo polecenie |
 
