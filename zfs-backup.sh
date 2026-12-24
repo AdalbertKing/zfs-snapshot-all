@@ -7802,8 +7802,6 @@ EOF
         if [ "$inner" -eq 1 ]; then
             local _c="$line"
             case "$_c" in "#on-insert "*) _c="${_c#"#on-insert "}" ;; *) _c="$(printf '%s' "$_c" | sed -E 's/^([^ ]+ ){5}//')" ;; esac
-            # The label goes first: a " -- " in it would cut the command in the wrong place.
-            _c="$(printf '%s' "$_c" | sed -E 's/^[^"]*"[^"]*"//')"
             case "$_c" in *" -- "*) _c="${_c#* -- }" ;; *) die "run-replicas --inner: the line of '$only' has no zfs-job wrapper -- nothing was run" ;; esac
             local _irc=0; bash -c "$_c" || _irc=$?
             # #D8: after a good run, the copies on the medium no source feeds any more -- in this
@@ -9102,25 +9100,8 @@ media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
 # B25 (owner 2026-12-16): the pool IDs (GUIDs) on a disk, comma-separated, from lsblk's
 # UUID of its zfs_member partitions -- with <pool>, only the partitions of that pool name.
 # Read only; digits only, anything else is dropped.
-# #Z20261224-1 (Site-B 2026-12-24): lsblk answers from the udev database, and after a format that
-# database can stay empty -- the disk holding a replica's pool was listed as "empty", one click from
-# being erased. A device lsblk has no type for is therefore read itself (blkid -p, read-only).
-media_fs_probe() {   # <device> -> "NAME TYPE LABEL UUID" of what lsblk leaves blank ("-" = none)
-    local n t l u rc
-    lsblk -nr -o NAME,FSTYPE "$1" 2>/dev/null | awk 'NF == 1 {print $1}' | while IFS= read -r n; do
-        [ -b "/dev/$n" ] || continue
-        # rc 2 = nothing found, or not readable at all; any other failure = undecided. Only a disk
-        # that was read and holds nothing may be called empty.
-        t=$(blkid -p -s TYPE -o value "/dev/$n" 2>/dev/null); rc=$?
-        [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] && head -c 4096 "/dev/$n" >/dev/null 2>&1; } || t=unreadable
-        [ -n "$t" ] || continue
-        l=$(blkid -p -s LABEL -o value "/dev/$n" 2>/dev/null | tr ' ' '_')
-        u=$(blkid -p -s UUID -o value "/dev/$n" 2>/dev/null)
-        printf '%s %s %s %s\n' "$n" "$t" "${l:--}" "${u:--}"
-    done
-}
 media_pool_guids() {   # <device> [<pool>] -> stdout
-    { lsblk -nr -o FSTYPE,LABEL,UUID "$1" 2>/dev/null; media_fs_probe "$1" | cut -d" " -f2-4; } \
+    lsblk -nr -o FSTYPE,LABEL,UUID "$1" 2>/dev/null \
         | awk -v p="${2:-}" '$1 == "zfs_member" && (p == "" || $2 == p) && $3 ~ /^[0-9]+$/ {print $3}' \
         | sort -u | paste -sd, -
 }
@@ -9210,7 +9191,7 @@ cmd_prepare_media() {
             model=$(lsblk -dn -o MODEL "/dev/$n" 2>/dev/null | sed 's/ *$//')
             serial=$(lsblk -dn -o SERIAL "/dev/$n" 2>/dev/null | sed 's/ *$//')
             local onit pg
-            onit=$({ lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null; media_fs_probe "/dev/$n" | cut -d" " -f2,3; } | awk '$1 != "" {print ($1 == "zfs_member" ? "zfs:" $2 : $1)}' | sort -u | paste -sd, -)
+            onit=$(lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null | awk '$1 != "" {print ($1 == "zfs_member" ? "zfs:" $2 : $1)}' | sort -u | paste -sd, -)
             # B25 (owner 2026-12-16): 6th column, the ID (GUID) of the pool on the disk --
             # lsblk's UUID of a zfs_member is the pool GUID (measured: equal to zdb pool_guid)
             pg=$(media_pool_guids "/dev/$n")
@@ -9233,7 +9214,7 @@ cmd_prepare_media() {
     echo "  disk:     $dev  ($real, $(lsblk -dn -o SIZE,MODEL "$real" 2>/dev/null | sed 's/  */ /g'))"
     media_sector_warning "$real"
     media_smr_warning "$real"
-    { lsblk -nr -o NAME,FSTYPE,LABEL "$real" 2>/dev/null; media_fs_probe "$real" | cut -d" " -f1-3 | sed "s, -\$,,"; } | awk 'NF > 1 {print "  WIPED:    " $1 " holds " $2 (NF > 2 ? " (" $3 ")" : "")}'
+    lsblk -nr -o NAME,FSTYPE,LABEL "$real" 2>/dev/null | awk 'NF > 1 {print "  WIPED:    " $1 " holds " $2 (NF > 2 ? " (" $3 ")" : "")}'
     echo "  1. zpool create -f -m none -o ashift=12 -o failmode=continue -O compression=zstd $pool $dev   -- EVERYTHING on the disk is erased"
     # W19(b) (owner 2026-10-11, "ma byc proste" 2026-10-13): the medium encrypted with a
     # KEY FILE on this host, never a passphrase -- a passphrase would stop the nightly and
