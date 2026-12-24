@@ -17345,13 +17345,14 @@ fi
 # #Z20261224-1 (Site-B 2026-12-24): udev's record of a freshly formatted disk stayed empty, lsblk
 # showed no type, and --list said "-" (the window: "empty") for the disk that held the replica's
 # pool. What lsblk leaves blank is read from the disk (blkid -p). Control: blkid silent too -> "-".
-if [ -n "$PMBD" ]; then
+PMBD2=$(find /dev -maxdepth 1 -type b ! -name 'zd*' 2>/dev/null | head -1)   # --list skips zvols
+if [ -n "$PMBD2" ]; then
     pm_blank() {   # <TYPE LABEL UUID, or nothing> -> --list's columns 5 and 6 | the plan's WIPED and own-disk lines
-        ( source "$ZFSBACKUP"; B="$1" N="${PMBD##*/}" MEDIA_KEY_DIR="$PMD/keys"
+        ( source "$ZFSBACKUP"; B="$1" N="${PMBD2##*/}" MEDIA_KEY_DIR="$PMD/keys"
           media_disk_in_use() { return 1; }; zpool() { return 1; }
           lsblk() { case "$*" in *NAME,SIZE,TYPE*) echo "$N 4G disk" ;; *NAME,FSTYPE*) echo "$N" ;; *FSTYPE,LABEL*) [ -z "${L:-}" ] || echo "$L" ;; esac; }
           blkid() { [ "$B" != ambiguous ] || return 8; set -- "$3" $B; case "$1" in TYPE) echo "${2:-}" ;; LABEL) echo "${3:-}" ;; UUID) echo "${4:-}" ;; esac; }
-          cmd_prepare_media --list | cut -f5,6 | tr '\t\n' ' |'; cmd_prepare_media pmo "$PMBD" 2>&1 | grep -c 'WIPED: .*holds zfs_member (pmo)\|THIS disk holds pool .pmo. (ID 4242)' )
+          cmd_prepare_media --list | cut -f5,6 | tr '\t\n' ' |'; cmd_prepare_media pmo "$PMBD2" 2>&1 | grep -c 'WIPED: .*holds zfs_member (pmo)\|THIS disk holds pool .pmo. (ID 4242)' )
     }
     b1=$(pm_blank "zfs_member pmo 4242"); b2=$(pm_blank ""); b3=$(pm_blank ambiguous); b4=$(L="zfs_member usb9 77"; pm_blank ambiguous)
     if [ "$b1" = "zfs:pmo 4242|2" ] && [ "$b2" = "- -|0" ] && [ "$b3" = "unreadable -|0" ] && [ "$b4" = "zfs:usb9 77|0" ]; then
