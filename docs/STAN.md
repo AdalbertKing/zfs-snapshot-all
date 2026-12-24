@@ -63,6 +63,8 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 
 - To jest lista właściciela (WORKFLOW S4.3): nowe pozycje tylko tutaj, jedna linia każda. Starszy backlog
   trybu FINISZ (10.2026): `docs/project/FINISZ-BACKLOG.md`.
+- Zgrupowana linia wysyłki albo porządków z bardzo wieloma datasetami może przekroczyć limit crona (998 bajtów):
+  instalacja odmówi i nazwie linię, ale sama jej nie podzieli (#Z20261224-1, przegląd 2026-12-24).
 - Strażnik przyrostu czyta plik werdyktów źródła bez sprawdzenia, kto jest jego właścicielem i kto może go
   zapisać (REV-20261223-B43 N1); źródło sprawdza to przy zapisie.
 - Na ZFS 2.4.4 `delsnaps.sh` przy trwającym `zfs send -I` kończy się kodem 1 zamiast pominąć migawki „w użyciu”
