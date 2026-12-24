@@ -2472,6 +2472,11 @@ test held the longest real shape against the limit. crontab(1)'s own words went 
 and has a test on both sides of the boundary (here `CRON_CMD_MAX`, LIM1-LIM3). A change that
 lengthens a generated line re-runs the longest known shape. A refusal passes on the tool's own words.
 
+**Same package, round 1 (B45 F1, F2; R23 questions 1 and 2).** The fix for the falsely empty disk asked
+about unknown reads only in the branch it added: a failed `lsblk` before it still meant "empty". And the
+pool's name came from one reading, its ID from another, so a foreign pool's ID could be offered. *Rule:* one
+reading, one row per object, for every caller; "blank" is a positive answer, proved by a read.
+
 ### E193 — a green without a result, a shared clone taken for a private one (2026-12-23, R23 questions 1 and 3)
 
 **Genesis.** PR #1821, the lab battery in parallel slots, two blockers. The battery took a suite's

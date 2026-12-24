@@ -18,7 +18,9 @@ when they change how the tool is used.
 - **"Dodaj dysk" recognises a disk that already carries this replica's pool** and offers to add it
   without erasing. Before, a disk formatted before a failed save had to be formatted again.
 - **A disk with a pool is no longer shown as empty.** Right after a format the system's device
-  record can be blank; the list and the plan of `prepare-media` now read the disk itself.
+  record can be blank; the list and the plan of `prepare-media` now read the disk itself. A disk
+  that cannot be read is called unreadable; the replica window asks separately before formatting it,
+  and the command-line plan says it may hold copies.
 
 ## [1.0.79] — 2026-12-23
 
