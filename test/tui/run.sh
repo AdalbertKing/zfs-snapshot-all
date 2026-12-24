@@ -7146,11 +7146,12 @@ fi
 # B45 runda 2 (F1, F2): pula repliki bez ID obok obcej puli z ID 7777; dwa ID tej samej puli; dysk
 # nieodczytany. Zadne ID nie trafia do repliki, nie ma "Dodaj bez kasowania", a formatowanie wymaga
 # osobnego tak (--defaultno). Kontrola: "Sformatuj mimo to" idzie do planu formatowania.
-RPU_D='RP_DISKS=/dev/disk/by-id/usb-A\t4G\tQEMU\tUSB-A\tzfs:repl,zfs:spare\t7777\trepl=-,spare=7777\n/dev/disk/by-id/usb-B\t4G\tQEMU\tUSB-B\tzfs:repl\t8,9\trepl=8,repl=9\n/dev/disk/by-id/usb-U\t4G\tQEMU\tUSB-U\tunreadable\t-\t-\n'
-RPU=""; for _d in A B U; do
+RPU_R="${RPK_R%]\}},$(printf '%s' "${RPK_R#*\[}" | sed 's/usb13k/inna/; s/repl\/replica/cudza\/replica/; s/4242/5/')"   # druga replika: pula "cudza"
+RPU_D='RP_DISKS=/dev/disk/by-id/usb-A\t4G\tQEMU\tUSB-A\tzfs:repl,zfs:spare\t7777\trepl=-,spare=7777\n/dev/disk/by-id/usb-B\t4G\tQEMU\tUSB-B\tzfs:repl\t8,9\trepl=8,repl=9\n/dev/disk/by-id/usb-U\t4G\tQEMU\tUSB-U\tunreadable\t-\t-\n/dev/disk/by-id/usb-K\t4G\tQEMU\tUSB-K\tunreadable,zfs:repl\t-\trepl=-\n/dev/disk/by-id/usb-F\t4G\tQEMU\tUSB-F\tunreadable,zfs:cudza\t-\tcudza=-\n'
+RPU=""; for _d in A B U K; do
     rp_run "0${T}/dev/disk/by-id/usb-$_d
 1${T}
-" "$RPK_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
+" "$RPU_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
     RPU="$RPU $(grep -c 'dysk nierozpoznany .*--defaultno' "$RP/wt.log"):$(grep -c 'jest już przygotowany' "$RP/wt.log"):$(grep -c '^add-replica\|^prepare-media repl' "$RP/zb.log")"
 done
 RPUL="$(grep -F 'który dysk dodać' "$RP/wt.log" | head -1)"
@@ -7160,8 +7161,8 @@ rp_run "0${T}/dev/disk/by-id/usb-U
 0${T}
 0${T}
 0${T}
-" "$RPK_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
-if [ "$RPU" = " 1:0:0 1:0:0 1:0:0" ] && has "$RPUL" 'nie da się odczytać' && ! has "$RPUL" 'USB-U  (pusty)' \
+" "$RPU_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
+if [ "$RPU" = " 1:0:0 1:0:0 1:0:0 1:0:0" ] && ! has "$RPUL" 'USB-F' && has "$RPUL" 'nie da się odczytać' && ! has "$RPUL" 'USB-U  (pusty)' \
    && has "$RPUL" 'można dodać bez kasowania' && grep -q '^prepare-media repl /dev/disk/by-id/usb-U ' "$RP/zb.log"; then
     ok "replica B45: pula bez pewnego ID albo dysk nieodczytany -- nic nie dopisane, formatowanie tylko po osobnym 'tak'; 'Sformatuj mimo to' prowadzi do planu"
 else

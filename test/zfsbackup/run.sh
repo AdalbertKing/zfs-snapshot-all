@@ -17323,14 +17323,14 @@ if [ -n "$PMBD" ]; then
     pm_note() {   # <ids in the import scan> -> the plan
         ( source "$ZFSBACKUP"
           media_disk_in_use() { return 1; }
-          lsblk() { case "$*" in *FSTYPE,LABEL,UUID*) printf 'KNAME="x1" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\nKNAME="x2" FSTYPE="zfs_member" LABEL="other" UUID="8888"\n' ;; esac; }; blkid() { return 2; }
+          lsblk() { case "$*" in *FSTYPE,LABEL,UUID*) printf 'KNAME="x1" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\nKNAME="x2" FSTYPE="zfs_member" LABEL="other" UUID="8888"\n' ;; esac; }; blkid() { case "$*" in *x1) printf 'LABEL=pmo\nUUID=4242\nTYPE=zfs_member\n' ;; *x2) printf 'LABEL=other\nUUID=8888\nTYPE=zfs_member\n' ;; *) return 2 ;; esac; }
           zpool() { case "$1" in list) return 1 ;; import) local i; for i in $PM_IDS; do printf '   pool: pmo\n     id: %s\n' "$i"; done ;; esac; }
           MEDIA_KEY_DIR="$PMD/keys" PM_IDS="$1"
           cmd_prepare_media pmo "$PMBD" ) 2>&1
     }
     n1=$(pm_note "4242"); n2=$(pm_note "4242 7777"); n3=$(pm_note "")
-    g1=$( ( source "$ZFSBACKUP"; lsblk() { printf 'KNAME="x1" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\nKNAME="x2" FSTYPE="ext4" LABEL="x" UUID="1234-ab"\nKNAME="x3" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\n'; }; blkid() { return 2; }; media_pool_guids /dev/x ) )
-    g2=$( ( source "$ZFSBACKUP"; lsblk() { printf 'KNAME="x1" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\nKNAME="x2" FSTYPE="zfs_member" LABEL="q" UUID="99"\n'; }; blkid() { return 2; }; media_pool_guids /dev/x q ) )
+    g1=$( ( source "$ZFSBACKUP"; lsblk() { printf 'KNAME="x1" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\nKNAME="x2" FSTYPE="ext4" LABEL="x" UUID="1234-ab"\nKNAME="x3" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\n'; }; blkid() { case "$*" in *x2) printf 'LABEL=x\nUUID=1234-ab\nTYPE=ext4\n' ;; *) printf 'LABEL=pmo\nUUID=4242\nTYPE=zfs_member\n' ;; esac; }; media_pool_guids /dev/x ) )
+    g2=$( ( source "$ZFSBACKUP"; lsblk() { printf 'KNAME="x1" FSTYPE="zfs_member" LABEL="pmo" UUID="4242"\nKNAME="x2" FSTYPE="zfs_member" LABEL="q" UUID="99"\n'; }; blkid() { case "$*" in *x2) printf 'LABEL=q\nUUID=99\nTYPE=zfs_member\n' ;; *) printf 'LABEL=pmo\nUUID=4242\nTYPE=zfs_member\n' ;; esac; }; media_pool_guids /dev/x q ) )
     if printf '%s' "$n1" | grep -q "note:     THIS disk holds pool 'pmo' (ID 4242) -- formatting erases it" \
        && ! printf '%s' "$n1" | grep -q 'another disk' \
        && printf '%s' "$n2" | grep -q "THIS disk holds pool 'pmo' (ID 4242)" \
@@ -17351,27 +17351,34 @@ if [ -n "$PMBD2" ]; then
     pm_row() { printf 'KNAME="%s" FSTYPE="%s" LABEL="%s" UUID="%s"\n' "$@"; }
     pm_read() {   # <lsblk rows, or FAIL> <blkid rc> [blkid's export text] -> list columns 5-7
         ( source "$ZFSBACKUP"; N="${PMBD2##*/}" R="$1" BR="$2" BT="${3:-}"
-          media_disk_in_use() { return 1; }; zpool() { return 1; }
+          media_disk_in_use() { return 1; }; zpool() { [ "$1" = import ] && [ -n "${PM_IMP:-}" ] && printf '   pool: pmo\n     id: %s\n' "$PM_IMP"; return 1; }
           lsblk() { case "$*" in *NAME,SIZE,TYPE*) echo "$N 4G disk" ;; *FSTYPE*) [ "$R" != FAIL ] || return 32; [ -z "$R" ] || printf '%s\n' "$R" ;; esac; }
-          blkid() { [ -z "$BT" ] || printf '%s\n' "$BT"; return "$BR"; }
+          blkid() { case "$BT:$*" in pair:*p1) printf 'LABEL=repl\nTYPE=zfs_member\n' ;; pair:*) printf 'LABEL=spare\nUUID=7777\nTYPE=zfs_member\n' ;; :*) ;; *) printf '%s\n' "$BT" ;; esac; return "$BR"; }
           if [ -n "${PM_PLAN:-}" ]; then cmd_prepare_media pmo "$PMBD2"; else cmd_prepare_media --list | cut -f5-7 | tr '\t' ' '; fi ) 2>&1
     }
     PM_ZFS=$'LABEL=pmo\nUUID=4242\nTYPE=zfs_member'
     pm_got="$(pm_read "$(pm_row null '' '' '')" 0 "$PM_ZFS")|$(pm_read "$(pm_row null '' '' '')" 2)|$(pm_read "$(pm_row null '' '' '')" 0 'PTTYPE=gpt')"
     pm_got="$pm_got|$(pm_read FAIL 2)|$(pm_read '' 2)|$(pm_read 'another shape' 2)|$(pm_read "$(pm_row null '' '' '')" 8)|$(pm_read "$(pm_row no-such-dev '' '' '')" 2)"
-    pm_got="$pm_got|$(pm_read "$(pm_row p1 zfs_member repl ''; pm_row p2 zfs_member spare 7777)" 2)|$(pm_read "$(pm_row p1 ext4 old ab)" 0 "$PM_ZFS")"
+    pm_got="$pm_got|$(pm_read "$(pm_row p1 '' '' ''; pm_row p2 '' '' '')" 0 pair)|$(pm_read "$(pm_row p1 ext4 old ab)" 0 "$PM_ZFS")"
     pm_want='zfs:pmo 4242 pmo=4242|- - -|- - -|unreadable - -|unreadable - -|unreadable - -|unreadable - -|unreadable - -|zfs:repl,zfs:spare 7777 repl=-,spare=7777|zfs:pmo 4242 pmo=4242'
+    # Round 3 (B45 F3): what lsblk remembers, with the disk itself not read -- a name to warn with, never an ID.
+    PM_C="$(pm_row null zfs_member repl 7777)" PM_N="$(pm_row no-such-dev zfs_member repl 7777)"
+    pm_got="$pm_got|$(pm_read "$PM_C" 8)|$(pm_read "$PM_N" 2)|$(pm_read "$PM_C" 8 "$PM_ZFS")|$(pm_read "$PM_C" 2)|$(pm_read "$(pm_row no-such-dev '' '' '')" 0 'PART_ENTRY_NUMBER=9')"
+    pm_want="$pm_want|unreadable,zfs:repl - repl=-|unreadable,zfs:repl - repl=-|unreadable,zfs:repl - repl=-|zfs:repl - repl=-|unreadable - -"
     if [ "$pm_got" = "$pm_want" ]; then
-        ok "prepare-media B45: one reading -- the pool lsblk does not show is found, a failed / empty / odd inventory and an unreadable device are 'unreadable', an ID stands with its own pool; controls: a blank disk is '-'"
+        ok "prepare-media B45: one reading -- the pool lsblk does not show is found, a failed / empty / odd inventory and an unreadable device are 'unreadable', an ID stands with its own pool and comes only from the disk itself (lsblk's record keeps the name, never the ID); controls: a blank disk is '-'"
     else
         bad "prepare-media B45: columns 5-7" "got  $pm_got" "want $pm_want"
     fi
     p1=$(PM_PLAN=1 pm_read "$(pm_row null '' '' '')" 0 "$PM_ZFS"); p2=$(PM_PLAN=1 pm_read FAIL 2); p3=$(PM_PLAN=1 pm_read "$(pm_row null '' '' '')" 2)
+    p4=$(PM_PLAN=1 PM_IMP=7777 pm_read "$(pm_row null zfs_member pmo 7777)" 8); p5=$(PM_PLAN=1 PM_IMP=7777 pm_read "$(pm_row null '' '' '')" 0 "$PM_ZFS")
     if printf '%s' "$p1" | grep -q 'WIPED: .*null holds zfs_member (pmo)' && printf '%s' "$p1" | grep -q "THIS disk holds pool 'pmo' (ID 4242)" \
-       && printf '%s' "$p2" | grep -q 'WIPED: .*could not be read; it may hold copies' && ! printf '%s' "$p3" | grep -q 'WIPED'; then
+       && printf '%s' "$p2" | grep -q 'WIPED: .*could not be read; it may hold copies' && ! printf '%s' "$p3" | grep -q 'WIPED' \
+       && printf '%s' "$p4" | grep -q 'ID 7777); whether it is on THIS disk could not be read' && ! printf '%s' "$p4" | grep -q 'THIS disk holds\|another disk with' \
+       && printf '%s' "$p5" | grep -q 'another disk with a pool .pmo. is in the slot (not imported, ID 7777)'; then
         ok "prepare-media B45: the plan names the pool lsblk does not show, and says when the disk could not be read; control: blank = no WIPED line"
     else
-        bad "prepare-media B45: the plan" "p1=$p1" "p2=$p2" "p3=$p3"
+        bad "prepare-media B45: the plan" "p1=$p1" "p2=$p2" "p3=$p3" "p4=$p4" "p5=$p5"
     fi
     u1=$( ( source "$ZFSBACKUP"; lsblk() { return 32; }; zpool() { :; }; media_disk_in_use "$PMBD2" ) ); r1=$?
     u2=$( ( source "$ZFSBACKUP"; lsblk() { :; }; zpool() { return 1; }; media_disk_in_use "$PMBD2" ) ); r2=$?

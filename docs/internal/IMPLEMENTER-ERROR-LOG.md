@@ -2477,6 +2477,11 @@ about unknown reads only in the branch it added: a failed `lsblk` before it stil
 pool's name came from one reading, its ID from another, so a foreign pool's ID could be offered. *Rule:* one
 reading, one row per object, for every caller; "blank" is a positive answer, proved by a read.
 
+**Round 2 (B45 F3, the class came back).** The direct probe was added, but where it failed the code fell
+through to the remembered record, ID included: the fallback undid the fix. *Rule:* for every fallback write
+down what it may prove; a remembered record may warn, it never grants. A new reader is tested with each source
+failing while the other still answers.
+
 ### E193 — a green without a result, a shared clone taken for a private one (2026-12-23, R23 questions 1 and 3)
 
 **Genesis.** PR #1821, the lab battery in parallel slots, two blockers. The battery took a suite's
