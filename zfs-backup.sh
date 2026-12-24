@@ -9106,10 +9106,14 @@ media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
 # database can stay empty -- the disk holding a replica's pool was listed as "empty", one click from
 # being erased. A device lsblk has no type for is therefore read itself (blkid -p, read-only).
 media_fs_probe() {   # <device> -> "NAME TYPE LABEL UUID" of what lsblk leaves blank ("-" = none)
-    local n t l u
+    local n t l u rc
     lsblk -nr -o NAME,FSTYPE "$1" 2>/dev/null | awk 'NF == 1 {print $1}' | while IFS= read -r n; do
         [ -b "/dev/$n" ] || continue
-        t=$(blkid -p -s TYPE -o value "/dev/$n" 2>/dev/null) && [ -n "$t" ] || continue
+        # rc 2 = nothing found, or not readable at all; any other failure = undecided. Only a disk
+        # that was read and holds nothing may be called empty.
+        t=$(blkid -p -s TYPE -o value "/dev/$n" 2>/dev/null); rc=$?
+        [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] && head -c 4096 "/dev/$n" >/dev/null 2>&1; } || t=unreadable
+        [ -n "$t" ] || continue
         l=$(blkid -p -s LABEL -o value "/dev/$n" 2>/dev/null | tr ' ' '_')
         u=$(blkid -p -s UUID -o value "/dev/$n" 2>/dev/null)
         printf '%s %s %s %s\n' "$n" "$t" "${l:--}" "${u:--}"

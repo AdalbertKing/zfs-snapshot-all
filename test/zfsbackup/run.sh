@@ -16111,6 +16111,15 @@ cat > "$RR/block-inner" <<EOF
 #on-insert /x/zfs-job.sh "h -- lab replica copy (d)" --log=x --detail=8 -- /bin/sh -c 'echo "inner -- ran" >> $RR/ran; exit 3' # zfs-media-gate.sh attach
 30 3 * * * /x/zfs-job.sh "h replica copy (e)" --log=x --detail=8 -- /bin/sh -c 'echo other >> $RR/ran'
 # END zfs-backup-managed
+EOF
+: > "$RR/ran"
+rr_out=$(bash -c "source '$ZFSBACKUP'; cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE='$RR/c.conf'; }; gencron_as_target() { cat '$RR/block-inner'; }; cmd_run_replicas --config='$RR/c.conf' --name=d --inner" 2>&1); rr_rc=$?
+if [ "$rr_rc" -eq 3 ] && [ "$(cat "$RR/ran")" = "inner -- ran" ]; then
+    ok "runreplicas #Z20261224-1: --inner runs the named replica's command once, with its exit code, past a ' -- ' in the label"
+else
+    bad "runreplicas #Z20261224-1: --inner" "rc=$rr_rc" "$(cat "$RR/ran")" "$rr_out"
+fi
+
 # --on-insert (P5, owner 2026-10-09, note 6): the udev rule runs only the replicas
 # that want it -- the '#on-insert' lines. A scheduled replica with on_insert = yes has
 # a commented copy of its line; a manual run takes its scheduled line once and skips
@@ -17341,14 +17350,14 @@ if [ -n "$PMBD" ]; then
         ( source "$ZFSBACKUP"; B="$1" N="${PMBD##*/}" MEDIA_KEY_DIR="$PMD/keys"
           media_disk_in_use() { return 1; }; zpool() { return 1; }
           lsblk() { case "$*" in *NAME,SIZE,TYPE*) echo "$N 4G disk" ;; *NAME,FSTYPE*) echo "$N" ;; esac; }
-          blkid() { set -- "$3" $B; case "$1" in TYPE) echo "${2:-}" ;; LABEL) echo "${3:-}" ;; UUID) echo "${4:-}" ;; esac; }
+          blkid() { [ "$B" != ambiguous ] || return 8; set -- "$3" $B; case "$1" in TYPE) echo "${2:-}" ;; LABEL) echo "${3:-}" ;; UUID) echo "${4:-}" ;; esac; }
           cmd_prepare_media --list | cut -f5,6 | tr '\t\n' ' |'; cmd_prepare_media pmo "$PMBD" 2>&1 | grep -c 'WIPED: .*holds zfs_member (pmo)\|THIS disk holds pool .pmo. (ID 4242)' )
     }
-    b1=$(pm_blank "zfs_member pmo 4242"); b2=$(pm_blank "")
-    if [ "$b1" = "zfs:pmo 4242|2" ] && [ "$b2" = "- -|0" ]; then
-        ok "prepare-media #Z20261224-1: a pool lsblk does not show is read from the disk -- list, plan and ID; control: a blank disk stays blank"
+    b1=$(pm_blank "zfs_member pmo 4242"); b2=$(pm_blank ""); b3=$(pm_blank ambiguous)
+    if [ "$b1" = "zfs:pmo 4242|2" ] && [ "$b2" = "- -|0" ] && [ "$b3" = "unreadable -|0" ]; then
+        ok "prepare-media #Z20261224-1: a pool lsblk does not show is read from the disk -- list, plan and ID; a disk blkid cannot decide on is not called empty; control: a blank disk stays blank"
     else
-        bad "prepare-media #Z20261224-1: a pool lsblk does not show" "b1=$b1" "b2=$b2"
+        bad "prepare-media #Z20261224-1: a pool lsblk does not show" "b1=$b1" "b2=$b2" "b3=$b3"
     fi
 fi
 # Owner direction 2026-11-09 (pve1, WD My Passport 2 TB): (1) the plan warns when the

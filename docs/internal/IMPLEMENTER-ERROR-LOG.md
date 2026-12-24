@@ -46,7 +46,7 @@ Before its first command check that each flag exists in the script, each assumed
 and each step can run at all; a wrong form can silently do something else (a flag without its
 required `--pair` fell through to a full host deploy). A departure from it is named as one.
 
-*Evidence: E172 (2026-12-08, the stale checkout again, read by the session itself), E160 (a stale local checkout handed to three readers as `main`), E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
+*Evidence: E194 (a foreign tool's limit from memory), E172 (2026-12-08, the stale checkout again, read by the session itself), E160 (a stale local checkout handed to three readers as `main`), E157, E134 (a host name taken for a host), E4, E5, E6, E10, E17, E23, E26, E31, E34, E35, E38, E42, E45, E53, E54, E55, E57, E60, E64, E69, E83, E85, E94, E109, E110, E117 (an idle rerun read as the state the cron minute sees), E129 (a SHA completed by hand), E122.*
 
 ### R3 — A rule written in a comment is not applied by being written
 
@@ -323,7 +323,7 @@ risk".
    second-host obligations; each is run or reported as `MANUAL / NOT RUN` with the reason, and
    every new refusal path has a negative control on the old SHA.
 
-*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4), E192 (B44, question 7), E193 (PR #1821, questions 1 and 3).*
+*Evidence: E186 (B41 F1, question 1, already R4), E190 (B42, questions 1, 3 and 7), E191 (B43, question 4), E192 (B44, question 7), E193 (PR #1821, questions 1 and 3), E194 (#Z20261224-1, questions 1 and 4).*
 
 ### R9, R10, R11 — on running suites
 
@@ -2455,6 +2455,22 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E194 — a limit written from memory, one byte class short of the real one (2026-12-24, R2; R23 questions 1 and 4)
+
+**Genesis.** #Z20261224-1. W11 (12.10) shortened a replica's cron line over 1000 bytes; the refusal's
+diagnosis used the same 1000. Debian's cron takes 998. B17 (08.12) added 27 bytes to every such line,
+and the second disk of a customer's rotating replica came to 999: refused, with no reason shown,
+after the disk had been erased. The replica stood still for two days. The disk itself was then
+listed as "empty", because lsblk answers from udev's record.
+
+**Cause.** 1000 is the size of cron's buffer, not what fits in it; nobody read crontab(5) or tried
+the boundary. The tests asked "is it <= 1000", the same wrong number. B17 made lines longer and no
+test held the longest real shape against the limit. crontab(1)'s own words went to /dev/null.
+
+**Rule.** R2: a limit of a foreign tool comes from its documentation or source, is one named constant,
+and has a test on both sides of the boundary (here `CRON_CMD_MAX`, LIM1-LIM3). A change that
+lengthens a generated line re-runs the longest known shape. A refusal passes on the tool's own words.
 
 ### E193 — a green without a result, a shared clone taken for a private one (2026-12-23, R23 questions 1 and 3)
 
