@@ -17349,15 +17349,15 @@ if [ -n "$PMBD" ]; then
     pm_blank() {   # <TYPE LABEL UUID, or nothing> -> --list's columns 5 and 6 | the plan's WIPED and own-disk lines
         ( source "$ZFSBACKUP"; B="$1" N="${PMBD##*/}" MEDIA_KEY_DIR="$PMD/keys"
           media_disk_in_use() { return 1; }; zpool() { return 1; }
-          lsblk() { case "$*" in *NAME,SIZE,TYPE*) echo "$N 4G disk" ;; *NAME,FSTYPE*) echo "$N" ;; esac; }
+          lsblk() { case "$*" in *NAME,SIZE,TYPE*) echo "$N 4G disk" ;; *NAME,FSTYPE*) echo "$N" ;; *FSTYPE,LABEL*) [ -z "${L:-}" ] || echo "$L" ;; esac; }
           blkid() { [ "$B" != ambiguous ] || return 8; set -- "$3" $B; case "$1" in TYPE) echo "${2:-}" ;; LABEL) echo "${3:-}" ;; UUID) echo "${4:-}" ;; esac; }
           cmd_prepare_media --list | cut -f5,6 | tr '\t\n' ' |'; cmd_prepare_media pmo "$PMBD" 2>&1 | grep -c 'WIPED: .*holds zfs_member (pmo)\|THIS disk holds pool .pmo. (ID 4242)' )
     }
-    b1=$(pm_blank "zfs_member pmo 4242"); b2=$(pm_blank ""); b3=$(pm_blank ambiguous)
-    if [ "$b1" = "zfs:pmo 4242|2" ] && [ "$b2" = "- -|0" ] && [ "$b3" = "unreadable -|0" ]; then
-        ok "prepare-media #Z20261224-1: a pool lsblk does not show is read from the disk -- list, plan and ID; a disk blkid cannot decide on is not called empty; control: a blank disk stays blank"
+    b1=$(pm_blank "zfs_member pmo 4242"); b2=$(pm_blank ""); b3=$(pm_blank ambiguous); b4=$(L="zfs_member usb9 77"; pm_blank ambiguous)
+    if [ "$b1" = "zfs:pmo 4242|2" ] && [ "$b2" = "- -|0" ] && [ "$b3" = "unreadable -|0" ] && [ "$b4" = "zfs:usb9 77|0" ]; then
+        ok "prepare-media #Z20261224-1: a pool lsblk does not show is read from the disk -- list, plan and ID; a disk blkid cannot decide on is not called empty, and an undecided part does not hide the pool beside it; control: a blank disk stays blank"
     else
-        bad "prepare-media #Z20261224-1: a pool lsblk does not show" "b1=$b1" "b2=$b2" "b3=$b3"
+        bad "prepare-media #Z20261224-1: a pool lsblk does not show" "b1=$b1" "b2=$b2" "b3=$b3" "b4=$b4"
     fi
 fi
 # Owner direction 2026-11-09 (pve1, WD My Passport 2 TB): (1) the plan warns when the

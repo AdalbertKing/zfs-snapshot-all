@@ -1039,7 +1039,7 @@
 "OSOBNA RODZINA: migawki naszej rodziny na źródle robi kto inny -- ta relacja robi swoje": "SEPARATE FAMILY: someone else makes our family's snapshots on the source -- this relation makes its own",
 "Replika $NAME -- dysk jest już przygotowany": "Replica $NAME -- the disk is already prepared",
 "Dodaj bez kasowania": "Add without erasing",
-"Na tym dysku jest już pula o nazwie dysku tej repliki (ID %s),\\nale replika jej nie zna. Dodać go tak, jak jest?\\n\\nNic nie zostanie skasowane.": "This disk already holds a pool named like this replica's disk (ID %s),\\nbut the replica does not know it. Add it as it is?\\n\\nNothing will be erased.",
+"Na tym dysku jest już pula o nazwie dysku tej repliki (ID %s),\\nale replika jej nie zna. Dodać go tak, jak jest?\\n\\nNic nie zostanie skasowane. Zawartość dysku sprawdzi pierwsza kopia.": "This disk already holds a pool named like this replica's disk (ID %s),\\nbut the replica does not know it. Add it as it is?\\n\\nNothing will be erased. The first copy will check what is on it.",
 "Obecny dysk nie jest zapisany": "Current disk is not recorded",
 "Obecny szablon: $(cur_words)\\nSekcje relacji zostaną wygenerowane od nowa z wybranego szablonu\\n(retencja, harmonogramy). Dane nie są przenoszone, pełna kopia od nowa nie jest potrzebna.\\nTen sam szablon = odświeżenie (rozrzut minut, retencja źródła per szczebel).": "Current template: $(cur_words)\\nThe relation's sections will be generated anew from the chosen template\\n(retention, schedules). Data is not moved, no new full copy is needed.\\nThe same template = refresh (minute spread, source retention per tier).",
 "Obok oryginału na $TARGET -- nic nie nadpisuje": "Alongside the original on $TARGET -- overwrites nothing",

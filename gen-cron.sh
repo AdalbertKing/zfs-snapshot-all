@@ -5095,15 +5095,29 @@ emit_replicas() {
         # of its own, so checked as a leaf it was a CRITICAL on every run
         # however current the copy (pve10 lab, 2026-10-28); under -R the
         # roots get the empty-container leniency and the real leaves are read.
+        replica_mon_line() {   # <comma list> -> the monitor line in $REPLY; a removable one uses $mcmd
+            local c="${mcmd:-$REPO_DIR/check-snap-age.sh$([ "$recursive" = 1 ] && printf ' -R') -L $name \"$1\" \"$fam\" $mwarn $mcrit}"
+            REPLY="$MONITOR_SCHEDULE_DEFAULT d=\$($c 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 1 ] && $WARN_SCRIPT \"$mwarntext\" \"\$d\" 2>>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$mnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$mbroken\" \"\$d\" 2>>$CRON_LOG"
+        }
         if [ -n "$mwarn" ]; then
             if [ "$media" = removable ]; then
                 mcmd="$REPO_DIR/zfs-media-gate.sh age \"${dst%%/*}\" \"$name\" --warn $mwarn --crit $mcrit"
             else
+                mcmd=""
+                # Many sources: split over as many lines as cron needs, like every other
+                # monitor (16 sources made one of 1057 bytes, #Z20261224-1).
                 mtargets=""
-                for s in "${srcs[@]}"; do mtargets="${mtargets:+$mtargets,}$dst/$s"; done
-                mcmd="$REPO_DIR/check-snap-age.sh$([ "$recursive" = 1 ] && printf ' -R') -L $name \"$mtargets\" \"$fam\" $mwarn $mcrit"
+                for s in "${srcs[@]}"; do
+                    replica_mon_line "${mtargets:+$mtargets,}$dst/$s"
+                    if [ -n "$mtargets" ] && [ "$(cron_cmd_bytes "$REPLY")" -gt 990 ]; then
+                        replica_mon_line "$mtargets"; MONITOR_LINES+=("$REPLY")
+                        mtargets="$dst/$s"
+                    else
+                        mtargets="${mtargets:+$mtargets,}$dst/$s"
+                    fi
+                done
             fi
-            MONITOR_LINES+=("$MONITOR_SCHEDULE_DEFAULT d=\$($mcmd 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 1 ] && $WARN_SCRIPT \"$mwarntext\" \"\$d\" 2>>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$mnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$mbroken\" \"\$d\" 2>>$CRON_LOG")
+            replica_mon_line "$mtargets"; MONITOR_LINES+=("$REPLY")
         fi
         # rotate_every (owner 2026-12-12): its own line, its own mail -- independent of the age
         # monitor above (monitor = no does not switch it off: it was asked for by name).

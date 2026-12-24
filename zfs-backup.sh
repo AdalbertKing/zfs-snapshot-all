@@ -9112,7 +9112,7 @@ media_fs_probe() {   # <device> -> "NAME TYPE LABEL UUID" of what lsblk leaves b
         # rc 2 = nothing found, or not readable at all; any other failure = undecided. Only a disk
         # that was read and holds nothing may be called empty.
         t=$(blkid -p -s TYPE -o value "/dev/$n" 2>/dev/null); rc=$?
-        [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] && head -c 4096 "/dev/$n" >/dev/null 2>&1; } || t=unreadable
+        [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] && head -c 1048576 "/dev/$n" >/dev/null 2>&1; } || t=unreadable
         [ -n "$t" ] || continue
         l=$(blkid -p -s LABEL -o value "/dev/$n" 2>/dev/null | tr ' ' '_')
         u=$(blkid -p -s UUID -o value "/dev/$n" 2>/dev/null)
@@ -9210,7 +9210,8 @@ cmd_prepare_media() {
             model=$(lsblk -dn -o MODEL "/dev/$n" 2>/dev/null | sed 's/ *$//')
             serial=$(lsblk -dn -o SERIAL "/dev/$n" 2>/dev/null | sed 's/ *$//')
             local onit pg
-            onit=$({ lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null; media_fs_probe "/dev/$n" | cut -d" " -f2,3; } | awk '$1 != "" {print ($1 == "zfs_member" ? "zfs:" $2 : $1)}' | sort -u | paste -sd, -)
+            # "unreadable" only when nothing on the disk could be named: it must not hide a pool.
+            onit=$({ lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null; media_fs_probe "/dev/$n" | cut -d" " -f2,3; } | awk '$1 == "" {next} $1 == "unreadable" {u = 1; next} {k = 1; print ($1 == "zfs_member" ? "zfs:" $2 : $1)} END {if (u && !k) print "unreadable"}' | sort -u | paste -sd, -)
             # B25 (owner 2026-12-16): 6th column, the ID (GUID) of the pool on the disk --
             # lsblk's UUID of a zfs_member is the pool GUID (measured: equal to zdb pool_guid)
             pg=$(media_pool_guids "/dev/$n")

@@ -2854,6 +2854,16 @@ _o1=$(lim_write "$_998"); _o2=$(lim_write "${_998}a"); _o3=$(lim_write "$_utf")
 check "LIM3 cron_write: 998 bytes written; 999 refused with the length, the limit and crontab's words; a two-byte letter counts as two" \
       "1:1:1:1" \
       "$(printf '%s' "$_o1" | grep -c '^rc=0'):$(printf '%s' "$_o2" | grep -c 'command too long'):$(printf '%s' "$_o2" | grep -c "line 2: the command is 999 bytes; cron's limit is 998"):$(printf '%s' "$_o3" | grep -c 'the command is 1000 bytes')"
+# The monitor of a FIXED replica joins its landings like any other monitor: 16 sources made a line
+# of 1057 bytes. It is split; every landing is watched once. Control: two sources keep one line.
+lim_fix() {   # <number of sources>
+    local _s="" _i; for _i in $(seq 1 "$1"); do _s="${_s:+$_s,}rpool/data/vm-1$(printf '%02d' "$_i")-disk-0"; done
+    printf '[defaults]\n\thost_label = f\n[replica:fx]\n\tsource = %s\n\tdst = backup/replica\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tmonitor_warn = 2d\n\tmonitor_crit = 4d\n' "$_s" > "$FOR/c.conf"
+    lim_gen /var/log/zfs-cron.log | grep 'check-snap-age\.sh'
+}
+_m=$(lim_fix 16); _m2=$(lim_fix 2)
+check "LIM4 a fixed replica's monitor of 16 sources is split, no line over 998 bytes, each landing once; two sources = one line" "1:1:16:1" \
+      "$([ "$(printf '%s\n' "$_m" | grep -c .)" -gt 1 ] && echo 1 || echo 0):$(printf '%s\n' "$_m" | sed -E 's/^([^ ]+ +){5}//' | LC_ALL=C awk 'length($0) > 998 { b = 1 } END { print b ? 0 : 1 }'):$(printf '%s\n' "$_m" | grep -o 'backup/replica/rpool/data/vm-1[0-9]*-disk-0' | sort | uniq -u | grep -c .):$(printf '%s\n' "$_m2" | grep -c .)"
 
 # W18 (owner 2026-10-11): keep = N -- the medium keeps its own N newest replica_
 # snapshots (delsnaps after a good copy), and the engine runs WITHOUT the mirror -M.

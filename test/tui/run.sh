@@ -7125,6 +7125,24 @@ if printf '%s\n' "$RPK1" | grep -q '^add-replica usb13k --replace .*--media-guid
 else
     bad "replica #Z20261224-1: dodanie przygotowanego dysku" "1: $RPK1" "2: $RPK2" "3: $RPK3" "4: $RPK4" "$(printf '%s' "$RPK1W" | cut -c1-300)"
 fi
+# Przeglad 2026-12-24: (a) pula INNEJ repliki chowa dysk takze na drugiej partycji; (b) wlasna pula obok
+# innego systemu plikow tez daje pytanie; (c) replika bez zapisanych ID: Wstecz oddaje liste bez zmian.
+rp_run "0${T}/dev/disk/by-id/usb-M
+255${T}
+" 'RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"},{"name":"inna","sources":["hdd/data"],"dst":"cudza/replica","schedule":"0 23 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"5","on_insert":"no"}]}' \
+  'RP_DISKS=/dev/disk/by-id/usb-X\t4G\tQEMU\tUSB-X\text4,zfs:cudza\t5\n/dev/disk/by-id/usb-M\t4G\tQEMU\tUSB-M\text4,zfs:repl\t9999\n' RP_NAME=usb13k DISK_DO=add >/dev/null
+RPK5="$(grep -c 'USB-X' "$RP/wt.log"):$(grep -c 'jest już przygotowany' "$RP/wt.log"):$(grep -c '^add-replica' "$RP/zb.log")"
+rp_run "0${T}dodaj
+1${T}
+0${T}zapisz
+0${T}
+" "${RPK_R/4242/}" "$RPK_D" RP_NAME=usb13k >/dev/null
+RPK6="$(cat "$RP/zb.log")"
+if [ "$RPK5" = 0:1:0 ] && ! printf '%s' "$RPK6" | grep -q 'media-guid=[0-9]' && grep -q 'który dysk sformatować' "$RP/wt.log"; then
+    ok "replica #Z20261224-1: dysk innej repliki ukryty takze przy kilku partycjach; wlasna pula obok ext4 rozpoznana; Wstecz z 'Dodaj dysk' nie dopisuje ID"
+else
+    bad "replica #Z20261224-1: lista partycji / Wstecz" "5: $RPK5" "6: $RPK6" "$(cut -c1-300 "$RP/wt.log" | tail -8)"
+fi
 # rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
 #      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).
 #      Kontrola: replika bez rotate_every nie dostaje --rotate-every.
