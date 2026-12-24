@@ -14,7 +14,7 @@ when they change how the tool is used.
   already did. Nothing changes in the crontab of a host whose lines fit.
 - The staleness monitor of a fixed replica with many sources is split over several lines, as every
   other monitor already was.
-- When `crontab` refuses, its own message is shown, with the length of the line in bytes.
+- When `crontab` refuses, its own message is shown, with the length of the command in bytes.
 - **"Dodaj dysk" recognises a disk that already carries this replica's pool** and offers to add it
   without erasing. Before, a disk formatted before a failed save had to be formatted again.
 - **A disk with a pool is no longer shown as empty.** Right after a format the system's device
