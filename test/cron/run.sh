@@ -40,6 +40,7 @@ bad() { echo "FAIL $1"; echo "     $2"; FAIL=$((FAIL+1)); }
 #   ok         normal
 #   unreadable `-l` fails with something that is NOT "no crontab"
 #   refuse     writes fail
+#   debian     a command over 998 bytes fails, as in Debian's cron
 #   liar       writes succeed but store something else (the case that makes a
 #              read-back the only honest confirmation)
 cat > "$TMPD/bin/crontab" <<'EOF'
@@ -55,6 +56,10 @@ if [ "${1:-}" = "-l" ]; then
 fi
 echo "$u" >> "$d/.writes"   # every write attempt, for the fail-closed checks (B02 F2)
 [ "$mode" = refuse ] && { echo "crontab: errors in crontab file" >&2; exit 1; }
+# Debian: entry.c refuses a command that fills its 1000-byte buffer, 999 bytes and more
+if [ "$mode" = debian ] && ! grep -v "^#" "${1:?}" | sed -E "s/^([^ ]+ +){5}//" | LC_ALL=C awk "length(\$0) > 998 { exit 1 }"; then
+    echo "\"$1\":2: command too long" >&2; echo "errors in crontab file, can't install." >&2; exit 1
+fi
 if [ "$mode" = liar ]; then cat "${1:?}" > "$f"; echo "# something else" >> "$f"; exit 0; fi
 cat "${1:?}" > "$f"; exit 0
 EOF
@@ -2687,10 +2692,10 @@ ms_conf() {   # <dataset name stem> -> $FOR/c.conf with six datasets in one moni
 ms_conf "$(printf 'v%.0s' $(seq 150))"
 fo=$(for_run); frc=$?
 mon=$(printf '%s\n' "$fo" | grep 'check-snap-age\.sh')
-longest=$(printf '%s\n' "$mon" | awk '{ sub(/^([^ ]+ +){5}/, ""); if (length($0) > m) m = length($0) } END { print m + 0 }')
+longest=$(printf '%s\n' "$mon" | LC_ALL=C awk '{ sub(/^([^ ]+ +){5}/, ""); if (length($0) > m) m = length($0) } END { print m + 0 }')
 covered=0; for i in 1 2 3 4 5 6; do printf '%s\n' "$mon" | grep -qE "rpool/data/v+-$i[\",]" && covered=$((covered + 1)); done
-check "MLS1 six long datasets: rc=0, split over more than one monitor line, each command <= 1000 bytes, all six covered" "0:1:1:6" \
-      "$frc:$([ "$(printf '%s\n' "$mon" | grep -c .)" -gt 1 ] && echo 1 || echo 0):$([ "$longest" -le 1000 ] && echo 1 || echo 0):$covered"
+check "MLS1 six long datasets: rc=0, split over more than one monitor line, each command <= 998 bytes, all six covered" "0:1:1:6" \
+      "$frc:$([ "$(printf '%s\n' "$mon" | grep -c .)" -gt 1 ] && echo 1 || echo 0):$([ "$longest" -le 998 ] && echo 1 || echo 0):$covered"
 ms_conf "vm"
 fo=$(for_run); frc=$?
 check "MLS2 control: short names keep ONE monitor line for the group" "0:1" \
@@ -2783,17 +2788,82 @@ cat > "$FOR/c.conf" <<EOF
 EOF
 fo=$(for_run); frc=$?
 _l=$(printf '%s\n' "$fo" | grep '^30 2 \* \* \* .*replica copy (pl)' | sed -E 's/^([^ ]+ ){5}//')
-check "PRL1 a replica over cron's limit renders rc=0 as 'run-replicas --name=pl --inner', under 1000 bytes, label kept" "0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c -- '-- /R/zfs-backup.sh run-replicas --name=pl --inner$'):$(printf '%s' "$_l" | grep -c snapget):$([ "$(printf '%s' "$_l" | LC_ALL=C wc -c)" -le 1000 ] && echo 1 || echo 0)"
+check "PRL1 a replica over cron's limit renders rc=0 as 'run-replicas --name=pl --inner', within 998 bytes, label kept" "0:1:0:1" \
+      "$frc:$(printf '%s' "$_l" | grep -c -- '-- /R/zfs-backup.sh run-replicas --name=pl --inner$'):$(printf '%s' "$_l" | grep -c snapget):$([ "$(printf '%s' "$_l" | LC_ALL=C wc -c)" -le 998 ] && echo 1 || echo 0)"
 check "PRL2 ...its '#on-insert' copy names it the same way" "1" \
       "$(printf '%s\n' "$fo" | grep '^#on-insert .*replica copy (pl)' | grep -c -- 'run-replicas --name=pl --inner$')"
 fo=$(REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$FOR/c.conf" --replica-full 2>&1)
 _l=$(printf '%s\n' "$fo" | grep '^30 2 \* \* \* .*replica copy (pl)' | sed -E 's/^([^ ]+ ){5}//')
-check "PRL3 control: --replica-full renders the full command (snapget, over 1000 bytes)" "1:1" \
-      "$(printf '%s' "$_l" | grep -c 'snapget.sh'):$([ "$(printf '%s' "$_l" | LC_ALL=C wc -c)" -gt 1000 ] && echo 1 || echo 0)"
+check "PRL3 control: --replica-full renders the full command (snapget, over 998 bytes)" "1:1" \
+      "$(printf '%s' "$_l" | grep -c 'snapget.sh'):$([ "$(printf '%s' "$_l" | LC_ALL=C wc -c)" -gt 998 ] && echo 1 || echo 0)"
 fo=$(REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$FOR/c.conf" --replica-full --install 2>&1); frc=$?
 check "PRL4 --replica-full with --install is refused" "1:1" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s' "$fo" | grep -c -- '--replica-full cannot be combined with --install')"
+
+# #Z20261224-1 (Site-B 2026-12-24): THE BOUNDARY. Debian's cron takes a command of at most 998
+# bytes (entry.c, crontab(5)); the package shortened a line only over 1000, so the second disk of
+# a rotating replica made a line of 999 bytes and crontab(1) refused the install. The replica is
+# the shape of that host; the log path sets the length to the byte. CRONTAB_MODE=debian is the
+# stand-in with cron's own rule.
+cat > "$FOR/c.conf" <<'EOC'
+[defaults]
+	host_label = site-b-a
+[replica:WEEKLY-DISK-ROTATE]
+	source   = hdd/backups,rpool/ROOT
+	dst      = sitebn-WEEKLY-ROTATE-SSD/replica
+	schedule = 1 23 * * *
+	passive  = yes
+	media    = removable
+	recursive = yes
+	flags    = -E __replicate_ -E vzdump -E __migration__
+	media_guids = 17000000000000000001,14000000000000000002
+	on_insert = yes
+	first_copy = second-oldest
+EOC
+lim_gen() {   # <log path> [gen-cron options...]
+    local _log="$1"; shift
+    REPO_DIR=/root/scripts/zfs-snapshot-all NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG="$_log" \
+        PATH="$TMPD/bin:$PATH" "$GEN" -c "$FOR/c.conf" "$@" 2>&1
+}
+lim_cmd() { grep '^1 23 \* \* \* .*replica copy (WEEKLY-DISK-ROTATE)' | sed -E 's/^([^ ]+ ){5}//' | tr -d '\n'; }
+_base=$(lim_gen /L --replica-full | lim_cmd | LC_ALL=C wc -c)
+_got=""
+for _n in 998 999 1000 1001; do
+    _log="/L$(printf '%*s' "$((_n - _base))" '' | tr ' ' x)"
+    _full=$(lim_gen "$_log" --replica-full | lim_cmd | LC_ALL=C wc -c)
+    _c=$(lim_gen "$_log" | lim_cmd)
+    case "$_c" in *" -- /root/scripts/zfs-snapshot-all/zfs-backup.sh run-replicas --name=WEEKLY-DISK-ROTATE --inner") _k=short ;; *snapget.sh*) _k=full ;; *) _k=none ;; esac
+    _got="$_got $((_full)):$_k:$([ "$(printf '%s' "$_c" | LC_ALL=C wc -c)" -le 998 ] && echo fits || echo over)"
+done
+check "LIM1 a replica line of 998 bytes stays whole, 999, 1000 and 1001 become the short line; none is over 998" \
+      " 998:full:fits 999:short:fits 1000:short:fits 1001:short:fits" "$_got"
+LIMC="$TMPD/limcron"; mkdir -p "$LIMC"
+_log="/L$(printf '%*s' "$((999 - _base))" '' | tr ' ' x)"
+_o=$(CRONTAB_DIR="$LIMC" CRONTAB_MODE=debian lim_gen "$_log" --install); _rc=$?
+check "LIM2 the two-disk replica of 999 bytes INSTALLS into a crontab with Debian's limit" "0:1" \
+      "$_rc:$(cat "$LIMC/$ME" 2>/dev/null | grep -c '^1 23 .*run-replicas --name=WEEKLY-DISK-ROTATE --inner$')"
+# The refusal names the line by cron's real limit, in bytes, and passes crontab(1)'s own words on.
+lim_write() {   # <command> -> rc and CRON_ERR
+    printf '# no job of this package\n0 3 * * * %s\n' "$1" > "$TMPD/lim.in"
+    CRONTAB_DIR="$LIMC" CRONTAB_MODE=debian PATH="$TMPD/bin:$PATH" LC_ALL=C.UTF-8 \
+        bash -c 'source "$1"; cron_write "$2" "$3"; echo "rc=$? $CRON_ERR"' _ "$LIB" "$ME" "$TMPD/lim.in" 2>&1
+}
+_998="/bin/true $(printf '%*s' 988 '' | tr ' ' a)"
+_utf="/bin/true $(printf '%*s' 989 '' | sed 's/ /a/g; s/a$//')ą"
+_o1=$(lim_write "$_998"); _o2=$(lim_write "${_998}a"); _o3=$(lim_write "$_utf")
+check "LIM3 cron_write: 998 bytes written; 999 refused with the length, the limit and crontab's words; a two-byte letter counts as two" \
+      "1:1:1:1" \
+      "$(printf '%s' "$_o1" | grep -c '^rc=0'):$(printf '%s' "$_o2" | grep -c 'command too long'):$(printf '%s' "$_o2" | grep -c "line 2: the command is 999 bytes; cron's limit is 998"):$(printf '%s' "$_o3" | grep -c 'the command is 1000 bytes')"
+# The monitor of a FIXED replica joins its landings like any other monitor: 16 sources made a line
+# of 1057 bytes. It is split; every landing is watched once. Control: two sources keep one line.
+lim_fix() {   # <number of sources>
+    local _s="" _i; for _i in $(seq 1 "$1"); do _s="${_s:+$_s,}rpool/data/vm-1$(printf '%02d' "$_i")-disk-0"; done
+    printf '[defaults]\n\thost_label = f\n[replica:fx]\n\tsource = %s\n\tdst = backup/replica\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tmonitor_warn = 2d\n\tmonitor_crit = 4d\n' "$_s" > "$FOR/c.conf"
+    lim_gen /var/log/zfs-cron.log | grep 'check-snap-age\.sh'
+}
+_m=$(lim_fix 16); _m2=$(lim_fix 2)
+check "LIM4 a fixed replica's monitor of 16 sources is split, no line over 998 bytes, each landing once; two sources = one line" "1:1:16:1" \
+      "$([ "$(printf '%s\n' "$_m" | grep -c .)" -gt 1 ] && echo 1 || echo 0):$(printf '%s\n' "$_m" | sed -E 's/^([^ ]+ +){5}//' | LC_ALL=C awk 'length($0) > 998 { b = 1 } END { print b ? 0 : 1 }'):$(printf '%s\n' "$_m" | grep -o 'backup/replica/rpool/data/vm-1[0-9]*-disk-0' | sort | uniq -u | grep -c .):$(printf '%s\n' "$_m2" | grep -c .)"
 
 # W18 (owner 2026-10-11): keep = N -- the medium keeps its own N newest replica_
 # snapshots (delsnaps after a good copy), and the engine runs WITHOUT the mirror -M.

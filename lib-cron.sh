@@ -317,20 +317,33 @@ cron_read() {   # <user> <outfile>  -> 0 ok, 1 unreadable
 # `crontab -` can exit 0 having installed something other than what it was
 # given (a syntax it silently drops, a quota, a full filesystem). The only
 # honest confirmation is to look.
+#
+# The longest command Debian's cron takes, in BYTES. One number for the whole package: gen-cron.sh
+# decides by it when a replica's line has to be the short one. entry.c reads the command into 1000
+# bytes and refuses one that fills them (999 and more), crontab(5): "998 characters"; read in the
+# source of 3.0pl1-134, -137, -162, -197 and -214 (#Z20261224-1). It was taken for 1000, so a
+# replica line of 999 bytes was neither shortened nor explained, and its second disk not added.
+CRON_CMD_MAX=998
+cron_cmd_bytes() { local LC_ALL=C; printf '%s' "${#1}"; }   # <command> -> bytes, not characters
+
 cron_write() {   # <user> <infile>  -> 0 ok, 1 failed
-    local who="$1" in="$2" back rc
+    local who="$1" in="$2" back rc said
     # REV-20261206-B02 F2: no job name becomes active here unless no other account holds it.
     cron_write_guard "$who" "$in" || return 1
     if cron_is_self "$who"; then
-        crontab "$in" 2>/dev/null; rc=$?
+        said=$(crontab "$in" 2>&1 >/dev/null); rc=$?
     else
-        crontab -u "$who" "$in" 2>/dev/null; rc=$?
+        said=$(crontab -u "$who" "$in" 2>&1 >/dev/null); rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
         CRON_ERR="crontab(1) refused the new content for '$who' (rc=$rc)"
+        # Its own words, on one line: they were thrown away, so a refusal for a reason this
+        # package does not know had no cause at all.
+        said=$(printf '%s' "$said" | tr '\n' ' ' | cut -c1-300)
+        [ -z "$said" ] || CRON_ERR="$CRON_ERR: $said"
         # WHY it refused, when the reason is one this package can produce.
         #
-        # vixie-cron caps a command at 1000 bytes and says only
+        # vixie-cron caps the length of a command and says only
         # "command too long", naming a line number in a file the operator never
         # sees -- the caller then reports a rollback with no cause. Measured on
         # pve9, 2026-08-30: a replica line with ONE source is already 934
@@ -339,15 +352,16 @@ cron_write() {   # <user> <infile>  -> 0 ok, 1 failed
         # DIAGNOSED AFTER THE FAILURE, never checked before it. A pre-flight
         # length gate would refuse lines some cron implementations accept, and
         # this must not invent a limit it cannot see.
-        local _l _cmd _n=0 _over=""
+        local _l _cmd _b _n=0 _over=""
         while IFS= read -r _l; do
             _n=$((_n+1))
             case "$_l" in ''|'#'*) continue ;; esac
             # Strip the five schedule fields; what is left is the command.
             _cmd="$(printf '%s' "$_l" | sed -E 's/^([^ ]+ +){5}//')"
-            [ "${#_cmd}" -gt 1000 ] || continue
+            _b=$(cron_cmd_bytes "$_cmd")
+            [ "$_b" -gt "$CRON_CMD_MAX" ] || continue
             _over="$_over
-    line $_n: the command is ${#_cmd} bytes; cron's limit is 1000. It begins: $(printf '%.70s' "$_cmd")..."
+    line $_n: the command is $_b bytes; cron's limit is $CRON_CMD_MAX. It begins: $(printf '%.70s' "$_cmd")..."
         done < "$in"
         if [ -n "$_over" ]; then
             CRON_ERR="$CRON_ERR -- at least one command is over cron's length limit:$_over"

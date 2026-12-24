@@ -6,6 +6,20 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Replicas: a second disk installs again, and a prepared disk is not erased twice (#Z20261224-1)
+
+- **Cron's limit is 998 bytes, not 1000.** A replica whose cron line came to 999 or 1000 bytes was
+  refused by `crontab` with no reason given: since 1.0.51 this could be the second disk of a rotating
+  replica. Such a line now becomes the short one (`run-replicas --name=... --inner`), as longer lines
+  already did. Nothing changes in the crontab of a host whose lines fit.
+- The staleness monitor of a fixed replica with many sources is split over several lines, as every
+  other monitor already was.
+- When `crontab` refuses, its own message is shown, with the length of the command in bytes.
+- **"Dodaj dysk" recognises a disk that already carries this replica's pool** and offers to add it
+  without erasing. Before, a disk formatted before a failed save had to be formatted again.
+- **A disk with a pool is no longer shown as empty.** Right after a format the system's device
+  record can be blank; the list and the plan of `prepare-media` now read the disk itself.
+
 ## [1.0.79] — 2026-12-23
 
 ### Growth guard: the alarm of a file dataset says what changed (#D14, part 1)

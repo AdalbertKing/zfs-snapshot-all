@@ -16102,6 +16102,24 @@ else
     bad "runreplicas: --name unknown" "rc=$rr_rc" "$rr_out"
 fi
 
+# #Z20261224-1: the short line of an over-long replica, EXECUTED (it was only rendered in tests):
+# --inner runs what stands after the wrapper's " -- ", once, with its exit code; a " -- " inside
+# the label does not cut the command, and the '#on-insert' copy is not run as well.
+cat > "$RR/block-inner" <<EOF
+# BEGIN zfs-backup-managed
+30 2 * * * /x/zfs-job.sh "h -- lab replica copy (d)" --log=x --detail=8 -- /bin/sh -c 'echo "inner -- ran" >> $RR/ran; exit 3' # zfs-media-gate.sh attach
+#on-insert /x/zfs-job.sh "h -- lab replica copy (d)" --log=x --detail=8 -- /bin/sh -c 'echo "inner -- ran" >> $RR/ran; exit 3' # zfs-media-gate.sh attach
+30 3 * * * /x/zfs-job.sh "h replica copy (e)" --log=x --detail=8 -- /bin/sh -c 'echo other >> $RR/ran'
+# END zfs-backup-managed
+EOF
+: > "$RR/ran"
+rr_out=$(bash -c "source '$ZFSBACKUP'; cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE='$RR/c.conf'; }; gencron_as_target() { cat '$RR/block-inner'; }; cmd_run_replicas --config='$RR/c.conf' --name=d --inner" 2>&1); rr_rc=$?
+if [ "$rr_rc" -eq 3 ] && [ "$(cat "$RR/ran")" = "inner -- ran" ]; then
+    ok "runreplicas #Z20261224-1: --inner runs the named replica's command once, with its exit code, past a ' -- ' in the label"
+else
+    bad "runreplicas #Z20261224-1: --inner" "rc=$rr_rc" "$(cat "$RR/ran")" "$rr_out"
+fi
+
 # --on-insert (P5, owner 2026-10-09, note 6): the udev rule runs only the replicas
 # that want it -- the '#on-insert' lines. A scheduled replica with on_insert = yes has
 # a commented copy of its line; a manual run takes its scheduled line once and skips
@@ -17322,6 +17340,25 @@ if [ -n "$PMBD" ]; then
         ok "prepare-media B25: the selected disk's own pool is named with its ID, 'another disk' only for another ID in the scan; media_pool_guids (--list col 6)"
     else
         bad "prepare-media B25: own disk / another disk note" "n1=$n1" "n2=$n2" "n3=$n3" "g1=$g1 g2=$g2"
+    fi
+fi
+# #Z20261224-1 (Site-B 2026-12-24): udev's record of a freshly formatted disk stayed empty, lsblk
+# showed no type, and --list said "-" (the window: "empty") for the disk that held the replica's
+# pool. What lsblk leaves blank is read from the disk (blkid -p). Control: blkid silent too -> "-".
+PMBD2=$(find /dev -maxdepth 1 -type b ! -name 'zd*' 2>/dev/null | head -1)   # --list skips zvols
+if [ -n "$PMBD2" ]; then
+    pm_blank() {   # <TYPE LABEL UUID, or nothing> -> --list's columns 5 and 6 | the plan's WIPED and own-disk lines
+        ( source "$ZFSBACKUP"; B="$1" N="${PMBD2##*/}" MEDIA_KEY_DIR="$PMD/keys"
+          media_disk_in_use() { return 1; }; zpool() { return 1; }
+          lsblk() { case "$*" in *NAME,SIZE,TYPE*) echo "$N 4G disk" ;; *NAME,FSTYPE*) echo "$N" ;; *FSTYPE,LABEL*) [ -z "${L:-}" ] || echo "$L" ;; esac; }
+          blkid() { [ "$B" != ambiguous ] || return 8; set -- "$3" $B; case "$1" in TYPE) echo "${2:-}" ;; LABEL) echo "${3:-}" ;; UUID) echo "${4:-}" ;; esac; }
+          cmd_prepare_media --list | cut -f5,6 | tr '\t\n' ' |'; cmd_prepare_media pmo "$PMBD2" 2>&1 | grep -c 'WIPED: .*holds zfs_member (pmo)\|THIS disk holds pool .pmo. (ID 4242)' )
+    }
+    b1=$(pm_blank "zfs_member pmo 4242"); b2=$(pm_blank ""); b3=$(pm_blank ambiguous); b4=$(L="zfs_member usb9 77"; pm_blank ambiguous)
+    if [ "$b1" = "zfs:pmo 4242|2" ] && [ "$b2" = "- -|0" ] && [ "$b3" = "unreadable -|0" ] && [ "$b4" = "zfs:usb9 77|0" ]; then
+        ok "prepare-media #Z20261224-1: a pool lsblk does not show is read from the disk -- list, plan and ID; a disk blkid cannot decide on is not called empty, and an undecided part does not hide the pool beside it; control: a blank disk stays blank"
+    else
+        bad "prepare-media #Z20261224-1: a pool lsblk does not show" "b1=$b1" "b2=$b2" "b3=$b3" "b4=$b4"
     fi
 fi
 # Owner direction 2026-11-09 (pve1, WD My Passport 2 TB): (1) the plan warns when the

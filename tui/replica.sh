@@ -199,7 +199,7 @@ XARGS=(); B_XRAW=(); B_XPAIR=()
 # Dwie drogi, jeden czasownik: nowy nośnik (pula i baza do wpisania) albo kolejny dysk
 # TEJ repliki (rotacja: ta sama pula i baza, brama rozróżnia dyski po GUID).
 # 0 = przygotowano (PREP_DST), 1 = wstecz.
-prep_media() {   # <pula> <baza> -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = wstecz
+prep_media() {   # <pula> <baza> [add] -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = wstecz
     # P5 (właściciel 2026-10-09): bez pytań o nazwy -- pula nazywa się sama (<host>-<replika>
     # albo pula tej repliki), baza "replica" (kolejny dysk: baza repliki). Dysk pamiętany po ID puli (GUID).
     local pool="$1" base="$2" items=() id sz model serial onit pg dev
@@ -212,7 +212,13 @@ prep_media() {   # <pula> <baza> -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = 
     [ -s "$TMPD/rep.tsv" ] && others="$(awk -F'\t' -v n="$NAME" '$1!=n && $3!="-" {split($3,a,"/"); printf "|%s|", a[1]}' "$TMPD/rep.tsv")"
     while IFS=$'\t' read -r id sz model serial onit pg; do
         [ -n "$id" ] || continue
-        case "$onit" in zfs:*) case "$others" in *"|${onit#zfs:}|"*) continue ;; esac ;; esac
+        # Kilka partycji = lista po przecinku: pula innej repliki chowa dysk, gdziekolwiek stoi.
+        local _e _mine=""
+        for _e in ${onit//,/ }; do
+            case "$_e" in zfs:*) case "$others" in *"|${_e#zfs:}|"*) continue 2 ;; esac ;; esac
+            [ "$_e" != "zfs:$pool" ] || _mine="$_e"
+        done
+        [ -z "$_mine" ] || onit="$_mine"
         # B25 (wlasciciel 2026-12-16, lab .92): dysk zapisany juz w TEJ replice (ID puli w
         # GUIDS) byl na liscie tylko z "UWAGA: ma pulę <pula>" -- nazywamy go wprost.
         local _own=""
@@ -236,6 +242,21 @@ prep_media() {   # <pula> <baza> -> PREP_DST, PREP_GUID ; 0 = sformatowany, 1 = 
        --menu "$(T 'Dyski, których nic nie używa. Wybrany zostanie WYCZYSZCZONY.')" "$(fit $((${#items[@]} / 2 + 3)))" "$W" "$((${#items[@]} / 2))" \
        "${items[@]}" || return 1
     dev="$WT_OUT"
+    # #Z20261224-1 (2026-12-24): dysk sformatowany, a zapis repliki się nie udał -- pula tej
+    # repliki już na nim jest, brakuje tylko jej ID. Dodanie nie wymaga drugiego kasowania.
+    local have
+    have="$(awk -F'\t' -v d="$dev" -v p="zfs:$pool" '$1 == d && index("," $5 ",", "," p ",") && $6 ~ /^[0-9]+$/ {print $6; exit}' "$TMPD/disks.tsv")"
+    if [ "${3:-}" = add ] && [ -n "$have" ]; then
+        case ",$GUIDS," in *",$have,"*) ;; *)
+            wt --title "$(Tv 'Replika $NAME -- dysk jest już przygotowany' '$NAME' "$NAME")" --yes-button "$(T 'Dodaj bez kasowania')" --no-button "$(T 'Sformatuj')" \
+               --yesno "$(T 'Na tym dysku jest już pula o nazwie dysku tej repliki (ID %s),\nale replika jej nie zna. Dodać go tak, jak jest?\n\nNic nie zostanie skasowane. Zawartość dysku sprawdzi pierwsza kopia.' "$have")" 12 "$W"
+            case $? in
+                0) PREP_DST="$pool/$base"; PREP_GUID="$have"; return 0 ;;
+                1) ;;
+                *) return 1 ;;
+            esac ;;
+        esac
+    fi
     # W19(b) (właściciel 2026-10-11, "ma być proste"): jedno pytanie, domyślnie Tak.
     # Kolejny dysk puli, która ma już klucz, jest szyfrowany tym samym kluczem bez pytania
     # -- dyski jednej repliki muszą dać się czytać tak samo.
@@ -658,6 +679,7 @@ disk_del() {   # -> 0 dysk wypisany z GUIDS, 1 Wstecz
 }
 disk_add() {   # -> 0 nowy dysk sformatowany i dopisany do GUIDS, 1 Wstecz
     local cur="${DST%%/*}" g
+    local g0="$GUIDS"   # Wstecz oddaje listę ID bez zmian
     # Replika sprzed zapisu ID (P5) ma pustą listę: dopisane byłoby TYLKO nowe ID,
     # a jej stary dysk zostałby odrzucony jako obcy (W11, pve9b 2026-10-11).
     if [ -z "$GUIDS" ]; then
@@ -669,7 +691,7 @@ disk_add() {   # -> 0 nowy dysk sformatowany i dopisany do GUIDS, 1 Wstecz
                --yesno "$(Tv 'Replika '\''$NAME'\'' nie ma jeszcze zapisanych ID dysków, a jej obecny dysk jest odłączony.\nPo dodaniu nowego dysku stary będzie odrzucany jako obcy -- dodasz go, gdy go podłączysz\n(zmiana repliki, nośnik, wybór obecnego dysku).' '$NAME' "$NAME")" 11 "$W" || return 1
         fi
     fi
-    prep_media "$cur" "${DST#*/}" || return 1
+    prep_media "$cur" "${DST#*/}" add || { GUIDS="$g0"; return 1; }
     add_guid "$PREP_GUID"
     wt --title "$(T 'Kolejny dysk gotowy')" --msgbox "$(Tv 'Dysk dopisany do repliki '\''$NAME'\'' (ID puli $PREP_GUID).\nDyski są równorzędne: replika kopiuje na ten, który jest podłączony.\nPodłączaj JEDEN naraz. Zapisze się po kliknięciu Uruchom w planie.\nKopia na ten dysk ruszy o porze z harmonogramu; uruchamianie po włożeniu (jeśli włączone) zadziała przy następnym włożeniu dysku.' '$NAME' "$NAME" '$PREP_GUID' "$PREP_GUID")" 13 "$W"
     return 0

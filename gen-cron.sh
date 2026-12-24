@@ -4425,14 +4425,14 @@ media_bracket() {   # <media field> <target path> <label> <command> [source[,sou
     # (a medium current for one source and behind on another must NOT skip), so
     # the gate has to be told each one.
     # ONE flag carrying the comma list, not one flag per dataset. The line is
-    # measured against cron's 1000-byte command limit and appears twice
+    # measured against cron's limit (CRON_CMD_MAX) and appears twice
     # (attach and detach), so a repeated `--source ` costs 18 bytes per source
     # for nothing. The gate splits on commas; a ZFS name cannot contain one.
     local srcopt=""
     [ -n "$src" ] && [ -n "$pref" ] && srcopt=" --source $src --prefix $pref"
     # The replica's disks by GUID go to ATTACH only -- that is where a disk is let in;
     # detach acts on what attach imported. Not repeated on detach: the line is
-    # measured against cron's 1000 bytes.
+    # measured against cron's limit.
     local attopt="$srcopt"
     [ -n "$guids" ] && attopt="$attopt --guids $guids"
     # U183: attach sizes a first copy by the whole source tree only for a recursive replica.
@@ -4478,7 +4478,7 @@ media_bracket() {   # <media field> <target path> <label> <command> [source[,sou
 
 # THE ENVELOPE IS A SCRIPT, not 336 characters repeated in every line.
 #
-# cron refuses a command over 1000 bytes and says only "command too long",
+# cron refuses a command over 998 bytes and says only "command too long",
 # which reaches the operator as an install that rolled back for no stated
 # reason. Measured on pve9, 2026-08-30, on an ORDINARY two-relationship host:
 # backups at 890 and 889, a source-side prune at 846, a one-source replica at
@@ -4899,7 +4899,7 @@ emit_monitor() {
         # tier's start. Absent = the line exactly as before.
         local sinceflag=""; [ -n "${msince:-}" ] && sinceflag="-S $msince "
         # One line per group, unless the dataset list makes it longer than cron
-        # takes (1000 bytes per command): then the list is split over as many lines
+        # takes (998 bytes per command): then the list is split over as many lines
         # as it needs, each with the same flags, thresholds and alerts. A remote
         # group carries its ssh options on every line, so three datasets of a
         # snaponly relationship already reached 1001 bytes (Site-A pve2 ->
@@ -4915,7 +4915,7 @@ emit_monitor() {
             # window per peer: */N, 1-59/N, 2-59/N... Same cadence; the first line unchanged.
             # Only when a line is EMITTED (_mon_emit): the 990-byte split is measured on the
             # plain schedule, so the datasets fall into the same lines as before (+5 bytes at
-            # most, under cron's 1000).
+            # most, under cron's 998).
             local schedule="$schedule" _sk _sn
             if [ "${_mon_emit:-0}" = 1 ] && [ -n "${mssh:-}" ] && [[ "$schedule" =~ ^\*/([0-9]+)\ \*\ \*\ \*\ \*$ ]]; then
                 _sn="${BASH_REMATCH[1]}"; _sk="${pairlbl:-}|${mssh}"
@@ -4938,13 +4938,13 @@ emit_monitor() {
             return 0
         }
         monitor_line "$joined"
-        if [ "${#REPLY}" -le 990 ] || [ "${#targets[@]}" -lt 2 ]; then
+        if [ "$(cron_cmd_bytes "$REPLY")" -le 990 ] || [ "${#targets[@]}" -lt 2 ]; then
             monitor_push "$joined"
         else
             for t in "${targets[@]}"; do
                 try="$(IFS=,; printf '%s' "${chunk[*]+${chunk[*]},}$t")"
                 monitor_line "$try"
-                if [ "${#REPLY}" -gt 990 ] && [ "${#chunk[@]}" -gt 0 ]; then
+                if [ "$(cron_cmd_bytes "$REPLY")" -gt 990 ] && [ "${#chunk[@]}" -gt 0 ]; then
                     monitor_push "$(IFS=,; printf '%s' "${chunk[*]}")"
                     chunk=("$t")
                 else
@@ -5034,7 +5034,7 @@ emit_replicas() {
             cmd="$(media_bracket "$media" "$dst" "$name" "$cmd" "$source" "$fam" 1 "$guids" "$recursive")"
         else
             # A LOOP, not the engine call repeated. Same reason as the comma
-            # list above: cron refuses a command over 1000 bytes, and repeating
+            # list above: cron refuses a command over 998 bytes, and repeating
             # the whole invocation costs ~130 bytes per source against ~27 for
             # one more quoted dataset in the `for` list. Measured on pve9,
             # 2026-08-30: the ONE-source line is already 934 characters, so the
@@ -5073,7 +5073,7 @@ emit_replicas() {
         if [ "$REPLICA_FULL" -eq 0 ]; then
             local _full; _full="$(job_cron_line "* * * * *" "$cmd" "$notify")"
             _full="${_full#"* * * * * "}"
-            if [ "$(printf '%s' "$_full" | LC_ALL=C wc -c)" -gt 1000 ]; then
+            if [ "$(cron_cmd_bytes "$_full")" -gt "$CRON_CMD_MAX" ]; then
                 cmd="$REPO_DIR/zfs-backup.sh run-replicas --name=$name --inner"
             fi
         fi
@@ -5095,15 +5095,29 @@ emit_replicas() {
         # of its own, so checked as a leaf it was a CRITICAL on every run
         # however current the copy (pve10 lab, 2026-10-28); under -R the
         # roots get the empty-container leniency and the real leaves are read.
+        replica_mon_line() {   # <comma list> -> the monitor line in $REPLY; a removable one uses $mcmd
+            local c="${mcmd:-$REPO_DIR/check-snap-age.sh$([ "$recursive" = 1 ] && printf ' -R') -L $name \"$1\" \"$fam\" $mwarn $mcrit}"
+            REPLY="$MONITOR_SCHEDULE_DEFAULT d=\$($c 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 1 ] && $WARN_SCRIPT \"$mwarntext\" \"\$d\" 2>>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$mnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$mbroken\" \"\$d\" 2>>$CRON_LOG"
+        }
         if [ -n "$mwarn" ]; then
             if [ "$media" = removable ]; then
                 mcmd="$REPO_DIR/zfs-media-gate.sh age \"${dst%%/*}\" \"$name\" --warn $mwarn --crit $mcrit"
             else
+                mcmd=""
+                # Many sources: split over as many lines as cron needs, like every other
+                # monitor (16 sources made one of 1057 bytes, #Z20261224-1).
                 mtargets=""
-                for s in "${srcs[@]}"; do mtargets="${mtargets:+$mtargets,}$dst/$s"; done
-                mcmd="$REPO_DIR/check-snap-age.sh$([ "$recursive" = 1 ] && printf ' -R') -L $name \"$mtargets\" \"$fam\" $mwarn $mcrit"
+                for s in "${srcs[@]}"; do
+                    replica_mon_line "${mtargets:+$mtargets,}$dst/$s"
+                    if [ -n "$mtargets" ] && [ "$(cron_cmd_bytes "$REPLY")" -gt 990 ]; then
+                        replica_mon_line "$mtargets"; MONITOR_LINES+=("$REPLY")
+                        mtargets="$dst/$s"
+                    else
+                        mtargets="${mtargets:+$mtargets,}$dst/$s"
+                    fi
+                done
             fi
-            MONITOR_LINES+=("$MONITOR_SCHEDULE_DEFAULT d=\$($mcmd 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 1 ] && $WARN_SCRIPT \"$mwarntext\" \"\$d\" 2>>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$mnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$mbroken\" \"\$d\" 2>>$CRON_LOG")
+            replica_mon_line "$mtargets"; MONITOR_LINES+=("$REPLY")
         fi
         # rotate_every (owner 2026-12-12): its own line, its own mail -- independent of the age
         # monitor above (monitor = no does not switch it off: it was asked for by name).
@@ -5742,7 +5756,7 @@ done
 [ "$MIGRATE_LEGACY" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
     && die "--internal-legacy-render cannot be combined with --install: it renders a config shape this version refuses, and must never reach a crontab"
 [ "$REPLICA_FULL" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
-    && die "--replica-full cannot be combined with --install: its replica lines may be over cron's 1000-byte limit -- it is what run-replicas reads, never a crontab"
+    && die "--replica-full cannot be combined with --install: its replica lines may be over cron's 998-byte limit -- it is what run-replicas reads, never a crontab"
 [ "$MIGRATE" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
     && die "--migrate-recursion migrates the CONFIG only and never installs -- run --install separately if you actually want to reinstall"
 

@@ -1228,3 +1228,7 @@ Słowo właściciela 23.12: „Zaproponuj modyfikację mająca na celu przyśpie
 ## 2026-12-23 -- wydanie 1.0.79 (REV-20261223-B44)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B44 runda 2 (#1822). Wydanie niesie #D14 część 1: mail z alarmem strażnika przyrostu o datasecie plikowym podaje, co się zmieniło. Część 2 nie wchodzi w to wydanie. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-24 -- limit crona a drugi dysk repliki: poprawka i wydanie (#Z20261224-1)
+
+Słowo właściciela 24.12, na pytanie „Czy zacząć poprawkę i wydać ją jako 1.0.80 po zgodzie recenzenta?”: „Ogarnij to, pakiet jest pełen dziur jak ser szwajcarski po waszych ostatnch poprawkach. I to w kluczowym ostatnim bastionie przeciw ransomware, czyli w replikach. Zrób to dobrze i pilnie”. Obejście na hoście odrzucone: „Czekam na poprawkę”. Dodanie dysku na produkcji po wydaniu to osobna czynność.
