@@ -6922,7 +6922,7 @@ RPOUT=$(rp_run "0${T}zrodla
 0${T}
 " RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb7","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":["^hdd/data/mail$"],"media_guids":"","on_insert":"no"}]}' RP_NAME=usb7)
 if grep -q '^add-replica usb7 --replace --source=hdd/data .*--exclude-child=^hdd/data/mail\$ .*--media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
-   && ! grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Sformatuj nowy nośnik' && grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Dodaj dysk (podłączony zostanie sformatowany)'; then
+   && ! grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Sformatuj nowy nośnik' && grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Dodaj dysk (nowy zostanie sformatowany)'; then
     ok "replica: zmiana repliki -- koszyk z jej zrodel i wyjatkow; obecny dysk dostaje ID; zamiast 'Sformatuj nowy' jest 'Dodaj kolejny dysk'"
 else
     bad "replica: zmiana -- koszyk i ID" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-250)"
@@ -7055,7 +7055,7 @@ fi
 # #S3 pkt 4-5 (Salamon 2026-12-15: "zbyt ukryte w menu"): karta zmiany ma tytul "Edycja: NAZWA"
 # i pozycje dysku na pierwszym poziomie -- "Dodaj dysk" zawsze przy wymiennej, "Usuń dysk" przy
 # dwoch dyskach (ostatniego sie nie usuwa). Stala: zadnej.
-if has "$RP13" 'Dodaj dysk (podłączony zostanie sformatowany)…' && ! has "$RP13" 'Usuń dysk z repliki' \
+if has "$RP13" 'Dodaj dysk (nowy zostanie sformatowany)…' && ! has "$RP13" 'Usuń dysk z repliki' \
    && grep -qF -- '--title ~ Edycja: usb13 ~' "$RP/wt.log"; then
     ok "replica #S3: karta 'Edycja: usb13'; 'Dodaj dysk' na pierwszym poziomie, 'Usuń dysk' nie przy jednym dysku"
 else
@@ -7083,8 +7083,8 @@ RPOUT=$(rp_run "1${T}
 1${T}
 1${T}
 " 'RP_REPS={"replicas":[{"name":"usb13o","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13o DISK_DO=add \
-  'RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\n')
-RP13O="$(grep -F 'który dysk sformatować' "$RP/wt.log" | head -1)"
+  'RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\trepl=4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\trepl=9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\t-\n')
+RP13O="$(grep -F 'który dysk dodać' "$RP/wt.log" | head -1)"
 if has "$RP13O" 'USB-O  (UWAGA: dysk TEJ repliki, kasuje jej kopie;' \
    && has "$RP13O" 'USB-S  (UWAGA: ma pulę repl)' && has "$RP13O" 'USB-N  (pusty)' && ! grep -q '^add-replica' "$RP/zb.log"; then
     ok "replica B25: lista do formatowania nazywa dysk TEJ repliki (ID 4242 w media_guids); ta sama nazwa puli z obcym ID -- 'UWAGA: ma pulę'; Wstecz -- nic nie zapisane"
@@ -7096,7 +7096,7 @@ fi
 # i nie wola prepare-media --yes. Kontrole: "Sformatuj" kasuje jak dotad; Esc -- nic; pusty dysk
 # (usb-N) i dysk juz zapisany (usb-O, 4242) nie maja tego pytania.
 RPK_R='RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}'
-RPK_D='RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\n'
+RPK_D='RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\trepl=4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\trepl=9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\t-\n'
 RPOUT=$(rp_run "0${T}/dev/disk/by-id/usb-S
 0${T}
 0${T}
@@ -7130,7 +7130,7 @@ fi
 rp_run "0${T}/dev/disk/by-id/usb-M
 255${T}
 " 'RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"},{"name":"inna","sources":["hdd/data"],"dst":"cudza/replica","schedule":"0 23 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"5","on_insert":"no"}]}' \
-  'RP_DISKS=/dev/disk/by-id/usb-X\t4G\tQEMU\tUSB-X\text4,zfs:cudza\t5\n/dev/disk/by-id/usb-M\t4G\tQEMU\tUSB-M\text4,zfs:repl\t9999\n' RP_NAME=usb13k DISK_DO=add >/dev/null
+  'RP_DISKS=/dev/disk/by-id/usb-X\t4G\tQEMU\tUSB-X\text4,zfs:cudza\t5\tcudza=5\n/dev/disk/by-id/usb-M\t4G\tQEMU\tUSB-M\text4,zfs:repl\t9999\trepl=9999\n' RP_NAME=usb13k DISK_DO=add >/dev/null
 RPK5="$(grep -c 'USB-X' "$RP/wt.log"):$(grep -c 'jest już przygotowany' "$RP/wt.log"):$(grep -c '^add-replica' "$RP/zb.log")"
 rp_run "0${T}dodaj
 1${T}
@@ -7138,10 +7138,34 @@ rp_run "0${T}dodaj
 0${T}
 " "${RPK_R/4242/}" "$RPK_D" RP_NAME=usb13k >/dev/null
 RPK6="$(cat "$RP/zb.log")"
-if [ "$RPK5" = 0:1:0 ] && ! printf '%s' "$RPK6" | grep -q 'media-guid=[0-9]' && grep -q 'który dysk sformatować' "$RP/wt.log"; then
+if [ "$RPK5" = 0:1:0 ] && ! printf '%s' "$RPK6" | grep -q 'media-guid=[0-9]' && grep -q 'który dysk dodać' "$RP/wt.log"; then
     ok "replica #Z20261224-1: dysk innej repliki ukryty takze przy kilku partycjach; wlasna pula obok ext4 rozpoznana; Wstecz z 'Dodaj dysk' nie dopisuje ID"
 else
     bad "replica #Z20261224-1: lista partycji / Wstecz" "5: $RPK5" "6: $RPK6" "$(cut -c1-300 "$RP/wt.log" | tail -8)"
+fi
+# B45 runda 2 (F1, F2): pula repliki bez ID obok obcej puli z ID 7777; dwa ID tej samej puli; dysk
+# nieodczytany. Zadne ID nie trafia do repliki, nie ma "Dodaj bez kasowania", a formatowanie wymaga
+# osobnego tak (--defaultno). Kontrola: "Sformatuj mimo to" idzie do planu formatowania.
+RPU_D='RP_DISKS=/dev/disk/by-id/usb-A\t4G\tQEMU\tUSB-A\tzfs:repl,zfs:spare\t7777\trepl=-,spare=7777\n/dev/disk/by-id/usb-B\t4G\tQEMU\tUSB-B\tzfs:repl\t8,9\trepl=8,repl=9\n/dev/disk/by-id/usb-U\t4G\tQEMU\tUSB-U\tunreadable\t-\t-\n'
+RPU=""; for _d in A B U; do
+    rp_run "0${T}/dev/disk/by-id/usb-$_d
+1${T}
+" "$RPK_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
+    RPU="$RPU $(grep -c 'dysk nierozpoznany .*--defaultno' "$RP/wt.log"):$(grep -c 'jest już przygotowany' "$RP/wt.log"):$(grep -c '^add-replica\|^prepare-media repl' "$RP/zb.log")"
+done
+RPUL="$(grep -F 'który dysk dodać' "$RP/wt.log" | head -1)"
+rp_run "0${T}/dev/disk/by-id/usb-U
+0${T}
+1${T}
+0${T}
+0${T}
+0${T}
+" "$RPK_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
+if [ "$RPU" = " 1:0:0 1:0:0 1:0:0" ] && has "$RPUL" 'nie da się odczytać' && ! has "$RPUL" 'USB-U  (pusty)' \
+   && has "$RPUL" 'można dodać bez kasowania' && grep -q '^prepare-media repl /dev/disk/by-id/usb-U ' "$RP/zb.log"; then
+    ok "replica B45: pula bez pewnego ID albo dysk nieodczytany -- nic nie dopisane, formatowanie tylko po osobnym 'tak'; 'Sformatuj mimo to' prowadzi do planu"
+else
+    bad "replica B45: dysk nierozpoznany" "$RPU" "$(printf '%s' "$RPUL" | cut -c1-600)" "$(cat "$RP/zb.log")"
 fi
 # rotate_every (owner 2026-12-12) (14): zmiana repliki z rotate_every = 7d, "Zapisz zmiany" bez zadnej
 #      zmiany -- polecenie niesie --rotate-every=7d (GUI wysyla --replace, wiec bez tego pole by znikalo).

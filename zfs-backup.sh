@@ -9087,41 +9087,57 @@ cmd_growth_verdicts() {
 # ID (GUID) of the pool on it, comma-separated if several, "-" if none.
 media_disk_in_use() {   # <device> -> reason on stdout, rc 0 = in use
     local dev; dev=$(readlink -f "$1" 2>/dev/null) || dev="$1"
-    local name="${dev##*/}" m z
-    m=$(lsblk -nr -o MOUNTPOINT "$dev" 2>/dev/null | grep -v '^$' | head -1)
+    local name="${dev##*/}" m z st
+    # Not known = in use: a failed reading must not free a disk for formatting (B45 F1).
+    m=$(lsblk -nr -o MOUNTPOINT "$dev" 2>/dev/null) || { echo "what is mounted from it could not be read (lsblk failed)"; return 0; }
+    st=$(zpool status -P 2>/dev/null) || { echo "the imported pools could not be read (zpool status failed)"; return 0; }
+    m=$(grep -v '^$' <<<"$m" | head -1)
     [ -n "$m" ] && { echo "something on it is mounted at $m"; return 0; }
     # Every vdev path an imported pool uses, resolved to its whole disk.
     while IFS= read -r z; do
         z=$(readlink -f "$z" 2>/dev/null) || continue
-        local pk; pk=$(lsblk -nr -o PKNAME "$z" 2>/dev/null | head -1)
+        # A vdev that is gone (a degraded pool) has no parent to read; a present one must answer.
+        local pk; pk=$(lsblk -nr -o PKNAME "$z" 2>/dev/null) || { [ ! -b "$z" ] || { echo "the disk under $z, part of an imported pool, could not be read"; return 0; }; }
+        pk="${pk%%$'\n'*}"
         [ "$z" = "$dev" ] || [ "${pk:-}" = "$name" ] && { echo "it is part of an imported pool ($z)"; return 0; }
-    done < <(zpool status -P 2>/dev/null | awk '$1 ~ "^/dev/" {print $1}')
+    done < <(awk '$1 ~ "^/dev/" {print $1}' <<<"$st")
     return 1
 }
 
-# B25 (owner 2026-12-16): the pool IDs (GUIDs) on a disk, comma-separated, from lsblk's
-# UUID of its zfs_member partitions -- with <pool>, only the partitions of that pool name.
-# Read only; digits only, anything else is dropped.
+# WHAT IS ON A DISK: one reading, one row per device, every caller works from it (B45 round 2).
 # #Z20261224-1 (Site-B 2026-12-24): lsblk answers from the udev database, and after a format that
 # database can stay empty -- the disk holding a replica's pool was listed as "empty", one click from
-# being erased. A device lsblk has no type for is therefore read itself (blkid -p, read-only).
-media_fs_probe() {   # <device> -> "NAME TYPE LABEL UUID" of what lsblk leaves blank ("-" = none)
-    local n t l u rc
-    lsblk -nr -o NAME,FSTYPE "$1" 2>/dev/null | awk 'NF == 1 {print $1}' | while IFS= read -r n; do
-        [ -b "/dev/$n" ] || continue
-        # rc 2 = nothing found, or not readable at all; any other failure = undecided. Only a disk
-        # that was read and holds nothing may be called empty.
-        t=$(blkid -p -s TYPE -o value "/dev/$n" 2>/dev/null); rc=$?
-        [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] && head -c 1048576 "/dev/$n" >/dev/null 2>&1; } || t=unreadable
-        [ -n "$t" ] || continue
-        l=$(blkid -p -s LABEL -o value "/dev/$n" 2>/dev/null | tr ' ' '_')
-        u=$(blkid -p -s UUID -o value "/dev/$n" 2>/dev/null)
+# being erased. So the disk itself is asked first (blkid -p, read-only); lsblk's record counts only
+# where the disk says nothing. An inventory that fails, comes back empty or in another shape, and a
+# device that cannot be read, is "unreadable" -- never blank. A blank device has no row.
+media_fs_of() {   # <device> -> "NAME TYPE LABEL UUID" rows ("-" = not known)
+    local rows line n t l u out rc bt
+    local re='^KNAME="([^"]+)" FSTYPE="([^"]*)" LABEL="([^"]*)" UUID="([^"]*)"$'
+    rows=$(lsblk -nP -o KNAME,FSTYPE,LABEL,UUID "$1" 2>/dev/null) && [ -n "$rows" ] \
+        || { printf '%s unreadable - -\n' "${1##*/}"; return 0; }
+    while IFS= read -r line; do
+        [[ "$line" =~ $re ]] || { printf '%s unreadable - -\n' "${1##*/}"; continue; }
+        n="${BASH_REMATCH[1]}" t="${BASH_REMATCH[2]}" l="${BASH_REMATCH[3]}" u="${BASH_REMATCH[4]}"
+        out=$(blkid -p -o export "/dev/$n" 2>/dev/null); rc=$?
+        bt=$(sed -n 's/^TYPE=//p' <<<"$out" | head -1)
+        if [ -n "$bt" ]; then
+            t="$bt"; l=$(sed -n 's/^LABEL=//p' <<<"$out" | head -1); u=$(sed -n 's/^UUID=//p' <<<"$out" | head -1)
+        elif [ -z "$t" ]; then
+            # rc 0 = read, only a partition table; rc 2 = nothing found OR not readable at all.
+            [ "$rc" -eq 0 ] && continue
+            [ "$rc" -eq 2 ] && head -c 1048576 "/dev/$n" >/dev/null 2>&1 && continue
+            t=unreadable l="" u=""
+        fi
+        l="${l//[[:space:],=]/_}"; u="${u//[[:space:]]/_}"
+        # The UUID of a zfs_member is its pool's GUID: digits, or it is not known.
+        [ "$t" != zfs_member ] || case "$u" in *[!0-9]*) u="" ;; esac
         printf '%s %s %s %s\n' "$n" "$t" "${l:--}" "${u:--}"
-    done
+    done <<<"$rows"
 }
+# B25 (owner 2026-12-16): the pool IDs (GUIDs) on a disk, comma-separated -- with <pool>, only
+# those of that pool name.
 media_pool_guids() {   # <device> [<pool>] -> stdout
-    { lsblk -nr -o FSTYPE,LABEL,UUID "$1" 2>/dev/null; media_fs_probe "$1" | cut -d" " -f2-4; } \
-        | awk -v p="${2:-}" '$1 == "zfs_member" && (p == "" || $2 == p) && $3 ~ /^[0-9]+$/ {print $3}' \
+    media_fs_of "$1" | awk -v p="${2:-}" '$2 == "zfs_member" && (p == "" || $3 == p) && $4 != "-" {print $4}' \
         | sort -u | paste -sd, -
 }
 
@@ -9198,7 +9214,8 @@ cmd_prepare_media() {
         esac
     done
     if [ "$list" -eq 1 ]; then
-        local n size model serial id
+        local n size model serial id inv
+        inv=$(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null) || die "prepare-media: the disks of this host could not be listed (lsblk failed)"
         # zd* = zvols, not disks. #90 (lab 2026-12-03): a card reader with no card is a disk of
         # 0 bytes -- nothing to format, so it is not offered.
         while read -r n size; do
@@ -9209,14 +9226,16 @@ cmd_prepare_media() {
             [ -n "$id" ] || id="/dev/$n"
             model=$(lsblk -dn -o MODEL "/dev/$n" 2>/dev/null | sed 's/ *$//')
             serial=$(lsblk -dn -o SERIAL "/dev/$n" 2>/dev/null | sed 's/ *$//')
-            local onit pg
-            # "unreadable" only when nothing on the disk could be named: it must not hide a pool.
-            onit=$({ lsblk -nr -o FSTYPE,LABEL "/dev/$n" 2>/dev/null; media_fs_probe "/dev/$n" | cut -d" " -f2,3; } | awk '$1 == "" {next} $1 == "unreadable" {u = 1; next} {k = 1; print ($1 == "zfs_member" ? "zfs:" $2 : $1)} END {if (u && !k) print "unreadable"}' | sort -u | paste -sd, -)
-            # B25 (owner 2026-12-16): 6th column, the ID (GUID) of the pool on the disk --
-            # lsblk's UUID of a zfs_member is the pool GUID (measured: equal to zdb pool_guid)
-            pg=$(media_pool_guids "/dev/$n")
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$size" "${model:--}" "${serial:--}" "${onit:--}" "${pg:--}"
-        done < <(lsblk -dn -o NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" && $1 !~ /^zd/ && $2 !~ /^0(B)?$/ {print $1, $2}')
+            # Columns 5-7 come from ONE reading: 5 what is on it ("-" = read, and blank), 6 every
+            # pool ID, 7 "pool=ID" per pool ("-" = ID not known). Only 7 says which ID is whose:
+            # a name from one list and an ID from another are not a pair (B45 F2).
+            local fs onit pg pp
+            fs=$(media_fs_of "/dev/$n")
+            onit=$(awk 'NF {print ($2 == "zfs_member" ? "zfs:" $3 : $2)}' <<<"$fs" | sort -u | paste -sd, -)
+            pg=$(awk '$2 == "zfs_member" && $4 != "-" {print $4}' <<<"$fs" | sort -u | paste -sd, -)
+            pp=$(awk '$2 == "zfs_member" {print $3 "=" $4}' <<<"$fs" | sort -u | paste -sd, -)
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$size" "${model:--}" "${serial:--}" "${onit:--}" "${pg:--}" "${pp:--}"
+        done < <(awk '$3 == "disk" && $1 !~ /^zd/ && $2 !~ /^0(B)?$/ {print $1, $2}' <<<"$inv")
         return 0
     fi
     [ -n "$pool" ] && [ -n "$dev" ] || die "usage: prepare-media POOL DEVICE [--base=BASE] [--encrypt] [--yes]   (prepare-media --list shows the free disks)"
@@ -9234,7 +9253,8 @@ cmd_prepare_media() {
     echo "  disk:     $dev  ($real, $(lsblk -dn -o SIZE,MODEL "$real" 2>/dev/null | sed 's/  */ /g'))"
     media_sector_warning "$real"
     media_smr_warning "$real"
-    { lsblk -nr -o NAME,FSTYPE,LABEL "$real" 2>/dev/null; media_fs_probe "$real" | cut -d" " -f1-3 | sed "s, -\$,,"; } | awk 'NF > 1 {print "  WIPED:    " $1 " holds " $2 (NF > 2 ? " (" $3 ")" : "")}'
+    media_fs_of "$real" | awk '$2 == "unreadable" {print "  WIPED:    " $1 " -- what is on it could not be read; it may hold copies"; next}
+        {print "  WIPED:    " $1 " holds " $2 ($3 != "-" ? " (" $3 ")" : "")}'
     echo "  1. zpool create -f -m none -o ashift=12 -o failmode=continue -O compression=zstd $pool $dev   -- EVERYTHING on the disk is erased"
     # W19(b) (owner 2026-10-11, "ma byc proste" 2026-10-13): the medium encrypted with a
     # KEY FILE on this host, never a passphrase -- a passphrase would stop the nightly and

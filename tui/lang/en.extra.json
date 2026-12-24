@@ -446,7 +446,7 @@
 " (obecny)": " (current)",
 "dysk podłączony, pula nieaktywna": "disk connected, pool not imported",
 "bieżący dysk repliki (teraz odłączony)": "current disk of the replica (now disconnected)",
-"Dodaj dysk (podłączony zostanie sformatowany)": "Add disk (the connected one will be formatted)",
+"Dodaj dysk (nowy zostanie sformatowany)": "Add disk (a new one will be formatted)",
 "Nośnik musi być podłączony. Kopia ląduje pod  <pula>/replica/<dataset źródła>.": "The replica disk must be connected. The copy lands under  <pool>/replica/<source dataset>.",
 "\\nDyski innych replik (nie do wyboru):%s": "\\nDisks of other replicas (not selectable):%s",
 "dysk ID %s": "disk ID %s",
