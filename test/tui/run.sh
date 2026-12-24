@@ -7147,8 +7147,8 @@ fi
 # nieodczytany. Zadne ID nie trafia do repliki, nie ma "Dodaj bez kasowania", a formatowanie wymaga
 # osobnego tak (--defaultno). Kontrola: "Sformatuj mimo to" idzie do planu formatowania.
 RPU_R="${RPK_R%]\}},$(printf '%s' "${RPK_R#*\[}" | sed 's/usb13k/inna/; s/repl\/replica/cudza\/replica/; s/4242/5/')"   # druga replika: pula "cudza"
-RPU_D='RP_DISKS=/dev/disk/by-id/usb-A\t4G\tQEMU\tUSB-A\tzfs:repl,zfs:spare\t7777\trepl=-,spare=7777\n/dev/disk/by-id/usb-B\t4G\tQEMU\tUSB-B\tzfs:repl\t8,9\trepl=8,repl=9\n/dev/disk/by-id/usb-U\t4G\tQEMU\tUSB-U\tunreadable\t-\t-\n/dev/disk/by-id/usb-C\t4G\tQEMU\tUSB-C\tunreadable,zfs:repl\t-\trepl=-\n/dev/disk/by-id/usb-F\t4G\tQEMU\tUSB-F\tunreadable,zfs:cudza\t-\tcudza=-\n'
-RPU=""; for _d in A B U C; do
+RPU_D='RP_DISKS=/dev/disk/by-id/usb-A\t4G\tQEMU\tUSB-A\tzfs:repl,zfs:spare\t7777\trepl=-,spare=7777\n/dev/disk/by-id/usb-B\t4G\tQEMU\tUSB-B\tzfs:repl\t8,9\trepl=8,repl=9\n/dev/disk/by-id/usb-U\t4G\tQEMU\tUSB-U\tunreadable\t-\t-\n/dev/disk/by-id/usb-K\t4G\tQEMU\tUSB-K\tunreadable,zfs:repl\t-\trepl=-\n/dev/disk/by-id/usb-F\t4G\tQEMU\tUSB-F\tunreadable,zfs:cudza\t-\tcudza=-\n'
+RPU=""; for _d in A B U K; do
     rp_run "0${T}/dev/disk/by-id/usb-$_d
 1${T}
 " "$RPU_R" "$RPU_D" RP_NAME=usb13k DISK_DO=add >/dev/null
