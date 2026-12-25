@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.80] — 2026-12-25
+
 ### Replicas: a second disk installs again, and a prepared disk is not erased twice (#Z20261224-1)
 
 - **Cron's limit is 998 bytes, not 1000.** A replica whose cron line came to 999 or 1000 bytes was
