@@ -1102,6 +1102,9 @@
 "   język okien: %s": "   window language: %s",
 "   język okien przypięty przy starcie (--lang / ZFS_TUI_LANG): %s": "   window language pinned at start (--lang / ZFS_TUI_LANG): %s",
 "Na tym hoście te datasety obejmuje już relacja:": "On this host these datasets are already covered by the relation:",
+"nie da się założyć osłony $SHIELD (udev) -- nic nie zmieniam": "cannot install the shield $SHIELD (udev) -- changing nothing",
+"plik $SHIELD nie jest nasz -- nie nadpisuję go i nic nie zmieniam": "the file $SHIELD is not ours -- not overwriting it, changing nothing",
+"Osłona hosta ($SHIELD) nie zadziałała dla $DEV, więc nie otwieram tego dysku.": "The host shield ($SHIELD) did not work for $DEV, so this disk is not opened.",
 "Dwie relacje na tych samych datasetach robiłyby i przycinały te same migawki, więc polecenie by odmówiło. Odznacz je albo zmień tamtą relację (F3).": "Two relations on the same datasets would make and prune the same snapshots, so the command would refuse. Unselect them or change that relation (F3).",
 "W odczytanych konfiguracjach tego hosta nie wykryto relacji, która je robi.\\nNajczęściej przynosi je replikacja Proxmox (pvesr) z drugiego węzła\\nalbo robi je inny host.": "No relation that makes them was found in this host's configs that could be read.\\nMost often a Proxmox replica (pvesr) brings them from the other node,\\nor another host makes them.",
 "Najczęściej przynosi je replikacja Proxmox (pvesr)\\nz drugiego węzła, rzadziej robi je inna relacja.": "Most often a Proxmox replica (pvesr) brings them\\nfrom the other node; less often another relation makes them."
