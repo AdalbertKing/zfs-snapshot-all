@@ -13,7 +13,8 @@ when they change how the tool is used.
   instead of the host's own one with the same ID, and Debian without an LVM filter, restarted meanwhile, tried
   to start the guest's LVM. The browser now first installs `/etc/udev/rules.d/59-zfs-snapshot-shield.rules`:
   udev does not read snapshots of VM disks, nor a disk unlocked with its key in the browser. Other
-  disks are not affected. The file stays, so the shield also holds after a restart.
+  disks are not affected. The rule is loaded again before every such opening, and the file stays for
+  the next restart. Tried on PVE 9.3 and Debian 13 (the restart on Debian); older PVE not yet.
 - If the rule cannot be installed, or the host does not apply it, the disk is not opened and the
   window says why.
 - Partition types and labels are read from the disk itself, no longer from udev's records.

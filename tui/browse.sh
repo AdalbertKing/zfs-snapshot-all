@@ -181,16 +181,24 @@ SUBSYSTEM=="block", KERNEL=="zd*", ACTION!="remove", PROGRAM=="zvol_id $devnode"
 SUBSYSTEM=="block", KERNEL=="dm-*", ACTION!="remove", ENV{DM_NAME}=="zbrowse-*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{DM_UDEV_DISABLE_OTHER_RULES_FLAG}="1"
 EOF
 }
-shield_install() {   # -> 0 reguła jest na miejscu i wczytana; 1 nie (powód na stderr)
+# -> 0 TYLKO po udanym wczytaniu reguł przez udev w TYM wywołaniu; 1 nie (powód na stderr).
+# Sam plik niczego nie dowodzi (REV-20261227-B46 F1): mógł zostać po nieudanym wczytaniu, po
+# przerwanym zakładaniu albo założyło go właśnie drugie przeglądanie, które jeszcze nie wczytało.
+shield_install() {
     local t
-    [ -f "$SHIELD" ] && [ "$(cat "$SHIELD" 2>/dev/null)" = "$(shield_text)" ] && return 0
-    if [ -s "$SHIELD" ] && ! grep -q '^# Managed by zfs-snapshot-all (tui/browse.sh)' "$SHIELD"; then
-        echo "$(Tv 'plik $SHIELD nie jest nasz -- nie nadpisuję go i nic nie zmieniam' '$SHIELD' "$SHIELD")" >&2; return 1
+    if [ -e "$SHIELD" ] || [ -L "$SHIELD" ]; then
+        if ! grep -q '^# Managed by zfs-snapshot-all (tui/browse.sh)' "$SHIELD" 2>/dev/null; then
+            echo "$(Tv 'plik $SHIELD nie jest nasz -- nie nadpisuję go i nic nie zmieniam' '$SHIELD' "$SHIELD")" >&2; return 1
+        fi
     fi
-    t="$SHIELD.$$.tmp"
-    if mkdir -p "${SHIELD%/*}" 2>/dev/null && shield_text >"$t" 2>/dev/null && chmod 0644 "$t" && mv -f "$t" "$SHIELD" \
-        && udevadm control --reload 2>/dev/null; then return 0; fi
-    rm -f "$t"
+    if [ "$(cat "$SHIELD" 2>/dev/null)" != "$(shield_text)" ]; then
+        t="$SHIELD.$$.tmp"
+        if ! { mkdir -p "${SHIELD%/*}" 2>/dev/null && shield_text >"$t" 2>/dev/null && chmod 0644 "$t" && mv -f "$t" "$SHIELD"; }; then
+            rm -f "$t"
+            echo "$(Tv 'nie da się założyć osłony $SHIELD (udev) -- nic nie zmieniam' '$SHIELD' "$SHIELD")" >&2; return 1
+        fi
+    fi
+    udevadm control --reload 2>/dev/null && [ "$(cat "$SHIELD" 2>/dev/null)" = "$(shield_text)" ] && return 0
     echo "$(Tv 'nie da się założyć osłony $SHIELD (udev) -- nic nie zmieniam' '$SHIELD' "$SHIELD")" >&2; return 1
 }
 shielded() {   # <flaga> <urządzenie...> -> 0 gdy udev zapisał flagę osłony przy KAŻDYM z nich
