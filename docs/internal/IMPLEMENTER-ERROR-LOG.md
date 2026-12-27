@@ -68,7 +68,7 @@ content; never behind a pipe (`| tail` reports `tail`'s status, `| tr` hides `zp
 with rc=0" and "probe failed" are two findings, and `for x in $(cmd)` over a failed `cmd` runs
 zero times, which reads as "all fine".
 
-*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook), E186 (2026-12-22, `zfs list` in a process substitution with `2>/dev/null`: an unreadable anchor inventory read as "no anchors"; REV-20261222-B41 F1).*
+*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E196 (a silent failure in a pipe), E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook), E186 (2026-12-22, `zfs list` in a process substitution with `2>/dev/null`: an unreadable anchor inventory read as "no anchors"; REV-20261222-B41 F1).*
 
 ### R5 — Do not modify state something else is reading
 
@@ -2455,6 +2455,20 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E196 — a report that sounded surer than its input (2026-12-27, R4, R23 questions 1 and 4)
+
+**Genesis.** B47 F1-F3, the changed files of a Windows disk. A sender that failed without a word gave a
+full list: its exit code counted only when an error text was there too. The counts read as exact, though
+a record does not say which volume it is from. A remote source's errors were stored whole, cut only for display.
+
+**Cause.** The exit code was joined with the text to pick a better sentence, and that quietly dropped the
+silent failure. The fixture held one volume and one version of each name, so it could not disagree with
+the claim. "Limited" was checked in the mail, not where the bytes are stored.
+
+**Rule.** R4: every nonzero, missing or unread exit code of every part of a pipe makes the result
+incomplete; the text only explains it. A number from a heuristic is called an estimate in the output
+itself. A limit on foreign output sits where it is stored, and the test measures that place.
 
 ### E195 — a file on disk taken for a rule in force (2026-12-27, R1; R23 question 1)
 

@@ -3802,6 +3802,8 @@ case "$1 $2" in
     case "${GW_STREAM:-}" in
       "") ;;
       fail) echo "cannot send: dataset is busy" >&2; exit 1 ;;
+      silent) python3 "$GW_DIR/fixture.py" stream 16000 ok; exit 1 ;;   # B47 F1: all the data, no word, rc 1
+      loud) head -c 1048576 /dev/zero >&2; sleep 0.5; cat "$TMPDIR"/*/ce | wc -c > "$GW_DIR/cesize"; exit 1 ;;
       hang) python3 "$GW_DIR/fixture.py" stream 16000 cut; exec sleep 30 ;;
       *) python3 "$GW_DIR/fixture.py" stream 16000 "$GW_STREAM" ;;
     esac ;;
@@ -5080,6 +5082,7 @@ cat > "$gw_dir/bin/setpriv" <<'SP'
 #!/bin/bash
 o=""; while [[ "$1" == --* ]]; do o="$o $1"; shift; done; echo "setpriv$o | $1 $2 $3" >> "$GW_DIR/calls"
 [ -z "${GW_READER:-}" ] || exec "$GW_READER"
+[ -z "${GW_READER_RC:-}" ] || { "$@"; exit "$GW_READER_RC"; }
 exec "$@"
 SP
 chmod +x "$gw_dir/bin/setpriv"
@@ -5087,20 +5090,31 @@ cp "$HS/growth-ntfs.py" "$gw_dir/ntfs.py"; cp "$(dirname "$DEPLOY_SRC")/test/ntf
 gw_vm='tank/vm-7-disk-0'
 gw_a8() { local k="$1"; shift; gw_a7 "tank/d $gw_vm" ZFS_GROWTH_NTFS="$gw_dir/ntfs.py" GW_STREAM="$k" "$@"; }
 gw_a8_no() { if grep -qE -- "$2" "$gw_dir/$3" 2>/dev/null; then bad "growth-guard A8: $1" "$(grep -E -- "$2" "$gw_dir/$3" | head -5)"; else ok "growth-guard A8: $1"; fi; }
-gw_a8l='w Windows, według dat plików: nowe 1, zmienione lub przemianowane 4 \(treści i usuniętych nie sprawdzono\); najwięcej w: /dane/kat \(2\), / \(1\), /dane \(1\); rozszerzenia: \.locked \(2\), \.bak \(1\), \.pdf \(1\); największe: baza\.bak \(61440 MiB\), q\?ALARM\?\.x \(2 MiB\)$'
+gw_a8n='\(przybliżenie: zapisy, foldery i rozszerzenia mogą się powtarzać albo brakować; treści i usuniętych nie sprawdzono\)'
+gw_a8l='w Windows szacunkowo, według zapisów NTFS z datą z tego czasu: nowe ok\. 1, zmienione lub przemianowane ok\. 5 '"$gw_a8n"'; najwięcej w: /dane/kat \(3\), / \(1\), /dane \(1\); rozszerzenia: \.locked \(2\), \.bak \(1\), \.docx \(1\); największe: baza\.bak \(61440 MiB\), q\?ALARM\?\.x \(2 MiB\)$'
 gw_a8 ok
-gw_a7_ok "A8: a Windows disk -- counts, folders, extensions, the largest; a neighbour, a freed, a torn and an older record are not counted" \
+gw_a7_ok "A8: a Windows disk -- counts, folders, extensions, the largest; a neighbour, a freed, a torn and an older copy of one record are not counted" \
     "$gw_vm: przyrost 2000 MiB" "^  $gw_vm@s5: $gw_a8l"
 if grep -qx "zfs send -i $gw_vm@s4 $gw_vm@s5" "$gw_dir/calls" && grep -qx 'setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs | env -i PATH=/usr/bin:/bin' "$gw_dir/calls"; then
     ok "growth-guard A8: the pair asked is s4..s5, the reader runs as nobody without privileges"
 else bad "growth-guard A8: calls" "$(grep -E 'send -i|setpriv' "$gw_dir/calls")"; fi
 gw_a8_no "nothing on the pool is set, mounted or cloned" '^zfs (set|inherit|clone|mount|snapshot|destroy)' calls
-gw_a8 cut; gw_a7_ok "A8: the stream breaks off -- incomplete" "$gw_vm@s5: lista zmian NIEPEŁNA \(ponad limit plików albo strumień urwany\), co najmniej: w Windows, .*nowe 1,"
+gw_a8 cut; gw_a7_ok "A8: the stream breaks off -- incomplete" "$gw_vm@s5: lista zmian NIEPEŁNA \(ponad limit plików albo strumień urwany\); w Windows szacunkowo, .*nowe ok\. 1, .*$gw_a8n"
 gw_a8 garbage; gw_a7_ok "A8: not a send stream -- none, never zero changes" "$gw_vm@s5: lista zmian: brak \(niezrozumiały strumień zfs send\)"
 gw_a8 packed; gw_a7_ok "A8: a compressed block -- none" "$gw_vm@s5: lista zmian: brak \(niezrozumiały strumień zfs send\)"
 gw_a8 none; gw_a7_ok "A8: no NTFS record -- none, with the likely reasons" "$gw_vm@s5: lista zmian: brak \(nie znaleziono plików NTFS"
 gw_a8 fail; gw_a7_ok "A8: zfs send fails -- its own words" "$gw_vm@s5: lista zmian: brak \(zfs send: cannot send: dataset is busy ?\)"
 gw_a8 ok GW_READER=/bin/false; gw_a7_ok "A8: the reader dies -- none" "$gw_vm: przyrost 2000 MiB" "$gw_vm@s5: lista zmian: brak \(program czytający przerwany\)"
+# REV-20261227-B47 round 1. F1: a sender or a reader that fails without a word is never a full list.
+gw_a8 silent; gw_a7_ok "A8 F1: all the data, then exit 1 without a word -- incomplete, with the code" "$gw_vm@s5: lista zmian NIEPEŁNA \(zfs send: kod 1\); w Windows szacunkowo, .*nowe ok\. 1, .*$gw_a8n"
+gw_a8 ok GW_READER_RC=3; gw_a7_ok "A8 F1: a full report, then the reader exits 3 -- incomplete" "$gw_vm@s5: lista zmian NIEPEŁNA \(program czytający przerwany\); .*$gw_a8n"
+# F2: one record number twice (another folder, another volume): both signals stay, called estimates.
+gw_a8 moved; gw_a7_ok "A8 F2: a record in two folders -- an estimate" "$gw_vm@s5: w Windows szacunkowo, .*zmienione lub przemianowane ok\. 2 $gw_a8n; rozszerzenia: \.docx \(1\), \.locked \(1\)\$"
+gw_a8 twovol; gw_a7_ok "A8 F2: two volumes, one record number -- both names seen, an estimate" "$gw_vm@s5: w Windows szacunkowo, .*zmienione lub przemianowane ok\. 2 $gw_a8n; najwięcej w: / \(2\); rozszerzenia: \.docx \(1\), \.locked \(1\)\$"
+# F3: 1 MiB of errors: what is stored is at most 400 bytes, and nothing waits for a full pipe.
+rm -f "$gw_dir/cesize"; mkdir -p "$gw_dir/tmp"; gw_a8 loud GW_TMP="$gw_dir/tmp"
+gw_a7_ok "A8 F3: 1 MiB of errors -- none, with the code" "$gw_vm@s5: lista zmian: brak \(zfs send: kod 1\)"
+if [ "$(cat "$gw_dir/cesize" 2>/dev/null)" = 400 ]; then ok "growth-guard A8 F3: 400 bytes of them stored"; else bad "growth-guard A8 F3: stored bytes" "$(cat "$gw_dir/cesize" 2>&1)"; fi
 gw_a8 ok ZFS_GROWTH_NTFS=/nonexistent; gw_a7_ok "A8: the program is missing -- said" "$gw_vm@s5: lista zmian: brak \(na tym hoście brak growth-ntfs\.py"
 gw_t0=$SECONDS; gw_a8 hang ZFS_GROWTH_DIFF_SECS=2
 gw_a7_ok "A8: a send that hangs after the data -- the alarm goes out with what was read" "$gw_vm: przyrost 2000 MiB" "$gw_vm@s5: lista zmian( NIEPEŁNA|: brak|: przerwana)|lista zmian: przerwana"

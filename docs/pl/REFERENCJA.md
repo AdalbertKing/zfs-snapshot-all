@@ -1592,7 +1592,8 @@ nie jest montowany ani wystawiany hostowi, a na puli nic się nie zmienia; dane 
 uprawnień (`hostscripts/growth-ntfs.py`, wymaga `python3` i `setpriv`). Miejsce działania maszyny nie ma
 znaczenia: wystarczy, że ten host ma migawki dysku, swoje albo z kopii; dla relacji „tylko migawki na
 źródle” bloki idą ze źródła przez ssh tej relacji, najwyżej tyle, ile zdąży w limicie 60 s.
-Pliki są rozpoznawane po datach: treści nikt nie porównuje, usuniętych plików nie widać, a plik z
+Liczby są przybliżone, bo zapisy plików są wybierane po datach: ten sam zapis może się powtórzyć (dwa
+woluminy, obraz dysku albo kopia w tle wewnątrz gościa) albo zostać pominięty. Treści nikt nie porównuje, usuniętych plików nie widać, a plik z
 folderu, którego opisu nie ma w zmienionych blokach, nie liczy się do miejsc (gdy brakuje tylko folderu wyżej:
 `.../folder`). Dysk Linux, BitLocker
 i kopia szyfrowana bez klucza: `lista zmian: brak (...)` z powodem.

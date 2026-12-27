@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # ntfs-fixture.py -- hand-made NTFS file records for the tests of hostscripts/growth-ntfs.py (A8).
 #   image TIME        32 KiB for a zvol: the records below, touched at TIME (epoch)
-#   stream TIME KIND  the same as a `zfs send -i` stream; KIND ok | cut | garbage | none | packed
-# Expected with TIME between the snapshots: new 1, changed 4; .locked 2, .bak 1, .pdf 1;
-# folders /dane/kat 2, / 1, /dane 1; largest baza.bak 61440 MiB, q?ALARM?.x 2 MiB.
+#   stream TIME KIND  the same as a `zfs send -i` stream; KIND ok | cut | garbage | none | packed, or one
+#                     record number twice (B47 F2): moved (two folders) | twovol (two volumes)
+# Expected with TIME between the snapshots: new 1, changed 5; .locked 2, .bak 1, .docx 1;
+# folders /dane/kat 3, / 1, /dane 1; largest baza.bak 61440 MiB, q?ALARM?.x 2 MiB.
 import struct
 import sys
 
@@ -48,7 +49,8 @@ def blocks(t):
          rec(106, 'rozdarty.txt', 31, o, t, t, torn=True),
          rec(107, 'dalszy.txt', 31, o, t, t, base=104),
          rec(108, 'q\nALARM\u202e.x', 40, o, t, t, size=2 << 20),
-         rec(100, 'a.docx', 31, o, t, t, lsn=150)]            # an older copy of record 100
+         rec(104, 'baza.bak', 30, o, t, t, lsn=50, size=90 << 30),   # an older copy: dropped
+         rec(100, 'a.docx', 31, o, t, t, lsn=150)]            # the same record under its old name: counted
     b = b''.join(r).ljust(32768, b'\0')
     return [b[:16384], b[16384:]]
 
@@ -69,7 +71,12 @@ def main():
     out.write(head(0, struct.pack('<Q', 0x2F5BACBAC)))
     out.write(head(1, struct.pack('<QIIII', 1, 23, 0, 16384, 5)) + bytes(8))         # OBJECT, 5 -> 8 bytes
     out.write(head(4, struct.pack('<QQQ', 1, 0, 16384)))                              # FREE
-    for i, b in enumerate(blocks(t)):
+    data, o = blocks(t), t - 90 * 86400
+    if kind == 'moved':
+        data = [rec(100, 'old.docx', 30, o, t, t, lsn=100) + rec(100, 'new.locked', 31, o, t, t, lsn=200)]
+    if kind == 'twovol':
+        data = [rec(100, 'one.docx', 5, o, t, t, lsn=100) + rec(100, 'two.locked', 5, o, t, t, lsn=200)]
+    for i, b in enumerate(data):
         if kind == 'none':
             b = bytes(len(b))
         w = bytearray(head(3, struct.pack('<QIIQQ', 1, 23, 0, i * 16384, len(b))))

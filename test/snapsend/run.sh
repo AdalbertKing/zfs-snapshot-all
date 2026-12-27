@@ -2988,7 +2988,7 @@ check "A7: the real zfs diff -- 2 new, 1 changed, 1 removed, 1 renamed; names de
 check "A7: no snapshot made, none mounted" "$a7before|0" "$(zfs list -H -o name -t snapshot -d 1 "$A7S")|$(grep -c "^$A7S@" /proc/mounts)"
 a8l="$(grep -F "$A8S@s5: " "$A7D/mail" 2>/dev/null)"
 check "A8: a real zfs send of a VM disk, read as nobody -- the changed Windows files" \
-      "  $A8S@s5: w Windows, według dat plików: nowe 1, zmienione lub przemianowane 4 (treści i usuniętych nie sprawdzono); najwięcej w: /dane/kat (2), / (1), /dane (1); rozszerzenia: .locked (2), .bak (1), .pdf (1); największe: baza.bak (61440 MiB), q?ALARM?.x (2 MiB)" "$a8l"
+      "  $A8S@s5: w Windows szacunkowo, według zapisów NTFS z datą z tego czasu: nowe ok. 1, zmienione lub przemianowane ok. 5 (przybliżenie: zapisy, foldery i rozszerzenia mogą się powtarzać albo brakować; treści i usuniętych nie sprawdzono); najwięcej w: /dane/kat (3), / (1), /dane (1); rozszerzenia: .locked (2), .bak (1), .docx (1); największe: baza.bak (61440 MiB), q?ALARM?.x (2 MiB)" "$a8l"
 check "A8: the disk snapshots were not made visible, nothing new on the disk" "hidden 5" "$(zfs get -H -o value snapdev "$A8S") $(zfs list -H -o name -t snapshot -d 1 "$A8S" | grep -c .)"
 zfs destroy -r "$A7S" 2>/dev/null; zfs destroy -r "$POOL/a8" 2>/dev/null
 

@@ -1574,7 +1574,8 @@ disk is neither mounted nor made visible to the host, and nothing on the pool ch
 privileges reads the guest's data (`hostscripts/growth-ntfs.py`, needs `python3` and `setpriv`). Where the VM runs
 does not matter: this host needs the disk's snapshots, its own or a copy's; for a "snapshots on the
 source only" relation the blocks come from the source over that relation's ssh, at most what fits in
-the 60 s limit. Files are recognised by their dates: contents are not compared, removed files are
+the 60 s limit. The numbers are approximate, because file records are matched by their dates: a record can
+appear twice (two volumes, a disk image or a shadow copy inside the guest) or be missed. Contents are not compared, removed files are
 not seen, and a file whose folder is not described in the changed blocks is not counted in the
 places (when only a higher folder is missing: `.../folder`). A Linux disk, BitLocker, an encrypted copy without its key: `lista zmian: brak (...)` with the reason.
 

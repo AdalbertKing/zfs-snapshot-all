@@ -27,7 +27,9 @@ back; 100 changed, 50 and one 60 MiB file new, 30 removed): 0.13 s; 51 new, 2100
 Points 3 to 5: the reader runs as uid 65534 without privileges, gets a pipe and nothing else, and
 sets itself limits (memory, processor time, no process, no file to open); unknown input is "brak", never zero;
 the text says that contents were not checked; the limits and the background of A7 hold.
-**Owed:** a disk written by Windows (the lab has none; on production the Owner's separate word).
+**The numbers are estimates** (REV-20261227-B47 F2): a record does not say which volume it belongs to, so it
+can be counted twice or missed, and the mail says so. A disk written by Windows was read once on
+production (27.12, the Owner's word), not compared with the guest's own list.
 The Reviewer judges this way in REV-20261227-B47. The sections below stand as the record of the first one.
 
 ## Reviewer's ruling (2026-12-27, issue #1383 comment 8128172989): ACCEPTED WITH CHANGES, no code authorized
