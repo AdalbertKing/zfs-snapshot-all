@@ -2456,6 +2456,20 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E196 — a report that sounded surer than its input (2026-12-27, R4, R23 questions 1 and 4)
+
+**Genesis.** B47 F1-F3, the changed files of a Windows disk. A sender that failed without a word gave a
+full list: its exit code counted only when an error text was there too. The counts read as exact, though
+a record does not say which volume it is from. A remote source's errors were stored whole, cut only for display.
+
+**Cause.** The exit code was joined with the text to pick a better sentence, and that quietly dropped the
+silent failure. The fixture held one volume and one version of each name, so it could not disagree with
+the claim. "Limited" was checked in the mail, not where the bytes are stored.
+
+**Rule.** R4: every nonzero, missing or unread exit code of every part of a pipe makes the result
+incomplete; the text only explains it. A number from a heuristic is called an estimate in the output
+itself. A limit on foreign output sits where it is stored, and the test measures that place.
+
 ### E195 — a file on disk taken for a rule in force (2026-12-27, R1; R23 question 1)
 
 **Genesis.** B46 F1. The browser's udev shield was written, then udev was told to load it. When the

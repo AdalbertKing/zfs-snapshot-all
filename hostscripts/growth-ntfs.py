@@ -98,8 +98,9 @@ class Files:
             return
         if not any(self.t0 <= t <= self.t1 for t in r['times'][:3]):
             return
-        # A shadow copy inside the guest holds older versions of the same record: the newest wins.
-        k = (r['num'], r['parent'])
+        # A record says nothing of its volume, so this is an estimate: only a second copy of the same
+        # number, folder and name (a shadow copy inside the guest) is dropped, the newest stays.
+        k = (r['num'], r['parent'], r['name'])
         old = self.files.get(k)
         if old and old['lsn'] >= r['lsn']:
             return
