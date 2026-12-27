@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.81] — 2026-12-27
+
 ### Browsing a VM disk's snapshot no longer hands the guest's partitions to the host (A8, REV-20261227-B46)
 
 - While a VM disk's snapshot is open in "Przeglądaj kopię", the host sees the guest's partitions of
