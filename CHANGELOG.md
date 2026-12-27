@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.82] — 2026-12-27
+
 ### Growth alarm: which files changed inside a Windows VM's disk (A8)
 
 - The alarm of the growth guard about a VM disk now estimates, for Windows: how many files are new and

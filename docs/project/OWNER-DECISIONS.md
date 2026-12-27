@@ -1254,3 +1254,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-27 -- lista plików z dysku VM w alarmie strażnika (A8)
 
 Słowo właściciela 27.12: „Tak, zacznij listę plików w alarmach strażnika” (kod, testy, recenzja, wydanie po `APPROVED`). Próba na dysku produkcyjnym: osobne słowo.
+
+## 2026-12-27 -- wydanie 1.0.82 (REV-20261227-B47)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 27.12 („Tak, zacznij listę plików w alarmach strażnika”). APPROVED na `main`: B47 runda 2 (#1843). Wydanie niesie szacunkową listę zmienionych plików z dysku Windows w alarmie strażnika przyrostu. Wdrożenie na produkcję: cron aktualizacji hostów.
