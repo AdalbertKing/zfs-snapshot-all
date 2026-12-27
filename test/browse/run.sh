@@ -1019,7 +1019,7 @@ has msgs "nie zadziałała"; lg '^cryptsetup close'; nolg '^mount '
 [ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev=$(cat "$D/snapdev_value")"); fin
 
 new_case "B46 partycje: typ z blkid -p; LVM pominiety, ext4 zostaje jedyny"
-vol_case LVM2_member; printf 'ext4\n' >"$D/partfs2"; printf 'OK d0\n' >"$D/answers"; run_script
+vol_case LVM2_member; printf 'ext4\n' >"$D/partfs2"; run_script
 rc0; lg '^mount .* /dev/zd0p2 '; nolg '^mount .* /dev/zd0p1 '; fin
 
 echo "browse: PASS=$PASS FAIL=$FAIL"
