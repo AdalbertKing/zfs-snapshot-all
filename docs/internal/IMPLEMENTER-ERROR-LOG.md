@@ -33,7 +33,7 @@ constructed, assertion helpers, and error paths.
 *Also:* a hard refusal is a curtain: what lies behind it never ran. After lifting one, render
 and COUNT (sends, prunes, ranges) against an invariant; "now rc=0" says nothing.
 
-*Evidence: E1, E2, E3, E9, E30, E46, E47, E49, E56, E63, E93, E96, E190.*
+*Evidence: E1, E2, E3, E9, E30, E46, E47, E49, E56, E63, E93, E96, E190, E195 (a file taken for a loaded rule).*
 
 ### R2 — A fact is true on ONE side of a boundary until measured on the other
 
@@ -2455,6 +2455,21 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E195 — a file on disk taken for a rule in force (2026-12-27, R1; R23 question 1)
+
+**Genesis.** B46 F1. The browser's udev shield was written, then udev was told to load it. When the
+load failed, the disk was not exposed, and the suite proved it. The next call found the identical
+file and returned "in place" without a load: exposure without a shield. The same window stood open
+between the rename and the load, for a second browser or after a kill.
+
+**Cause.** The shortcut "same text, nothing to do" answered a different question than the caller asked.
+The failure test ran one call from an empty directory, never the call after it. The check of the flag
+afterwards felt like a safety net, but by then udev had already read the guest's devices.
+
+**Rule.** R1: a guard's precondition is the effect (udev loaded the rules in this call), never the
+trace an earlier attempt left. Every refusal gets a test of its immediate retry with the cause still
+there. A check that runs after the exposure is a report, not a gate.
 
 ### E194 — a limit written from memory, one byte class short of the real one (2026-12-24, R2; R23 questions 1 and 4)
 

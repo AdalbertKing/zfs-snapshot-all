@@ -986,9 +986,9 @@ grep -q '^SUBSYSTEM=="block", KERNEL=="zd\*", .*RESULT=="\*@\*", ENV{UDEV_DISABL
 [ "$(ls "$D/udev")" = 59-shield.rules ] || errs+=("obok reguly: $(ls "$D/udev" | tr '\n' ' ')")
 fin
 
-new_case "B46 oslona: regula juz jest -> bez zapisu i bez przeladowania"
+new_case "B46 oslona: regula juz jest -> bez zapisu, ale wczytana ponownie PRZED snapdev=visible"
 vol_case ext4; run_script; cp "$BROWSE_UDEV_RULES" "$D/r1"; : >"$D/log"; printf 'OK d0\nOK p0\n' >"$D/answers"; run_script
-rc0; nolg '^udevadm control'; cmp -s "$D/r1" "$BROWSE_UDEV_RULES" || errs+=("regula zmieniona"); fin
+rc0; ord "udevadm control --reload" "zfs set snapdev=visible"; cmp -s "$D/r1" "$BROWSE_UDEV_RULES" || errs+=("regula zmieniona"); fin
 
 new_case "B46 oslona: nasza stara tresc -> podmieniona"
 vol_case ext4; mkdir -p "$D/udev"; printf '# Managed by zfs-snapshot-all (tui/browse.sh) -- do not hand-edit.\nstare\n' >"$BROWSE_UDEV_RULES"; run_script
@@ -1017,6 +1017,41 @@ vol_case crypto_LUKS; touch "$D/noshield_dm"; run_script
 has msgs "nie zadziałała"; lg '^cryptsetup close'; nolg '^mount '
 [ -z "$(ls -A "$D/mapper")" ] || errs+=("mapper: $(ls -A "$D/mapper")")
 [ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev=$(cat "$D/snapdev_value")"); fin
+
+new_case "B46 r2: nieudane przeladowanie i od razu ponowna proba -> nadal odmowa; po udanym przeladowaniu dziala"
+# F1 rundy 1: plik po pierwszej probie zostawal, a druga proba brala go za dzialajaca oslone.
+vol_case ext4; touch "$D/reload_fail"; run_script
+[ -f "$BROWSE_UDEV_RULES" ] || errs+=("test bez sensu: po pierwszej probie nie ma pliku reguly")
+printf 'OK d0\nOK p0\n' >"$D/answers"; run_script
+has msgs "nie da się założyć osłony"; nolg '^zfs set snapdev=visible'; nolg '^mount '
+[ "$(cnt '^udevadm control --reload')" = 2 ] || errs+=("przeladowan: $(cnt '^udevadm control --reload') (oczekiwano 2)")
+rm -f "$D/reload_fail"; : >"$D/log"; printf 'OK d0\nOK p0\n' >"$D/answers"; run_script
+rc0; ord "udevadm control --reload" "zfs set snapdev=visible"; lg '^mount .* /dev/zd0p1 '; fin
+
+new_case "B46 r2: ta sama regula juz na dysku (przerwane zakladanie), udev jej nie wczytuje -> snapdev bez zmian"
+vol_case ext4; run_script; [ -f "$BROWSE_UDEV_RULES" ] || errs+=("brak reguly po pierwszym biegu")
+printf 'hidden\n' >"$D/snapdev_value"; : >"$D/log"; touch "$D/reload_fail"; printf 'OK d0\nOK p0\n' >"$D/answers"; run_script
+nolg '^zfs set snapdev=visible'; nolg '^mount '; fin
+
+new_case "B46 r2: drugie przegladanie, gdy pierwsze stoi miedzy zapisem pliku a wczytaniem -> odmowa, nie skrot przez plik"
+# Prawdziwe funkcje z browse.sh. A: przeladowanie czeka na $D/go; B w tym czasie: przeladowanie pada.
+sed -n '/^shield_text()/,/^shielded()/p' "$REPO/tui/browse.sh" | sed '$d' >"$D/fn.sh"
+( SHIELD="$BROWSE_UDEV_RULES"; Tv(){ printf '%s\n' "$1"; }; . "$D/fn.sh"
+  udevadm(){ : >"$D/a_in_reload"; for ((n = 0; n < 200; n++)); do [ -e "$D/go" ] && return 0; command -p sleep 0.05; done; return 1; }
+  shield_install 2>/dev/null; echo "$?" >"$D/a.rc" ) &
+for ((n = 0; n < 200; n++)); do [ -e "$D/a_in_reload" ] && break; command -p sleep 0.05; done
+[ -f "$BROWSE_UDEV_RULES" ] || errs+=("test bez sensu: A nie zapisalo jeszcze pliku")
+( SHIELD="$BROWSE_UDEV_RULES"; Tv(){ printf '%s\n' "$1"; }; . "$D/fn.sh"; udevadm(){ return 1; }
+  shield_install 2>/dev/null; echo "$?" >"$D/b.rc" )
+: >"$D/go"; wait
+[ "$(cat "$D/a.rc" 2>/dev/null)" = 0 ] || errs+=("A: rc=$(cat "$D/a.rc" 2>/dev/null) (oczekiwano 0)")
+[ "$(cat "$D/b.rc" 2>/dev/null)" = 1 ] || errs+=("B: rc=$(cat "$D/b.rc" 2>/dev/null) (oczekiwano 1: regula niewczytana)")
+fin
+
+new_case "B46 r2: cudzy PUSTY plik pod ta nazwa -> zostaje pusty, snapdev bez zmian"
+vol_case ext4; mkdir -p "$D/udev"; : >"$BROWSE_UDEV_RULES"; run_script
+has msgs "nie jest nasz"; nolg '^zfs set snapdev=visible'; nolg '^mount '
+[ -e "$BROWSE_UDEV_RULES" ] && [ ! -s "$BROWSE_UDEV_RULES" ] || errs+=("cudzy pusty plik zmieniony"); fin
 
 new_case "B46 partycje: typ z blkid -p; LVM pominiety, ext4 zostaje jedyny"
 vol_case LVM2_member; printf 'ext4\n' >"$D/partfs2"; run_script
