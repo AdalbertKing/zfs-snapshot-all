@@ -2,8 +2,33 @@
 
 Owner, 27.12: look into the snapshots the way the GUI does and list the files changed inside, also
 for datasets "które migawkowane są na innym host niż kolektor lub pracują poprzez qemu na innym
-host"; "Tak, przygotuj". Design only, no code. Today a VM disk's alarm says how much data grew,
+host"; "Tak, przygotuj". Until this package a VM disk's alarm said how much data grew,
 never which files (`changes_one` returns nothing for a zvol).
+
+## Change of way before the code (2026-12-27, Owner's "Tak, zacznij listę plików w alarmach strażnika")
+
+**The changed blocks of the pair are read from `zfs send -i @a disk@b`, not two tables from two devices.**
+An NTFS file record names its file, folder, size and dates by itself, so the records in the changed
+blocks are enough: a file counts when one of its dates falls between the snapshots.
+
+| | table of two snapshots (below) | the pair's stream (chosen) |
+|---|---|---|
+| host device, `snapdev`, udev, LVM, a restart in the middle | yes: conditions 1 and 2 | none: points 1 and 2 of the ruling have nothing left to protect |
+| written on the pool | `snapdev`, twice | nothing |
+| root opens the guest's disk | yes, partitions | no; the reader gets a pipe |
+| the copy comes later, or snapshots only on the source | a gap | the host that alarms has the pair; a remote source is read over the relation's ssh, as `zfs send -nP` is today |
+| cost | the table's size | the pair's size, cut at the run's 60 s |
+| lost | | removed files (a freed record keeps its old dates); rename and change are one number; a folder not in the changed blocks is not named |
+
+Lab, PVE 9.3, a zvol pair of 68 MB (8000 files; 2000 rewritten, renamed to `.locked`, dates put
+back; 100 changed, 50 and one 60 MiB file new, 30 removed): 0.13 s; 51 new, 2100 changed or renamed,
+`.locked` 2000, the right folders, the large file named; the 30 removed are not seen.
+
+Points 3 to 5: the reader runs as uid 65534 without privileges, gets a pipe and nothing else, and
+sets itself limits (memory, processor time, no process, no file to open); unknown input is "brak", never zero;
+the text says that contents were not checked; the limits and the background of A7 hold.
+**Owed:** a disk written by Windows (the lab has none; on production the Owner's separate word).
+The sections below stand as the record of the first way.
 
 ## Reviewer's ruling (2026-12-27, issue #1383 comment 8128172989): ACCEPTED WITH CHANGES, no code authorized
 

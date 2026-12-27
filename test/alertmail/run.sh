@@ -3798,6 +3798,13 @@ case "$1 $2" in
     a="$2"; b="$3"
     v=$(awk -v a="$a" -v b="$b" -v c="$c" '$1 == a && $2 == b { print (c ? $4 : $3); exit }' "$GW_DIR/sizes")
     printf 'incremental\t%s\t%s\t%s\nsize\t%s\n' "$a" "$b" "$v" "$v" ;;
+  "send -i")   # A8: the pair's blocks; GW_STREAM = a kind of test/ntfs-fixture.py, or fail | hang
+    case "${GW_STREAM:-}" in
+      "") ;;
+      fail) echo "cannot send: dataset is busy" >&2; exit 1 ;;
+      hang) python3 "$GW_DIR/fixture.py" stream 16000 cut; exec sleep 30 ;;
+      *) python3 "$GW_DIR/fixture.py" stream 16000 "$GW_STREAM" ;;
+    esac ;;
   "diff -H")   # A7: $GW_DIR/diff is the answer; GW_DIFF says how it goes wrong, GW_DIFF_AT for which dataset only
     m="${GW_DIFF:-}"; [ -z "${GW_DIFF_AT:-}" ] || case "$4" in "$GW_DIFF_AT@"*) ;; *) m="" ;; esac
     case "$m" in
@@ -4999,7 +5006,7 @@ if [ "$gw_rc" -eq 1 ] && grep -q 'zfsbackup-pve1@pve0:tank/share (relacja rel1):
 else
     bad "growth-guard #A6: file share" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -20)"
 fi
-unset GW_A6DS; rm -f "$gw_dir/bin/ssh"
+unset GW_A6DS; mv "$gw_dir/bin/ssh" "$gw_dir/bin/ssh.a6" 2>/dev/null || rm -f "$gw_dir/bin/ssh"
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 # A7 part 1 (#D14, owner 2026-12-23): the alarm of a file dataset says what changed (zfs diff of the
 # pair). Evidence only: whatever zfs diff does, each alarm goes out.
@@ -5059,12 +5066,63 @@ rm -f "$gw_dir/diff"
 gw_a7 "tank/d $(printf 'tank/n%s ' 1 2 3 4 5 6 7 8 9 10 11)"
 gw_a7_ok "12 alarms in one run -- 10 lists, the rest named as left out" 'tank/n9: przyrost 2000 MiB' 'dalsze pary \(2\): lista zmian pominięta \(limit 10 par\)'
 gw_a7 "tank/d tank/vm-7-disk-0"
-gw_a7_ok "a zvol alarms without a list" 'tank/vm-7-disk-0: przyrost 2000 MiB'
-if grep -q 'vm-7-disk-0@s5: ' "$gw_dir/mail" || grep -q '^zfs diff.*vm-7' "$gw_dir/calls"; then bad "growth-guard A7: a zvol was asked for files" "$(cat "$gw_dir/mail")"
-else ok "growth-guard A7: a zvol is not asked for files"; fi
+gw_a7_ok "a zvol alarms; a stream without data gives no list" 'tank/vm-7-disk-0: przyrost 2000 MiB' 'tank/vm-7-disk-0@s5: lista zmian: brak'
+if grep -q '^zfs diff.*vm-7' "$gw_dir/calls"; then bad "growth-guard A7: zfs diff was asked about a zvol" "$(cat "$gw_dir/mail")"
+else ok "growth-guard A7: zfs diff is not asked about a zvol"; fi
 GW_NEW=100 gw_a7 tank/d
 if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] && ! grep -q '^zfs diff' "$gw_dir/calls"; then ok "growth-guard A7: no alarm -- zfs diff is not run"
 else bad "growth-guard A7: no alarm" "rc=$gw_rc" "$(cat "$gw_dir/mail" 2>/dev/null; grep diff "$gw_dir/calls")"; fi
+# A8 (owner 2026-12-27): the alarm of a VM disk names changed Windows files, read from the pair's
+# own `zfs send -i`. The real reader runs here; the stream is test/ntfs-fixture.py. setpriv is a
+# stub (this suite is not root): it records its options and runs the program.
+command -v python3 >/dev/null || bad "growth-guard A8: python3 is missing, nothing tested"
+cat > "$gw_dir/bin/setpriv" <<'SP'
+#!/bin/bash
+o=""; while [[ "$1" == --* ]]; do o="$o $1"; shift; done; echo "setpriv$o | $1 $2 $3" >> "$GW_DIR/calls"
+[ -z "${GW_READER:-}" ] || exec "$GW_READER"
+exec "$@"
+SP
+chmod +x "$gw_dir/bin/setpriv"
+cp "$HS/growth-ntfs.py" "$gw_dir/ntfs.py"; cp "$(dirname "$DEPLOY_SRC")/test/ntfs-fixture.py" "$gw_dir/fixture.py"
+gw_vm='tank/vm-7-disk-0'
+gw_a8() { local k="$1"; shift; gw_a7 "tank/d $gw_vm" ZFS_GROWTH_NTFS="$gw_dir/ntfs.py" GW_STREAM="$k" "$@"; }
+gw_a8_no() { if grep -qE -- "$2" "$gw_dir/$3" 2>/dev/null; then bad "growth-guard A8: $1" "$(grep -E -- "$2" "$gw_dir/$3" | head -5)"; else ok "growth-guard A8: $1"; fi; }
+gw_a8l='w Windows, według dat plików: nowe 1, zmienione lub przemianowane 4 \(treści i usuniętych nie sprawdzono\); najwięcej w: /dane/kat \(2\), / \(1\), /dane \(1\); rozszerzenia: \.locked \(2\), \.bak \(1\), \.pdf \(1\); największe: baza\.bak \(61440 MiB\), q\?ALARM\?\.x \(2 MiB\)$'
+gw_a8 ok
+gw_a7_ok "A8: a Windows disk -- counts, folders, extensions, the largest; a neighbour, a freed, a torn and an older record are not counted" \
+    "$gw_vm: przyrost 2000 MiB" "^  $gw_vm@s5: $gw_a8l"
+if grep -qx "zfs send -i $gw_vm@s4 $gw_vm@s5" "$gw_dir/calls" && grep -qx 'setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs | env -i PATH=/usr/bin:/bin' "$gw_dir/calls"; then
+    ok "growth-guard A8: the pair asked is s4..s5, the reader runs as nobody without privileges"
+else bad "growth-guard A8: calls" "$(grep -E 'send -i|setpriv' "$gw_dir/calls")"; fi
+gw_a8_no "nothing on the pool is set, mounted or cloned" '^zfs (set|inherit|clone|mount|snapshot|destroy)' calls
+gw_a8 cut; gw_a7_ok "A8: the stream breaks off -- incomplete" "$gw_vm@s5: lista zmian NIEPEŁNA \(ponad limit plików albo strumień urwany\), co najmniej: w Windows, .*nowe 1,"
+gw_a8 garbage; gw_a7_ok "A8: not a send stream -- none, never zero changes" "$gw_vm@s5: lista zmian: brak \(niezrozumiały strumień zfs send\)"
+gw_a8 packed; gw_a7_ok "A8: a compressed block -- none" "$gw_vm@s5: lista zmian: brak \(niezrozumiały strumień zfs send\)"
+gw_a8 none; gw_a7_ok "A8: no NTFS record -- none, with the likely reasons" "$gw_vm@s5: lista zmian: brak \(nie znaleziono plików NTFS"
+gw_a8 fail; gw_a7_ok "A8: zfs send fails -- its own words" "$gw_vm@s5: lista zmian: brak \(zfs send: cannot send: dataset is busy ?\)"
+gw_a8 ok GW_READER=/bin/false; gw_a7_ok "A8: the reader dies -- none" "$gw_vm: przyrost 2000 MiB" "$gw_vm@s5: lista zmian: brak \(program czytający przerwany\)"
+gw_a8 ok ZFS_GROWTH_NTFS=/nonexistent; gw_a7_ok "A8: the program is missing -- said" "$gw_vm@s5: lista zmian: brak \(na tym hoście brak growth-ntfs\.py"
+gw_t0=$SECONDS; gw_a8 hang ZFS_GROWTH_DIFF_SECS=2
+gw_a7_ok "A8: a send that hangs after the data -- the alarm goes out with what was read" "$gw_vm: przyrost 2000 MiB" "$gw_vm@s5: lista zmian( NIEPEŁNA|: brak|: przerwana)|lista zmian: przerwana"
+if [ $((SECONDS - gw_t0)) -le 25 ]; then ok "growth-guard A8: within the limit"; else bad "growth-guard A8: limit" "$((SECONDS - gw_t0)) s"; fi
+# A VM disk on a remote source (U172): the same over the relation's ssh; a file share there: no list.
+cp "$gw_dir/bin/ssh.a6" "$gw_dir/bin/ssh"; rm -f "$gw_dir/vsrc"
+gw_a6_cron "zfsbackup-pve1@pve0:tank/vm-105-disk-0" "zfsbackup-pve1@pve0:tank/share"; GW_A6DS="tank/vm-105-disk-0 tank/share"
+printf '%s\tlz4\n' $GW_A6DS > "$gw_dir/ds"
+gw_a6 ZFS_GROWTH_NTFS="$gw_dir/ntfs.py" GW_STREAM=ok
+if [ "$gw_rc" -eq 1 ] && grep -qE "^  $GW_A6@s5: $gw_a8l" "$gw_dir/mail" && grep -q "pve0:tank/share (relacja rel1): przyrost 2000 MiB" "$gw_dir/mail" && ! grep -q 'tank/share@s5: ' "$gw_dir/mail" \
+   && grep -q -- "-i /k/id -o StrictHostKeyChecking=yes .*-p 2222 .* zfsbackup-pve1@pve0 zfs 'send' '-i' 'tank/vm-105-disk-0@s4' 'tank/vm-105-disk-0@s5'\$" "$gw_dir/ssh"; then
+    ok "growth-guard A8: a VM disk kept on the source only -- its files are named, over the relation's own ssh"
+else bad "growth-guard A8: remote" "rc=$gw_rc" "$(cat "$gw_dir/mail" 2>/dev/null | head -20; grep -E "send' '-i|ntfs" "$gw_dir/ssh")"; fi
+unset GW_A6DS; mv "$gw_dir/bin/ssh" "$gw_dir/bin/ssh.a6" 2>/dev/null || rm -f "$gw_dir/bin/ssh"
+# The reader's own cell: it can open nothing once it has started.
+if python3 - "$gw_dir/ntfs.py" <<'PY'
+import subprocess, sys
+src = open(sys.argv[1]).read().replace("    out = Files(", "    try:\n        open('/etc/passwd')\n    except OSError:\n        print('closed')\n    out = Files(", 1)
+r = subprocess.run([sys.executable, '-I', '-c', src, '0', '1'], input=b'', capture_output=True)
+sys.exit(0 if b'closed' in r.stdout and b'end\tbad' in r.stdout else 1)
+PY
+then ok "growth-guard A8: the reader cannot open a file"; else bad "growth-guard A8: the reader opened a file or died"; fi
 rm -rf "$gw_dir"
 
 # U184 (owner 2026-11-10): the subject says the KIND of mail, so a mail rule can sort it
