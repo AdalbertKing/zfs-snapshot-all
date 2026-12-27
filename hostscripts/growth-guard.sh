@@ -35,8 +35,7 @@
 # zdalnego wpisu (U172) będącego dyskiem VM (#A6), po lokalnych oknach godzin pod nazwą
 # konto@host:dataset (#M2).
 # A7 część 1 (#D14, właściciel 2026-12-23): mail o datasecie plikowym tego hosta podaje też, co się
-# zmieniło (`zfs diff` pary). A8 (właściciel 2026-12-27): dysk Windows także, z bloków `zfs send -i`
-# tej pary (growth-ntfs.py). Tylko informacja: o niczym nie decyduje i nie wstrzymuje alarmu.
+# zmieniło (`zfs diff` pary). Tylko informacja: o niczym nie decyduje i nie wstrzymuje alarmu.
 #
 # Ustawienia [growth] w settings.ini (F10), kolejność env > settings.ini > zfs-alert.conf >
 # domyślne (alert-env.sh): alert off|on (ZFS_GROWTH_ALERT, domyślnie off), factor 5
@@ -957,15 +956,15 @@ src_write() {
 # signal: changes_wait gives up on it, and it holds neither the run's lock (fd 9) nor the mail.
 CHG_SECS=60; CHG_PAIRS=10; CHG_LINES=200000
 in_range "${ZFS_GROWTH_DIFF_SECS:-}" 1 600 && CHG_SECS="$ZFS_GROWTH_DIFF_SECS"   # the suite shortens it
-: > "$WORK/al"   # alarm pairs: dataset, start and end snapshot, their times, account@host and ssh options ("-": here)
-# changes_one <dataset> <start snapshot> <end snapshot> <seconds> <t0> <t1> -> one line of text (a
-# zvol: changes_vm). Names come from users of the share: they are data in awk, never in a shell word; control
+: > "$WORK/al"   # dataset, start snapshot, end snapshot: this host's alarm pairs
+# changes_one <dataset> <start snapshot> <end snapshot> <seconds> -> one line of text; nothing for
+# a zvol. Names come from users of the share: they are data in awk, never in a shell word; control
 # and direction characters are taken out, and the length is cut.
 changes_one() {
     local p t m mp st rcd why="" k v w top="" ext="" n=0 c=0 d=0 r=0 o=0 bad=0 over=0
     p="$(timeout "$4" zfs list -H -o type,mounted,mountpoint "$1" 2>/dev/null)" || { echo "lista zmian: brak (zfs list nie podał typu datasetu)"; return; }
     IFS=$'\t' read -r t m mp <<< "$p"
-    [ "$t" != volume ] || { changes_vm "$2" "$3" "$4" "$5" "$6"; return; }
+    [ "$t" != volume ] || return 0
     [ "$t" = filesystem ] || { echo "lista zmian: brak (nieznany typ datasetu)"; return; }
     [ "$m" = yes ] || { echo "lista zmian: brak (dataset nie jest zamontowany)"; return; }
     : > "$WORK/ce"; echo 1 > "$WORK/cr"
@@ -1025,56 +1024,15 @@ changes_one() {
     printf '%s' "${why:+lista zmian NIEPEŁNA ($why), co najmniej: }pliki nowe $n, zmienione $c, usunięte $d, przemianowane $r; inne (katalogi, dowiązania) $o"
     printf '%s\n' "${top:+; najwięcej w: $top}${ext:+; rozszerzenia nowych i przemianowanych: $ext}"
 }
-# A8 (owner 2026-12-27): the same for a VM's disk, from the blocks `zfs send -i` of the pair
-# carries. Nothing is mounted or made visible on the host, and nothing on the pool changes; a
-# remote source is asked over the relationship's own ssh, as for the size. growth-ntfs.py reads
-# the guest's data without privileges and only NTFS. It knows files by their dates: contents and
-# removed files are not judged, and the text says so.
-NTFSPY="${ZFS_GROWTH_NTFS:-${_zb:+$(dirname "$_zb")/hostscripts/growth-ntfs.py}}"
-[ -n "$NTFSPY" ] || NTFSPY=/root/scripts/zfs-snapshot-all/hostscripts/growth-ntfs.py
-changes_vm() {   # <start snapshot> <end snapshot> <seconds> <t0> <t1>; UH and SSHO from use_src
-    local prog k v w n="" c=0 end="" rcs why="" top="" ext="" big="" src=(zfs send -i "$1" "$2")
-    prog="$(cat "$NTFSPY" 2>/dev/null)" && [ -n "$prog" ] && command -v python3 >/dev/null && command -v setpriv >/dev/null \
-        || { echo "lista zmian: brak (na tym hoście brak growth-ntfs.py, python3 albo setpriv)"; return; }
-    [ -z "$UH" ] || src=(ssh -n "${SSHO[@]}" "$UH" "zfs 'send' '-i' '$1' '$2'")
-    : > "$WORK/ce"; echo 1 > "$WORK/cr"
-    { timeout -k 5 "$3" nice -n 19 "${src[@]}" 2> "$WORK/ce"; echo "$?" > "$WORK/cr"; } \
-        | (cd / && timeout -k 5 "$(($3 + 5))" nice -n 19 setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
-            env -i PATH=/usr/bin:/bin python3 -I -c "$prog" "$4" "$5") 2>/dev/null \
-        | LC_ALL=C tr -d '\000-\010\013-\037\177' | head -c 4000 > "$WORK/cs"
-    rcs="$(cat "$WORK/cr" 2>/dev/null)"
-    while IFS=$'\t' read -r k v w; do
-        case "$k" in
-            n) [[ "$v" =~ ^[0-9]+$ && "$w" =~ ^[0-9]+$ ]] && { n=$v; c=$w; } ;;
-            d) top="$top${top:+, }$w ($v)" ;;
-            x) ext="$ext${ext:+, }${w/#-/(bez rozszerzenia)} ($v)" ;;
-            f) [[ "$v" =~ ^[0-9]{1,18}$ ]] && big="$big${big:+, }$w ($((v / 1048576)) MiB)" ;;
-            end) end="$v" ;;
-        esac
-    done < "$WORK/cs"
-    if [ "$rcs" = 124 ] || [ "$rcs" = 137 ]; then why="limit czasu"
-    elif [ "$end" = "" ] || [ -z "$n" ]; then why="program czytający przerwany"
-    elif [ "$rcs" != 0 ] && [ -s "$WORK/ce" ]; then why="zfs send: $(head -c 400 "$WORK/ce" | tr -cs '[:print:]' ' ' | cut -c1-150)"
-    elif [ "$end" = bad ]; then why="niezrozumiały strumień zfs send"
-    elif [ "$end" != ok ]; then why="ponad limit plików albo strumień urwany"; fi
-    if [ $((${n:-0} + c)) -eq 0 ]; then
-        echo "lista zmian: brak (${why:-nie znaleziono plików NTFS z datą z tego czasu: dysk Linux, BitLocker albo zmiany poza plikami})"; return
-    fi
-    printf '%s' "${why:+lista zmian NIEPEŁNA ($why), co najmniej: }w Windows, według dat plików: nowe $n, zmienione lub przemianowane $c (treści i usuniętych nie sprawdzono)"
-    printf '%s\n' "${top:+; najwięcej w: $top}${ext:+; rozszerzenia: $ext}${big:+; największe: $big}"
-}
 changes_all() {
-    local d a b t0 t1 uh so left n=0 all end=$((SECONDS + CHG_SECS)) x
+    local d a b left n=0 all end=$((SECONDS + CHG_SECS)) x
     all="$(grep -c . "$WORK/al")"
-    while IFS=$'\t' read -r d a b t0 t1 uh so; do
+    while IFS=$'\t' read -r d a b; do
         n=$((n + 1)); left=$((end - SECONDS))
         if [ "$n" -gt "$CHG_PAIRS" ]; then echo "  dalsze pary ($((all - CHG_PAIRS))): lista zmian pominięta (limit $CHG_PAIRS par)"; break; fi
         if [ "$left" -lt 1 ]; then echo "  ${b:-$d}: lista zmian: brak (limit czasu biegu)"; continue; fi
-        [ "$uh" != - ] || uh=""
-        use_src "$uh" "$so"
-        if [ -n "$uh" ]; then x="$(changes_vm "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"
-        else x="$(changes_one "$d" "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"; fi
-        [ -z "$x" ] || printf '  %s: %s\n' "${uh:+$uh:}$b" "$x"
+        x="$(changes_one "$d" "$a" "$b" "$left" < /dev/null)"
+        [ -z "$x" ] || printf '  %s: %s\n' "$b" "$x"
     done < "$WORK/al"
 }
 # changes_wait -> CHANGES: the lines ready within the limit (and 10 s for the kill), else what is there.
@@ -1230,8 +1188,8 @@ while IFS=$'\t' read -r dsn comp uh so lbl; do
             # Para z alarmem trafia do seen dopiero po wysłanym alercie (niżej).
             if [ "$PLAN" -eq 1 ]; then echo "$line -- ALARM"; else alarms="$alarms
   $line"; alarm_guids="$alarm_guids $bg"
-                # A7, A8: the pair for the list of changed files; of a remote source only VM disks.
-                [ -n "$uh" ] && ! [[ "${dsn##*/}" =~ ^vm-[0-9]+-disk-[0-9]+$ ]] || printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dsn" "$(awk -F'\t' -v g="$bpg" '($2 "") == (g "") { print $1; f = 1; exit } END { if (!f) print "-" }' "$WORK/s")" "$bn" "$t0" "$t1" "${uh:--}" "${so:--}" >> "$WORK/al"
+                # A7 part 1: the pair for the list of changed files; only this host's datasets.
+                [ -n "$uh" ] || printf '%s\t%s\t%s\n' "$dsn" "$(awk -F'\t' -v g="$bpg" '($2 "") == (g "") { print $1; f = 1; exit } END { if (!f) print "-" }' "$WORK/s")" "$bn" >> "$WORK/al"
                 # U172: alarm ze źródła -- temat mówi, które źródło, dataset i relacja.
                 if [ -n "$uh" ]; then nrem=$((nrem + 1)); [ -n "$asub" ] || asub="$ds${lbl:+ (relacja $lbl)}"; fi; fi
         else
@@ -1262,7 +1220,7 @@ if [ -n "$alarms" ]; then
     changes_wait
     [ -z "$CHANGES" ] || { say "zmienione pliki:
 $CHANGES"; alarms="$alarms
-Co się zmieniło w plikach między migawkami:
+Co się zmieniło w plikach (zfs diff pary migawek):
 $CHANGES"; }
     if alert "$sub" "Przyrost między migawkami jest wielokrotnie większy niż zwykle i prawie się nie kompresuje -- tak wygląda szyfrowanie plików (ransomware), ale też np. wgranie dużej ilości już skompresowanych danych.$alarms
 Strażnik niczego nie zatrzymał (tylko alarm). Sprawdź, co się dzieje na tym datasecie, zanim retencja usunie starsze, czyste migawki."; then
