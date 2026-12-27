@@ -2960,21 +2960,25 @@ check "A-W4 pull -t: exact target '/$POOL/aw4t/' -- the copy is $POOL/aw4t" "s1"
 # mountpoint with a space. Replaced: gen-cron.sh (one retention line) and mail.
 A7D="$TMPD/a7"; A7M="$A7D/m p"; A7S="$POOL/a7"; mkdir -p "$A7D/bin" "$A7D/conf"; : > "$A7D/conf/jobs.h.conf"; : > "$A7D/bin/lib-cron.sh"
 zfs create -o compression=lz4 -o mountpoint="$A7M" "$A7S" || exit 1
-printf '#!/bin/bash\necho "# BEGIN zfs-backup-managed"\necho "1 * * * * /r/zfs-job.sh \\"h prune\\" --log=/l --notify=/n --detail=8 -- /r/delsnaps.sh -L x \\"%s\\" \\"s\\" -H24"\necho "# END zfs-backup-managed"\n' "$A7S" > "$A7D/bin/gencron"
+# A8: a VM disk in the same run; test/ntfs-fixture.py writes its NTFS records before the last snapshot.
+A8S="$POOL/a8/vm-7-disk-0"; zfs create "$POOL/a8" && zfs create -s -o compression=lz4 -V 64M "$A8S" || exit 1
+for a7n in $(seq 50); do [ -b "/dev/zvol/$A8S" ] && break; sleep 0.1; done
+printf '#!/bin/bash\necho "# BEGIN zfs-backup-managed"\necho "1 * * * * /r/zfs-job.sh \\"h prune\\" --log=/l --notify=/n --detail=8 -- /r/delsnaps.sh -L x \\"%s\\" \\"s\\" -H24"\necho "# END zfs-backup-managed"\n' "$A7S,$A8S" > "$A7D/bin/gencron"
 printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/mail"\n' "$A7D" > "$A7D/bin/notify"
 chmod 755 "$A7D/bin/gencron" "$A7D/bin/notify"; printf '[growth]\nalert = on\n' > "$A7D/settings.ini"
 mkdir -p "$A7M/Dział/sub dir" "$A7M/x"
 echo a > "$A7M/x/old.doc"; echo b > "$A7M/x/gone.doc"; echo c > "$A7M/x/same.doc"
-for a7n in 1 2 3 4; do echo "$a7n" > "$A7M/x/tick"; zfs snapshot "$A7S@s$a7n"; tick; done
+for a7n in 1 2 3 4; do echo "$a7n" > "$A7M/x/tick"; zfs snapshot "$A7S@s$a7n"; zfs snapshot "$A8S@s$a7n"; tick; done
 dd if=/dev/urandom of="$A7M/Dział/sub dir/enc.LOCKED" bs=1M count=8 2>/dev/null
 echo z > "$A7M/Dział/sub dir/$(printf 'a\nb').locked"; echo changed > "$A7M/x/same.doc"
 rm "$A7M/x/gone.doc"; mv "$A7M/x/old.doc" "$A7M/x/old.doc.locked"
-sync -f "$A7M"; zfs snapshot "$A7S@s5"
+{ python3 "$REPO/test/ntfs-fixture.py" image "$(date +%s)"; head -c 8M /dev/urandom; } | dd of="/dev/zvol/$A8S" bs=1M iflag=fullblock conv=fsync 2>/dev/null
+sync -f "$A7M"; zfs snapshot "$A7S@s5"; zfs snapshot "$A8S@s5"
 a7before="$(zfs list -H -o name -t snapshot -d 1 "$A7S")"
 ( unset ZFS_GROWTH_ALERT ZFS_GROWTH_FACTOR ZFS_GROWTH_MAX_RATIO_PCT ZFS_GROWTH_DAYS
   SETTINGS_FILE="$A7D/settings.ini" ZFS_ALERT_CONF=/dev/null ZFS_GROWTH_MIN_MIB=1 ZFS_GUARD_CONFDIR="$A7D/conf" ZFS_GUARD_CONFHOST=h \
   ZFS_GUARD_GENCRON="$A7D/bin/gencron" ZFS_GROWTH_STATE="$A7D/state" ZFS_NOTIFY_SCRIPT="$A7D/bin/notify" ZFS_GROWTH_LOCK="$A7D/lock" \
-  ZFS_GROWTH_VERDICTS="$A7D/v/verdicts.tsv" ZFS_GROWTH_KNOWN="$REPO/hostscripts/growth-known.tsv" \
+  ZFS_GROWTH_VERDICTS="$A7D/v/verdicts.tsv" ZFS_GROWTH_KNOWN="$REPO/hostscripts/growth-known.tsv" ZFS_GROWTH_NTFS="$REPO/hostscripts/growth-ntfs.py" \
   bash "$REPO/hostscripts/growth-guard.sh" ) > "$A7D/out" 2>&1; a7rc=$?
 a7l="$(grep -F "$A7S@s5: " "$A7D/mail" 2>/dev/null | grep -F 'pliki nowe')"
 check "A7: the pair alarms" "1 1" "$a7rc $(grep -c "^  $A7S: przyrost" "$A7D/mail" 2>/dev/null)"
@@ -2982,7 +2986,11 @@ check "A7: the real zfs diff -- 2 new, 1 changed, 1 removed, 1 renamed; names de
       "  $A7S@s5: pliki nowe 2, zmienione 1, usunięte 1, przemianowane 1; inne (katalogi, dowiązania) 2; najwięcej w: x (3), Dział/sub dir (2); rozszerzenia nowych i przemianowanych: .locked (3)" "$a7l"
 [ -n "$a7l" ] || { echo "     --- mail and log:"; head -c 2000 "$A7D/mail" "$A7D/out" 2>/dev/null; }
 check "A7: no snapshot made, none mounted" "$a7before|0" "$(zfs list -H -o name -t snapshot -d 1 "$A7S")|$(grep -c "^$A7S@" /proc/mounts)"
-zfs destroy -r "$A7S" 2>/dev/null
+a8l="$(grep -F "$A8S@s5: " "$A7D/mail" 2>/dev/null)"
+check "A8: a real zfs send of a VM disk, read as nobody -- the changed Windows files" \
+      "  $A8S@s5: w Windows, według dat plików: nowe 1, zmienione lub przemianowane 4 (treści i usuniętych nie sprawdzono); najwięcej w: /dane/kat (2), / (1), /dane (1); rozszerzenia: .locked (2), .bak (1), .pdf (1); największe: baza.bak (61440 MiB), q?ALARM?.x (2 MiB)" "$a8l"
+check "A8: the disk snapshots were not made visible, nothing new on the disk" "hidden 5" "$(zfs get -H -o value snapdev "$A8S") $(zfs list -H -o name -t snapshot -d 1 "$A8S" | grep -c .)"
+zfs destroy -r "$A7S" 2>/dev/null; zfs destroy -r "$POOL/a8" 2>/dev/null
 
 # --- summary ----------------------------------------------------------------
 

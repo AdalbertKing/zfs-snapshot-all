@@ -1250,3 +1250,7 @@ Słowo właściciela 27.12 na „Zacząć kod od samej osłony dla migawek dysk�
 ## 2026-12-27 -- wydanie 1.0.81 (REV-20261227-B46)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 27.12 („Tak, zacznij”). APPROVED na `main`: B46 runda 2 (#1838). Wydanie niesie osłonę hosta przy przeglądaniu dysku VM z migawki, sprawdzoną na PVE 9.3 i Debianie 13. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-27 -- lista plików z dysku VM w alarmie strażnika (A8)
+
+Słowo właściciela 27.12: „Tak, zacznij listę plików w alarmach strażnika” (kod, testy, recenzja, wydanie po `APPROVED`). Próba na dysku produkcyjnym: osobne słowo.
