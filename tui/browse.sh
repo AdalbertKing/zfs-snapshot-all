@@ -164,43 +164,8 @@ test_pause() {
     local n; : >"$BROWSE_TEST_PAUSE.done"; printf '%s\n' "$$" >"$BROWSE_TEST_PAUSE.at"
     for ((n = 0; n < 600; n++)); do [ -e "$BROWSE_TEST_PAUSE.go" ] && return 0; command -p sleep 0.05; done
 }
-# OSŁONA HOSTA (projekt A8, lab 2026-12-27): snapdev=visible oddaje hostowi partycje gościa ze
-# WSZYSTKICH migawek dysku. Bez osłony /dev/disk/by-uuid wskazywał partycję gościa zamiast
-# partycji hosta o tym samym identyfikatorze, a na Debianie bez filtra LVM próbował uruchomić
-# wolumeny gościa. Reguła mówi udev, żeby nie czytał zawartości tych urządzeń: migawek zvoli i
-# dysku odblokowanego tu kluczem (zbrowse-*). Zwykłych zvoli i dysków hosta nie dotyczy. Plik zostaje na stałe
-# -- działa też po restarcie, gdy po ubitym przeglądaniu snapdev został visible. Każda reguła
-# w JEDNEJ linii (patrz install-media-trigger: udev 247 odrzucił regułę łamaną).
-SHIELD="${BROWSE_UDEV_RULES:-/etc/udev/rules.d/59-zfs-snapshot-shield.rules}"
-shield_text() {
-    cat <<'EOF'
-# Managed by zfs-snapshot-all (tui/browse.sh) -- do not hand-edit.
-# Snapshots of VM disks, and a disk unlocked while browsing, are a guest's data: udev must not read
-# them, or the guest's IDs, LVM and RAID become the host's.
-SUBSYSTEM=="block", KERNEL=="zd*", ACTION!="remove", PROGRAM=="zvol_id $devnode", RESULT=="*@*", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
-SUBSYSTEM=="block", KERNEL=="dm-*", ACTION!="remove", ENV{DM_NAME}=="zbrowse-*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{DM_UDEV_DISABLE_OTHER_RULES_FLAG}="1"
-EOF
-}
-shield_install() {   # -> 0 reguła jest na miejscu i wczytana; 1 nie (powód na stderr)
-    local t
-    [ -f "$SHIELD" ] && [ "$(cat "$SHIELD" 2>/dev/null)" = "$(shield_text)" ] && return 0
-    if [ -s "$SHIELD" ] && ! grep -q '^# Managed by zfs-snapshot-all (tui/browse.sh)' "$SHIELD"; then
-        echo "$(Tv 'plik $SHIELD nie jest nasz -- nie nadpisuję go i nic nie zmieniam' '$SHIELD' "$SHIELD")" >&2; return 1
-    fi
-    t="$SHIELD.$$.tmp"
-    if mkdir -p "${SHIELD%/*}" 2>/dev/null && shield_text >"$t" 2>/dev/null && chmod 0644 "$t" && mv -f "$t" "$SHIELD" \
-        && udevadm control --reload 2>/dev/null; then return 0; fi
-    rm -f "$t"
-    echo "$(Tv 'nie da się założyć osłony $SHIELD (udev) -- nic nie zmieniam' '$SHIELD' "$SHIELD")" >&2; return 1
-}
-shielded() {   # <flaga> <urządzenie...> -> 0 gdy udev zapisał flagę osłony przy KAŻDYM z nich
-    local f="$1" d; shift
-    [ "$#" -gt 0 ] || return 1
-    for d in "$@"; do udevadm info -q property -n "$d" 2>/dev/null | grep -qx "$f=1" || return 1; done
-}
 expose_snapdev() {  # <dataset> -> 0 gdy snapdev=visible i znacznik założony
     local k rc
-    shield_install || return 1
     k="$(hold_key "$1")" && [ "${#k}" -eq 32 ] || { echo "$(Tv 'nie da się policzyć klucza dla $1 (sha256sum) -- nic nie zmieniam' '$1' "$1")" >&2; return 1; }
     mkdir -p "$BROOT" || return 1
     snap_lock "$k" || { echo "$(Tv 'nie mogę zablokować $BROOT/lock2.$k (brak flock albo inne przeglądanie tego dysku trzyma blokadę za długo) -- nic nie zmieniam' '$BROOT' "$BROOT" '$k' "$k")" >&2; return 1; }
@@ -649,10 +614,7 @@ $ERR' '$DS' "$DS" '$SNAP' "$SNAP" '$ERR' "$(head -2 "$TMPD/sd.err")")" 10 "$W"
         # `lsblk -r`: puste pole (sam dysk bez systemu plików) przesuwało tam kolumny i rozmiar
         # "96M" stawał się "systemem plików" -- dysk trafiał do menu i montaż padał (właściciel,
         # pve10 2026-10-18).
-        # Osłona: urządzenia tej migawki, które pojawiły się przed nią (snapdev było już visible) albo
-        # przed wczytaniem reguły, dostają ją przez ponowne zdarzenie. Bez osłony nie pokazuję nic.
-        # System plików i etykietę czyta blkid prosto z urządzenia: w bazie udev już ich nie ma.
-        lsblk -J -p -o NAME,SIZE "$(readlink -f "$DEV")" 2>/dev/null | "$PY" -c '
+        lsblk -J -p -o NAME,FSTYPE,SIZE,LABEL "$(readlink -f "$DEV")" 2>/dev/null | "$PY" -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -660,22 +622,9 @@ except Exception:
     d = {}
 def walk(ds):
     for x in ds or []:
-        print((x.get("name") or "") + "\x01" + (x.get("size") or ""))
+        print("\x01".join([x.get("name") or "", x.get("fstype") or "", x.get("size") or "", x.get("label") or ""]))
         walk(x.get("children"))
-walk(d.get("blockdevices"))' | tr -d '\r' >"$TMPD/devs.tsv"
-        mapfile -t _dv < <(cut -d $'\001' -f 1 "$TMPD/devs.tsv")
-        if [ "${#_dv[@]}" -gt 0 ] && ! shielded UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG "${_dv[@]}"; then
-            udevadm control --reload 2>/dev/null; udevadm trigger --action=change "${_dv[@]}" 2>/dev/null; udevadm settle 2>/dev/null
-            if ! shielded UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG "${_dv[@]}"; then
-                undo_or_warn "$(Tv 'Osłona hosta ($SHIELD) nie zadziałała dla $DEV, więc nie otwieram tego dysku.' '$SHIELD' "$SHIELD" '$DEV' "$DEV")"
-                back_to "$DEV_BACK"; continue
-            fi
-        fi
-        while IFS=$'\001' read -r pd ps; do
-            pf="$(blkid -p -o value -s TYPE "$pd" 2>/dev/null | tr -d '[:cntrl:]')"
-            pl="$(blkid -p -o value -s LABEL "$pd" 2>/dev/null | tr -d '[:cntrl:]')"
-            printf '%s\001%s\001%s\001%s\n' "$pd" "$pf" "$ps" "$pl"
-        done <"$TMPD/devs.tsv" >"$TMPD/parts.tsv"
+walk(d.get("blockdevices"))' | tr -d '\r' >"$TMPD/parts.tsv"
         menu=(); i=0; rm -f "$TMPD/pick.tsv"
         while IFS=$'\001' read -r pd pf ps pl; do
             [ -n "$pf" ] || continue
@@ -716,11 +665,6 @@ walk(d.get("blockdevices"))' | tr -d '\r' >"$TMPD/devs.tsv"
                 WT_OUT=""
                 [ "$_ok" -eq 1 ] || { undo_or_warn ""; back_from_part; continue; }
                 MAPPED="$_name"
-                udevadm settle 2>/dev/null
-                if ! shielded DM_UDEV_DISABLE_OTHER_RULES_FLAG "$MAPDIR/$_name"; then
-                    undo_or_warn "$(Tv 'Osłona hosta ($SHIELD) nie zadziałała dla $DEV, więc nie otwieram tego dysku.' '$SHIELD' "$SHIELD" '$DEV' "$PDEV")"
-                    back_from_part; continue
-                fi
                 PDEV="$MAPDIR/$_name"
                 PFS="$(blkid -o value -s TYPE "$PDEV" 2>/dev/null)"
                 [ -n "$PFS" ] || PFS=unknown ;;
