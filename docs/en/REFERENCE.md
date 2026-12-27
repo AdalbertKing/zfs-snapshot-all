@@ -1567,16 +1567,16 @@ and 10 pairs a run. When `zfs diff` fails, is cut off by the limit or has over 2
 `lista zmian: brak (...)` or `lista zmian NIEPEŁNA (...)`, and the alarm goes out all the same. A file
 dataset on a remote source has no list.
 
-For an alarm on a Windows VM's disk the mail says the same as far as the changed blocks alone tell
+For an alarm on a Windows VM's disk the mail gives a similar list, as far as the changed blocks alone tell
 it (`zfs send -i` of the pair): how many files are new, how many changed or renamed, three places,
 three extensions and up to three largest of these files (the whole file's size, from 1 MiB). The
 disk is neither mounted nor made visible to the host, and nothing on the pool changes; a separate program without
-privileges reads the guest's data (`hostscripts/growth-ntfs.py`, needs `python3`). Where the VM runs
+privileges reads the guest's data (`hostscripts/growth-ntfs.py`, needs `python3` and `setpriv`). Where the VM runs
 does not matter: this host needs the disk's snapshots, its own or a copy's; for a "snapshots on the
 source only" relation the blocks come from the source over that relation's ssh, at most what fits in
 the 60 s limit. Files are recognised by their dates: contents are not compared, removed files are
 not seen, and a file whose folder is not described in the changed blocks is not counted in the
-places. A Linux disk, BitLocker, an encrypted copy without its key: `lista zmian: brak (...)` with the reason.
+places (when only a higher folder is missing: `.../folder`). A Linux disk, BitLocker, an encrypted copy without its key: `lista zmian: brak (...)` with the reason.
 
 Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout and changed by
 a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`

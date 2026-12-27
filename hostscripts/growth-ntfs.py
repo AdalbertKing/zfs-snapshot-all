@@ -5,7 +5,7 @@
 # The stream carries exactly the blocks written between the two snapshots, so nothing is mounted
 # and no device of the guest appears on the host. NTFS keeps one record ("FILE", 1 or 4 KiB) for
 # each file: name, folder number, size, dates. A block holds several records, also of files nobody
-# touched: a file counts only when its own dates fall between the snapshots (<t0> <t1>, epoch).
+# touched: a file counts only when its own dates fall between the snapshots (<t0> <t1>, epoch; SLACK added).
 #
 # The input is a guest's data and may be hostile: this runs without privileges, opens nothing,
 # and prints only numbers and cleaned text. Removed files are not counted: the freed record keeps

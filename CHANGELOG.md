@@ -15,7 +15,7 @@ when they change how the tool is used.
 - It is read from the changed blocks (`zfs send -i`): nothing is mounted, no device of the guest
   appears on the host, no property changes. It decides nothing, and the alarm goes out as before.
 - Files are recognised by their dates; contents are not compared and removed files are not seen.
-  Linux guests, BitLocker and encrypted copies without a key: the reason instead of a list. Tried on
+  Linux guests, BitLocker and encrypted copies without a key: no list, but a line saying why. Tried on
   an NTFS disk written by `ntfs-3g` in the lab, not yet on one written by Windows.
 
 ## [1.0.81] — 2026-12-27
