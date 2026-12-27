@@ -1240,3 +1240,5 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-27 -- strażnik przyrostu: lista zmian wewnątrz dysków maszyn (projekt A8)
 
 Pomysł właściciela 27.12: zaglądać do migawek tak jak GUI i podawać listę zmienionych plików, także dla datasetów, „które migawkowane sa na innym host niz kolektor lub pracuja poprzez qemu na innym host”. Na pytanie „Przygotować krótki projekt z pomiarem w labie?”: „Tak, przygotuj”. Zakres słowa: projekt i pomiar w labie, bez kodu pakietu i bez pomiaru na produkcji.
+
+Dalej, 27.12: „Tak, poproś” (opinia recenzenta o A8: przyjęty ze zmianami) i „Tak, zrób próbę” (warunek 1 w labie). Wynik jest w pliku projektu. Kod czeka na osobne słowo.

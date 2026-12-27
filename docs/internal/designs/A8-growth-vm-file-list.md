@@ -5,6 +5,51 @@ for datasets "które migawkowane są na innym host niż kolektor lub pracują po
 host"; "Tak, przygotuj". Design only, no code. Today a VM disk's alarm says how much data grew,
 never which files (`changes_one` returns nothing for a zvol).
 
+## Reviewer's ruling (2026-12-27, issue #1383 comment 8128172989): ACCEPTED WITH CHANGES, no code authorized
+
+1. Unattended `snapdev=visible` only after a lab proof that the host activates, assembles or mounts
+   nothing from a guest's snapshot, also at boot before the cleanup; host services are not switched
+   off globally. Where that cannot be guaranteed: no list on that host. (Trial below.)
+2. One lock and one holder lifecycle with the browser. Before the change a lasting record: dataset
+   GUID, old value and its source. A visible state that was there before, or another holder, is
+   never undone. Recovery after SIGKILL and restart; an unresolved state skips the list and tells
+   the operator. Tests: overlaps, an interrupted restore, a renamed or replaced dataset.
+3. Root opens only verified snapshot devices, read-only (identity, bounds, partition offset, no
+   symlink). The program inherits no other descriptor, has limits on output, memory, I/O and time,
+   and all its children are reaped. It fails closed; no raw name reaches a shell or a mail header.
+4. "Metadata changed" is worded "content not verified", never unchanged, safe or defragmentation.
+   Reused records, hard links and incomplete tables are handled conservatively, partial counts are
+   named as partial; unsupported is "unavailable", never zero changes.
+5. The alarm goes out on time also after a crash or a timeout. Tests on a real Windows VM's zvol
+   snapshots in the lab: not cleanly closed, fragmented, defragmented, hostile, performance.
+
+## Trial of point 1 (lab, 27.12, the Owner's word "Tak, zrób próbę")
+
+A guest disk with traps: LVM, an MD mirror (both halves), swap, a partition with the host's own ESP
+file-system ID. Two hosts: PVE 9.3 as installed (LVM's filter rejects `zd*`, no `mdadm`) and
+Debian 13 with `lvm2` and `mdadm` added, no filter.
+
+| device visible to the host | PVE | Debian + lvm2 + mdadm |
+|---|---|---|
+| the copy's own zvol (visible today, without A8) | nothing activated | **LVM volume activated, MD mirror assembled** |
+| its snapshot | nothing active | nothing active |
+| the snapshot, visible across a restart | nothing active | nothing active, but LVM **tried**: refused only because a snapshot is read-only; a failed unit left |
+| a snapshot with the host's ESP ID | **`/dev/disk/by-uuid/<ESP>` points to the guest's partition** | **the same** |
+| the last row with the shield | link stays with the host | link stays; no attempt, also after a restart |
+
+No swap was enabled and nothing was mounted in any case. **Without a shield condition 1 is not met on
+either host.** The shield is one udev rule for zvol snapshots only, before `60-persistent-storage`:
+
+`SUBSYSTEM=="block", KERNEL=="zd*", ACTION!="remove", PROGRAM=="/usr/lib/udev/zvol_id $devnode", RESULT=="*@*", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"`
+
+- Its cost: `lsblk` no longer shows the partition types of a snapshot, and the GUI's browser reads
+  them there (`tui/browse.sh:617`). The browser must read them with `blkid -p` in the same change.
+- The browser has the same exposure today, while a person holds a snapshot open.
+- Commands run by hand (`vgs`) still see the guest's LVM on a host without the filter.
+- **Not tried:** a guest's ZFS pool, `multipath` with a guest that has it, older PVE (6.4 to 8), the
+  shield after a restart on PVE, `mdadm` on PVE, a mount by that ID (the link alone was read), the
+  copy's own zvol with the ESP ID.
+
 ## Invariant
 
 The list only informs. It silences, delays and decides nothing: the alarm goes out as today, and a
