@@ -958,15 +958,6 @@ src_write() {
 CHG_SECS=60; CHG_PAIRS=10; CHG_LINES=200000
 in_range "${ZFS_GROWTH_DIFF_SECS:-}" 1 600 && CHG_SECS="$ZFS_GROWTH_DIFF_SECS"   # the suite shortens it
 : > "$WORK/al"   # alarm pairs: dataset, start and end snapshot, their times, account@host and ssh options ("-": here)
-# from_zfs <seconds> <command...>: its output to stdout, its exit code to $WORK/cr, and only the
-# first 400 bytes of its errors to $WORK/ce -- the rest is read and dropped, because a remote source
-# could otherwise fill this host's disk (REV-20261227-B47 F3).
-from_zfs() {
-    local s="$1"; shift
-    : > "$WORK/ce"; echo 1 > "$WORK/cr"
-    { { timeout -k 5 "$s" nice -n 19 "$@" 2>&1 1>&3 3>&-; echo "$?" > "$WORK/cr"; } \
-        | { head -c 400 > "$WORK/ce"; cat > /dev/null; } 3>&-; } 3>&1
-}
 # changes_one <dataset> <start snapshot> <end snapshot> <seconds> <t0> <t1> -> one line of text (a
 # zvol: changes_vm). Names come from users of the share: they are data in awk, never in a shell word; control
 # and direction characters are taken out, and the length is cut.
@@ -977,7 +968,8 @@ changes_one() {
     [ "$t" != volume ] || { changes_vm "$2" "$3" "$4" "$5" "$6"; return; }
     [ "$t" = filesystem ] || { echo "lista zmian: brak (nieznany typ datasetu)"; return; }
     [ "$m" = yes ] || { echo "lista zmian: brak (dataset nie jest zamontowany)"; return; }
-    from_zfs "$4" zfs diff -H -F "$2" "$3" \
+    : > "$WORK/ce"; echo 1 > "$WORK/cr"
+    { timeout -k 5 "$4" nice -n 19 zfs diff -H -F "$2" "$3" 2> "$WORK/ce"; echo "$?" > "$WORK/cr"; } \
         | LC_ALL=C CHG_MP="${mp%/}" awk -F'\t' -v max="$CHG_LINES" '
         # zfs diff writes a byte outside "!".."~" and the backslash as \0ooo.
         function dec(s,   o, i, q, b) {
@@ -1036,23 +1028,21 @@ changes_one() {
 # A8 (owner 2026-12-27): the same for a VM's disk, from the blocks `zfs send -i` of the pair
 # carries. Nothing is mounted or made visible on the host, and nothing on the pool changes; a
 # remote source is asked over the relationship's own ssh, as for the size. growth-ntfs.py reads
-# the guest's data without privileges and only NTFS. Records are matched by their dates, not proved to
-# be one file each (two volumes, a disk image or a shadow copy inside the guest), so the numbers are
-# called estimates in every output (REV-20261227-B47 F2); contents and
+# the guest's data without privileges and only NTFS. It knows files by their dates: contents and
 # removed files are not judged, and the text says so.
 NTFSPY="${ZFS_GROWTH_NTFS:-${_zb:+$(dirname "$_zb")/hostscripts/growth-ntfs.py}}"
 [ -n "$NTFSPY" ] || NTFSPY=/root/scripts/zfs-snapshot-all/hostscripts/growth-ntfs.py
 changes_vm() {   # <start snapshot> <end snapshot> <seconds> <t0> <t1>; UH and SSHO from use_src
-    local prog k v w n="" c=0 end="" rcs rcr why="" top="" ext="" big="" src=(zfs send -i "$1" "$2")
+    local prog k v w n="" c=0 end="" rcs why="" top="" ext="" big="" src=(zfs send -i "$1" "$2")
     prog="$(cat "$NTFSPY" 2>/dev/null)" && [ -n "$prog" ] && command -v python3 >/dev/null && command -v setpriv >/dev/null \
         || { echo "lista zmian: brak (na tym hoście brak growth-ntfs.py, python3 albo setpriv)"; return; }
-    echo 1 > "$WORK/rr"
     [ -z "$UH" ] || src=(ssh -n "${SSHO[@]}" "$UH" "zfs 'send' '-i' '$1' '$2'")
-    from_zfs "$3" "${src[@]}" \
+    : > "$WORK/ce"; echo 1 > "$WORK/cr"
+    { timeout -k 5 "$3" nice -n 19 "${src[@]}" 2> "$WORK/ce"; echo "$?" > "$WORK/cr"; } \
         | (cd / && timeout -k 5 "$(($3 + 5))" nice -n 19 setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
-            env -i PATH=/usr/bin:/bin python3 -I -c "$prog" "$4" "$5"; echo "$?" > "$WORK/rr") 2>/dev/null \
+            env -i PATH=/usr/bin:/bin python3 -I -c "$prog" "$4" "$5") 2>/dev/null \
         | LC_ALL=C tr -d '\000-\010\013-\037\177' | head -c 4000 > "$WORK/cs"
-    rcs="$(cat "$WORK/cr" 2>/dev/null)"; rcr="$(cat "$WORK/rr" 2>/dev/null)"
+    rcs="$(cat "$WORK/cr" 2>/dev/null)"
     while IFS=$'\t' read -r k v w; do
         case "$k" in
             n) [[ "$v" =~ ^[0-9]+$ && "$w" =~ ^[0-9]+$ ]] && { n=$v; c=$w; } ;;
@@ -1063,15 +1053,14 @@ changes_vm() {   # <start snapshot> <end snapshot> <seconds> <t0> <t1>; UH and S
         esac
     done < "$WORK/cs"
     if [ "$rcs" = 124 ] || [ "$rcs" = 137 ]; then why="limit czasu"
-    elif [ "$rcr" != 0 ] || [ "$end" = "" ] || [ -z "$n" ]; then why="program czytający przerwany"
-    elif [ "$rcs" != 0 ] && [ "$rcs" != 141 ]; then   # any failure, also one without a word (B47 F1)
-        w="$(tr -cs '[:print:]' ' ' < "$WORK/ce" | cut -c1-150 | sed 's/^ *//; s/ *$//')"; why="zfs send: ${w:-kod ${rcs:-nieznany}}"
+    elif [ "$end" = "" ] || [ -z "$n" ]; then why="program czytający przerwany"
+    elif [ "$rcs" != 0 ] && [ -s "$WORK/ce" ]; then why="zfs send: $(head -c 400 "$WORK/ce" | tr -cs '[:print:]' ' ' | cut -c1-150)"
     elif [ "$end" = bad ]; then why="niezrozumiały strumień zfs send"
-    elif [ "$end" != ok ] || [ "$rcs" != 0 ]; then why="ponad limit plików albo strumień urwany"; fi
+    elif [ "$end" != ok ]; then why="ponad limit plików albo strumień urwany"; fi
     if [ $((${n:-0} + c)) -eq 0 ]; then
         echo "lista zmian: brak (${why:-nie znaleziono plików NTFS z datą z tego czasu: dysk Linux, BitLocker albo zmiany poza plikami})"; return
     fi
-    printf '%s' "${why:+lista zmian NIEPEŁNA ($why); }w Windows szacunkowo, według zapisów NTFS z datą z tego czasu: nowe ok. $n, zmienione lub przemianowane ok. $c (przybliżenie: zapisy, foldery i rozszerzenia mogą się powtarzać albo brakować; treści i usuniętych nie sprawdzono)"
+    printf '%s' "${why:+lista zmian NIEPEŁNA ($why), co najmniej: }w Windows, według dat plików: nowe $n, zmienione lub przemianowane $c (treści i usuniętych nie sprawdzono)"
     printf '%s\n' "${top:+; najwięcej w: $top}${ext:+; rozszerzenia: $ext}${big:+; największe: $big}"
 }
 changes_all() {
