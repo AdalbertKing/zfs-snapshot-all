@@ -6,6 +6,18 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Browsing a VM disk's snapshot no longer hands the guest's partitions to the host (A8, REV-20261227-B46)
+
+- While a VM disk's snapshot is open in "Przeglądaj kopię", the host sees the guest's partitions of
+  every snapshot of that disk. In the lab `/dev/disk/by-uuid` then pointed to the guest's partition
+  instead of the host's own one with the same ID, and Debian without an LVM filter, restarted meanwhile, tried
+  to start the guest's LVM. The browser now first installs `/etc/udev/rules.d/59-zfs-snapshot-shield.rules`:
+  udev does not read snapshots of VM disks, nor a disk unlocked with its key in the browser. Other
+  disks are not affected. The file stays, so the shield also holds after a restart.
+- If the rule cannot be installed, or the host does not apply it, the disk is not opened and the
+  window says why.
+- Partition types and labels are read from the disk itself, no longer from udev's records.
+
 ## [1.0.80] — 2026-12-25
 
 ### Replicas: a second disk installs again, and a prepared disk is not erased twice (#Z20261224-1)

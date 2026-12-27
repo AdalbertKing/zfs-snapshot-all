@@ -177,7 +177,13 @@ printf '{"blockdevices":[{"name":"/dev/zd0","fstype":null,"size":"1G","label":nu
 EOF
 mkfake blkid <<'EOF'
 #!/bin/bash
-echo ext4
+# -p = prosto z urzadzenia (typ i etykieta partycji); bez -p = odblokowany mapper.
+case "$*" in
+    "-p -o value -s TYPE /dev/zd0p1") cat "$D/partfs" ;;
+    "-p -o value -s TYPE /dev/zd0p2") cat "$D/partfs2" ;;
+    "-p "*) exit 2 ;;
+    *) echo ext4 ;;
+esac
 EOF
 mkfake readlink <<'EOF'
 #!/bin/bash
@@ -216,7 +222,23 @@ P
 fi
 exit 1
 EOF
-for n in udevadm modinfo clear sleep mc; do
+# Oslona (A8): udev oddaje flage oslony przy kazdym urzadzeniu. $D/noshield = nigdy;
+# $D/shield_late = dopiero po `trigger` (urzadzenie bylo przed regula); $D/noshield_dm = nie dla mappera.
+mkfake udevadm <<'EOF'
+#!/bin/bash
+echo "udevadm $*" >>"$D/log"
+case "$1" in
+    control) [ ! -e "$D/reload_fail" ]; exit ;;
+    trigger) rm -f "$D/shield_late" ;;
+    info) [ -e "$D/noshield" ] || [ -e "$D/shield_late" ] && exit 0
+          case "${@: -1}" in
+              */mapper/*) [ -e "$D/noshield_dm" ] || echo DM_UDEV_DISABLE_OTHER_RULES_FLAG=1 ;;
+              *) echo UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1 ;;
+          esac ;;
+esac
+exit 0
+EOF
+for n in modinfo clear sleep mc; do
     printf '#!/bin/bash\nexit 0\n' >"$FB/$n"; chmod +x "$FB/$n"
 done
 
@@ -227,6 +249,7 @@ new_case(){   # <nazwa>: swiezy $D z atrapami
     [ -n "$D" ] && rm -rf "$D"
     D="$(mktemp -d)"; export D
     mkdir -p "$D/run" "$D/mapper" "$D/zvol" "$D/conf"
+    export BROWSE_UDEV_RULES="$D/udev/59-shield.rules"
     cp -r "$FB" "$D/bin"
     : >"$D/log"; : >"$D/msgs"; : >"$D/answers"
 }
@@ -950,6 +973,54 @@ assert got == [("tank", 900, 0), ("tank/a", 700, 200), ("tank/a/b", None, None)]
 P
 [ -s "$D/spec.chk" ] && errs+=("rozmiary w spec drzewa: $(cat "$D/spec.chk")")
 fin
+
+# ---- Oslona hosta (projekt A8, B46): udev nie czyta partycji goscia ---------------------------
+ord(){ awk -v a="$1" -v b="$2" '!x && index($0, a) == 1 { x = NR } !y && index($0, b) == 1 { y = NR } END { exit !(x && y && x < y) }' "$D/log" || errs+=("kolejnosc: '$1' ma byc przed '$2'"); }
+
+new_case "B46 oslona: regula na miejscu i wczytana PRZED snapdev=visible; kazda regula w jednej linii"
+vol_case ext4; run_script
+rc0; ord "udevadm control --reload" "zfs set snapdev=visible"; lg '^mount .* /dev/zd0p1 '
+[ "$(grep -c '^SUBSYSTEM==' "$BROWSE_UDEV_RULES")" = 2 ] || errs+=("regul: $(grep -c '^SUBSYSTEM==' "$BROWSE_UDEV_RULES") (oczekiwano 2)")
+grep -q '\\$' "$BROWSE_UDEV_RULES" && errs+=("lamana linia w regule")
+grep -q '^SUBSYSTEM=="block", KERNEL=="zd\*", .*RESULT=="\*@\*", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"$' "$BROWSE_UDEV_RULES" || errs+=("brak reguly migawek zvoli")
+[ "$(ls "$D/udev")" = 59-shield.rules ] || errs+=("obok reguly: $(ls "$D/udev" | tr '\n' ' ')")
+fin
+
+new_case "B46 oslona: regula juz jest -> bez zapisu i bez przeladowania"
+vol_case ext4; run_script; cp "$BROWSE_UDEV_RULES" "$D/r1"; : >"$D/log"; printf 'OK d0\nOK p0\n' >"$D/answers"; run_script
+rc0; nolg '^udevadm control'; cmp -s "$D/r1" "$BROWSE_UDEV_RULES" || errs+=("regula zmieniona"); fin
+
+new_case "B46 oslona: nasza stara tresc -> podmieniona"
+vol_case ext4; mkdir -p "$D/udev"; printf '# Managed by zfs-snapshot-all (tui/browse.sh) -- do not hand-edit.\nstare\n' >"$BROWSE_UDEV_RULES"; run_script
+rc0; grep -q '^stare$' "$BROWSE_UDEV_RULES" && errs+=("stara tresc zostala"); lg '^udevadm control --reload'; fin
+
+new_case "B46 oslona: cudzy plik pod ta nazwa -> nie nadpisuje, snapdev bez zmian"
+vol_case ext4; mkdir -p "$D/udev"; echo 'cudze' >"$BROWSE_UDEV_RULES"; run_script
+has msgs "nie jest nasz"; nolg '^zfs set snapdev=visible'; nolg '^mount '
+[ "$(cat "$BROWSE_UDEV_RULES")" = cudze ] || errs+=("cudzy plik zmieniony"); fin
+
+new_case "B46 oslona: przeladowanie udev pada -> snapdev bez zmian"
+vol_case ext4; touch "$D/reload_fail"; run_script
+has msgs "nie da się założyć osłony"; nolg '^zfs set snapdev=visible'; nolg '^mount '; fin
+
+new_case "B46 oslona: udev nie zapisal flagi -> nie otwieram, snapdev wraca"
+vol_case ext4; touch "$D/noshield"; run_script
+has msgs "nie zadziałała"; lg '^zfs set snapdev=visible'; nolg '^mount '; nolg '^blkid'
+[ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev=$(cat "$D/snapdev_value")"); fin
+
+new_case "B46 oslona: urzadzenie starsze niz regula (snapdev juz visible) -> ponowne zdarzenie i dziala"
+vol_case ext4; printf 'visible\n' >"$D/snapdev_value"; touch "$D/shield_late"; run_script
+rc0; lg '^udevadm trigger --action=change /dev/zd0 /dev/zd0p1'; lg '^mount .* /dev/zd0p1 '; fin
+
+new_case "B46 oslona: odblokowany LUKS bez flagi -> zamkniety, bez montazu, snapdev wraca"
+vol_case crypto_LUKS; touch "$D/noshield_dm"; run_script
+has msgs "nie zadziałała"; lg '^cryptsetup close'; nolg '^mount '
+[ -z "$(ls -A "$D/mapper")" ] || errs+=("mapper: $(ls -A "$D/mapper")")
+[ "$(cat "$D/snapdev_value")" = hidden ] || errs+=("snapdev=$(cat "$D/snapdev_value")"); fin
+
+new_case "B46 partycje: typ z blkid -p; LVM pominiety, ext4 zostaje jedyny"
+vol_case LVM2_member; printf 'ext4\n' >"$D/partfs2"; printf 'OK d0\n' >"$D/answers"; run_script
+rc0; lg '^mount .* /dev/zd0p2 '; nolg '^mount .* /dev/zd0p1 '; fin
 
 echo "browse: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
