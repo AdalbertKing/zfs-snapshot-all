@@ -107,7 +107,10 @@ joblist_compare() {   # <config> <rows of the parsed lines> <list> <capacity|gro
     local why
     if ! why="$(joblist_check "$3")"; then echo "$1: lista zadań nie nadaje się do użytku: $why"; return 1; fi
     if grep -q '^BAD' "$2"; then echo "$1: stary odczyt nie umie: $(grep '^BAD' "$2" | head -1 | cut -f2)"; return 1; fi
-    "joblist_rows_$4" "$3" > "$3.rows" || { echo "$1: błąd odczytu listy zadań"; return 1; }
+    case "$4" in
+        capacity) joblist_rows_capacity "$3" > "$3.rows" ;;
+        *)        joblist_rows_growth "$3" > "$3.rows" ;;
+    esac || { echo "$1: błąd odczytu listy zadań"; return 1; }
     if why="$(joblist_diff "$2" "$3.rows")"; then echo "$1: zgodne, faktów: $(grep -c . "$2")"; return 0; fi
     printf '%s: RÓŻNICE\n%s\n' "$1" "$why"
     return 1
