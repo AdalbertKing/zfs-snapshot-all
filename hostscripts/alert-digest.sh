@@ -1359,7 +1359,7 @@ relations_render() {
     # #Z20261229-1 (d): a replica run whose disk is not in the server ends rc 0 on purpose (a disk
     # in a safe must not alarm), and the report called it a good run: "0 bledow, aktualne" on a
     # night without a copy. job-stats already tells such a run (rc -4) for the GUI; asked only
-    # when a replica ran in the window. No answer: the run is said to be unverified, never good.
+    # when a replica ran in the window. No answer: the report is as before.
     if [ -n "$zb" ] && grep -qE '^J[[:space:]]([^[:space:]]+ )?replica copy \(' "$DG_RD/jobs.tsv" 2>/dev/null; then
         ZFS_CRON_LOGS="${CRON_LOGS# }" timeout --foreground 120 "$zb" job-stats --json --vol-cache=3600 \
             --runs=$(( ( $(date +%s) - $(date -d "$_DSTART" +%s) ) / 3600 + 1 )) > "$DG_RD/runs.json" 2>/dev/null
@@ -1802,25 +1802,19 @@ for k, (t, c) in past.items():
     jobs[k]["past"] = u"%s: %s" % (when(t), c)
 
 # #Z20261229-1 (d): replica runs that found no disk (rc -4 of job-stats): counted, the newest one,
-# and the newest run that did copy. "absent" = the last run found no disk. REV-20261229-B48 F1:
-# "unsure" = the last run ended well by its rc, but job-stats did not answer for that very run
-# (failed, timed out, cut); rc 0 alone does not say that anything was copied.
+# and the newest run that did copy. "absent" = the last run found no disk.
 WIN_START = time.strftime("%Y-%m-%d", time.localtime(time.time() - (DAYS - 1) * 86400))
 for r in sorted(((js("runs.json") or {}).get("runs") or []), key=lambda r: r.get("end") or ""):
     j = jobs.get(r.get("label"))
     if j is None or (r.get("end") or "") < WIN_START or str(r.get("rc")) == "75":
         continue
-    j["told"] = r["end"][:16].replace("T", " ")
     j["absent"] = str(r.get("rc")) == "-4"
     if j["absent"]:
         j["nodisk"] = j.get("nodisk", 0) + 1
         j["nodisk_at"] = r["end"][:16].replace("T", " ")
     elif str(r.get("rc")) in ("0", "8"):
         j["copied"] = r["end"][:16].replace("T", " ")
-for k, j in jobs.items():
-    j["unsure"] = bool(re.match(r"^(\S+ )?replica copy \(", k)) and j["rc"] in ("0", "8") and j.get("told") != j["lw"]
-    if j["unsure"]:
-        j["absent"] = False
+for j in jobs.values():
     if j.get("nodisk") and not j["f"]:
         j["past"] = u"bez dysku w serwerze: %d z %d biegów, ostatnio %s" % (j["nodisk"], j["n"], when(j["nodisk_at"]))
 
@@ -1879,13 +1873,11 @@ for x in rels.values():
     wv = worst.get("verdict") if worst else None
     okj = [j for j in live if j["rc"] in ("0", "8") and not j["task"].startswith(("czyszczenie", "monitor"))]
     # a run without its disk copied nothing: the newest copy is the last run that did
-    x["newest"] = max((j.get("copied", "") if j.get("nodisk") or j["unsure"] else j["lw"] for j in okj), default="")
+    x["newest"] = max((j.get("copied", "") if j.get("nodisk") else j["lw"] for j in okj), default="")
     absent = [j for j in live if j.get("absent")]
-    unsure = [j for j in live if j["unsure"]]
     if not x["newest"]:
         # No run of the window succeeded: the newest snapshot the monitor saw, if any.
-        # A replica's monitor (the gate's age) says it as "last_current=2026-12-29 15:22".
-        seen = [re.search(r"(?:newest=\S*?|last_current=)(\d{4}-\d\d-\d\d)[_ ](\d\d)[-:](\d\d)", m.get("reason") or "") for m in mons]
+        seen = [re.search(r"newest=\S*?(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)", m.get("reason") or "") for m in mons]
         x["newest"] = max(("%s %s:%s" % g.groups() for g in seen if g), default="")
     # #25 (a firm's report 2026-11-25): a copy running since yesterday had NAJNOWSZA "-". When
     # nothing newer finished, the column says since when the running copy runs.
@@ -1953,8 +1945,6 @@ for x in rels.values():
         # with what runs, and is not an error and not "needs attention". Whether the running
         # copy moves is the monitor's question, not this line's.
         x["rank"], x["state"] = 0, u"trwa poprzedni bieg (%s)" % (skip[0]["err"] or u"następny pominięty")
-    elif unsure:
-        x["rank"], x["state"] = 1, u"bieg %s niesprawdzony: nie wiadomo, czy był dysk" % when(unsure[0]["lw"])
     elif absent:
         # Said, not "needs attention": a disk kept outside is normal, and its age has a monitor.
         x["rank"], x["state"] = 1, u"kopia pominięta %s: brak dysku w serwerze" % when(absent[0]["nodisk_at"])
