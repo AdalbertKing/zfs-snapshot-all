@@ -174,7 +174,7 @@ Details of the windows:
 - The F6 replica window (Enter): `e edit` opens the change card titled "Edit: NAME"; for a removable replica `a` adds a disk (a new one is formatted; a disk with this replica's pool can be added without erasing) and `u` removes a disk from the replica (only with two disks or more; its data stays). The key does that one action and shows the plan; Back in the plan returns to the change card. The same two items are on the change card at the first level (under the line) and, as before, in the Medium step. With swap watching off, the Disk swap row says what it gives and where to turn it on.
 - A removable replica's disks each have a record: the media gate writes `<label>.disk.<guid>` (`seen`, `model`, `serial` at attach; `current` on a recorded copy or a skip; `size`, `alloc`, `newest` at detach). A failed write is a `note:` line. `list-replicas --json` gives them as `disks` (in the order of `media_guids`) with `here_guid`, the ID of the disk in the slot. F6 shows the disk in the slot in the Disk column (model …last 4 of the serial), Done for that disk (with no disk in, the newest copy and which disk holds it), and one row per disk under Disks, ► at the one in the slot.
 - On WRONG DISK of a removable replica, F6 says why when a pool with the replica's pool name has an ID that is not one of its disks (re-formatted, or another disk): it gives both IDs and the way to assign the disk (change replica, step removable disk, the pool marked (current) -- adds the ID, no formatting). `list-replicas --json` carries `wrong_why` (`guid`, or `dataset` for the gate's other refusals) and `wrong_guid` (the pool's ID); both are empty in every other state.
-- F6 has a `Used` column and a medium line `used N% (X of Y)` while the disk's pool is imported. A running copy reads `copy running since ...` instead of the last finished run, and a disk just inserted whose copy is waiting reads `disk connected, copy in ~N s` instead of `disconnected`. The replica list is re-read every 15 s while F6 is open.
+- F6 has a `Used` column and a medium line `used N% (X of Y)` while the disk's pool is imported. A running copy reads `copy running since ...` instead of the last finished run; until that run has imported the pool the disk reads `connecting the disk`. A disk just inserted whose copy is waiting reads `disk connected, copy in ~N s` instead of `disconnected`. The replica list is re-read every 15 s while F6 is open.
 - The replica wizard shows each dataset's snapshot count in the dataset tree (every family; `list-datasets --own-snapshots` gives it as `snapshots`) and, at zero, the note that a passive replica will not copy it (when its descendants have snapshots: "only descendants go" -- a recursive replica copies the descendants). The panel of the dataset under the cursor shows, besides the snapshot count, the newest snapshot: "Newest <YYYY-MM-DD HH:MM>  USED <size>  REFER <size>" (the columns named as `zfs list` names them). Its plan says how big the first copy is and how long it takes at 3 MB/s (the middle of 2.5-4 MB/s measured on an SMR disk over USB), e.g. "about 74 h (3 days)" for 800 GB, and, when the medium's pool is imported, how much is free, with `!!!` when it cannot fit. With a disk already attached it asks whether to start the first copy now (in the background, as F7).
 
 ### Replicas onto removable media
@@ -221,7 +221,7 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   never taken out of the server stays fresh for it. With `rotate_every`, a monitor line
   (`zfs-media-gate.sh rotation`) looks for the replica's disk every quarter of an hour without importing
   it (imported, or in the slot: the `zpool import` scan) and records which disk is in use since when
-  (`<label>.rotation`). Past the time without a swap it mails "disk not swapped" (rc 2). A swap is a
+  (`<label>.rotation`; F6 gives that date only for the disk that is in the server). Past the time without a swap it mails "disk not swapped" (rc 2). A swap is a
   different disk when the replica has several (`media_guids`); with one disk, taking it out and putting it
   back. A disk kept outside the server is fine. A disk counts as taken out after two looks in a row
   did not see it, so a single disk out for less than about half an hour is not a swap. A look that
@@ -743,6 +743,9 @@ the digest do not count it as a failure. The daily report shows it as a grey row
 as "needs attention", with the cause in Polish, e.g. "pominięty: trwa kopia na nośnik usb1 od 2026-11-24
 18:05 (pid 4242)"; the relation's state reads "trwa poprzedni bieg (...)" and the NAJNOWSZA (newest)
 column "trwa od <start>" when the newest thing is that running copy.
+A replica run that did not find its disk ends with rc 0 (a disk in a safe is no failure). The report says
+so: "kopia pominięta <when>: brak dysku w serwerze" (copy skipped, no disk in the server), NAJNOWSZA is
+the last run that did copy, and the summary counts such runs ("1 bez dysku repliki"). It is not an alarm.
 Logging is best-effort: an unwritable path is swallowed rather than failing a backup that already
 succeeded.
 
