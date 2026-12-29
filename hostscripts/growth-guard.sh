@@ -155,8 +155,10 @@ case "$lrc" in
 esac
 WORK="$(mktemp -d 2>/dev/null)" || start_fail "nie da się utworzyć katalogu tymczasowego (TMPDIR=${TMPDIR:-/tmp})"
 trap 'rm -rf "$WORK"' EXIT
+if [ "$MODE" != compare ]; then   # --compare niczego nie zapisuje
 mkdir -p "$STATE" 2>/dev/null
 touch "$STATE/cache" "$STATE/seen" 2>/dev/null || [ "$PLAN" -eq 1 ] || start_fail "nie da się pisać do katalogu stanu $STATE"
+fi
 
 errs=""
 err() { errs="$errs

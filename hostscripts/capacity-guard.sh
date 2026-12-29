@@ -128,8 +128,11 @@ lock_fail() {   # <powód>
     [ "$PLAN" -eq 1 ] || alert "$HOST: bezpiecznik NIE działa -- blokada" "Bezpiecznik nie wystartował: $1 ($LOCKF). Żadna pula nie jest pilnowana; nic nie zostało usunięte."
     exit 1
 }
+if [ "$COMPARE" -eq 1 ]; then lrc=0   # sam odczyt: prawdziwy bieg nie może się przez niego pominąć
+else
 { exec 9>"$LOCKF"; } 2>/dev/null || lock_fail "nie da się otworzyć pliku blokady"
 flock -n -E 75 9 2>/dev/null; lrc=$?
+fi
 case "$lrc" in
     0) ;;
     75) if [ "$PLAN" -eq 0 ]; then say "inny bieg bezpiecznika trzyma blokadę -- pomijam"; exit 0; fi

@@ -261,7 +261,7 @@ GC
 chmod 644 "$A9/bin/"*
 a9() {   # <capacity|growth> -> output, rc of the guard's --compare on $A9/conf/jobs.h.conf
     ZFS_GUARD_CONFDIR="$A9/conf" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="$A9/bin/gen-cron.sh" ZFS_GUARD_TRUST_UID="$(id -u)" \
-    ZFS_GUARD_LOCK="$A9/lock" ZFS_GUARD_PEERS="$A9/peers" ZFS_GROWTH_STATE="$A9/state" SETTINGS_FILE=/dev/null ZFS_ALERT_CONF=/dev/null \
+    ZFS_GUARD_LOCK="$A9/lock" ZFS_GROWTH_LOCK="$A9/lock" ZFS_GUARD_PEERS="$A9/peers" ZFS_GROWTH_STATE="$A9/state" SETTINGS_FILE=/dev/null ZFS_ALERT_CONF=/dev/null \
         bash "$DIR/../hostscripts/$1-guard.sh" --compare 2>&1
 }
 a9_conf() { cat > "$A9/conf/jobs.h.conf"; chmod 644 "$A9/conf/jobs.h.conf"; }
@@ -354,6 +354,9 @@ _o="$(a9 capacity)"; _rc=$?; mv "$A9/bin/x" "$A9/bin/lib-joblist.sh"
 if [ "$_rc" -eq 1 ] && [[ "$_o" == *"nie ufam"* ]]; then a9_ok "no reader beside the generator: said, rc 1"; else a9_bad "no reader" "rc=$_rc $_o"; fi
 _o="$(bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" --install 2>&1)"; _rc=$?
 if [ "$_rc" -ne 0 ] && [[ "$_o" == *"--job-list describes"* ]]; then a9_ok "--job-list never goes with --install"; else a9_bad "--job-list with --install" "rc=$_rc $_o"; fi
+# --compare must not make a real run step aside, nor leave a trace.
+a9_repl tank/a 'prefix = replica_'; rm -rf "$A9/lock" "$A9/state"; a9 capacity >/dev/null; a9 growth >/dev/null
+if [ ! -e "$A9/lock" ] && [ ! -e "$A9/state" ]; then a9_ok "--compare takes no lock and writes no state"; else a9_bad "--compare left a trace" "$(ls -d "$A9/lock" "$A9/state" 2>/dev/null)"; fi
 rm -rf "$A9"
 
 echo "--------------------------------------------"
