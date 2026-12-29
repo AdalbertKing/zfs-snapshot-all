@@ -1258,3 +1258,7 @@ Słowo właściciela 27.12: „Tak, zacznij listę plików w alarmach strażnika
 ## 2026-12-27 -- wydanie 1.0.82 (REV-20261227-B47)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 27.12 („Tak, zacznij listę plików w alarmach strażnika”). APPROVED na `main`: B47 runda 2 (#1843). Wydanie niesie szacunkową listę zmienionych plików z dysku Windows w alarmie strażnika przyrostu. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-29 -- poprawki dysku repliki i wydanie 1.0.83 (REV-20261229-B48)
+
+Słowo właściciela 29.12: „Tak, zacznij” (poprawki do zgłoszenia #Z20261229-1). Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B48 runda 2 (#1848). Wydanie niesie: raport dzienny mówi o biegu repliki pominiętym z braku dysku i o biegu niesprawdzonym; F6 nie przeczy sobie przy podłączaniu dysku; data „w użyciu od” dotyczy tylko dysku, który jest w serwerze. Wdrożenie na produkcję: cron aktualizacji hostów.
