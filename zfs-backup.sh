@@ -10904,10 +10904,6 @@ cmd_list_replicas() {
                 esac
             fi
         fi
-        # U174 (owner 2026-11-09): a copy running now, from the gate's run record (live pid);
-        # F6 showed the last finished run instead.
-        local rsince=""
-        [ -x "$gate" ] && rsince=$("$gate" running "$pool" "$name" 2>&1 | sed -n 's/.* running since \(.*\) (pid .*/\1/p')
         # THREE STATES, NOT TWO. The gate answers "is this pool imported", which
         # is the right question for a job that is about to write. It is the
         # wrong one for a person looking at a list: a disk sitting in the slot
@@ -10925,13 +10921,6 @@ cmd_list_replicas() {
                     case ",$mg," in *",$_sg,"*) ;; *) [ -n "$_sg" ] && present="wrong_medium" ;; esac
                 fi
             fi
-        fi
-        # #Z20261229-1 (a): a run imports its disk seconds after it starts. A disk imported
-        # between the two looks above is in neither (not imported yet, then no longer importable)
-        # and read "away" beside "copy running": while a copy runs the gate is asked once more.
-        if [ -n "$rsince" ] && [ "$present" != here ] \
-            && "$gate" status "$pool" "$name" --dataset "$dst" --quiet ${mg:+--guids "$mg"} >/dev/null 2>&1; then
-            present="here"; _sg=""
         fi
         # U190 (lab pve11, 2026-11-11): WHY it is the wrong disk. guid: a removable replica's
         # pool name with an ID that is not one of its disks (re-formatted, or another disk) --
@@ -10969,6 +10958,10 @@ cmd_list_replicas() {
         # U186 (owner 2026-11-10): how full the medium is, while its pool is imported.
         # An exported pool in the slot has no figures without importing it, and the
         # list never imports; then both fields stay empty.
+        # U174 (owner 2026-11-09): a copy running now, from the gate's run record (live pid);
+        # F6 showed the last finished run instead.
+        local rsince=""
+        [ -x "$gate" ] && rsince=$("$gate" running "$pool" "$name" 2>&1 | sed -n 's/.* running since \(.*\) (pid .*/\1/p')
         # #A3: the copy ended and its detach waits for the scrub of this disk (DO NOT UNPLUG).
         local swait="" swpct="" _sw
         if [ "$present" = here ] && [ -x "$gate" ] && _sw=$("$gate" scrubwait "$pool" "$name" 2>/dev/null); then
@@ -11027,10 +11020,8 @@ JSRC
             # held (#D5): since when the operator holds the medium (media-attach), empty if not.
             local _held="" _he _rots="" _rote
             # rotate_every: since when the disk now in use has been in use (zfs-media-gate.sh
-            # rotation keeps <label>.rotation: <guid> <since> <here|gone|away>), empty if not known.
-            # #Z20261229-1 (b): only for the disk that is in the slot now. The record is written by
-            # the monitor every quarter of an hour, so after a swap it still names the old disk.
-            _rote=$(awk -v g="$hguid" 'NR==1 && g != "" && $1 == g && $3 != "away" {print $2}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.rotation" 2>/dev/null)
+            # rotation keeps <label>.rotation: <guid> <since> <here|away>), empty if not known.
+            _rote=$(awk 'NR==1{print $2}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.rotation" 2>/dev/null)
             case "$_rote" in ''|*[!0-9]*) ;; *) _rots=$(date -d "@$_rote" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac
             _he=$(awk 'NR==1{print $1}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.held-by-operator" 2>/dev/null)
             case "$_he" in ''|*[!0-9]*) ;; *) _held=$(date -d "@$_he" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac
