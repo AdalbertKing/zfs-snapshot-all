@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.83] — 2026-12-29
+
 ### Replica disk: a copy skipped for want of its disk is said, F6 no longer contradicts itself (#Z20261229-1, REV-20261229-B48)
 
 - The daily report called a replica run that found no disk a good one ("0 błędów, aktualne"). It now says
