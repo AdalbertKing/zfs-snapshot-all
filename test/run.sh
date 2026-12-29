@@ -360,7 +360,7 @@ a9_tpl() {   # <schedule> <dataset section line...>
     { printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = %b\nprefix = a_\n[dataset:tank/a]\nuse_template = t\n' "$s"; printf '%s\n' "$@"; } | a9_conf
 }
 a9_tpl '1 * * * *' 'dst = usb/x' 'recursive = flat' 'flags = -t -S'
-a9_has "the exact target, the parent skipped" '\texact=1\tskip_parent=1\t' '\toptions=-t'
+a9_has "the exact target, the parent skipped" '\texact=1\tskip_parent=1\t' '\toptions=-R -t -S\t'
 a9_tpl '1\t*\t*\t*\t*' 'dst = usb/x'
 a9_has "a schedule with tabs" 'schedule=1 * * * *\t'
 a9_tpl '1 * * * *' 'dst = usb/x' 'flags = -Y'; _o="$(a9 capacity)"; _rc=$?
