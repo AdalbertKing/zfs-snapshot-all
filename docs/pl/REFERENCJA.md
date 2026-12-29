@@ -748,7 +748,9 @@ ani „wymaga uwagi”, z przyczyną po polsku, np. „pominięty: trwa kopia na
 najnowsza jest właśnie ta trwająca kopia.
 Bieg repliki, który nie zastał swojego dysku, kończy się rc 0 (dysk w sejfie to nie awaria). Raport mówi
 to wprost: „kopia pominięta <kiedy>: brak dysku w serwerze”, NAJNOWSZA to ostatni bieg, który naprawdę
-kopiował, a podsumowanie liczy takie biegi („1 bez dysku repliki”). To nie alarm.
+kopiował, a podsumowanie liczy takie biegi („1 bez dysku repliki”). Gdy raport nie umie ustalić, czy dysk był (brak
+odpowiedzi `job-stats`), pisze „bieg <kiedy> niesprawdzony: nie wiadomo, czy był dysk”, a NAJNOWSZA jest
+wtedy z monitora repliki albo „-”. To nie alarm.
 Logowanie jest typu best-effort: niezapisywalna ścieżka jest połykana, zamiast wywalać backup,
 który już się udał.
 

@@ -745,7 +745,10 @@ as "needs attention", with the cause in Polish, e.g. "pominięty: trwa kopia na 
 column "trwa od <start>" when the newest thing is that running copy.
 A replica run that did not find its disk ends with rc 0 (a disk in a safe is no failure). The report says
 so: "kopia pominięta <when>: brak dysku w serwerze" (copy skipped, no disk in the server), NAJNOWSZA is
-the last run that did copy, and the summary counts such runs ("1 bez dysku repliki"). It is not an alarm.
+the last run that did copy, and the summary counts such runs ("1 bez dysku repliki"). When the report
+cannot tell whether the disk was there (no answer from `job-stats`), it says "bieg <when> niesprawdzony:
+nie wiadomo, czy był dysk" (run not verified), and NAJNOWSZA comes from the replica's monitor or is "-".
+It is not an alarm.
 Logging is best-effort: an unwritable path is swallowed rather than failing a backup that already
 succeeded.
 
