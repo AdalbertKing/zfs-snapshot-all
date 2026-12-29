@@ -321,7 +321,7 @@ a9_mut() {   # <what> <sed script> [text the answer must hold]
     if [ "$rc" -eq 3 ] && [[ "$o" == *"${3:-}"* ]] && [[ "$o" != *zgodne* ]]; then a9_ok "mutation refused: $1"
     else a9_bad "mutation: $1" "rc=$rc $o"; fi
 }
-a9_mut "a source dropped"                    '/source=tank\/a\t/d'                                   'czynności 2 z 3'
+a9_mut "a source dropped, footer mended"      '/source=tank\/a\t/d; s/records=4/records=3/'     'czynności 2 z 3'
 a9_mut "a source dropped, counts mended"     '/source=tank\/m\t/d; s,ord=\([12]\)/3,ord=\1/2,; s/records=4/records=3/'  'tylko stary odczyt: SRC'
 a9_mut "a source doubled over another"       's/source=tank\/a\t/source=tank\/z\t/'                  'tylko lista'
 a9_mut "another tag"                         's/\ttag=\t/\ttag=x\t/'                                 RÓŻNICE
