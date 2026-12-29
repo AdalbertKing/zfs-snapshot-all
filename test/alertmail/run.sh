@@ -1526,6 +1526,46 @@ for p in m.walk():
                 bad "digest rc 75 / rc 8" "$_r75" "stderr: $(head -5 "$hb_dir/r75.err")"
             fi
 
+            # #Z20261229-1 (d) (owner 2026-12-29): a replica run whose disk was not in the server ends
+            # rc 0 and the report said "0 errors, aktualne" on a night without a copy. The log is read
+            # by the real job-stats. Last: the disk away -> said, the newest copy is the older real
+            # one, counted, not "needs attention". Controls: a later real copy -> "aktualne", the
+            # skipped run still counted; no answer of job-stats -> the report as before.
+            cp "$hb_dir/bin/crontab" "$hb_dir/crontab.knd"; cp "$hb_dir/bin/zb" "$hb_dir/bin/zbnd"
+            printf '#!/bin/sh\necho %s\n' "'0 22 * * * /x/zfs-job.sh \"h replica copy (usb1)\" -- /x/y'" > "$hb_dir/bin/crontab"
+            sed -i "2i [ \"\$1\" = job-stats ] \&\& { [ -z \"\$ND_DEAD\" ] || exit 1; exec bash \"$REPO/zfs-backup.sh\" \"\$@\"; }" "$hb_dir/bin/zbnd"
+            _lnd="$hb_dir/nd.log"; mkdir -p "$hb_dir/procnd/1"; printf 'init\0' > "$hb_dir/procnd/1/cmdline"
+            _ndrep() { rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
+                ND_DEAD="${1:-}" JOB_PROC_ROOT="$hb_dir/procnd" PATH="$hb_dir/bin:$PATH" ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" \
+                ZFS_CRON_LOGS="$_lnd" ZFS_DIGEST_LAYOUT=relacje ZFS_SENDMAIL="$hb_dir/bin/sm" ZFS_DIGEST_ZB="$hb_dir/bin/zbnd" \
+                    bash "$hb_dir/digest.sh" >/dev/null 2>"$hb_dir/nd.err"
+                python3 -c 'import sys,email,email.policy,re
+m=email.message_from_binary_file(open(sys.argv[1],"rb"),policy=email.policy.default)
+print("SUBJECT:",m["Subject"])
+for p in m.walk():
+    if p.get_content_type()=="text/plain": print(p.get_content())
+    if p.get_content_type()=="text/html":
+        for r in re.findall(r"<tr class=.[a-z]*.>.*?</tr>",p.get_content()): print("ROW:",re.sub(r"<[^>]+>","|",r))' "$hb_dir/bin/sm.eml" 2>&1; }
+            _d2=$(date -d '-2 days' '+%Y-%m-%d'); _ndd=$(date -d "$_yd" '+%d[.]%m'); _nd2=$(date -d "$_d2" '+%d[.]%m')
+            {   printf '%sT22:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n%sT22:10:00+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_d2" "$_d2"
+                printf '%sT12:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
+                printf "%s 12:00:01 - SKIPPED: medium 'usb1' for 'usb1' is not here (last seen: never). Nothing was run and nothing is wrong -- plug it in and the next run catches up.\n" "$_yd"
+                printf '%sT12:00:02+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_yd"; } > "$_lnd"
+            _nda=$(_ndrep); _ndx=$(_ndrep dead)
+            printf '%sT13:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n%sT13:10:00+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_yd" "$_yd" >> "$_lnd"
+            _ndb=$(_ndrep)
+            cp "$hb_dir/crontab.knd" "$hb_dir/bin/crontab"
+            if printf '%s' "$_nda" | grep -qE "^usb1 +$_nd2 22:10 +kopia pominięta $_ndd 12:00: brak dysku w serwerze\$" \
+               && printf '%s' "$_nda" | grep -qE ': 2 biegi, 0 błędów, 1 bez dysku repliki' \
+               && printf '%s' "$_nda" | grep -qE "^ROW: .*bez dysku w serwerze: 1 z 2 biegów, ostatnio $_ndd 12:00" \
+               && ! printf '%s' "$_nda" | grep -qE 'wymaga uwagi|DO ZROBIENIA' \
+               && printf '%s' "$_ndb" | grep -qE "^usb1 +$_ndd 13:10 +aktualne" && printf '%s' "$_ndb" | grep -qF ', 1 bez dysku repliki' \
+               && printf '%s' "$_ndx" | grep -qE "^usb1 +$_ndd 12:00 +aktualne" && ! printf '%s' "$_ndx" | grep -qF 'bez dysku'; then
+                ok "digest #Z20261229-1: a replica run without its disk is said ('kopia pominięta ...: brak dysku'), counted, not an alarm; a later copy is 'aktualne'; without job-stats as before"
+            else
+                bad "digest #Z20261229-1: a run without its disk" "away: $_nda" "copied later: $_ndb" "no job-stats: $_ndx" "stderr: $(head -5 "$hb_dir/nd.err")"
+            fi
+
             # #2 (kancelaria 2026-11-25): "Zdarzenia z okresu" -- the last line of a queued event
             # is the engine's English; the page says it in Polish. Discriminator: the old page
             # printed the line as the engine wrote it ("this run was DEGRADED").

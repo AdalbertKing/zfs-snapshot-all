@@ -16708,6 +16708,19 @@ if printf '%s' "$l3" | grep -qE '"name":"mg"[^}]*"running_since":"2026-11-09 22:
 else
     bad "listreplicas U174: running_since" "$l3"
 fi
+# #Z20261229-1 (a): the run imported the disk between the two looks (the first `status` and the
+# import scan): "here", never "away" beside a running copy. Controls: the same disk with no copy
+# running stays away; a copy running with its disk not imported yet is away with running_since.
+printf '#!/bin/sh\ncase "$1" in\n running) [ "$3" = mg ] && [ "$ZLR" != idle ] || exit 1\n   echo "2026-11-11 10:00:00 - a copy of mg is running since 2026-11-09 22:28 (pid 7)." >&2; exit 0 ;;\n status) [ "$3" = mg ] || exit 1; [ "$ZLR" != wait ] || exit 1; n=$(cat "$ZLN"); echo $((n + 1)) > "$ZLN"; [ "$n" -ge 1 ] ;;\n *) exit 1 ;;\nesac\n' > "$MG/gd/zfs-media-gate.sh"
+zl() { echo 0 > "$MG/zln"; ZLR="$1" ZLN="$MG/zln" u186; }
+export ZLR ZLN; z1=$(zl run); z2=$(zl idle); z3=$(zl wait)
+if printf '%s' "$z1" | grep -qE '"name":"mg"[^}]*"present":"here"[^}]*"running_since":"2026-11-09 22:28"' \
+   && printf '%s' "$z2" | grep -qE '"name":"mg"[^}]*"present":"away"[^}]*"running_since":""' \
+   && printf '%s' "$z3" | grep -qE '"name":"mg"[^}]*"present":"away"[^}]*"running_since":"2026-11-09 22:28"'; then
+    ok "listreplicas #Z20261229-1: a disk imported while the list is read, a copy running -- here; no copy, or not imported yet -- away"
+else
+    bad "listreplicas #Z20261229-1: present beside a running copy" "run: $z1" "idle: $z2" "wait: $z3"
+fi
 # U180: a disk just inserted, its copy waiting -- run-replicas --on-insert records the wait per
 # device; list-replicas gives insert_in (seconds) to the replica whose pool that device carries
 # (blkid LABEL). Controls: an expired record and a device of another pool -> empty.
@@ -17759,11 +17772,22 @@ fi
 # rotate_every (owner 2026-12-12): list-replicas --json -- rotate_every, and rotation_since from
 # <label>.rotation (2nd field, YYYY-MM-DD HH:MM), empty when there is no record.
 printf '[defaults]\n\thost_label = h\n\n[replica:rr]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tprefix    = replica_\n\tmedia     = removable\n\trotate_every = 7d\n' > "$ARR/c.conf"
-arr_lr() { ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; MEDIA_STATE_DIR="$ARR/state"; export MEDIA_STATE_DIR
+mkdir -p "$ARR/gd"; printf '#!/bin/sh\n[ "$1" = status ] && [ -n "$ARR_G" ]\n' > "$ARR/gd/zfs-media-gate.sh"; chmod +x "$ARR/gd/zfs-media-gate.sh"
+# ARR_G: the ID of the disk in the slot (its pool imported), empty = none
+arr_lr() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$ARR/gd"; export ARR_G; zfs() { return 1; }
+             zpool() { case "$*" in "get -H -o value guid repl") [ -n "$ARR_G" ] && echo "$ARR_G" ;; *) return 1 ;; esac; }; MEDIA_STATE_DIR="$ARR/state"; export MEDIA_STATE_DIR
              cmd_list_replicas --json --config="$ARR/c.conf" ) 2>&1; }
 lr0=$(arr_lr)
 printf '123 1700000000 here\n' > "$ARR/state/rr.rotation"
-lr1=$(arr_lr)
+lr1=$(ARR_G=123 arr_lr)
+# #Z20261229-1 (b): the date belongs to the disk in the record -- another disk in the slot, no
+# disk, or a record that says "away" gives none.
+lr2="$(ARR_G=456 arr_lr)$(ARR_G='' arr_lr)$(printf '123 1700000000 away\n' > "$ARR/state/rr.rotation"; ARR_G=123 arr_lr)"
+if [ "$(printf '%s' "$lr2" | grep -o '"rotation_since":""' | grep -c .)" = 3 ]; then
+    ok "ARR6 #Z20261229-1: rotation_since is empty for another disk, no disk, and a record that says away"
+else
+    bad "ARR6 #Z20261229-1: rotation_since of another disk" "$lr2"
+fi
 if printf '%s' "$lr0" | grep -q '"rotate_every":"7d","rotation_since":""' \
    && printf '%s' "$lr1" | grep -qE '"rotate_every":"7d","rotation_since":"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}"'; then
     ok "ARR6 rotate_every (owner 2026-12-12): list-replicas --json shows rotate_every 7d, rotation_since empty without a record and a date with one"

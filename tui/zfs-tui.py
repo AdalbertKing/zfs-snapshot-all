@@ -273,6 +273,8 @@ def replica_type_word(r):
     p = r.get("present") or "unknown"
     if p in ("here", "available") or insert_wait(r):
         return _(u"podłączony")
+    if p == "away" and r.get("running_since"):
+        return _(u"podłączanie dysku")   # #Z20261229-1: bieg ruszył, pula jeszcze nie weszła
     if p == "away":
         return _(u"odłączony")
     return _(MEDIA_STATES.get(p, MEDIA_STATES["unknown"])[0])
@@ -386,8 +388,10 @@ def media_state_line(r, st):
                               % (dshow(r["scrub_wait_since"]), (u" (%s)" % p) if p else u""))
     if r.get("running_since"):
         # U174: kopia biegnie (rekord biegu bramy, zywy PID) -- nie ostatni zakonczony bieg.
+        # #Z20261229-1: "ODŁĄCZONY -- kopia trwa" przeczyło sobie; bieg najpierw szuka dysku i go podłącza.
         u = medium_usage_words(r)
-        return u"%s -- %s%s" % (_(st[0]), _(u"kopia trwa od %s") % dshow(r["running_since"]), (u", " + u) if u else u"")
+        return u"%s -- %s%s" % (_(u"podłączanie dysku") if r.get("present") == "away" else _(st[0]),
+                                _(u"kopia trwa od %s") % dshow(r["running_since"]), (u", " + u) if u else u"")
     if r.get("present") in ("available", "here"):
         lc = r.get("last_current") or ""
         _dh = replica_disk_here(r)
@@ -5315,6 +5319,7 @@ def replica_detail_pairs(r, ch, srow=None, stats_failed=False):
         else:
             _rs = r.get("rotation_since") or ""
             pairs.append((_(u"Wymiana dysku"), (_(u"co %s; obecny dysk w użyciu od %s") % (_rv, dshow(_rs))) if _rs
+                          else (_(u"co %s; dysku nie ma w serwerze") % _rv) if r.get("present") == "away"
                           else (_(u"co %s; jeszcze nie sprawdzona") % _rv)))
             # REV-20261214-B16: pisk przy dysku zalegajacym (tylko z rotate_every)
             _bp = (r.get("rotate_beep") or "").strip()
@@ -5590,7 +5595,8 @@ def kopie_groups(rows, data, now, ch):
         groups.append({"kind": "replica", "name": r.get("name") or "?", "word": _(u"replika %s") % (r.get("name") or "?"),
                        "what": r.get("media") or "", "roots": roots, "typ": _(u"replika"), "dir": r.get("media") or "",
                        "running_since": r.get("running_since") or u"", "usage": medium_usage_words(r),
-                       "note": u"" if here else kopie_medium_note(r.get("present"))})
+                       "note": u"" if here else _(u"podłączanie dysku") if r.get("present") == "away" and r.get("running_since")
+                       else kopie_medium_note(r.get("present"))})
     return groups
 
 
