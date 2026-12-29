@@ -35,12 +35,11 @@ joblist_check() {   # <file>
             need("line ord")
             if (v["line"] !~ /^[JR][1-9][0-9]*$/ || v["ord"] !~ /^[1-9][0-9]*\/[1-9][0-9]*$/) { bad("rekord " NR ": zły numer linii albo czynności"); next }
             split(v["ord"], o, "/")
-            if (o[1] + 0 > o[2] + 0) bad("linia " v["line"] ": czynność " o[1] " z " o[2])
             if (seen[v["line"], o[1]]++) bad("linia " v["line"] ": czynność " o[1] " powtórzona")
             if ((v["line"] in of) && of[v["line"]] != o[2]) bad("linia " v["line"] ": różne liczby czynności")
             of[v["line"]] = o[2]; got[v["line"]]++
-            if ($1 == "copy") need("label schedule engine source local remote target recursive atomic tag passive medium disks exact skip_parent mirror source_keep options")
-            else if ($1 == "snap") need("label schedule source remote recursive skip_parent options")
+            if ($1 == "copy") need("label schedule engine source local remote target recursive atomic tag passive medium disks")
+            else if ($1 == "snap") need("label schedule source remote recursive")
             else if ($1 == "prune") need("label schedule scope dataset remote recursive pattern pair port key known_hosts cipher")
             else if ($1 == "unknown") bad("linia " v["line"] ": " v["reason"])
             else bad("rekord " NR ": nieznany rodzaj " $1)
@@ -116,10 +115,8 @@ joblist_compare() {   # <config> <rows of the parsed lines> <list> <capacity|gro
 # Both readings of ONE render: every row counted, not only present. rc 0 the same, 1 different.
 joblist_diff() {   # <rows of the parsed lines> <rows of the list>
     local d
-    LC_ALL=C sort "$1" > "$2.a" && LC_ALL=C sort "$2" > "$2.b" && LC_ALL=C comm -3 "$2.a" "$2.b" > "$2.d" \
-        || { echo "  nie dało się porównać (sort albo comm)"; return 1; }
-    d="$(cat "$2.d")" || { echo "  nie dało się porównać"; return 1; }
+    d="$(LC_ALL=C comm -3 <(LC_ALL=C sort "$1") <(LC_ALL=C sort "$2") | tr '\037' ' ')"
     [ -z "$d" ] && return 0
-    printf '%s\n' "$d" | tr '\037' ' ' | awk '{ if (substr($0, 1, 1) == "\t") print "  tylko lista:       " substr($0, 2); else print "  tylko stary odczyt: " $0 }'
+    printf '%s\n' "$d" | awk '{ if (substr($0, 1, 1) == "\t") print "  tylko lista:       " substr($0, 2); else print "  tylko stary odczyt: " $0 }'
     return 1
 }

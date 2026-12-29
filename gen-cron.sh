@@ -559,8 +559,6 @@ Usage: gen-cron.sh [-c CONFIG] [--install] [-V]
                        `recursive =`, and show the before/after crontab so the
                        result can be diffed before it is installed. One-off
                        migration, not a routine mode.
-  --job-list=FILE      Also write what each job line does, as data, into FILE; the
-                       block is unchanged. Read by the guards' --compare only.
 
 Section types (header split on first ':'):
   [defaults]              host_label, optional dst
@@ -4354,7 +4352,6 @@ jl() {   # <kind> <key=value>... : one action of the line being emitted
     [ -n "$JOB_LIST" ] || return 0
     local f rec="$1"; shift
     for f in "$@"; do
-        case "$f" in schedule=*|options=*) f="${f//$'\t'/ }" ;; esac   # a tab is white space there, and legal
         case "$f" in *[[:cntrl:]]*) die "job list: a control character in '$f'" ;; esac
         rec="$rec"$'\t'"$f"
     done
@@ -4383,7 +4380,6 @@ jl_flags() {   # <send|get|prune> <option words>
     local -a t=()
     JF=(); JF_REC=0; JF_ATOMIC=0; JF_TAG=""; JF_PASSIVE=0; JF_SNAPONLY=0; JF_BAD=""
     JF_PORT=""; JF_KEY=""; JF_KH=""; JF_CIPHER=""
-    JF_EXACT=0; JF_NOPARENT=0; JF_MIRROR=0; JF_SKEEP=""; JF_OPTS="$2"
     [ -n "$JOB_LIST" ] || return 0
     case "$1" in
         send) known=mezZgNlvrRtniHjuUfwVpkAqToxcbFXSKOLE;     args=mlvjpkqToxcbXKOLE ;;
@@ -4399,7 +4395,7 @@ jl_flags() {   # <send|get|prune> <option words>
             *:--recursive=flat) JF_REC=1; continue ;;
             *:--recursive=no|*:--first-copy=newest|*:--first-copy=second-oldest) continue ;;
             *:--source-keep=*[!0-9]*|*:--source-keep=) JF_BAD="option $w"; return 0 ;;
-            *:--source-keep=*) JF_SKEEP="${w#*=}"; continue ;;
+            *:--source-keep=*) continue ;;
             *:--*|*:-) JF_BAD="option $w"; return 0 ;;
             *:-*) ;;
             *) JF_BAD="word '$w' among the options"; return 0 ;;
@@ -4417,9 +4413,6 @@ jl_flags() {   # <send|get|prune> <option words>
                 R) JF_REC=1 ;;
                 r) JF_REC=1; JF_ATOMIC=1 ;;
                 s) JF_SNAPONLY=1 ;;
-                t) JF_EXACT=1 ;;
-                S) JF_NOPARENT=1 ;;
-                M) JF_MIRROR=1 ;;
                 e) JF_PASSIVE=1 ;;
                 j) JF_TAG="$v" ;;
                 X) JF+=("exclude=$v") ;;
@@ -4443,12 +4436,11 @@ jl_copy() {   # <engine> <label> <schedule> <source> <remote> <target> <recursiv
     [ "$JF_REC" -eq 1 ] && rec=1
     [ "$JF_PASSIVE" -eq 1 ] && pas=1
     if [ -z "$6" ] && [ "$1" = send ] || [ "$JF_SNAPONLY" -eq 1 ]; then
-        jl snap "label=$2" "schedule=$3" "source=$4" "remote=$5" "recursive=$rec" "skip_parent=$JF_NOPARENT" "options=$JF_OPTS" "${JF[@]}"
+        jl snap "label=$2" "schedule=$3" "source=$4" "remote=$5" "recursive=$rec" "${JF[@]}"
         return 0
     fi
     jl copy "label=$2" "schedule=$3" "engine=$1" "source=$4" "local=$loc" "remote=$5" "target=$6" "recursive=$rec" \
-        "atomic=$JF_ATOMIC" "tag=$JF_TAG" "passive=$pas" "medium=$9" "disks=${10}" "exact=$JF_EXACT" \
-        "skip_parent=$JF_NOPARENT" "mirror=$JF_MIRROR" "source_keep=$JF_SKEEP" "options=$JF_OPTS" "${JF[@]}"
+        "atomic=$JF_ATOMIC" "tag=$JF_TAG" "passive=$pas" "medium=$9" "disks=${10}" "${JF[@]}"
 }
 # The scope of one retention line, a comma list; host:path is remote as delsnaps.sh reads it
 # (no "/" before the first ":").
@@ -5302,8 +5294,6 @@ emit_replicas() {
 jl_replica() {   # <schedule or on-insert>
     [ -n "$JOB_LIST" ] || return 0
     local s t rec=0 commas="${source//[!,]/}" fams=0
-    # What the engine call adds by itself (mirror, source keep) is asked of its one author.
-    local own; own="$(replica_engine_cmd p 0 "$hist" "" s d "${passive:-0}" "$keep" "$vacuum")"
     [ "$recursive" = 1 ] && rec=1
     if [ -n "$keep" ]; then fams=1
     elif [ -n "$vacuum" ]; then
@@ -5311,8 +5301,6 @@ jl_replica() {   # <schedule or on-insert>
     fi
     for s in "${srcs[@]}"; do
         jl_flags get "$flags"
-        [[ "$own" == *" -M"* ]] && JF_MIRROR=1
-        [[ "$own" == *" --source-keep=1"* ]] && [ -z "$JF_SKEEP" ] && JF_SKEEP=1
         jl_copy get "$notify" "$1" "$s" "" "$dst" "$rec" "${passive:-0}" "${media:-fixed}" "$guids"
         if [ -n "$keep" ]; then jl_prune replica "$notify" "$1" "$dst/$s" "$rec" "$prefix" "" ""
         elif [ -n "$vacuum" ]; then
