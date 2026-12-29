@@ -1262,3 +1262,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-29 -- poprawki dysku repliki i wydanie 1.0.83 (REV-20261229-B48)
 
 Słowo właściciela 29.12: „Tak, zacznij” (poprawki do zgłoszenia #Z20261229-1). Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie. APPROVED na `main`: B48 runda 2 (#1848). Wydanie niesie: raport dzienny mówi o biegu repliki pominiętym z braku dysku i o biegu niesprawdzonym; F6 nie przeczy sobie przy podłączaniu dysku; data „w użyciu od” dotyczy tylko dysku, który jest w serwerze. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-29 -- przebudowa replik „na boku”, najpierw wspólna lista zadań (A9)
+
+Właściciel 29.12: przepisanie modułu replik „z głową, niejako na boku”, dobrze przetestowane, bez wrzucania na wszystkie serwery, łatwo odwracalne. „Tak, najpierw lista”: pierwszym krokiem jest jedna lista zadań z konfiguracji, przed nowym modułem replik. „Tak, oddaj”: projekt A9 do oceny recenzenta. Zgody na kod nie ma.
