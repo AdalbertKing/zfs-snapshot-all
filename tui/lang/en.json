@@ -1390,6 +1390,8 @@
 "To byl podglad": "That was a preview",
 "Wymiana dysku": "Disk swap",
 "nie pilnowana": "not watched",
+"co %s; dysku nie ma w serwerze": "every %s; the disk is not in the server",
+"podłączanie dysku": "connecting the disk",
 "co %s; obecny dysk w użyciu od %s": "every %s; the current disk in use since %s",
 "co %s; jeszcze nie sprawdzona": "every %s; not checked yet",
 "co $n dni (potem mail: dysk nie wymieniony)": "every $n days (then a mail: disk not swapped)",

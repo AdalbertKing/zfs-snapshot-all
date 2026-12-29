@@ -6,6 +6,17 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### Replica disk: a copy skipped for want of its disk is said, F6 no longer contradicts itself (#Z20261229-1, REV-20261229-B48)
+
+- The daily report called a replica run that found no disk a good one ("0 błędów, aktualne"). It now says
+  "kopia pominięta <when>: brak dysku w serwerze", NAJNOWSZA is the last run that did copy, and the
+  summary counts such runs. It is still not an alarm: a disk kept outside is normal, and the age and
+  swap monitors watch it. The older table layout (`ZFS_DIGEST_LAYOUT=jobs`) is unchanged.
+- F6 showed "disconnected" beside "copy running" while a run was importing its disk. It now reads
+  "connecting the disk", and a disk imported while the list is being read counts as here.
+- "The current disk in use since" showed the previous disk's date after a swap, until the monitor's next
+  look. The date now belongs only to the disk in the server; without one F6 says so.
+
 ## [1.0.82] — 2026-12-27
 
 ### Growth alarm: which files changed inside a Windows VM's disk (A8)

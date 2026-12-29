@@ -173,7 +173,7 @@ Szczegóły okien:
 - Okno repliki na F6 (Enter): `e edycja` otwiera kartę zmiany o tytule „Edycja: NAZWA”; przy replice wymiennej `a` dodaje dysk (nowy zostanie sformatowany; dysk z pulą tej repliki można dodać bez kasowania), a `u` usuwa dysk z repliki (tylko przy dwóch dyskach lub więcej; dane na nim zostają). Klawisz robi tę jedną czynność i pokazuje plan; Wstecz w planie wraca na kartę zmiany. Te same dwie pozycje są na karcie zmiany na pierwszym poziomie (pod kreską) i jak dotąd w kroku Nośnik. Wiersz Wymiana dysku przy wyłączonym pilnowaniu mówi, co ono daje i gdzie je włączyć.
 - Każdy dysk repliki wymiennej ma swój rekord: brama nośnika zapisuje `<etykieta>.disk.<guid>` (`seen`, `model`, `serial` przy podłączeniu; `current` przy zapisanej kopii albo pominięciu; `size`, `alloc`, `newest` przy odłączeniu). Nieudany zapis to linia `note:`. `list-replicas --json` daje je jako `disks` (w kolejności `media_guids`) z `here_guid`, ID dysku w slocie. F6 pokazuje dysk w slocie w kolumnie Dysk (model …4 ostatnie znaki numeru seryjnego), Wykonana dla tego dysku (bez dysku: najnowszą kopię i który dysk ją ma), a w szczegółach pod Dyski wiersz na dysk, ► przy włożonym.
 - F6 przy NIE TEN DYSK repliki wymiennej mówi powód, gdy pula o nazwie puli repliki ma ID spoza jej dysków (dysk sformatowany ponownie albo inny): podaje oba ID i drogę przypisania (zmiana repliki, krok nośnik, pula oznaczona (obecny) -- dopisuje ID bez formatowania). `list-replicas --json` niesie `wrong_why` (`guid`, albo `dataset` przy innych odmowach bramy) i `wrong_guid` (ID puli); w innych stanach oba puste.
-- F6 ma kolumnę „Zajęte” i linię nośnika „zajęte N% (X z Y)”, gdy pula dysku jest zaimportowana. Trwająca kopia czyta się „kopia trwa od ...” zamiast ostatniego zakończonego przebiegu, a świeżo włożony dysk, którego kopia czeka, „dysk podłączony, kopia za ~N s” zamiast „odłączony”. Lista replik jest czytana ponownie co 15 s, gdy F6 jest otwarte.
+- F6 ma kolumnę „Zajęte” i linię nośnika „zajęte N% (X z Y)”, gdy pula dysku jest zaimportowana. Trwająca kopia czyta się „kopia trwa od ...” zamiast ostatniego zakończonego przebiegu; póki bieg nie zaimportował jeszcze puli, stan dysku to „podłączanie dysku”. Świeżo włożony dysk, którego kopia czeka, pokazuje „dysk podłączony, kopia za ~N s” zamiast „odłączony”. Lista replik jest czytana ponownie co 15 s, gdy F6 jest otwarte.
 - Kreator repliki pokazuje w drzewie datasetów liczbę migawek każdego datasetu (wszystkie rodziny; daje ją `list-datasets --own-snapshots` jako `snapshots`), a przy zerze uwagę, że replika pasywna go nie skopiuje (gdy jego potomne mają migawki: „pójdą tylko potomne” -- replika rekursywna kopiuje potomne). Panel datasetu pod kursorem pokazuje poza liczbą migawek także najnowszą: „Ostatnia <RRRR-MM-DD GG:MM>  USED <rozmiar>  REFER <rozmiar>” (kolumny nazwane jak w `zfs list`). Jego plan mówi, jak duża będzie pierwsza kopia i ile potrwa przy 3 MB/s (środek pomiaru 2,5-4 MB/s na dysku SMR przez USB), np. „około 74 h (3 dni)” dla 800 GB, a przy zaimportowanej puli nośnika ile jest wolnego, z `!!!`, gdy się nie zmieści. Przy dysku już podłączonym pyta, czy zacząć pierwszą kopię teraz (w tle, jak F7).
 
 ### Repliki na nośnikach wymiennych
@@ -219,7 +219,7 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   „Wymiana dysku”; 1.1). Monitor wieku wyżej pilnuje kopii; dysk kopiowany co noc i nigdy niewyjmowany
   z serwera jest dla niego świeży. Z `rotate_every` linia monitora (`zfs-media-gate.sh rotation`) co
   kwadrans szuka dysku repliki bez importu (zaimportowany albo w slocie: skan `zpool import`) i zapisuje,
-  który dysk jest w użyciu od kiedy (`<etykieta>.rotation`). Po tym czasie bez wymiany wysyła mail
+  który dysk jest w użyciu od kiedy (`<etykieta>.rotation`; F6 podaje tę datę tylko dla dysku, który jest w serwerze). Po tym czasie bez wymiany wysyła mail
   „disk not swapped” (rc 2). Wymiana to inny dysk, gdy replika ma kilka (`media_guids`); przy jednym
   dysku -- wyjęcie i ponowne włożenie. Dysk trzymany poza serwerem jest w porządku. Dysk uznaje się za
   wyjęty, gdy dwa kolejne sprawdzenia go nie widziały, więc jeden dysk wyjęty na krócej niż ok. pół
@@ -746,6 +746,9 @@ Przebiegi i digest nie liczą go jako błędu. Raport dzienny pokazuje go szarym
 ani „wymaga uwagi”, z przyczyną po polsku, np. „pominięty: trwa kopia na nośnik usb1 od 2026-11-24 18:05
 (pid 4242)”; stan relacji brzmi „trwa poprzedni bieg (...)”, a kolumna NAJNOWSZA „trwa od <start>”, gdy
 najnowsza jest właśnie ta trwająca kopia.
+Bieg repliki, który nie zastał swojego dysku, kończy się rc 0 (dysk w sejfie to nie awaria). Raport mówi
+to wprost: „kopia pominięta <kiedy>: brak dysku w serwerze”, NAJNOWSZA to ostatni bieg, który naprawdę
+kopiował, a podsumowanie liczy takie biegi („1 bez dysku repliki”). To nie alarm.
 Logowanie jest typu best-effort: niezapisywalna ścieżka jest połykana, zamiast wywalać backup,
 który już się udał.
 

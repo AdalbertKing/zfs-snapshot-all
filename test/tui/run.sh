@@ -3730,6 +3730,26 @@ if hasE "$R3" '^║ sejf-a +podłączony .* dysk podłączony, kopia za ~45 s ' 
 else
     bad "nosniki U180: kopia za ~N s" "$(printf '%s\n' "$R3" | grep -E '^║ sejf-|Nośnik')" "$(printf '%s\n' "$R4" | grep -E '^║ sejf-b|Nośnik')"
 fi
+# #Z20261229-1 (wlasciciel 2026-12-29): bieg ruszyl, pula jeszcze nie weszla -- "podłączanie dysku",
+# nie "odłączony" obok "kopia trwa"; wymiana bez dysku w slocie nie podaje daty starego dysku.
+# Kontrola: ten sam nosnik bez biegu -- "odłączony".
+for _zr in "2026-12-29 16:49" ""; do
+    ZR="$_zr" "$PY" - "$P10/replicas.json" "$RRS" <<'PYEOF'
+import json, os, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["replicas"][0].update({"present": "away", "running_since": os.environ["ZR"], "media": "removable", "rotate_every": "7d", "rotation_since": ""})
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))
+PYEOF
+    R5="$("$PY" "$TUI" --render-once --offline --utf8 --now "$NOW" --status "$P10/status.json" --jobs "$P10/list-jobs.json" --monitors "$P10/monitor.json" --replicas "$RRS" --screen nosniki --width 200 --height 50 2>&1)"
+    [ -n "$_zr" ] && ZR1="$R5" || ZR2="$R5"
+done
+if hasE "$ZR1" '^║ sejf-a +podłączanie dysku .* kopia trwa od 2026\.12\.29 16:49' && has "$ZR1" 'podłączanie dysku -- kopia trwa od 2026.12.29 16:49' \
+   && ! has "$ZR1" 'ODŁĄCZONY -- kopia' && has "$ZR1" 'co 7d; dysku nie ma w serwerze' \
+   && hasE "$ZR2" '^║ sejf-a +odłączony ' && has "$ZR2" 'ODŁĄCZONY -- ' && ! has "$ZR2" 'podłączanie dysku'; then
+    ok "nosniki #Z20261229-1: bieg bez puli -- 'podłączanie dysku' w wierszu i w Nośnik; bez biegu 'odłączony'; wymiana 'dysku nie ma w serwerze'"
+else
+    bad "nosniki #Z20261229-1: podlaczanie dysku" "$(printf '%s\n' "$ZR1" | grep -E '^║ sejf-a|Nośnik|Wymiana')" "$(printf '%s\n' "$ZR2" | grep -E '^║ sejf-a|Nośnik')"
+fi
 rm -f "$RRS"
 # U170 (teren 2026-11-09): F4 w trakcie pierwszej kopii repliki -- datasety bez migawki mowia
 # "kopia trwa" (bieg z list-replicas), a bez biegu, z tokenem wznowienia, "przerwana, wznowi się";
