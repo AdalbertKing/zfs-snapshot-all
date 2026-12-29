@@ -68,7 +68,7 @@ content; never behind a pipe (`| tail` reports `tail`'s status, `| tr` hides `zp
 with rc=0" and "probe failed" are two findings, and `for x in $(cmd)` over a failed `cmd` runs
 zero times, which reads as "all fine".
 
-*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E196 (a silent failure in a pipe), E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook), E186 (2026-12-22, `zfs list` in a process substitution with `2>/dev/null`: an unreadable anchor inventory read as "no anchors"; REV-20261222-B41 F1).*
+*Evidence: E8, E3, E27, E37, E39, E44, E55, E58, E59, E196 (a silent failure in a pipe), E197 (the old word for good as the fallback), E62 (repeated 2026-10-09 and 2026-10-12), E66 (the same rule twice in one day -- read that as the rule not being applied, not as two incidents), E68, E71, E75, E84 (2026-10-15, the E39 shape a third time), E90, E99 (2026-10-22, the E39 shape again, after `--refreeze`), E104 (2026-10-25, commit and PR behind a printed rc=1), E105 (2026-10-28, merged the Reviewer's #975 by a guessed PR number), E118 (2026-11-05, a CI wait on a PR that could not merge), E136 (2026-11-16, a merge after `;` behind a failed edit), E144 (2026-11-19, `crontab -l || : >` in front of `mv` and `git clone`; merged over the Reviewer's F1), E174 (2026-12-10, the release PR merged behind a printed `bad=[coverage:failure]`; now refused by a hook), E186 (2026-12-22, `zfs list` in a process substitution with `2>/dev/null`: an unreadable anchor inventory read as "no anchors"; REV-20261222-B41 F1).*
 
 ### R5 — Do not modify state something else is reading
 
@@ -2455,6 +2455,19 @@ a known gap into a false status line.
 decisions. A change to a relationship's tiers goes onto its config (`set-tiers`), never into a
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
+
+### E197 — the fallback kept the lie the package was removing (2026-12-29, R4, R6)
+
+**Genesis.** B48 F1-F2. The report learned to say "no disk" from `job-stats`; when that gave no answer it
+said "aktualne" as before, and the package's own test asserted exactly that as the control. The disk's
+date was matched by GUID in awk with `$1 == g`: two 20-digit GUIDs are rounded to one number.
+
+**Cause.** "As before" was taken for a safe fallback, though "before" was the defect itself. The GUID
+fixture was 123 and 456, not the shape ZFS gives.
+
+**Rule.** R4: when the check that tells good from bad does not answer, the result is "not verified", never
+the old word for good. R6: a GUID in a test has 20 digits, with one a single unit apart; in awk a GUID is
+compared as text, `($1 "") == (g "")`.
 
 ### E196 — a report that sounded surer than its input (2026-12-27, R4, R23 questions 1 and 4)
 

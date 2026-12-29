@@ -11030,7 +11030,8 @@ JSRC
             # rotation keeps <label>.rotation: <guid> <since> <here|gone|away>), empty if not known.
             # #Z20261229-1 (b): only for the disk that is in the slot now. The record is written by
             # the monitor every quarter of an hour, so after a swap it still names the old disk.
-            _rote=$(awk -v g="$hguid" 'NR==1 && g != "" && $1 == g && $3 != "away" {print $2}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.rotation" 2>/dev/null)
+            # Compared as text: awk rounds two 20-digit GUIDs to one number (REV-20261229-B48 F2).
+            _rote=$(awk -v g="$hguid" 'NR==1 && g != "" && ($1 "") == (g "") && $3 != "away" {print $2}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.rotation" 2>/dev/null)
             case "$_rote" in ''|*[!0-9]*) ;; *) _rots=$(date -d "@$_rote" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac
             _he=$(awk 'NR==1{print $1}' "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.held-by-operator" 2>/dev/null)
             case "$_he" in ''|*[!0-9]*) ;; *) _held=$(date -d "@$_he" '+%Y-%m-%d %H:%M' 2>/dev/null) ;; esac

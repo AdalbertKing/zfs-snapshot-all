@@ -65,6 +65,8 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
   trybu FINISZ (10.2026): `docs/project/FINISZ-BACKLOG.md`.
 - Kopia dysku VM na kolektorze jest zwykłym urządzeniem hosta. Na Debianie z `lvm2` i `mdadm`, bez filtra `zd*`, host sam
   uruchomił LVM i RAID gościa (lab 2026-12-27, projekt A8); PVE 9.3 z domyślnym filtrem nie. Osłona: do decyzji.
+- `zfs-restore.sh:4992` porównuje GUID w awk jak liczbę (ta sama klasa co REV-20261229-B48 F2): dwa bardzo bliskie GUID uzna
+  za jeden. To kontrola po odtworzeniu; dwa trafienia odmawiają potwierdzenia (z kodu, nieodtworzone).
 - Zgrupowana linia wysyłki albo porządków z bardzo wieloma datasetami może przekroczyć limit crona (998 bajtów):
   instalacja odmówi i nazwie linię, ale sama jej nie podzieli (#Z20261224-1, przegląd 2026-12-24).
 - Strażnik przyrostu czyta plik werdyktów źródła bez sprawdzenia, kto jest jego właścicielem i kto może go

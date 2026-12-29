@@ -1529,11 +1529,13 @@ for p in m.walk():
             # #Z20261229-1 (d) (owner 2026-12-29): a replica run whose disk was not in the server ends
             # rc 0 and the report said "0 errors, aktualne" on a night without a copy. The log is read
             # by the real job-stats. Last: the disk away -> said, the newest copy is the older real
-            # one, counted, not "needs attention". Controls: a later real copy -> "aktualne", the
-            # skipped run still counted; no answer of job-stats -> the report as before.
+            # one, counted, not "needs attention". Control: a later real copy -> "aktualne", the
+            # skipped run still counted. REV-20261229-B48 F1: job-stats fails, answers garbage, or
+            # without the last run -> that run is "niesprawdzony", its time is not NAJNOWSZA (the
+            # monitor's is, when there is one), and still no "needs attention".
             cp "$hb_dir/bin/crontab" "$hb_dir/crontab.knd"; cp "$hb_dir/bin/zb" "$hb_dir/bin/zbnd"
             printf '#!/bin/sh\necho %s\n' "'0 22 * * * /x/zfs-job.sh \"h replica copy (usb1)\" -- /x/y'" > "$hb_dir/bin/crontab"
-            sed -i "2i [ \"\$1\" = job-stats ] \&\& { [ -z \"\$ND_DEAD\" ] || exit 1; exec bash \"$REPO/zfs-backup.sh\" \"\$@\"; }" "$hb_dir/bin/zbnd"
+            sed -i "2i [ \"\$1\" = job-stats ] \&\& { case \"\$ND_DEAD\" in dead) exit 1 ;; junk) echo '{\"runs\": [{\"la'; exit 0 ;; old) echo '{\"runs\": []}'; exit 0 ;; esac; exec bash \"$REPO/zfs-backup.sh\" \"\$@\"; }" "$hb_dir/bin/zbnd"
             _lnd="$hb_dir/nd.log"; mkdir -p "$hb_dir/procnd/1"; printf 'init\0' > "$hb_dir/procnd/1/cmdline"
             _ndrep() { rm -f "$hb_dir/q.processing" "$hb_dir/bin/sm.eml"; : > "$hb_dir/q"
                 ND_DEAD="${1:-}" JOB_PROC_ROOT="$hb_dir/procnd" PATH="$hb_dir/bin:$PATH" ZFS_DIGEST_QUIET=daily ZFS_ALERT_QUEUE="$hb_dir/q" \
@@ -1551,7 +1553,14 @@ for p in m.walk():
                 printf '%sT12:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n' "$_yd"
                 printf "%s 12:00:01 - SKIPPED: medium 'usb1' for 'usb1' is not here (last seen: never). Nothing was run and nothing is wrong -- plug it in and the next run catches up.\n" "$_yd"
                 printf '%sT12:00:02+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_yd"; } > "$_lnd"
-            _nda=$(_ndrep); _ndx=$(_ndrep dead)
+            _nda=$(_ndrep); _ndx=$(_ndrep dead); _ndj=$(_ndrep junk); _ndo=$(_ndrep old)
+            cp "$hb_dir/bin/zbnd" "$hb_dir/zbnd.k"
+            sed -i "2i [ \"\$1\" = monitor ] \&\& { echo '{\"monitors\":[{\"label\":\"usb1\",\"pattern\":\"replica\",\"verdict\":\"OK\",\"reason\":\"OK replica=usb1 pool=usb1 last_current=$_d2 22:10 age=1d14h (warn=2d crit=4d)\"}]}'; exit 0; }" "$hb_dir/bin/zbnd"
+            _ndm=$(_ndrep dead); cp "$hb_dir/zbnd.k" "$hb_dir/bin/zbnd"; _ndn=0
+            for _ndv in "$_ndx" "$_ndj" "$_ndo"; do
+                printf '%s' "$_ndv" | grep -qE "^usb1 +- +bieg $_ndd 12:00 niesprawdzony: nie wiadomo, czy był dysk\$" \
+                    && ! printf '%s' "$_ndv" | grep -qE '^usb1 .*aktualne|wymaga uwagi|DO ZROBIENIA' && _ndn=$((_ndn + 1))
+            done
             printf '%sT13:00:00+00:00 ZFS-JOB BEGIN h replica copy (usb1)\n%sT13:10:00+00:00 ZFS-JOB END h replica copy (usb1) rc=0\n' "$_yd" "$_yd" >> "$_lnd"
             _ndb=$(_ndrep)
             cp "$hb_dir/crontab.knd" "$hb_dir/bin/crontab"
@@ -1560,10 +1569,10 @@ for p in m.walk():
                && printf '%s' "$_nda" | grep -qE "^ROW: .*bez dysku w serwerze: 1 z 2 biegów, ostatnio $_ndd 12:00" \
                && ! printf '%s' "$_nda" | grep -qE 'wymaga uwagi|DO ZROBIENIA' \
                && printf '%s' "$_ndb" | grep -qE "^usb1 +$_ndd 13:10 +aktualne" && printf '%s' "$_ndb" | grep -qF ', 1 bez dysku repliki' \
-               && printf '%s' "$_ndx" | grep -qE "^usb1 +$_ndd 12:00 +aktualne" && ! printf '%s' "$_ndx" | grep -qF 'bez dysku'; then
-                ok "digest #Z20261229-1: a replica run without its disk is said ('kopia pominięta ...: brak dysku'), counted, not an alarm; a later copy is 'aktualne'; without job-stats as before"
+               && [ "$_ndn" = 3 ] && printf '%s' "$_ndm" | grep -qE "^usb1 +$_nd2 22:10 +bieg $_ndd 12:00 niesprawdzony"; then
+                ok "digest #Z20261229-1: a replica run without its disk is said ('kopia pominięta ...: brak dysku'), counted, not an alarm; a later copy is 'aktualne'; with no usable job-stats answer the run is 'niesprawdzony' and NAJNOWSZA is the monitor's (B48 F1)"
             else
-                bad "digest #Z20261229-1: a run without its disk" "away: $_nda" "copied later: $_ndb" "no job-stats: $_ndx" "stderr: $(head -5 "$hb_dir/nd.err")"
+                bad "digest #Z20261229-1: a run without its disk" "away: $_nda" "copied later: $_ndb" "no job-stats ($_ndn of 3): $_ndx" "junk: $_ndj" "without the run: $_ndo" "with a monitor: $_ndm" "stderr: $(head -5 "$hb_dir/nd.err")"
             fi
 
             # #2 (kancelaria 2026-11-25): "Zdarzenia z okresu" -- the last line of a queued event

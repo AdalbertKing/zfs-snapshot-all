@@ -10,7 +10,8 @@ when they change how the tool is used.
 
 - The daily report called a replica run that found no disk a good one ("0 błędów, aktualne"). It now says
   "kopia pominięta <when>: brak dysku w serwerze", NAJNOWSZA is the last run that did copy, and the
-  summary counts such runs. It is still not an alarm: a disk kept outside is normal, and the age and
+  summary counts such runs. When it cannot tell whether the disk was there, it says "bieg <when>
+  niesprawdzony: nie wiadomo, czy był dysk" instead of "aktualne". It is still not an alarm: a disk kept outside is normal, and the age and
   swap monitors watch it. The older table layout (`ZFS_DIGEST_LAYOUT=jobs`) is unchanged.
 - F6 showed "disconnected" beside "copy running" while a run was importing its disk. It now reads
   "connecting the disk", and a disk imported while the list is being read counts as here.

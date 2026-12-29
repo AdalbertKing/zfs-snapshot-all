@@ -17783,6 +17783,15 @@ lr1=$(ARR_G=123 arr_lr)
 # #Z20261229-1 (b): the date belongs to the disk in the record -- another disk in the slot, no
 # disk, or a record that says "away" gives none.
 lr2="$(ARR_G=456 arr_lr)$(ARR_G='' arr_lr)$(printf '123 1700000000 away\n' > "$ARR/state/rr.rotation"; ARR_G=123 arr_lr)"
+# REV-20261229-B48 F2: two real 20-digit GUIDs one apart are two disks (awk rounded both to one
+# number); the control is the same GUID, which keeps its date.
+printf '12345678901234567890 1700000000 here\n' > "$ARR/state/rr.rotation"
+lr3=$(ARR_G=12345678901234567891 arr_lr); lr4=$(ARR_G=12345678901234567890 arr_lr); printf '123 1700000000 here\n' > "$ARR/state/rr.rotation"
+if printf '%s' "$lr3" | grep -q '"rotation_since":""' && printf '%s' "$lr4" | grep -qE '"rotation_since":"2023-11-1'; then
+    ok "ARR6 B48 F2: a 20-digit GUID one apart from the record is another disk; the same one keeps its date"
+else
+    bad "ARR6 B48 F2: full-width GUIDs" "one apart: $lr3" "same: $lr4"
+fi
 if [ "$(printf '%s' "$lr2" | grep -o '"rotation_since":""' | grep -c .)" = 3 ]; then
     ok "ARR6 #Z20261229-1: rotation_since is empty for another disk, no disk, and a record that says away"
 else
