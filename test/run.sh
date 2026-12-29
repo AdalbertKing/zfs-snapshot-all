@@ -246,6 +246,116 @@ else
     echo "FAIL routing/engine does not match the transport ($route_n lines):$route_bad"; fail=$((fail+1))
 fi
 
+# ---- A9: the job list (--job-list) against what the guards read from the lines ----
+# Both guards run for real (--compare) on the real generator; only the trust root is a copy, so
+# that the owner and mode checks pass wherever the checkout lies.
+A9="$(mktemp -d)"; mkdir -p "$A9/bin" "$A9/conf" "$A9/state"; chmod 755 "$A9" "$A9/bin" "$A9/conf"
+cp "$DIR/../lib-joblist.sh" "$A9/bin/"; : > "$A9/bin/lib-cron.sh"
+# A9_MUT: a sed script put on the finished list, as a generator that lost something would write it.
+cat > "$A9/bin/gen-cron.sh" <<GC
+#!/bin/bash
+bash "$GEN" "\$@"; rc=\$?
+for a in "\$@"; do case "\$a" in --job-list=*) [ -z "\${A9_MUT:-}" ] || sed -i "\$A9_MUT" "\${a#*=}" ;; esac; done
+exit \$rc
+GC
+chmod 644 "$A9/bin/"*
+a9() {   # <capacity|growth> -> output, rc of the guard's --compare on $A9/conf/jobs.h.conf
+    ZFS_GUARD_CONFDIR="$A9/conf" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="$A9/bin/gen-cron.sh" ZFS_GUARD_TRUST_UID="$(id -u)" \
+    ZFS_GUARD_LOCK="$A9/lock" ZFS_GUARD_PEERS="$A9/peers" ZFS_GROWTH_STATE="$A9/state" SETTINGS_FILE=/dev/null ZFS_ALERT_CONF=/dev/null \
+        bash "$DIR/../hostscripts/$1-guard.sh" --compare 2>&1
+}
+a9_conf() { cat > "$A9/conf/jobs.h.conf"; chmod 644 "$A9/conf/jobs.h.conf"; }
+a9_repl() {   # <sources> <section line...>
+    local src="$1"; shift
+    { printf '[defaults]\nhost_label = h\n\n[replica:r1]\nsource = %s\ndst = usb/replica\nschedule = 0 3 * * *\n' "$src"; printf '%s\n' "$@"; } | a9_conf
+}
+a9_ok()  { echo "PASS joblist/$1"; pass=$((pass+1)); }
+a9_bad() { echo "FAIL joblist/$1"; shift; printf '  %s\n' "$@"; fail=$((fail+1)); }
+
+# Every fixture: the same facts by both roads, for both guards, and a block that does not change.
+a9_n=0; a9_diff=""
+for _cfg in "$DIR"/fixtures/*.conf; do
+    a9_conf < "$_cfg"
+    [ "$(gen "$_cfg")" = "$(bash "$GEN" -c "$_cfg" --job-list="$A9/l" 2>&1)" ] || a9_diff="$a9_diff
+  $(basename "$_cfg"): the block changes with --job-list"
+    for _g in capacity growth; do
+        _o="$(a9 $_g)"; _rc=$?; a9_n=$((a9_n + 1))
+        [ "$_rc" -eq 0 ] && [[ "$_o" == *"zgodne"* ]] || a9_diff="$a9_diff
+  $(basename "$_cfg") $_g rc=$_rc: $_o"
+    done
+done
+if [ -z "$a9_diff" ] && [ "$a9_n" -gt 60 ]; then a9_ok "every fixture: the list and the lines agree for both guards, the block is byte-identical ($a9_n comparisons)"
+else a9_bad "fixtures ($a9_n comparisons)" "$a9_diff"; fi
+
+# Replica shapes. <name> <records expected> <growth: same|extra> <sources> <lines...>
+a9_long=tank/a; for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do a9_long="$a9_long,tank/a-long-source-name-number-$_i"; done
+a9_shape() {
+    local name="$1" want="$2" gr="$3" n oc og rc rg; shift 3
+    a9_repl "$@"
+    bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err"
+    n="$(grep -cE '^(copy|prune)' "$A9/l" 2>/dev/null)"
+    oc="$(a9 capacity)"; rc=$?; og="$(a9 growth)"; rg=$?
+    if [ "$gr" = same ]; then [ "$rg" -eq 0 ] || rg=bad
+    # The growth guard takes the prune of the replica's own target for a dataset to watch. The
+    # list does not; that row is the old reader's mistake, and it must be named, alone.
+    else [ "$rg" -eq 3 ] && [[ "$og" == *"tylko stary odczyt: usb/replica/"* ]] && [[ "$og" != *"tylko lista"* ]] || rg=bad; fi
+    if [ "$n" = "$want" ] && [ "$rc" -eq 0 ] && [ "$rg" != bad ]; then a9_ok "replica shape: $name ($n records)"
+    else a9_bad "replica shape: $name" "records $n, want $want; capacity rc=$rc: $oc" "growth: $og" "$(head -3 "$A9/err")"; fi
+}
+a9_shape "one source, two disks"            1 same  tank/a 'prefix = replica_' 'media = removable' 'media_guids = 111,222'
+a9_shape "two sources, recursive"           2 same  tank/z,tank/a 'prefix = replica_' 'media = removable' 'media_guids = 111,222' 'recursive = yes'
+a9_shape "keep, two sources"                4 extra tank/z,tank/a 'prefix = replica_' 'media = removable' 'keep = 5'
+a9_shape "own history, fixed, two sources"  8 extra tank/z,tank/a 'passive = yes' 'vacuum = automated_daily:30 automated_monthly:12'
+a9_shape "scheduled and on insert"          4 same  tank/z,tank/a 'passive = yes' 'media = removable' 'on_insert = yes'
+a9_shape "over cron's limit"               13 same  "$a9_long" 'prefix = replica_' 'media = removable' 'media_guids = 111,222'
+a9_shape "a name with a colon"              2 same  tank/a:b,tank/c 'prefix = replica_'
+a9_shape "an excluded child"                1 same  tank/a 'prefix = replica_' 'recursive = yes' 'flags = -X ^tank/a/zz$ -E automated_hourly'
+
+# What a list that lost or changed something must meet: never "the same".
+a9_repl tank/z,tank/a,tank/m 'prefix = replica_' 'media = removable' 'media_guids = 111,222' 'recursive = yes'
+printf '\n[template:t]\nprune_schedule = 5 1 * * *\npattern = automated_daily\nretain = -D7\n[prune:tank/z]\nuse_template = t\nrecursive = yes\n' >> "$A9/conf/jobs.h.conf"
+a9_base="$(a9 capacity)"; a9_rc=$?
+if [ "$a9_rc" -eq 0 ]; then a9_ok "mutations: the untouched list agrees"; else a9_bad "mutations: the untouched list" "rc=$a9_rc $a9_base"; fi
+a9_mut() {   # <what> <sed script> [text the answer must hold]
+    local o rc; o="$(A9_MUT="$2" a9 capacity)"; rc=$?
+    if [ "$rc" -eq 3 ] && [[ "$o" == *"${3:-}"* ]] && [[ "$o" != *zgodne* ]]; then a9_ok "mutation refused: $1"
+    else a9_bad "mutation: $1" "rc=$rc $o"; fi
+}
+a9_mut "a source dropped"                    '/source=tank\/a\t/d'                                   'czynności 2 z 3'
+a9_mut "a source dropped, counts mended"     '/source=tank\/m\t/d; s,ord=\([12]\)/3,ord=\1/2,; s/records=4/records=3/'  'tylko stary odczyt: SRC'
+a9_mut "a source doubled over another"       's/source=tank\/a\t/source=tank\/z\t/'                  'tylko lista'
+a9_mut "another tag"                         's/\ttag=\t/\ttag=x\t/'                                 RÓŻNICE
+a9_mut "a disk missing"                      's/disks=111,222/disks=111/'                            RÓŻNICE
+a9_mut "one digit of a disk"                 's/disks=111,222/disks=111,223/'                        RÓŻNICE
+a9_mut "another target"                      's/target=usb/target=usc/'                              RÓŻNICE
+a9_mut "recursion lost"                      's/recursive=1/recursive=0/'                            RÓŻNICE
+a9_mut "retention called a bookmark prune"   's/scope=snapshots/scope=bookmarks/'                    'tylko stary odczyt: OWN'
+a9_mut "another family"                      's/pattern=automated_daily/pattern=automated_/'         RÓŻNICE
+a9_mut "a retention line with no record"     '/^prune/d; s/records=4/records=3/'                     'linia R1 bez rekordu'
+a9_mut "an action numbered twice"            's,ord=2/3,ord=1/3,'                                    powtórzona
+a9_mut "cut before the end"                  '$d'                                                    ucięta
+a9_mut "empty"                               '1,$d'                                                  pusta
+a9_mut "a field missing"                     's/\ttag=\t/\t/'                                        'pole tag'
+a9_mut "an unknown kind"                     's/^prune/purge/'                                       'nieznany rodzaj'
+a9_mut "an unknown version"                  '1s/\t1\t/\t2\t/'                                       wersja
+
+# A name the engine would take for a host is not guessed at, and the list is refused as a whole.
+printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = 1 * * * *\nprefix = a_\n[dataset:tank/a:b]\nuse_template = t\ndst = usb/x\n' | a9_conf
+bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err"; _o="$(a9 capacity)"; _rc=$?
+if grep -q "^unknown.*reason=a local source with ':'" "$A9/l" && [ "$_rc" -eq 3 ]; then a9_ok "a local source read as a host is unknown, not a guess"
+else a9_bad "a local source with ':'" "rc=$_rc $_o" "$(cat "$A9/l" "$A9/err" 2>/dev/null)"; fi
+
+# Two configs of one host are judged apart; a missing reader is said, not skipped.
+a9_repl tank/a 'prefix = replica_'; cp "$A9/conf/jobs.h.conf" "$A9/conf/jobs.h.acc.conf"
+_o="$(a9 growth)"; _rc=$?
+if [ "$_rc" -eq 0 ] && [ "$(printf '%s\n' "$_o" | grep -c zgodne)" = 2 ]; then a9_ok "each config is compared on its own"; else a9_bad "two configs" "rc=$_rc $_o"; fi
+rm -f "$A9/conf/jobs.h.acc.conf"; mv "$A9/bin/lib-joblist.sh" "$A9/bin/x"
+_o="$(a9 capacity)"; _rc=$?; mv "$A9/bin/x" "$A9/bin/lib-joblist.sh"
+if [ "$_rc" -eq 1 ] && [[ "$_o" == *"nie ufam"* ]]; then a9_ok "no reader beside the generator: said, rc 1"; else a9_bad "no reader" "rc=$_rc $_o"; fi
+_o="$(bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" --install 2>&1)"; _rc=$?
+if [ "$_rc" -ne 0 ] && [[ "$_o" == *"--job-list describes"* ]]; then a9_ok "--job-list never goes with --install"; else a9_bad "--job-list with --install" "rc=$_rc $_o"; fi
+rm -rf "$A9"
+
 echo "--------------------------------------------"
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]
