@@ -183,7 +183,10 @@ render_managed() {   # -> $WORK/managed; przy --compare każdy config osobno, od
     for c in "$CONFDIR/jobs.$CONFHOST.conf" "$CONFDIR/jobs.$CONFHOST".*.conf; do [ -e "$c" ] && cs+=("$c"); done
     # U173 (2026-11-09): źródło bez configu (migawki i retencję robi mu kolektor przez ssh)
     # nie ma tu nic do pilnowania -- to nie awaria strażnika. Pilnuje go kolektor (U172).
-    [ "${#cs[@]}" -gt 0 ] || return 0
+    if [ "${#cs[@]}" -eq 0 ]; then
+        [ "$MODE" = compare ] || return 0
+        echo "brak configu $CONFDIR/jobs.$CONFHOST.conf ani jobs.$CONFHOST.<konto>.conf"; return 1
+    fi
     trusted_path "$GENCRON" || { echo "nie ufam $GENCRON (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
     # gen-cron.sh dołącza lib-cron.sh (source) -- jako root, więc ten plik też musi być zaufany.
     trusted_path "$(dirname "$GENCRON")/lib-cron.sh" || { echo "nie ufam $(dirname "$GENCRON")/lib-cron.sh (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }

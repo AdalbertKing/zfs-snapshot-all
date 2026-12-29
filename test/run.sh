@@ -338,6 +338,60 @@ a9_mut "empty"                               '1,$d'                             
 a9_mut "a field missing"                     's/\ttag=\t/\t/'                                        'pole tag'
 a9_mut "an unknown kind"                     's/^prune/purge/'                                       'nieznany rodzaj'
 a9_mut "an unknown version"                  '1s/\t1\t/\t2\t/'                                       wersja
+a9_mut "an action numbered past the count"   's,ord=3/3,ord=7/3,'                                    'czynność 7 z 3'
+
+# What no guard compares yet is read from the records themselves.
+a9_has() {   # <what> <text the list must hold>... ; the config is in place, \t is a tab
+    local what="$1" w miss=""; shift
+    bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err" || miss=" (rc $?: $(head -1 "$A9/err"))"
+    for w in "$@"; do grep -qF -- "$(printf '%b' "$w")" "$A9/l" || miss="$miss
+    no: $w"; done
+    if [ -z "$miss" ]; then a9_ok "record: $what"; else a9_bad "record: $what" "$miss" "$(cat "$A9/l")"; fi
+}
+a9_repl tank/a 'passive = yes' 'media = removable' 'on_insert = yes' 'recursive = yes' 'flags = -X ^tank/a/zz$ -E automated_hourly'
+a9_has "on insert, passive, exclusions, a mirror" 'schedule=0 3 * * *\tengine=get\t' 'schedule=on-insert\tengine=get\t' \
+    '\tpassive=1\tmedium=removable\t' '\tmirror=1\tsource_keep=\t' '\texclude=^tank/a/zz$\t' '\texclude_family=automated_hourly\t'
+a9_repl tank/a 'prefix = replica_' 'media = removable' 'keep = 5'
+a9_has "keep prunes the source too, and does not mirror" '\tmirror=0\tsource_keep=1\t' 'scope=replica\tdataset=usb/replica/tank/a\t'
+a9_repl tank/a 'passive = yes' 'vacuum = automated_daily:30'
+a9_has "own history does not mirror" '\tmedium=fixed\t' '\tmirror=0\tsource_keep=\t'
+a9_tpl() {   # <schedule> <dataset section line...>
+    local s="$1"; shift
+    { printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = %b\nprefix = a_\n[dataset:tank/a]\nuse_template = t\n' "$s"; printf '%s\n' "$@"; } | a9_conf
+}
+a9_tpl '1 * * * *' 'dst = usb/x' 'recursive = flat' 'flags = -t -S'
+a9_has "the exact target, the parent skipped" '\texact=1\tskip_parent=1\t' '\toptions=-t'
+a9_tpl '1\t*\t*\t*\t*' 'dst = usb/x'
+a9_has "a schedule with tabs" 'schedule=1 * * * *\t'
+a9_tpl '1 * * * *' 'dst = usb/x' 'flags = -Y'; _o="$(a9 capacity)"; _rc=$?
+if [ "$_rc" -eq 3 ] && [[ "$_o" == *"option -Y"* ]]; then a9_ok "an option not known here refuses the list"; else a9_bad "unknown option" "rc=$_rc $_o"; fi
+
+# The growth guard's own facts, lost one at a time.
+printf '[defaults]\nhost_label = h\n[template:t]\nprune_schedule = 5 1 * * *\npattern = automated_daily\nretain = -D7\n[prune:root@far:tank/z,root@far:tank/y]\nuse_template = t\nrecursive = yes\nssh_flags = -p 2222 -K /k -k /kh -c aes\npair_label = rel\n' | a9_conf
+_o="$(a9 growth)"; _rc=$?
+if [ "$_rc" -eq 0 ] && [[ "$_o" == *"faktów: 2"* ]]; then a9_ok "remote retention: the untouched list agrees"; else a9_bad "remote retention" "rc=$_rc $_o"; fi
+a9_gmut() {   # <what> <sed script>
+    local o rc; o="$(A9_MUT="$2" a9 growth)"; rc=$?
+    if [ "$rc" -eq 3 ] && [[ "$o" == *RÓŻNICE* ]]; then a9_ok "mutation refused (growth): $1"; else a9_bad "growth mutation: $1" "rc=$rc $o"; fi
+}
+a9_gmut "the host"           's/remote=root@far/remote=root@near/'
+a9_gmut "the port"           's/port=2222/port=22/'
+a9_gmut "the key"            's,key=/k\t,key=\t,'
+a9_gmut "the known hosts"    's,known_hosts=/kh,known_hosts=,'
+a9_gmut "the cipher"         's/cipher=aes/cipher=/'
+a9_gmut "the pair label"     's/pair=rel/pair=/'
+a9_gmut "recursion"          's/recursive=1/recursive=0/'
+a9_gmut "one dataset twice"  's,dataset=tank/y\t,dataset=tank/z\t,'
+a9_gmut "called local"       's/remote=root@far/remote=/'
+
+# A comparison that could not be made is not an agreement; neither is a host with no config.
+printf '#!/bin/sh\nexit 1\n' > "$A9/bin/comm"; chmod 755 "$A9/bin/comm"
+_o="$(PATH="$A9/bin:$PATH" a9 growth)"; _rc=$?; rm -f "$A9/bin/comm"
+if [ "$_rc" -eq 3 ] && [[ "$_o" != *zgodne* ]]; then a9_ok "a failing comm is not an agreement"; else a9_bad "a failing comm" "rc=$_rc $_o"; fi
+mv "$A9/conf/jobs.h.conf" "$A9/x"; a9_none=""
+for _g in capacity growth; do _o="$(a9 $_g)"; _rc=$?; [ "$_rc" -eq 1 ] && [[ "$_o" == *"brak configu"* ]] || a9_none="$a9_none $_g rc=$_rc $_o"; done
+mv "$A9/x" "$A9/conf/jobs.h.conf"
+if [ -z "$a9_none" ]; then a9_ok "no config: said, rc 1, by both guards"; else a9_bad "no config" "$a9_none"; fi
 
 # A name the engine would take for a host is not guessed at, and the list is refused as a whole.
 printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = 1 * * * *\nprefix = a_\n[dataset:tank/a:b]\nuse_template = t\ndst = usb/x\n' | a9_conf
@@ -355,8 +409,8 @@ if [ "$_rc" -eq 1 ] && [[ "$_o" == *"nie ufam"* ]]; then a9_ok "no reader beside
 _o="$(bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" --install 2>&1)"; _rc=$?
 if [ "$_rc" -ne 0 ] && [[ "$_o" == *"--job-list describes"* ]]; then a9_ok "--job-list never goes with --install"; else a9_bad "--job-list with --install" "rc=$_rc $_o"; fi
 # --compare must not make a real run step aside, nor leave a trace.
-a9_repl tank/a 'prefix = replica_'; rm -rf "$A9/lock" "$A9/state"; a9 capacity >/dev/null; a9 growth >/dev/null
-if [ ! -e "$A9/lock" ] && [ ! -e "$A9/state" ]; then a9_ok "--compare takes no lock and writes no state"; else a9_bad "--compare left a trace" "$(ls -d "$A9/lock" "$A9/state" 2>/dev/null)"; fi
+a9_repl tank/a 'prefix = replica_'; rm -rf "$A9/lock" "$A9/state"; _o="$(a9 capacity; a9 growth)"
+if [ "$(grep -c zgodne <<< "$_o")" = 2 ] && [ ! -e "$A9/lock" ] && [ ! -e "$A9/state" ]; then a9_ok "--compare takes no lock and writes no state"; else a9_bad "--compare left a trace" "$(ls -d "$A9/lock" "$A9/state" 2>/dev/null)"; fi
 rm -rf "$A9"
 
 echo "--------------------------------------------"
