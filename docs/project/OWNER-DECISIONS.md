@@ -1310,3 +1310,7 @@ Słowo właściciela 30.12: „Tak, zacznij”: istniejące codzienne sprawdzeni
 ## 2026-12-30 -- wydanie 1.0.87 (REV-20261230-B52)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 30.12 („Tak, zacznij”). APPROVED na `main`: B52 runda 2 (#1877). Wydanie niesie ostrzeżenie o zapełniającym się dysku repliki wymiennej; niczego nie kasuje i nie zmienia replik. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-30 -- A10: próby przed krokiem R3, spóźniony dysk (#M3)
+
+„Tak, zacznij” (próba w labie: start po włożeniu dysku i kilka źródeł naraz) i „Tak, dołóż” (spóźniony dysk ze źródłem z replikacji Proxmoxa). Tylko lab, bez zmian w pakiecie i na serwerach. Krok R3 nadal bez słowa właściciela.

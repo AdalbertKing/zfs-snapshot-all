@@ -252,3 +252,28 @@ Not covered on real ZFS here: a fixed replica, more than one source, a run on in
 account. For these there are the stub cases of `test/replica` only. The disks were files behind loop
 devices, not USB hardware. If R3 picks a replica of a kind listed here, that kind is shown on real ZFS
 first (Reviewer, #1873).
+### Before R3: a start on insertion, several sources, a late disk (2026-12-30)
+
+The five removable replicas in production all have `on_insert = yes`, and four of them several sources,
+so both were shown first; the late disk was ordered by the Owner (#M3). Same host, scripts of 1.0.87.
+
+| section | what | result |
+|---|---|---|
+| insert | the seven turns with `first_copy = second-oldest`, each started by the command that the udev rule runs, under `systemd-run`; a disk taken out at once; a ZFS disk not on the list; the insertion and the schedule at the same time | 39/0 |
+| multi | the seven turns with two sources and `vacuum`, started by the insertion and by the schedule in turn; one source missing: the other is copied, the run fails and alarms, the disk does not count as fresh | 38/0 |
+| late | the source received as Proxmox storage replication does it (`send -RpU`, `recv -F`), a filesystem and a zvol; a disk that shares no snapshot with the source any more, all its `tgt-` bookmarks pruned, comes back with an increment on both modules; a prune aimed at `med-` leaves the anchors of the replica on the new module; with every anchor gone, both replicas switched back to the old module: it refuses, alarms and leaves the disk as it was (not shown for a run on the new module) | 36/0 |
+
+What `late` does not show: weeks of real time (snapshots and bookmarks are deleted at once instead), a
+real Proxmox cluster (its commands are repeated, its earlier `__replicate_` snapshots are kept), an
+anchor lost by one replica alone: beside a second replica of the same source the old copy, its own
+anchors deleted, still went on with an increment, because the other replica had bookmarks of the same
+snapshots.
+
+Seen on the old module: a disk whose anchors are gone is reported only when it is put in and the copy
+is refused. Nothing says it while the disk is away (#M3, second request; not decided).
+
+Not covered on real ZFS: a fixed replica, a delegated account; for these there are the stub cases of
+`test/replica` only. The disks were files behind loop devices, which give no "add" event: the udev rule
+itself was not fired here. If R3 picks a replica of a kind not covered, that kind is shown on real ZFS
+first (Reviewer, #1873). The start on a real USB insertion is verified on the host chosen for R3
+(Reviewer, #1879).
