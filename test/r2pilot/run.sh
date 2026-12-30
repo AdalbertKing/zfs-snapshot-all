@@ -220,22 +220,30 @@ mirrors() { eq "$T: $1: the disk holds exactly the snapshots of the source" "$(z
 shared() { zfs list -H -r -t snapshot -o guid "$S" | sort > "$W/s.guids"; cut -f2 "$W/on.$1" | sort | comm -12 - "$W/s.guids" | wc -l; }
 osnap automated_weekly_1 automated_daily_1; pvesr; turn a "first copy"; cp "$W/see.new" "$W/on.a"
 osnap automated_daily_2; pvesr; turn b "first copy"
-for i in 3 4 5 6; do passes $i b; done; cp "$W/see.new" "$W/on.b"; cp "$W/ds.old" "$W/b.old"; cp "$W/ds.new" "$W/b.new"
+for i in 3 4 5; do passes $i b; done; cp "$W/see.new" "$W/on.b"; cp "$W/ds.old" "$W/b.old"; cp "$W/ds.new" "$W/b.new"
 eq "$T: disk a and the source share no snapshot any more" 0 "$(shared a)"; echo "NOTE $T: anchors on the source: med- $(marks med-), tgt- $(marks tgt-)"
-osnap automated_daily_7; pvesr; turn a "back after four turns away"
-mirrors "back after four turns away"
+osnap automated_daily_7; pvesr; turn a "back after three turns away"
+mirrors "back after three turns away"
 # The same for b, and then its anchors are taken away on purpose: what the operator sees.
-for i in 8 9; do passes $i a; done; eq "$T: disk b and the source share no snapshot any more" 0 "$(shared b)"
+passes 8 a; eq "$T: disk b and the source share no snapshot any more" 0 "$(shared b)"
 m0=$(marks med-); bash "$REPO/delsnaps.sh" -B -R "$S" med- -h0 > "$W/b.out" 2>&1
 echo "NOTE $T: a clean-up aimed at med-: $m0 anchors before, $(marks med-) after; $(tail -1 "$W/b.out" | cut -c1-160)"
-S0=$(stat -c %y "$W/state/new.current"); plug b
+plug b
 for r in old new; do
     run $r; cp "$W/cron.log" "$W/log.$r"; echo "NOTE $T: disk b after it, $r: rc $RC; $(head -1 "$W/alarms" | cut -c1-200)"; grep -a -i 'common\|full copy\|lineage' "$W/cron.log" | head -3 | cut -c1-260 | sed 's/^/     /'
     if [ "$RC" = 0 ] || [ -s "$W/alarms" ]; then ok "$T: disk b after it, $r: copied, or an alarm"; else bad "$T: disk b after it, $r: rc $RC in silence" "$(tail -8 "$W/cron.log")"; fi
 done; look; unplug; mirrors "disk b after it"
 for r in old new; do echo "NOTE $T: disk b after it, $r: $(cmp -s "$W/b.$r" "$W/ds.$r" && echo "an increment" || echo "the copy was made anew")"; done
 if cmp -s "$W/b.new" "$W/ds.new"; then ok "$T: the new module kept its anchor and went on with an increment"; else bad "$T: the new module made the copy anew" "$(diff "$W/b.new" "$W/ds.new")"; fi
-echo "     --- old, the log"; grep -v "^+" "$W/log.old" | cut -c1-260 | head -40
+# And the anchors really gone, both replicas on the old module (each can go on from the other's
+# anchors, so all of them go): what the operator gets, and that the disk is left as it was.
+cp "$W/see.new" "$W/on.b"; cp "$W/see.old" "$W/on.bo"; osnap automated_daily_9; pvesr; passes 10 a; eq "$T: disk b and the source share no snapshot, again" 0 "$(shared b)"
+switch old; bash "$REPO/delsnaps.sh" -B -R "$S" med- -h0 > "$W/b.out" 2>&1; eq "$T: no anchor is left" "0 0" "$(marks med-) $(marks tgt-)"
+plug b; for r in old new; do
+    run $r; if [ "$RC" != 0 ] && [ -s "$W/alarms" ]; then ok "$T: no anchor, $r: refused, with an alarm (rc $RC)"; else bad "$T: no anchor, $r: rc $RC" "$(tail -12 "$W/cron.log")"; fi
+    grep -a 'Refusing' "$W/cron.log" | head -1 | cut -c1-420 | sed 's/^/     log: /'; cut -c1-420 "$W/alarms" | sed 's/^/     alarm: /' | head -6
+done; look; unplug
+if cmp -s "$W/on.b" "$W/see.new" && cmp -s "$W/on.bo" "$W/see.old"; then ok "$T: no anchor: both copies are as they were"; else bad "$T: no anchor: a copy changed" "$(diff "$W/on.b" "$W/see.new")"; fi
 fi
 
 if want faults; then
