@@ -392,6 +392,9 @@ for v in new old; do
     o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock 7; REPO_DIR="$B" zb cmd_run_replicas --name=usb1 --inner 7<&- ); rc=$?
     eq "race: --inner by hand, $v module: skipped during a change" "75 0" "$rc $(copies)"
 done
+k="$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"
+o=$( exec 7<"$k"; flock -s 7; zb cmd_remove_replica usb1 --install --yes 7<&- ); eq "race: where the new module was used, a removal on the old one waits for its copy" "1 1" "$? $(grep -c '^\[replica:usb1\]' "$C")"
+rm -f "$W/state/replica-module"
 o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock -s 7; zb cmd_remove_replica usb1 --install --yes 7<&- ); rc=$?
 eq "race: on the old module a removal does not wait for a copy, as before" "0 0" "$rc $(grep -c '^\[replica:usb1\]' "$C")"
 [ "$rc" -eq 0 ] || bad "race: removal output" "$o"
@@ -447,6 +450,13 @@ eq "race: a prune of bookmarks is running: no switch" "1 usb1: old" "$rc $(zb cm
 has "race: ...and it says so" "a prune of bookmarks" "$o"
 o=$(ZBHOOK='pgrep() { case "$*" in *delsnaps*" .*-B"*|*"delsnaps\\.sh .*-B"*) return 0 ;; esac; return 1; }' zb cmd_replica_module usb1 new --install --yes); rc=$?
 eq "race: one without the lock, from an older package: no first switch" "1 usb1: old" "$rc $(zb cmd_replica_module usb1)"
+# A copy by an old line whose label and target are gone from the config: no first switch.
+o=$(ZBHOOK='pgrep() { case "$*" in *"replica copy \\("*) case "$*" in *kopia*) ;; *) return 0 ;; esac ;; esac; return 1; }' zb cmd_replica_module usb1 new --install --yes); rc=$?
+eq "race: a copy under a label no config has any more: no first switch" "1 usb1: old" "$rc $(zb cmd_replica_module usb1)"
+# Escapes in a line that has no /bin/sh -c: a shell takes them out before zfs-job.sh sees the words.
+conf "$K\tflags = -X ^tank/a/x\$,.*tmp\n"; zb gencron_as_target -c "$C" --install >/dev/null; : > "$W/state/replica-module"
+OLD=$(line); job "$OLD"; eq "race: an old line with an exclusion list still runs" "0 1 1" "$? $(copies) $(grep -cF 'x\$' <<< "$OLD")"
+rm -f "$W/state/replica-module"; start
 # Only zfs-backup.sh installs such a config, and only from where the others look for it.
 zb cmd_replica_module usb1 new --install --yes >/dev/null
 o=$(PATH="$W/path:$PATH" gen --install 2>&1); rc=$?; has "race: gen-cron --install by hand is refused" "installed by zfs-backup.sh only" "$rc $o"
