@@ -1270,3 +1270,7 @@ Właściciel 29.12: przepisanie modułu replik „z głową, niejako na boku”,
 ## 2026-12-29 -- lista zadań, krok 1a: kod (A9, REV-20261229-B49)
 
 Recenzent przyjął projekt A9 ze zmianami i zezwolił tylko na krok 1a. Słowo właściciela 29.12: „Tak, zacznij”: kod, testy, recenzja, wydanie po `APPROVED`. Krok 1a tylko pokazuje listę i porównuje ją ze starym odczytem. Krok 1b (strażnicy korzystają z listy) i odczyt na produkcji czekają na osobne słowo.
+
+## 2026-12-30 -- wydanie 1.0.84 (REV-20261229-B49)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 29.12 („Tak, zacznij”). APPROVED na `main`: B49 runda 2 (#1854). Wydanie niesie listę zadań i jej porównanie ze starym odczytem; nic z listy nie korzysta. Uruchomienie porównania na produkcji i krok 1b: osobne słowo. Wdrożenie na produkcję: cron aktualizacji hostów.
