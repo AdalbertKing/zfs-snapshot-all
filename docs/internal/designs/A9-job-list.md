@@ -13,7 +13,8 @@ replica module (#1809, stage A1). Code follows only the Owner's word and the Rev
 - The option is `--job-list=FILE`, the comparison is `--compare` of each guard: only the guard knows
   what it reads from a line. The capacity guard's render has `--replica-full`, the growth guard's does not.
 - 1b: per host, switched on by hand and switched off on that host alone; a difference stops the capacity
-  guard for the whole run, with one alarm; the growth guard watches what both readings confirm and
+  guard for the whole run, with one alarm; the growth guard watches the union of the roots either reading
+  understood, never guesses an unknown endpoint, and
   says what is missing. 1c only after an accepted pilot.
 - Found by the comparison: for a replica that keeps its own history the growth guard takes the prune of
   the replica's target for a dataset to watch (with several sources, the literal `usb/replica/$s`).

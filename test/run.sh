@@ -340,6 +340,38 @@ a9_mut "an unknown kind"                     's/^prune/purge/'                  
 a9_mut "an unknown version"                  '1s/\t1\t/\t2\t/'                                       wersja
 a9_mut "an action numbered past the count"   's,ord=3/3,ord=7/3,'                                    'czynność 7 z 3'
 
+# B49 F1: whose list it is, and each field's own values, broken one at a time.
+a9_mut "another config"                      '1s,config=,config=/other,'                             'innego configu'
+a9_mut "another account"                     '1s/account=/account=x/'                                'innego konta'
+a9_mut "no config named"                     '1s/\tconfig=[^\t]*//'                                  'czyja to lista'
+a9_mut "no account named"                    '1s/\taccount=.*//'                                     'czyja to lista'
+a9_mut "an empty account"                    '1s/account=.*/account=/'                               'czyja to lista'
+a9_mut "two accounts"                        '1s/$/\taccount=root/'                                  'czyja to lista'
+for _i in 'engine:bogus' 'engine:' 'medium:invalid' 'local:2' 'recursive:' 'atomic:x' 'passive:yes' 'exact:' 'skip_parent:2' 'mirror:' \
+          'source_keep:0' 'disks:111,,222' 'port:ssh' 'source:' 'label:' 'schedule:'; do
+    a9_mut "copy ${_i%%:*}='${_i#*:}'"       "/^copy/s/\t${_i%%:*}=[^\t]*/\t${_i%%:*}=${_i#*:}/"     "zła wartość pola ${_i%%:*}"
+done
+a9_mut "prune scope='all'"                   '/^prune/s/scope=[a-z]*/scope=all/'                     'zła wartość pola scope'
+a9_mut "prune dataset=''"                    '/^prune/s/dataset=[^\t]*/dataset=/'                    'zła wartość pola dataset'
+a9_mut "a field twice"                       '/^copy/s/$/\tport=22/'                                 'pole port'
+a9_mut "a field nobody writes"               '/^copy/s/$/\tporrt=22/'                                'nieznane pole porrt'
+a9_mut "local with a remote host"            '/^copy/s/remote=/remote=root@far/'                     'się wykluczają'
+a9_mut "a retention record on a job line"    's/^prune\tline=R1/prune\tline=J1/'                     'J1'
+_o="$(a9 capacity)"; _rc=$?
+if [ "$_rc" -eq 0 ]; then a9_ok "the same list, unbroken, still agrees"; else a9_bad "the unbroken list" "rc=$_rc $_o"; fi
+
+# B49 F2: the list never lands on the config, whatever name it is given.
+cp "$A9/conf/jobs.h.conf" "$A9/keep"; ln "$A9/conf/jobs.h.conf" "$A9/hard"; ln -s "$A9/conf/jobs.h.conf" "$A9/soft"; echo 'mine' > "$A9/other"
+for _f in "$A9/conf/jobs.h.conf" "$A9/conf/../conf/jobs.h.conf" "$A9/hard" "$A9/soft" "$A9/other"; do
+    _o="$(bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$_f" 2>&1)"; _rc=$?
+    if [ "$_rc" -ne 0 ] && [[ "$_o" == *"--job-list="* ]] && cmp -s "$A9/keep" "$A9/conf/jobs.h.conf" && [ "$(cat "$A9/other")" = mine ]; then
+        a9_ok "not written over: ${_f#"$A9"/}"
+    else a9_bad "written over: ${_f#"$A9"/}" "rc=$_rc $(head -1 "$A9/conf/jobs.h.conf")"; cp "$A9/keep" "$A9/conf/jobs.h.conf"; fi
+done
+rm -f "$A9/hard" "$A9/soft" "$A9/new"; a9_new=0
+for _i in 1 2; do bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/new" >/dev/null 2>&1 && grep -q '^#end' "$A9/new" && a9_new=$((a9_new + 1)); done
+if [ "$a9_new" -eq 2 ]; then a9_ok "a new file and an older list are written"; else a9_bad "an ordinary output" "$a9_new of 2"; fi
+
 # What no guard compares yet is read from the records themselves.
 a9_has() {   # <what> <text the list must hold>... ; the config is in place, \t is a tab
     local what="$1" w miss=""; shift
