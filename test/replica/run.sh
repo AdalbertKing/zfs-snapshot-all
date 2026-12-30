@@ -223,7 +223,7 @@ eq "switch: add-replica --replace keeps the module" "0 usb1: new tank/a,tank/b" 
 # While a run holds the lock: no edit, no removal, no switch.
 cp "$C" "$W/before"
 for v in "cmd_replica_module usb1 old --install --yes" "cmd_remove_replica usb1 --install --yes" \
-         "cmd_add_replica usb1 --source=tank/c --dst=usb/rep --install --yes" "cmd_replica_restart usb1 --yes"; do
+         "cmd_add_replica usb1 --replace --source=tank/c --dst=usb/rep --passive --removable --install --yes" "cmd_replica_restart usb1 --yes"; do
     o=$( exec 7<"$W/state/usb1.module.lock"; flock 7; exec 8<&7; set -f; zb $v 7<&- 8<&- ); rc=$?
     if [ "$rc" -ne 0 ] && cmp -s "$C" "$W/before" && [[ "$o" == *"is running now"* ]]; then ok "switch: refused during a run: ${v%% *}"
     else bad "switch: during a run: $v" "rc=$rc" "$o"; fi
@@ -234,8 +234,18 @@ o=$(REPO_DIR="$B" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bi
 eq "switch: run-replicas --inner runs the new module" "0 2" "$rc $(grep -c '^snapget' "$B/trace")"
 [ -e "$W/state/usb1.module.lock" ] && : > "$B/trace"
 printf 'attach|2|\n' > "$B/answers"
-o=$(zb cmd_run_replicas --name=usb1 --inner); eq "switch: ...and hands back its result" "2" "$?"
+o=$(REPO_DIR="$B" zb cmd_run_replicas --name=usb1 --inner); eq "switch: ...and hands back its result" "2" "$?"
 : > "$B/answers"
+# By hand (F7) and by udev, the whole way: the job envelope, then the command of the crontab. The
+# label is the section's notify, not the name; the second replica must not run.
+conf "\tpassive = yes\n\trecursive = yes\n\ton_insert = yes\n\tnotify = kopia\n$NEW\n[replica:kopia]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n\tpassive = yes\n\tnotify = druga\n"
+for v in --name=usb1 --on-insert; do
+    : > "$B/trace"; o=$(REPO_DIR="$B" REPLICA_INSERT_WAIT=0 CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bin/true zb cmd_run_replicas "$v"); rc=$?
+    eq "switch: run-replicas $v runs that replica, once, on the new module" "0 snapget.sh -e -M -R tank/a usb/rep" "$rc $(tr '\t\n' '  ' < "$B/trace" | sed 's/ $//')"
+    [ -s "$B/trace" ] || bad "switch: output of $v" "$o" "$(tail -5 "$W/cron.log")"
+done
+grep -q 'ZFS-JOB BEGIN' "$W/cron.log" && ok "switch: ...inside the job envelope" || bad "switch: no job envelope" "$(cat "$W/cron.log")"
+conf "$P$NEW"; cat "$C" > "$W/new.conf"
 # Back: the config and the crontab as before the edit's own change.
 o=$(zb cmd_replica_module usb1 old --install --yes); rc=$?
 eq "switch: back on the old module" "0 usb1: old 0" "$rc $(zb cmd_replica_module usb1) $(tab | grep -c 'run-replicas')"
