@@ -2933,6 +2933,7 @@ else
     cp "$HS/check-pool-capacity.sh" "$hv_dir/check.sh"
     cp "$HS/alert-env.sh"           "$hv_dir/alert-env.sh"
     mkdir -p "$hv_dir/bin" "$hv_dir/prog"
+    export MEDIA_STATE_DIR="$hv_dir/media"     # never the disks of the host this runs on
     cat > "$hv_dir/bin/zpool" <<'ST'
 #!/bin/bash
 case "$*" in
@@ -3000,6 +3001,49 @@ ST
     else
         bad "health: a fully healthy host emits nothing at all" "alerty: $(cat "$hv_dir/alerts")"
     fi
+
+    # ---- #Z20261230-1: the disks of a removable replica, exported when this check runs ----
+    # The records are the media gate's; the pool list of the host never holds these pools.
+    hv_disk() { printf 'seen=1798000000\nmodel=Elements 25A3\nsize=%s\nalloc=%s\n' "$3" "$4" > "$hv_dir/media/$1.disk.$2"; }
+    hv_run() {   # [threshold] -> the alerts, title and text
+        : > "$hv_dir/alerts"
+        NLOG="$hv_dir/alerts" PATH="$hv_dir/bin:$PATH" ZFS_CAPACITY_THRESHOLD="${1:-90}" \
+            ZFS_NOTIFY_SCRIPT="$hv_dir/bin/notify2.sh" ZFS_PROGRESS_DIR="$hv_dir/empty" bash "$hv_dir/check.sh" 2>&1
+        cat "$hv_dir/alerts"
+    }
+    printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "$NLOG"\n' > "$hv_dir/bin/notify2.sh"
+    cat > "$hv_dir/bin/zpool" <<'ST'
+#!/bin/bash
+case "$*" in
+  *"-o name") echo rpool ;;
+  *"-o guid") echo 77; echo 555 ;;
+  *"-o capacity"*) echo "42%" ;;
+  *"-o health"*) echo ONLINE ;;
+esac
+ST
+    chmod +x "$hv_dir/bin/zpool" "$hv_dir/bin/notify2.sh"; mkdir -p "$hv_dir/media"
+    hv_disk repl.a 111 996432412672 949565648896      # the numbers of the field report: 95%
+    hv_disk repl.a 222 1000 899                       # the other disk of the same replica: 89%
+    a="$(hv_run)"
+    if [ "$(printf '%s\n' "$a" | grep -c "^dysk repliki 'repl.a'")" = 1 ] && [[ "$a" == *"'repl.a' na "*": 95%"* ]] \
+       && [[ "$a" == *"Elements 25A3, ID 111"* ]] && [[ "$a" != *222* ]]; then
+        ok "replica disk: one that is over the threshold is a finding though its pool is exported; its half-empty twin is not"
+    else bad "replica disk: over the threshold" "alerty: ${a:-<cisza>}"; fi
+    a="$(hv_run 89)"
+    [ "$(printf '%s\n' "$a" | grep -c '^dysk repliki')" = 2 ] \
+        && ok "replica disk: the threshold is the host's own, and reaching it counts" \
+        || bad "replica disk: the host's threshold" "alerty: ${a:-<cisza>}"
+    rm -f "$hv_dir/media"/*; hv_disk r 555 1000 990
+    a="$(hv_run)"
+    [ -z "$a" ] && ok "replica disk: a pool that is imported now is measured as a pool, not from its old record" \
+        || bad "replica disk: imported now" "alerty: $a"
+    # Nothing known is nothing said, and never a shell error: no numbers, half of them, zero, text.
+    rm -f "$hv_dir/media"/*; printf 'seen=1\n' > "$hv_dir/media/r.disk.1"; printf 'size=1000\n' > "$hv_dir/media/r.disk.2"
+    hv_disk r 3 0 0; hv_disk r 4 1000 'x[$(touch pwned)]'; printf 'size=10\nalloc=10\n' > "$hv_dir/media/r.disk.7.new.12"
+    a="$(cd "$hv_dir" && hv_run)"
+    if [ -z "$a" ] && [ ! -e "$hv_dir/pwned" ]; then ok "replica disk: a record without two numbers says nothing and runs nothing"
+    else bad "replica disk: a record without two numbers" "alerty: $a"; fi
+    rm -f "$hv_dir/media"/*
 
     # ---- THE PROBE ITSELF (advisory on PR #131) ---------------------------
     # The assertion directly above is what made these necessary: "a healthy host
@@ -3091,7 +3135,7 @@ esac')"
         && ok "probe control: when every probe answers and all is well, still nothing is emitted" \
         || bad "probe control: a healthy host stays silent" "alerty: $a"
 
-    rm -rf "$hv_dir"
+    rm -rf "$hv_dir"; unset MEDIA_STATE_DIR
 fi
 
 # ---------------------------------------------------------------------------
