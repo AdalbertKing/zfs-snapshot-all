@@ -13,6 +13,9 @@ export ZFS_CRON_SPOOL_DIRS=/nonexistent-spool SCHEDULE_CONF_GLOB=/nonexistent-co
 unset REPO_DIR CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT DIGEST_SCRIPT 2>/dev/null || :
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/locks"; export CRON_LOCK_DIR="$W/locks" CRON_INVENTORY_DIR="$W/locks" ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"
+# As deploy.sh and root's own publication leave it: a CI runner's install cannot make these.
+chmod 1755 "$W/locks"; for f in cron-inventory.lock jobs.root.names; do : > "$W/locks/$f"; done
+printf 'root\n' > "$W/locks/inventory.accounts"; chmod 0644 "$W"/locks/*
 ONLY="${1:-}"
 PASS=0; FAIL=0
 ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
