@@ -1,6 +1,6 @@
 # A10 -- a new replica module beside the old one (design, no code)
 
-Status: design for review. Owner's order 2026-12-30 ("Tak, napisz"). It authorises this text only;
+Status: accepted with changes by the Reviewer on 2026-12-30 (section 9); no code. Owner's order 2026-12-30 ("Tak, napisz"). It authorises this text only;
 every step in section 8 needs its own word. Earlier discussion: issue #1809.
 Facts about today's code are from `main` 2222f292, read, not run.
 
@@ -10,7 +10,7 @@ The replica exists for a fast copy of the data with a low risk of filling the re
 2026-12-30). The module is rewritten beside the old one, tried on one host at a time, and is easy to
 take back. Fewer settings and one path; no safety check is removed.
 
-Not in scope: the copy engine (`snapget.sh`), restore, relations between hosts.
+Not in scope: the copy engine (`snapget.sh`, except the tape switch of R4), restore, relations between hosts.
 
 ## 2. Decided by the Owner
 
@@ -181,10 +181,45 @@ Tests go to a new small suite of their own, not into `snapsend` or `zfsbackup`. 
 be measured after R1 and not promised: line shapes 9 to 1, parser of the section 366 lines and
 rendering 165 lines replaced. Until R5 the repository holds more code, not less.
 
-## 9. Questions to the Reviewer
+## 9. Acceptance criteria (Reviewer, 2026-12-30: accepted with changes)
 
-1. Is keeping the gate and today's config keys through R3 the right price for a cheap return?
-2. Is `--replica-full` sufficient for the guard, or must A9 step 1b come before R3?
-3. Is anything missing in the table of section 6?
-4. A mirror repeats a mass deletion made on the collector. I propose no brake, because after a month
-   in a drawer a large deletion is normal and cannot be told apart. Do you agree?
+Full text: issue #1809, comment 8218959331. It takes precedence over this summary.
+
+**The four answers:** the gate and today's keys stay through R3; `--replica-full` is enough for the
+guard if equivalence is shown; the tape table needs a wider audit; no mass-deletion brake.
+
+R1:
+
+1. One parser, one record. Compared in step 3 of a run and at a switch: config and account, sources,
+   target, scope, exclusions, disk identity, first copy, what stays, alarms, execution context.
+2. Edits are refused during any run, scheduled or on insert, also from an old installed cron line and
+   for a fixed target. A second run of the same replica is refused.
+3. A stale, partial, unreadable or failed run moves no "last good copy" and no swap date. A failed
+   `detach` is never an overall success.
+4. Clean-up on the disk only for the source that was copied successfully, with a known scope.
+5. A tape is protected at execution, not only in the switch command: a hand-edited config or an old
+   command must not reach the deleting path.
+6. Without `module = new` the crontab is byte-identical. Unsupported keys refuse, never fall through.
+7. The mirror deletes only on a complete list from the collector. Unreachable or partial is not
+   "deleted". The number of deletions goes to the log and the digest; the documentation says plainly
+   that a deletion on the collector propagates.
+
+R1 and R2, the guards: for every switched replica the line from `--replica-full` is compared with what
+the run really does (sources, scope, target, bookmark names, disks, copy and clean-up), for scheduled
+and on insert, fixed and removable, several sources, long lines, a renderer that fails. Unknown or
+different: the capacity guard deletes nothing and alarms; the growth guard reports partial coverage.
+If this cannot be shown, the pilot stops; the guards are not weakened.
+
+R2: two rotating disks and the return on real ZFS; both first copies of a mirror; own history,
+including `vacuum` with `second-oldest`.
+
+R4, the tape: every operation that can destroy or roll back on the target is audited, with children,
+exclusions, name conflicts and error handlers. A resume token must match the disk, scope and target.
+A real full disk in mid-stream, an interruption, an abort and a resume leave all earlier snapshots,
+compared by GUID, and a sample restores. The old bookmark is kept until the new copy is verified.
+The gap report states an interval without coverage; it does not claim that particular snapshots
+existed. Protection of a full tape, and its end when the disk is retired, are tested. The tape switch
+is the one exception to "engine not in scope".
+
+R5: the old module is not removed until the two unread hosts and every unsupported config are
+accounted for. The reduction is measured then.
