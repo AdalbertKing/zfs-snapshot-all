@@ -1,5 +1,5 @@
 #!/bin/bash
-# check-pool-capacity.sh v9 -- warns before a zpool, or a dataset with a refquota,
+# check-pool-capacity.sh v8 -- warns before a zpool, or a dataset with a refquota,
 # fills up. Catches slow exhaustion BEFORE it turns into a failed job.
 #
 # It reports through notify-fail.sh rather than mailing directly. Sending its
@@ -96,37 +96,6 @@ for pool in $POOLS; do
                       "Pula '${pool}' na ${HOST} jest zapelniona w ${cap}% (prog: ${THRESHOLD}%)."
             fi ;;
     esac
-done
-
-# DISKS OF A REMOVABLE REPLICA (#Z20261230-1). Such a pool is exported after every copy, so the
-# loop above never sees it. zfs-media-gate.sh writes its size and use down before the export, one
-# record per disk (<replica>.disk.<guid>, key=value, read as data; removed with the disk or the
-# replica). A disk whose pool is imported now was measured above. A record without both numbers is
-# a disk not copied to since they are recorded: nothing is known, nothing is said.
-MEDIA_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
-HERE=" $(zpool list -H -o guid 2>/dev/null | tr '\n' ' ') "
-for f in "$MEDIA_DIR"/*.disk.*; do
-    [ -f "$f" ] || continue
-    guid="${f##*.disk.}"; label="${f##*/}"; label="${label%.disk.*}"
-    case "$guid" in ''|*[!0-9]*) continue ;; esac
-    case "$HERE" in *" $guid "*) continue ;; esac
-    if [ ! -r "$f" ]; then
-        alert "nie odczytano zapisu dysku repliki '${label}' na ${HOST}" \
-              "Pliku ${f} nie da sie odczytac, wiec zapelnienie tego dysku NIE zostalo sprawdzone."
-        continue
-    fi
-    # shellcheck disable=SC2046  # three words, each a number or "-"
-    set -- $(awk -F= '$1 == "size" || $1 == "alloc" || $1 == "seen" { v[$1] = ($2 ~ /^[0-9]+$/) ? $2 : "-" }
-        END { n = split("size alloc seen", k, " "); for (i = 1; i <= n; i++) printf "%s ", (k[i] in v) ? v[k[i]] : "-" }' "$f")
-    case "$1$2" in *-*|'') continue ;; esac
-    [ "$1" -gt 0 ] || continue
-    pct=$(( $2 * 100 / $1 ))
-    [ "$pct" -ge "$THRESHOLD" ] || continue
-    when="nieznana"; [ "$3" = - ] || when=$(date -d "@$3" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$3")
-    model=$(sed -n 's/^model=//p' "$f" | tail -n 1 | tr -d '\000-\037')
-    alert "dysk repliki '${label}' na ${HOST}: ${pct}%" \
-          "Wymienny dysk repliki '${label}' (${model:-model nieznany}, ID ${guid}) na ${HOST} byl zapelniony w ${pct}% (prog: ${THRESHOLD}%), gdy byl ostatnio podlaczony: ${when}.
-Gdy sie zapelni, kolejne kopie na ten dysk sie nie powioda."
 done
 
 # IMPORTANT: compare against 'referenced', not 'used' -- 'used' includes all
