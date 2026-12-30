@@ -2469,7 +2469,8 @@ installed run this and which commands change it.
 
 **Rule.** R2, R12. A lock counts only when every party takes it: list the starters (also lines already
 in a crontab, also of the older version) and the changers (also the editor, the removal, the restart),
-one row each. A new suite gets its own state directories and runs once as a plain user before CI.
+one row each. A new suite gets its own state and lock directories and runs once as a plain user before
+CI. (Round 2 repeated the second half: a new section without its own `LOCKDIR`, red in CI again.)
 
 ### E199 — a count taken from the wrong thing, and no fixture of the shape (2026-12-30, R12; R23 questions 1 and 4)
 
