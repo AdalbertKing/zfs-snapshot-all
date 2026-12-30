@@ -37,6 +37,7 @@
 !cron2conf.sh
 !clean-relationships.sh
 !zfs-media-gate.sh
+!zfs-replica.sh
 !lib-cron.sh
 !lib-scope.sh
 !zfs-job.sh

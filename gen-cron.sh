@@ -1872,7 +1872,7 @@ _allow_fields relation  tiers gfs $RELATION_ENGINE_FIELDS
 #   * and there are N of them, which is the whole point.
 #
 # The name in the header is just a label -- it names the medium, not a dataset.
-_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum first_copy rotate_every rotate_beep
+_allow_fields replica  source dst schedule prefix passive notify media recursive flags history monitor_warn monitor_crit monitor media_guids on_insert keep raw vacuum first_copy rotate_every rotate_beep module
 _allow_fields excluded  keep
 # [snaponly:<[user@]host:dataset>] (REV-20261017-152 round 1): snapshots on a
 # REMOTE source, taken from here by `snapget.sh -s`, with NO copy anywhere. The
@@ -2518,6 +2518,7 @@ build_entities() {
     declare -ga GFS_PRUNE_SEC_ENTITIES=()
     declare -ga BOOKMARK_PRUNE_ENTITIES=()
     declare -ga REPLICA_ENTITIES=()
+    declare -gA REPLICA_NEW=()
     declare -ga MONITOR_ENTITIES=()
     declare -ga PASSIVE_MONITOR_ENTITIES=()   # #D10.5: a passive source's monitor, kept only without a monitored copy
     declare -gA MONITOR_COPY_KEYS=()   # #D10.5: pair_label<SEP>pattern monitored on a [prune:] copy
@@ -3772,6 +3773,26 @@ build_replica_section() {
             flags="${flags:+$flags }-w" ;;
         ''|no|0|false) ;;
         *) die "[replica:$name]: raw='$rraw' -- expected yes or no" ;;
+    esac
+
+
+    # module = new (design A10): this replica is run by zfs-replica.sh. It takes only what the
+    # new module knows; anything else is refused here, never run in some other way.
+    local module; resolve_field_v module module "$sec" "" "" || module=""
+    case "$module" in
+        ''|old) ;;
+        new)
+            local _why=""
+            [ "$passive" = 1 ] || _why="it makes its own snapshots (prefix); the new module copies the ones already there (passive = yes)"
+            [ "$recursive" = 1 ] || _why="recursive is not 'yes'; for the same scope say recursive = yes and leave the children out: flags = -X ^<source>/"
+            case " $hist_flags " in *" -T "*) _why="history = auto:N; say all or newest" ;; esac
+            local _fl; for _fl in $(flags_opt_letters "$flags"); do
+                case "$_fl" in X|E|w) ;; *) _why="flags carry -$_fl; it takes only -X and -E (and raw = yes)" ;; esac
+            done
+            case " $flags" in *" --"*) _why="flags carry a long option; it takes only -X and -E (and raw = yes)" ;; esac
+            [ -z "$_why" ] || die "[replica:$name]: module = new, but $_why. Change it, or put the replica back on the old module: zfs-backup.sh replica-module $name old"
+            REPLICA_NEW[$name]=1 ;;
+        *) die "[replica:$name]: module='$module' -- expected new or old (the default)" ;;
     esac
 
     REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${prefix}${SEP}${notify}${SEP}${media}${SEP}${recursive}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${passive}${SEP}${guids}${SEP}${on_insert}${SEP}${keep}${SEP}${vacuum}${SEP}${rotate}${SEP}${rnotify}${SEP}${rbroken}${SEP}${beep}")
@@ -5239,6 +5260,7 @@ emit_replicas() {
                 cmd="$(sh_subshell "$cmd; exit \$m")"
             fi
         fi
+        if [ "$REPLICA_RECORD" = "$name" ]; then replica_record; return 0; fi
         # OVER CRON'S LIMIT: THE LINE NAMES THE REPLICA, NOT ITS COMMAND (W11).
         # The source list rides in a replica's line three times (attach, the
         # loop, detach), so its length grows with the sources: ten of them on
@@ -5250,7 +5272,9 @@ emit_replicas() {
         if [ "$REPLICA_FULL" -eq 0 ]; then
             local _full; _full="$(job_cron_line "* * * * *" "$cmd" "$notify")"
             _full="${_full#"* * * * * "}"
-            if [ "$(cron_cmd_bytes "$_full")" -gt "$CRON_CMD_MAX" ]; then
+            # The new module has only this form; --replica-full still gives the full line, which is
+            # what the guards read and what it must do (zfs-backup.sh replica-module compares).
+            if [ -n "${REPLICA_NEW[$name]:-}" ] || [ "$(cron_cmd_bytes "$_full")" -gt "$CRON_CMD_MAX" ]; then
                 cmd="$REPO_DIR/zfs-backup.sh run-replicas --name=$name --inner"
             fi
         fi
@@ -5305,6 +5329,41 @@ emit_replicas() {
             MONITOR_LINES+=("$MONITOR_SCHEDULE_DEFAULT d=\$($mcmd 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$rnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$rbroken\" \"\$d\" 2>>$CRON_LOG")
         fi
     done
+}
+
+# One run of a replica on the new module, for zfs-replica.sh (which says what each fact is), from
+# emit_replicas' own variables. Facts it only compares between two reads are here too: an edit of
+# any of them between the two is a different replica.
+replica_record() {
+    local s t w _prev=7
+    [ -n "${REPLICA_NEW[$name]:-}" ] || die "--replica-record: the replica '$name' is on the old module (no module = new in its section)"
+    printf 'account\t%s\nbin\t%s\ndst\t%s\nmedia\t%s\nguids\t%s\nrecursive\t%s\n' "$(id -un)" "$REPO_DIR" "$dst" "${media:-fixed}" "$guids" "$recursive"
+    printf 'schedule\t%s\non_insert\t%s\nnotify\t%s\nmonitor\t%s %s\nrotate\t%s %s\n' "$schedule" "$on_insert" "$notify" "$mwarn" "$mcrit" "$rotate" "$beep"
+    for s in "${srcs[@]}"; do printf 'source\t%s\t%s\n' "$s" "$lp$s"; done
+    printf 'option\t-e\n'
+    [ -n "$vacuum" ] || printf 'option\t-M\n'
+    [ "$recursive" = 1 ] && printf 'option\t-R\n'
+    local -a words=(); read -r -d '' -a words <<< "$hist $flags" || true
+    for w in "${words[@]+"${words[@]}"}"; do printf 'option\t%s\n' "$w"; done
+    if [ -n "$vacuum" ]; then
+        for t in $vacuum; do
+            if [ "${t%:*}" = prev_ ]; then _prev="${t##*:}"; else printf 'prune\t%s\t%s\n' "${t%:*}" "${t##*:}"; fi
+        done
+        printf 'prune\tprev_\t%s\n' "$_prev"
+    fi
+    # A [prune-bookmarks:] that can delete the bookmark a disk of this replica comes back by.
+    local b scope pattern _g rec pf
+    for b in "${BOOKMARK_PRUNE_ENTITIES[@]+"${BOOKMARK_PRUNE_ENTITIES[@]}"}"; do
+        IFS="$SEP" read -r scope pattern _g _g _g rec _g _g <<< "$b"
+        for s in "${srcs[@]}"; do
+            case "$scope" in "$s"|"$s"/*) ;; *) [ "$rec" = 1 ] || continue; case "$s" in "$scope"/*) ;; *) continue ;; esac ;; esac
+            for pf in med- tgt-; do
+                case "$pf" in "$pattern"*) ;; *) case "$pattern" in "$pf"*) ;; *) continue ;; esac ;; esac
+                printf 'anchor_prune\t%s\t%s\n' "$pf" "$scope"
+            done
+        done
+    done
+    printf 'end\n'
 }
 
 # The job list of one replica line, from emit_replicas' own variables: per source the copy, then
@@ -5912,6 +5971,7 @@ INSTALL=0
 UNINSTALL=0
 MIGRATE=0
 REPLICA_FULL=0
+REPLICA_RECORD=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -5934,6 +5994,9 @@ while [ $# -gt 0 ]; do
         # what `zfs-backup.sh run-replicas` renders to find the command it runs
         # (W11, see emit_replicas). Never with --install: refused below.
         --replica-full) REPLICA_FULL=1; shift ;;
+        # What one run of a replica on the new module does, as data, and nothing else on stdout:
+        # read by zfs-replica.sh (design A10). See replica_record.
+        --replica-record=?*) REPLICA_RECORD="${1#*=}"; shift ;;
         # The same render as data, into FILE (A9, see jl); the block still goes to stdout.
         --job-list=?*) JOB_LIST="${1#*=}"; shift ;;
         # Undocumented, and deliberately so: it renders a PRE-v4.27 config as
@@ -5968,6 +6031,8 @@ done
     && die "--internal-legacy-render cannot be combined with --install: it renders a config shape this version refuses, and must never reach a crontab"
 [ "$REPLICA_FULL" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
     && die "--replica-full cannot be combined with --install: its replica lines may be over cron's 998-byte limit -- it is what run-replicas reads, never a crontab"
+[ -n "$REPLICA_RECORD" ] && [ "$((INSTALL + UNINSTALL + MIGRATE + RECONCILE))" -gt 0 ] \
+    && die "--replica-record describes one replica -- it cannot be combined with --install, --uninstall, --migrate-recursion or --reconcile"
 [ -n "$JOB_LIST" ] && [ "$((INSTALL + UNINSTALL + MIGRATE + RECONCILE))" -gt 0 ] \
     && die "--job-list describes a rendered block -- it cannot be combined with --install, --uninstall, --migrate-recursion or --reconcile"
 [ "$MIGRATE" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
@@ -6390,6 +6455,11 @@ emit_inline_prune
 emit_prune_sections
 emit_gfs_prune_sections
 emit_bookmark_prune
+if [ -n "$REPLICA_RECORD" ]; then
+    _rr=$(emit_replicas) || exit 1
+    case "$_rr" in *$'\nend') printf '%s\n' "$_rr"; exit 0 ;; esac
+    die "--replica-record: no replica '$REPLICA_RECORD' in $CONFIG"
+fi
 emit_replicas
 emit_monitor
 
