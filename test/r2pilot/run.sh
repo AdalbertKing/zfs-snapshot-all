@@ -13,8 +13,8 @@
 # copy of each file (a.0, b.0); every section starts from those.
 # The crontab, the configs, the state and the logs are the scenario's own.
 #
-# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|insert|multi|faults|pull|after]
-# By default the first seven, in turn. `pull` takes the disk out in the middle of a copy and is meant
+# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|insert|multi|late|faults|pull|after]
+# By default the first eight, in turn. `pull` takes the disk out in the middle of a copy and is meant
 # to be followed by a restart of the host; `after`, run after the restart, continues from there.
 set -u
 ONLY="${1:-${SUITE_ONLY:-}}"
@@ -24,7 +24,7 @@ ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" | sed 's/^/     /' | head -25; FAIL=$((FAIL+1)); }
 eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want: $2" "got:  $3"; fi; }
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
-case "$ONLY" in ""|mirror|second|own|both|insert|multi|faults|pull|after) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
+case "$ONLY" in ""|mirror|second|own|both|insert|multi|late|faults|pull|after) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
 [ "$(id -u)" = 0 ] && [ -f "$D/a" ] && [ -f "$D/b" ] && zfs list r2src >/dev/null 2>&1 \
     || { echo "SKIP: no r2src pool or no disks in $D -- nothing was tested"; exit 3; }
 zpool list r2usb >/dev/null 2>&1 && { echo "refusing: r2usb is imported"; exit 2; }
@@ -69,7 +69,7 @@ N=0; S2=""; TURN=0; HOW=""; MULTI=0
 # S, and with MULTI=1 a second source S2 beside it; each has a child.
 source_new() {
     local d; N=$((N+1)); S="r2src/s$$_$N"; S2=""; [ "${MULTI:-0}" = 0 ] || S2="${S}x"
-    for d in "$S" $S2; do zfs create "$d" && zfs create "$d/kid" || exit 2; done
+    for d in "$S" $S2; do zfs create "$d" && { [ "$T" = late ] || zfs create "$d/kid"; } || exit 2; done
 }
 data() { dd if=/dev/urandom of="/$1/$2" bs=1M count="$3" status=none || exit 2; }     # <dataset> <file> <MB>
 snap() { local n d; for n in "$@"; do for d in "$S" $S2; do data "$d" "f$RANDOM" 1; data "$d/kid" f 2; zfs snapshot -r "$d@$n" || exit 2; done; sleep 1.1; done; }
@@ -103,7 +103,7 @@ look() {   # -> $W/see.old, $W/see.new: dataset, snapshot, guid; $W/ds.*: guid o
     zpool list r2usb >/dev/null 2>&1 || { bad "$T: the disk cannot be read" "$(cat "$W/look.out")"; return 1; }
     for r in old new; do
         zfs list -H -r -t snapshot -o name,guid "r2usb/r$r" 2>/dev/null | sed "s,^r2usb/r$r/,," | LC_ALL=C sort > "$W/see.$r"
-        zfs list -H -r -t filesystem -o name,guid "r2usb/r$r" 2>/dev/null | sed "s,^r2usb/r$r,," > "$W/ds.$r"
+        zfs list -H -r -t filesystem,volume -o name,guid "r2usb/r$r" 2>/dev/null | sed "s,^r2usb/r$r,," > "$W/ds.$r"
     done
     bash "$REPO/zfs-media-gate.sh" detach r2usb look --engine-rc 1 >> "$W/look.out" 2>&1
     ! zpool list r2usb >/dev/null 2>&1 || bad "$T: the disk was not put away" "$(tail -3 "$W/look.out")"
@@ -189,6 +189,48 @@ look; for r in old new; do
 done; unplug
 zfs rename "$s2.away" "$s2" || exit 2; S2="$s2"; rm -f "$W/keep.b"; snap automated_daily_11; turn b "the missing source is back" insert
 MULTI=0
+fi
+
+# A disk that stayed away far longer than its turn (#M3). The source is itself a copy, received the way
+# Proxmox storage replication does it (ZFSPoolPlugin volume_export / volume_import: send -RpvU, recv -F),
+# so a snapshot deleted at the origin goes from the source with the next replication.
+# Time is not what breaks a chain, deleted snapshots and bookmarks are: they are deleted here at once.
+if want late; then
+T=late; TURN=0; LAST=""; rm -f "$W"/keep.*
+OPT="\tflags = -E __replicate_ -E vzdump -E __migration__\n"; setup "$OPT"; switch new
+on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+O="$S.origin"; zfs create "$O" && zfs create "$O/fs" && zfs create -s -V 64M "$O/vol" || exit 2; udevadm settle
+osnap() { local n; for n in "$@"; do data "$O/fs" f 2; dd if=/dev/urandom of="/dev/zvol/$O/vol" bs=1M count=2 conv=notrunc,fsync status=none || exit 2; zfs snapshot "$O/fs@$n" "$O/vol@$n" || exit 2; sleep 1.1; done; }
+# Unlike Proxmox, the earlier __replicate_ snapshots stay; the replica leaves them out by its flags.
+pvesr() {
+    local v n; R=$((${R:-0}+1)); n="__replicate_100-0_$(date +%s)$R""__"
+    for v in fs vol; do
+        zfs snapshot "$O/$v@$n" || exit 2
+        zfs send -RpU ${LAST:+-I "$LAST"} -- "$O/$v@$n" | zfs recv -F -x encryption -- "$S/$v" || { bad "$T: the emulated replication"; exit 2; }
+    done; LAST="$n"; udevadm settle
+}
+odrop() { bash "$REPO/delsnaps.sh" -R "$O" "$1" "-M$2" > "$W/drop.out" 2>&1 || bad "$T: the origin's prune ($1)" "$(cat "$W/drop.out")"; }
+marks() { zfs list -H -r -t bookmark -o name "$S" | grep -c "#$1"; }
+# One turn of the other disk: new snapshots, the origin keeps one of each kind, replication, and every
+# bookmark that the clean-up would once remove goes now.
+passes() { osnap "automated_weekly_$1" "automated_daily_$1"; odrop automated_weekly 1; odrop automated_daily 1; pvesr
+           turn "$2" "turn $1, the other disk away"; bash "$REPO/delsnaps.sh" -B -R "$S" tgt- -h0 > "$W/b.out" 2>&1 || bad "$T: the bookmark clean-up" "$(tail -5 "$W/b.out")"; }
+shared() { zfs list -H -r -t snapshot -o guid "$S" | sort > "$W/s.guids"; cut -f2 "$W/on.$1" | sort | comm -12 - "$W/s.guids" | wc -l; }
+osnap automated_weekly_1 automated_daily_1; pvesr; turn a "first copy"; cp "$W/see.new" "$W/on.a"
+osnap automated_daily_2; pvesr; turn b "first copy"
+for i in 3 4 5 6; do passes $i b; done; cp "$W/see.new" "$W/on.b"
+eq "$T: disk a and the source share no snapshot any more" 0 "$(shared a)"; echo "NOTE $T: anchors on the source: med- $(marks med-), tgt- $(marks tgt-)"
+osnap automated_daily_7; pvesr; turn a "back after four turns away"
+eq "$T: ...what it held is still there" "" "$(LC_ALL=C comm -23 "$W/on.a" "$W/see.new")"
+# The same for b, and then its anchors are taken away on purpose: what the operator sees.
+for i in 8 9; do passes $i a; done; eq "$T: disk b and the source share no snapshot any more" 0 "$(shared b)"
+m0=$(marks med-); bash "$REPO/delsnaps.sh" -B -R "$S" med- -h0 > "$W/b.out" 2>&1
+echo "NOTE $T: a clean-up aimed at med-: $m0 anchors before, $(marks med-) after; $(tail -1 "$W/b.out" | cut -c1-160)"
+S0=$(stat -c %y "$W/state/new.current"); plug b
+for r in old new; do
+    run $r; echo "NOTE $T: disk b after it, $r: rc $RC; $(head -1 "$W/alarms" | cut -c1-200)"; grep -a -i 'common\|full copy\|lineage' "$W/cron.log" | head -3 | cut -c1-260 | sed 's/^/     /'
+    if [ "$RC" = 0 ] || [ -s "$W/alarms" ]; then ok "$T: disk b after it, $r: copied, or an alarm"; else bad "$T: disk b after it, $r: rc $RC in silence" "$(tail -8 "$W/cron.log")"; fi
+done; look; eq "$T: ...nothing it held is lost" "" "$(LC_ALL=C comm -23 "$W/on.b" "$W/see.new")"; unplug
 fi
 
 if want faults; then
