@@ -12,6 +12,7 @@ when they change how the tool is used.
   target, host, recursion, retention scope, a removable replica's disks. The cron block is unchanged.
 - `capacity-guard.sh --compare` and `growth-guard.sh --compare` print whether the facts each guard reads
   from the job lines today equal that list. They delete nothing, send nothing and take no lock.
+- FILE is written only when it is new, empty or an older list: never over the config or another file.
 - Nothing uses the list to decide yet. Both guards work as in 1.0.83.
 
 ## [1.0.83] — 2026-12-29
