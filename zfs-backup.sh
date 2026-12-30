@@ -10149,9 +10149,10 @@ cmd_replica_module() {
     fi
 
     if [ "$to" = new ]; then
-        # shellcheck disable=SC2254
-        case "$config" in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}) ;; *)
-            die "replica-module: $config is not one of ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}, where the bookmark prune and the jobs look for replicas on the new module. Nothing was changed." ;; esac
+        # As they read it: the pattern is expanded, since in a `case` its `*` would match a '/' too.
+        local _f _in=0
+        for _f in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do [ ! -r "$_f" ] || [ ! "$_f" -ef "$config" ] || _in=1; done
+        [ "$_in" -eq 1 ] || die "replica-module: $config is not one of ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}, where the bookmark prune and the jobs look for replicas on the new module. Nothing was changed."
     fi
     cand=$(mktemp) || die "mktemp failed"
     chmod 0644 "$cand" 2>/dev/null || :

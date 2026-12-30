@@ -286,11 +286,15 @@ if [ "$_tree" = 1 ] && [ -d "$PVE_NODES" ] && [ -n "$want" ]; then
 fi
 
 # replicas_on_new_module: does any config of this host hand a replica to the new module (A10)?
-# rc 0 = none, 1 = at least one, 2 = not known. Only a config that was read says "none". The same
+# rc 0 = none, 1 = at least one, 2 = not known. Only a config that was read says "none"; a missing
+# directory says it only on a host that never used that module (the file replica-module). The same
 # text is in zfs-job.sh and delsnaps.sh, each of which runs without the other (test/replica).
 replicas_on_new_module() {
     local g="${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}" f rc
-    [ -e "${g%/*}" ] || return 0
+    if [ ! -e "${g%/*}" ]; then
+        [ ! -L "${g%/*}" ] && [ ! -e "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/replica-module" ] && return 0
+        return 2
+    fi
     [ -r "${g%/*}" ] && [ -x "${g%/*}" ] || return 2
     for f in $g; do
         [ -e "$f" ] || [ -L "$f" ] || continue
