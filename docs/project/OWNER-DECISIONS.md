@@ -1294,3 +1294,7 @@ Recenzent przyjął projekt A10 ze zmianami. Słowo właściciela 30.12: „Tak,
 ## 2026-12-30 -- zdalne sprzątanie zakładek znika (REV-20261230-B51)
 
 Kierunek właściciela 30.12: „naczelny kierunek to nie komplikowac kodu i wariantów. lepiej zrezygnować z opcji niż mamy grzęznąć w gąszcz nowych zalezności”. Na pytanie, czy usunąć zdalne sprzątanie zakładek po sprawdzeniu ustawień serwerów (tylko odczyt): „Tak, usuń”. `delsnaps.sh -B` i `[prune-bookmarks:]` działają tylko na własnym hoście; zdalne czyszczenie migawek zostaje. Odczyt 30.12: na 8 hostach produkcyjnych żadna konfiguracja w `/etc/zfs-snapshot-all` nie ma zdalnego `[prune-bookmarks:]`; dwa kolejne hosty nieodczytane (klucz hosta nie do potwierdzenia).
+
+## 2026-12-30 -- wydanie 1.0.86 (REV-20261230-B51)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 30.12 („Tak, zacznij”). APPROVED na `main`: B51 runda 4 (#1871). Wydanie niesie nowy moduł replik, wyłączony, dopóki ktoś nie przełączy repliki, oraz usunięcie czyszczenia zakładek na innym hoście („Tak, usuń”). Żadna replika nie jest przełączana. Krok R2 (próba w labie z prawdziwymi dyskami) i dalsze: osobne słowo. Wdrożenie na produkcję: cron aktualizacji hostów.

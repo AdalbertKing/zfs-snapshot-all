@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.86] — 2026-12-30
+
 ### A new replica module beside the old one (design A10, step R1)
 
 - `zfs-backup.sh replica-module NAME [new|old]` chooses, for one replica, which module runs it. Nothing
