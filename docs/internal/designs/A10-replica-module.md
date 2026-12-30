@@ -86,8 +86,8 @@ digest keep working.
 An edit that changes sources, target, disks or type of a running replica is refused until the run
 ends. The gate's hold already refuses while a copy runs, but today only the withdrawal of a disk
 takes it; other edits do not. In R1 the exclusion is a lock in `zfs-job.sh`, which every replica line
-passes: a run of either module holds it shared, a switch, an edit or a removal holds it exclusive. The
-state file `<name>.module` tells `zfs-job.sh` that a line of the old module came too late (B51 F1).
+passes: a run of either module holds it shared, a switch, an edit or a removal holds it exclusive. A late
+line of the old module is recognised from the installed config (`B51-one-authority.md`).
 
 **The gate stays** (`zfs-media-gate.sh`: import, export, lock, hold, disk identity) with its state
 files. Both modules then share the disk, the anchors and the state, and that is what makes the
@@ -130,8 +130,8 @@ families. This path exists for `-R`, the only recursion a replica uses
 Rules, for every type on the new module:
 
 1. No scheduled job may delete the bookmark of a listed disk, however long it is away. `delsnaps.sh -B`
-   itself keeps it, by the same state file: exact by name, so it holds for a job already installed, added
-   later or started by hand on this host, and no other job is touched (B51 F2). A `-B` from another host does not see it. The config is not refused, which would stop the
+   itself keeps it, read from the configs of the host: exact by name, so it holds for a job already installed, added
+   later or started by hand, and no other job is touched (B51 F2). A `-B` for another host is refused. The config is not refused, which would stop the
    other jobs.
 2. Being away is normal for a tape: no age alarm unless the operator sets one. Status shows the date
    of the last copy; the swap reminder stays a setting.

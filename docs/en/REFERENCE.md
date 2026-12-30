@@ -313,9 +313,14 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   bookmarks. The switch first proves that both make the same calls. The new module takes passive,
   recursive replicas only (mirror, or own history through `vacuum`), reads the config again after the
   disk is attached (changed = nothing copied, rc 75), and refuses a switch, an edit, a restart or a removal while
-  the replica runs; a line of the old module left in a crontab copies nothing (an alert says why). Its
-  `notify` text, if it has one, must not be another replica's. `delsnaps.sh -B` never deletes the bookmark a
-  listed disk of such a replica comes back by, whatever its age (run on this host; a `-B` from another host does not know it).
+  the replica runs. Once a host has used the new module, a line of the old one runs only if the installed
+  config still gives exactly that line for a replica on the old module; otherwise it copies nothing (an alert says why). The
+  replicas of such a host may not share a `notify` text. `delsnaps.sh -B` never deletes the bookmark a
+  listed disk of such a replica comes back by, whatever its age; it reads that from the configs of this
+  host, `/etc/zfs-snapshot-all/jobs.*.conf`, and deletes nothing when one of them cannot be read. A config
+  with such a replica is installed by `zfs-backup.sh` only: a config changed with a plain editor is not
+  protected by these locks, and `gen-cron.sh --install` refuses it. Before the first switch on a host, wait for the
+  jobs started by an older package to end, and make sure no other host still prunes this one's bookmarks.
 - **Copies that no source feeds any more are named, never removed.** When a source leaves the
   replica or a dataset leaves the source, its copy stays on the medium. `replica-orphans NAME`,
   `list-replicas`, the F6 panel ("No source") and the daily report list such copies with their size
@@ -1258,7 +1263,7 @@ A header is always `[type:name]`, split on the first `:`, except `[defaults]`.
 | `[snaponly:<[user@]host:dataset>]` | Snapshots on a remote source, taken by `snapget.sh -s`, nothing copied. The section name is the source. Tiers come from `use_template`; `pair_label` is required; also `recursive`, `notify`, `notify_raw`, `ssh_flags`. A target, engine flags or target-side prune fields are refused. The source's retention is a `[prune:<scope>]` with `side = source` |
 | `[replica:<name>]` | Another copy of a dataset this host already holds, usually onto a removable disk. `source` (datasets, comma list; always local, a name holding `:` too, e.g. `tank/data:part`), `dst` (a base dataset on the medium, never a pool root and never remote), `schedule`, `prefix` or `passive = yes`, `media = removable`, `media_guids`, `on_insert`, `recursive`, `keep`, `vacuum`, `first_copy` (`newest` by default, or `second-oldest`; needs `passive = yes`), `history`, `raw`, `flags`, `notify`, and `monitor`/`monitor_warn`/`monitor_crit`. The name only labels the medium; a source may have several replicas |
 | `[excluded:<prefix>]` | How many of the **newest** snapshots carrying a Proxmox-reserved prefix to protect, per dataset: `keep = <N>` or `keep = all`. Emits `-P` onto every snapshot-prune line |
-| `[prune-bookmarks:<scope>]` | Age-based cleanup of orphaned bookmarks: `schedule`, `age` (raw `delsnaps.sh` age flags, required), `pattern` (default `tgt-`), `recursive`, `ssh_flags` for a remote scope, `notify` |
+| `[prune-bookmarks:<scope>]` | Age-based cleanup of orphaned bookmarks: `schedule`, `age` (raw `delsnaps.sh` age flags, required), `pattern` (default `tgt-`), `recursive`, `notify`. The scope is on this host: a remote one is refused, and so is `delsnaps.sh -B` for another host |
 
 The monitor lines of a tier run on `monitor_schedule` (default `*/15 * * * *`). The monitors of one
 remote peer do not all start in the same second: a remote `*/N` line takes the next minute of its
@@ -1275,7 +1280,7 @@ than that tier's longest gap between runs (the generator walks a real calendar o
 `send_schedule`: weekly is 7 days, monthly 31, Monday to Friday 72 hours); a threshold at or below
 it alarms on a healthy job every cycle and is refused.
 
-**`ssh_flags = <-p/-k/-c/-K/-O only>`** gives a `[prune:]` or `[prune-bookmarks:]` section's remote
+**`ssh_flags = <-p/-k/-c/-K/-O only>`** gives a `[prune:]` section's remote
 scope `delsnaps.sh`'s ssh options (port, known_hosts, cipher, private key, extra `-o`). It is
 deliberately narrow: `-R`/`-F`/`-B`/`-n` are rejected because they have their own field
 (`recursive=`/`clear_cut=`) or section type (`-B` is what `[prune-bookmarks:]` is). Each option takes
@@ -1285,8 +1290,7 @@ these ssh options (any letter case): `HostKeyAlias`, `GlobalKnownHostsFile=/dev/
 the first value, so anything else could switch off the pinned host-key check or run a command
 (`StrictHostKeyChecking`, `ProxyCommand`, ...); the engines' own `-O` on the command line is not
 limited. On a scope with
-no `:` it is a warning, not a rejection. The use for `[prune-bookmarks:]`: a `snapget.sh` pull's
-bookmarks accumulate on the *remote* source, so cleaning one up needs to reach that host. Two
+no `:` it is a warning, not a rejection. Two
 remote scopes that share schedule, pattern, age and recursion but have different `ssh_flags` do
 **not** merge into one line.
 
