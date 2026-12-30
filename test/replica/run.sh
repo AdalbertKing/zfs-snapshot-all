@@ -457,6 +457,17 @@ eq "race: a copy under a label no config has any more: no first switch" "1 usb1:
 conf "$K\tflags = -X ^tank/a/x\$,.*tmp\n"; zb gencron_as_target -c "$C" --install >/dev/null; : > "$W/state/replica-module"
 OLD=$(line); job "$OLD"; eq "race: an old line with an exclusion list still runs" "0 1 1" "$? $(copies) $(grep -cF 'x\$' <<< "$OLD")"
 rm -f "$W/state/replica-module"; start
+# An account's own cron: its crontab names the config, its own checkout renders it, no runuser.
+mkdir -p "$W/home"; ln -sfn "$REPO" "$W/home/zfs-snapshot-all"; start; sed "s/^# Source: .*jobs/# Source: ${W//\//\\/}\/jobs/" "$W/tabs/$(id -un)" > "$W/tabs/acct"
+acct() { PATH="$W/path:$PATH" MEDIA_STATE_DIR="$W/state" bash -c '
+    source "$1/zfs-backup.sh"; shift; H="$1"; shift; f="$1"; shift
+    id() { case "$1" in -un) echo acct ;; *) echo 1000 ;; esac; }
+    getent() { echo "acct:x:1000:1000::$H:/bin/bash"; }; runuser() { return 1; }
+    "$f" "$@"' _ "$REPO" "$W/home" "$@" 2>&1; }
+l=$(REPO_DIR="$W/home/zfs-snapshot-all" bash "$REPO/gen-cron.sh" -c "$C" --replica-full 2>/dev/null | grep -F 'replica copy (kopia)' | head -1); l="${l#* -- }"
+if [[ "$l" == "/bin/sh -c '"* ]]; then l="${l#*\'}"; set -- /bin/sh -c "${l%\'}"; else eval "set -- $l"; fi
+o=$(acct cmd_run_replicas --line-ok "h replica copy (kopia)" "$@"); eq "race: an account's own line is checked against the account's config" "0 " "$? $o"
+o=$(acct cmd_run_replicas --line-ok "h replica copy (kopia)" /bin/true); has "race: ...another command under its label is not its line" "1 this line is not in the installed config any more ($W/jobs.h.conf)" "$? $o"
 # Only zfs-backup.sh installs such a config, and only from where the others look for it.
 zb cmd_replica_module usb1 new --install --yes >/dev/null
 o=$(PATH="$W/path:$PATH" gen --install 2>&1); rc=$?; has "race: gen-cron --install by hand is refused" "installed by zfs-backup.sh only" "$rc $o"

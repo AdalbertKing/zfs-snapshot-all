@@ -6594,7 +6594,9 @@ gencron_as_target_run() {   # <args...>
     )
     # The foreign-protection report (REV-20261024-174) travels to the account's gen-cron.
     [ -n "${GEN_CRON_FOREIGN_REPORT:-}" ] && envv+=("GEN_CRON_FOREIGN_REPORT=$GEN_CRON_FOREIGN_REPORT")
-    if command -v runuser >/dev/null 2>&1; then
+    if [ "$(id -un)" = "$u" ]; then      # the account itself, from its own cron: runuser is for root only
+        env "${envv[@]}" bash "$account_gencron" "$@"
+    elif command -v runuser >/dev/null 2>&1; then
         runuser --user "$u" -- env "${envv[@]}" bash "$account_gencron" "$@"
     else
         # su has no argv-passing form, so every argument is quoted explicitly.
@@ -6608,7 +6610,8 @@ gencron_as_target_run() {   # <args...>
 # `test -r` AS the account. Modes alone cannot answer it: group membership,
 # ACLs and every parent directory on the path all get a vote.
 runuser_test_r() {   # <user> <path>
-    if command -v runuser >/dev/null 2>&1; then
+    if [ "$(id -un)" = "$1" ]; then test -r "$2"
+    elif command -v runuser >/dev/null 2>&1; then
         runuser --user "$1" -- test -r "$2"
     else
         su -s /bin/bash "$1" -c "$(printf '%q ' test -r "$2")"
@@ -7714,7 +7717,7 @@ replica_line_name() {
 
 cmd_run_replicas() {
     local config="" only="" oninsert=0 inner=0 device="" a ins_label="" ins_guid="" ins_known=0
-    # The account that runs the line, whatever this shell inherited.
+    # cron runs an account's lines as that account, and only its own config is meant.
     local -a line_ok=(); [ "${1:-}" != --line-ok ] || { shift; line_ok=("$@"); set --; LOCAL_USER="$(id -un)"; }
     for a in "$@"; do
         case "$a" in
@@ -7730,7 +7733,7 @@ cmd_run_replicas() {
             # W11: called FROM a replica's cron line that was over cron's limit.
             # The outer zfs-job already logs and notifies, so run only the
             # command inside the wrapper and hand back its rc.
-            --inner)    inner=1 ;;
+            --inner)    inner=1; [ "$(id -u)" -eq 0 ] || LOCAL_USER="$(id -un)" ;;
             -*)         die "run-replicas: unknown option '$a'" ;;
             *)          die "run-replicas: takes no positional arguments" ;;
         esac
