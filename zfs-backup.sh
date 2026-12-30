@@ -10023,7 +10023,7 @@ cmd_replica_module() {
 
     if [ "$to" = new ]; then
         local rec old pf scope g guids media sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
-        rec=$(bash "$GENCRON" -c "$cand" --replica-record="$name") \
+        rec=$(gencron_as_target -c "$cand" --replica-record="$name") \
             || { rm -f "$cand"; die "replica-module: '$name' cannot run on the new module as it is -- see above. Nothing was changed."; }
         media=$(printf '%s\n' "$rec" | awk -F'\t' '$1 == "media" { print $2 }')
         guids=$(printf '%s\n' "$rec" | awk -F'\t' '$1 == "guids" { print $2 }')

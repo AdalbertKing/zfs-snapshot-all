@@ -12,6 +12,7 @@ export QUIESCE_PVE_DIR=/nonexistent-pve
 export ZFS_CRON_SPOOL_DIRS=/nonexistent-spool SCHEDULE_CONF_GLOB=/nonexistent-conf
 unset REPO_DIR CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT DIGEST_SCRIPT 2>/dev/null || :
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+mkdir -p "$W/locks"; export CRON_LOCK_DIR="$W/locks" CRON_INVENTORY_DIR="$W/locks" ZFS_CRON_INVENTORY_ROOT_UID="$(id -u)"
 ONLY="${1:-}"
 PASS=0; FAIL=0
 ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
@@ -200,7 +201,7 @@ chmod 755 "$W/path/crontab" "$W/path/zfs"
 # The shipped script, sourced. The config and the account are the test's. gen-cron is called as
 # this account; assert_block_runnable_by asks about programs of a real installation.
 zb() {
-    PATH="$W/path:$PATH" MEDIA_STATE_DIR="$W/state" ZFS_CRON_LOCK_DIR="$W" ZBCONF="$C" bash -c '
+    PATH="$W/path:$PATH" MEDIA_STATE_DIR="$W/state" ZBCONF="$C" bash -c '
         source "$1/zfs-backup.sh"; shift
         cron_target_user() { id -un; }
         cron_context_resolve() { CRON_CTX_FILE="$ZBCONF"; }
