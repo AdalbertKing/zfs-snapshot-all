@@ -69,7 +69,7 @@ drop() { bash "$REPO/delsnaps.sh" -R "$S" "$1" "-M$2" > "$W/drop.out" 2>&1 || ba
 section() { printf '\n[replica:%s]\n\tsource = %s\n\tdst = r2usb/r%s\n\tschedule = 30 2 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = %s\n%b' "$1" "$S" "$1" "$GA,$GB" "$2"; }
 setup() {   # <options of both replicas>
     source_new; fresh; rm -f "$W/tab"; rm -rf "$W/state"; mkdir "$W/state"
-    { printf '[defaults]\n\thost_label = lab\n'; section old "$1"; section new "$1"; } > "$C"
+    { printf '[defaults]\n\thost_label = lab\n'; [ "$T" = faults ] || section old "$1"; section new "$1"; } > "$C"
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
 }
 switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
@@ -125,24 +125,31 @@ if want own; then rotation own "\tvacuum = automated_daily:2 automated_weekly:2\
 if want both; then rotation both "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:2 automated_weekly:2\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "; fi
 
 if want faults; then
-T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n"; switch new; on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
-snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"; look; unplug; cp "$W/see.new" "$W/good"
-synced() { cat "$W/state/new.synced" 2>/dev/null | cksum; }; s0=$(synced)
+T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n"; switch new
+on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+# When the disk was last proved current: what the "getting stale" alarm counts from. (<label>.synced
+# is a point of the source, read only by a skip, and a passive replica never skips.)
+current() { stat -c %y "$W/state/new.current" 2>/dev/null; }
+frun() { S0=$(current); run new; }
 intact() {
     local lost; look; lost=$(LC_ALL=C comm -23 "$W/good" "$W/see.new")
     if [ -z "$lost" ]; then ok "$T: $1: every earlier snapshot is on the disk"; else bad "$T: $1: snapshots lost" "$lost"; fi
 }
 alarmed() {
-    if [ "$RC" -ne 0 ] && [ -s "$W/alarms" ]; then ok "$T: $1: the run fails and alarms (rc $RC: $(head -1 "$W/alarms" | cut -c1-90))"
+    if [ "$RC" -ne 0 ] && [ -s "$W/alarms" ]; then ok "$T: $1: the run fails and alarms (rc $RC: $(head -1 "$W/alarms" | cut -c1-140))"
     else bad "$T: $1: rc $RC" "alarms: $(cat "$W/alarms")" "$(tail -8 "$W/cron.log")"; fi
-    eq "$T: $1: the last good copy is not moved" "$s0" "$(synced)"
+    eq "$T: $1: the disk does not count as fresh" "$S0" "$(current)"
 }
+has() { if grep -q "^$S@$2	" "$W/see.new"; then ok "$T: $1"; else bad "$T: $1: no $2" "$(cat "$W/see.new")"; fi; }
+
+snap automated_daily_1; plug a; frun; eq "$T: the first copy" 0 "$RC"; look; unplug; cp "$W/see.new" "$W/good"; has "...it is there" automated_daily_1
 # The wrong disk: the right name, not on the list.
 zbk add-replica new --replace --source="$S" --dst=r2usb/rnew --schedule='30 2 * * *' --passive --removable --media-guid="$GA" --vacuum='automated_daily:4' --install --yes > "$W/o" 2>&1 || bad "$T: a list of one disk" "$(tail -5 "$W/o")"
-plug b; run new; alarmed "a disk that is not on the list"; look; unplug; eq "$T: ...nothing was written on it" "" "$(cat "$W/see.new")"
-run new; eq "$T: no disk: a quiet skip" "0 0" "$RC $(wc -l < "$W/alarms")"
+eq "$T: the list has one disk" "$GA" "$(awk '$1=="media_guids"{print $3}' "$C")"
+plug b; frun; alarmed "a disk that is not on the list"; look; unplug; eq "$T: ...nothing was written on it" "" "$(cat "$W/see.new")"
+frun; eq "$T: no disk: a quiet skip" "0 0" "$RC $(wc -l < "$W/alarms")"
 # The config cannot be read as a config.
-cp "$C" "$W/c.keep"; printf '\n[replica:broken]\n\tcolour = red\n' >> "$C"; plug a; run new; alarmed "a config that cannot be read"; cp "$W/c.keep" "$C"; intact "...then"; unplug
+cp "$C" "$W/c.keep"; printf '\n[replica:broken]\n\tcolour = red\n' >> "$C"; plug a; frun; alarmed "a config that cannot be read"; cp "$W/c.keep" "$C"; intact "...then"; unplug
 # The config changes, by a plain editor, while the disk is being attached.
 snap automated_daily_2; plug a; ( /bin/sh -c "$(line new)" > "$W/run.out" 2>&1; echo $? > "$W/rc" ) & p=$!
 for _ in $(seq 600); do zpool list r2usb >/dev/null 2>&1 && break; sleep 0.05; done; sed -i 's/automated_daily:4/automated_daily:3/' "$C"; wait $p
@@ -154,21 +161,30 @@ case "$rc" in
 esac
 cp "$W/c.keep" "$C"; intact "a config changed during the start"; unplug
 # The collector dies in the middle of a copy: every process of the run is killed.
-data "$S" big 350; zfs snapshot -r "$S@automated_daily_3"; plug a
+data "$S" big 350; zfs snapshot -r "$S@automated_daily_3"; plug a; S0=$(current)
 setsid /bin/sh -c "$(line new)" > "$W/run.out" 2>&1 & p=$!
 for _ in $(seq 600); do pgrep -f "zfs (recv|receive).* r2usb/rnew" >/dev/null && break; sleep 0.05; done; sleep 0.5
 o=$(zbk replica-module new old --install --yes); rc=$?
-if [ "$rc" -ne 0 ] && [[ "$o" == *"is running now"* ]]; then ok "$T: no switch while it copies"; else bad "$T: a switch while it copies: rc $rc" "$o"; fi
-pkill -KILL -s "$p"; wait $p 2>/dev/null; sleep 1
-eq "$T: killed in the middle: the last good copy is not moved" "$s0" "$(synced)"
-run new; eq "$T: ...the next run completes it" 0 "$RC"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
+if [ "$rc" -ne 0 ] && [[ "$o" == *"is running now"* ]]; then ok "$T: no switch while it copies"; else bad "$T: a switch while it copies: rc $rc" "$(tail -5 <<< "$o")"; fi
+{ pkill -KILL -s "$p"; wait $p; } 2>/dev/null
+# A receive that was killed ends only when the kernel has finished with it; it holds the run's lock.
+t0=$(date +%s%N); left=""
+for _ in $(seq 300); do
+    l=$(pgrep -a -f "r2usb/rnew|--name=new" | cut -c1-120); [ -n "$l" ] || break
+    left="$l"; sleep 0.1
+done
+echo "NOTE $T: after the kill processes stayed $(( ($(date +%s%N) - t0) / 1000000 )) ms: ${left:-none}"
+eq "$T: nothing of the killed run is left" "" "$l"
+eq "$T: killed in the middle: the disk does not count as fresh" "$S0" "$(current)"
+zfs snapshot -r "$S@automated_daily_4"     # taken after the interruption
+frun; eq "$T: ...the next run completes the copy" 0 "$RC"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
 if ! zpool list r2usb >/dev/null 2>&1; then ok "$T: ...and the disk is put away"; else bad "$T: r2usb is still imported"; fi
-intact "...killed"
-if grep -q "^$S@automated_daily_3" "$W/see.new"; then ok "$T: ...the interrupted snapshot is there"; else bad "$T: ...it is missing" "$(cat "$W/see.new")"; fi
-unplug
+intact "...killed"; has "...the interrupted snapshot is there" automated_daily_3
+grep -q "^$S@automated_daily_4	" "$W/see.new" || echo "NOTE $T: known, both modules: the run that completes an interrupted copy leaves the newer snapshot to the next run"
+frun; eq "$T: ...the run after it" 0 "$RC"; look; has "...has the newer snapshot too" automated_daily_4; unplug
 # A full disk: 1 GB, and more than that to copy.
-cp "$W/see.new" "$W/good"; s0=$(synced); data "$S" big2 900; zfs snapshot -r "$S@automated_daily_4"
-plug a; run new; alarmed "a full disk"; intact "a full disk"; unplug
+cp "$W/see.new" "$W/good"; data "$S" big2 900; zfs snapshot -r "$S@automated_daily_5"
+plug a; frun; alarmed "a full disk"; intact "a full disk"; unplug
 fi
 
 echo; echo "$PASS passed, $FAIL failed"
