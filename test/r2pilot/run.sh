@@ -1,0 +1,165 @@
+#!/bin/bash
+# r2pilot -- lab scenario, design A10 step R2: two disks in rotation, the old and the new replica
+# module side by side on real ZFS, with the scripts of THIS checkout.
+#
+# In every type two replicas have the same source, the same disks and the same options: `old` stays
+# on the old module, `new` is switched. After every run both copies must hold the same snapshots, by
+# GUID, on the disk. Then `new` goes back to the old module and must continue with an increment.
+#
+# It makes and removes no pool. Prepared beforehand by the operator (root, lab host only):
+#   r2src            a pool for the sources (scratch datasets are made in it and stay there)
+#   /root/r2/a, b    two files, each an exported pool called r2usb: the disks
+# A disk is plugged in with losetup and taken out with losetup -d. The first run keeps an untouched
+# copy of each file (a.0, b.0); every section starts from those.
+# The crontab, the configs, the state and the logs are the scenario's own.
+#
+# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|faults]   (default: all in turn)
+set -u
+ONLY="${1:-${SUITE_ONLY:-}}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+D=/root/r2; PASS=0; FAIL=0
+ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
+bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" | sed 's/^/     /' | head -25; FAIL=$((FAIL+1)); }
+eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want: $2" "got:  $3"; fi; }
+want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
+case "$ONLY" in ""|mirror|second|own|both|faults) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
+[ "$(id -u)" = 0 ] && [ -f "$D/a" ] && [ -f "$D/b" ] && zfs list r2src >/dev/null 2>&1 \
+    || { echo "SKIP: no r2src pool or no disks in $D -- nothing was tested"; exit 3; }
+zpool list r2usb >/dev/null 2>&1 && { echo "refusing: r2usb is imported"; exit 2; }
+for x in a b; do [ -f "$D/$x.0" ] || cp --sparse=always "$D/$x" "$D/$x.0"; done
+
+W="$(mktemp -d /tmp/r2pilot.XXXXXX)"; mkdir -p "$W/path" "$W/state" "$W/progress"
+trap 'unplug; if [ "$FAIL" -ne 0 ]; then echo "kept: $W"; else rm -rf "$W"; fi' EXIT
+export MEDIA_STATE_DIR="$W/state" ZFS_PROGRESS_DIR="$W/progress" LOCKDIR="$W" SCHEDULE_CONF_GLOB="$W/jobs.*.conf"
+export REPO_DIR="$REPO" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT="$W/alarm" WARN_SCRIPT="$W/alarm" ZFS_JOB_PROPAGATE_RC=1
+export GEN_CRON_LOCKFILE="$W/gc.lock"
+cat > "$W/path/crontab" <<E2
+#!/bin/bash
+[ "\${1:-}" = -u ] && shift 2
+case "\${1:-}" in -l) [ -f "$W/tab" ] || { echo "no crontab for root" >&2; exit 1; }; cat "$W/tab" ;; -) cat > "$W/tab" ;; *) cat "\$1" > "$W/tab" ;; esac
+E2
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/alarms"\n' "$W" > "$W/alarm"
+chmod 755 "$W/path/crontab" "$W/alarm"; export PATH="$W/path:$PATH"
+C="$W/jobs.lab.conf"; : > "$W/alarms"
+zbk() { bash "$REPO/zfs-backup.sh" "$@" 2>&1; }
+
+# ---- disks -------------------------------------------------------------------------------------
+LOOP=""
+plug()   { LOOP=$(losetup -f --show "$D/$1") || { echo "losetup failed"; exit 2; }; udevadm settle; }
+unplug() { [ -z "$LOOP" ] || { losetup -d "$LOOP"; udevadm settle; LOOP=""; }; }
+fresh()  { unplug; for x in a b; do cp --sparse=always "$D/$x.0" "$D/$x"; done; }
+
+# ---- sources -----------------------------------------------------------------------------------
+N=0
+source_new() { N=$((N+1)); S="r2src/s$$_$N"; zfs create "$S" && zfs create "$S/kid" || exit 2; }
+data() { dd if=/dev/urandom of="/$1/$2" bs=1M count="$3" status=none || exit 2; }     # <dataset> <file> <MB>
+snap() { local n; for n in "$@"; do data "$S" "f$RANDOM" 1; data "$S/kid" f 2; zfs snapshot -r "$S@$n" || exit 2; sleep 1.1; done; }
+drop() { bash "$REPO/delsnaps.sh" -R "$S" "$1" "-M$2" > "$W/drop.out" 2>&1 || bad "the source's own prune ($1)" "$(cat "$W/drop.out")"; }
+
+# ---- replicas ----------------------------------------------------------------------------------
+section() { printf '\n[replica:%s]\n\tsource = %s\n\tdst = r2usb/r%s\n\tschedule = 30 2 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = %s\n%b' "$1" "$S" "$1" "$GA,$GB" "$2"; }
+setup() {   # <options of both replicas>
+    fresh; source_new; rm -f "$W/tab"; rm -rf "$W/state"; mkdir "$W/state"
+    { printf '[defaults]\n\thost_label = lab\n'; section old "$1"; section new "$1"; } > "$C"
+    o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
+}
+switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$o"; }
+line() { grep -F "replica copy ($1)\"" "$W/tab" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
+run() { : > "$W/alarms"; : > "$W/cron.log"; /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
+# What a copy holds: read with the gate, which attaches the disk and puts it away again.
+look() {   # -> $W/see.old, $W/see.new: dataset, snapshot, guid; $W/ds.*: guid of each dataset
+    local r; bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb --source "$S" --prefix - > "$W/look.out" 2>&1
+    zpool list r2usb >/dev/null 2>&1 || { bad "$T: the disk cannot be read" "$(cat "$W/look.out")"; return 1; }
+    for r in old new; do
+        zfs list -H -r -t snapshot -o name,guid "r2usb/r$r" 2>/dev/null | sed "s,^r2usb/r$r/,," | LC_ALL=C sort > "$W/see.$r"
+        zfs list -H -r -t filesystem -o name,guid "r2usb/r$r" 2>/dev/null | sed "s,^r2usb/r$r,," > "$W/ds.$r"
+    done
+    bash "$REPO/zfs-media-gate.sh" detach r2usb look --source "$S" --prefix - --engine-rc 1 >> "$W/look.out" 2>&1
+    ! zpool list r2usb >/dev/null 2>&1 || bad "$T: the disk was not put away" "$(tail -3 "$W/look.out")"
+}
+names() { sed -n "s,^$S@\([^	]*\).*,\1,p" "$W/see.$1" | tr '\n' ' '; }
+# One turn: the disk goes in, both replicas run, it comes out; the two copies are compared.
+turn() {   # <disk> <what>
+    local ro rn; plug "$1"
+    run old; ro=$RC; cp "$W/cron.log" "$W/log.old"; run new; rn=$RC
+    eq "$T: $2, disk $1: both runs end well" "0 0" "$ro $rn"
+    [ "$ro$rn" = 00 ] || bad "$T: log" "$(tail -12 "$W/log.old")" "$(tail -12 "$W/cron.log")"
+    look; unplug
+    if [ -s "$W/see.old" ] && cmp -s "$W/see.old" "$W/see.new"; then ok "$T: $2, disk $1: the same snapshots by GUID ($(names new))"
+    else bad "$T: $2, disk $1: the copies differ" "$(diff "$W/see.old" "$W/see.new")"; fi
+    if [ -f "$W/keep.$1" ]; then
+        if cmp -s "$W/keep.$1" "$W/ds.new"; then ok "$T: $2, disk $1: an increment (the datasets of the copy are the same ones)"
+        else bad "$T: $2, disk $1: the copy was made anew" "$(diff "$W/keep.$1" "$W/ds.new")"; fi
+    fi
+    cp "$W/ds.new" "$W/keep.$1"
+}
+guid_of() { plug "$1"; G=$(blkid -p -o value -s UUID "$LOOP"); unplug; }
+guid_of a; GA="$G"; guid_of b; GB="$G"
+[ -n "$GA" ] && [ -n "$GB" ] && [ "$GA" != "$GB" ] || { echo "refusing: the disks have no two GUIDs ($GA, $GB)"; exit 2; }
+
+rotation() {   # <type> <options> <what the first copy holds>
+    T="$1"; rm -f "$W"/keep.*; setup "$2" || return; switch new
+    snap automated_weekly_1 automated_weekly_2 automated_daily_1 automated_weekly_3
+    turn a "first copy"; eq "$T: the first copy holds" "$3" "$(names new)"
+    snap automated_daily_2; turn b "first copy"
+    snap automated_daily_3 automated_daily_4; drop automated_weekly 1; turn a "second turn"
+    # The disk's base is gone from the source: only its bookmark is left.
+    snap automated_daily_5 automated_daily_6; drop automated_daily 1; turn b "back, its base snapshot deleted"
+    switch old; snap automated_daily_7; turn a "after the return to the old module"
+    snap automated_daily_8; turn b "after the return to the old module"
+    switch new; snap automated_daily_9; turn a "on the new module again"
+}
+if want mirror; then rotation mirror "" "automated_weekly_3 "; fi
+if want second; then rotation second "\tfirst_copy = second-oldest\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "; fi
+if want own; then rotation own "\tvacuum = automated_daily:2 automated_weekly:2\n" "automated_weekly_3 "; fi
+if want both; then rotation both "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:2 automated_weekly:2\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "; fi
+
+if want faults; then
+T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n"; switch new
+snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"; look; unplug; cp "$W/see.new" "$W/good"
+synced() { cat "$W/state/new.synced" 2>/dev/null | cksum; }; s0=$(synced)
+intact() {
+    local lost; look; lost=$(LC_ALL=C comm -23 "$W/good" "$W/see.new")
+    if [ -z "$lost" ]; then ok "$T: $1: every earlier snapshot is on the disk"; else bad "$T: $1: snapshots lost" "$lost"; fi
+}
+alarmed() {
+    if [ "$RC" -ne 0 ] && [ -s "$W/alarms" ]; then ok "$T: $1: the run fails and alarms (rc $RC: $(head -1 "$W/alarms" | cut -c1-90))"
+    else bad "$T: $1: rc $RC" "alarms: $(cat "$W/alarms")" "$(tail -8 "$W/cron.log")"; fi
+    eq "$T: $1: the last good copy is not moved" "$s0" "$(synced)"
+}
+# The wrong disk: the right name, not on the list.
+zbk add-replica new --replace --source="$S" --dst=r2usb/rnew --schedule='30 2 * * *' --passive --removable --media-guid="$GA" --vacuum='automated_daily:4' --install --yes > "$W/o" 2>&1 || bad "$T: a list of one disk" "$(tail -5 "$W/o")"
+plug b; run new; alarmed "a disk that is not on the list"; look; unplug; eq "$T: ...nothing was written on it" "" "$(cat "$W/see.new")"
+run new; eq "$T: no disk: a quiet skip" "0 0" "$RC $(wc -l < "$W/alarms")"
+# The config cannot be read as a config.
+cp "$C" "$W/c.keep"; printf '\n[replica:broken]\n\tcolour = red\n' >> "$C"; plug a; run new; alarmed "a config that cannot be read"; cp "$W/c.keep" "$C"; intact "...then"; unplug
+# The config changes, by a plain editor, while the disk is being attached.
+snap automated_daily_2; plug a; ( /bin/sh -c "$(line new)" > "$W/run.out" 2>&1; echo $? > "$W/rc" ) & p=$!
+for _ in $(seq 600); do zpool list r2usb >/dev/null 2>&1 && break; sleep 0.05; done; sed -i 's/automated_daily:4/automated_daily:3/' "$C"; wait $p
+rc=$(cat "$W/rc")
+case "$rc" in
+    75) ok "$T: the config changed during the start: nothing copied, rc 75" ;;
+    0)  echo "NOTE $T: the edit came after the second reading of the config; not shown here" ;;
+    *)  bad "$T: config changed during the start: rc $rc" "$(tail -8 "$W/cron.log")" ;;
+esac
+cp "$W/c.keep" "$C"; intact "a config changed during the start"; unplug
+# The collector dies in the middle of a copy: every process of the run is killed.
+data "$S" big 350; zfs snapshot -r "$S@automated_daily_3"; plug a
+setsid /bin/sh -c "$(line new)" > "$W/run.out" 2>&1 & p=$!
+for _ in $(seq 600); do pgrep -f "zfs (recv|receive).* r2usb/rnew" >/dev/null && break; sleep 0.05; done; sleep 0.5
+o=$(zbk replica-module new old --install --yes); rc=$?
+if [ "$rc" -ne 0 ] && [[ "$o" == *"is running now"* ]]; then ok "$T: no switch while it copies"; else bad "$T: a switch while it copies: rc $rc" "$o"; fi
+pkill -KILL -s "$p"; wait $p 2>/dev/null; sleep 1
+eq "$T: killed in the middle: the last good copy is not moved" "$s0" "$(synced)"
+run new; eq "$T: ...the next run completes it" 0 "$RC"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
+if ! zpool list r2usb >/dev/null 2>&1; then ok "$T: ...and the disk is put away"; else bad "$T: r2usb is still imported"; fi
+intact "...killed"
+if grep -q "^$S@automated_daily_3" "$W/see.new"; then ok "$T: ...the interrupted snapshot is there"; else bad "$T: ...it is missing" "$(cat "$W/see.new")"; fi
+unplug
+# A full disk: 1 GB, and more than that to copy.
+cp "$W/see.new" "$W/good"; s0=$(synced); data "$S" big2 900; zfs snapshot -r "$S@automated_daily_4"
+plug a; run new; alarmed "a full disk"; intact "a full disk"; unplug
+fi
+
+echo; echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
