@@ -79,7 +79,8 @@ setup() {   # <options of both replicas>
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
 }
 switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
-on_new() { grep -qF "run-replicas --name=new --inner" "$W/tab"; }     # else the two would be the same module
+# A switch that reports success and leaves the old line would compare the old module with itself.
+on_new() { grep -qF "run-replicas --name=new --inner" "$W/tab" || { bad "$T: the crontab does not run 'new' on the new module" "$(cat "$W/tab")"; return 1; }; }
 line() { grep -F "replica copy ($1)\"" "$W/tab" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
 run() { : > "$W/alarms"; : > "$W/cron.log"; /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
 # What a copy holds: read with the gate, which attaches the disk and puts it away again.

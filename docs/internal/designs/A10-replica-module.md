@@ -249,4 +249,6 @@ Seen, and the same on both modules, because it is the engine or ZFS; nothing was
   STALLED (by default a warning after 1 h, critical after 6 h).
 
 Not covered on real ZFS here: a fixed replica, more than one source, a run on insert, a delegated
-account. For these there are the stub cases of `test/replica` only.
+account. For these there are the stub cases of `test/replica` only. The disks were files behind loop
+devices, not USB hardware. If R3 picks a replica of a kind listed here, that kind is shown on real ZFS
+first (Reviewer, #1873).
