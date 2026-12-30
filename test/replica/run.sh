@@ -474,6 +474,13 @@ zb cmd_replica_module usb1 new --install --yes >/dev/null
 o=$(PATH="$W/path:$PATH" gen --install 2>&1); rc=$?; has "race: gen-cron --install by hand is refused" "installed by zfs-backup.sh only" "$rc $o"
 o=$(SCHEDULE_CONF_GLOB="$W/elsewhere/jobs.*.conf" zb cmd_add_replica usb1 --replace --source=tank/a --dst=usb/rep --schedule='30 3 * * *' --passive --fixed --notify=kopia --install --yes); rc=$?
 eq "race: ...nor is a config the others would not find" "1 0" "$rc $(grep -c '30 3' "$C")"
+# The pattern of that place is expanded, not matched: a config one directory deeper is not in it.
+mkdir -p "$W/jobs.x"; C0="$C"; C="$W/jobs.x/replica.conf"; conf "$K"
+o=$(zb cmd_replica_module usb1 new --install --yes); rc=$?
+eq "race: a config in a directory of a matching name: no switch" "1 0" "$rc $(grep -c 'module' "$C")"; has "race: ...and why" "is not one of" "$o"
+conf "$K$NEW"; o=$(PATH="$W/path:$PATH" gen --install --replicas-locked 2>&1); rc=$?
+has "race: ...nor an install of it" "1 gen-cron.sh: error: a replica on the new module needs its config among" "$rc $o"
+C="$C0"; rm -rf "$W/jobs.x"
 unset CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT OLD
 fi
 
@@ -537,6 +544,12 @@ rm -f "$W/state/config.lock"; ln -s "$W/nowhere/x" "$W/jobs.x.conf"
 dsb tank/z med- -d30; eq "anchor: a config cannot be read: nothing" "1 " "$PRC $G"; rm -f "$W/jobs.x.conf"
 cp "$C" "$W/c.keep"; printf '\n[replica:bad]\n\tcolour = red\n' >> "$C"
 dsb tank/z med- -d30; eq "anchor: a config cannot be rendered: nothing" "1 " "$PRC $G"; cp "$W/c.keep" "$C"
+# The directory of the configs is away: known to be empty only where the new module was never used.
+export SCHEDULE_CONF_GLOB="$W/etc/jobs.*.conf"
+dsb tank/a med- -d30; eq "anchor: the configs' directory is missing where the new module was used: nothing" "1 " "$PRC $G"
+mkdir "$W/etc"; dsb tank/z med- -d30; eq "anchor: ...there and empty (the last config was removed): the prune works" "0 tank/z#med-11-$Tz " "$PRC $G"
+rmdir "$W/etc"; mv "$W/state/replica-module" "$W/used"; dsb tank/z med- -d30; eq "anchor: ...missing on a host that never used it: the prune works" "0 tank/z#med-11-$Tz " "$PRC $G"
+mv "$W/used" "$W/state/replica-module"; export SCHEDULE_CONF_GLOB="$W/jobs.*.conf"
 o=$(zb cmd_add_replica usb1 --replace --source=tank/a --dst=usb/rep --schedule='30 2 * * *' --passive --removable --media-guid=11 --vacuum='daily_:7' --install --yes); rc=$?
 prune tank/a med- no; eq "anchor: a disk withdrawn from the replica is no longer kept" "0 0 tank/a#med-22-A tank/a#med-33-A " "$rc $PRC $G"
 [ "$rc" -eq 0 ] || bad "anchor: withdrawal output" "$o"
