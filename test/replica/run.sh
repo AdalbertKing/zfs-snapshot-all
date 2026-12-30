@@ -370,7 +370,7 @@ done
 o=$(export ZBHOOK='gencron_as_target() { gencron_as_target_run "$@"; local r=$?; case "$*" in *--replica-full*) [ -e "$W/once" ] || { : > "$W/once"; bash "$W/sw" >/dev/null 2>&1; } ;; esac; return $r; }'
     { declare -p W B C REPO PATH; declare -f zb; echo 'export ZBHOOK=; zb cmd_replica_module usb1 new --install --yes'; } > "$W/sw"
     REPO_DIR="$B" zb cmd_run_replicas --name=usb1); rc=$?
-eq "race: a run by hand that was rendered before the switch does not copy after it" "nonzero 0 usb1: new" "$([ "$rc" -ne 0 ] && echo nonzero) $(copies) $(zb cmd_replica_module usb1)"
+eq "race: a run by hand that was rendered before the switch copies once, on the new module" "0 1 usb1: new 0" "$rc $(copies) $(zb cmd_replica_module usb1) $(tail -5 "$CRON_LOG" | grep -c "NOT RUN")"
 for v in new old; do
     zb cmd_replica_module usb1 $v --install --yes >/dev/null; : > "$B/trace"
     o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock 7; REPO_DIR="$B" zb cmd_run_replicas --name=usb1 --inner 7<&- ); rc=$?
