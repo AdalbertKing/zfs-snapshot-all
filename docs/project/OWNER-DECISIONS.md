@@ -1290,3 +1290,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-30 -- nowy moduł replik, krok R1: kod (A10, REV-20261230-B51)
 
 Recenzent przyjął projekt A10 ze zmianami. Słowo właściciela 30.12: „Tak, zacznij”: kod nowego modułu (lustro i własna historia, bez taśmy), testy w labie, recenzja, wydanie po `APPROVED`. Na serwerach nic z niego nie korzysta, dopóki konkretna replika nie zostanie przełączona. Próba na dyskach w labie (R2) i dalsze kroki czekają na osobne słowo.
+
+## 2026-12-30 -- zdalne sprzątanie zakładek znika (REV-20261230-B51)
+
+Kierunek właściciela 30.12: „naczelny kierunek to nie komplikowac kodu i wariantów. lepiej zrezygnować z opcji niż mamy grzęznąć w gąszcz nowych zalezności”. Na pytanie, czy usunąć zdalne sprzątanie zakładek po sprawdzeniu ustawień serwerów (tylko odczyt): „Tak, usuń”. `delsnaps.sh -B` i `[prune-bookmarks:]` działają tylko na własnym hoście; zdalne czyszczenie migawek zostaje. Odczyt 30.12: na 8 hostach produkcyjnych żadna konfiguracja w `/etc/zfs-snapshot-all` nie ma zdalnego `[prune-bookmarks:]`; dwa kolejne hosty nieodczytane (klucz hosta nie do potwierdzenia).

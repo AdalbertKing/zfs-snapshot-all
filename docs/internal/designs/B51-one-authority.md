@@ -13,7 +13,7 @@
 | prune first, then a switch or edit | the change waits up to 60 s for the lock, else is refused; then it names every listed disk that has no bookmark (next copy full) |
 | switch or edit first, then a prune | the prune reads the new config; a new source or disk is covered from the commit, a withdrawn one no longer |
 | crash or failed install | config and crontab roll back under the same lock; there is no third record to disagree |
-| `-B` for another host over ssh | one remote command takes that host's lock, looks for `module = new` in its `media/configs` and destroys only if there is none; else rc 1 "run it on that host" (**restriction, the Owner's choice**) |
+| `-B` for another host over ssh | **the option goes** (Owner, 2026-12-30): `delsnaps.sh -B` refuses a `host:` entry, rc 1, before any ssh; `gen-cron.sh` refuses it in a `[prune-bookmarks:]` scope, and `ssh_flags` there. Bookmarks are pruned on their own host; `-B` never leaves it, so invariant 2 needs no second host |
 | other deletions of anchors | the engine after its own good copy, a disk's withdrawal: under the label lock, as today |
 
-Limits: until an update has refreshed the crontab, a line it rewrites is refused loudly; a plain editor on the config takes no lock (the next job is judged by the edited file); a collector older than this release does not ask the other host. Cost: one rendering per old line or `-B` run, 0.6 and 2.7 s measured on two lab hosts, only where `media/configs` exists.
+Limits: until an update has refreshed the crontab, a line it rewrites is refused loudly; a plain editor on the config takes no lock (the next job is judged by the edited file); a collector older than this release can still send a remote `-B`. Cost: one rendering per old line or `-B` run, 0.6 and 2.7 s measured on two lab hosts, only where `media/configs` exists.
