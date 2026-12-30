@@ -259,12 +259,13 @@ two kopia "$NEW"; o=$(gen 2>&1); rc=$?; has "switch: one label for two replicas,
 two kopia ""; rr; eq "switch: ...on the old module each runs once" "0 tank/a tank/z " "$rc $t"
 rr --name=usb1; [ "$rc" -ne 0 ] && [ -z "$t" ] && ok "switch: ...by name neither runs instead of the other, it is refused" || bad "switch: one label, --name" "rc=$rc [$t]"
 rr --name=kopia; eq "switch: ...by the label both, as before" "0 tank/a tank/z " "$rc $t"
-two B ""; rr --name=B; case "$t" in *tank/a*) [ "$rc" -ne 0 ] || bad "switch: a label that is another replica's name" "[$t]" ;; esac
+two B ""; sed -i '/^\[replica:B\]/,$s/notify = B/notify = x/' "$C"; rr --name=B
+eq "switch: --name of a replica whose name is another one's label runs that replica only" "0 tank/z " "$rc $t"
 # A checkout runs its own programs, whatever repo_dir the config carries.
 mkdir "$W/own"; cp "$REPO"/*.sh "$W/own/"; cp "$B"/{snapget,delsnaps,zfs-media-gate}.sh "$W/own/"; : > "$W/own/answers"
 conf "$P$NEW"; sed -i 's|^\[defaults\]$|&\n\trepo_dir = /root/other|' "$C"
 MEDIA_STATE_DIR="$W/state" bash "$W/own/zfs-replica.sh" run usb1 --config="$C" >/dev/null 2>&1; rc=$?
-eq "switch: another checkout's path in the config does not send the run to its programs" "0 4" "$rc $(grep -c . "$W/own/trace")"
+eq "switch: another checkout's path in the config does not send the run to its programs" "0 5" "$rc $(grep -c . "$W/own/trace")"
 # The old line of a fixed replica is copying: it knows no lock and has no gate record.
 conf "\tpassive = yes\n\trecursive = yes\n"; mkdir "$W/slow"; printf '#!/bin/bash\nsleep 60 & wait\n' > "$W/slow/snapget.sh"
 bash "$W/slow/snapget.sh" -e -M -R tank/a usb/rep & sp=$!
