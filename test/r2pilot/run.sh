@@ -47,7 +47,16 @@ zbk() { bash "$REPO/zfs-backup.sh" "$@" 2>&1; }
 LOOP=""
 plug()   { LOOP=$(losetup -f --show "$D/$1") || { echo "losetup failed"; exit 2; }; udevadm settle; }
 unplug() { [ -z "$LOOP" ] || { losetup -d "$LOOP"; udevadm settle; LOOP=""; }; }
-fresh()  { unplug; for x in a b; do cp --sparse=always "$D/$x.0" "$D/$x"; done; }
+fresh() {   # both disks as prepared, with the base datasets a replica must find
+    local x r; unplug
+    for x in a b; do
+        cp --sparse=always "$D/$x.0" "$D/$x"; plug "$x"
+        bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb --source "$S" --prefix - > "$W/look.out" 2>&1
+        for r in old new; do zfs create "r2usb/r$r" || { cat "$W/look.out"; exit 2; }; done
+        bash "$REPO/zfs-media-gate.sh" detach r2usb look --source "$S" --prefix - --engine-rc 1 >> "$W/look.out" 2>&1
+        unplug
+    done
+}
 
 # ---- sources -----------------------------------------------------------------------------------
 N=0
@@ -59,11 +68,11 @@ drop() { bash "$REPO/delsnaps.sh" -R "$S" "$1" "-M$2" > "$W/drop.out" 2>&1 || ba
 # ---- replicas ----------------------------------------------------------------------------------
 section() { printf '\n[replica:%s]\n\tsource = %s\n\tdst = r2usb/r%s\n\tschedule = 30 2 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = %s\n%b' "$1" "$S" "$1" "$GA,$GB" "$2"; }
 setup() {   # <options of both replicas>
-    fresh; source_new; rm -f "$W/tab"; rm -rf "$W/state"; mkdir "$W/state"
+    source_new; fresh; rm -f "$W/tab"; rm -rf "$W/state"; mkdir "$W/state"
     { printf '[defaults]\n\thost_label = lab\n'; section old "$1"; section new "$1"; } > "$C"
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
 }
-switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$o"; }
+switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
 line() { grep -F "replica copy ($1)\"" "$W/tab" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
 run() { : > "$W/alarms"; : > "$W/cron.log"; /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
 # What a copy holds: read with the gate, which attaches the disk and puts it away again.
