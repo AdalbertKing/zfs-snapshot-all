@@ -9976,7 +9976,7 @@ replica_edit_lock() {
 # The state file of a replica on the new module (zfs-replica.sh): old lines are refused by it and
 # the bookmarks of its disks are kept. replica_state_drop ends both.
 replica_state_note() { bash "$SCRIPT_DIR/zfs-replica.sh" note "$2" --config="$1"; }   # <config> <name>
-replica_state_drop() { rm -f "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$1.module"; }
+replica_state_drop() { rm -f "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$1.module" || warn "'$1': its state file could not be removed, so lines of the old module are refused. Repeat: zfs-backup.sh replica-module $1 old --install"; }
 
 # What one run would do, asked of the run itself: the config is rendered with its programs
 # replaced by ones that only write down how they were called, and the replica is run. PATH is
@@ -10024,6 +10024,10 @@ cmd_replica_module() {
     [ -r "$config" ] || die "replica-module: no readable config at $config"
     local sec now=old pin cand
     sec=$(replica_section_read "$config" "$name")
+    # A section removed by hand leaves the state file; this takes it away.
+    if [ -z "$sec" ] && [ "$to$do_install" = old1 ] && [ -e "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.module" ]; then
+        replica_state_drop "$name"; echo "'$name' is not in $config; its state file is removed."; return 0
+    fi
     [ -n "$sec" ] || die "replica-module: there is no [replica:$name] in $config. 'zfs-backup.sh list-replicas' shows what is there."
     replica_section_refuse_bad "$sec" "$config"
     replica_is_new "$config" "$name" && now=new
@@ -11387,7 +11391,9 @@ cmd_replica_restart() {
         return 0
     fi
     local gate="$SCRIPT_DIR/zfs-media-gate.sh" rc=0 a_rc=0
-    ! replica_is_new "$config" "$name" || replica_edit_lock "$config" "$name" "$dst"   # A10: no run beside it
+    # A10: no run beside it on the new module; on the old one no switch beside it.
+    if replica_is_new "$config" "$name"; then replica_edit_lock "$config" "$name" "$dst"
+    else replica_label_lock "$config" "$name" -s; [ "$?" -ne 1 ] || die "replica-restart: '$name' is being switched or edited now -- nothing was changed"; fi
     if [ "$media" = removable ]; then
         bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
         [ "$a_rc" -eq 0 ] || die "replica-restart: the medium '$pool' of '$name' could not be attached (gate rc=$a_rc) -- nothing was changed"
@@ -21341,6 +21347,15 @@ cmd_edit_config() {
         fi
     done
     rm -f "$errf"
+
+    # A replica on the new module is changed only by commands that hold its lock (A10).
+    local r
+    while IFS= read -r r; do
+        replica_is_new "$cfg" "$r" || replica_is_new "$tmp" "$r" || continue
+        [ "$(replica_section_read "$cfg" "$r")" != "$(replica_section_read "$tmp" "$r")" ] || continue
+        echo "edit-config: replica '$r' is on the new module, or would be. That is changed with replica-module, add-replica --replace or remove-replica -- nothing installed. Your version: $tmp"
+        return 1
+    done < <(sed -nE 's/^[ \t]*\[[ \t]*replica[ \t]*:[ \t]*([^] \t]+)[ \t]*\].*/\1/p' "$cfg" "$tmp" | sort -u)
 
     # What the edit does to the relationships: [dataset:] sections added or removed.
     local -A osrc ocli nsrc ncli pfx

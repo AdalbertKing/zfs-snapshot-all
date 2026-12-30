@@ -382,6 +382,29 @@ eq "race: on the old module a removal does not wait for a copy, as before" "0 0"
 conf "\tpassive = yes\n\trecursive = yes\n\tnotify = kopia\n"
 o=$(zb cmd_replica_module usb1 new --install --yes; zb cmd_remove_replica usb1 --install --yes); rc=$?
 eq "race: a removal with no copy running takes the state file with it" "0 0 gone" "$rc $(grep -c '^\[replica:usb1\]' "$C") $([ -e "$W/state/usb1.module" ] || echo gone)"
+# No state directory yet: a job makes it, so that a switch sees the job. A state file cut short stops old lines.
+rm -rf "$W/none"; : > "$B/trace"
+MEDIA_STATE_DIR="$W/none/media" bash "$REPO/zfs-job.sh" "h replica copy (kopia)" --log="$W/cron.log" -- /bin/true
+eq "race: a job makes the missing state directory and its lock" 1 "$(ls "$W"/none/media/job.*.lock | wc -l)"
+conf "\tpassive = yes\n\trecursive = yes\n\tnotify = kopia\n"; rm -f "$W"/state/*.module; OLD=$(line)
+printf 'label\th replica copy (kopia)\ndst\tusb/rep\n' > "$W/state/other.module"
+job "$OLD"; eq "race: a state file that is not whole: an old line does not run" "2 0" "$? $(copies)"
+rm -f "$W/state/other.module"
+# A restart on the old module: no switch beside it (it destroys and renames without the engine).
+o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock 7; zb cmd_replica_restart usb1 --yes 7<&- ); rc=$?
+has "race: a restart on the old module does not start during a switch" "is being switched or edited now" "$rc $o"
+# The editor does not get round it: neither the module nor a replica on the new one is changed there.
+ed() { printf '#!/bin/bash\nsed -i %q "$1"\n' "$1" > "$W/ed"; chmod 755 "$W/ed"; cp "$C" "$W/before"; o=$(EDITOR="$W/ed" VISUAL="" zb cmd_edit_config --yes 2>&1); rc=$?; rm -f "$W"/.zfsbackup-edit.*; }
+o=$(zb gencron_as_target -c "$C" --install)
+ed 's/^\[replica:usb1\]$/&\n\tmodule = new/'
+eq "race: edit-config does not put a replica on the new module" "1 same said" "$rc $(cmp -s "$C" "$W/before" && echo same) $([[ "$o" == *"That is changed with replica-module"* ]] && echo said)"
+[ "$rc" -eq 1 ] || bad "race: edit-config output" "$o"
+zb cmd_replica_module usb1 new --install --yes >/dev/null
+ed 's/^\[replica:usb1\]$/[replica:usb9]/'
+eq "race: ...nor remove or change one that is on it" "1 same said" "$rc $(cmp -s "$C" "$W/before" && echo same) $([[ "$o" == *"That is changed with replica-module"* ]] && echo said)"
+# Its section taken out by hand all the same: the state file can be taken away.
+sed -i 's/^\[replica:usb1\]$/[replica:usb9]/' "$C"
+o=$(zb cmd_replica_module usb1 old --install --yes); eq "race: a state file left without its section is removed on request" "0 gone" "$? $([ -e "$W/state/usb1.module" ] || echo gone)"
 unset CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT OLD
 fi
 
@@ -420,6 +443,12 @@ prune tank/a med- no; eq "anchor: a prune of the source itself" "0 tank/a#med-33
 prune tank/a/kid m no; eq "anchor: a prune of a child, a shorter pattern" "0 " "$PRC $G"
 prune tank/a tgt- no; eq "anchor: the bookmark from before disks had their own stays, another job's goes" "0 tank/a#tgt-0badf00d " "$PRC $G"
 prune tank/z med- no; eq "anchor: elsewhere nothing is different" "0 tank/z#med-11-Z " "$PRC $G"
+# The base under its two other names: a re-anchoring cut short, and a restart (copied beside, renamed).
+Tr=$(tag usb/rep/restart-tmp/tank/a); cp "$W/z/marks" "$W/marks.keep"
+printf '%s\n' "tank/a#med-22-$Ta-new" "tank/a#tgt-$Ta-new" "tank/a#med-33-$Ta-new" "tank/a#med-22-$Tr" "tank/a#med-33-$Tr" > "$W/z/marks"
+prune tank/a med- no; eq "anchor: ...also the one a cut run left as -new and the one of a restart" "0 tank/a#med-33-$Tr tank/a#med-33-A-new " "$PRC $G"
+prune tank/a tgt- no; eq "anchor: ...the same for tgt-" "0 " "$PRC $G"
+cp "$W/marks.keep" "$W/z/marks"
 cp "$W/state/usb1.module" "$W/state.keep"; sed -i '$d' "$W/state/usb1.module"
 prune tank med- yes; eq "anchor: a state file cut short: nothing is destroyed and the run fails" "1 " "$PRC $G"
 cp "$W/state.keep" "$W/state/usb1.module"

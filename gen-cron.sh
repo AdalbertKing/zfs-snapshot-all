@@ -5171,6 +5171,7 @@ emit_replicas() {
     local -A _labels=()
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
         IFS="$SEP" read -r name _ _ _ _ notify _ <<< "$e"
+        case "${REPLICA_NEW[$name]:+x}$notify" in x*$'\t'*) die "[replica:$name] is on the new module and its notify holds a tab -- take it out" ;; esac
         s="${_labels[$notify]:-}"; _labels[$notify]="$name"
         [ -n "$s" ] && [ -n "${REPLICA_NEW[$name]:-}${REPLICA_NEW[$s]:-}" ] || continue
         die "[replica:$name] and [replica:$s] have the same job label '$notify', and one of them is on the new module -- give each its own notify"

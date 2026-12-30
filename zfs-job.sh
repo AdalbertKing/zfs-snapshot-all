@@ -297,14 +297,19 @@ case "$LABEL" in *"replica copy ("*")")
     _rl="${LABEL#*replica copy \(}"; _rl="${_rl%)}"
     _rd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
     _rk="$_rd/job.$(printf '%s' "$_rl" | cksum | cut -d' ' -f1).lock"
-    { [ -e "$_rk" ] || ( umask 022; : >> "$_rk" ); } 2>/dev/null
+    { mkdir -p "$_rd" && { [ -e "$_rk" ] || ( umask 022; : >> "$_rk" ); }; } 2>/dev/null
     if { exec {_rf}<"$_rk"; } 2>/dev/null; then
         flock -s -n "$_rf" || replica_stop="75 this replica is being switched, edited or removed now -- skipped"
     fi
     if [ -z "$replica_stop" ] && [ "${2:-}" != run-replicas ]; then
         for _rm in "$_rd"/*.module; do
             [ -e "$_rm" ] || continue
-            _rt=$(cat "$_rm" 2>/dev/null) || { replica_stop="2 cannot read $_rm, so it is not known which module runs this replica"; break; }
+            _rt=$(cat "$_rm" 2>/dev/null)
+            case "$_rt" in
+                *$'\nend') ;;
+                *)  [ -e "$_rm" ] || continue   # gone meanwhile: that replica went back
+                    replica_stop="2 $_rm is not whole or cannot be read, so it is not known which module runs this replica"; break ;;
+            esac
             case $'\n'"$_rt"$'\n' in *$'\nlabel\t'"$LABEL"$'\n'*) ;; *) continue ;; esac
             _rm="${_rm##*/}"; _rm="${_rm%.module}"
             replica_stop="1 replica '$_rm' is on the new module and this is a line of the old one. If the crontab is meant to have it: zfs-backup.sh replica-module $_rm old --install"

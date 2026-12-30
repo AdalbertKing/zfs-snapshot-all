@@ -115,7 +115,8 @@ set -o pipefail
 # touched every time its job runs. Pick a threshold comfortably longer than
 # the longest real backup cycle you run, or this can prune a bookmark that
 # is just waiting out a long gap (an offline host, a paused job).
-# The bookmark a replica on the new module needs is kept whatever its age (anchor_protected).
+# The bookmark a replica on the new module needs is kept whatever its age (anchor_protected). Only
+# for datasets of this host: with -B on a remote host the replicas of that host are not known here.
 # Only age-based flags apply (count-based makes no sense here: exactly one
 # bookmark exists per target+identifier pair at any time by design, there is
 # nothing to keep "the N most recent" of). Same PATTERN argument as snapshot mode, matched
@@ -1067,7 +1068,7 @@ delete_snapshots() {
 # disk. A disk on the list may be away for a year, so age proves nothing about its bookmark.
 # rc 0 protected; 1 not; 2 not known (a state file that cannot be read whole).
 anchor_protected() {
-    local ds="$1" mark="$2" f k v dst guids under whole tag pg
+    local ds="$1" mark="${2%-new}" f k v dst guids under whole tag pg   # -new: a re-anchoring cut short
     for f in "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"/*.module; do
         [ -e "$f" ] || continue
         dst=""; guids=""; under=0; whole=0
@@ -1081,12 +1082,15 @@ anchor_protected() {
         done < <(cat "$f" 2>/dev/null)
         if [ "$whole" = 0 ]; then [ -e "$f" ] || continue; return 2; fi
         [ "$under" = 1 ] || continue
-        tag=$(printf '%s\0' "$dst/$ds" | md5sum | cut -c1-8)
-        [ "$mark" != "tgt-$tag" ] || return 0
-        case "$mark" in med-*-"$tag") ;; *) continue ;; esac
-        pg="${mark#med-}"; pg="${pg%-*}"
-        [ -n "$guids" ] || return 0
-        case ",$guids," in *",$pg,"*) return 0 ;; esac
+        # The second name: replica-restart copies beside the old copy, then renames.
+        for k in "$dst/$ds" "$dst/restart-tmp/$ds"; do
+            tag=$(printf '%s\0' "$k" | md5sum | cut -c1-8)
+            [ "$mark" != "tgt-$tag" ] || return 0
+            case "$mark" in med-*-"$tag") ;; *) continue ;; esac
+            pg="${mark#med-}"; pg="${pg%-*}"
+            [ -n "$guids" ] || return 0
+            case ",$guids," in *",$pg,"*) return 0 ;; esac
+        done
     done
     return 1
 }
