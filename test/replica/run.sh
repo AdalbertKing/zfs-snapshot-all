@@ -293,7 +293,7 @@ done
 grep -q 'ZFS-JOB BEGIN' "$W/cron.log" && ok "switch: ...inside the job envelope" || bad "switch: no job envelope" "$(cat "$W/cron.log")"
 conf "$P$NEW"; cat "$C" > "$W/new.conf"
 # Two fixed replicas with one label: it is not known whose line it is.
-two() { rm -f "$W"/state/*.module; conf "\tpassive = yes\n\trecursive = yes\n\tnotify = $1\n$2\n[replica:B]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n\tpassive = yes\n\tnotify = $1\n"; }
+two() { rm -f "$W"/state/*; conf "\tpassive = yes\n\trecursive = yes\n\tnotify = $1\n$2\n[replica:B]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n\tpassive = yes\n\tnotify = $1\n"; }
 rr() { : > "$B/trace"; o=$(REPO_DIR="$B" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bin/true zb cmd_run_replicas "$@"); rc=$?; t=$(awk -F'\t' '{ printf "%s ", $(NF-1) }' "$B/trace"); }
 two kopia "$NEW"; o=$(gen 2>&1); rc=$?; has "switch: one label for two replicas, one on the new module -> refused" "same job label" "$rc $o"
 two kopia ""; rr; eq "switch: ...on the old module each runs once" "0 tank/a tank/z " "$rc $t"
@@ -497,9 +497,24 @@ printf '%s\n' "tank/a#med-22-$Ta-new" "tank/a#tgt-$Ta-new" "tank/a#med-33-$Ta-ne
 prune tank/a med- no; eq "anchor: ...also the one a cut run left as -new and the one of a restart" "0 tank/a#med-33-$Tr tank/a#med-33-A-new " "$PRC $G"
 prune tank/a tgt- no; eq "anchor: ...the same for tgt-" "0 " "$PRC $G"
 cp "$W/marks.keep" "$W/z/marks"
+# Bookmarks are pruned on their own host only; ':' in a dataset's own name is not a host.
+printf '#!/bin/bash\n: > "%s/ssh.called"\n' "$W" > "$W/z/ssh"; chmod 755 "$W/z/ssh"
+dsb() { : > "$W/z/gone"; o=$(PATH="$W/z:$W/path:$PATH" LOCKDIR="$W" MEDIA_STATE_DIR="$W/state" bash "$REPO/delsnaps.sh" -B "$@" 2>&1); PRC=$?; G=$(sort "$W/z/gone" | tr '\n' ' '); }
+dsb "tank/z,root@h2:tank/a" med- -d30
+eq "anchor: a bookmark prune on another host: refused, nothing pruned here either, no ssh" "1 0" "$PRC ${G}$([ -e "$W/ssh.called" ] && echo ssh || echo 0)"
+printf '%s\n' "tank/a:x#med-33-$Ta" >> "$W/z/marks"; dsb "tank/a:x" med- -d30; eq "anchor: a ':' after a '/' is a local dataset" "0 tank/a:x#med-33-$Ta " "$PRC $G"
+cp "$W/marks.keep" "$W/z/marks"
+cp "$C" "$W/c.keep"; printf '\n[prune-bookmarks:root@h2:tank/a]\n\tschedule = 5 5 * * *\n\tage = -d30\n' >> "$C"
+has "anchor: ...the generator refuses such a section" "is on another host" "$(gen 2>&1)"; cp "$W/c.keep" "$C"
+# Not known = nothing destroyed.
+: > "$W/state/config.lock"
+( exec 7<"$W/state/config.lock"; flock 7; dsb tank/z med- -d30 7<&-; printf '%s' "$PRC $G" > "$W/r" ); eq "anchor: during a change of a config: nothing is destroyed" "1 " "$(cat "$W/r")"
+rm -f "$W/state/config.lock"; ln -s "$W/nowhere/x" "$W/state/config.lock"
+dsb tank/z med- -d30; eq "anchor: the lock cannot be opened, the new module is used: nothing" "1 " "$PRC $G"
+rm -f "$W/state/config.lock"; ln -s "$W/nowhere/x" "$W/jobs.x.conf"
+dsb tank/z med- -d30; eq "anchor: a config cannot be read: nothing" "1 " "$PRC $G"; rm -f "$W/jobs.x.conf"
 cp "$C" "$W/c.keep"; printf '\n[replica:bad]\n\tcolour = red\n' >> "$C"
-prune tank med- yes; eq "anchor: a config that cannot be rendered: nothing is destroyed and the run fails" "1 " "$PRC $G"
-cp "$W/c.keep" "$C"
+dsb tank/z med- -d30; eq "anchor: a config cannot be rendered: nothing" "1 " "$PRC $G"; cp "$W/c.keep" "$C"
 o=$(zb cmd_add_replica usb1 --replace --source=tank/a --dst=usb/rep --schedule='30 2 * * *' --passive --removable --media-guid=11 --vacuum='daily_:7' --install --yes); rc=$?
 prune tank/a med- no; eq "anchor: a disk withdrawn from the replica is no longer kept" "0 0 tank/a#med-22-A tank/a#med-33-A " "$rc $PRC $G"
 [ "$rc" -eq 0 ] || bad "anchor: withdrawal output" "$o"
@@ -507,7 +522,7 @@ conf "$P$NEW"; sed -i '/media_guids/d' "$C"; : > "$B/answers"; new_run
 prune tank/a med- no; eq "anchor: a run writes it too (no list of disks: every disk's stays)" "0 0 " "$NRC $PRC $G"
 o=$(zb cmd_replica_module usb1 old --install --yes)
 prune tank/a med- no; eq "anchor: back on the old module as before" "0 tank/a#med-11-A tank/a#med-22-A tank/a#med-33-A " "$PRC $G"
-ln -s "$W/nowhere/x" "$W/state/config.lock"; dsb tank/z med- -d30; eq "anchor: ...also when the lock cannot be opened" "0 tank/z#med-11-$Tz " "$PRC $G"
+rm -f "$W/state/config.lock"; ln -s "$W/nowhere/x" "$W/state/config.lock"; dsb tank/z med- -d30; eq "anchor: ...also when the lock cannot be opened" "0 tank/z#med-11-$Tz " "$PRC $G"
 eq "both copies of replicas_on_new_module are the same" "$(sed -n '/^replicas_on_new_module() {/,/^}/p' "$REPO/zfs-job.sh")" "$(sed -n '/^replicas_on_new_module() {/,/^}/p' "$REPO/delsnaps.sh")"
 fi
 
