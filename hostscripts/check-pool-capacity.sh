@@ -75,13 +75,16 @@ fi
 # not zpool's, so "42%" printed by a command that then exited non-zero read as
 # a clean measurement. The % is stripped by parameter expansion instead, and rc
 # is captured from the probe itself before anything else can overwrite it.
+# The GUID comes with the number, from one probe: MEASURED holds the disks whose fullness was read
+# here, and only those are left out below (REV-20261230-B52 F1).
+MEASURED=" "
 for pool in $POOLS; do
-    cap_raw=$(zpool list -H -o capacity "$pool" 2>/dev/null)
+    cap_raw=$(zpool list -H -o capacity,guid "$pool" 2>/dev/null)
     cap_rc=$?
-    cap=${cap_raw%%%}
+    cap=${cap_raw%%$'\t'*}; cap=${cap%\%}
     if [ "$cap_rc" -ne 0 ]; then
         alert "sonda pojemnosci puli '${pool}' na ${HOST} PADLA (rc=${cap_rc})" \
-              "'zpool list -H -o capacity ${pool}' zakonczylo sie kodem ${cap_rc} na ${HOST}, wiec zapelnienie tej puli NIE zostalo sprawdzone -- niezaleznie od tego, co zdazylo wypisac ('${cap_raw}')."
+              "'zpool list -H -o capacity,guid ${pool}' zakonczylo sie kodem ${cap_rc} na ${HOST}, wiec zapelnienie tej puli NIE zostalo sprawdzone -- niezaleznie od tego, co zdazylo wypisac ('${cap_raw}')."
         continue
     fi
     case "$cap" in
@@ -89,8 +92,9 @@ for pool in $POOLS; do
             # Same disease as the enumeration: an unreadable capacity used to
             # produce a shell error on stderr and no finding at all.
             alert "nie odczytano pojemnosci puli '${pool}' na ${HOST}" \
-                  "'zpool list -H -o capacity ${pool}' nie zwrocilo liczby na ${HOST}, wiec zapelnienie tej puli NIE zostalo sprawdzone." ;;
+                  "'zpool list -H -o capacity,guid ${pool}' nie zwrocilo liczby na ${HOST}, wiec zapelnienie tej puli NIE zostalo sprawdzone." ;;
         *)
+            case "$cap_raw" in *$'\t'*) MEASURED="$MEASURED${cap_raw##*$'\t'} " ;; esac
             if [ "$cap" -ge "$THRESHOLD" ]; then
                 alert "pula '${pool}' na ${HOST}: ${cap}%" \
                       "Pula '${pool}' na ${HOST} jest zapelniona w ${cap}% (prog: ${THRESHOLD}%)."
@@ -101,15 +105,15 @@ done
 # DISKS OF A REMOVABLE REPLICA (#Z20261230-1). Such a pool is exported after every copy, so the
 # loop above never sees it. zfs-media-gate.sh writes its size and use down before the export, one
 # record per disk (<replica>.disk.<guid>, key=value, read as data; removed with the disk or the
-# replica). A disk whose pool is imported now was measured above. A record without both numbers is
+# replica). A disk measured above is not reported twice; one that came or went during
+# this check is judged by its record. A record without both numbers is
 # a disk not copied to since they are recorded: nothing is known, nothing is said.
 MEDIA_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
-HERE=" $(zpool list -H -o guid 2>/dev/null | tr '\n' ' ') "
 for f in "$MEDIA_DIR"/*.disk.*; do
     [ -f "$f" ] || continue
     guid="${f##*.disk.}"; label="${f##*/}"; label="${label%.disk.*}"
     case "$guid" in ''|*[!0-9]*) continue ;; esac
-    case "$HERE" in *" $guid "*) continue ;; esac
+    case "$MEASURED" in *" $guid "*) continue ;; esac
     if [ ! -r "$f" ]; then
         alert "nie odczytano zapisu dysku repliki '${label}' na ${HOST}" \
               "Pliku ${f} nie da sie odczytac, wiec zapelnienie tego dysku NIE zostalo sprawdzone."
