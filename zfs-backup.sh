@@ -7688,6 +7688,22 @@ insert_wait() {
     [ "${#w}" -le 5 ] && [ "$w" -ge 60 ] || w=60
     printf '%s' "$w"
 }
+# replica_line_name <config> <full line> -> the NAME of the replica a rendered line belongs to, or
+# nothing. The label in the line is the section's `notify` when it has one, so it is not always
+# the name: the gate's attach carries the name, and for a fixed replica the config says whose
+# label it is.
+replica_line_name() {
+    local n l lbl
+    n=$(printf '%s' "$2" | sed -n -E 's/.*zfs-media-gate\.sh attach [^ ;]+ ([A-Za-z0-9._-]+) --dataset .*/\1/p')
+    [ -z "$n" ] || { printf '%s' "$n"; return 0; }
+    lbl=$(printf '%s' "$2" | sed -n -E 's/.*replica copy \(([^)]*)\).*/\1/p')
+    while IFS= read -r n; do
+        l=$(replica_section_read "$1" "$n" | awk -F'\t' '$1 == "notify" { print $2; exit }')
+        [ "${l:-$n}" = "$lbl" ] && { printf '%s' "$n"; return 0; }
+    done < <(sed -n -E 's/^[ \t]*\[[ \t]*replica[ \t]*:[ \t]*([A-Za-z0-9._-]+)[ \t]*\].*/\1/p' "$1" 2>/dev/null)
+    return 0
+}
+
 cmd_run_replicas() {
     local config="" only="" oninsert=0 inner=0 device="" a ins_label="" ins_guid="" ins_known=0
     for a in "$@"; do
@@ -7771,7 +7787,7 @@ cmd_run_replicas() {
     # commented '#on-insert' copy of its line (gen-cron); a manual run takes the
     # scheduled line and skips that copy, the udev run (--on-insert) takes only
     # the '#on-insert' lines.
-    local lines _sched_labels="" _lbl
+    local lines _sched_labels="" _lbl _nm
     lines="$(printf '%s' "$block" | grep -E 'zfs-media-gate\.sh attach|zfs-job\.sh "[^"]* replica copy \(')"
     while IFS= read -r line; do
         case "$line" in "#on-insert "*|'') continue ;; esac
@@ -7782,7 +7798,8 @@ $lines
 EOF
     while IFS= read -r line; do
         [ -n "$line" ] || continue
-        [ -z "$only" ] || case "$line" in *"replica copy ($only)"*) ;; *) continue ;; esac
+        _nm=$(replica_line_name "$config" "$line")
+        [ -z "$only" ] || case "${_nm:-?}|$line" in "$only|"*|"?|"*"replica copy ($only)"*) ;; *) continue ;; esac
         _lbl=$(printf '%s' "$line" | sed -n -E 's/.*replica copy \(([^)]*)\).*/\1/p')
         case "$line" in
             "#on-insert "*) [ "$oninsert" -eq 0 ] && [ -n "$_lbl" ] && case "$_sched_labels" in *"|$_lbl|"*) continue ;; esac ;;
@@ -7838,11 +7855,11 @@ ORPHEOF
         fi
         # On the new module (A10) the full line is only what the guards read: the same job
         # envelope, and in it the command the crontab has.
-        if [ -n "$_lbl" ] && replica_is_new "$config" "$_lbl"; then
+        if [ -n "$_nm" ] && replica_is_new "$config" "$_nm"; then
             local _env="${line#*\"*\"}"
-            case "$_env" in *" -- "*) ;; *) die "run-replicas: the line of '$_lbl' has no zfs-job wrapper -- it was not run" ;; esac
+            case "$_env" in *" -- "*) ;; *) die "run-replicas: the line of '$_nm' has no zfs-job wrapper -- it was not run" ;; esac
             _env="${_env%% -- *}"
-            line="${line%"${line#*\"*\"}"}$_env -- $(printf '%q' "$SCRIPT_DIR/zfs-backup.sh") run-replicas --name=$_lbl --inner --config=$(printf '%q' "$config")"
+            line="${line%"${line#*\"*\"}"}$_env -- $(printf '%q' "$SCRIPT_DIR/zfs-backup.sh") run-replicas --name=$_nm --inner --config=$(printf '%q' "$config")"
         fi
         # Strip the five schedule fields; what is left is what cron runs. An
         # on-insert replica carries the marker '#on-insert' in their place
@@ -9939,7 +9956,9 @@ replica_module_trace() {   # <config> <name> <old|new>
     if [ "$3" = new ]; then
         REPO_DIR="$d" MEDIA_STATE_DIR="$d/state" bash "$SCRIPT_DIR/zfs-replica.sh" run "$2" --config="$1" >/dev/null 2>&1; rc=$?
     else
-        line=$(REPO_DIR="$d" bash "$GENCRON" -c "$1" --replica-full 2>/dev/null | grep -F 'zfs-job.sh "' | grep -F "replica copy ($2)\"" | head -1)
+        while IFS= read -r line; do
+            case "$line" in *'zfs-job.sh "'*"replica copy ("*) [ "$(replica_line_name "$1" "$line")" != "$2" ] || break ;; esac
+        done < <(REPO_DIR="$d" bash "$GENCRON" -c "$1" --replica-full 2>/dev/null)
         line="${line#*\"}"; line="${line#*\"}"
         case "$line" in *" -- "*) line="${line#* -- }" ;; *) line="" ;; esac
         if [ -n "$line" ] && ! printf '%s' "$line" | grep -oE "[^][:space:]\"';()]*\.(sh|py)" | grep -qvF "$d/"; then

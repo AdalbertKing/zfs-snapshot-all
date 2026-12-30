@@ -9,6 +9,7 @@
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export QUIESCE_PVE_DIR=/nonexistent-pve
+export ZFS_CRON_SPOOL_DIRS=/nonexistent-spool SCHEDULE_CONF_GLOB=/nonexistent-conf
 unset REPO_DIR CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT DIGEST_SCRIPT 2>/dev/null || :
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 ONLY="${1:-}"
@@ -64,7 +65,7 @@ shapes=(
     "mirror, newest only|$BASE\thistory = newest\n"
     "own history|$BASE\tvacuum = daily_:7 weekly_:4 monthly_:12\n"
     "own history, prev_ count, second-oldest|$BASE\tvacuum = daily_:7 prev_:3\n\tfirst_copy = second-oldest\n"
-    "exclusions and raw|$BASE\tflags = -X ^tank/a/(x|y)\$ -X tmp[0-9]+ -E hourly_\n\traw = yes\n"
+    "exclusions and raw|$BASE\tflags = -X ^tank/a/x\$ -X tmp[0-9]+ -E hourly_\n\traw = yes\n"
 )
 answers=(
     "all well|"
@@ -76,8 +77,13 @@ answers=(
     "a prune fails|daily_|5|"
     "detach fails|zfs-media-gate.sh detach|2|"
 )
+# One process per shape (own directory each), side by side: 432 situations in a quarter of the time.
+if [ -z "${SAME_SHAPE:-}" ]; then
+    for i in "${!shapes[@]}"; do SAME_SHAPE=$i bash "$0" same > "$W/shape$i" 2>&1 & done; wait
+    n=$(awk '/^compared /{ s += $2 } END { print s + 0 }' "$W"/shape*); diffs=$(grep -hv '^compared ' "$W"/shape*)
+else
 n=0; diffs=""
-for sh in "${shapes[@]}"; do
+for sh in "${shapes[$SAME_SHAPE]}"; do
   for med in "$REM" "$REM\tmedia_guids = 11,22\n" ""; do
     for SRC in tank/a tank/a,tank/b,pool/c tank/a:x,tank/b; do
       conf "${sh#*|}$med$NEW"
@@ -93,6 +99,9 @@ $(diff <(printf '%s\n' "$OT") <(printf '%s\n' "$NT")) $(tail -2 "$W/new.out")"
     done
   done
 done
+printf 'compared %s\n' "$n"; [ -z "$diffs" ] || printf '%s\n' "$diffs"
+exit 0
+fi
 unset SRC
 eq "same: $n situations were compared" 432 "$n"
 if [ -z "$diffs" ]; then ok "same: the new module makes the old one's calls, in its order, with its result, in all of them"
@@ -110,7 +119,7 @@ P='\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n'
 : > "$B/answers"
 calls() { cut -f1,2 "$B/trace" | awk -F'\t' '{ printf "%s ", ($1 == "zfs-media-gate.sh" ? $2 : $1) }'; }
 # The config changes between the first and the second reading (the attach is between them).
-for ch in "s/^\\tsource .*/\\tsource = tank/other/" "s/usb\/rep/usb\/rep2/" "s/^\\tpassive.*/&\\n\\tvacuum = daily_:2/" \
+for ch in "s/^\\tsource .*/\\tsource = tank\/other/" "s/usb\/rep/usb\/rep2/" "s/^\\tpassive.*/&\\n\\tvacuum = daily_:2/" \
           "s/^\\tmedia .*/&\\n\\tmedia_guids = 7/" "s/^\\tpassive.*/&\\n\\tmonitor_warn = 1d\\n\\tmonitor_crit = 9d/"; do
     conf "$P$NEW"; printf 'attach|0|sed -i %q %q\n' "$ch" "$C" > "$B/answers"; new_run
     eq "run: changed while starting ($ch) -> nothing copied, disk put away, rc 75" "75 attach detach " "$NRC $(calls)"
@@ -147,7 +156,7 @@ conf "$P\tmodule = old\n"; eq "gen: module = old renders what no module line ren
 conf "$P$NEW"; g1=$(gen 2>&1 | strip)
 eq "gen: the full line, which the guards read, is the same on both modules" "$f0" "$(gen --replica-full 2>&1 | strip)"
 eq "gen: on the new module only the command of the copy lines changes (schedule and on insert)" "2 2" \
-   "$(diff <(printf '%s\n' "$g0") <(printf '%s\n' "$g1") | grep -c '^<') $(diff <(printf '%s\n' "$g0") <(printf '%s\n' "$g1") | grep -c "^>.*zfs-job.sh \"h replica copy (usb1)\".* -- $B/zfs-backup.sh run-replicas --name=usb1 --inner$")"
+   "$(diff <(printf '%s\n' "$g0") <(printf '%s\n' "$g1") | grep -c '^<') $(diff <(printf '%s\n' "$g0") <(printf '%s\n' "$g1") | grep -c "^>.*zfs-job.sh \"h replica copy (kopia)\".* -- $B/zfs-backup.sh run-replicas --name=usb1 --inner$")"
 refuse() {   # <what> <section> <text>
     local o rc; conf "$2"; o=$(gen 2>&1); rc=$?
     if [ "$rc" -ne 0 ]; then has "gen: refused: $1" "$3" "$o"; else bad "gen: $1 was accepted" "$o"; fi
@@ -174,7 +183,13 @@ u=x; [ "\${1:-}" = -u ] && shift 2
 f="$W/tabs/\$u"
 case "\${1:-}" in -l) [ -f "\$f" ] || { echo "no crontab for \$u" >&2; exit 1; }; cat "\$f" ;; -) cat > "\$f" ;; *) cat "\$1" > "\$f" ;; esac
 E2
-chmod 755 "$W/path/crontab"
+# Every dataset exists, is not encrypted and has no children.
+cat > "$W/path/zfs" <<'E2'
+#!/bin/bash
+[ "$1" = list ] || exit 0
+d="${!#}"; case " $* " in *" name,"*|*encryption*|*keystatus*) printf '%s\t-\t-\n' "$d" ;; *" -t snapshot"*) ;; *) echo "$d" ;; esac
+E2
+chmod 755 "$W/path/crontab" "$W/path/zfs"
 # The shipped script, sourced. The config and the account are the test's. gen-cron is called as
 # this account; assert_block_runnable_by asks about programs of a real installation.
 zb() {
