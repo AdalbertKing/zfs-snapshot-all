@@ -431,6 +431,28 @@ bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err";
 if grep -q "^unknown.*reason=a local source with ':'" "$A9/l" && [ "$_rc" -eq 3 ]; then a9_ok "a local source read as a host is unknown, not a guess"
 else a9_bad "a local source with ':'" "rc=$_rc $_o" "$(cat "$A9/l" "$A9/err" 2>/dev/null)"; fi
 
+# B50: one section can name several datasets. Found on a production config: the list counted the
+# sections and refused itself. Every shape must agree in both guards with the records it holds.
+a9_comma() {   # <what> <records expected> <config text after the defaults>
+    local n oc rc og rg
+    printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = 1 * * * *\nprefix = a_\nprune_schedule = 5 1 * * *\npattern = a_\nretain = -D7\n%b' "$3" | a9_conf
+    bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err"
+    n="$(grep -cE '^(copy|snap|prune)' "$A9/l")"; oc="$(a9 capacity)"; rc=$?; og="$(a9 growth)"; rg=$?
+    if [ "$n" = "$2" ] && [ "$rc" -eq 0 ] && [ "$rg" -eq 0 ]; then a9_ok "comma list: $1 ($n records)"
+    else a9_bad "comma list: $1" "records $n, want $2" "capacity rc=$rc $oc" "growth rc=$rg $og" "$(head -2 "$A9/err")"; fi
+}
+a9_comma "a copy and its own prune"            4 '[dataset:tank/a,tank/b]\nuse_template = t\ndst = usb/x\n'
+a9_comma "snapshots only, two sections grouped" 6 '[dataset:tank/a,tank/b]\nuse_template = t\n[dataset:tank/c]\nuse_template = t\n'
+a9_comma "a push"                              4 '[dataset:tank/a,tank/b]\nuse_template = t\ndst = root@far:usb/x\n'
+a9_comma "retention"                           2 '[prune:tank/a,tank/b]\nuse_template = t\n'
+a9_comma "bookmarks, two sections grouped"     3 '[prune-bookmarks:tank/a,tank/b]\nage = -d30\nschedule = 30 4 * * *\nrecursive = yes\n[prune-bookmarks:tank/c]\nage = -d30\nschedule = 30 4 * * *\nrecursive = yes\n'
+_o="$(A9_MUT='/dataset=tank\/b\t/d; s/records=3/records=2/' a9 capacity)"; _rc=$?
+if [ "$_rc" -eq 3 ] && [[ "$_o" == *"czynności 2 z 3"* ]]; then a9_ok "comma list: one dataset of a section dropped is refused"; else a9_bad "comma list: a dropped dataset" "rc=$_rc $_o"; fi
+# A pull names one source; the old reader does not look at it, so only the list can say it is odd.
+printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = 1 * * * *\nprefix = a_\n[dataset:usb/tank/a,tank/b]\nuse_template = t\nsrc = root@h1:tank/a,tank/b\n' | a9_conf
+bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err"; _o="$(a9 capacity)"; _rc=$?
+if grep -q '^unknown.*several sources' "$A9/l" && [ "$_rc" -eq 3 ]; then a9_ok "a pull with a comma list is unknown, not one odd name"; else a9_bad "a pull with a comma list" "rc=$_rc $_o" "$(cat "$A9/l")"; fi
+
 # Two configs of one host are judged apart; a missing reader is said, not skipped.
 a9_repl tank/a 'prefix = replica_'; cp "$A9/conf/jobs.h.conf" "$A9/conf/jobs.h.acc.conf"
 _o="$(a9 growth)"; _rc=$?
