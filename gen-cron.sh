@@ -559,6 +559,8 @@ Usage: gen-cron.sh [-c CONFIG] [--install] [-V]
                        `recursive =`, and show the before/after crontab so the
                        result can be diffed before it is installed. One-off
                        migration, not a routine mode.
+  --job-list=FILE      Also write what each job line does, as data, into FILE; the
+                       block is unchanged. Read by the guards' --compare only.
 
 Section types (header split on first ':'):
   [defaults]              host_label, optional dst
@@ -4232,6 +4234,12 @@ emit_send() {
             [ -n "$local_base" ] && cmd="$cmd \"$local_base\""
             cmd="$(media_bracket "$media" "$local_base" "${plabel:-$label}" "$cmd")"
             JOB_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(pve_guard_spec "${dst%%:*}" "${dst#*:}")")")
+            jl_flags get "$flags"
+            case "$dst" in
+                ?*:?*) jl_copy get "$notify" "$schedule" "${dst#*:}" "${dst%%:*}" "$local_base" 0 0 "$media" "" ;;
+                *) jl unknown "reason=a pull source without host:path" ;;
+            esac
+            jl_end J 1
             continue
         fi
 
@@ -4322,7 +4330,156 @@ emit_send() {
         local -a _gds=()
         IFS=, read -ra _gds <<< "$src"
         JOB_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify_out" "$(pve_guard_spec "" "${_gds[@]}")")")
+        local _je=send _js
+        [ "$engine" = snapget.sh ] && _je=get
+        jl_flags "$_je" "$flags"
+        for _js in "${_gds[@]}"; do
+            # snapget.sh takes what stands before the first ":" for a host, so such a name is
+            # not the local dataset the config means.
+            case "$_je:$_js" in
+                get:*:*) jl unknown "reason=a local source with ':' in its name: $_js" ;;
+                *) jl_copy "$_je" "$notify_out" "$schedule" "$_js" "" "$dst" 0 0 "$media" "" ;;
+            esac
+        done
+        jl_end J "${#members[@]}"
     done
+}
+
+# THE JOB LIST (--job-list=FILE, design A9): what each transfer and retention line does, as
+# data, written where the line is written and from the same values. Read by lib-joblist.sh, which
+# describes the format. Without the option none of this runs, and the block never depends on it.
+JOB_LIST=""
+declare -a JL_RECS=() JL_LINE=()
+jl() {   # <kind> <key=value>... : one action of the line being emitted
+    [ -n "$JOB_LIST" ] || return 0
+    local f rec="$1"; shift
+    for f in "$@"; do
+        case "$f" in schedule=*|options=*) f="${f//$'\t'/ }" ;; esac   # a tab is white space there, and legal
+        case "$f" in *[[:cntrl:]]*) die "job list: a control character in '$f'" ;; esac
+        rec="$rec"$'\t'"$f"
+    done
+    JL_LINE+=("$rec")
+}
+# The line is in its array: number its actions. Fewer or more than the emitter says it has
+# (its sources, its families) is an `unknown`, never a shorter list that looks whole.
+jl_end() {   # <J|R> <actions expected>
+    [ -n "$JOB_LIST" ] || return 0
+    local id n="${#JL_LINE[@]}" i=0 r
+    if [ "$1" = J ]; then id="J${#JOB_LINES[@]}"; else id="R${#RETAIN_LINES[@]}"; fi
+    if [ "$n" -ne "$2" ] || [ "$n" -eq 0 ]; then
+        JL_RECS+=("unknown"$'\t'"line=$id"$'\t'"ord=1/1"$'\t'"reason=$n actions recorded, $2 expected")
+    else
+        for r in "${JL_LINE[@]}"; do
+            i=$((i + 1)); JL_RECS+=("${r%%$'\t'*}"$'\t'"line=$id"$'\t'"ord=$i/$n"$'\t'"${r#*$'\t'}")
+        done
+    fi
+    JL_LINE=()
+}
+# The engine options of a job, walked once as getopts would. An option not known here makes the
+# whole action unknown: half-read options are not facts.
+# -> JF (key=value fields), JF_REC, JF_ATOMIC, JF_TAG, JF_PASSIVE, JF_SNAPONLY, JF_BAD
+jl_flags() {   # <send|get|prune> <option words>
+    local known args w c rest v i=0
+    local -a t=()
+    JF=(); JF_REC=0; JF_ATOMIC=0; JF_TAG=""; JF_PASSIVE=0; JF_SNAPONLY=0; JF_BAD=""
+    JF_PORT=""; JF_KEY=""; JF_KH=""; JF_CIPHER=""
+    JF_EXACT=0; JF_NOPARENT=0; JF_MIRROR=0; JF_SKEEP=""; JF_OPTS="$2"
+    [ -n "$JOB_LIST" ] || return 0
+    case "$1" in
+        send) known=mezZgNlvrRtniHjuUfwVpkAqToxcbFXSKOLE;     args=mlvjpkqToxcbXKOLE ;;
+        get)  known=mezZgNlvrRtniHjuUfwVpkATqQoxcbFMXSKOLEs;  args=mlvjpkTqQoxcbXKOLE ;;
+        *)    known=pkcKO;                                    args=pkcKO ;;
+    esac
+    read -r -d '' -a t <<< "$2" || true
+    while [ "$i" -lt "${#t[@]}" ]; do
+        w="${t[$i]}"; i=$((i + 1))
+        case "$1:$w" in
+            prune:--*) JF_BAD="option $w"; return 0 ;;
+            *:--recursive=atomic) JF_REC=1; JF_ATOMIC=1; continue ;;
+            *:--recursive=flat) JF_REC=1; continue ;;
+            *:--recursive=no|*:--first-copy=newest|*:--first-copy=second-oldest) continue ;;
+            *:--source-keep=*[!0-9]*|*:--source-keep=) JF_BAD="option $w"; return 0 ;;
+            *:--source-keep=*) JF_SKEEP="${w#*=}"; continue ;;
+            *:--*|*:-) JF_BAD="option $w"; return 0 ;;
+            *:-*) ;;
+            *) JF_BAD="word '$w' among the options"; return 0 ;;
+        esac
+        rest="${w#-}"
+        while [ -n "$rest" ]; do
+            c="${rest:0:1}"; rest="${rest:1}"; v=""
+            case "$known" in *"$c"*) ;; *) JF_BAD="option -$c"; return 0 ;; esac
+            case "$args" in *"$c"*)
+                if [ -n "$rest" ]; then v="$rest"; rest=""
+                elif [ "$i" -lt "${#t[@]}" ]; then v="${t[$i]}"; i=$((i + 1))
+                else JF_BAD="option -$c without its value"; return 0; fi ;;
+            esac
+            case "$c" in
+                R) JF_REC=1 ;;
+                r) JF_REC=1; JF_ATOMIC=1 ;;
+                s) JF_SNAPONLY=1 ;;
+                t) JF_EXACT=1 ;;
+                S) JF_NOPARENT=1 ;;
+                M) JF_MIRROR=1 ;;
+                e) JF_PASSIVE=1 ;;
+                j) JF_TAG="$v" ;;
+                X) JF+=("exclude=$v") ;;
+                E) JF+=("exclude_family=$v") ;;
+                O) JF+=("sshopt=$v") ;;
+                p) JF_PORT="$v" ;;
+                k) JF_KH="$v" ;;
+                K) JF_KEY="$v" ;;
+                c) JF_CIPHER="$v" ;;
+            esac
+        done
+    done
+    JF+=("port=$JF_PORT" "key=$JF_KEY" "known_hosts=$JF_KH" "cipher=$JF_CIPHER")
+}
+# One source of a transfer. `local` is about the SOURCE: 1 = a dataset of this host.
+jl_copy() {   # <engine> <label> <schedule> <source> <remote> <target> <recursive> <passive> <medium> <disks>
+    [ -n "$JOB_LIST" ] || return 0
+    if [ -n "$JF_BAD" ]; then jl unknown "reason=$JF_BAD"; return 0; fi
+    local loc=1 rec="$7" pas="$8"
+    [ -n "$5" ] && loc=0
+    [ "$JF_REC" -eq 1 ] && rec=1
+    [ "$JF_PASSIVE" -eq 1 ] && pas=1
+    if [ -z "$6" ] && [ "$1" = send ] || [ "$JF_SNAPONLY" -eq 1 ]; then
+        jl snap "label=$2" "schedule=$3" "source=$4" "remote=$5" "recursive=$rec" "skip_parent=$JF_NOPARENT" "options=$JF_OPTS" "${JF[@]}"
+        return 0
+    fi
+    jl copy "label=$2" "schedule=$3" "engine=$1" "source=$4" "local=$loc" "remote=$5" "target=$6" "recursive=$rec" \
+        "atomic=$JF_ATOMIC" "tag=$JF_TAG" "passive=$pas" "medium=$9" "disks=${10}" "exact=$JF_EXACT" \
+        "skip_parent=$JF_NOPARENT" "mirror=$JF_MIRROR" "source_keep=$JF_SKEEP" "options=$JF_OPTS" "${JF[@]}"
+}
+# The scope of one retention line, a comma list; host:path is remote as delsnaps.sh reads it
+# (no "/" before the first ":").
+jl_prune() {   # <snapshots|bookmarks|replica> <label> <schedule> <scope list> <recursive> <pattern> <ssh words> <pair label>
+    [ -n "$JOB_LIST" ] || return 0
+    local d host
+    local -a ds=()
+    jl_flags prune "$7"
+    IFS=, read -ra ds <<< "$4"
+    for d in "${ds[@]}"; do
+        if [ -n "$JF_BAD" ]; then jl unknown "reason=$JF_BAD"; continue; fi
+        host=""
+        case "${d%%:*}" in "$d"|*/*) ;; *) host="${d%%:*}"; d="${d#*:}" ;; esac
+        jl prune "label=$2" "schedule=$3" "scope=$1" "dataset=$d" "remote=$host" "recursive=$5" "pattern=$6" "pair=$8" "${JF[@]}"
+    done
+}
+jl_prune_section() {   # a [prune:] line, plain or ladder: the emitter's own variables
+    [ -n "$JOB_LIST" ] || return 0
+    local commas="${scope//[!,]/}" rec=0
+    [ "$recursive" = 1 ] && rec=1
+    jl_prune snapshots "$notify" "$schedule" "$scope" "$rec" "$(delsnaps_pattern "$pattern")" "$sshflags" "$pairlbl"
+    jl_end R $((${#commas} + 1))
+}
+jl_write() {   # the whole file or a refusal: a reader never sees half a list from a rc 0
+    [ -n "$JOB_LIST" ] || return 0
+    local r
+    {
+        printf '#joblist\t1\tconfig=%s\taccount=%s\n' "$CONFIG" "$(id -un)"
+        for r in "${JL_RECS[@]+"${JL_RECS[@]}"}"; do printf '%s\n' "$r"; done
+        printf '#end\tjobs=%s\tretain=%s\trecords=%s\n' "${#JOB_LINES[@]}" "${#RETAIN_LINES[@]}" "${#JL_RECS[@]}"
+    } > "$JOB_LIST" || die "could not write the job list to $JOB_LIST"
 }
 
 # One job line: run the command, keep its stderr in the cron log exactly as
@@ -4510,6 +4667,12 @@ emit_snaponly() {
         [ -n "$flags" ] && cmd="$cmd $(flags_sh "$flags")"
         cmd="$cmd \"$scope\""
         JOB_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(pve_guard_spec "${scope%%:*}" "${scope#*:}")")")
+        jl_flags get "$flags"; JF_SNAPONLY=1
+        case "$scope" in
+            ?*:?*) jl_copy get "$notify" "$schedule" "${scope#*:}" "${scope%%:*}" "" 0 0 "" "" ;;
+            *) jl_copy get "$notify" "$schedule" "$scope" "" "" 0 0 "" "" ;;
+        esac
+        jl_end J 1
     done
 }
 
@@ -4766,6 +4929,8 @@ emit_inline_prune() {
         [ -n "$pairlbl" ] && lflag="-L $pairlbl "
         local cmd="$REPO_DIR/delsnaps.sh ${gflag}${rflag}${lflag}${fprot}${PROTECT_FLAGS}\"$joined\" \"$(delsnaps_pattern "$pattern")\" $retain"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(pve_guard_spec "" "${targets[@]}")")")
+        jl_prune snapshots "$notify" "$schedule" "$joined" "$([ "$recursive" = 1 ] && echo 1 || echo 0)" "$(delsnaps_pattern "$pattern")" "" "$pairlbl"
+        jl_end R "${#members[@]}"
     done
 }
 
@@ -4783,6 +4948,7 @@ emit_prune_sections() {
         [ -n "$pairlbl" ] && lflag="-L $pairlbl "
         local cmd="$REPO_DIR/delsnaps.sh ${flag}${fflag}${lflag}${sflag}${fprot}${PROTECT_FLAGS}\"$scope\" \"$(delsnaps_pattern "$pattern")\" $retain"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(prune_guard_spec "$scope")")")
+        jl_prune_section
     done
 }
 
@@ -4799,6 +4965,7 @@ emit_gfs_prune_sections() {
         [ -n "$pairlbl" ] && lflag="-L $pairlbl "
         local cmd="$REPO_DIR/delsnaps.sh -G ${flag}${fflag}${lflag}${sflag}${fprot}${PROTECT_FLAGS}\"$scope\" \"$(delsnaps_pattern "$pattern")\" $retain"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(prune_guard_spec "$scope")")")
+        jl_prune_section
     done
 }
 
@@ -5080,9 +5247,11 @@ emit_replicas() {
         if [ "$schedule" = on-insert ]; then
             # A comment: cron skips it, run-replicas strips the marker and runs it.
             JOB_LINES+=("$(job_cron_line "#on-insert" "$cmd" "$notify")")
+            jl_replica on-insert
         else
             JOB_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify")")
-            [ "$on_insert" = 1 ] && JOB_LINES+=("$(job_cron_line "#on-insert" "$cmd" "$notify")")
+            jl_replica "$schedule"
+            [ "$on_insert" = 1 ] && { JOB_LINES+=("$(job_cron_line "#on-insert" "$cmd" "$notify")"); jl_replica on-insert; }
         fi
         # THE STALENESS MONITOR, in the same shape as every other monitor line
         # (rc 1 warn, 2 crit, >=3 broken), so `monitor`, the queue and the daily
@@ -5126,6 +5295,34 @@ emit_replicas() {
             MONITOR_LINES+=("$MONITOR_SCHEDULE_DEFAULT d=\$($mcmd 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$rnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$rbroken\" \"\$d\" 2>>$CRON_LOG")
         fi
     done
+}
+
+# The job list of one replica line, from emit_replicas' own variables: per source the copy, then
+# the prunes of its target (keep: one family, vacuum: one per family and prev_).
+jl_replica() {   # <schedule or on-insert>
+    [ -n "$JOB_LIST" ] || return 0
+    local s t rec=0 commas="${source//[!,]/}" fams=0
+    # What the engine call adds by itself (mirror, source keep) is asked of its one author.
+    local own; own="$(replica_engine_cmd p 0 "$hist" "" s d "${passive:-0}" "$keep" "$vacuum")"
+    [ "$recursive" = 1 ] && rec=1
+    if [ -n "$keep" ]; then fams=1
+    elif [ -n "$vacuum" ]; then
+        fams=1; for t in $vacuum; do [ "${t%:*}" = prev_ ] || fams=$((fams + 1)); done
+    fi
+    for s in "${srcs[@]}"; do
+        jl_flags get "$flags"
+        [[ "$own" == *" -M"* ]] && JF_MIRROR=1
+        [[ "$own" == *" --source-keep=1"* ]] && [ -z "$JF_SKEEP" ] && JF_SKEEP=1
+        jl_copy get "$notify" "$1" "$s" "" "$dst" "$rec" "${passive:-0}" "${media:-fixed}" "$guids"
+        if [ -n "$keep" ]; then jl_prune replica "$notify" "$1" "$dst/$s" "$rec" "$prefix" "" ""
+        elif [ -n "$vacuum" ]; then
+            for t in $vacuum; do
+                [ "${t%:*}" = prev_ ] || jl_prune replica "$notify" "$1" "$dst/$s" "$rec" "${t%:*}" "" ""
+            done
+            jl_prune replica "$notify" "$1" "$dst/$s" "$rec" prev_ "" ""
+        fi
+    done
+    jl_end J $(( (${#commas} + 1) * (1 + fams) ))
 }
 
 # One engine call for one source of a replica job.
@@ -5207,6 +5404,8 @@ emit_bookmark_prune() {
         [ -n "$pairlbl" ] && lflag="-L $pairlbl "
         local cmd="$REPO_DIR/delsnaps.sh -B ${flag}${lflag}${sflag}\"$joined\" \"$pattern\" $age"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify")")
+        jl_prune bookmarks "$notify" "$schedule" "$joined" "$([ "$recursive" = 1 ] && echo 1 || echo 0)" "$pattern" "$sshflags" "$pairlbl"
+        jl_end R "${#members[@]}"
     done
 }
 ###############################################################################
@@ -5725,6 +5924,8 @@ while [ $# -gt 0 ]; do
         # what `zfs-backup.sh run-replicas` renders to find the command it runs
         # (W11, see emit_replicas). Never with --install: refused below.
         --replica-full) REPLICA_FULL=1; shift ;;
+        # The same render as data, into FILE (A9, see jl); the block still goes to stdout.
+        --job-list=?*) JOB_LIST="${1#*=}"; shift ;;
         # Undocumented, and deliberately so: it renders a PRE-v4.27 config as
         # the baseline --migrate-recursion compares against. Refused together
         # with --install below, so it can only ever reach stdout.
@@ -5757,6 +5958,8 @@ done
     && die "--internal-legacy-render cannot be combined with --install: it renders a config shape this version refuses, and must never reach a crontab"
 [ "$REPLICA_FULL" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
     && die "--replica-full cannot be combined with --install: its replica lines may be over cron's 998-byte limit -- it is what run-replicas reads, never a crontab"
+[ -n "$JOB_LIST" ] && [ "$((INSTALL + UNINSTALL + MIGRATE + RECONCILE))" -gt 0 ] \
+    && die "--job-list describes a rendered block -- it cannot be combined with --install, --uninstall, --migrate-recursion or --reconcile"
 [ "$MIGRATE" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
     && die "--migrate-recursion migrates the CONFIG only and never installs -- run --install separately if you actually want to reinstall"
 
@@ -6188,7 +6391,7 @@ emit_monitor
 # while sitting on a block it had already generated. Found by a scenario test
 # whose whole point was a monitor-only config.
 [ "${#JOB_LINES[@]}" -gt 0 ] || [ "${#RETAIN_LINES[@]}" -gt 0 ] || [ "${#MONITOR_LINES[@]}" -gt 0 ] \
-    || die "no send/prune/monitor rules resolved from $CONFIG"
+    || { jl_write; die "no send/prune/monitor rules resolved from $CONFIG"; }   # an empty list, whole
 
 # A-S6 (audit 2026-12-04): in a crontab an unescaped `%` ends the command and
 # feeds the rest to its stdin -- a value carrying one would silently cut a job
@@ -6203,6 +6406,7 @@ done
 if [ "$INSTALL" -eq 1 ]; then
     install_crontab
 else
+    jl_write
     generate_block
 fi
 ###############################################################################

@@ -45,14 +45,14 @@
 #   guard = off|on (ZFS_GUARD, domyślnie off -- decyzja właściciela), guard_at = 89
 #   (ZFS_GUARD_AT), guard_target = 85 (ZFS_GUARD_TARGET), guard_min_keep = 2
 #   (ZFS_GUARD_MIN_KEEP).
-# Użycie: capacity-guard.sh [--plan]  -- --plan: co by poszło, nic nie usuwa (działa
-# także przy guard = off).
+# Użycie: capacity-guard.sh [--plan | --compare]  -- --plan: co by poszło, nic nie usuwa (działa
+# także przy guard = off). --compare: to, co czyta z linii, obok listy zadań (A9); nic nie robi.
 # Działa na źródle i na kolektorze (właściciel 2026-10-20: "W źródle i w celu").
 # cron starts jobs with PATH=/usr/bin:/bin; ZFS before 2.1 has zfs/zpool only in /sbin and /usr/sbin (U18).
 for _u18 in /usr/local/sbin /usr/sbin /sbin; do case ":${PATH:-}:" in *":$_u18:"*) ;; *) PATH="${PATH:-/usr/bin:/bin}:$_u18" ;; esac; done; unset _u18; export PATH
 set -u
-PLAN=0
-case "${1:-}" in --plan) PLAN=1 ;; "") ;; *) echo "użycie: capacity-guard.sh [--plan]" >&2; exit 2 ;; esac
+PLAN=0; COMPARE=0
+case "${1:-}" in --plan) PLAN=1 ;; --compare) PLAN=1; COMPARE=1 ;; "") ;; *) echo "użycie: capacity-guard.sh [--plan | --compare]" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -r "$HERE/alert-env.sh" ] && . "$HERE/alert-env.sh"
@@ -128,8 +128,11 @@ lock_fail() {   # <powód>
     [ "$PLAN" -eq 1 ] || alert "$HOST: bezpiecznik NIE działa -- blokada" "Bezpiecznik nie wystartował: $1 ($LOCKF). Żadna pula nie jest pilnowana; nic nie zostało usunięte."
     exit 1
 }
+if [ "$COMPARE" -eq 1 ]; then lrc=0   # sam odczyt: prawdziwy bieg nie może się przez niego pominąć
+else
 { exec 9>"$LOCKF"; } 2>/dev/null || lock_fail "nie da się otworzyć pliku blokady"
 flock -n -E 75 9 2>/dev/null; lrc=$?
+fi
 case "$lrc" in
     0) ;;
     75) if [ "$PLAN" -eq 0 ]; then say "inny bieg bezpiecznika trzyma blokadę -- pomijam"; exit 0; fi
@@ -178,26 +181,33 @@ trusted_path() {   # <ścieżka> -> 0, gdy plik i jego katalog należą do roota
     done
     return 0
 }
-read_managed() {
+render_managed() {   # -> $WORK/managed; przy --compare każdy config osobno, od razu porównany
     [ -d "$CONFDIR" ] && [ -r "$CONFDIR" ] && [ -x "$CONFDIR" ] || { echo "nie da się czytać $CONFDIR"; return 1; }
     trusted_path "$GENCRON" || { echo "nie ufam $GENCRON (właściciel inny niż root albo zapisywalny dla grupy/innych)"; return 1; }
     # gen-cron.sh dołącza lib-cron.sh (source) -- jako root, więc ten plik też musi być zaufany.
     trusted_path "$(dirname "$GENCRON")/lib-cron.sh" || { echo "nie ufam $(dirname "$GENCRON")/lib-cron.sh (właściciel inny niż root albo zapisywalny dla grupy/innych)"; return 1; }
-    local c n=0
+    local c n=0 opt=()
     : > "$WORK/managed"
     for c in "$CONFDIR/jobs.$CONFHOST.conf" "$CONFDIR/jobs.$CONFHOST".*.conf; do
         [ -e "$c" ] || continue
+        [ "$COMPARE" -eq 1 ] && { : > "$WORK/managed"; : > "$WORK/list"; opt=("--job-list=$WORK/list"); }
         trusted_path "$c" || { echo "nie ufam $c (właściciel inny niż root albo zapisywalny dla grupy/innych)"; return 1; }
         # --replica-full (#Z20261222-2): linia repliki ponad limit crona jest inaczej skracana do
         # "run-replicas --name=X --inner", bez silnika -- i transferu nie widać.
-        if ! bash "$GENCRON" -c "$c" --replica-full >>"$WORK/managed" 2> "$WORK/gc.err"; then
+        if ! bash "$GENCRON" -c "$c" --replica-full "${opt[@]+"${opt[@]}"}" >>"$WORK/managed" 2> "$WORK/gc.err"; then
             # Config bez żadnej reguły to nie błąd -- po prostu nic z niego nie wynika.
             grep -q 'no send/prune/monitor rules resolved' "$WORK/gc.err" \
                 || { echo "gen-cron $c: $(head -1 "$WORK/gc.err")"; return 1; }
         fi
         n=$((n + 1))
+        if [ "$COMPARE" -eq 1 ]; then
+            managed_facts && joblist_compare "$c" "$WORK/facts" "$WORK/list" capacity || CMPRC=3
+        fi
     done
     [ "$n" -gt 0 ] || { echo "brak configu $CONFDIR/jobs.$CONFHOST.conf ani jobs.$CONFHOST.<konto>.conf"; return 1; }
+}
+read_managed() { render_managed && managed_facts && peer_facts; }
+managed_facts() {   # $WORK/managed -> $WORK/facts
     awk -F'\n' '
     function tok(s,    i, c, t, out, n) {   # -> T[1..n], zwraca n; -1 = nie umiem
         n = 0; i = 1
@@ -328,6 +338,8 @@ read_managed() {
         if (src == "" || src ~ /[$]/) { print "BAD\tnieczytelne źródła w linii transferu"; next }
         emit_list("SRC", src, rec, "", dst "\t" id "\t" atomic "\t" gds)
     }' "$WORK/managed" > "$WORK/facts" || { echo "błąd analizy linii crona"; return 1; }
+}
+peer_facts() {
     # Źródło PULL dla zdalnego kolektora nie ma tu linii transferu (kolektor ciągnie i
     # sam prunuje źródło przez ssh), ale ma trwały zapis udostępnienia: zakres peera
     # z --commit-scope. Każdy peer to co najmniej jeden cel z własną zakładką #tgt-.
@@ -484,6 +496,17 @@ candidates() {   # <pula>
         }' "$WORK/snaps" > "$WORK/cand" || { grep '^E' "$WORK/cand" | head -1 | cut -f2; [ -s "$WORK/cand" ] || echo "błąd analizy migawek puli $pool"; return 1; }
     return 0
 }
+
+# A9, krok 1a: lista zadań (gen-cron.sh --job-list) obok odczytu linii, z tego samego renderu.
+# Tylko do wglądu: strażnik dalej decyduje z linii. Kod 0 zgodne, 3 różnice, 1 nie dało się odczytać.
+if [ "$COMPARE" -eq 1 ]; then
+    _jl="$(dirname "$GENCRON")/lib-joblist.sh"
+    trusted_path "$_jl" || { echo "nie ufam $_jl (nie ma go, właściciel inny niż root albo zapisywalny dla grupy/innych)"; exit 1; }
+    . "$_jl"
+    CMPRC=0
+    render_managed || exit 1
+    exit "$CMPRC"
+fi
 
 rc=0
 facts_err=""

@@ -6,6 +6,14 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### One job list from the config, for comparison only (A9 step 1a, REV-20261229-B49)
+
+- `gen-cron.sh --job-list=FILE` writes what every transfer and retention line does as data: source,
+  target, host, recursion, retention scope, a removable replica's disks. The cron block is unchanged.
+- `capacity-guard.sh --compare` and `growth-guard.sh --compare` print whether the facts each guard reads
+  from the job lines today equal that list. They delete nothing, send nothing and take no lock.
+- Nothing uses the list to decide yet. Both guards work as in 1.0.83.
+
 ## [1.0.83] — 2026-12-29
 
 ### Replica disk: a copy skipped for want of its disk is said, F6 no longer contradicts itself (#Z20261229-1, REV-20261229-B48)

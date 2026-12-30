@@ -1,7 +1,23 @@
 # A9 -- one job list from the config (design, lane D, before the code)
 
-Status: proposal, no code. Owner, 2026-12-29: "Tak, najpierw lista": this comes before the new
+Status: accepted with changes (#1809, issuecomment-8202076480); step 1a built (REV-20261229-B49).
+Owner, 2026-12-29: "Tak, najpierw lista": this comes before the new
 replica module (#1809, stage A1). Code follows only the Owner's word and the Reviewer's answer.
+
+## Changed by the Reviewer's answer and by step 1a (this section wins over the text below)
+
+- The comparison is a multiset of whole rows, each guard's own, not a check that every line has a
+  record. `ord=i/n` numbers a line's actions; the emitter states `n` from the config, apart from the
+  loop that writes the records.
+- The format is `kind`, then `key=value` fields, not columns by position; `lib-joblist.sh` holds it.
+- The option is `--job-list=FILE`, the comparison is `--compare` of each guard: only the guard knows
+  what it reads from a line. The capacity guard's render has `--replica-full`, the growth guard's does not.
+- 1b: per host, switched on by hand and switched off on that host alone; a difference stops the capacity
+  guard for the whole run, with one alarm; the growth guard watches what both readings confirm and
+  says what is missing. 1c only after an accepted pilot.
+- Found by the comparison: for a replica that keeps its own history the growth guard takes the prune of
+  the replica's target for a dataset to watch (with several sources, the literal `usb/replica/$s`).
+  The list does not. Not changed in 1a.
 
 ## Problem (read in the code at `e3c8a804`, nothing was run)
 

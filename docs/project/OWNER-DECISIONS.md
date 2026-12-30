@@ -1266,3 +1266,7 @@ Słowo właściciela 29.12: „Tak, zacznij” (poprawki do zgłoszenia #Z202612
 ## 2026-12-29 -- przebudowa replik „na boku”, najpierw wspólna lista zadań (A9)
 
 Właściciel 29.12: przepisanie modułu replik „z głową, niejako na boku”, dobrze przetestowane, bez wrzucania na wszystkie serwery, łatwo odwracalne. „Tak, najpierw lista”: pierwszym krokiem jest jedna lista zadań z konfiguracji, przed nowym modułem replik. „Tak, oddaj”: projekt A9 do oceny recenzenta. Zgody na kod nie ma.
+
+## 2026-12-29 -- lista zadań, krok 1a: kod (A9, REV-20261229-B49)
+
+Recenzent przyjął projekt A9 ze zmianami i zezwolił tylko na krok 1a. Słowo właściciela 29.12: „Tak, zacznij”: kod, testy, recenzja, wydanie po `APPROVED`. Krok 1a tylko pokazuje listę i porównuje ją ze starym odczytem. Krok 1b (strażnicy korzystają z listy) i odczyt na produkcji czekają na osobne słowo.

@@ -44,6 +44,7 @@
 # wartość = nic, kod 1, alert z nazwą.
 # Użycie: growth-guard.sh [--plan]  -- --plan: wynik dla każdego datasetu, bez alertów
 # (działa także przy alert = off).
+#   growth-guard.sh --compare  -- to, co czyta z linii, obok listy zadań (A9); nic nie robi.
 #   growth-guard.sh --known-list | --known-add ID {--event=DZIENNIK|DOSTAWCA|ID[,ID] |
 #     --dataset=DATASET --hours=GG-GG} --cap=MiB
 #     --why=OPIS | --known-remove ID | --diagnose DATASET@MIGAWKA
@@ -59,9 +60,9 @@ PLAN=0; MODE=""
 case "${1:-}" in
     --plan) PLAN=1 ;;
     # Czasowniki bazy znanych przyczyn: bez alertów, bez stanu, bez blokady (jak --plan).
-    --known-list|--known-add|--known-remove|--diagnose) MODE="${1#--}"; PLAN=1; shift ;;
+    --known-list|--known-add|--known-remove|--diagnose|--compare) MODE="${1#--}"; PLAN=1; shift ;;
     "") ;;
-    *) echo "użycie: growth-guard.sh [--plan | --known-list | --known-add ID {--event=...|--dataset=... --hours=GG-GG} --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
+    *) echo "użycie: growth-guard.sh [--plan | --compare | --known-list | --known-add ID {--event=...|--dataset=... --hours=GG-GG} --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
 esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -154,8 +155,10 @@ case "$lrc" in
 esac
 WORK="$(mktemp -d 2>/dev/null)" || start_fail "nie da się utworzyć katalogu tymczasowego (TMPDIR=${TMPDIR:-/tmp})"
 trap 'rm -rf "$WORK"' EXIT
+if [ "$MODE" != compare ]; then   # --compare niczego nie zapisuje
 mkdir -p "$STATE" 2>/dev/null
 touch "$STATE/cache" "$STATE/seen" 2>/dev/null || [ "$PLAN" -eq 1 ] || start_fail "nie da się pisać do katalogu stanu $STATE"
+fi
 
 errs=""
 err() { errs="$errs
@@ -172,26 +175,36 @@ trusted_path() {   # <ścieżka> -> 0, gdy plik i jego katalog należą do roota
     done
     return 0
 }
-roots() {
+roots() { render_managed && managed_roots "$WORK/managed" | sort -u; }
+render_managed() {   # -> $WORK/managed; przy --compare każdy config osobno, od razu porównany
+    : > "$WORK/managed"
     [ -d "$CONFDIR" ] && [ -r "$CONFDIR" ] && [ -x "$CONFDIR" ] || { echo "nie da się czytać $CONFDIR" >&2; return 1; }
-    local c n=0 cs=()
+    local c cs=() opt=()
     for c in "$CONFDIR/jobs.$CONFHOST.conf" "$CONFDIR/jobs.$CONFHOST".*.conf; do [ -e "$c" ] && cs+=("$c"); done
     # U173 (2026-11-09): źródło bez configu (migawki i retencję robi mu kolektor przez ssh)
     # nie ma tu nic do pilnowania -- to nie awaria strażnika. Pilnuje go kolektor (U172).
-    [ "${#cs[@]}" -gt 0 ] || return 0
+    if [ "${#cs[@]}" -eq 0 ]; then
+        [ "$MODE" = compare ] || return 0
+        echo "brak configu $CONFDIR/jobs.$CONFHOST.conf ani jobs.$CONFHOST.<konto>.conf"; return 1
+    fi
     trusted_path "$GENCRON" || { echo "nie ufam $GENCRON (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
     # gen-cron.sh dołącza lib-cron.sh (source) -- jako root, więc ten plik też musi być zaufany.
     trusted_path "$(dirname "$GENCRON")/lib-cron.sh" || { echo "nie ufam $(dirname "$GENCRON")/lib-cron.sh (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
     # Najpierw do pliku, POTEM analiza: błąd jednego configu nie może zniknąć w potoku.
-    : > "$WORK/managed"
     for c in "${cs[@]}"; do
         trusted_path "$c" || { echo "nie ufam $c (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
-        if ! bash "$GENCRON" -c "$c" >> "$WORK/managed" 2> "$WORK/gc.err"; then
+        [ "$MODE" = compare ] && { : > "$WORK/managed"; : > "$WORK/list"; opt=("--job-list=$WORK/list"); }
+        if ! bash "$GENCRON" -c "$c" "${opt[@]+"${opt[@]}"}" >> "$WORK/managed" 2> "$WORK/gc.err"; then
             # Config bez żadnej reguły to nie błąd -- po prostu nic z niego nie wynika.
             grep -q 'no send/prune/monitor rules resolved' "$WORK/gc.err" \
                 || { echo "gen-cron $c: $(head -1 "$WORK/gc.err")" >&2; return 1; }
         fi
+        [ "$MODE" = compare ] || continue
+        managed_roots "$WORK/managed" > "$WORK/facts" && joblist_compare "$c" "$WORK/facts" "$WORK/list" growth || CMPRC=3
     done
+    return 0
+}
+managed_roots() {   # <plik z liniami>
     # Wiersz: dataset, -R, konto@host (pusty = lokalny), opcje ssh linii (oddzielone \037),
     # etykieta relacji (-L). U172: zdalny wpis linii retencji (relacja "tylko migawki na
     # źródle": migawki i retencja z kolektora) jest liczony przez ssh z TYMI SAMYMI opcjami,
@@ -246,8 +259,18 @@ roots() {
                 uh = substr(a[k], 1, c - 1); if (uh !~ /@/) uh = "root@" uh
                 print substr(a[k], c + 1) "\t" rec "\t" uh "\t" so "\t" lbl
             }
-        }' "$WORK/managed" | sort -u
+        }' "$1"
 }
+# A9, krok 1a: lista zadań (gen-cron.sh --job-list) obok odczytu linii, z tego samego renderu.
+# Tylko do wglądu: strażnik dalej pilnuje tego, co z linii. Kod 0 zgodne, 3 różnice, 1 błąd odczytu.
+if [ "$MODE" = compare ]; then
+    _jl="$(dirname "$GENCRON")/lib-joblist.sh"
+    trusted_path "$_jl" || { echo "nie ufam $_jl (nie ma go, właściciel inny niż root albo zapisywalny dla grupy/innych)"; exit 1; }
+    . "$_jl"
+    CMPRC=0
+    render_managed || exit 1
+    exit "$CMPRC"
+fi
 if [ -n "$MODE" ]; then
     : > "$WORK/roots"     # czasowniki bazy (#A5) nie oceniają datasetów
 elif ! roots > "$WORK/roots" 2> "$WORK/roots.err"; then
