@@ -200,7 +200,13 @@ cat > "$W/path/zfs" <<'E2'
 [ "$1" = list ] || exit 0
 d="${!#}"; case " $* " in *" name,"*|*encryption*|*keystatus*) printf '%s\t-\t-\n' "$d" ;; *" -t snapshot"*) ;; *) echo "$d" ;; esac
 E2
-chmod 755 "$W/path/crontab" "$W/path/zfs"
+# No pool here: the disk is in its safe, whatever the host has (a CI runner has no zpool at all).
+cat > "$W/path/zpool" <<'E2'
+#!/bin/bash
+[ "$1" = list ] && [ "${!#}" != usb ] && exit 0
+echo "cannot open 'usb': no such pool" >&2; exit 1
+E2
+chmod 755 "$W/path/crontab" "$W/path/zfs" "$W/path/zpool"
 # The shipped script, sourced. The config and the account are the test's. gen-cron is called as
 # this account; assert_block_runnable_by asks about programs of a real installation.
 zb() {
