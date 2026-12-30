@@ -1,0 +1,190 @@
+# A10 -- a new replica module beside the old one (design, no code)
+
+Status: design for review. Owner's order 2026-12-30 ("Tak, napisz"). It authorises this text only;
+every step in section 8 needs its own word. Earlier discussion: issue #1809.
+Facts about today's code are from `main` 2222f292, read, not run.
+
+## 1. Goal
+
+The replica exists for a fast copy of the data with a low risk of filling the replica disk (Owner,
+2026-12-30). The module is rewritten beside the old one, tried on one host at a time, and is easy to
+take back. Fewer settings and one path; no safety check is removed.
+
+Not in scope: the copy engine (`snapget.sh`), restore, relations between hosts.
+
+## 2. Decided by the Owner
+
+| subject | decision |
+|---|---|
+| active replica (makes its own snapshots) | goes |
+| default type | mirror of the collector, first copy = current state only; history grows from that day |
+| tape, first copy | only from the newest snapshot |
+| tape, full | the copy stops and alarms; nothing is deleted |
+| first host | a lab host; the production one is chosen later |
+
+## 3. Three types
+
+| | mirror (default) | own history | tape |
+|---|---|---|---|
+| first copy | newest snapshot; option: with history | newest | newest |
+| later copies | every snapshot since the last copy, minus the filter | same | same |
+| deleted on the disk | what the collector no longer has | all but the newest N of each family | nothing, ever |
+| disk full | copy fails, alarm | copy fails, alarm | copy fails, alarm; the operator starts a new disk |
+| engine | today's `-e -M` | today's `-e`, then `delsnaps` per family | `-e` plus the refusals of section 6, to be built |
+
+The default is what `passive = yes` does today without `first_copy`: no new copy behaviour.
+"With history" is today's `first_copy = second-oldest`. It starts at the second-oldest snapshot
+only on an empty target, when that one is weekly, monthly or yearly and at least three exist;
+otherwise at the newest. It does not mean "all history", and the wizard must say so.
+
+**Cost of the default, for the user documentation:** snapshots deleted on the collector are deleted
+from a mirror at the next copy. A disk that is unplugged is out of reach until then. Own history and
+tape do not repeat the deletion.
+
+## 4. Settings: 21 keys become 8
+
+| setting | replaces |
+|---|---|
+| what (sources, with children) | `source`, `recursive` |
+| left out (children; snapshot families) | `-X`, `-E` in `flags` |
+| where | `dst` |
+| disks (list of pool GUIDs, or "fixed") | `media`, `media_guids` |
+| type (and N per family, or "with history") | `passive`, `vacuum`, `first_copy`, `history` |
+| when | `schedule` |
+| also on insert | `on_insert` |
+| swap reminder | `rotate_every`, `rotate_beep` |
+
+- **Derived:** `raw`, only when the source's encryption was read; unknown refuses.
+- **Gone:** `prefix`, `keep`; free `flags` beyond `-X` and `-E`.
+- **Not shown, still honoured:** `notify`, `monitor`, `monitor_warn`, `monitor_crit`. A value set
+  today keeps working; the module never loosens an alarm silently.
+- `recursive = no` refuses the switch and prints the equivalent exclusion list for the operator.
+- A source that Proxmox replication also synchronises follows design A1, which waits for its own
+  word. Until then `history = newest` is carried as it is.
+
+During the trial **no key is renamed in the config**. The one parser (`gen-cron.sh`) reads today's
+keys and gives one record with the eight answers; the module sees only the record. New in the file
+are two keys: `module = new` and, for a tape, `type = tape`. Renaming comes with the removal of the
+old module, once.
+
+## 5. One run
+
+New file `zfs-replica.sh`, one verb that copies: `run NAME`. The cron line has one shape, inside
+today's `zfs-job` envelope and with today's `replica copy (NAME)` label, so logs, mails and the
+digest keep working.
+
+1. Read the replica's record. Unreadable, missing or refused: alarm, never OK.
+2. `zfs-media-gate.sh attach` (removable). Fixed: a lock for the whole replica, which is new; today a
+   fixed replica has only the engine's lock per source and target.
+3. Read the record again and compare all of it. Different: nothing is copied, reported as skipped.
+   The accepted record is pinned for the run.
+4. For each source: `snapget.sh`. Every source is tried; the first error is the result.
+5. The type's deletion step, only after that source's copy succeeded. A tape has none.
+6. `detach` with the result. Only a full success moves "last good copy" and the swap date.
+
+An edit that changes sources, target, disks or type of a running replica is refused until the run
+ends. The gate's hold already refuses while a copy runs, but today only the withdrawal of a disk
+takes it; other edits do not. Taking it for every such edit is part of R1.
+
+**The gate stays** (`zfs-media-gate.sh`: import, export, lock, hold, disk identity) with its state
+files. Both modules then share the disk, the anchors and the state, and that is what makes the
+return cheap. Whether to rewrite the gate is decided after the production pilot, on what still hurts.
+
+**The capacity guard** keeps reading what `gen-cron.sh --replica-full` renders. For a replica on the
+new module that output stays the full engine line, as it already is for lines too long for cron.
+So A10 does not wait for A9 step 1b, and the guard must see the same facts before and after a switch.
+
+## 6. Tape
+
+**Nothing on the tape is destroyed.** The places where the engine can do that today:
+
+| place | tape |
+|---|---|
+| `-M`, `delsnaps` after the copy, clean-up of `prev_` | never rendered |
+| `-f` (destroys the target, then sends in full) | refused |
+| `recv -F` over newer target snapshots or writes ("follows its source") | refused; the refusal exists for sync and `-t` |
+| `recv -F` into an existing dataset without snapshots | no `-F`; allowed only when the whole affected tree is proved empty |
+| same name, other GUID: rename to `prev_` | allowed only if the new name is free |
+| `zfs receive -A` (drops an interrupted receive) | allowed: partial data only, no snapshot; to be proved in the test |
+
+One new engine switch selects these refusals. The table comes from reading; a path map and a test on
+real ZFS precede its code, with the Reviewer's cases of 2026-12-23: children with their own history,
+interrupted and resumed receive, a really full disk, snapshots compared by GUID before and after.
+
+**A tape from the drawer (Owner's question, 2026-12-30).** After each copy the collector keeps a
+bookmark for that disk (`med-<pool GUID>-<tag>`), which survives the deletion of the snapshot.
+When the disk returns after a month, the copy continues from it: one step from the bookmark to the
+oldest snapshot made since then that the filter lets through, then all later ones without the filtered
+families. This path exists for `-R`, the only recursion a replica uses
+(`bookmark_bridge_snap`, `exclusion_step_plan`).
+
+- Snapshots the collector made and deleted in the meantime are on no tape. The report names the gap:
+  from which date to which date.
+- Bookmark missing, dataset recreated, or collector rolled back behind it: refused, alarm, tape
+  untouched. The operator starts a new disk. No automatic full copy.
+- A dataset created meanwhile gets its own first copy. One deleted on the collector stays on tape.
+
+Rules, for every type on the new module:
+
+1. No scheduled job may delete the bookmark of a listed disk, however long it is away. Today
+   `[prune-bookmarks:]` only warns when its pattern can match one. The new module refuses the
+   switch while such a section exists; it does not refuse the whole config, which would stop the
+   other jobs.
+2. Being away is normal for a tape: no age alarm unless the operator sets one. Status shows the date
+   of the last copy; the swap reminder stays a setting.
+3. A filter that leaves nothing to send is refused by the wizard, and is an alarm at run time.
+
+**Full.** Before the copy the size estimate is compared with the free space, and a copy that cannot
+fit is not started. The estimate can be wrong, so a disk filling up during the copy must also leave
+every earlier snapshot intact. The capacity guard keeps protecting the base of a full tape until the
+operator retires that disk, so the collector's own space can run out: the wizard says this before a
+tape is created.
+
+## 7. Switching and going back
+
+- The switch is per replica: `module = new` in its section, set by one command that first prints the
+  record under both modules and refuses on any difference or any unsupported key.
+- A release carries the new file to every host, as every release does. Without that line nothing
+  calls it, and the rendered crontab is byte-identical to the previous release's.
+- **Back:** the same command with `old`, at any time between runs. Same disks, bookmarks and state:
+  the next copy must be an increment, not a full copy.
+- **A tape cannot go back:** the old module has no tape and would treat the disk as a mirror. The
+  command refuses. An existing replica cannot become a tape in place either; a tape starts on an
+  empty disk or an empty target.
+
+Mapping of the five known replicas (read 2026-12-22; two hosts were not readable):
+
+| today | becomes |
+|---|---|
+| passive, no `vacuum`, no `first_copy` | mirror |
+| passive, `first_copy = second-oldest` | mirror with history |
+| passive, `vacuum` | own history, same N |
+| `prefix`, `keep`, unknown flags, `recursive = no` | refused, stays on the old module |
+
+`vacuum` together with `second-oldest` is legal today: it stays own history with its first copy
+kept as it is, not offered for new replicas.
+
+## 8. Steps, each with its own word
+
+| step | content | done when |
+|---|---|---|
+| R1 | `zfs-replica.sh` for mirror and own history; record; switch command | suites green; crontab identical without the switch; no host uses it |
+| R2 | lab pilot, two disks in rotation | old and new give the same snapshots by GUID on the disk; return to old continues with an increment; faults below pass |
+| R3 | one production host, chosen by the Owner | period agreed in advance, no difference, return shown in the lab on the same config |
+| R4 | tape | contract of section 6 proved on real ZFS |
+| R5 | remaining hosts, wizard with 8 settings, old module removed | the Owner's word; none before R3 ends |
+
+Faults for R2: disk pulled during a copy, full disk, wrong disk, config edited during a run, config
+unreadable, collector restarted, disk back after its base snapshot was deleted.
+
+Tests go to a new small suite of their own, not into `snapsend` or `zfsbackup`. Expected result, to
+be measured after R1 and not promised: line shapes 9 to 1, parser of the section 366 lines and
+rendering 165 lines replaced. Until R5 the repository holds more code, not less.
+
+## 9. Questions to the Reviewer
+
+1. Is keeping the gate and today's config keys through R3 the right price for a cheap return?
+2. Is `--replica-full` sufficient for the guard, or must A9 step 1b come before R3?
+3. Is anything missing in the table of section 6?
+4. A mirror repeats a mass deletion made on the collector. I propose no brake, because after a month
+   in a drawer a large deletion is normal and cannot be told apart. Do you agree?
