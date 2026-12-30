@@ -367,8 +367,8 @@ for m in '' '\tmedia = removable\n\tmedia_guids = 11,22\n'; do
 done
 # F7 rendered the old line, then the replica was switched, then the line starts.
 : > "$B/trace"
-o=$(ZBHOOK='gencron_as_target() { gencron_as_target_run "$@"; local r=$?; case "$*" in *--replica-full*) [ -e "$W/once" ] || { : > "$W/once"; bash "$W/sw" >/dev/null 2>&1; } ;; esac; return $r; }'
-    { declare -p W B C REPO PATH; declare -f zb; echo 'ZBHOOK= zb cmd_replica_module usb1 new --install --yes'; } > "$W/sw"
+o=$(export ZBHOOK='gencron_as_target() { gencron_as_target_run "$@"; local r=$?; case "$*" in *--replica-full*) [ -e "$W/once" ] || { : > "$W/once"; bash "$W/sw" >/dev/null 2>&1; } ;; esac; return $r; }'
+    { declare -p W B C REPO PATH; declare -f zb; echo 'export ZBHOOK=; zb cmd_replica_module usb1 new --install --yes'; } > "$W/sw"
     REPO_DIR="$B" zb cmd_run_replicas --name=usb1); rc=$?
 eq "race: a run by hand that was rendered before the switch does not copy after it" "nonzero 0 usb1: new" "$([ "$rc" -ne 0 ] && echo nonzero) $(copies) $(zb cmd_replica_module usb1)"
 for v in new old; do
@@ -423,7 +423,7 @@ prune tank/z med- no; eq "anchor: elsewhere nothing is different" "0 tank/z#med-
 cp "$W/state/usb1.module" "$W/state.keep"; sed -i '$d' "$W/state/usb1.module"
 prune tank med- yes; eq "anchor: a state file cut short: nothing is destroyed and the run fails" "1 " "$PRC $G"
 cp "$W/state.keep" "$W/state/usb1.module"
-o=$(zb cmd_add_replica usb1 --media-guid=11 --install --yes); rc=$?
+o=$(zb cmd_add_replica usb1 --replace --source=tank/a --dst=usb/rep --schedule='30 2 * * *' --passive --removable --media-guid=11 --vacuum='daily_:7' --install --yes); rc=$?
 prune tank/a med- no; eq "anchor: a disk withdrawn from the replica is no longer kept" "0 0 tank/a#med-22-A tank/a#med-33-A " "$rc $PRC $G"
 [ "$rc" -eq 0 ] || bad "anchor: withdrawal output" "$o"
 conf "$P$NEW"; sed -i '/media_guids/d' "$C"; : > "$B/answers"; new_run
