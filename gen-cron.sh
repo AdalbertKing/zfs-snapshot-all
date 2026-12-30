@@ -6469,8 +6469,10 @@ emit_bookmark_prune
 if [ "$INSTALL" -eq 1 ] && [ "${#REPLICA_NEW[@]}" -gt 0 ]; then
     [ "$REPLICAS_LOCKED" -eq 1 ] \
         || die "this config has a replica on the new module (module = new), so it is installed by zfs-backup.sh only: make the change with zfs-backup.sh edit-config, add-replica, replica-module or remove-replica"
-    case "$CONFIG" in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}) ;; *)
-        die "a replica on the new module needs its config among ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf} -- $CONFIG is not" ;; esac
+    # In the list delsnaps.sh -B and zfs-job.sh read, as they read it: the pattern is expanded, since
+    # in a `case` its `*` would match a '/' too.
+    _in=0; for _f in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do [ ! -r "$_f" ] || [ ! "$_f" -ef "$CONFIG" ] || _in=1; done
+    [ "$_in" -eq 1 ] || die "a replica on the new module needs its config among ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf} -- $CONFIG is not"
 fi
 if [ "$REPLICA_ANCHORS" -eq 1 ]; then
     _rr=$(emit_replicas) || exit 1
