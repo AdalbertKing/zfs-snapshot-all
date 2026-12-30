@@ -1302,3 +1302,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-30 -- nowy moduł replik, krok R2: próba w labie (A10)
 
 Słowo właściciela 30.12: „Tak, zacznij krok 2”: stary i nowy moduł obok siebie na dwóch dyskach wymienianych na zmianę, powrót i awarie, tylko lab. Pule testowe na .95 utworzył i po restarcie podłączył właściciel. Produkcja nietknięta. R3 i dalsze: osobne słowo.
+
+## 2026-12-30 -- ostrzeżenie o zapełniającym się wymiennym dysku repliki (#Z20261230-1, REV-20261230-B52)
+
+Słowo właściciela 30.12: „Tak, zacznij”: istniejące codzienne sprawdzenie pojemności ma ostrzegać także o dysku repliki wymiennej, tym samym progiem, z zapisu z ostatniego podłączenia. Testy, recenzja i wydanie po `APPROVED`.
