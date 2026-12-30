@@ -7578,7 +7578,7 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
     local file="$1" name="$2" source="$3" dst="$4" sched="$5" pref="$6" rec="$7" media="$8" notify="$9"
     local history="${10:-}" mwarn="${11:-}" mcrit="${12:-}" passive="${13:-0}" xflags="${14:-}" guids="${15:-}" oninsert="${16:-}" keep="${17:-}" rraw="${18:-0}" vacuum="${19:-}" monoff="${20:-}" fcopy="${21:-}" rotate="${22:-}" rbeep="${23:-}"
     local tmp sec body got module=""; replica_is_new "$file" "$name" && module=new
-    printf '%s\n' "${REPLICA_CARRY_PAIRS:-}" | grep -qxF "module"$'\t'"new" && module=new
+    printf '%s\n' "${REPLICA_CARRY_PAIRS:-}" | grep_q -xF "module"$'\t'"new" && module=new
     tmp=$(mktemp) || return 1
     sec=$(mktemp) || { rm -f "$tmp"; return 1; }
     # B37 F2 (reviewer 2026-12-20): the section is built here, kept in $body, and the candidate
@@ -9933,7 +9933,7 @@ replica_withdraw_release() {   # <pool> <name>: ends the hold made above
 
 # THE NEW REPLICA MODULE (design A10) beside the old one, one replica at a time. `module = new`
 # in a [replica:] section hands its runs to zfs-replica.sh; without the line nothing changes.
-replica_is_new() { replica_section_read "$1" "$2" 2>/dev/null | grep -qxF "module"$'\t'"new"; }   # <config> <name>
+replica_is_new() { replica_section_read "$1" "$2" 2>/dev/null | grep_q -xF "module"$'\t'"new"; }   # <config> <name>
 
 # replica_edit_lock <name> <dst>: no run of a replica on the new module while it is edited, and
 # no edit while it runs. The lock is the run's own (zfs-replica.sh); it is held until this
