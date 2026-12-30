@@ -66,7 +66,7 @@ Brak nowych. Bateria pve9 `remote-battery.sh 6fd626b5 14976742` (zmiany od 1.0.2
 - Moduł replik (A10): próba R2 w labie zrobiona 2026-12-30 (projekt A10, rozdział 10). R3 (jeden serwer produkcyjny), R4 (taśma),
   R5 (reszta): każdy na osobne słowo właściciela.
 - Bieg, który dokańcza przerwaną kopię, kończy się rc 0 i liczy dysk jako świeży, a nowsze migawki tego datasetu bierze dopiero
-  następny bieg (silnik, oba moduły repliki; lab 2026-12-30).
+  następny bieg (silnik, oba moduły repliki; lab 2026-12-30). W oknie zamrożenia (quiesce) bierze je ten sam bieg.
 - Dysk wymienny wyjęty w trakcie kopii: ZFS wstrzymuje pulę, `zfs recv` wisi do restartu, a `sync` też zawisa, więc potrzebny
   jest twardy restart (lab .95, ZFS 2.4.4, 2026-12-30). Nadzór świeżości zgłasza STALLED.
 - Kopia dysku VM na kolektorze jest zwykłym urządzeniem hosta. Na Debianie z `lvm2` i `mdadm`, bez filtra `zd*`, host sam

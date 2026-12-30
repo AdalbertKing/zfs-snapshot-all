@@ -242,7 +242,8 @@ attached in turn. After each run the two copies on the disk are compared snapsho
 Seen, and the same on both modules, because it is the engine or ZFS; nothing was changed for it:
 
 - The run that completes an interrupted copy ends rc 0 and counts the disk as fresh, while the newer
-  snapshots of that dataset come with the next run (`snapget.sh`, the resume branch returns).
+  snapshots of that dataset come with the next run (`snapget.sh`, the resume branch returns; only in a
+  quiesce window, which a passive replica has not, does it go on).
 - A disk pulled in mid-copy suspends the pool even with `failmode=continue`. The receive hangs, the
   run does not end, `sync` hangs too, and only a hard restart helps. The freshness monitor reports
   STALLED (by default a warning after 1 h, critical after 6 h).
