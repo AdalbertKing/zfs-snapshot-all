@@ -69,7 +69,8 @@ old module, once.
 
 ## 5. One run
 
-New file `zfs-replica.sh`, one verb that copies: `run NAME`. The cron line has one shape, inside
+New file `zfs-replica.sh`, one verb: `run NAME`. The cron line is the one replicas over cron's length
+limit already have, `run-replicas --name=NAME --inner`, which starts it. No new line shape: inside
 today's `zfs-job` envelope and with today's `replica copy (NAME)` label, so logs, mails and the
 digest keep working.
 
@@ -127,8 +128,9 @@ families. This path exists for `-R`, the only recursion a replica uses
 Rules, for every type on the new module:
 
 1. No scheduled job may delete the bookmark of a listed disk, however long it is away. Today
-   `[prune-bookmarks:]` only warns when its pattern can match one. The new module refuses the
-   switch while such a section exists; it does not refuse the whole config, which would stop the
+   nothing is said about it for a `[replica:]` (the warning covers `[dataset:]` jobs only; corrected
+   while writing R1). The new module refuses the
+   switch while such a section exists, and a run names one added later that matches `med-`; it does not refuse the whole config, which would stop the
    other jobs.
 2. Being away is normal for a tape: no age alarm unless the operator sets one. Status shows the date
    of the last copy; the swap reminder stays a setting.

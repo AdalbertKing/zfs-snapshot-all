@@ -1286,3 +1286,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-30 -- moduł replik: typ domyślny, pełna taśma, pierwszy serwer; projekt A10
 
 1. Typ domyślny: „tryb domyślny ma być lustrem kolektora bez historii - czyli tylko stan bierzący, ale historia ma sie budowac od dnia uruchomienia”; główny cel repliki to szybka kopia danych ze zmniejszonym ryzykiem przepełnienia jej dysku. 2. Pełna taśma: kopia staje i alarmuje, nic nie jest kasowane („Tak”). 3. Pierwszy serwer z nowym modułem: labowy, produkcyjny właściciel wybierze później („tak”). Zlecony projekt bez kodu („Tak, napisz”): `docs/internal/designs/A10-replica-module.md`. Każdy krok kodu wymaga osobnego słowa.
+
+## 2026-12-30 -- nowy moduł replik, krok R1: kod (A10, REV-20261230-B51)
+
+Recenzent przyjął projekt A10 ze zmianami. Słowo właściciela 30.12: „Tak, zacznij”: kod nowego modułu (lustro i własna historia, bez taśmy), testy w labie, recenzja, wydanie po `APPROVED`. Na serwerach nic z niego nie korzysta, dopóki konkretna replika nie zostanie przełączona. Próba na dyskach w labie (R2) i dalsze kroki czekają na osobne słowo.

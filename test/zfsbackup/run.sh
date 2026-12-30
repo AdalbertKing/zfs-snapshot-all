@@ -6907,7 +6907,9 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # 19/32 since 2026-12-20 (#P11/#D13): quiesce-skip -- a WRITER (quiesce_skip into the
 # relationship's own sections), aimed like set-datasets: cron_context_resolve record, then
 # assert_cron_config_matches_installed, then a gen-cron-validated candidate.
-if [ "$writers" -eq 19 ] && [ "$resolvers" -eq 32 ]; then
+# 20/33 since 2026-12-30 (A10): replica-module -- a WRITER (`module` into one [replica:] section),
+# aimed like add-replica (policy adopt).
+if [ "$writers" -eq 20 ] && [ "$resolvers" -eq 33 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \

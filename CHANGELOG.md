@@ -6,6 +6,21 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### A new replica module beside the old one (design A10, step R1)
+
+- `zfs-backup.sh replica-module NAME [new|old]` chooses, for one replica, which module runs it. Nothing
+  changes for a replica until this is used: the crontab stays byte for byte the same.
+- Before a switch both modules are asked what they would do for this replica; any difference refuses the
+  switch. Disks, bookmarks and records are shared, so going back continues from the last copy.
+- On the new module the config is read when the run starts and again once the disk is attached; a
+  change in between means nothing is copied. A replica is not edited or restarted during its run.
+- Supported: passive, recursive replicas (mirror, with or without history, and own history), fixed or
+  removable. Anything else stays on the old module, and so does a replica whose disk bookmark a
+  `[prune-bookmarks:]` section could delete.
+- Before going back to a release older than this one, put such replicas back on the old module: the
+  older generator does not know the field and refuses the config.
+- Fixed: `run-replicas --name=NAME` (F7) did not find a replica that has its own `notify` text.
+
 ## [1.0.85] — 2026-12-30
 
 ### The job list counts the datasets of a section, not the section (REV-20261230-B50)

@@ -161,7 +161,7 @@ fi
 U149_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 u149_bad=""
 for _e in check-snap-age.sh:0 clean-relationships.sh:0 delsnaps.sh:0 deploy.sh:4 gen-cron.sh:2 snapget.sh:0 snapsend.sh:0 \
-          update-control.sh:0 zfs-backup.sh:7 zfs-media-gate.sh:0 zfs-restore.sh:2 lib-zfs-snap.sh:2; do
+          update-control.sh:0 zfs-backup.sh:7 zfs-media-gate.sh:0 zfs-replica.sh:0 zfs-restore.sh:2 lib-zfs-snap.sh:2; do
     _f=${_e%%:*}; _want=${_e#*:}
     _got=$(grep -nE '\|[[:space:]]*grep -[A-Za-z]*q' "$U149_ROOT/$_f" | grep -cvE '^[0-9]+:[[:space:]]*#')
     [ "$_got" -le "$_want" ] || u149_bad="$u149_bad $_f:$_got>$_want"

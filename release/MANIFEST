@@ -28,6 +28,7 @@ zfs-job.sh
 zfs-media-gate.sh
 zfs-pair-gate.sh
 zfs-quiesce-helper.sh
+zfs-replica.sh
 zfs-restore.sh
 hostscripts/
 profiles/

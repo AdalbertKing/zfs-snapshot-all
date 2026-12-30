@@ -1967,13 +1967,18 @@ gencron_callers=$(awk '
 # block) does not apply; add-client re-validates the same profile through
 # gencron_as_target when a relationship is actually built from it, which is
 # where a version skew between the two copies would be caught.
+#
+# replica_module_trace joined on 2026-12-30 (design A10): it renders with REPO_DIR pointed at stub
+# programs, runs the line and throws it away, only to compare two modules. The wrapper would put
+# the account's real programs back. Nothing is previewed or installed.
 gencron_allowed="gencron_as_target
 gencron_as_target_run
 cmd_activate_client
 cmd_audit_source_retention
 cmd_remove_client
 cmd_save_profile
-load_active_profile"
+load_active_profile
+replica_module_trace"
 gencron_unexpected=$(comm -23 <(printf '%s
 ' "$gencron_callers") <(printf '%s
 ' "$gencron_allowed" | sort))
