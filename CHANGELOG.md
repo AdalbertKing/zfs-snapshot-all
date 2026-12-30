@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.87] — 2026-12-30
+
 - The daily capacity check now warns about a disk of a removable replica that is filling up, with the
   same threshold as for pools (90% by default). Until now such a disk was never checked: its pool is
   exported when the check runs. The numbers are those recorded when the disk was last attached.
