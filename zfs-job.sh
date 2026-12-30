@@ -305,7 +305,7 @@ case "$LABEL" in *"replica copy ("*")")
         for _rm in "$_rd"/*.module; do
             [ -e "$_rm" ] || continue
             _rt=$(cat "$_rm" 2>/dev/null) || { replica_stop="2 cannot read $_rm, so it is not known which module runs this replica"; break; }
-            case $'\n'"$_rt"$'\n' in *$'\nlabel\t'"$_rl"$'\n'*) ;; *) continue ;; esac
+            case $'\n'"$_rt"$'\n' in *$'\nlabel\t'"$LABEL"$'\n'*) ;; *) continue ;; esac
             _rm="${_rm##*/}"; _rm="${_rm%.module}"
             replica_stop="1 replica '$_rm' is on the new module and this is a line of the old one. If the crontab is meant to have it: zfs-backup.sh replica-module $_rm old --install"
             break

@@ -213,7 +213,9 @@ cat > "$W/path/zpool" <<'E2'
 [ "$1" = list ] && [ "${!#}" != usb ] && exit 0
 echo "cannot open 'usb': no such pool" >&2; exit 1
 E2
-chmod 755 "$W/path/crontab" "$W/path/zfs" "$W/path/zpool"
+# Only this section's own programs: other sections and other suites run beside it on the host.
+printf '#!/bin/bash\n%s -a "$@" | grep -F "%s/"\nexit "${PIPESTATUS[1]}"\n' "$(command -v pgrep)" "$W" > "$W/path/pgrep"
+chmod 755 "$W/path/crontab" "$W/path/zfs" "$W/path/zpool" ; chmod 755 "$W/path/pgrep"
 # The shipped script, sourced. The config and the account are the test's. gen-cron is called as
 # this account; assert_block_runnable_by asks about programs of a real installation.
 zb() {
@@ -374,6 +376,7 @@ for v in new old; do
 done
 o=$( exec 7<"$(ls "$W"/state/job.*.lock)"; flock -s 7; zb cmd_remove_replica usb1 --install --yes 7<&- ); rc=$?
 eq "race: on the old module a removal does not wait for a copy, as before" "0 0" "$rc $(grep -c '^\[replica:usb1\]' "$C")"
+[ "$rc" -eq 0 ] || bad "race: removal output" "$o"
 conf "\tpassive = yes\n\trecursive = yes\n\tnotify = kopia\n"
 o=$(zb cmd_replica_module usb1 new --install --yes; zb cmd_remove_replica usb1 --install --yes); rc=$?
 eq "race: a removal with no copy running takes the state file with it" "0 0 gone" "$rc $(grep -c '^\[replica:usb1\]' "$C") $([ -e "$W/state/usb1.module" ] || echo gone)"
