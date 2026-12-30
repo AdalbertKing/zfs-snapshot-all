@@ -115,6 +115,7 @@ set -o pipefail
 # touched every time its job runs. Pick a threshold comfortably longer than
 # the longest real backup cycle you run, or this can prune a bookmark that
 # is just waiting out a long gap (an offline host, a paused job).
+# The bookmark a replica on the new module needs is kept whatever its age (anchor_protected).
 # Only age-based flags apply (count-based makes no sense here: exactly one
 # bookmark exists per target+identifier pair at any time by design, there is
 # nothing to keep "the N most recent" of). Same PATTERN argument as snapshot mode, matched
@@ -176,7 +177,7 @@ set -o pipefail
 #   ./delsnaps.sh -n -G -R "hdd/backups" "" -H24 -D7 -W4 -M12 -Y3
 # (drop -n to actually delete once the dry-run output looks right)
 
-VERSION='v1.32'
+VERSION='v1.33'
 EXIT_CODE=0
 DRY_RUN=false
 CLEARCUT=false
@@ -1060,6 +1061,36 @@ delete_snapshots() {
     emit_stats "$ds_label" "$pat" "$status" "$(( $(date +%s) - ds_start ))" "$deleted_count" "$kept_count"
 }
 
+# anchor_protected <dataset> <bookmark name>: is it the base a replica on the new module (design
+# A10) continues from? The state file <name>.module (zfs-replica.sh) says the target, the sources
+# and the disks; the name says the target (tag: bookmark_target_tag in lib-zfs-snap.sh) and the
+# disk. A disk on the list may be away for a year, so age proves nothing about its bookmark.
+# rc 0 protected; 1 not; 2 not known (a state file that cannot be read whole).
+anchor_protected() {
+    local ds="$1" mark="$2" f k v dst guids under whole tag pg
+    for f in "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"/*.module; do
+        [ -e "$f" ] || continue
+        dst=""; guids=""; under=0; whole=0
+        while IFS=$'\t' read -r k v; do
+            case "$k" in
+                dst)    dst="$v" ;;
+                guids)  guids="$v" ;;
+                source) case "$ds/" in "$v/"*) under=1 ;; esac ;;
+                end)    whole=1 ;;
+            esac
+        done < <(cat "$f" 2>/dev/null)
+        if [ "$whole" = 0 ]; then [ -e "$f" ] || continue; return 2; fi
+        [ "$under" = 1 ] || continue
+        tag=$(printf '%s\0' "$dst/$ds" | md5sum | cut -c1-8)
+        [ "$mark" != "tgt-$tag" ] || return 0
+        case "$mark" in med-*-"$tag") ;; *) continue ;; esac
+        pg="${mark#med-}"; pg="${pg%-*}"
+        [ -n "$guids" ] || return 0
+        case ",$guids," in *",$pg,"*) return 0 ;; esac
+    done
+    return 1
+}
+
 # Prune bookmarks by age -- the -B counterpart to delete_snapshots' age
 # branch. Bookmarks are never clones and have no dependents (no -F concept),
 # aren't subject to the Proxmox-reserved-prefix guard (that's a snapshot-name
@@ -1106,7 +1137,7 @@ delete_bookmarks() {
 
     dbg "Bookmarks found: ${filtered[*]}"
 
-    local mark creation_date_sec
+    local mark creation_date_sec prot
     for mark in "${filtered[@]}"; do
         # REV-20261104-186 F2: the same contract as the snapshot age path.
         if ! creation_date_sec=$(run_zfs "$ruser" "$rhost" get -H -p -o value creation "${mark}"); then
@@ -1125,7 +1156,19 @@ delete_bookmarks() {
                 continue ;;
         esac
 
-        if [ "${creation_date_sec}" -lt "${threshold}" ]; then
+        prot=1
+        if [ "${creation_date_sec}" -lt "${threshold}" ] && [ -z "$rhost" ]; then
+            anchor_protected "${mark%%#*}" "${mark#*#}"; prot=$?
+        fi
+        if [ "$prot" -eq 0 ]; then
+            echo "Keeping bookmark: ${mark} (a replica needs it to go on without a full copy)" >&2
+            kept_count=$((kept_count + 1))
+        elif [ "$prot" -ne 1 ]; then
+            echo "Error: cannot read which bookmarks the replicas need (*.module in the media state directory) -- ${mark} kept; the run is not successful" >&2
+            kept_count=$((kept_count + 1))
+            EXIT_CODE=1
+            ds_failed=1
+        elif [ "${creation_date_sec}" -lt "${threshold}" ]; then
             if [ "$DRY_RUN" = true ]; then
                 echo "[DRY-RUN] Would delete bookmark: ${mark}" >&2
                 deleted_count=$((deleted_count + 1))

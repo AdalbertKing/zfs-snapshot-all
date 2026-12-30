@@ -59,7 +59,7 @@
 for _u18 in /usr/local/sbin /usr/sbin /sbin; do case ":${PATH:-}:" in *":$_u18:"*) ;; *) PATH="${PATH:-/usr/bin:/bin}:$_u18" ;; esac; done; unset _u18; export PATH
 set -u
 
-VERSION='v1.3'
+VERSION='v1.4'
 
 usage() {
     cat >&2 <<'EOF'
@@ -285,7 +285,38 @@ if [ "$_tree" = 1 ] && [ -d "$PVE_NODES" ] && [ -n "$want" ]; then
     fi
 fi
 
-if [ -n "$guest_moved" ]; then
+# A replica's job (design A10). The new replica module and the old one must never overlap, and
+# an old line keeps running programs of this package from the crontab it was installed in, so
+# the exclusion is here, where every replica line passes: a job holds its label's lock shared
+# for as long as it runs, and a switch, an edit or a removal (zfs-backup.sh) holds it exclusive.
+# A line of the old module that starts after the switch is refused by <name>.module, the state
+# file of a replica on the new module (zfs-replica.sh). No replica on the new module: no file,
+# and nothing is different from before.
+replica_stop=""
+case "$LABEL" in *"replica copy ("*")")
+    _rl="${LABEL#*replica copy \(}"; _rl="${_rl%)}"
+    _rd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
+    _rk="$_rd/job.$(printf '%s' "$_rl" | cksum | cut -d' ' -f1).lock"
+    { [ -e "$_rk" ] || ( umask 022; : >> "$_rk" ); } 2>/dev/null
+    if { exec {_rf}<"$_rk"; } 2>/dev/null; then
+        flock -s -n "$_rf" || replica_stop="75 this replica is being switched, edited or removed now -- skipped"
+    fi
+    if [ -z "$replica_stop" ] && [ "${2:-}" != run-replicas ]; then
+        for _rm in "$_rd"/*.module; do
+            [ -e "$_rm" ] || continue
+            _rt=$(cat "$_rm" 2>/dev/null) || { replica_stop="2 cannot read $_rm, so it is not known which module runs this replica"; break; }
+            case $'\n'"$_rt"$'\n' in *$'\nlabel\t'"$_rl"$'\n'*) ;; *) continue ;; esac
+            _rm="${_rm##*/}"; _rm="${_rm%.module}"
+            replica_stop="1 replica '$_rm' is on the new module and this is a line of the old one. If the crontab is meant to have it: zfs-backup.sh replica-module $_rm old --install"
+            break
+        done
+    fi ;;
+esac
+
+if [ -n "$replica_stop" ]; then
+    printf 'zfs-job: NOT RUN -- %s\n' "${replica_stop#* }" >"$e"
+    rc="${replica_stop%% *}"
+elif [ -n "$guest_moved" ]; then
     printf 'zfs-job: NOT RUN -- %s, not on %s: the disk there is a replication target (pvesr), and our snapshots or prunes on it would be undone or would break replication. Back this guest up where it runs, or move it back. (pve_guest_guard = no turns this check off.)\n' \
         "$guest_moved" "$want" >"$e"
     rc=76
