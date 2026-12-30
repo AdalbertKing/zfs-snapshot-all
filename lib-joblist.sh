@@ -14,12 +14,25 @@
 # line = J<n> or R<n>, the n-th transfer or retention line of the block; ord = which of the
 # line's actions this is, of how many.
 
-# Is the list whole? Prints the first reason and returns 1 when it is not.
-joblist_check() {   # <file>
-    awk -F'\t' '
+# Is the list whole, about THIS config and account, and every field one the generator can write?
+# Prints the first reason and returns 1 when it is not. ENVIRON, not -v: awk -v reads escapes.
+joblist_check() {   # <file> <config> <account>
+    JL_CONFIG="$2" JL_ACCOUNT="$3" awk -F'\t' '
         function bad(m) { if (!err) { err = 1; print m } }
-        function need(list,   a, n, i) { n = split(list, a, " "); for (i = 1; i <= n; i++) if (cnt[a[i]] != 1) bad("rekord " NR ": pole " a[i] " musi być dokładnie raz") }
-        NR == 1 { if ($1 != "#joblist" || $2 != "1") bad("brak nagłówka listy albo nieznana wersja"); next }
+        # every field once and no other; exclude, exclude_family and sshopt may repeat or be absent
+        function need(list,   a, n, i, f) {
+            list = "line ord " list; n = split(list, a, " ")
+            for (i = 1; i <= n; i++) { if (cnt[a[i]] != 1) bad("rekord " NR ": pole " a[i] " musi być dokładnie raz"); f[a[i]] = 1 }
+            for (i in cnt) if (!(i in f) && i !~ /^(exclude|exclude_family|sshopt)$/) bad("rekord " NR ": nieznane pole " i)
+        }
+        function val(list, re,   a, n, i) { n = split(list, a, " "); for (i = 1; i <= n; i++) if (v[a[i]] !~ re) bad("rekord " NR ": zła wartość pola " a[i]) }
+        NR == 1 {
+            if ($1 != "#joblist" || $2 != "1") bad("brak nagłówka listy albo nieznana wersja")
+            else if (NF != 4 || $3 !~ /^config=./ || $4 !~ /^account=./) bad("nagłówek nie mówi, czyja to lista")
+            else if ($3 != "config=" ENVIRON["JL_CONFIG"]) bad("lista innego configu: " substr($3, 8))
+            else if ($4 != "account=" ENVIRON["JL_ACCOUNT"]) bad("lista innego konta: " substr($4, 9))
+            next
+        }
         ended { bad("wiersz po końcu listy"); next }
         $1 == "#end" {
             ended = 1
@@ -32,21 +45,29 @@ joblist_check() {   # <file>
                 p = index($i, "="); if (p < 2) { bad("rekord " NR ": pole bez nazwy"); next }
                 k = substr($i, 1, p - 1); v[k] = substr($i, p + 1); cnt[k]++
             }
-            need("line ord")
+            if (cnt["line"] != 1 || cnt["ord"] != 1) { bad("rekord " NR ": line i ord muszą być dokładnie raz"); next }
             if (v["line"] !~ /^[JR][1-9][0-9]*$/ || v["ord"] !~ /^[1-9][0-9]*\/[1-9][0-9]*$/) { bad("rekord " NR ": zły numer linii albo czynności"); next }
             split(v["ord"], o, "/")
             if (o[1] + 0 > o[2] + 0) bad("linia " v["line"] ": czynność " o[1] " z " o[2])
             if (seen[v["line"], o[1]]++) bad("linia " v["line"] ": czynność " o[1] " powtórzona")
             if ((v["line"] in of) && of[v["line"]] != o[2]) bad("linia " v["line"] ": różne liczby czynności")
             of[v["line"]] = o[2]; got[v["line"]]++
-            if ($1 == "copy") need("label schedule engine source local remote target recursive atomic tag passive medium disks exact skip_parent mirror source_keep options")
-            else if ($1 == "snap") need("label schedule source remote recursive skip_parent options")
+            if ($1 == "copy") need("label schedule engine source local remote target recursive atomic tag passive medium disks exact skip_parent mirror source_keep options port key known_hosts cipher")
+            else if ($1 == "snap") need("label schedule source remote recursive skip_parent options port key known_hosts cipher")
             else if ($1 == "prune") need("label schedule scope dataset remote recursive pattern pair port key known_hosts cipher")
             else if ($1 == "unknown") bad("linia " v["line"] ": " v["reason"])
             else bad("rekord " NR ": nieznany rodzaj " $1)
-            if (("recursive" in v) && v["recursive"] !~ /^[01]$/) bad("rekord " NR ": recursive")
-            if ($1 == "copy" && (v["atomic"] !~ /^[01]$/ || v["local"] !~ /^[01]$/ || v["disks"] !~ /^[0-9,]*$/ || v["source"] == "")) bad("rekord " NR ": zła wartość pola")
-            if ($1 == "prune" && (v["scope"] !~ /^(snapshots|bookmarks|replica)$/ || v["dataset"] == "")) bad("rekord " NR ": zła wartość pola")
+            if ($1 == "unknown") next
+            val("label schedule", "."); val("recursive", "^[01]$"); val("port", "^[0-9]*$")
+            if ($1 == "copy") {
+                val("engine", "^(send|get)$"); val("medium", "^(fixed|removable)?$"); val("source", ".")
+                val("local atomic passive exact skip_parent mirror", "^[01]$")
+                val("disks", "^([0-9]+(,[0-9]+)*)?$"); val("source_keep", "^([1-9][0-9]*)?$")
+                if ((v["local"] == 1) != (v["remote"] == "")) bad("rekord " NR ": local i remote się wykluczają")
+                if (v["engine"] == "send" && v["target"] == "") bad("rekord " NR ": kopia bez celu")
+            } else if ($1 == "snap") { val("source", "."); val("skip_parent", "^[01]$") }
+            else { val("dataset", "."); val("scope", "^(snapshots|bookmarks|replica)$") }
+            if ((v["line"] ~ /^J/) != ($1 != "prune" || v["scope"] == "replica")) bad("rekord " NR ": " $1 " w linii " v["line"])
         }
         END {
             if (!NR) bad("lista jest pusta")
@@ -105,7 +126,7 @@ joblist_rows_growth() {   # <file>
 # One config, one render: what the guard reads from the lines against what the list says.
 joblist_compare() {   # <config> <rows of the parsed lines> <list> <capacity|growth> -> rc 0 the same
     local why
-    if ! why="$(joblist_check "$3")"; then echo "$1: lista zadań nie nadaje się do użytku: $why"; return 1; fi
+    if ! why="$(joblist_check "$3" "$1" "$(id -un)")"; then echo "$1: lista zadań nie nadaje się do użytku: $why"; return 1; fi
     if grep -q '^BAD' "$2"; then echo "$1: stary odczyt nie umie: $(grep '^BAD' "$2" | head -1 | cut -f2)"; return 1; fi
     case "$4" in
         capacity) joblist_rows_capacity "$3" > "$3.rows" ;;
