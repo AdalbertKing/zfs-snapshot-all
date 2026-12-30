@@ -115,6 +115,7 @@ eq "same: ...every source is tried after a failed one, the failed one is not pru
 fi
 
 if want run; then
+grep -qxF zfs-replica.sh "$REPO/release/MANIFEST" && ok "run: the module is in the published package" || bad "run: zfs-replica.sh is not in release/MANIFEST"
 # ---- 2. what only the new module has -------------------------------------------
 P='\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n'
 : > "$B/answers"

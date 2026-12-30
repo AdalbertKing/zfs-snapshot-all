@@ -7802,8 +7802,8 @@ EOF
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         _nm=$(replica_line_name "$config" "$line")
-        # By name; by the label, as before, only when no replica has that name or whose line it is is
-        # not known.
+        # By name. By the label, as before, only when no replica has that name, or when the line's
+        # owner is not known.
         if [ -n "$only" ] && [ "$_nm" != "$only" ]; then
             [ -z "$_nm" ] || [ "$_known" -eq 0 ] || continue
             case "$line" in *"replica copy ($only)"*) ;; *) continue ;; esac

@@ -130,7 +130,7 @@ Rules, for every type on the new module:
 1. No scheduled job may delete the bookmark of a listed disk, however long it is away. Today
    nothing is said about it for a `[replica:]` (the warning covers `[dataset:]` jobs only; corrected
    while writing R1). The new module refuses the
-   switch while such a section exists, and a run says so when one is added later; it does not refuse the whole config, which would stop the
+   switch while such a section exists, and a run names one added later that matches `med-`; it does not refuse the whole config, which would stop the
    other jobs.
 2. Being away is normal for a tape: no age alarm unless the operator sets one. Status shows the date
    of the last copy; the swap reminder stays a setting.

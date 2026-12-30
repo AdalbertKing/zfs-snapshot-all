@@ -315,7 +315,7 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   samych dyskach i zakładkach. Przełączenie najpierw sprawdza, że oba wywołują to samo. Nowy moduł
   przyjmuje tylko repliki pasywne i rekurencyjne (lustro albo własna historia przez `vacuum`), czyta
   config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia zmiany
-  oraz restartu w trakcie biegu. Każda taka replika musi mieć własny tekst `notify`. `[prune-bookmarks:]`, które mogłoby skasować zakładkę
+  oraz restartu w trakcie biegu. Jej tekst `notify`, jeśli jest, nie może być taki sam jak u innej repliki. `[prune-bookmarks:]`, które mogłoby skasować zakładkę
   dysku, blokuje przełączenie.
 - **Kopie, których żadne źródło już nie zasila, są nazwane, nigdy usuwane.** Gdy źródło odchodzi
   z repliki albo dataset ze źródła, jego kopia zostaje na nośniku. `replica-orphans NAZWA`,
