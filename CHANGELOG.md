@@ -19,6 +19,7 @@ when they change how the tool is used.
   removable. Anything else stays on the old module.
 - `delsnaps.sh -B` keeps the bookmark a replica on the new module needs, whatever its age, also when a disk
   is away for a year. A disk taken off the replica's list is no longer kept.
+  A `-B` run from another host does not know the replicas of this one.
 - Before going back to a release older than this one, put such replicas back on the old module: the
   older generator does not know the field and refuses the config.
 - Fixed: `run-replicas --name=NAME` (F7) did not find a replica that has its own `notify` text.

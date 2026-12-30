@@ -317,7 +317,8 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia przełączenia, zmiany,
   restartu i usunięcia repliki w trakcie biegu. Linia starego modułu pozostała w crontabie niczego nie kopiuje
   (alarm podaje powód). Tekst `notify` repliki, jeśli jest, nie może być taki sam jak u innej repliki.
-  `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy takiej repliki, bez względu na jej wiek.
+  `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy takiej repliki, bez względu na jej wiek
+  (na tym hoście; `-B` uruchomione z innego hosta o niej nie wie).
 - **Kopie, których żadne źródło już nie zasila, są nazwane, nigdy usuwane.** Gdy źródło odchodzi
   z repliki albo dataset ze źródła, jego kopia zostaje na nośniku. `replica-orphans NAZWA`,
   `list-replicas`, panel F6 („Bez źródła”) i raport dzienny wymieniają takie kopie z rozmiarem
