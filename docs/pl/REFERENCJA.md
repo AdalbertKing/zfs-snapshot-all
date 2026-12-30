@@ -315,10 +315,14 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   samych dyskach i zakładkach. Przełączenie najpierw sprawdza, że oba wywołują to samo. Nowy moduł
   przyjmuje tylko repliki pasywne i rekurencyjne (lustro albo własna historia przez `vacuum`), czyta
   config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia przełączenia, zmiany,
-  restartu i usunięcia repliki w trakcie biegu. Linia starego modułu pozostała w crontabie niczego nie kopiuje
-  (alarm podaje powód). Tekst `notify` repliki, jeśli jest, nie może być taki sam jak u innej repliki.
-  `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy takiej repliki, bez względu na jej wiek
-  (na tym hoście; `-B` uruchomione z innego hosta o niej nie wie).
+  restartu i usunięcia repliki w trakcie biegu. Gdy host użył już nowego modułu, linia starego działa tylko wtedy,
+  gdy zainstalowany config nadal daje dokładnie tę linię dla repliki na starym module; inaczej niczego nie kopiuje
+  (alarm podaje powód). Repliki takiego hosta nie mogą mieć tego samego tekstu `notify`.
+  `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy takiej repliki, bez względu na jej wiek;
+  czyta to z configów tego hosta, `/etc/zfs-snapshot-all/jobs.*.conf`, i nie kasuje niczego, gdy któregoś nie da
+  się odczytać. Config z taką repliką instaluje tylko `zfs-backup.sh`: zmiana zwykłym edytorem omija te blokady,
+  a `gen-cron.sh --install` odmawia. Przed pierwszym przełączeniem na hoście poczekaj na koniec zadań
+  uruchomionych przez starszy pakiet i upewnij się, że żaden inny host nie czyści jego zakładek.
 - **Kopie, których żadne źródło już nie zasila, są nazwane, nigdy usuwane.** Gdy źródło odchodzi
   z repliki albo dataset ze źródła, jego kopia zostaje na nośniku. `replica-orphans NAZWA`,
   `list-replicas`, panel F6 („Bez źródła”) i raport dzienny wymieniają takie kopie z rozmiarem
@@ -1272,7 +1276,7 @@ Nagłówek ma zawsze postać `[type:name]`, dzieloną na pierwszym `:`, z wyjąt
 | `[snaponly:<[user@]host:dataset>]` | Migawki na zdalnym źródle, robione przez `snapget.sh -s`, bez kopiowania czegokolwiek. Nazwa sekcji to źródło. Szczeble pochodzą z `use_template`; `pair_label` jest wymagane; ponadto `recursive`, `notify`, `notify_raw`, `ssh_flags`. Cel, flagi silnika i pola prune po stronie celu są odrzucane. Retencja źródła to `[prune:<scope>]` z `side = source` |
 | `[replica:<name>]` | Kolejna kopia datasetu, który ten host już ma, zwykle na dysk wymienny. `source` (lokalne datasety, lista rozdzielona przecinkami; zawsze lokalne, także nazwa z `:`, np. `tank/dane:czesc`), `dst` (bazowy dataset na nośniku, nigdy korzeń puli i nigdy zdalny), `schedule`, `prefix` lub `passive = yes`, `media = removable`, `media_guids`, `on_insert`, `recursive`, `keep`, `vacuum`, `first_copy` (domyślnie `newest`, albo `second-oldest`; wymaga `passive = yes`), `history`, `raw`, `flags`, `notify` oraz `monitor`/`monitor_warn`/`monitor_crit`. Nazwa tylko opisuje nośnik; źródło może mieć kilka replik |
 | `[excluded:<prefix>]` | Ile **najnowszych** migawek z zarezerwowanym przez Proxmoxa prefiksem chronić, per dataset: `keep = <N>` lub `keep = all`. Dokłada `-P` do każdej linii prune migawek |
-| `[prune-bookmarks:<scope>]` | Czyszczenie osieroconych bookmarków według wieku: `schedule`, `age` (surowe flagi wieku `delsnaps.sh`, wymagane), `pattern` (domyślnie `tgt-`), `recursive`, `ssh_flags` dla zakresu zdalnego, `notify` |
+| `[prune-bookmarks:<scope>]` | Czyszczenie osieroconych bookmarków według wieku: `schedule`, `age` (surowe flagi wieku `delsnaps.sh`, wymagane), `pattern` (domyślnie `tgt-`), `recursive`, `notify`, `pair_label`. Zakres jest na tym hoście: zdalny jest odrzucany, tak samo `delsnaps.sh -B` dla innego hosta |
 
 Linie monitora szczebla biegną według `monitor_schedule` (domyślnie `*/15 * * * *`). Monitory jednego
 zdalnego peera nie startują w tej samej sekundzie: zdalna linia `*/N` bierze na peera kolejną minutę
@@ -1290,8 +1294,8 @@ przechodzi po prawdziwym kalendarzu według `send_schedule`: tydzień to 7 dni, 
 poniedziałek–piątek 72 godziny); próg równy lub niższy alarmowałby na zdrowym zadaniu w każdym
 cyklu i jest odrzucany.
 
-**`ssh_flags = <tylko -p/-k/-c/-K/-O>`** daje zdalnemu zakresowi sekcji `[prune:]` lub
-`[prune-bookmarks:]` opcje ssh `delsnaps.sh` (port, known_hosts, szyfr, klucz prywatny, dodatkowe
+**`ssh_flags = <tylko -p/-k/-c/-K/-O>`** daje zdalnemu zakresowi sekcji `[prune:]`
+opcje ssh `delsnaps.sh` (port, known_hosts, szyfr, klucz prywatny, dodatkowe
 `-o`). Jest celowo wąskie: `-R`/`-F`/`-B`/`-n` są odrzucane, bo mają własne pole
 (`recursive=`/`clear_cut=`) albo własny typ sekcji (`-B` to właśnie `[prune-bookmarks:]`). Każda opcja
 ma dokładnie jedną wartość: port to liczba, pozostałe wartości tylko litery, cyfry i `. _ / @ : = , + -`
@@ -1300,9 +1304,7 @@ ma dokładnie jedną wartość: port to liczba, pozostałe wartości tylko liter
 wartość, więc każda inna mogłaby wyłączyć przypięty klucz hosta albo uruchomić polecenie
 (`StrictHostKeyChecking`, `ProxyCommand`, ...); własne `-O` silników w linii poleceń nie jest
 ograniczone. Na zakresie
-bez `:` jest to ostrzeżenie, a nie odrzucenie. Zastosowanie dla `[prune-bookmarks:]`: bookmarki
-pobrania `snapget.sh` gromadzą się na *zdalnym* źródle, więc ich wyczyszczenie wymaga dotarcia do
-tego hosta. Dwa zdalne zakresy, które mają ten sam harmonogram, wzorzec, wiek i rekursję, ale różne
+bez `:` jest to ostrzeżenie, a nie odrzucenie. Dwa zdalne zakresy, które mają ten sam harmonogram, wzorzec, wiek i rekursję, ale różne
 `ssh_flags`, **nie** scalają się w jedną linię.
 
 ### Ręcznie pisane configi z szablonami

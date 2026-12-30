@@ -14,12 +14,15 @@ when they change how the tool is used.
   switch. Disks, bookmarks and records are shared, so going back continues from the last copy.
 - On the new module the config is read when the run starts and again once the disk is attached; a
   change in between means nothing is copied. Runs exclude switches, edits and removals of such a replica;
-  a line of the old module that starts during or after a switch copies nothing. `edit-config` refuses to change it.
+  `edit-config` refuses to change it. On a host that has used the new module a line of the old one runs only if
+  the installed config still gives exactly that line, for a replica on the old module.
 - Supported: passive, recursive replicas (mirror, with or without history, and own history), fixed or
   removable. Anything else stays on the old module.
 - `delsnaps.sh -B` keeps the bookmark a replica on the new module needs, whatever its age, also when a disk
-  is away for a year. A disk taken off the replica's list is no longer kept.
-  A `-B` run from another host does not know the replicas of this one.
+  is away for a year. It reads that from the configs of the host. A disk taken off the replica's list is no longer kept.
+- **Removed: pruning bookmarks on another host.** `delsnaps.sh -B` with a remote dataset fails before any
+  connection, and a remote `[prune-bookmarks:user@host:...]` section (and its `ssh_flags`) is refused. Put the
+  section into that host's own config.
 - Before going back to a release older than this one, put such replicas back on the old module: the
   older generator does not know the field and refuses the config.
 - Fixed: `run-replicas --name=NAME` (F7) did not find a replica that has its own `notify` text.

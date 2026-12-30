@@ -336,10 +336,8 @@ set -o pipefail
 #                                          # record_send_bookmark (lib-zfs-snap.sh) names
 #                                          # its own bookmarks; override only if you know why
 #       recursive    = yes|no              # default no; yes -> delsnaps.sh -B -R
-#       ssh_flags    = <-p/-k/-c/-K/-O only>  # same as [prune:]'s ssh_flags. The
-#                                          # real use case: bookmarks from a snapget.sh
-#                                          # PULL accumulate on the REMOTE source, so
-#                                          # cleaning them up needs to reach that host.
+#                                          # A scope of this host only: another host cannot know
+#                                          # which bookmarks the replicas there need.
 #       notify       = <short label>
 #     snapsend.sh/snapget.sh refresh a per-target bookmark on every successful
 #     transfer, but nothing removes one for a target that stops being used --
@@ -1420,7 +1418,7 @@ lint_flags() {
     done
 }
 
-# Validates ssh_flags on a [prune:]/[prune-bookmarks:] section. Deliberately
+# Validates ssh_flags on a [prune:] section. Deliberately
 # NARROW -- only -p/-k/-c/-K/-O are accepted, because everything else delsnaps.sh
 # takes either has its own dedicated field already (-R -> recursive=, -F ->
 # clear_cut=, -B is the section TYPE, retention -> retain=/age=) or never makes
@@ -1838,7 +1836,7 @@ _allow_fields dataset   use_template relation side pair_label recursive media pv
 # shellcheck disable=SC2086
 _allow_fields prune     use_template relation side recursive clear_cut prune ssh_flags \
                         gfs gfs_pattern pair_label prune_foreign $PRUNE_POLICY_FIELDS
-_allow_fields prune-bookmarks schedule age pattern recursive ssh_flags notify pair_label
+_allow_fields prune-bookmarks schedule age pattern recursive notify pair_label
 # [relation:<name>] (X27): its own fields; the <tier>.<field> keys are checked by
 # expand_relations against the [template:] list (they become template fields). The
 # ENGINE settings live in the block too (owner 2026-10-14: a template is only tiers;
@@ -3801,6 +3799,9 @@ build_replica_section() {
 build_bookmark_prune_section() {
     local sec="$1" scope="$2" host_label="$3"
 
+    # The same rule as delsnaps.sh parse_remote: a host is a part before ':' without a '/'.
+    case "$scope" in *:*) case "${scope%%:*}" in */*) ;; *)
+        die "[prune-bookmarks:$scope] is on another host. Bookmarks are pruned on their own host only: put the section into that host's config" ;; esac ;; esac
     ini_has "$sec" schedule || die "[prune-bookmarks:$scope] has no 'schedule'"
     local schedule
     schedule="$(ini_get "$sec" schedule)"
@@ -3856,9 +3857,6 @@ build_bookmark_prune_section() {
     label="$(notify_label "$sec")" || label=""
     notify="$(notify_text "$host_label" "bookmarks" "prune" "$label")"
 
-    local ssh_flags
-    resolve_field_v ssh_flags ssh_flags "$sec" "" "" || ssh_flags=""
-    lint_ssh_flags "$ssh_flags" "[prune-bookmarks:$scope]" "$scope"
 
     # The same relationship gate as every other prune line. A bookmark is what
     # a restore falls back to when the snapshot itself is gone, so a bookmark
@@ -3870,7 +3868,7 @@ build_bookmark_prune_section() {
             *[!A-Za-z0-9._-]*) die "[prune-bookmarks:$scope]: pair_label='$pair_label' -- letters, digits, dot, dash, underscore only (it becomes delsnaps -L and a directory name under /var/lib/zfs-snapshot-all/relationships)" ;;
         esac
     fi
-    BOOKMARK_PRUNE_ENTITIES+=("${scope}${SEP}${pattern}${SEP}${age}${SEP}${schedule}${SEP}${notify}${SEP}${recursive}${SEP}${ssh_flags}${SEP}${pair_label}")
+    BOOKMARK_PRUNE_ENTITIES+=("${scope}${SEP}${pattern}${SEP}${age}${SEP}${schedule}${SEP}${notify}${SEP}${recursive}${SEP}${pair_label}")
 }
 ###############################################################################
 #END 3.5
@@ -3999,18 +3997,18 @@ group_monitor() {
 group_bookmark_prune() {
     declare -gA BOOKMARK_PRUNE_GROUPS=()
     declare -ga BOOKMARK_PRUNE_GROUP_ORDER=()
-    local e scope pattern age schedule notify recursive sshflags pairlbl key
+    local e scope pattern age schedule notify recursive pairlbl key
     # EVERY field is named. `read` puts the unread remainder in the LAST
     # variable, so a reader one name short does not fail -- it silently glues
-    # the extra field onto ssh_flags. That is what happened here when
+    # the extra field onto it. That is what happened here (ssh_flags, since removed) when
     # pair_label was appended to this tuple: the rendered line carried
     # `-p 2222<SEP>relacja1` as if it were a port. Third time in this file for
     # the same family; see the error log's R3 and E21.
     for e in "${BOOKMARK_PRUNE_ENTITIES[@]}"; do
-        IFS="$SEP" read -r scope pattern age schedule notify recursive sshflags pairlbl <<< "$e"
+        IFS="$SEP" read -r scope pattern age schedule notify recursive pairlbl <<< "$e"
         # pair_label is IN the key: -L becomes part of the emitted command, so
         # two scopes belonging to different relationships cannot share a line.
-        key="${schedule}${SEP}${pattern}${SEP}${age}${SEP}${recursive}${SEP}${sshflags}${SEP}${pairlbl}"
+        key="${schedule}${SEP}${pattern}${SEP}${age}${SEP}${recursive}${SEP}${pairlbl}"
         [ -z "${BOOKMARK_PRUNE_GROUPS[$key]+x}" ] && BOOKMARK_PRUNE_GROUP_ORDER+=("$key")
         BOOKMARK_PRUNE_GROUPS["$key"]+="${e}${LSEP}"
     done
@@ -5166,15 +5164,15 @@ emit_replicas() {
     local e name source dst schedule prefix notify media recursive hist flags cmd
     local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets passive fam rotate rnotify rbroken beep
     local -a srcs=(); local s one
-    # The crontab line of a replica on the new module is found again by its label, so no other
-    # replica may have the same one (without notify the label is the name).
+    # With a replica on the new module every crontab line is checked by its label, so no two
+    # replicas may have the same one (without notify the label is the name).
     local -A _labels=()
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
         IFS="$SEP" read -r name _ _ _ _ notify _ <<< "$e"
         case "${REPLICA_NEW[$name]:+x}$notify" in x*$'\t'*) die "[replica:$name] is on the new module and its notify holds a tab -- take it out" ;; esac
         s="${_labels[$notify]:-}"; _labels[$notify]="$name"
-        [ -n "$s" ] && [ -n "${REPLICA_NEW[$name]:-}${REPLICA_NEW[$s]:-}" ] || continue
-        die "[replica:$name] and [replica:$s] have the same job label '$notify', and one of them is on the new module -- give each its own notify"
+        [ -n "$s" ] && [ "${#REPLICA_NEW[@]}" -gt 0 ] || continue
+        die "[replica:$name] and [replica:$s] have the same job label '$notify', and this host has a replica on the new module -- give each its own notify"
     done
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
         IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep vacuum rotate rnotify rbroken beep <<< "$e"
@@ -5271,6 +5269,10 @@ emit_replicas() {
             fi
         fi
         if [ "$REPLICA_RECORD" = "$name" ]; then replica_record; return 0; fi
+        if [ "$REPLICA_ANCHORS" -eq 1 ]; then
+            [ -z "${REPLICA_NEW[$name]:-}" ] || for s in "${srcs[@]}"; do printf 'anchor\t%s\t%s\t%s\n' "$dst" "$s" "$guids"; done
+            continue
+        fi
         # OVER CRON'S LIMIT: THE LINE NAMES THE REPLICA, NOT ITS COMMAND (W11).
         # The source list rides in a replica's line three times (attach, the
         # loop, detach), so its length grows with the sources: ten of them on
@@ -5438,25 +5440,24 @@ replica_engine_cmd() {   # <prefix> <recursive> <hist> <flags> <source> <dst> [p
 }
 
 emit_bookmark_prune() {
-    local key list scope pattern age schedule notify recursive sshflags pairlbl
+    local key list scope pattern age schedule notify recursive pairlbl
     for key in "${BOOKMARK_PRUNE_GROUP_ORDER[@]}"; do
         list="${BOOKMARK_PRUNE_GROUPS[$key]}"
         local -a members=()
         IFS="$LSEP" read -ra members <<< "${list%${LSEP}}"
-        IFS="$SEP" read -r scope pattern age schedule notify recursive sshflags pairlbl <<< "${members[0]}"
+        IFS="$SEP" read -r scope pattern age schedule notify recursive pairlbl <<< "${members[0]}"
 
         local -a targets=()
-        local m mscope mpat mage msch mnot mrec msshf mlbl
+        local m mscope _
         for m in "${members[@]}"; do
-            IFS="$SEP" read -r mscope mpat mage msch mnot mrec msshf mlbl <<< "$m"
+            IFS="$SEP" read -r mscope _ <<< "$m"
             targets+=("$mscope")
         done
         local joined
         joined="$(IFS=,; printf '%s' "${targets[*]}")"
 
-        local flag="" sflag="" lflag=""
+        local flag="" lflag=""
         [ "$recursive" = "1" ] && flag="-R "
-        [ -n "$sshflags" ] && sflag="$sshflags "
         # -L goes AFTER -R, matching the other three prune shapes. The order
         # is not cosmetic: cron2conf.sh parses these lines back into a config by
         # literal flag position, and its own comment pins "-L follows -R". Emit
@@ -5469,9 +5470,9 @@ emit_bookmark_prune() {
         # the #tgt- anchors a removable replica needs to come back as an
         # increment, so it was the worst possible one to leave running.
         [ -n "$pairlbl" ] && lflag="-L $pairlbl "
-        local cmd="$REPO_DIR/delsnaps.sh -B ${flag}${lflag}${sflag}\"$joined\" \"$pattern\" $age"
+        local cmd="$REPO_DIR/delsnaps.sh -B ${flag}${lflag}\"$joined\" \"$pattern\" $age"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify")")
-        jl_prune bookmarks "$notify" "$schedule" "$joined" "$([ "$recursive" = 1 ] && echo 1 || echo 0)" "$pattern" "$sshflags" "$pairlbl"
+        jl_prune bookmarks "$notify" "$schedule" "$joined" "$([ "$recursive" = 1 ] && echo 1 || echo 0)" "$pattern" "" "$pairlbl"
         jl_end R "$joined"
     done
 }
@@ -5970,6 +5971,8 @@ UNINSTALL=0
 MIGRATE=0
 REPLICA_FULL=0
 REPLICA_RECORD=""
+REPLICA_ANCHORS=0
+REPLICAS_LOCKED=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -5995,6 +5998,11 @@ while [ $# -gt 0 ]; do
         # What one run of a replica on the new module does, as data, and nothing else on stdout:
         # read by zfs-replica.sh (design A10). See replica_record.
         --replica-record=?*) REPLICA_RECORD="${1#*=}"; shift ;;
+        # What the bookmarks of the replicas on the new module are named after: target, source,
+        # disks. Read by delsnaps.sh -B and zfs-backup.sh; nothing else on stdout, last line "end".
+        --replica-anchors) REPLICA_ANCHORS=1; shift ;;
+        # With --install: the caller (zfs-backup.sh) holds the locks of the replicas it changes.
+        --replicas-locked) REPLICAS_LOCKED=1; shift ;;
         # The same render as data, into FILE (A9, see jl); the block still goes to stdout.
         --job-list=?*) JOB_LIST="${1#*=}"; shift ;;
         # Undocumented, and deliberately so: it renders a PRE-v4.27 config as
@@ -6029,6 +6037,8 @@ done
     && die "--internal-legacy-render cannot be combined with --install: it renders a config shape this version refuses, and must never reach a crontab"
 [ "$REPLICA_FULL" -eq 1 ] && [ "$INSTALL" -eq 1 ] \
     && die "--replica-full cannot be combined with --install: its replica lines may be over cron's 998-byte limit -- it is what run-replicas reads, never a crontab"
+[ "$REPLICA_ANCHORS" -eq 1 ] && [ "$((INSTALL + UNINSTALL + MIGRATE + RECONCILE))" -gt 0 ] \
+    && die "--replica-anchors only prints -- it cannot be combined with --install, --uninstall, --migrate-recursion or --reconcile"
 [ -n "$REPLICA_RECORD" ] && [ "$((INSTALL + UNINSTALL + MIGRATE + RECONCILE))" -gt 0 ] \
     && die "--replica-record describes one replica -- it cannot be combined with --install, --uninstall, --migrate-recursion or --reconcile"
 [ -n "$JOB_LIST" ] && [ "$((INSTALL + UNINSTALL + MIGRATE + RECONCILE))" -gt 0 ] \
@@ -6453,6 +6463,20 @@ emit_inline_prune
 emit_prune_sections
 emit_gfs_prune_sections
 emit_bookmark_prune
+# A replica on the new module (A10) shares its disks and bookmarks with whatever ran before, so its
+# schedule is installed only by the commands that hold its locks, from a config where delsnaps.sh
+# -B and zfs-job.sh look for it.
+if [ "$INSTALL" -eq 1 ] && [ "${#REPLICA_NEW[@]}" -gt 0 ]; then
+    [ "$REPLICAS_LOCKED" -eq 1 ] \
+        || die "this config has a replica on the new module (module = new), so it is installed by zfs-backup.sh only: make the change with zfs-backup.sh edit-config, add-replica, replica-module or remove-replica"
+    case "$CONFIG" in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}) ;; *)
+        die "a replica on the new module needs its config among ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf} -- $CONFIG is not" ;; esac
+fi
+if [ "$REPLICA_ANCHORS" -eq 1 ]; then
+    _rr=$(emit_replicas) || exit 1
+    [ -z "$_rr" ] || printf '%s\n' "$_rr" | cut -f2-
+    echo end; exit 0
+fi
 if [ -n "$REPLICA_RECORD" ]; then
     _rr=$(emit_replicas) || exit 1
     case "$_rr" in *$'\nend') printf '%s\n' "$_rr"; exit 0 ;; esac

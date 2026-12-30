@@ -2,15 +2,12 @@
 # zfs-replica.sh -- one run of one replica on the new module (design A10).
 #
 #   zfs-replica.sh run NAME --config=FILE
-#   zfs-replica.sh note NAME --config=FILE    only the state file below (zfs-backup.sh, on an edit)
 #
 # Called by `zfs-backup.sh run-replicas --name=NAME --inner`, the line a replica with
 # `module = new` has in the crontab. It decides nothing: gen-cron.sh, the one parser, says
 # what the run is (--replica-record=NAME) and this file does it, in this order:
 #   1. lock the replica     (one run at a time; an edit of the replica takes the same lock)
-#   2. read the record, and write from it NAME.module, the state file: this replica is on the new
-#      module, under this label, and these are its target, sources and disks. zfs-job.sh refuses
-#      an old line by it; delsnaps.sh -B keeps the bookmarks the disks come back by
+#   2. read the record
 #   3. attach the disk      (removable: zfs-media-gate.sh, as the old line does)
 #   4. read the record again: anything different = nothing is copied
 #   5. per source: copy, then the prunes of that source's copy, only if it succeeded.
@@ -25,8 +22,8 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 say() { echo "$(date '+%F %T') - replica '${NAME:-?}': $1" >&2; }   # stderr: what zfs-job puts in the log and the alert
 
-NAME=""; CONFIG=""; VERB="${1:-}"
-case "$VERB" in run|note) shift ;; *) echo "usage: zfs-replica.sh run|note NAME --config=FILE" >&2; exit 2 ;; esac
+NAME=""; CONFIG=""
+case "${1:-}" in run) shift ;; *) echo "usage: zfs-replica.sh run NAME --config=FILE" >&2; exit 2 ;; esac
 for a in "$@"; do
     case "$a" in
         --config=?*) CONFIG="${a#*=}" ;;
@@ -43,12 +40,10 @@ REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
 STATE_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
 LOCK="$STATE_DIR/$NAME.module.lock"
 mkdir -p "$STATE_DIR" 2>/dev/null || :
-if [ "$VERB" = run ]; then      # note: the edit that asks holds the lock
 # Opened for reading: a lock file made by root serves a delegated account too.
 { [ -e "$LOCK" ] || ( umask 022; : >> "$LOCK" ); } 2>/dev/null
 { exec {LOCKFD}<"$LOCK"; } 2>/dev/null || { say "cannot open $LOCK -- nothing was copied"; exit 2; }
 flock -n "$LOCKFD" || { say "another run or an edit of this replica is in progress -- this run is skipped"; exit 75; }
-fi
 
 # The record, one fact per line, fields split by TAB. A record without its last line is a
 # cut one, and an unknown fact means this file is older than the parser: both refuse.
@@ -60,7 +55,7 @@ record_read() {   # -> stdout
 }
 RECORD=$(record_read) || { REPO_DIR="$REPO_DIR" bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" >/dev/null; say "the config '$CONFIG' gives no record of this replica on the new module (see above) -- nothing was copied"; exit 2; }
 
-DST=""; MEDIA=""; BIN=""; GUIDS=""; LABEL=""; RECURSIVE=0; SRCS=(); ARGS=(); OPTS=(); PRUNES=()
+DST=""; MEDIA=""; BIN=""; GUIDS=""; RECURSIVE=0; SRCS=(); ARGS=(); OPTS=(); PRUNES=()
 while IFS=$'\t' read -r k v w; do
     case "$k" in
         dst)     DST="$v" ;;
@@ -71,19 +66,12 @@ while IFS=$'\t' read -r k v w; do
         source)  SRCS+=("$v"); ARGS+=("$w") ;;    # the dataset, and how the engine is given it
         option)  OPTS+=("$v") ;;                  # one word of the engine's options
         prune)   PRUNES+=("$v $w") ;;             # family, how many stay
-        notify)  LABEL="$v" ;;
-        schedule|on_insert|monitor|rotate|account|end) ;;   # compared, not used
+        schedule|on_insert|notify|monitor|rotate|account|end) ;;   # compared, not used
         *) say "the record holds '$k', which this version does not know -- nothing was copied"; exit 2 ;;
     esac
 done <<< "$RECORD"
 [ -n "$DST" ] && [ -n "$BIN" ] && [ "${#SRCS[@]}" -gt 0 ] && case "$MEDIA" in removable|fixed) true ;; *) false ;; esac \
     || { say "the record is incomplete -- nothing was copied"; exit 2; }
-STATE=$(printf 'label\t%s\ndst\t%s\nguids\t%s\n' "$LABEL" "$DST" "$GUIDS"; printf 'source\t%s\n' "${SRCS[@]}"; echo end)
-if [ "$(cat "$STATE_DIR/$NAME.module" 2>/dev/null)" != "$STATE" ]; then
-    tmp=$(mktemp "$STATE_DIR/.$NAME.module.XXXXXX") && printf '%s\n' "$STATE" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$STATE_DIR/$NAME.module" \
-        || { rm -f "${tmp:-}"; say "cannot write $STATE_DIR/$NAME.module -- nothing was copied"; exit 2; }
-fi
-[ "$VERB" = run ] || exit 0
 
 POOL="${DST%%/*}"; GATE="$BIN/zfs-media-gate.sh"
 WHAT=(--source "$(IFS=,; printf '%s' "${SRCS[*]}")" --prefix -)
