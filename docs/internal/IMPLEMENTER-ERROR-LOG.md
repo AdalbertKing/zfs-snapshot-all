@@ -2456,6 +2456,15 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E201 — a check of membership written as a match of text (2026-12-30, R12; B51 round 3)
+
+- **Genesis.** The switch asked "is this config in the list the pruner reads?" with `case "$config" in $GLOB)`; the pruner
+  expands the same glob. The Reviewer switched `jobs.x/replica.conf`: accepted, and invisible to the pruner, which destroyed its bookmark.
+- **Cause.** One pattern, two meanings: in a `case` a `*` matches a `/`, in a file name it does not. My test tried a config in
+  another directory, not one that the two readings tell apart. The missing directory was the same class: "none" said where nothing was read.
+- **Rule.** Membership in a list is asked by building the list the way its reader does. A test of it takes the input on
+  which the two ways differ.
+
 ### E200 — an exclusion that only my own side took, a suite that only root on the lab could pass (2026-12-30, R2, R12)
 
 **What.** B51 round 1: the new replica module took a lock, an edit asked for it, and I called run and
