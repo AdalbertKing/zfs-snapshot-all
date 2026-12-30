@@ -121,10 +121,10 @@ turn() {   # <disk> <what> [insert]
     if [ -s "$W/see.old" ] && cmp -s "$W/see.old" "$W/see.new"; then ok "$T: $2, disk $1: the same snapshots by GUID ($(names new))"
     else bad "$T: $2, disk $1: the copies differ" "$(diff "$W/see.old" "$W/see.new")"; fi
     if [ -f "$W/keep.$1" ]; then
-        if cmp -s "$W/keep.$1" "$W/ds.new"; then ok "$T: $2, disk $1: an increment (the datasets of the copy are the same ones)"
-        else bad "$T: $2, disk $1: the copy was made anew" "$(diff "$W/keep.$1" "$W/ds.new")"; fi
+        if cmp -s "$W/keep.$1" "$W/ds.new" && cmp -s "$W/keep.old.$1" "$W/ds.old"; then ok "$T: $2, disk $1: increments (the datasets of both copies are the same ones)"
+        else bad "$T: $2, disk $1: a copy was made anew" "$(diff "$W/keep.$1" "$W/ds.new")" "$(diff "$W/keep.old.$1" "$W/ds.old")"; fi
     fi
-    cp "$W/ds.new" "$W/keep.$1"
+    cp "$W/ds.new" "$W/keep.$1"; cp "$W/ds.old" "$W/keep.old.$1"
 }
 guid_of() { plug "$1"; G=$(blkid -p -o value -s UUID "$LOOP"); unplug; }
 guid_of a; GA="$G"; guid_of b; GB="$G"

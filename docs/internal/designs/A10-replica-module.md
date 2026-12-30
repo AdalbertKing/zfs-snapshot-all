@@ -259,14 +259,15 @@ so both were shown first; the late disk was ordered by the Owner (#M3). Same hos
 
 | section | what | result |
 |---|---|---|
-| insert | the seven turns with `first_copy = second-oldest`, each started by the command of the udev rule under `systemd-run`; a disk taken out at once; a ZFS disk not on the list; the insertion and the schedule at the same time | 39/0 |
+| insert | the seven turns with `first_copy = second-oldest`, each started by the command that the udev rule runs, under `systemd-run`; a disk taken out at once; a ZFS disk not on the list; the insertion and the schedule at the same time | 39/0 |
 | multi | the seven turns with two sources and `vacuum`, started by the insertion and by the schedule in turn; one source missing: the other is copied, the run fails and alarms, the disk does not count as fresh | 38/0 |
-| late | the source received as Proxmox storage replication does it (`send -RpvU`, `recv -F`), a filesystem and a zvol; a disk that shares no snapshot with the source any more, all its `tgt-` bookmarks pruned, comes back with an increment on both modules; a prune aimed at `med-` leaves the anchors of the replica on the new module; with every anchor gone both modules refuse, alarm and leave the disk as it was | 36/0 |
+| late | the source received as Proxmox storage replication does it (`send -RpU`, `recv -F`), a filesystem and a zvol; a disk that shares no snapshot with the source any more, all its `tgt-` bookmarks pruned, comes back with an increment on both modules; a prune aimed at `med-` leaves the anchors of the replica on the new module; with every anchor gone both modules refuse, alarm and leave the disk as it was | 36/0 |
 
 What `late` does not show: weeks of real time (snapshots and bookmarks are deleted at once instead), a
 real Proxmox cluster (its commands are repeated, its earlier `__replicate_` snapshots are kept), an
-anchor lost by one replica alone: the engine takes any bookmark with the GUID of the disk's newest
-snapshot, so beside a second replica of the same source it can go on from that one's anchor.
+anchor lost by one replica alone: beside a second replica of the same source the old copy, its own
+anchors deleted, still went on with an increment, because the other replica had bookmarks of the same
+snapshots.
 
 Seen, and the same on both modules: a disk whose anchors are gone is reported only when it is put in
 and the copy is refused. Nothing says it while the disk is away (#M3, second request; not decided).
