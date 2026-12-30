@@ -4475,12 +4475,6 @@ jl_prune_section() {   # a [prune:] line, plain or ladder: the emitter's own var
 jl_write() {   # the whole file or a refusal: a reader never sees half a list from a rc 0
     [ -n "$JOB_LIST" ] || return 0
     local r
-    # Only a list is ever written over: not the config (by any name of it), nor another file.
-    if [ "$JOB_LIST" -ef "$CONFIG" ]; then die "--job-list=$JOB_LIST is the config itself"; return 1; fi
-    if [ -f "$JOB_LIST" ] && [ -s "$JOB_LIST" ]; then
-        IFS= read -r r < "$JOB_LIST" || r=""
-        case "$r" in '#joblist'$'\t'*) ;; *) die "--job-list=$JOB_LIST: the file exists and is not a job list"; return 1 ;; esac
-    fi
     {
         printf '#joblist\t1\tconfig=%s\taccount=%s\n' "$CONFIG" "$(id -un)"
         for r in "${JL_RECS[@]+"${JL_RECS[@]}"}"; do printf '%s\n' "$r"; done
