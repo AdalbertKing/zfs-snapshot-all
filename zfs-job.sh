@@ -324,7 +324,7 @@ case "$LABEL" in *"replica copy ("*")")
         elif [ "$_rn" -eq 1 ] && [ "$_rheld" -eq 0 ]; then
             replica_stop="2 cannot open $_rk, so a change of this replica cannot be excluded"
         elif [ "$_rn" -eq 1 ] && [ "${2:-}" != run-replicas ]; then
-            _rm=$(bash "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/zfs-backup.sh" replica-line-ok "$LABEL" "$@" 2>&1); _rn=$?
+            _rm=$(bash "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/zfs-backup.sh" run-replicas --line-ok "$LABEL" "$@" 2>&1); _rn=$?
             [ "$_rn" -eq 0 ] || replica_stop="$([ "$_rn" -eq 1 ] && echo 1 || echo 2) ${_rm##*$'\n'}"
         fi
     fi ;;

@@ -7136,7 +7136,8 @@ atomic_replace_and_install() {
         [ "$_now" = "$ARI_PIN" ] || { rm -f "$workfile"; die "$realfile changed after this edit read it -- another change came first. Nothing was touched; run the command again on the new file."; }
     fi
     # A10: held until this command ends, so over the rollback too.
-    workfile_track "$workfile"; replica_changes_lock "$realfile" "$workfile"; workfile_untrack
+    ( replica_changes_lock "$realfile" "$workfile" ) || { rm -f "$workfile"; die "$realfile and the crontab were not touched"; }
+    replica_changes_lock "$realfile" "$workfile" >/dev/null      # the notes were said above
     # An account's older checkout does not know the option, and has no such replica.
     local _rl=""; [ -z "$(replicas_new_in "$workfile")" ] || _rl=--replicas-locked
     local backup="" crontab_backup
@@ -7713,6 +7714,8 @@ replica_line_name() {
 
 cmd_run_replicas() {
     local config="" only="" oninsert=0 inner=0 device="" a ins_label="" ins_guid="" ins_known=0
+    # The account that runs the line, whatever this shell inherited.
+    local -a line_ok=(); [ "${1:-}" != --line-ok ] || { shift; line_ok=("$@"); set --; LOCAL_USER="$(id -un)"; }
     for a in "$@"; do
         case "$a" in
             --config=*) config="${a#*=}" ;;
@@ -7735,6 +7738,7 @@ cmd_run_replicas() {
     local resolver_user; resolver_user="$(cron_target_user)"
     cron_context_resolve adopt "$config" "$resolver_user" "" ""
     config="$CRON_CTX_FILE"
+    [ "${#line_ok[@]}" -eq 0 ] || { replica_line_ok "$config" "${line_ok[@]}"; return $?; }
     [ -r "$config" ] || die "run-replicas: no readable config at $config"
 
     [ "$inner" -eq 0 ] || [ -n "$only" ] || die "run-replicas: --inner needs --name"
@@ -10059,16 +10063,14 @@ replica_anchor_notes() {
     done < <(gencron_as_target -c "$1" --replica-anchors 2>/dev/null)
 }
 
-# replica-line-ok LABEL COMMAND...: internal, asked by zfs-job.sh for a line that carries its whole
+# run-replicas --line-ok LABEL COMMAND...: internal, asked by zfs-job.sh for a line that carries its whole
 # replica command. rc 0 = the config installed for this account renders this very command, under
 # this label, for a replica on the old module. rc 1 = it does not. rc 2 = not known.
-cmd_replica_line_ok() {
-    local label="$1" user block line cmd name; shift
-    user=$(id -un)
-    cron_context_resolve adopt "" "$user" "" ""
-    [ -r "$CRON_CTX_FILE" ] || { echo "the config installed for $user cannot be read, so it is not known whether this line is still valid"; return 2; }
-    block=$(gencron_as_target -c "$CRON_CTX_FILE" --replica-full 2>/dev/null) && [[ "${block##*$'\n'}" == "# END zfs-backup-managed"* ]] \
-        || { echo "$CRON_CTX_FILE could not be rendered, so it is not known whether this line is still valid"; return 2; }
+replica_line_ok() {   # <config> <label> <command...>
+    local config="$1" label="$2" block line cmd name; shift 2
+    [ -r "$config" ] || { echo "the config installed for this account cannot be read, so it is not known whether this line is still valid"; return 2; }
+    block=$(gencron_as_target -c "$config" --replica-full 2>/dev/null) && [[ "${block##*$'\n'}" == "# END zfs-backup-managed"* ]] \
+        || { echo "$config could not be rendered, so it is not known whether this line is still valid"; return 2; }
     while IFS= read -r line; do
         case "$line" in *"/zfs-job.sh \"$label\" "*) ;; *) continue ;; esac
         cmd="${line#*\"*\"}"
@@ -10079,12 +10081,12 @@ cmd_replica_line_ok() {
             cmd=$(sed 's,\\\\,\x01,g; s,\\",\x02,g; s,\\\([$`]\),\1,g; s,",,g; s,\x01,\\,g; s,\x02,",g' <<< "$cmd")
             [ "$cmd" = "$*" ] || continue
         fi
-        name=$(replica_line_name "$CRON_CTX_FILE" "$line")
+        name=$(replica_line_name "$config" "$line")
         [ -n "$name" ] || { echo "two replicas have the label of this line, so it is not known whose it is"; return 2; }
-        ! replica_is_new "$CRON_CTX_FILE" "$name" || { echo "replica '$name' is on the new module and this is a line of the old one"; return 1; }
+        ! replica_is_new "$config" "$name" || { echo "replica '$name' is on the new module and this is a line of the old one"; return 1; }
         return 0
     done <<< "$block"
-    echo "this line is not in the installed config any more ($CRON_CTX_FILE)"
+    echo "this line is not in the installed config any more ($config)"
     return 1
 }
 
@@ -28251,7 +28253,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         show-tiers)       shift; cmd_show_tiers "$@" ;;
         set-tiers)        shift; cmd_set_tiers "$@" ;;
         replica-module)   shift; cmd_replica_module "$@" ;;
-        replica-line-ok)  shift; cmd_replica_line_ok "$@" ;;
         replica-restart)  shift; cmd_replica_restart "$@" ;;
         replica-orphans)  shift; cmd_replica_orphans "$@" ;;
         scrub-media)      shift; cmd_scrub_media "$@" ;;

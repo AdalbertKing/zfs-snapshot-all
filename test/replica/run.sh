@@ -238,11 +238,11 @@ job_programs() {
     rm -f "$B/zfs-job.sh"; cp "$REPO/zfs-job.sh" "$B/zfs-job.sh"
     cat > "$B/zfs-backup.sh" <<E2
 #!/bin/bash
-[ "\$1" = replica-line-ok ] || exit 9
+[ "\$1 \$2" = "run-replicas --line-ok" ] || exit 9
 shift; set -- "\$@"
 source "$REPO/zfs-backup.sh"
 gencron_as_target_run() { bash "\$GENCRON" "\$@"; }
-cmd_replica_line_ok "\$@"
+cmd_run_replicas "\$@"
 E2
     chmod 755 "$B/zfs-job.sh" "$B/zfs-backup.sh"
 }
