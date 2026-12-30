@@ -10089,7 +10089,8 @@ cmd_replica_module() {
     replica_edit_lock "$config" "$name" "$a"
     # From here an old line is refused and the disks' bookmarks are kept, before the crontab changes.
     if [ "$to" = new ] && ! replica_state_note "$cand" "$name"; then rm -f "$cand"; replica_state_drop "$name"; die "replica-module: see above. Nothing was changed."; fi
-    if ! ( ARI_PIN="$pin" atomic_replace_and_install "$config" "$cand" ); then
+    if ! ( ARI_PIN="$pin"
+        atomic_replace_and_install "$config" "$cand" ); then
         replica_is_new "$config" "$name" || replica_state_drop "$name"
         die "replica-module: the install failed -- see above. The config and crontab were rolled back together."
     fi

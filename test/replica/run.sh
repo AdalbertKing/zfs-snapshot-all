@@ -433,7 +433,7 @@ prune() {   # <scope> <pattern> <recursive yes|no> -> $G = what it destroyed
     l=$(REPO_DIR="$REPO" bash "$REPO/gen-cron.sh" -c "$C" 2>/dev/null | grep -F 'delsnaps.sh -B'); cp "$W/keep.conf" "$C"
     l="${l#*\"}"; l="${l#*\"}"; l="${l#* -- }"
     [ -n "$l" ] || { G="no line"; return; }
-    PATH="$W/z:$PATH" MEDIA_STATE_DIR="$W/state" bash -c "$l" > "$W/prune.out" 2>&1; PRC=$?
+    PATH="$W/z:$PATH" LOCKDIR="$W" MEDIA_STATE_DIR="$W/state" bash -c "$l" > "$W/prune.out" 2>&1; PRC=$?
     G=$(sort "$W/z/gone" | sed "s/$Ta/A/; s/$Tk/K/; s/$Tz/Z/" | tr '\n' ' ')
 }
 conf "$P"
