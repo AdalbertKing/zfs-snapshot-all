@@ -179,7 +179,7 @@ if want switch; then
 mkdir -p "$W/path" "$W/tabs"
 cat > "$W/path/crontab" <<E2
 #!/bin/bash
-u=x; [ "\${1:-}" = -u ] && shift 2
+u=\$(id -un); [ "\${1:-}" = -u ] && { u="\$2"; shift 2; }
 f="$W/tabs/\$u"
 case "\${1:-}" in -l) [ -f "\$f" ] || { echo "no crontab for \$u" >&2; exit 1; }; cat "\$f" ;; -) cat > "\$f" ;; *) cat "\$1" > "\$f" ;; esac
 E2
@@ -202,7 +202,7 @@ zb() {
         warn_if_block_has_other_source() { :; }
         f="$1"; shift; "$f" "$@"' _ "$REPO" "$@" 2>&1
 }
-tab() { cat "$W/tabs/x" 2>/dev/null | grep -v '^# Generated'; }
+tab() { cat "$W/tabs/$(id -un)" 2>/dev/null | grep -v '^# Generated'; }
 P='\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = 11,22\n\tvacuum = daily_:7\n'
 conf "$P"; cp "$C" "$W/orig"
 o=$(PATH="$W/path:$PATH" bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || bad "switch: fixture install" "$o"
