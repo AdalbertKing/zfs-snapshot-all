@@ -7717,7 +7717,7 @@ replica_line_name() {
 
 cmd_run_replicas() {
     local config="" only="" oninsert=0 inner=0 device="" a ins_label="" ins_guid="" ins_known=0
-    # cron runs an account's lines as that account, and only its own config is meant.
+    # cron runs an account's lines as that account, and only its own config is meant (unless named).
     local -a line_ok=(); [ "${1:-}" != --line-ok ] || { shift; line_ok=("$@"); set --; LOCAL_USER="$(id -un)"; }
     for a in "$@"; do
         case "$a" in
@@ -7733,11 +7733,12 @@ cmd_run_replicas() {
             # W11: called FROM a replica's cron line that was over cron's limit.
             # The outer zfs-job already logs and notifies, so run only the
             # command inside the wrapper and hand back its rc.
-            --inner)    inner=1; [ "$(id -u)" -eq 0 ] || LOCAL_USER="$(id -un)" ;;
+            --inner)    inner=1 ;;
             -*)         die "run-replicas: unknown option '$a'" ;;
             *)          die "run-replicas: takes no positional arguments" ;;
         esac
     done
+    [ "$inner" -eq 0 ] || [ -n "$config" ] || [ "$(id -u)" -eq 0 ] || LOCAL_USER="$(id -un)"
     local resolver_user; resolver_user="$(cron_target_user)"
     cron_context_resolve adopt "$config" "$resolver_user" "" ""
     config="$CRON_CTX_FILE"

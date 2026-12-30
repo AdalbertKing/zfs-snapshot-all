@@ -430,7 +430,8 @@ zb cmd_replica_module usb1 new --install --yes > "$W/sw.out"
 o=$(zb cmd_add_replica usb1 --replace --source=tank/a --dst=usb/rep --schedule='30 2 * * *' --passive --fixed --notify=inna --install --yes); rc=$?
 job "$OLD"; eq "race: a stale line under the label from before a rename does not run" "0 1 0" "$rc $? $(copies)"
 [ "$rc" -eq 0 ] || bad "race: rename output" "$o"
-o=$(zb cmd_remove_replica usb1 --install --yes); job "$OLD"; eq "race: ...nor after the removal of the replica" "1 0" "$? $(copies)"
+# With its last job gone the account has no config of its own in the crontab: rc 1 or 2 by what the host has at the default place.
+o=$(zb cmd_remove_replica usb1 --install --yes); job "$OLD"; rc=$?; eq "race: ...nor after the removal of the replica" "refused 0" "$([ "$rc" -ne 0 ] && echo refused) $(copies)"
 start; zb cmd_replica_module usb1 new --install --yes >/dev/null; zb cmd_replica_module usb1 old --install --yes >/dev/null
 SRC=tank/z conf "$K"; zb gencron_as_target -c "$C" --install >/dev/null
 job "$OLD"; eq "race: back on the old module: a line of an earlier config does not run" "1 0" "$? $(copies)"
