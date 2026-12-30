@@ -2456,6 +2456,21 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E200 — an exclusion that only my own side took, a suite that only root on the lab could pass (2026-12-30, R2, R12)
+
+**What.** B51 round 1: the new replica module took a lock, an edit asked for it, and I called run and
+edit exclusive. A line of the old module knew no such lock, and a removal did not ask. The Reviewer
+showed both. The suite had cases for "edit during a run of the new module" only. The same round's
+new suite passed as root on the lab, failed three times in CI as a plain user, and had replaced the
+lab host's list of cron job names (restored).
+
+**Cause.** The path map listed "run against edit" once, without asking which programs already
+installed run this and which commands change it.
+
+**Rule.** R2, R12. A lock counts only when every party takes it: list the starters (also lines already
+in a crontab, also of the older version) and the changers (also the editor, the removal, the restart),
+one row each. A new suite gets its own state directories and runs once as a plain user before CI.
+
 ### E199 — a count taken from the wrong thing, and no fixture of the shape (2026-12-30, R12; R23 questions 1 and 4)
 
 **What.** The job list (1.0.84) refused itself on a production config: `[prune-bookmarks:A,B]` is one section

@@ -14,7 +14,7 @@ when they change how the tool is used.
   switch. Disks, bookmarks and records are shared, so going back continues from the last copy.
 - On the new module the config is read when the run starts and again once the disk is attached; a
   change in between means nothing is copied. Runs exclude switches, edits and removals of such a replica;
-  a line of the old module that starts during or after a switch copies nothing.
+  a line of the old module that starts during or after a switch copies nothing. `edit-config` refuses to change it.
 - Supported: passive, recursive replicas (mirror, with or without history, and own history), fixed or
   removable. Anything else stays on the old module.
 - `delsnaps.sh -B` keeps the bookmark a replica on the new module needs, whatever its age, also when a disk
