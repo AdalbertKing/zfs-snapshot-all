@@ -215,22 +215,27 @@ marks() { zfs list -H -r -t bookmark -o name "$S" | grep -c "#$1"; }
 # bookmark that the clean-up would once remove goes now.
 passes() { osnap "automated_weekly_$1" "automated_daily_$1"; odrop automated_weekly 1; odrop automated_daily 1; pvesr
            turn "$2" "turn $1, the other disk away"; bash "$REPO/delsnaps.sh" -B -R "$S" tgt- -h0 > "$W/b.out" 2>&1 || bad "$T: the bookmark clean-up" "$(tail -5 "$W/b.out")"; }
+# A mirror: the disk holds the snapshots of the source, no more and no less.
+mirrors() { eq "$T: $1: the disk holds exactly the snapshots of the source" "$(zfs list -H -r -t snapshot -o name,guid "$S" | grep -v "@__replicate_" | cut -f2 | sort)" "$(cut -f2 "$W/see.new" | sort)"; }
 shared() { zfs list -H -r -t snapshot -o guid "$S" | sort > "$W/s.guids"; cut -f2 "$W/on.$1" | sort | comm -12 - "$W/s.guids" | wc -l; }
 osnap automated_weekly_1 automated_daily_1; pvesr; turn a "first copy"; cp "$W/see.new" "$W/on.a"
 osnap automated_daily_2; pvesr; turn b "first copy"
-for i in 3 4 5 6; do passes $i b; done; cp "$W/see.new" "$W/on.b"
+for i in 3 4 5 6; do passes $i b; done; cp "$W/see.new" "$W/on.b"; cp "$W/ds.old" "$W/b.old"; cp "$W/ds.new" "$W/b.new"
 eq "$T: disk a and the source share no snapshot any more" 0 "$(shared a)"; echo "NOTE $T: anchors on the source: med- $(marks med-), tgt- $(marks tgt-)"
 osnap automated_daily_7; pvesr; turn a "back after four turns away"
-eq "$T: ...what it held is still there" "" "$(LC_ALL=C comm -23 "$W/on.a" "$W/see.new")"
+mirrors "back after four turns away"
 # The same for b, and then its anchors are taken away on purpose: what the operator sees.
 for i in 8 9; do passes $i a; done; eq "$T: disk b and the source share no snapshot any more" 0 "$(shared b)"
 m0=$(marks med-); bash "$REPO/delsnaps.sh" -B -R "$S" med- -h0 > "$W/b.out" 2>&1
 echo "NOTE $T: a clean-up aimed at med-: $m0 anchors before, $(marks med-) after; $(tail -1 "$W/b.out" | cut -c1-160)"
 S0=$(stat -c %y "$W/state/new.current"); plug b
 for r in old new; do
-    run $r; echo "NOTE $T: disk b after it, $r: rc $RC; $(head -1 "$W/alarms" | cut -c1-200)"; grep -a -i 'common\|full copy\|lineage' "$W/cron.log" | head -3 | cut -c1-260 | sed 's/^/     /'
+    run $r; cp "$W/cron.log" "$W/log.$r"; echo "NOTE $T: disk b after it, $r: rc $RC; $(head -1 "$W/alarms" | cut -c1-200)"; grep -a -i 'common\|full copy\|lineage' "$W/cron.log" | head -3 | cut -c1-260 | sed 's/^/     /'
     if [ "$RC" = 0 ] || [ -s "$W/alarms" ]; then ok "$T: disk b after it, $r: copied, or an alarm"; else bad "$T: disk b after it, $r: rc $RC in silence" "$(tail -8 "$W/cron.log")"; fi
-done; look; eq "$T: ...nothing it held is lost" "" "$(LC_ALL=C comm -23 "$W/on.b" "$W/see.new")"; unplug
+done; look; unplug; mirrors "disk b after it"
+for r in old new; do echo "NOTE $T: disk b after it, $r: $(cmp -s "$W/b.$r" "$W/ds.$r" && echo "an increment" || echo "the copy was made anew")"; done
+if cmp -s "$W/b.new" "$W/ds.new"; then ok "$T: the new module kept its anchor and went on with an increment"; else bad "$T: the new module made the copy anew" "$(diff "$W/b.new" "$W/ds.new")"; fi
+echo "     --- old, the log"; grep -v "^+" "$W/log.old" | cut -c1-260 | head -40
 fi
 
 if want faults; then
