@@ -391,7 +391,8 @@ printf 'label\th replica copy (kopia)\ndst\tusb/rep\n' > "$W/state/other.module"
 job "$OLD"; eq "race: a state file that is not whole: an old line does not run" "2 0" "$? $(copies)"
 rm -f "$W/state/other.module"
 # A restart on the old module: no switch beside it (it destroys and renames without the engine).
-o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock 7; zb cmd_replica_restart usb1 --yes 7<&- ); rc=$?
+conf "\tpassive = yes\n\trecursive = yes\n"; k="$W/state/job.$(printf usb1 | cksum | cut -d' ' -f1).lock"; : > "$k"
+o=$( exec 7<"$k"; flock 7; zb cmd_replica_restart usb1 --yes 7<&- ); rc=$?
 has "race: a restart on the old module does not start during a switch" "is being switched or edited now" "$rc $o"
 # The editor does not get round it: neither the module nor a replica on the new one is changed there.
 ed() { printf '#!/bin/bash\nsed -i %q "$1"\n' "$1" > "$W/ed"; chmod 755 "$W/ed"; cp "$C" "$W/before"; o=$(EDITOR="$W/ed" VISUAL="" zb cmd_edit_config --yes 2>&1); rc=$?; rm -f "$W"/.zfsbackup-edit.*; }
