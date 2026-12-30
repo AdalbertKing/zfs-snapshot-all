@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.84] — 2026-12-30
+
 ### One job list from the config, for comparison only (A9 step 1a, REV-20261229-B49)
 
 - `gen-cron.sh --job-list=FILE` writes what every transfer and retention line does as data: source,
