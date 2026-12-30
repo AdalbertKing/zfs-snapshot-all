@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.85] — 2026-12-30
+
 ### The job list counts the datasets of a section, not the section (REV-20261230-B50)
 
 - `--compare` refused the list of a config with several datasets in one header, e.g.
