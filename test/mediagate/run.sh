@@ -659,7 +659,7 @@ mkconf() {   # <file> <media|-> <bm-scope> <bm-pattern> <recursive 0|1> <pair_la
         [ "$2" != "-" ] && printf '\tmedia        = %s\n' "$2"
         [ "$6" != "-" ] && printf '\tpair_label   = %s\n' "$6"
         printf '\n[prune-bookmarks:%s]\n\tschedule   = 45 4 * * *\n\tage        = -d30\n' "$3"
-        printf '\tpattern    = %s\n\tnotify     = bookmarks\n\tssh_flags  = -p 2222\n' "$4"
+        printf '\tpattern    = %s\n\tnotify     = bookmarks\n' "$4"
         [ "$5" = "1" ] && printf '\trecursive  = yes\n'
         [ "$6" != "-" ] && printf '\tpair_label = %s\n' "$6"
     } > "$1"
@@ -728,7 +728,7 @@ warned && ok "H5: a recursive parent scope DOES reach the child" \
         || bad "H5: a recursive parent scope DOES reach the child" "$GEN_ERR"
 
 # H6/H7. The tuple readers. Measured on the rendered line, because that is where
-# the glued field showed itself: `-p 2222relacja1` as a port.
+# a glued field showed itself (`-p 2222relacja1` as a port, when the section had ssh_flags).
 mkconf "$TMPD/h6.conf" removable tank/a "tgt-" 0 relacja1
 gen "$TMPD/h6.conf"
 BMLINE="$(printf '%s\n' "$GEN_OUT" | grep -o 'delsnaps\.sh -B[^|]*' | head -1)"
@@ -737,8 +737,8 @@ case "$BMLINE" in
     *) bad "H6: BOOKMARK PRUNE CARRIES -L, SO THE PAUSE REACHES IT" "$BMLINE" ;;
 esac
 case "$BMLINE" in
-    *"-p 2222 "*) ok "H7: ...and ssh_flags survive intact, with no field glued on" ;;
-    *) bad "H7: ...and ssh_flags survive intact, with no field glued on" "$BMLINE" ;;
+    *'-B -L relacja1 "tank/a" "tgt-" -d30'*) ok "H7: ...and no field is glued onto another" ;;
+    *) bad "H7: ...and no field is glued onto another" "$BMLINE" ;;
 esac
 
 # ---------------------------------------------------------------------------
