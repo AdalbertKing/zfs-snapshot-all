@@ -312,8 +312,10 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   `zfs-replica.sh`; `old` gives them back, at any time between two copies, on the same disks and
   bookmarks. The switch first proves that both make the same calls. The new module takes passive,
   recursive replicas only (mirror, or own history through `vacuum`), reads the config again after the
-  disk is attached (changed = nothing copied, rc 75), and refuses an edit or a restart while
-  the replica runs. Its `notify` text, if it has one, must not be another replica's. A `[prune-bookmarks:]` that could delete a disk's bookmark blocks the switch.
+  disk is attached (changed = nothing copied, rc 75), and refuses a switch, an edit, a restart or a removal while
+  the replica runs; a line of the old module left in a crontab copies nothing (an alert says why). Its
+  `notify` text, if it has one, must not be another replica's. `delsnaps.sh -B` never deletes the bookmark a
+  listed disk of such a replica comes back by, whatever its age (run on this host; a `-B` from another host does not know it).
 - **Copies that no source feeds any more are named, never removed.** When a source leaves the
   replica or a dataset leaves the source, its copy stays on the medium. `replica-orphans NAME`,
   `list-replicas`, the F6 panel ("No source") and the daily report list such copies with their size

@@ -5171,6 +5171,7 @@ emit_replicas() {
     local -A _labels=()
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
         IFS="$SEP" read -r name _ _ _ _ notify _ <<< "$e"
+        case "${REPLICA_NEW[$name]:+x}$notify" in x*$'\t'*) die "[replica:$name] is on the new module and its notify holds a tab -- take it out" ;; esac
         s="${_labels[$notify]:-}"; _labels[$notify]="$name"
         [ -n "$s" ] && [ -n "${REPLICA_NEW[$name]:-}${REPLICA_NEW[$s]:-}" ] || continue
         die "[replica:$name] and [replica:$s] have the same job label '$notify', and one of them is on the new module -- give each its own notify"
@@ -5360,18 +5361,6 @@ replica_record() {
         done
         printf 'prune\tprev_\t%s\n' "$_prev"
     fi
-    # A [prune-bookmarks:] that can delete the bookmark a disk of this replica comes back by.
-    local b scope pattern _g rec pf
-    for b in "${BOOKMARK_PRUNE_ENTITIES[@]+"${BOOKMARK_PRUNE_ENTITIES[@]}"}"; do
-        IFS="$SEP" read -r scope pattern _g _g _g rec _g _g <<< "$b"
-        for s in "${srcs[@]}"; do
-            case "$scope" in "$s"|"$s"/*) ;; *) [ "$rec" = 1 ] || continue; case "$s" in "$scope"/*) ;; *) continue ;; esac ;; esac
-            for pf in med- tgt-; do
-                case "$pf" in "$pattern"*) ;; *) case "$pattern" in "$pf"*) ;; *) continue ;; esac ;; esac
-                printf 'anchor_prune\t%s\t%s\n' "$pf" "$scope"
-            done
-        done
-    done
     printf 'end\n'
 }
 

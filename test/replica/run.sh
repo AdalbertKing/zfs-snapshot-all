@@ -5,7 +5,7 @@
 # they were called and answer as told. The old module's line and the new module's run are given
 # the same situation; the calls and the result must be the same.
 #
-# Usage: ./test/replica/run.sh [ONLY]     (ONLY = same, run, gen, switch)
+# Usage: ./test/replica/run.sh [ONLY]     (ONLY = same, run, gen, switch, race, anchor)
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export QUIESCE_PVE_DIR=/nonexistent-pve
@@ -23,6 +23,15 @@ bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" | sed 's/^/     /' | head -40;
 eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want: $2" "got:  $3"; fi; }
 has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1" "no '$2' in:" "$3" ;; esac; }
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
+# All of it: one process per section, side by side; each has its own directory.
+if [ -z "$ONLY" ]; then
+    SECT="same run gen switch race anchor"
+    for s in $SECT; do bash "$0" "$s" > "$W/sect.$s" 2>&1 & done; wait
+    for s in $SECT; do cat "$W/sect.$s"; grep -q ' passed, ' "$W/sect.$s" || echo "FAIL $s: ended early"; done > "$W/all"
+    grep -v ' passed, ' "$W/all"; f=$(grep -c '^FAIL' "$W/all")
+    echo "$(grep -c '^PASS' "$W/all") passed, $f failed"
+    [ "$f" -eq 0 ]; exit
+fi
 
 # ---- the three programs ------------------------------------------------------
 # Each call is one line in $B/trace. $B/answers: "<text the call contains>|<rc>|<shell>", first
@@ -153,8 +162,6 @@ has "run: ...as a failed run" "--engine-rc	143" "$NT"
 # The whole job is stopped (TERM to its processes, as `timeout` or a logout does it).
 printf 'snapget.sh|0|kill -TERM $PPID $(ps -o ppid= -p $PPID)\n' > "$B/answers"; new_run
 eq "run: the whole job stopped -> the disk is still put away" "143 attach snapget.sh detach " "$NRC $(calls)"
-: > "$B/answers"; conf "$P$NEW\n[prune-bookmarks:tank/a]\n\tschedule = 5 5 * * *\n\tage = -d30\n\tpattern = med-\n"; new_run
-has "run: a job added later that can delete a disk's bookmark is named in the log" "WARNING: [prune-bookmarks:tank/a]" "$(cat "$W/new.out")"
 : > "$B/answers"
 fi
 
@@ -185,7 +192,7 @@ conf "$P$NEW"; o=$(gen --replica-record=usb1 --install 2>&1); rc=$?
 eq "gen: --replica-record never with --install" "1" "$rc"
 fi
 
-if want switch; then
+if want switch || want race || want anchor; then
 # ---- 4. zfs-backup.sh: the switch, edits, runs by hand ----------------------------
 mkdir -p "$W/path" "$W/tabs"
 cat > "$W/path/crontab" <<E2
@@ -206,7 +213,9 @@ cat > "$W/path/zpool" <<'E2'
 [ "$1" = list ] && [ "${!#}" != usb ] && exit 0
 echo "cannot open 'usb': no such pool" >&2; exit 1
 E2
-chmod 755 "$W/path/crontab" "$W/path/zfs" "$W/path/zpool"
+# Only this section's own programs: other sections and other suites run beside it on the host.
+printf '#!/bin/bash\n%s -a "$@" | grep -F "%s/"\nexit "${PIPESTATUS[1]}"\n' "$(command -v pgrep)" "$W" > "$W/path/pgrep"
+chmod 755 "$W/path/crontab" "$W/path/zfs" "$W/path/zpool" ; chmod 755 "$W/path/pgrep"
 # The shipped script, sourced. The config and the account are the test's. gen-cron is called as
 # this account; assert_block_runnable_by asks about programs of a real installation.
 zb() {
@@ -217,10 +226,14 @@ zb() {
         gencron_as_target_run() { bash "$GENCRON" "$@"; }
         assert_block_runnable_by() { :; }
         warn_if_block_has_other_source() { :; }
+        [ -z "${ZBHOOK:-}" ] || eval "$ZBHOOK"
         f="$1"; shift; "$f" "$@"' _ "$REPO" "$@" 2>&1
 }
 tab() { cat "$W/tabs/$(id -un)" 2>/dev/null | grep -v '^# Generated'; }
 P='\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = 11,22\n\tvacuum = daily_:7\n'
+fi
+
+if want switch; then
 conf "$P"; cp "$C" "$W/orig"
 o=$(PATH="$W/path:$PATH" bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || bad "switch: fixture install" "$o"
 tab > "$W/tab0"
@@ -237,7 +250,7 @@ has "switch: ...the crontab has the short line" "run-replicas --name=usb1 --inne
 o=$(zb cmd_add_replica usb1 --replace --source=tank/a --source=tank/b --dst=usb/rep --schedule='30 2 * * *' --passive --removable --media-guid=11 --media-guid=22 --vacuum='daily_:7' --install --yes); rc=$?
 eq "switch: add-replica --replace keeps the module" "0 usb1: new tank/a,tank/b" "$rc $(zb cmd_replica_module usb1) $(awk '$1=="source"{print $3}' "$C")"
 [ "$rc" = 0 ] || bad "switch: add-replica output" "$o"
-# While a run holds the lock: no edit, no restart, no switch. (A removal waits for nothing, as before.)
+# While a run holds the lock: no edit, no restart, no switch.
 cp "$C" "$W/before"
 for v in "cmd_replica_module usb1 old --install --yes" \
          "cmd_add_replica usb1 --replace --source=tank/c --dst=usb/rep --passive --removable --install --yes" "cmd_replica_restart usb1 --yes"; do
@@ -264,7 +277,7 @@ done
 grep -q 'ZFS-JOB BEGIN' "$W/cron.log" && ok "switch: ...inside the job envelope" || bad "switch: no job envelope" "$(cat "$W/cron.log")"
 conf "$P$NEW"; cat "$C" > "$W/new.conf"
 # Two fixed replicas with one label: it is not known whose line it is.
-two() { conf "\tpassive = yes\n\trecursive = yes\n\tnotify = $1\n$2\n[replica:B]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n\tpassive = yes\n\tnotify = $1\n"; }
+two() { rm -f "$W"/state/*.module; conf "\tpassive = yes\n\trecursive = yes\n\tnotify = $1\n$2\n[replica:B]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n\tpassive = yes\n\tnotify = $1\n"; }
 rr() { : > "$B/trace"; o=$(REPO_DIR="$B" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bin/true zb cmd_run_replicas "$@"); rc=$?; t=$(awk -F'\t' '{ printf "%s ", $(NF-1) }' "$B/trace"); }
 two kopia "$NEW"; o=$(gen 2>&1); rc=$?; has "switch: one label for two replicas, one on the new module -> refused" "same job label" "$rc $o"
 two kopia ""; rr; eq "switch: ...on the old module each runs once" "0 tank/a tank/z " "$rc $t"
@@ -290,16 +303,6 @@ o=$(zb cmd_replica_module usb1 old --install --yes); rc=$?
 eq "switch: back on the old module" "0 usb1: old 0" "$rc $(zb cmd_replica_module usb1) $(tab | grep -c 'run-replicas')"
 conf "$P"; o=$(zb cmd_replica_module usb1 new --install --yes; zb cmd_replica_module usb1 old --install --yes)
 eq "switch: there and back leaves the config and the crontab byte for byte" "same same" "$(cmp -s "$C" "$W/orig" && echo same) $(cmp -s <(tab) "$W/tab0" && echo same)"
-# A job that can delete the bookmark a disk comes back by.
-bm() { conf "$P"; printf '\n[prune-bookmarks:%s]\n\tschedule = 5 5 * * *\n\tage = -d30\n%b' "$1" "${2:-}" >> "$C"; cp "$C" "$W/before"; o=$(zb cmd_replica_module usb1 new --install --yes); rc=$?; }
-rm -f "$W"/state/usb1.disk.*
-bm tank/a;                              has "switch: tgt- prune, no disk has its own bookmark yet -> refused" "can delete a bookmark (tgt-" "$rc $o"
-eq "switch: ...nothing changed" "1 same" "$rc $(cmp -s "$C" "$W/before" && echo same)"
-: > "$W/state/usb1.disk.11"; bm tank/a; has "switch: ...one of two disks still has none -> refused" "can delete a bookmark (tgt-" "$rc $o"
-: > "$W/state/usb1.disk.22"; bm tank/a; eq "switch: ...every disk has its own -> allowed" 0 "$rc"
-bm tank '\tpattern = med-\n\trecursive = yes\n'; has "switch: a med- prune over the source -> refused" "can delete a bookmark (med-" "$rc $o"
-bm tank '\tpattern = med-\n';           eq "switch: ...not over it (no recursion) -> allowed" 0 "$rc"
-bm tank/a/kid '\tpattern = m\n';        has "switch: ...on a child of the source -> refused" "can delete a bookmark (med-" "$rc $o"
 conf "\tprefix = replica_\n\tmedia = removable\n"; cp "$C" "$W/before"
 o=$(zb cmd_replica_module usb1 new --install --yes); rc=$?
 eq "switch: an unsupported replica stays on the old module, untouched" "1 same" "$rc $(cmp -s "$C" "$W/before" && echo same)"
@@ -308,6 +311,155 @@ mkdir "$W/co"; cp "$REPO"/*.sh "$W/co/"; sed -i 's/delsnaps.sh" -A /delsnaps.sh"
 conf "$P"; cp "$C" "$W/before"; o=$(REPO="$W/co"; zb cmd_replica_module usb1 new --install --yes); rc=$?
 has "switch: a module that would call something else is refused" "would not do the same" "$o"
 eq "switch: ...nothing changed" "1 same" "$rc $(cmp -s "$C" "$W/before" && echo same)"
+fi
+
+
+if want race; then
+# ---- 5. a run and a change of the replica never overlap, whichever module the run is of --------
+# The job wrapper and the bookmark pruner are the shipped ones; the engines are the stubs.
+ln -sf "$REPO/zfs-job.sh" "$B/zfs-job.sh"; : > "$B/answers"
+export CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bin/true
+line() { gen --replica-full 2>/dev/null | grep -F 'replica copy (' | grep -vF '#on-insert' | head -1 | sed -E 's/^([^ ]+ ){5}//'; }
+job() { : > "$B/trace"; MEDIA_STATE_DIR="$W/state" ZFS_JOB_PROPAGATE_RC=1 bash -c "$1" >/dev/null 2>&1; }
+copies() { grep -c '^snapget' "$B/trace"; }
+export B
+# The crontab's short line, without what zfs-backup.sh does before it hands the run over.
+printf '#!/bin/bash\nexec "%s" run usb1 --config="%s"\n' "$REPO/zfs-replica.sh" "$C" > "$W/zfs-backup.sh"; chmod 755 "$W/zfs-backup.sh"
+for m in '' '\tmedia = removable\n\tmedia_guids = 11,22\n'; do
+    k=fixed; [ -z "$m" ] || k=removable
+    conf "\tpassive = yes\n\trecursive = yes\n\tnotify = kopia\n$m"; rm -f "$W"/state/*
+    OLD=$(line); export OLD W
+    job "$OLD"; eq "race: $k: the old line runs, twice at a time if started twice, as before" "0 1 0" \
+        "$? $(copies) $( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock -s 7; job "$OLD" 7<&-; echo $?)"
+    # An old line starts after the switch looked for one, before and after the crontab changes.
+    : > "$W/race"
+    o=$(ZBHOOK='eval "real_$(declare -f atomic_replace_and_install)"
+        late() { : > "$B/trace"; ZFS_JOB_PROPAGATE_RC=1 bash -c "$OLD" >/dev/null 2>&1; echo "$? $(grep -c ^snapget "$B/trace")" >> "$W/race"; }
+        atomic_replace_and_install() { late; real_atomic_replace_and_install "$@"; local r=$?; late; return $r; }' \
+        zb cmd_replica_module usb1 new --install --yes); rc=$?
+    eq "race: $k: an old line that starts during the switch is skipped, copies nothing" "0 75 0 75 0 usb1: new" "$rc $(tr '\n' ' ' < "$W/race")$(zb cmd_replica_module usb1)"
+    job "$OLD"; eq "race: $k: ...after the switch it is refused, loudly" "1 0" "$? $(copies)"
+    has "race: $k: ...and the log says why" "is on the new module and this is a line of the old one" "$(tail -4 "$W/cron.log")"
+    # The new module copies: nothing removes, switches or edits the replica.
+    printf 'snapget.sh|0|: > $d/in; while [ -e $d/in ]; do sleep 0.2; done\n' > "$B/answers"; rm -f "$B/in"
+    short=$(tab | grep -F 'run-replicas --name=usb1' | sed -E 's/^([^ ]+ ){5}//')
+    ( MEDIA_STATE_DIR="$W/state" REPO_DIR="$B" PATH="$W/path:$PATH" ZFS_JOB_PROPAGATE_RC=1 bash "$REPO/zfs-job.sh" "h replica copy (kopia)" --log="$W/cron.log" -- "$W/zfs-backup.sh" run-replicas --name=usb1 --inner ) & jp=$!
+    for _ in $(seq 100); do [ -e "$B/in" ] && break; sleep 0.2; done
+    cp "$C" "$W/before"; tab > "$W/tab1"
+    for v in "cmd_remove_replica usb1 --install --yes" "cmd_replica_module usb1 old --install --yes"; do
+        o=$(zb $v); rc=$?
+        [ "$rc" -ne 0 ] && [[ "$o" == *"is running now"* ]] && cmp -s "$C" "$W/before" && cmp -s <(tab) "$W/tab1" && [ -e "$W/state/usb1.module" ] \
+            && ok "race: $k: refused while the new module copies, nothing changed: ${v%% *}" || bad "race: $k: during a copy: $v" "rc=$rc" "$o"
+    done
+    rm -f "$B/in"; wait "$jp"; eq "race: $k: ...the copy ends well" 0 "$?"
+    has "race: $k: the crontab's line is the short one" "--inner" "$short"
+    : > "$B/answers"
+    o=$(zb cmd_replica_module usb1 old --install --yes); job "$OLD"
+    eq "race: $k: back on the old module the old line runs again" "0 1" "$? $(copies)"
+    # The other order: the old line copies first.
+    printf 'snapget.sh|0|: > $d/in; while [ -e $d/in ]; do sleep 0.2; done\n' > "$B/answers"; rm -f "$B/in"
+    job "$OLD" & jp=$!
+    for _ in $(seq 100); do [ -e "$B/in" ] && break; sleep 0.2; done
+    cp "$C" "$W/before"; o=$(ZBHOOK='pgrep() { return 1; }' zb cmd_replica_module usb1 new --install --yes); rc=$?
+    eq "race: $k: an old line that copies refuses the switch by its lock alone" "1 same no" \
+       "$rc $(cmp -s "$C" "$W/before" && echo same) $([ -e "$W/state/usb1.module" ] && echo state || echo no)"
+    rm -f "$B/in"; wait "$jp"; : > "$B/answers"
+done
+# F7 rendered the old line, then the replica was switched, then the line starts.
+: > "$B/trace"
+o=$(export ZBHOOK='gencron_as_target() { gencron_as_target_run "$@"; local r=$?; case "$*" in *--replica-full*) [ -e "$W/once" ] || { : > "$W/once"; bash "$W/sw" >/dev/null 2>&1; } ;; esac; return $r; }'
+    { declare -p W B C REPO PATH; declare -f zb; echo 'export ZBHOOK=; zb cmd_replica_module usb1 new --install --yes'; } > "$W/sw"
+    REPO_DIR="$B" zb cmd_run_replicas --name=usb1); rc=$?
+eq "race: a run by hand that was rendered before the switch copies once, on the new module" "0 1 usb1: new 0" "$rc $(copies) $(zb cmd_replica_module usb1) $(tail -5 "$CRON_LOG" | grep -c "NOT RUN")"
+for v in new old; do
+    zb cmd_replica_module usb1 $v --install --yes >/dev/null; : > "$B/trace"
+    o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock 7; REPO_DIR="$B" zb cmd_run_replicas --name=usb1 --inner 7<&- ); rc=$?
+    eq "race: --inner by hand, $v module: skipped during a change" "75 0" "$rc $(copies)"
+done
+o=$( exec 7<"$W/state/job.$(printf kopia | cksum | cut -d' ' -f1).lock"; flock -s 7; zb cmd_remove_replica usb1 --install --yes 7<&- ); rc=$?
+eq "race: on the old module a removal does not wait for a copy, as before" "0 0" "$rc $(grep -c '^\[replica:usb1\]' "$C")"
+[ "$rc" -eq 0 ] || bad "race: removal output" "$o"
+conf "\tpassive = yes\n\trecursive = yes\n\tnotify = kopia\n"
+o=$(zb cmd_replica_module usb1 new --install --yes; zb cmd_remove_replica usb1 --install --yes); rc=$?
+eq "race: a removal with no copy running takes the state file with it" "0 0 gone" "$rc $(grep -c '^\[replica:usb1\]' "$C") $([ -e "$W/state/usb1.module" ] || echo gone)"
+# No state directory yet: a job makes it, so that a switch sees the job. A state file cut short stops old lines.
+rm -rf "$W/none"; : > "$B/trace"
+MEDIA_STATE_DIR="$W/none/media" bash "$REPO/zfs-job.sh" "h replica copy (kopia)" --log="$W/cron.log" -- /bin/true
+eq "race: a job makes the missing state directory and its lock" 1 "$(ls "$W"/none/media/job.*.lock | wc -l)"
+conf "\tpassive = yes\n\trecursive = yes\n\tnotify = kopia\n"; rm -f "$W"/state/*.module; OLD=$(line)
+printf 'label\th replica copy (kopia)\ndst\tusb/rep\n' > "$W/state/other.module"
+job "$OLD"; eq "race: a state file that is not whole: an old line does not run" "2 0" "$? $(copies)"
+rm -f "$W/state/other.module"
+# A restart on the old module: no switch beside it (it destroys and renames without the engine).
+conf "\tpassive = yes\n\trecursive = yes\n"; k="$W/state/job.$(printf usb1 | cksum | cut -d' ' -f1).lock"; : > "$k"
+o=$( exec 7<"$k"; flock 7; zb cmd_replica_restart usb1 --yes 7<&- ); rc=$?
+has "race: a restart on the old module does not start during a switch" "is being switched or edited now" "$rc $o"
+# The editor does not get round it: neither the module nor a replica on the new one is changed there.
+ed() { printf '#!/bin/bash\nsed -i %q "$1"\n' "$1" > "$W/ed"; chmod 755 "$W/ed"; cp "$C" "$W/before"; o=$(EDITOR="$W/ed" VISUAL="" zb cmd_edit_config --yes 2>&1); rc=$?; rm -f "$W"/.zfsbackup-edit.*; }
+o=$(zb gencron_as_target -c "$C" --install)
+ed 's/^\[replica:usb1\]$/&\n\tmodule = new/'
+eq "race: edit-config does not put a replica on the new module" "1 same said" "$rc $(cmp -s "$C" "$W/before" && echo same) $([[ "$o" == *"That is changed with replica-module"* ]] && echo said)"
+[ "$rc" -eq 1 ] || bad "race: edit-config output" "$o"
+zb cmd_replica_module usb1 new --install --yes >/dev/null
+ed 's/^\[replica:usb1\]$/[replica:usb9]/'
+eq "race: ...nor remove or change one that is on it" "1 same said" "$rc $(cmp -s "$C" "$W/before" && echo same) $([[ "$o" == *"That is changed with replica-module"* ]] && echo said)"
+# Its section taken out by hand all the same: the state file can be taken away.
+sed -i 's/^\[replica:usb1\]$/[replica:usb9]/' "$C"
+o=$(zb cmd_replica_module usb1 old --install --yes); eq "race: a state file left without its section is removed on request" "0 gone" "$? $([ -e "$W/state/usb1.module" ] || echo gone)"
+unset CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT OLD
+fi
+
+if want anchor; then
+# ---- 6. the bookmark a disk comes back by is not pruned, whatever its age ----------------------
+# The shipped delsnaps.sh -B on a stub zfs in which every bookmark is from 1970.
+mkdir "$W/z"; cat > "$W/z/zfs" <<'E2'
+#!/bin/bash
+d="${0%/*}"; t="${!#}"
+case "$1 $*" in
+    get*) echo 1000 ;;
+    destroy*) echo "$t" >> "$d/gone" ;;
+    list*bookmark*) grep "^$t#" "$d/marks"; exit 0 ;;
+    list*) printf 'tank\ntank/a\ntank/a/kid\ntank/z\n' | grep -E "^$t(/|\$)" ;;
+esac
+E2
+chmod 755 "$W/z/zfs"
+tag() { printf '%s\0' "$1" | md5sum | cut -c1-8; }
+Ta=$(tag usb/rep/tank/a); Tk=$(tag usb/rep/tank/a/kid); Tz=$(tag usb/rep/tank/z)
+printf '%s\n' "tank/a#med-11-$Ta" "tank/a#med-22-$Ta" "tank/a#med-33-$Ta" "tank/a#tgt-$Ta" "tank/a#tgt-0badf00d" "tank/a/kid#med-22-$Tk" "tank/z#med-11-$Tz" > "$W/z/marks"
+# The prune as the config has it: added after the switch, rendered by the generator, run.
+prune() {   # <scope> <pattern> <recursive yes|no> -> $G = what it destroyed
+    local l; : > "$W/z/gone"
+    cp "$C" "$W/keep.conf"; printf '\n[prune-bookmarks:%s]\n\tschedule = 5 5 * * *\n\tage = -d30\n\tpattern = %s\n\trecursive = %s\n' "$1" "$2" "$3" >> "$C"
+    l=$(REPO_DIR="$REPO" bash "$REPO/gen-cron.sh" -c "$C" 2>/dev/null | grep -F 'delsnaps.sh -B'); cp "$W/keep.conf" "$C"
+    l="${l#*\"}"; l="${l#*\"}"; l="${l#* -- }"
+    [ -n "$l" ] || { G="no line"; return; }
+    PATH="$W/z:$PATH" LOCKDIR="$W" MEDIA_STATE_DIR="$W/state" bash -c "$l" > "$W/prune.out" 2>&1; PRC=$?
+    G=$(sort "$W/z/gone" | sed "s/$Ta/A/; s/$Tk/K/; s/$Tz/Z/" | tr '\n' ' ')
+}
+conf "$P"
+prune tank med- yes; eq "anchor: on the old module nothing is different: all go" "0 tank/a#med-11-A tank/a#med-22-A tank/a#med-33-A tank/a/kid#med-22-K tank/z#med-11-Z " "$PRC $G"
+o=$(zb cmd_replica_module usb1 new --install --yes); eq "anchor: switched" 0 "$?"
+prune tank med- yes;  eq "anchor: a recursive prune above the source: the listed disks' stay, others go" "0 tank/a#med-33-A tank/z#med-11-Z " "$PRC $G"
+prune tank/a med- no; eq "anchor: a prune of the source itself" "0 tank/a#med-33-A " "$PRC $G"
+prune tank/a/kid m no; eq "anchor: a prune of a child, a shorter pattern" "0 " "$PRC $G"
+prune tank/a tgt- no; eq "anchor: the bookmark from before disks had their own stays, another job's goes" "0 tank/a#tgt-0badf00d " "$PRC $G"
+prune tank/z med- no; eq "anchor: elsewhere nothing is different" "0 tank/z#med-11-Z " "$PRC $G"
+# The base under its two other names: a re-anchoring cut short, and a restart (copied beside, renamed).
+Tr=$(tag usb/rep/restart-tmp/tank/a); cp "$W/z/marks" "$W/marks.keep"
+printf '%s\n' "tank/a#med-22-$Ta-new" "tank/a#tgt-$Ta-new" "tank/a#med-33-$Ta-new" "tank/a#med-22-$Tr" "tank/a#med-33-$Tr" > "$W/z/marks"
+prune tank/a med- no; eq "anchor: ...also the one a cut run left as -new and the one of a restart" "0 tank/a#med-33-$Tr tank/a#med-33-A-new " "$PRC $G"
+prune tank/a tgt- no; eq "anchor: ...the same for tgt-" "0 " "$PRC $G"
+cp "$W/marks.keep" "$W/z/marks"
+cp "$W/state/usb1.module" "$W/state.keep"; sed -i '$d' "$W/state/usb1.module"
+prune tank med- yes; eq "anchor: a state file cut short: nothing is destroyed and the run fails" "1 " "$PRC $G"
+cp "$W/state.keep" "$W/state/usb1.module"
+o=$(zb cmd_add_replica usb1 --replace --source=tank/a --dst=usb/rep --schedule='30 2 * * *' --passive --removable --media-guid=11 --vacuum='daily_:7' --install --yes); rc=$?
+prune tank/a med- no; eq "anchor: a disk withdrawn from the replica is no longer kept" "0 0 tank/a#med-22-A tank/a#med-33-A " "$rc $PRC $G"
+[ "$rc" -eq 0 ] || bad "anchor: withdrawal output" "$o"
+conf "$P$NEW"; sed -i '/media_guids/d' "$C"; : > "$B/answers"; new_run
+prune tank/a med- no; eq "anchor: a run writes it too (no list of disks: every disk's stays)" "0 0 " "$NRC $PRC $G"
+o=$(zb cmd_replica_module usb1 old --install --yes)
+prune tank/a med- no; eq "anchor: back on the old module as before" "0 tank/a#med-11-A tank/a#med-22-A tank/a#med-33-A " "$PRC $G"
 fi
 
 echo; echo "$PASS passed, $FAIL failed"

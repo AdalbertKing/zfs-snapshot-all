@@ -7776,6 +7776,11 @@ cmd_run_replicas() {
         fi
     fi
     local block rc=0 n=0 notmine=0
+    # cron and F7 come through zfs-job.sh, which holds the label's lock; --inner by hand does not.
+    if [ "$inner" -eq 1 ] && [ -z "${ZFS_JOB_LABEL:-}" ]; then
+        replica_label_lock "$config" "$only" -s
+        [ "$?" -ne 1 ] || { warn "run-replicas: '$only' is being switched, edited or removed now -- this run is skipped"; return 75; }
+    fi
     # --replica-full: the full commands, never the short `run-replicas --inner`
     # form a long line gets in the crontab (W11) -- that would call itself.
     block="$(gencron_as_target -c "$config" --replica-full)" \
@@ -9935,24 +9940,43 @@ replica_withdraw_release() {   # <pool> <name>: ends the hold made above
 # in a [replica:] section hands its runs to zfs-replica.sh; without the line nothing changes.
 replica_is_new() { replica_section_read "$1" "$2" 2>/dev/null | grep_q -xF "module"$'\t'"new"; }   # <config> <name>
 
-# replica_edit_lock <name> <dst>: no run of a replica on the new module while it is edited, and
-# no edit while it runs. The lock is the run's own (zfs-replica.sh); it is held until this
-# command ends. A line of the old module does not know the lock: the gate is asked (removable), and
-# the processes (a fixed replica has no gate record): its programs, called with this target.
-replica_edit_lock() {
-    local sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" f fd rc
-    f="$sd/$1.module.lock"
+# replica_label_lock <config> <name> <-s|-x>: the lock every job of this replica holds, shared,
+# for as long as it runs (zfs-job.sh, which knows a line only by its label). Held until this
+# command ends. rc 1 = busy, 2 = cannot be opened.
+replica_label_lock() {
+    local sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" l f fd
+    l=$(replica_section_read "$1" "$2" | awk -F'\t' '$1 == "notify" { print $2; exit }'); l="${l:-$2}"
+    f="$sd/job.$(printf '%s' "$l" | cksum | cut -d' ' -f1).lock"
     mkdir -p "$sd" 2>/dev/null || :
     { [ -e "$f" ] || ( umask 022; : >> "$f" ); } 2>/dev/null
-    { exec {fd}<"$f"; } 2>/dev/null || die "cannot open $f, so copies of '$1' cannot be held off during the change. Nothing was changed."
-    flock -n "$fd" || die "a copy or another change of '$1' is running now -- wait for it to end (on a removable disk it can be stopped: zfs-backup.sh stop-replica $1). Nothing was changed."
-    bash "$SCRIPT_DIR/zfs-media-gate.sh" running "${2%%/*}" "$1" >/dev/null 2>&1; rc=$?
-    [ "$rc" -ne 0 ] || die "a copy of '$1' is running now -- wait for it to end (on a removable disk it can be stopped: zfs-backup.sh stop-replica $1). Nothing was changed."
-    [ "$rc" -eq 1 ] || die "it is not known whether a copy of '$1' is running (gate rc=$rc). Nothing was changed."
-    pgrep -f -- "(snapget|delsnaps)\\.sh .*${2//./\\.}" >/dev/null 2>&1; rc=$?
-    [ "$rc" -ne 0 ] || die "a copy onto $2 is running now -- wait for it to end. Nothing was changed."
-    [ "$rc" -eq 1 ] || die "it is not known whether a copy onto $2 is running (pgrep rc=$rc). Nothing was changed."
+    { exec {fd}<"$f"; } 2>/dev/null || return 2
+    flock "$3" -n "$fd" || return 1
 }
+
+# replica_edit_lock <config> <name> <dst>: no run of this replica, on either module, while it is
+# switched, edited or removed, and none of that while it runs. Two locks: the label's, which
+# every job holds, and the new module's own (a run started without zfs-job.sh). Then a last look
+# for a copy that holds neither, started by the package before it knew these locks.
+replica_edit_lock() {
+    local sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" f fd rc
+    local busy="is running now -- wait for it to end (on a removable disk it can be stopped: zfs-backup.sh stop-replica $2). Nothing was changed."
+    f="$sd/$2.module.lock"
+    replica_label_lock "$1" "$2" -x; rc=$?
+    [ "$rc" -ne 1 ] || die "a copy or another change of '$2' $busy"
+    { [ -e "$f" ] || ( umask 022; : >> "$f" ); } 2>/dev/null
+    [ "$rc" -eq 0 ] && { exec {fd}<"$f"; } 2>/dev/null || die "cannot open the lock files of '$2' in $sd, so its copies cannot be held off during the change. Nothing was changed."
+    flock -n "$fd" || die "a copy or another change of '$2' $busy"
+    bash "$SCRIPT_DIR/zfs-media-gate.sh" running "${3%%/*}" "$2" >/dev/null 2>&1; rc=$?
+    [ "$rc" -ne 0 ] || die "a copy of '$2' $busy"
+    [ "$rc" -eq 1 ] || die "it is not known whether a copy of '$2' is running (gate rc=$rc). Nothing was changed."
+    pgrep -f -- "(snapget|delsnaps)\\.sh .*${3//./\\.}" >/dev/null 2>&1; rc=$?
+    [ "$rc" -ne 0 ] || die "a copy onto $3 $busy"
+    [ "$rc" -eq 1 ] || die "it is not known whether a copy onto $3 is running (pgrep rc=$rc). Nothing was changed."
+}
+# The state file of a replica on the new module (zfs-replica.sh): old lines are refused by it and
+# the bookmarks of its disks are kept. replica_state_drop ends both.
+replica_state_note() { bash "$SCRIPT_DIR/zfs-replica.sh" note "$2" --config="$1"; }   # <config> <name>
+replica_state_drop() { rm -f "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$1.module" || warn "'$1': its state file could not be removed, so lines of the old module are refused. Repeat: zfs-backup.sh replica-module $1 old --install"; }
 
 # What one run would do, asked of the run itself: the config is rendered with its programs
 # replaced by ones that only write down how they were called, and the replica is run. PATH is
@@ -10000,11 +10024,19 @@ cmd_replica_module() {
     [ -r "$config" ] || die "replica-module: no readable config at $config"
     local sec now=old pin cand
     sec=$(replica_section_read "$config" "$name")
+    # A section removed by hand leaves the state file; this takes it away.
+    if [ -z "$sec" ] && [ "$to$do_install" = old1 ] && [ -e "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/$name.module" ]; then
+        replica_state_drop "$name"; echo "'$name' is not in $config; its state file is removed."; return 0
+    fi
     [ -n "$sec" ] || die "replica-module: there is no [replica:$name] in $config. 'zfs-backup.sh list-replicas' shows what is there."
     replica_section_refuse_bad "$sec" "$config"
     replica_is_new "$config" "$name" && now=new
     if [ -z "$to" ]; then echo "$name: $now"; return 0; fi
-    if [ "$now" = "$to" ]; then echo "'$name' is already on the $to module -- nothing to change."; return 0; fi
+    if [ "$now" = "$to" ]; then
+        # A switch cut short can leave the state file behind; asked for again, this finishes it.
+        [ "$to$do_install" != old1 ] || replica_state_drop "$name"
+        echo "'$name' is already on the $to module -- nothing to change."; return 0
+    fi
 
     cand=$(mktemp) || die "mktemp failed"
     chmod 0644 "$cand" 2>/dev/null || :
@@ -10022,23 +10054,9 @@ cmd_replica_module() {
     ' "$config" > "$cand" || { rm -f "$cand"; die "could not compose the candidate config"; }
 
     if [ "$to" = new ]; then
-        local rec old pf scope g guids media sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
-        rec=$(gencron_as_target -c "$cand" --replica-record="$name") \
+        local old
+        gencron_as_target -c "$cand" --replica-record="$name" >/dev/null \
             || { rm -f "$cand"; die "replica-module: '$name' cannot run on the new module as it is -- see above. Nothing was changed."; }
-        media=$(printf '%s\n' "$rec" | awk -F'\t' '$1 == "media" { print $2 }')
-        guids=$(printf '%s\n' "$rec" | awk -F'\t' '$1 == "guids" { print $2 }')
-        # A disk away for a year comes back by its bookmark, so no job may delete it. med- is a
-        # disk's own bookmark; tgt- is still the only one of a disk with no record here yet.
-        while IFS=$'\t' read -r pf scope; do
-            [ -n "$scope" ] || continue
-            if [ "$pf" = tgt- ]; then
-                [ "$media" = removable ] || continue
-                a=0; for g in ${guids//,/ }; do [ -e "$sd/$name.disk.$g" ] || a=1; done
-                [ -z "$guids" ] || [ "$a" = 1 ] || continue
-            fi
-            rm -f "$cand"
-            die "replica-module: [prune-bookmarks:$scope] can delete a bookmark ($pf...) that a disk of '$name' needs to come back without a full copy. Narrow its pattern or scope first (or, for tgt-, let every disk of this replica be copied to once). Nothing was changed."
-        done < <(printf '%s\n' "$rec" | awk -F'\t' '$1 == "anchor_prune" { print $2 "\t" $3 }' | sort -u)
         # The full line is what the capacity and growth guards read. It must be what a run does.
         replica_module_trace "$cand" "$name" old || { rm -f "$cand"; die "replica-module: could not find out what the old module does for '$name'. Nothing was changed."; }
         old="$RMT"
@@ -10067,10 +10085,16 @@ cmd_replica_module() {
         case "$_ans" in t|T|tak|TAK|y|Y|yes|YES) ;; *) rm -f "$cand"; die "not confirmed -- nothing was installed" ;; esac
     fi
     a=$(printf '%s\n' "$sec" | awk -F'\t' '$1 == "dst" { print $2; exit }')
-    ( replica_edit_lock "$name" "$a" ) || { rm -f "$cand"; exit 1; }
-    replica_edit_lock "$name" "$a"
-    ARI_PIN="$pin" atomic_replace_and_install "$config" "$cand" \
-        || die "replica-module: the install failed -- see above. The config and crontab were rolled back together."
+    ( replica_edit_lock "$config" "$name" "$a" ) || { rm -f "$cand"; exit 1; }
+    replica_edit_lock "$config" "$name" "$a"
+    # From here an old line is refused and the disks' bookmarks are kept, before the crontab changes.
+    if [ "$to" = new ] && ! replica_state_note "$cand" "$name"; then rm -f "$cand"; replica_state_drop "$name"; die "replica-module: see above. Nothing was changed."; fi
+    if ! ( ARI_PIN="$pin"
+        atomic_replace_and_install "$config" "$cand" ); then
+        replica_is_new "$config" "$name" || replica_state_drop "$name"
+        die "replica-module: the install failed -- see above. The config and crontab were rolled back together."
+    fi
+    [ "$to" = new ] || replica_state_drop "$name"
     log "replica '$name' is on the $to module now. Its disks, bookmarks and records are the same; the next copy carries on from them."
 }
 
@@ -10591,8 +10615,8 @@ Nothing was changed."; }
     local _wfail=0
     # A10: on the new module a replica is not edited while it runs, nor run while it is edited.
     if replica_is_new "$cand" "$name"; then
-        ( replica_edit_lock "$name" "${_odst:-$dst}" ) || { rm -f "$cand"; exit 1; }
-        replica_edit_lock "$name" "${_odst:-$dst}"
+        ( replica_edit_lock "$config" "$name" "${_odst:-$dst}" ) || { rm -f "$cand"; exit 1; }
+        replica_edit_lock "$config" "$name" "${_odst:-$dst}"
     fi
     if [ -n "$_wd" ]; then
         # The hold is ended on every way out: a signal ends the running step (it is not
@@ -10651,6 +10675,8 @@ Nothing was changed."
             || die "add-replica: the install failed -- see above. The config and crontab were rolled back together."
     fi
     log "replica '$name' installed: $source -> $dst"
+    # Its next run writes the same; here so that a withdrawn disk is let go and a new one is kept now.
+    ! replica_is_new "$config" "$name" || replica_state_note "$config" "$name" || _wfail=1
     # A disk that is on the list again is no longer withdrawn.
     for _g in ${_ng//,/ }; do
         [ -e "$_wsd/$name.withdrawn.$_g" ] || continue
@@ -11366,7 +11392,9 @@ cmd_replica_restart() {
         return 0
     fi
     local gate="$SCRIPT_DIR/zfs-media-gate.sh" rc=0 a_rc=0
-    ! replica_is_new "$config" "$name" || replica_edit_lock "$name" "$dst"   # A10: no run beside it
+    # A10: no run beside it on the new module; on the old one no switch beside it.
+    if replica_is_new "$config" "$name"; then replica_edit_lock "$config" "$name" "$dst"
+    else replica_label_lock "$config" "$name" -s; [ "$?" -ne 1 ] || die "replica-restart: '$name' is being switched or edited now -- nothing was changed"; fi
     if [ "$media" = removable ]; then
         bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
         [ "$a_rc" -eq 0 ] || die "replica-restart: the medium '$pool' of '$name' could not be attached (gate rc=$a_rc) -- nothing was changed"
@@ -11822,7 +11850,7 @@ cmd_remove_replica() {
     _rpool="${_rdst%%/*}"
     if [ -n "$_rpool" ] && [ -x "$_gate" ]; then
         _rrun=$("$_gate" running "$_rpool" "$name" 2>&1) || _rrun=""
-        [ -n "$_rrun" ] && echo "NOTE: ${_rrun#* - } Removing the replica does not stop it: it runs to its end and exports the disk."
+        if [ -n "$_rrun" ] && ! replica_is_new "$config" "$name"; then echo "NOTE: ${_rrun#* - } Removing the replica does not stop it: it runs to its end and exports the disk."; fi
     fi
 
     if [ "$empties_schedule" -eq 1 ]; then
@@ -11846,6 +11874,12 @@ cmd_remove_replica() {
         read -rp "Install the above? [y/N] " _ans </dev/tty 2>/dev/null || _ans=""
         case "$_ans" in t|T|tak|TAK|y|Y|yes|YES) ;; *) rm -f "$cand"; die "not confirmed -- nothing was installed" ;; esac
     fi
+    # On the new module a removal is an edit like any other: with its section gone the capacity
+    # guard would no longer know whose the running copy is (REV-20261230-B51 F1).
+    if replica_is_new "$config" "$name"; then
+        ( replica_edit_lock "$config" "$name" "$_rdst" ) || { rm -f "$cand"; exit 1; }
+        replica_edit_lock "$config" "$name" "$_rdst"
+    fi
     if [ "$empties_schedule" -eq 1 ]; then
         if ! cron_block_remove "$(cron_target_user)" zfs-backup-managed; then
             rm -f "$cand"
@@ -11863,6 +11897,7 @@ cmd_remove_replica() {
     if [ -n "$_rpool" ] && [ -x "$_gate" ]; then
         "$_gate" forget "$_rpool" "$name" 2>&1 | sed 's/^[0-9-]* [0-9:]* - //' || :
     fi
+    replica_state_drop "$name"
     log "replica '$name' removed from the schedule. The COPY on that medium was not touched -- it is still a copy; deleting it is a separate, deliberate act."
 }
 
@@ -21313,6 +21348,15 @@ cmd_edit_config() {
         fi
     done
     rm -f "$errf"
+
+    # A replica on the new module is changed only by commands that hold its lock (A10).
+    local r
+    while IFS= read -r r; do
+        replica_is_new "$cfg" "$r" || replica_is_new "$tmp" "$r" || continue
+        [ "$(replica_section_read "$cfg" "$r")" != "$(replica_section_read "$tmp" "$r")" ] || continue
+        echo "edit-config: replica '$r' is on the new module, or would be. That is changed with replica-module, add-replica --replace or remove-replica -- nothing installed. Your version: $tmp"
+        return 1
+    done < <(sed -nE 's/^[ \t]*\[[ \t]*replica[ \t]*:[ \t]*([^] \t]+)[ \t]*\].*/\1/p' "$cfg" "$tmp" | sort -u)
 
     # What the edit does to the relationships: [dataset:] sections added or removed.
     local -A osrc ocli nsrc ncli pfx
