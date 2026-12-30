@@ -205,9 +205,14 @@ stat -c %y "$W/state/new.current" > "$W/fresh"; : > "$W/alarms"; : > "$W/cron.lo
 for _ in $(seq 600); do pgrep -f "zfs (recv|receive).* r2usb/rnew" >/dev/null && break; sleep 0.05; done; sleep 0.5
 echo "NOTE $T: the pool is on $(zpool status -LP r2usb | awk '$1 ~ "^/dev/" {print $1}')"
 dmsetup wipe_table --force --noflush r2pull; t0=$(date +%s)
-for _ in $(seq 60); do [ -s "$W/rc" ] && break; sleep 1; done
+for _ in $(seq 20); do [ -s "$W/rc" ] && break; sleep 1; done
 echo "NOTE $T: $(( $(date +%s) - t0 )) s after the pull the run is: $( [ -s "$W/rc" ] && echo "ended, rc $(cat "$W/rc")" || echo "still there: $(pgrep -a -f 'r2usb/rnew|--name=new|zpool export' | cut -c1-90)")"
-if [ -s "$W/rc" ] && [ "$(cat "$W/rc")" != 0 ] && [ -s "$W/alarms" ]; then ok "$T: the run ends and alarms ($(head -1 "$W/alarms" | cut -c1-140))"; else bad "$T: no end or no alarm" "$(cat "$W/alarms")" "$(tail -8 "$W/cron.log")"; fi
+# ZFS suspends the pool and the receive may hang until the restart, failmode=continue or not; then
+# the freshness monitor has to say so (its thresholds, 1 h and 6 h, shortened here).
+m=""; [ -s "$W/rc" ] || for _ in 1 2; do m=$(ZFS_STALL_WARN=15 ZFS_STALL_CRIT=9999 bash "$REPO/zfs-media-gate.sh" age r2usb new --warn 2d --crit 4d 2>&1); sleep 17; done
+if [ -s "$W/rc" ] && [ "$(cat "$W/rc")" != 0 ] && [ -s "$W/alarms" ]; then ok "$T: the run ends and alarms ($(head -1 "$W/alarms" | cut -c1-140))"
+elif [[ "$m" == *STALLED* ]]; then ok "$T: the run hangs in ZFS and the monitor says so ($(cut -c1-150 <<< "$m"))"
+else bad "$T: no end and no alarm" "$m" "$(cat "$W/alarms")" "$(tail -8 "$W/cron.log")"; fi
 eq "$T: the disk does not count as fresh" "$(cat "$W/fresh")" "$(stat -c %y "$W/state/new.current")"
 echo "$S" > "$W/source"; LOOP=""     # the loop device stays until the restart
 echo "NOTE $T: restart the host, then run only=after"
