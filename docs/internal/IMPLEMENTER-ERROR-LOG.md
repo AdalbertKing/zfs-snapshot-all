@@ -2456,6 +2456,18 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E199 — a count taken from the wrong thing, and no fixture of the shape (2026-12-30, R12; R23 questions 1 and 4)
+
+**What.** The job list (1.0.84) refused itself on a production config: `[prune-bookmarks:A,B]` is one section
+and two datasets, and `jl_end` was told the number of sections. Same in `[dataset:A,B]`.
+
+**Cause.** `[prune:A,B]` was counted right, its neighbours were not; the shape was thought of in one emitter and
+not swept across the others. All 35 fixtures agreed, and none has a comma in those headers. "Every fixture
+agrees" was read as "every shape agrees".
+
+**Rule.** R12's family: a sweep over fixtures proves the shapes the fixtures have. List the forms a header may take
+and try each in every emitter before calling the class covered.
+
 ### E198 — a checker written from the good list, an output path never doubted (2026-12-30, R4; R23 questions 1 and 4)
 
 **What.** REV-20261229-B49, round 1: `joblist_check` read the header's config and account and compared them with

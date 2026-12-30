@@ -6,6 +6,13 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+### The job list counts the datasets of a section, not the section (REV-20261230-B50)
+
+- `--compare` refused the list of a config with several datasets in one header, e.g.
+  `[prune-bookmarks:rpool/a,rpool/b]` or `[dataset:tank/a,tank/b]`. It now counts them. Cron and the guards
+  were not affected: nothing uses the list yet.
+- A pull with a comma list in `src` is reported as not understood instead of as one oddly named dataset.
+
 ## [1.0.84] — 2026-12-30
 
 ### One job list from the config, for comparison only (A9 step 1a, REV-20261229-B49)

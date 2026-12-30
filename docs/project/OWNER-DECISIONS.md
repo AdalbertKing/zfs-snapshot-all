@@ -1274,3 +1274,7 @@ Recenzent przyjął projekt A9 ze zmianami i zezwolił tylko na krok 1a. Słowo 
 ## 2026-12-30 -- wydanie 1.0.84 (REV-20261229-B49)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 29.12 („Tak, zacznij”). APPROVED na `main`: B49 runda 2 (#1854). Wydanie niesie listę zadań i jej porównanie ze starym odczytem; nic z listy nie korzysta. Uruchomienie porównania na produkcji i krok 1b: osobne słowo. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-30 -- porównanie listy zadań na produkcji i poprawka (A9, REV-20261230-B50)
+
+Słowo właściciela 30.12: „Tak, uruchom” (`--compare`, tylko odczyt, cztery serwery produkcyjne). Wynik: pięć konfiguracji, cztery zgodne, jedna odrzucona przez błąd listy. Potem „Tak, zacznij”: poprawka z testem, recenzja i wydanie 1.0.85. Krok 1b czeka na osobne słowo.

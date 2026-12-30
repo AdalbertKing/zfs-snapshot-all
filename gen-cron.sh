@@ -4341,7 +4341,7 @@ emit_send() {
                 *) jl_copy "$_je" "$notify_out" "$schedule" "$_js" "" "$dst" 0 0 "$media" "" ;;
             esac
         done
-        jl_end J "${#members[@]}"
+        jl_end J "$src"
     done
 }
 
@@ -4362,12 +4362,15 @@ jl() {   # <kind> <key=value>... : one action of the line being emitted
 }
 # The line is in its array: number its actions. Fewer or more than the emitter says it has
 # (its sources, its families) is an `unknown`, never a shorter list that looks whole.
-jl_end() {   # <J|R> <actions expected>
+# The second argument is that number, or the comma list as it stands in the line: one section can
+# name several datasets, so the number of sections says nothing.
+jl_end() {   # <J|R> <actions expected | comma list>
     [ -n "$JOB_LIST" ] || return 0
-    local id n="${#JL_LINE[@]}" i=0 r
+    local id n="${#JL_LINE[@]}" i=0 r want="$2"
+    case "$want" in ''|*[!0-9]*) want="${want//[!,]/}"; want=$((${#want} + 1)) ;; esac
     if [ "$1" = J ]; then id="J${#JOB_LINES[@]}"; else id="R${#RETAIN_LINES[@]}"; fi
-    if [ "$n" -ne "$2" ] || [ "$n" -eq 0 ]; then
-        JL_RECS+=("unknown"$'\t'"line=$id"$'\t'"ord=1/1"$'\t'"reason=$n actions recorded, $2 expected")
+    if [ "$n" -ne "$want" ] || [ "$n" -eq 0 ]; then
+        JL_RECS+=("unknown"$'\t'"line=$id"$'\t'"ord=1/1"$'\t'"reason=$n actions recorded, $want expected")
     else
         for r in "${JL_LINE[@]}"; do
             i=$((i + 1)); JL_RECS+=("${r%%$'\t'*}"$'\t'"line=$id"$'\t'"ord=$i/$n"$'\t'"${r#*$'\t'}")
@@ -4438,6 +4441,7 @@ jl_flags() {   # <send|get|prune> <option words>
 jl_copy() {   # <engine> <label> <schedule> <source> <remote> <target> <recursive> <passive> <medium> <disks>
     [ -n "$JOB_LIST" ] || return 0
     if [ -n "$JF_BAD" ]; then jl unknown "reason=$JF_BAD"; return 0; fi
+    case "$4" in *,*) jl unknown "reason=several sources where the line has one: $4"; return 0 ;; esac
     local loc=1 rec="$7" pas="$8"
     [ -n "$5" ] && loc=0
     [ "$JF_REC" -eq 1 ] && rec=1
@@ -4467,10 +4471,10 @@ jl_prune() {   # <snapshots|bookmarks|replica> <label> <schedule> <scope list> <
 }
 jl_prune_section() {   # a [prune:] line, plain or ladder: the emitter's own variables
     [ -n "$JOB_LIST" ] || return 0
-    local commas="${scope//[!,]/}" rec=0
+    local rec=0
     [ "$recursive" = 1 ] && rec=1
     jl_prune snapshots "$notify" "$schedule" "$scope" "$rec" "$(delsnaps_pattern "$pattern")" "$sshflags" "$pairlbl"
-    jl_end R $((${#commas} + 1))
+    jl_end R "$scope"
 }
 jl_write() {   # the whole file or a refusal: a reader never sees half a list from a rc 0
     [ -n "$JOB_LIST" ] || return 0
@@ -4936,7 +4940,7 @@ emit_inline_prune() {
         local cmd="$REPO_DIR/delsnaps.sh ${gflag}${rflag}${lflag}${fprot}${PROTECT_FLAGS}\"$joined\" \"$(delsnaps_pattern "$pattern")\" $retain"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify" "$(pve_guard_spec "" "${targets[@]}")")")
         jl_prune snapshots "$notify" "$schedule" "$joined" "$([ "$recursive" = 1 ] && echo 1 || echo 0)" "$(delsnaps_pattern "$pattern")" "" "$pairlbl"
-        jl_end R "${#members[@]}"
+        jl_end R "$joined"
     done
 }
 
@@ -5411,7 +5415,7 @@ emit_bookmark_prune() {
         local cmd="$REPO_DIR/delsnaps.sh -B ${flag}${lflag}${sflag}\"$joined\" \"$pattern\" $age"
         RETAIN_LINES+=("$(job_cron_line "$schedule" "$cmd" "$notify")")
         jl_prune bookmarks "$notify" "$schedule" "$joined" "$([ "$recursive" = 1 ] && echo 1 || echo 0)" "$pattern" "$sshflags" "$pairlbl"
-        jl_end R "${#members[@]}"
+        jl_end R "$joined"
     done
 }
 ###############################################################################
