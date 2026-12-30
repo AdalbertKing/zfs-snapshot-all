@@ -285,36 +285,48 @@ if [ "$_tree" = 1 ] && [ -d "$PVE_NODES" ] && [ -n "$want" ]; then
     fi
 fi
 
-# A replica's job (design A10). The new replica module and the old one must never overlap, and
-# an old line keeps running programs of this package from the crontab it was installed in, so
-# the exclusion is here, where every replica line passes: a job holds its label's lock shared
-# for as long as it runs, and a switch, an edit or a removal (zfs-backup.sh) holds it exclusive.
-# A line of the old module that starts after the switch is refused by <name>.module, the state
-# file of a replica on the new module (zfs-replica.sh). No replica on the new module: no file,
-# and nothing is different from before.
+# replicas_on_new_module: does any config of this host hand a replica to the new module (A10)?
+# rc 0 = none, 1 = at least one, 2 = not known. Only a config that was read says "none". The same
+# text is in zfs-job.sh and delsnaps.sh, each of which runs without the other (test/replica).
+replicas_on_new_module() {
+    local g="${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}" f rc
+    [ -e "${g%/*}" ] || return 0
+    [ -r "${g%/*}" ] && [ -x "${g%/*}" ] || return 2
+    for f in $g; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        grep -E '^[[:space:]]*module[[:space:]]*=[[:space:]]*new' "$f" >/dev/null 2>&1; rc=$?
+        [ "$rc" -ne 0 ] || return 1
+        [ "$rc" -eq 1 ] || return 2
+    done
+    return 0
+}
+
+# A replica's job (design A10, B51). A job of either module holds its label's lock shared for as
+# long as it runs; a switch, an edit or a removal (zfs-backup.sh) holds it exclusive. An old line
+# carries its whole command, so it can start long after the config changed. On a host where a
+# replica is, or ever was, on the new module (replica-module leaves the empty file of that name)
+# it runs only if the config installed for this account renders this very command now, for a
+# replica on the old module. The short line (run-replicas) reads the config itself.
 replica_stop=""
 case "$LABEL" in *"replica copy ("*")")
     _rl="${LABEL#*replica copy \(}"; _rl="${_rl%)}"
     _rd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
     _rk="$_rd/job.$(printf '%s' "$_rl" | cksum | cut -d' ' -f1).lock"
     { mkdir -p "$_rd" && { [ -e "$_rk" ] || ( umask 022; : >> "$_rk" ); }; } 2>/dev/null
+    _rheld=0
     if { exec {_rf}<"$_rk"; } 2>/dev/null; then
-        flock -s -n "$_rf" || replica_stop="75 this replica is being switched, edited or removed now -- skipped"
+        if flock -s -n "$_rf"; then _rheld=1; else replica_stop="75 this replica is being switched, edited or removed now -- skipped"; fi
     fi
-    if [ -z "$replica_stop" ] && [ "${2:-}" != run-replicas ]; then
-        for _rm in "$_rd"/*.module; do
-            [ -e "$_rm" ] || continue
-            _rt=$(cat "$_rm" 2>/dev/null)
-            case "$_rt" in
-                *$'\nend') ;;
-                *)  [ -e "$_rm" ] || continue   # gone meanwhile: that replica went back
-                    replica_stop="2 $_rm is not whole or cannot be read, so it is not known which module runs this replica"; break ;;
-            esac
-            case $'\n'"$_rt"$'\n' in *$'\nlabel\t'"$LABEL"$'\n'*) ;; *) continue ;; esac
-            _rm="${_rm##*/}"; _rm="${_rm%.module}"
-            replica_stop="1 replica '$_rm' is on the new module and this is a line of the old one. If the crontab is meant to have it: zfs-backup.sh replica-module $_rm old --install"
-            break
-        done
+    if [ -z "$replica_stop" ]; then
+        _rn=1; [ -e "$_rd/replica-module" ] || { replicas_on_new_module; _rn=$?; }
+        if [ "$_rn" -eq 2 ]; then
+            replica_stop="2 the configs of this host cannot be read, so it is not known whether this replica is on the new module"
+        elif [ "$_rn" -eq 1 ] && [ "$_rheld" -eq 0 ]; then
+            replica_stop="2 cannot open $_rk, so a change of this replica cannot be excluded"
+        elif [ "$_rn" -eq 1 ] && [ "${2:-}" != run-replicas ]; then
+            _rm=$(bash "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/zfs-backup.sh" replica-line-ok "$LABEL" "$@" 2>&1); _rn=$?
+            [ "$_rn" -eq 0 ] || replica_stop="$([ "$_rn" -eq 1 ] && echo 1 || echo 2) ${_rm##*$'\n'}"
+        fi
     fi ;;
 esac
 
