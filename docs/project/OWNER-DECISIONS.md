@@ -1298,3 +1298,7 @@ Kierunek właściciela 30.12: „naczelny kierunek to nie komplikowac kodu i war
 ## 2026-12-30 -- wydanie 1.0.86 (REV-20261230-B51)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 30.12 („Tak, zacznij”). APPROVED na `main`: B51 runda 4 (#1871). Wydanie niesie nowy moduł replik, wyłączony, dopóki ktoś nie przełączy repliki, oraz usunięcie czyszczenia zakładek na innym hoście („Tak, usuń”). Żadna replika nie jest przełączana. Krok R2 (próba w labie z prawdziwymi dyskami) i dalsze: osobne słowo. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-30 -- ostrzeżenie o zapełniającym się wymiennym dysku repliki (#Z20261230-1, REV-20261230-B52)
+
+Słowo właściciela 30.12: „Tak, zacznij”: istniejące codzienne sprawdzenie pojemności ma ostrzegać także o dysku repliki wymiennej, tym samym progiem, z zapisu z ostatniego podłączenia. Testy, recenzja i wydanie po `APPROVED`.
