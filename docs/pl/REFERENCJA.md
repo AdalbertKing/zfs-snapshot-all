@@ -314,8 +314,8 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   biegi repliki programowi `zfs-replica.sh`; `old` cofa to w każdej chwili między kopiami, na tych
   samych dyskach i zakładkach. Przełączenie najpierw sprawdza, że oba wywołują to samo. Nowy moduł
   przyjmuje tylko repliki pasywne i rekurencyjne (lustro albo własna historia przez `vacuum`), czyta
-  config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia zmiany,
-  usunięcia oraz restartu w trakcie biegu. `[prune-bookmarks:]`, które mogłoby skasować zakładkę
+  config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia zmiany
+  oraz restartu w trakcie biegu. Każda taka replika musi mieć własny tekst `notify`. `[prune-bookmarks:]`, które mogłoby skasować zakładkę
   dysku, blokuje przełączenie.
 - **Kopie, których żadne źródło już nie zasila, są nazwane, nigdy usuwane.** Gdy źródło odchodzi
   z repliki albo dataset ze źródła, jego kopia zostaje na nośniku. `replica-orphans NAZWA`,

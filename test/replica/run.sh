@@ -52,7 +52,8 @@ old_run() {   # the line the old module has, as cron's shell runs it
 }
 new_run() {
     : > "$B/trace"
-    REPO_DIR="$B" MEDIA_STATE_DIR="$W/state" bash "$REPO/zfs-replica.sh" run usb1 --config="$C" > "$W/new.out" 2>&1; NRC=$?
+    # Only stderr is kept: it is all zfs-job.sh puts in the log and the alert.
+    REPO_DIR="$B" MEDIA_STATE_DIR="$W/state" bash "$REPO/zfs-replica.sh" run usb1 --config="$C" 2> "$W/new.out" >/dev/null; NRC=$?
     NT=$(cat "$B/trace")
 }
 
@@ -144,6 +145,11 @@ SRC=tank/a,tank/b; conf "$P$NEW"; unset SRC
 printf 'snapget.sh|0|kill -TERM $PPID\n' > "$B/answers"; new_run
 eq "run: stopped during the first of two sources -> the second is not started, the disk is put away" "143 attach snapget.sh detach " "$NRC $(calls)"
 has "run: ...as a failed run" "--engine-rc	143" "$NT"
+# The whole job is stopped (TERM to its processes, as `timeout` or a logout does it).
+printf 'snapget.sh|0|kill -TERM $PPID $(ps -o ppid= -p $PPID)\n' > "$B/answers"; new_run
+eq "run: the whole job stopped -> the disk is still put away" "143 attach snapget.sh detach " "$NRC $(calls)"
+: > "$B/answers"; conf "$P$NEW\n[prune-bookmarks:tank/a]\n\tschedule = 5 5 * * *\n\tage = -d30\n\tpattern = med-\n"; new_run
+has "run: a job added later that can delete a disk's bookmark is named in the log" "WARNING: [prune-bookmarks:tank/a]" "$(cat "$W/new.out")"
 : > "$B/answers"
 fi
 
@@ -220,9 +226,9 @@ has "switch: ...the crontab has the short line" "run-replicas --name=usb1 --inne
 o=$(zb cmd_add_replica usb1 --replace --source=tank/a --source=tank/b --dst=usb/rep --schedule='30 2 * * *' --passive --removable --media-guid=11 --media-guid=22 --vacuum='daily_:7' --install --yes); rc=$?
 eq "switch: add-replica --replace keeps the module" "0 usb1: new tank/a,tank/b" "$rc $(zb cmd_replica_module usb1) $(awk '$1=="source"{print $3}' "$C")"
 [ "$rc" = 0 ] || bad "switch: add-replica output" "$o"
-# While a run holds the lock: no edit, no removal, no switch.
+# While a run holds the lock: no edit, no restart, no switch. (A removal waits for nothing, as before.)
 cp "$C" "$W/before"
-for v in "cmd_replica_module usb1 old --install --yes" "cmd_remove_replica usb1 --install --yes" \
+for v in "cmd_replica_module usb1 old --install --yes" \
          "cmd_add_replica usb1 --replace --source=tank/c --dst=usb/rep --passive --removable --install --yes" "cmd_replica_restart usb1 --yes"; do
     o=$( exec 7<"$W/state/usb1.module.lock"; flock 7; exec 8<&7; set -f; zb $v 7<&- 8<&- ); rc=$?
     if [ "$rc" -ne 0 ] && cmp -s "$C" "$W/before" && [[ "$o" == *"is running now"* ]]; then ok "switch: refused during a run: ${v%% *}"
@@ -246,6 +252,27 @@ for v in --name=usb1 --on-insert; do
 done
 grep -q 'ZFS-JOB BEGIN' "$W/cron.log" && ok "switch: ...inside the job envelope" || bad "switch: no job envelope" "$(cat "$W/cron.log")"
 conf "$P$NEW"; cat "$C" > "$W/new.conf"
+# Two fixed replicas with one label: it is not known whose line it is.
+two() { conf "\tpassive = yes\n\trecursive = yes\n\tnotify = $1\n$2\n[replica:B]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n\tpassive = yes\n\tnotify = $1\n"; }
+rr() { : > "$B/trace"; o=$(REPO_DIR="$B" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bin/true zb cmd_run_replicas "$@"); rc=$?; t=$(awk -F'\t' '{ printf "%s ", $(NF-1) }' "$B/trace"); }
+two kopia "$NEW"; o=$(gen 2>&1); rc=$?; has "switch: one label for two replicas, one on the new module -> refused" "same job label" "$rc $o"
+two kopia ""; rr; eq "switch: ...on the old module each runs once" "0 tank/a tank/z " "$rc $t"
+rr --name=usb1; [ "$rc" -ne 0 ] && [ -z "$t" ] && ok "switch: ...by name neither runs instead of the other, it is refused" || bad "switch: one label, --name" "rc=$rc [$t]"
+rr --name=kopia; eq "switch: ...by the label both, as before" "0 tank/a tank/z " "$rc $t"
+two B ""; rr --name=B; case "$t" in *tank/a*) [ "$rc" -ne 0 ] || bad "switch: a label that is another replica's name" "[$t]" ;; esac
+# A checkout runs its own programs, whatever repo_dir the config carries.
+mkdir "$W/own"; cp "$REPO"/*.sh "$W/own/"; cp "$B"/{snapget,delsnaps,zfs-media-gate}.sh "$W/own/"; : > "$W/own/answers"
+conf "$P$NEW"; sed -i 's|^\[defaults\]$|&\n\trepo_dir = /root/other|' "$C"
+MEDIA_STATE_DIR="$W/state" bash "$W/own/zfs-replica.sh" run usb1 --config="$C" >/dev/null 2>&1; rc=$?
+eq "switch: another checkout's path in the config does not send the run to its programs" "0 4" "$rc $(grep -c . "$W/own/trace")"
+# The old line of a fixed replica is copying: it knows no lock and has no gate record.
+conf "\tpassive = yes\n\trecursive = yes\n"; mkdir "$W/slow"; printf '#!/bin/bash\nsleep 60 & wait\n' > "$W/slow/snapget.sh"
+bash "$W/slow/snapget.sh" -e -M -R tank/a usb/rep & sp=$!
+cp "$C" "$W/before"; o=$(zb cmd_replica_module usb1 new --install --yes); rc=$?
+has "switch: refused while the old line of a fixed replica copies" "a copy onto usb/rep is running now" "$o"
+eq "switch: ...nothing changed" "1 same" "$rc $(cmp -s "$C" "$W/before" && echo same)"
+pkill -P "$sp"; wait "$sp" 2>/dev/null
+o=$(zb cmd_replica_module usb1 new --install --yes); eq "switch: ...and allowed when it has ended" 0 "$?"
 # Back: the config and the crontab as before the edit's own change.
 o=$(zb cmd_replica_module usb1 old --install --yes); rc=$?
 eq "switch: back on the old module" "0 usb1: old 0" "$rc $(zb cmd_replica_module usb1) $(tab | grep -c 'run-replicas')"

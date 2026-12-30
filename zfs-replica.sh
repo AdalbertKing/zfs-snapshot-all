@@ -20,7 +20,7 @@
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-say() { echo "$(date '+%F %T') - replica '${NAME:-?}': $1"; }
+say() { echo "$(date '+%F %T') - replica '${NAME:-?}': $1" >&2; }   # stderr: what zfs-job puts in the log and the alert
 
 NAME=""; CONFIG=""
 [ "${1:-}" = run ] && shift || { echo "usage: zfs-replica.sh run NAME --config=FILE" >&2; exit 2; }
@@ -34,6 +34,9 @@ done
 case "$NAME" in ''|*[!A-Za-z0-9._-]*) echo "zfs-replica.sh: '$NAME' is not a replica name" >&2; exit 2 ;; esac
 [ -r "$CONFIG" ] || { say "cannot read the config '$CONFIG' -- nothing was copied"; exit 2; }
 
+# This checkout's programs, whatever repo_dir the config carries: an account runs its own copy
+# and cannot read root's (gencron_as_target does the same).
+REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
 STATE_DIR="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}"
 LOCK="$STATE_DIR/$NAME.module.lock"
 mkdir -p "$STATE_DIR" 2>/dev/null || :
@@ -46,11 +49,11 @@ flock -n "$LOCKFD" || { say "another run or an edit of this replica is in progre
 # cut one, and an unknown fact means this file is older than the parser: both refuse.
 record_read() {   # -> stdout
     local r
-    r=$(bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" 2>/dev/null) || return 1
+    r=$(REPO_DIR="$REPO_DIR" bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" 2>/dev/null) || return 1
     [ "${r##*$'\n'}" = "end" ] || return 1
     printf '%s' "$r"
 }
-RECORD=$(record_read) || { bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" >/dev/null; say "the config '$CONFIG' gives no record of this replica on the new module (see above) -- nothing was copied"; exit 2; }
+RECORD=$(record_read) || { REPO_DIR="$REPO_DIR" bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" >/dev/null; say "the config '$CONFIG' gives no record of this replica on the new module (see above) -- nothing was copied"; exit 2; }
 
 DST=""; MEDIA=""; BIN=""; GUIDS=""; RECURSIVE=0; SRCS=(); ARGS=(); OPTS=(); PRUNES=()
 while IFS=$'\t' read -r k v w; do
@@ -63,7 +66,8 @@ while IFS=$'\t' read -r k v w; do
         source)  SRCS+=("$v"); ARGS+=("$w") ;;    # the dataset, and how the engine is given it
         option)  OPTS+=("$v") ;;                  # one word of the engine's options
         prune)   PRUNES+=("$v $w") ;;             # family, how many stay
-        schedule|on_insert|notify|monitor|rotate|account|anchor_prune|end) ;;   # compared, not used
+        anchor_prune) [ "$v" != med- ] || say "WARNING: [prune-bookmarks:$w] can delete the bookmark a disk of this replica needs to come back without a full copy -- narrow its pattern or scope" ;;
+        schedule|on_insert|notify|monitor|rotate|account|end) ;;   # compared, not used
         *) say "the record holds '$k', which this version does not know -- nothing was copied"; exit 2 ;;
     esac
 done <<< "$RECORD"

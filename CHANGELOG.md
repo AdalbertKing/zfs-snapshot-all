@@ -13,7 +13,7 @@ when they change how the tool is used.
 - Before a switch both modules are asked what they would do for this replica; any difference refuses the
   switch. Disks, bookmarks and records are shared, so going back continues from the last copy.
 - On the new module the config is read when the run starts and again once the disk is attached; a
-  change in between means nothing is copied. A replica is not edited, removed or restarted during its run.
+  change in between means nothing is copied. A replica is not edited or restarted during its run.
 - Supported: passive, recursive replicas (mirror, with or without history, and own history), fixed or
   removable. Anything else stays on the old module, and so does a replica whose disk bookmark a
   `[prune-bookmarks:]` section could delete.

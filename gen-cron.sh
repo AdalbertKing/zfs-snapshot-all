@@ -5166,6 +5166,15 @@ emit_replicas() {
     local e name source dst schedule prefix notify media recursive hist flags cmd
     local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets passive fam rotate rnotify rbroken beep
     local -a srcs=(); local s one
+    # The crontab line of a replica on the new module is found again by its label, so no other
+    # replica may have the same one (without notify the label is the name).
+    local -A _labels=()
+    for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
+        IFS="$SEP" read -r name _ _ _ _ notify _ <<< "$e"
+        s="${_labels[$notify]:-}"; _labels[$notify]="$name"
+        [ -n "$s" ] && [ -n "${REPLICA_NEW[$name]:-}${REPLICA_NEW[$s]:-}" ] || continue
+        die "[replica:$name] and [replica:$s] have the same job label '$notify', and one of them is on the new module -- give each its own notify"
+    done
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
         IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep vacuum rotate rnotify rbroken beep <<< "$e"
         # What the gate and the monitor look for: the replica's own family, or

@@ -7693,15 +7693,17 @@ insert_wait() {
 # the name: the gate's attach carries the name, and for a fixed replica the config says whose
 # label it is.
 replica_line_name() {
-    local n l lbl
+    local n l lbl hit=""
     n=$(printf '%s' "$2" | sed -n -E 's/.*zfs-media-gate\.sh attach [^ ;]+ ([A-Za-z0-9._-]+) --dataset .*/\1/p')
     [ -z "$n" ] || { printf '%s' "$n"; return 0; }
     lbl=$(printf '%s' "$2" | sed -n -E 's/.*replica copy \(([^)]*)\).*/\1/p')
     while IFS= read -r n; do
         l=$(replica_section_read "$1" "$n" | awk -F'\t' '$1 == "notify" { print $2; exit }')
-        [ "${l:-$n}" = "$lbl" ] && { printf '%s' "$n"; return 0; }
+        [ "${l:-$n}" = "$lbl" ] || continue
+        [ -z "$hit" ] || return 0      # two replicas with one label: not known whose line it is
+        hit="$n"
     done < <(sed -n -E 's/^[ \t]*\[[ \t]*replica[ \t]*:[ \t]*([A-Za-z0-9._-]+)[ \t]*\].*/\1/p' "$1" 2>/dev/null)
-    return 0
+    printf '%s' "$hit"
 }
 
 cmd_run_replicas() {
@@ -7787,7 +7789,8 @@ cmd_run_replicas() {
     # commented '#on-insert' copy of its line (gen-cron); a manual run takes the
     # scheduled line and skips that copy, the udev run (--on-insert) takes only
     # the '#on-insert' lines.
-    local lines _sched_labels="" _lbl _nm
+    local lines _sched_labels="" _lbl _nm _known=0
+    [ -z "$only" ] || [ -z "$(replica_section_read "$config" "$only")" ] || _known=1
     lines="$(printf '%s' "$block" | grep -E 'zfs-media-gate\.sh attach|zfs-job\.sh "[^"]* replica copy \(')"
     while IFS= read -r line; do
         case "$line" in "#on-insert "*|'') continue ;; esac
@@ -7799,7 +7802,12 @@ EOF
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         _nm=$(replica_line_name "$config" "$line")
-        [ -z "$only" ] || case "${_nm:-?}|$line" in "$only|"*|"?|"*"replica copy ($only)"*) ;; *) continue ;; esac
+        # By name; by the label, as before, only when no replica has that name or whose line it is is
+        # not known.
+        if [ -n "$only" ] && [ "$_nm" != "$only" ]; then
+            [ -z "$_nm" ] || [ "$_known" -eq 0 ] || continue
+            case "$line" in *"replica copy ($only)"*) ;; *) continue ;; esac
+        fi
         _lbl=$(printf '%s' "$line" | sed -n -E 's/.*replica copy \(([^)]*)\).*/\1/p')
         case "$line" in
             "#on-insert "*) [ "$oninsert" -eq 0 ] && [ -n "$_lbl" ] && case "$_sched_labels" in *"|$_lbl|"*) continue ;; esac ;;
@@ -9927,20 +9935,23 @@ replica_withdraw_release() {   # <pool> <name>: ends the hold made above
 # in a [replica:] section hands its runs to zfs-replica.sh; without the line nothing changes.
 replica_is_new() { replica_section_read "$1" "$2" 2>/dev/null | grep -qxF "module"$'\t'"new"; }   # <config> <name>
 
-# replica_edit_lock <name> <pool>: no run of a replica on the new module while it is edited, and
+# replica_edit_lock <name> <dst>: no run of a replica on the new module while it is edited, and
 # no edit while it runs. The lock is the run's own (zfs-replica.sh); it is held until this
-# command ends. A line of the old module left in a crontab does not know the lock, so the gate
-# is asked too.
+# command ends. A line of the old module does not know the lock: the gate is asked (removable), and
+# the processes (a fixed replica has no gate record): its programs, called with this target.
 replica_edit_lock() {
     local sd="${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}" f fd rc
     f="$sd/$1.module.lock"
     mkdir -p "$sd" 2>/dev/null || :
     { [ -e "$f" ] || ( umask 022; : >> "$f" ); } 2>/dev/null
     { exec {fd}<"$f"; } 2>/dev/null || die "cannot open $f, so copies of '$1' cannot be held off during the change. Nothing was changed."
-    flock -n "$fd" || die "a copy or another change of '$1' is running now -- wait for it to end, or stop the copy: zfs-backup.sh stop-replica $1. Nothing was changed."
-    bash "$SCRIPT_DIR/zfs-media-gate.sh" running "$2" "$1" >/dev/null 2>&1; rc=$?
-    [ "$rc" -ne 0 ] || die "a copy of '$1' is running now -- wait for it to end, or stop it: zfs-backup.sh stop-replica $1. Nothing was changed."
+    flock -n "$fd" || die "a copy or another change of '$1' is running now -- wait for it to end (on a removable disk it can be stopped: zfs-backup.sh stop-replica $1). Nothing was changed."
+    bash "$SCRIPT_DIR/zfs-media-gate.sh" running "${2%%/*}" "$1" >/dev/null 2>&1; rc=$?
+    [ "$rc" -ne 0 ] || die "a copy of '$1' is running now -- wait for it to end (on a removable disk it can be stopped: zfs-backup.sh stop-replica $1). Nothing was changed."
     [ "$rc" -eq 1 ] || die "it is not known whether a copy of '$1' is running (gate rc=$rc). Nothing was changed."
+    pgrep -f -- "(snapget|delsnaps)\\.sh .*${2//./\\.}" >/dev/null 2>&1; rc=$?
+    [ "$rc" -ne 0 ] || die "a copy onto $2 is running now -- wait for it to end. Nothing was changed."
+    [ "$rc" -eq 1 ] || die "it is not known whether a copy onto $2 is running (pgrep rc=$rc). Nothing was changed."
 }
 
 # What one run would do, asked of the run itself: the config is rendered with its programs
@@ -10056,8 +10067,8 @@ cmd_replica_module() {
         case "$_ans" in t|T|tak|TAK|y|Y|yes|YES) ;; *) rm -f "$cand"; die "not confirmed -- nothing was installed" ;; esac
     fi
     a=$(printf '%s\n' "$sec" | awk -F'\t' '$1 == "dst" { print $2; exit }')
-    ( replica_edit_lock "$name" "${a%%/*}" ) || { rm -f "$cand"; exit 1; }
-    replica_edit_lock "$name" "${a%%/*}"
+    ( replica_edit_lock "$name" "$a" ) || { rm -f "$cand"; exit 1; }
+    replica_edit_lock "$name" "$a"
     ARI_PIN="$pin" atomic_replace_and_install "$config" "$cand" \
         || die "replica-module: the install failed -- see above. The config and crontab were rolled back together."
     log "replica '$name' is on the $to module now. Its disks, bookmarks and records are the same; the next copy carries on from them."
@@ -10580,8 +10591,8 @@ Nothing was changed."; }
     local _wfail=0
     # A10: on the new module a replica is not edited while it runs, nor run while it is edited.
     if replica_is_new "$cand" "$name"; then
-        ( replica_edit_lock "$name" "${dst%%/*}" ) || { rm -f "$cand"; exit 1; }
-        replica_edit_lock "$name" "${dst%%/*}"
+        ( replica_edit_lock "$name" "${_odst:-$dst}" ) || { rm -f "$cand"; exit 1; }
+        replica_edit_lock "$name" "${_odst:-$dst}"
     fi
     if [ -n "$_wd" ]; then
         # The hold is ended on every way out: a signal ends the running step (it is not
@@ -11355,7 +11366,7 @@ cmd_replica_restart() {
         return 0
     fi
     local gate="$SCRIPT_DIR/zfs-media-gate.sh" rc=0 a_rc=0
-    ! replica_is_new "$config" "$name" || replica_edit_lock "$name" "$pool"   # A10: no run beside it
+    ! replica_is_new "$config" "$name" || replica_edit_lock "$name" "$dst"   # A10: no run beside it
     if [ "$media" = removable ]; then
         bash "$gate" attach "$pool" "$name" --dataset "$dst" ${guids:+--guids "$guids"}; a_rc=$?
         [ "$a_rc" -eq 0 ] || die "replica-restart: the medium '$pool' of '$name' could not be attached (gate rc=$a_rc) -- nothing was changed"
@@ -11835,9 +11846,6 @@ cmd_remove_replica() {
         read -rp "Install the above? [y/N] " _ans </dev/tty 2>/dev/null || _ans=""
         case "$_ans" in t|T|tak|TAK|y|Y|yes|YES) ;; *) rm -f "$cand"; die "not confirmed -- nothing was installed" ;; esac
     fi
-    # A10: on the new module a replica is not edited, removed or restarted while it runs.
-    ! replica_is_new "$config" "$name" || ( replica_edit_lock "$name" "$_rpool" ) || { rm -f "$cand"; exit 1; }
-    ! replica_is_new "$config" "$name" || replica_edit_lock "$name" "$_rpool"
     if [ "$empties_schedule" -eq 1 ]; then
         if ! cron_block_remove "$(cron_target_user)" zfs-backup-managed; then
             rm -f "$cand"
