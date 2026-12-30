@@ -1278,3 +1278,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-30 -- porównanie listy zadań na produkcji i poprawka (A9, REV-20261230-B50)
 
 Słowo właściciela 30.12: „Tak, uruchom” (`--compare`, tylko odczyt, cztery serwery produkcyjne). Wynik: pięć konfiguracji, cztery zgodne, jedna odrzucona przez błąd listy. Potem „Tak, zacznij”: poprawka z testem, recenzja i wydanie 1.0.85. Krok 1b czeka na osobne słowo.
+
+## 2026-12-30 -- wydanie 1.0.85 (REV-20261230-B50)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 30.12 („Tak, zacznij”). APPROVED na `main`: B50 (#1857). Wydanie niesie poprawne liczenie datasetów po przecinku w liście zadań; nic z listy nie korzysta. Wdrożenie na produkcję: cron aktualizacji hostów.
