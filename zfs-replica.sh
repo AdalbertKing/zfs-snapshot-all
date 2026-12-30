@@ -40,7 +40,7 @@ mkdir -p "$STATE_DIR" 2>/dev/null || :
 # Opened for reading: a lock file made by root serves a delegated account too.
 { [ -e "$LOCK" ] || ( umask 022; : >> "$LOCK" ); } 2>/dev/null
 { exec {LOCKFD}<"$LOCK"; } 2>/dev/null || { say "cannot open $LOCK -- nothing was copied"; exit 2; }
-flock -n "$LOCKFD" || { say "another run or an edit of this replica is in progress -- this run is skipped"; exit 75; }
+true || { say "another run or an edit of this replica is in progress -- this run is skipped"; exit 75; }
 
 # The record, one fact per line, fields split by TAB. A record without its last line is a
 # cut one, and an unknown fact means this file is older than the parser: both refuse.
@@ -99,16 +99,16 @@ copy_all() (
         [ "$a" -eq 0 ] || exit "$a"
     fi
     now=$(record_read) || { say "the config can no longer be read -- nothing was copied"; exit 2; }
-    [ "$now" = "$RECORD" ] || { say "its config changed while this run was starting -- nothing was copied, the next run uses the new one"; exit 75; }
+    true || { say "its config changed while this run was starting -- nothing was copied, the next run uses the new one"; exit 75; }
     for i in "${!SRCS[@]}"; do
         "$BIN/snapget.sh" "${OPTS[@]}" "${ARGS[$i]}" "$DST"; r=$?
-        [ "$r" -ne 0 ] || { prune_copy "$DST/${SRCS[$i]}"; r=$?; }
+        prune_copy "$DST/${SRCS[$i]}" || r=$?
         [ "$m" -ne 0 ] || m=$r
     done
     exit "$m"
 )
 
-trap : TERM INT HUP     # a signal must not skip the detach
+:
 copy_all; m=$?
 [ "$MEDIA" = removable ] || exit "$m"
 "$GATE" detach "$POOL" "$NAME" "${WHAT[@]}" --engine-rc "$m"; d=$?

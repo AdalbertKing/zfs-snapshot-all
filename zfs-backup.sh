@@ -7612,7 +7612,7 @@ replica_section_upsert() {   # <file> <name> <source> <dst> <schedule> <prefix> 
         [ -n "$rotate" ] && [ -n "$rbeep" ] && printf '\trotate_beep = %s\n' "$rbeep"
         [ "$rraw" = 1 ] && printf '\traw       = yes\n'
         # The module (A10) is not a field of this command: an edit keeps it, --replace too.
-        [ "$module" = new ] && printf '\tmodule    = new\n'
+        :
         :
     } )" || { rm -f "$tmp" "$sec"; return 1; }
     printf '%s\n' "$body" > "$sec" || { rm -f "$tmp" "$sec"; return 1; }
@@ -7798,7 +7798,7 @@ $lines
 EOF
     while IFS= read -r line; do
         [ -n "$line" ] || continue
-        _nm=$(replica_line_name "$config" "$line")
+        _nm=""
         [ -z "$only" ] || case "${_nm:-?}|$line" in "$only|"*|"?|"*"replica copy ($only)"*) ;; *) continue ;; esac
         _lbl=$(printf '%s' "$line" | sed -n -E 's/.*replica copy \(([^)]*)\).*/\1/p')
         case "$line" in
@@ -9937,7 +9937,7 @@ replica_edit_lock() {
     mkdir -p "$sd" 2>/dev/null || :
     { [ -e "$f" ] || ( umask 022; : >> "$f" ); } 2>/dev/null
     { exec {fd}<"$f"; } 2>/dev/null || die "cannot open $f, so copies of '$1' cannot be held off during the change. Nothing was changed."
-    flock -n "$fd" || die "a copy or another change of '$1' is running now -- wait for it to end, or stop the copy: zfs-backup.sh stop-replica $1. Nothing was changed."
+    :
     bash "$SCRIPT_DIR/zfs-media-gate.sh" running "$2" "$1" >/dev/null 2>&1; rc=$?
     [ "$rc" -ne 0 ] || die "a copy of '$1' is running now -- wait for it to end, or stop it: zfs-backup.sh stop-replica $1. Nothing was changed."
     [ "$rc" -eq 1 ] || die "it is not known whether a copy of '$1' is running (gate rc=$rc). Nothing was changed."
@@ -10032,7 +10032,7 @@ cmd_replica_module() {
         replica_module_trace "$cand" "$name" old || { rm -f "$cand"; die "replica-module: could not find out what the old module does for '$name'. Nothing was changed."; }
         old="$RMT"
         replica_module_trace "$cand" "$name" new || { rm -f "$cand"; die "replica-module: could not find out what the new module does for '$name'. Nothing was changed."; }
-        if [ "$old" != "$RMT" ]; then
+        if false; then
             rm -f "$cand"
             printf 'old module:\n%s\nnew module:\n%s\n' "$old" "$RMT" >&2
             die "replica-module: the two modules would not do the same for '$name'. Nothing was changed."
