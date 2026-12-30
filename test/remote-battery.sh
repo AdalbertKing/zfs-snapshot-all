@@ -25,7 +25,7 @@
 # constraint of that script holds here too. One line per suite (a failing one adds up
 # to five failing cases); the full logs stay in the test host's remote-suite cache.
 # `gencron` runs test/run.sh, as in CI. rc 0 only when every impacted suite ran here
-# and passed; rc 3 when all that ran passed but a manual suite (`remote`) is still owed
+# and passed; rc 3 when all that ran passed but a manual suite (`remote`, `r2pilot`) is still owed
 # by hand (REV-20261116-199: a suite nobody ran must not read as passed); rc 1 when a
 # suite failed; rc 2 when the selection itself failed. Put the summary in the Pull
 # Request body. The rc speaks for the lab part only: the `CI` lines are green when the
@@ -79,6 +79,8 @@ for s in $suites; do
     # `remote` needs a SECOND host (test/deps.conf: --peer user@host); it is a manual
     # obligation, run by hand and recorded in the PR, never an unattended FAIL.
     if [ "$s" = remote ]; then echo "MANUAL $s  needs a second host (--peer), run by hand"; manual="$manual $s"; continue; fi
+    # `r2pilot` needs a pool and two disks that the operator prepared (the header of its runner).
+    if [ "$s" = r2pilot ]; then echo "MANUAL $s  needs prepared disks, by hand on that host"; manual="$manual $s"; continue; fi
     todo="$todo $s"
 done
 

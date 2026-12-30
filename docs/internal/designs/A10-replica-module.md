@@ -226,3 +226,29 @@ is the one exception to "engine not in scope".
 
 R5: the old module is not removed until the two unread hosts and every unsupported config are
 accounted for. The reduction is measured then.
+
+## 10. R2, measured (2026-12-30)
+
+`test/r2pilot/run.sh` on one lab host (.95, ZFS 2.4.4), scripts of 1.0.86. Two replicas with the same
+source, disks and options, one on each module; two file-backed disks with one pool name and two GUIDs,
+attached in turn. After each run the two copies on the disk are compared snapshot by snapshot, by GUID.
+
+| section | what | result |
+|---|---|---|
+| mirror, second, own, both | the four combinations of `first_copy` and `vacuum`; seven turns: first copies, an increment, a base left only as a bookmark, the return to the old module on both disks, the new one again | 23/0 each |
+| faults | disk not on the list, no disk, a config that cannot be read, a config edited during the start, a run killed in mid-copy, a full disk | 25/0 |
+| pull, after | the disk taken away in mid-copy, a hard restart, the same disk back | 4/0, 3/0 |
+
+Seen, and the same on both modules, because it is the engine or ZFS; nothing was changed for it:
+
+- The run that completes an interrupted copy ends rc 0 and counts the disk as fresh, while the newer
+  snapshots of that dataset come with the next run (`snapget.sh`, the resume branch returns; only in a
+  quiesce window, which a passive replica has not, does it go on).
+- A disk pulled in mid-copy suspends the pool even with `failmode=continue`. The receive hangs, the
+  run does not end, `sync` hangs too, and only a hard restart helps. The freshness monitor reports
+  STALLED (by default a warning after 1 h, critical after 6 h).
+
+Not covered on real ZFS here: a fixed replica, more than one source, a run on insert, a delegated
+account. For these there are the stub cases of `test/replica` only. The disks were files behind loop
+devices, not USB hardware. If R3 picks a replica of a kind listed here, that kind is shown on real ZFS
+first (Reviewer, #1873).
