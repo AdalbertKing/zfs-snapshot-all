@@ -131,7 +131,7 @@ Rules, for every type on the new module:
 
 1. No scheduled job may delete the bookmark of a listed disk, however long it is away. `delsnaps.sh -B`
    itself keeps it, read from the configs of the host: exact by name, so it holds for a job already installed, added
-   later or started by hand, and no other job is touched (B51 F2). A `-B` for another host is refused. The config is not refused, which would stop the
+   later or started by hand, and no other job is touched (B51 F2). A `-B` for another host is refused. A config with a local prune over such a replica is not refused, which would stop the
    other jobs.
 2. Being away is normal for a tape: no age alarm unless the operator sets one. Status shows the date
    of the last copy; the swap reminder stays a setting.
