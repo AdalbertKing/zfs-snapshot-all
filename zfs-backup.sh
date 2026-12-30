@@ -9972,7 +9972,7 @@ replica_module_trace() {   # <config> <name> <old|new>
         done < <(REPO_DIR="$d" bash "$GENCRON" -c "$1" --replica-full 2>/dev/null)
         line="${line#*\"}"; line="${line#*\"}"
         case "$line" in *" -- "*) line="${line#* -- }" ;; *) line="" ;; esac
-        if [ -n "$line" ] && ! printf '%s' "$line" | grep -oE "[^][:space:]\"';()]*\.(sh|py)" | grep -qvF "$d/"; then
+        if [ -n "$line" ] && ! printf '%s' "$line" | grep -oE "[^][:space:]\"';()]*\.(sh|py)" | grep_q -vF "$d/"; then
             PATH=/nonexistent /bin/bash -c "$line" >/dev/null 2>&1; rc=$?
         fi
     fi
