@@ -3015,9 +3015,11 @@ ST
     cat > "$hv_dir/bin/zpool" <<'ST'
 #!/bin/bash
 case "$*" in
-  *"-o name") echo rpool ;;
-  *"-o guid") echo 77; echo 555 ;;
-  *"-o capacity"*) echo "42%" ;;
+  *"-o name") echo rpool; [ -z "$HV_USB" ] || echo usb ;;
+  *"-o guid") echo 77; echo 555 ;;     # a disk attached after the names were listed
+  *"-o capacity,guid rpool") printf "42%%\t77\n" ;;
+  *"-o capacity,guid usb") printf "%b" "$HV_USB"; [ "$HV_USB" != FAIL ] ;;
+  *"-o capacity "*) echo "42%" ;;      # the question of the rejected c97dc442, for the old-code control
   *"-o health"*) echo ONLINE ;;
 esac
 ST
@@ -3034,9 +3036,16 @@ ST
         && ok "replica disk: the threshold is the host's own, and reaching it counts" \
         || bad "replica disk: the host's threshold" "alerty: ${a:-<cisza>}"
     rm -f "$hv_dir/media"/*; hv_disk r 555 1000 990
-    a="$(hv_run)"
-    [ -z "$a" ] && ok "replica disk: a pool that is imported now is measured as a pool, not from its old record" \
+    a="$(HV_USB="42%\t555\n" hv_run)"
+    [ -z "$a" ] && ok "replica disk: one measured as an imported pool is judged by that, not by its old record" \
         || bad "replica disk: imported now" "alerty: $a"
+    # B52 F1: attached after the pools were listed, or imported but not measured -- its record speaks.
+    a="$(hv_run)"
+    [[ "$a" == *"dysk repliki 'r' na "*": 99%"* ]] && ok "replica disk: one attached in the middle of the check is not passed over (B52 F1)" \
+        || bad "replica disk: attached in the middle of the check" "alerty: ${a:-<cisza>}"
+    a="$(HV_USB=FAIL hv_run)"
+    [[ "$a" == *"puli 'usb'"*PADLA* && "$a" == *"dysk repliki 'r' na "*": 99%"* ]] && ok "replica disk: an imported one whose probe failed still has its record (B52 F1)" \
+        || bad "replica disk: probe of an imported disk failed" "alerty: ${a:-<cisza>}"
     # Nothing known is nothing said, and never a shell error: no numbers, half of them, zero, text.
     rm -f "$hv_dir/media"/*; printf 'seen=1\n' > "$hv_dir/media/r.disk.1"; printf 'size=1000\n' > "$hv_dir/media/r.disk.2"
     hv_disk r 3 0 0; hv_disk r 4 1000 'x[$(touch pwned)]'; printf 'size=10\nalloc=10\n' > "$hv_dir/media/r.disk.7.new.12"
