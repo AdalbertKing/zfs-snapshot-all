@@ -35,7 +35,7 @@ export REPO_DIR="$REPO" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT="$W/alarm" WARN_SCR
 export GEN_CRON_LOCKFILE="$W/gc.lock"
 cat > "$W/path/crontab" <<E2
 #!/bin/bash
-[ "\${1:-}" = -u ] && shift 2
+if [ "\${1:-}" = -u ]; then [ "\$2" = root ] || { echo "no crontab for \$2" >&2; exit 1; }; shift 2; fi
 case "\${1:-}" in -l) [ -f "$W/tab" ] || { echo "no crontab for root" >&2; exit 1; }; cat "$W/tab" ;; -) cat > "$W/tab" ;; *) cat "\$1" > "$W/tab" ;; esac
 E2
 printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/alarms"\n' "$W" > "$W/alarm"
@@ -73,6 +73,7 @@ setup() {   # <options of both replicas>
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
 }
 switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
+on_new() { grep -qF "run-replicas --name=new --inner" "$W/tab"; }     # else the two would be the same module
 line() { grep -F "replica copy ($1)\"" "$W/tab" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
 run() { : > "$W/alarms"; : > "$W/cron.log"; /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
 # What a copy holds: read with the gate, which attaches the disk and puts it away again.
@@ -107,7 +108,7 @@ guid_of a; GA="$G"; guid_of b; GB="$G"
 [ -n "$GA" ] && [ -n "$GB" ] && [ "$GA" != "$GB" ] || { echo "refusing: the disks have no two GUIDs ($GA, $GB)"; exit 2; }
 
 rotation() {   # <type> <options> <what the first copy holds>
-    T="$1"; rm -f "$W"/keep.*; setup "$2" || return; switch new
+    T="$1"; rm -f "$W"/keep.*; setup "$2" || return; switch new; on_new || return
     snap automated_weekly_1 automated_weekly_2 automated_daily_1 automated_weekly_3
     turn a "first copy"; eq "$T: the first copy holds" "$3" "$(names new)"
     snap automated_daily_2; turn b "first copy"
@@ -124,7 +125,7 @@ if want own; then rotation own "\tvacuum = automated_daily:2 automated_weekly:2\
 if want both; then rotation both "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:2 automated_weekly:2\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "; fi
 
 if want faults; then
-T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n"; switch new
+T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n"; switch new; on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"; look; unplug; cp "$W/see.new" "$W/good"
 synced() { cat "$W/state/new.synced" 2>/dev/null | cksum; }; s0=$(synced)
 intact() {
