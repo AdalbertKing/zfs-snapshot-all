@@ -1282,3 +1282,7 @@ Słowo właściciela 30.12: „Tak, uruchom” (`--compare`, tylko odczyt, czter
 ## 2026-12-30 -- wydanie 1.0.85 (REV-20261230-B50)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 30.12 („Tak, zacznij”). APPROVED na `main`: B50 (#1857). Wydanie niesie poprawne liczenie datasetów po przecinku w liście zadań; nic z listy nie korzysta. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2026-12-30 -- moduł replik: typ domyślny, pełna taśma, pierwszy serwer; projekt A10
+
+1. Typ domyślny: „tryb domyślny ma być lustrem kolektora bez historii - czyli tylko stan bierzący, ale historia ma sie budowac od dnia uruchomienia”; główny cel repliki to szybka kopia danych ze zmniejszonym ryzykiem przepełnienia jej dysku. 2. Pełna taśma: kopia staje i alarmuje, nic nie jest kasowane („Tak”). 3. Pierwszy serwer z nowym modułem: labowy, produkcyjny właściciel wybierze później („tak”). Zlecony projekt bez kodu („Tak, napisz”): `docs/internal/designs/A10-replica-module.md`. Każdy krok kodu wymaga osobnego słowa.
