@@ -404,6 +404,29 @@ none
 cron_block_adopt_line "$ME" zfs-backup-host '/root/scripts/check-pool-capacity.sh'     '0 8 * * * /root/scripts/check-pool-capacity.sh 2>>/root/scripts/cron.log' '(host)'
 check "M5 with nothing present, the default is used" "1" "$(grep -c '^0 8 ' "$(tab)")"
 
+# ---- M6. deploy.sh: the capacity check moves from the old default 08:00 to 06:30 ---
+#
+# At 08:00 a warning missed the 07:00 digest and waited a day. Only the old default's exact
+# line moves, and only when the settings file names no time. The functions are deploy.sh's own.
+sed -n '/^_sched_cap=/,/^}/p; /^grep_q() {/p' "$REPO/deploy.sh" > "$TMPD/capline.fn"
+capline() (   # <settings file text> <crontab lines...> -> "moved|the capacity lines"
+    printf '%b' "$1" > "$TMPD/capline.ini"; shift
+    if [ "$#" -gt 0 ]; then seed "$@"; else none; fi
+    SETTINGS_FILE="$TMPD/capline.ini"; CRON_HOST_BLOCK=zfs-backup-host; CRON_HOST_TAIL='(host)'
+    CAPACITY_SCRIPT=/root/scripts/check-pool-capacity.sh
+    . "$TMPD/capline.fn"
+    capacity_line_install || echo "rc=$? $CRON_ERR"
+    printf '%s|%s' "$CAPACITY_MOVED" "$(grep check-pool-capacity "$(tab)" | sed 's/ \/root.*//' | tr '\n' ';')"
+)
+CL8='0 8 * * * /root/scripts/check-pool-capacity.sh 2>>/root/scripts/cron.log'
+check "M6a a fresh host gets 06:30" "0|30 6 * * *;" "$(capline '')"
+check "M6b the old default's line in the block moves to 06:30" "1|30 6 * * *;" \
+      "$(capline '' '# BEGIN zfs-backup-host (host)' "$CL8" '# END zfs-backup-host')"
+check "M6c ...a loose one too, once" "1|30 6 * * *;" "$(capline '' "$CL8")"
+check "M6d 08:00 named in the settings file stays" "0|0 8 * * *;" "$(capline '[capacity]\ncheck_time = 08:00\n' "$CL8")"
+check "M6e another hour stays" "0|0 9 * * *;" "$(capline '' "0 9 ${CL8#0 8 }")"
+check "M6f the operator's own spelling of 08:00 stays" "0|00 08 * * *;" "$(capline '' "00 08 ${CL8#0 8 }")"
+
 # ---- M2. a line already in the block keeps its place (#43) ------------------
 #
 # Lab pve9b 2026-11-26: every `deploy.sh --pair` printed "added digest /

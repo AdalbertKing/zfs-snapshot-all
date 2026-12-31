@@ -935,6 +935,47 @@ check "-G remote, ssh transport fails on the creation read (rc 255): rc 1, no de
       "1|0|auto_1 auto_2 auto_3 auto_4|1" "$(RS_SSH_FAIL=1 GFS_NOW=$RT rs_case rsbad root@shimhost: -H24 | cut -d'|' -f1-3,5)"
 rm -rf "$RSHIM"
 
+# --- #D15: a read dropped before the ssh version exchange is retried ------------
+# sshd past MaxStartups closes the connection with kex_exchange_identification. The shim
+# ssh fails the first D15_N calls whose command holds D15_ON, with D15_ERR (and D15_OUT
+# on stdout first); a shim sleep makes the waits free. "calls" counts the D15_ON calls.
+D15="$(mktemp -d)"
+cat > "$D15/ssh" <<SHIM
+#!/bin/bash
+cmd="\${!#}"
+case "\$cmd" in *"\$D15_ON"*)
+    echo x >> "$D15/calls"
+    if [ "\$(grep -c . "$D15/calls")" -le "\$D15_N" ]; then
+        [ -z "\${D15_OUT:-}" ] || printf '%s\n' "\$D15_OUT"
+        printf '%s\n' "\$D15_ERR" >&2; exit 255
+    fi ;;
+esac
+exec bash -c "\$cmd"
+SHIM
+printf '#!/bin/bash\necho s >> "%s/sleeps"\n' "$D15" > "$D15/sleep"
+chmod +x "$D15/ssh" "$D15/sleep"
+D15_KEX='kex_exchange_identification: read: Connection reset by peer'
+d15() {   # <dataset> <D15_ON> <D15_N> <D15_ERR> [D15_OUT] -> "rc|calls|sleeps|snapshots left|the reason is in the error"
+    local ds="$1" err rc; : > "$D15/calls"; : > "$D15/sleeps"
+    mkds "$ds"; mksnaps "$ds" auto_1 auto_2 auto_3
+    err=$(PATH="$D15:$PATH" D15_ON="$2" D15_N="$3" D15_ERR="$4" D15_OUT="${5:-}" \
+        "$DELSNAPS" "root@shimhost:$POOL/$ds" "auto_" -M1 2>&1 >/dev/null); rc=$?
+    printf '%s|%s|%s|%s|%s' "$rc" "$(grep -c . "$D15/calls")" "$(grep -c . "$D15/sleeps")" "$(snaps_of "$ds")" \
+        "$(printf '%s\n' "$err" | grep 'could not list snapshots' | grep -cF -- "it said: $4")"
+}
+D15_LIST="'-t' 'snapshot'"
+check "#D15 the listing is dropped once: retried, the prune is done" \
+      "0|2|1|auto_3|0" "$(d15 d15a "$D15_LIST" 1 "$D15_KEX")"
+check "#D15 dropped every time: 3 attempts, rc 1, nothing deleted, ssh's reason in the error" \
+      "1|3|2|auto_1 auto_2 auto_3|1" "$(d15 d15b "$D15_LIST" 9 "$D15_KEX")"
+check "#D15 a refused connection is not retried (control), its reason is in the error" \
+      "1|1|0|auto_1 auto_2 auto_3|1" "$(d15 d15c "$D15_LIST" 9 'ssh: connect to host shimhost port 22: Connection refused')"
+check "#D15 a connection reset half way through the listing is not retried: rc 1, nothing deleted" \
+      "1|1|0|auto_1 auto_2 auto_3|1" "$(d15 d15d "$D15_LIST" 9 'client_loop: send disconnect: Connection reset by peer' "$POOL/d15d@auto_1")"
+D15_R="$(d15 d15e "'destroy'" 1 "$D15_KEX")"
+check "#D15 a dropped destroy is not sent again: no wait, rc 1" "1|0" "$(printf '%s' "$D15_R" | cut -d'|' -f1,3)"
+rm -rf "$D15"
+
 # --- REV-20261104-186 F2/F3: unreadable creation time, failed -R walk ---------
 # A shim zfs first on PATH (the -G shim's shape) breaks ONE thing and passes the rest
 # to the real zfs, recording each destroy:

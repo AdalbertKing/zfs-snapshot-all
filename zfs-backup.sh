@@ -20605,7 +20605,7 @@ alerts.all_ok_mail|mon|enum:mon,tue,wed,thu,fri,sat,sun,daily,monthly,off|-|mail
 alerts.stats_days|7|int:1:90|-|ile dni statystyk biegów w mailu
 alerts.output_lines|8|int:0:200|cron|ile linii wyjścia nieudanego zadania w alercie
 capacity.threshold|90|int:50:99|-|% zajętości puli lub refquota, od którego jest ostrzeżenie
-capacity.check_time|08:00|time|host|o której sprawdzać zajętość pul
+capacity.check_time|06:30|time|host|o której sprawdzać zajętość pul
 capacity.guard|off|enum:off,on|-|bezpiecznik: powyżej progu kasuje najstarsze migawki rodzin z jawnego wzorca retencji (nigdy bazy, hold, najnowszej; przy niepewności nic)
 capacity.guard_at|89|int:50:99|-|% zajętości puli, od którego bezpiecznik czyści
 capacity.guard_target|85|int:40:98|-|do ilu % bezpiecznik czyści

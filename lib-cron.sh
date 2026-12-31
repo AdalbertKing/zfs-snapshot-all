@@ -1473,7 +1473,7 @@ settings_write_default() {   # <path> -> 0 written, 1 already there
 
 [capacity]
 #threshold = 90                # % of a pool or a refquota that raises a warning
-#check_time = 08:00
+#check_time = 06:30            # before digest_time, or a warning waits a day for its mail
 #guard = off                   # on: above guard_at % delete our oldest snapshots (finest tier first)
 #guard_at = 89
 #guard_target = 85             # stop below this %
