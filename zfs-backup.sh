@@ -11675,29 +11675,6 @@ replica_feed_warning() {   # <datasets of the relationship on this host, space-s
     done
 }
 
-# A replica that takes snapshots of its own and reads one of these copies starts
-# again after the relationship is deleted and created anew (W18). Said in the plan.
-replica_restart_warning() {   # <copies, space-separated>
-    local cfg cp rs n src p own
-    cfg="$(default_cron_config 2>/dev/null)"
-    [ -r "$cfg" ] || return 0
-    awk '/^\[replica:/{ if (n!="" && own) print n "\t" src
-                       n=$0; sub(/^\[replica:/,"",n); sub(/\]$/,"",n); src=""; own=1; next}
-         /^\[/{ if (n!="" && own) print n "\t" src; n=""; next }
-         n!="" && /^[ \t]*source[ \t]*=/ { s=$0; sub(/^[^=]*=[ \t]*/,"",s); src=s }
-         n!="" && /^[ \t]*passive[ \t]*=[ \t]*(yes|1|true)/ { own=0 }
-         END { if (n!="" && own) print n "\t" src }' "$cfg" | while IFS=$'\t' read -r rs src; do
-        for p in ${src//,/ }; do
-            for cp in $1; do
-                case "$cp" in "$p"|"$p"/*)
-                    echo "  !  replica '$rs' (own snapshots) reads from this copy -- after the relation is created again it will start from a FULL copy (F6 -> e -> Start over on this disk)"
-                    continue 3 ;;
-                esac
-            done
-        done
-    done
-}
-
 cmd_remove_replica() {
     local name="" config="" do_install=0 assume_yes=0 ask=0 a _ans
     for a in "$@"; do
@@ -11742,16 +11719,12 @@ cmd_remove_replica() {
     config_has_job_sections "$cand" || empties_schedule=1
     # U169/U178 (owner 2026-11-09): the gate keeps state files per replica name; they go
     # with the section. A copy running now is said, not stopped: it finishes and exports.
-    local _rdst _rpool _gate="$SCRIPT_DIR/zfs-media-gate.sh" _rrun=""
+    local _rdst _rpool _gate="$SCRIPT_DIR/zfs-media-gate.sh"
     _rdst=$(awk -v want="[replica:$name]" '
         $0 == want { in_s=1; next }  in_s && /^[[]/ { exit }
         in_s { k=$1; sub(/=.*/, "", k); gsub(/[ \t]/, "", k); if (k == "dst") { v=$0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t\r]+$/, "", v); print v; exit } }
     ' "$config")
     _rpool="${_rdst%%/*}"
-    if [ -n "$_rpool" ] && [ -x "$_gate" ]; then
-        _rrun=$("$_gate" running "$_rpool" "$name" 2>&1) || _rrun=""
-    fi
-
     if [ "$empties_schedule" -eq 1 ]; then
         echo
         echo "'$name' is the LAST job in $config."
@@ -19285,7 +19258,6 @@ cmd_delete_relation() {
             printf '%s\n' "$left"
         fi
     fi
-    replica_restart_warning "$copies"
     # #157: the datasets this relationship snapshots here -- a local one's sources, every one's copies.
     local _fsrc=""
     if [ "${RUX_MODE:-}" = local ]; then

@@ -6909,7 +6909,8 @@ resolvers=$(grep -c '^\s*cron_context_resolve [a-z]' "$ZFSBACKUP")
 # assert_cron_config_matches_installed, then a gen-cron-validated candidate.
 # 20/33 since 2026-12-30 (A10): replica-module -- a WRITER (`module` into one [replica:] section),
 # aimed like add-replica (policy adopt).
-if [ "$writers" -eq 20 ] && [ "$resolvers" -eq 33 ]; then
+# 19/32 since 2026-12-31 (A10, R5): replica-module is removed, with its one write and one resolve.
+if [ "$writers" -eq 19 ] && [ "$resolvers" -eq 32 ]; then
     ok "63g: all six config writers resolve through cron_context_resolve"
 else
     bad "63g: all six config writers resolve through cron_context_resolve" \
