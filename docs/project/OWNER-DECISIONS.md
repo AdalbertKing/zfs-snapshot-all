@@ -1314,3 +1314,11 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2026-12-30 -- A10: próby przed krokiem R3, spóźniony dysk (#M3)
 
 „Tak, zacznij” (próba w labie: start po włożeniu dysku i kilka źródeł naraz) i „Tak, dołóż” (spóźniony dysk ze źródłem z replikacji Proxmoxa). Tylko lab, bez zmian w pakiecie i na serwerach. Krok R3 nadal bez słowa właściciela.
+
+## 2026-12-31 -- A10, krok R3: jedna replika produkcyjna na nowym module
+
+Słowa właściciela 31.12: zgoda na wskazany serwer (nazwa firmy pominięta), „Tak, pokaż podgląd”; przełączenie uruchomił sam („Uruchomiłem”), potem „wymuś kopię ręcznie”. Jedna replika wymienna, jedno źródło. Pierwsza kopia na nowym module: ręczna, rc 0, przyrost. Ocena po dwóch wymianach dysku; powrót jednym poleceniem `replica-module NAZWA old --install --yes`.
+
+## 2026-12-31 -- paczka 1.0.88 i przygotowanie kroku R5, bez włączania
+
+„Chce maksymalnie docisnac kod w starym roku, bo w nowym bede miał mniejsze limity w Claude” i „Tak, zacznij oba” na pytanie: „Zacząć dziś małą paczkę 1.0.88 i przygotowanie dalszej części modułu replik, bez włączania?”. Paczka: sprawdzanie pojemności o 06:30 i ponowienie odczytu po odrzuconym połączeniu (#D15, tylko odczyty). Moduł replik: brakujące próby w labie, kreator z 8 ustawieniami, usunięcie starego modułu, wszystko na boku; do pakietu dopiero po ocenie R3 i na osobne słowo. Taśma (R4), lista zadań dla strażników (A9 1b) i cisza po defragmentacji: nie teraz.
