@@ -959,7 +959,7 @@ d15() {   # <dataset> <D15_ON> <D15_N> <D15_ERR> [D15_OUT] -> "rc|calls|sleeps|s
     local ds="$1" err rc; : > "$D15/calls"; : > "$D15/sleeps"
     mkds "$ds"; mksnaps "$ds" auto_1 auto_2 auto_3
     err=$(PATH="$D15:$PATH" D15_ON="$2" D15_N="$3" D15_ERR="$4" D15_OUT="${5:-}" \
-        "$DELSNAPS" "root@shimhost:$POOL/$ds" "auto_" -M1 2>&1 >/dev/null); rc=$?
+        "$DELSNAPS" "root@shimhost:$POOL/$ds" "auto_" "-M${D15_KEEP:-1}" 2>&1 >/dev/null); rc=$?
     printf '%s|%s|%s|%s|%s' "$rc" "$(grep -c . "$D15/calls")" "$(grep -c . "$D15/sleeps")" "$(snaps_of "$ds")" \
         "$(printf '%s\n' "$err" | grep 'could not list snapshots' | grep -cF -- "it said: $4")"
 }
@@ -972,6 +972,9 @@ check "#D15 a refused connection is not retried (control), its reason is in the 
       "1|1|0|auto_1 auto_2 auto_3|1" "$(d15 d15c "$D15_LIST" 9 'ssh: connect to host shimhost port 22: Connection refused')"
 check "#D15 a connection reset half way through the listing is not retried: rc 1, nothing deleted" \
       "1|1|0|auto_1 auto_2 auto_3|1" "$(d15 d15d "$D15_LIST" 9 'client_loop: send disconnect: Connection reset by peer' "$POOL/d15d@auto_1")"
+# Part of a listing must never stand before a second listing (REV-20261231-B53 F1).
+check "#D15 dropped once with part of the listing printed: not retried, rc 1, the two newest stay" \
+      "1|1|0|auto_1 auto_2 auto_3|1" "$(D15_KEEP=2 d15 d15f "$D15_LIST" 1 "$D15_KEX" "$POOL/d15f@auto_1"$'\n'"$POOL/d15f@auto_2")"
 D15_R="$(d15 d15e "'destroy'" 1 "$D15_KEX")"
 check "#D15 a dropped destroy is not sent again: no wait, rc 1" "1|0" "$(printf '%s' "$D15_R" | cut -d'|' -f1,3)"
 rm -rf "$D15"

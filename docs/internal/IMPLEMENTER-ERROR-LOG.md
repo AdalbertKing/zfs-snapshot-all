@@ -2456,6 +2456,15 @@ decisions. A change to a relationship's tiers goes onto its config (`set-tiers`)
 template. An Owner order done only in part is reported as partly done, with what is left.
 Fixed in A-B62..A-B66 (#1494-#1498).
 
+### E202 — "nothing was printed" stood in a comment, not in the condition (2026-12-31, R23.1, R3; 1.0.88 round 1)
+
+- **Genesis.** A read of snapshots over ssh was repeated after one error text. A half-printed listing with that text was
+  followed by the whole one; the prune counts lines, so it took one of the two newest snapshots.
+- **Cause.** I wrote that such a drop comes before any output, and tested a half listing only with another text. The path map
+  said "never followed by a second one"; no line of code did that.
+- **Rule.** A repeated read holds the attempt's output until it ends, and is repeated only when that is empty. The test gives
+  the retried error together with half an output.
+
 ### E201 — a check of membership written as a match of text (2026-12-30, R12; B51 round 3)
 
 - **Genesis.** The switch asked "is this config in the list the pruner reads?" with `case "$config" in $GLOB)`; the pruner

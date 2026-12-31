@@ -400,17 +400,21 @@ run_zfs() {
             *) ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost" "$cmd"; return ;;
         esac
         # #D15: sshd past MaxStartups drops a connection before the version exchange. Only that drop is
-        # retried, for reads, at most twice: ssh had not reached the command yet, so nothing was printed.
-        # "Connection reset" alone is not enough here: it can also end a listing half way.
-        local err rc try=1
+        # retried, for reads, at most twice: ssh had not reached the command yet.
+        # An attempt is held until it ends and repeated only if it printed nothing: a listing is one attempt's.
+        local out err ef rc try=1
+        ef=$(mktemp) || return 1
         while :; do
             rc=0
-            { err=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost" "$cmd" 2>&1 1>&3 3>&-); } 3>&1 || rc=$?
-            [ "$rc" -eq 255 ] && [ "$try" -lt 3 ] || break
+            out=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost" "$cmd" 2>"$ef") || rc=$?
+            err=$(cat "$ef")
+            [ "$rc" -eq 255 ] && [ -z "$out" ] && [ "$try" -lt 3 ] || break
             case "$err" in *kex_exchange_identification*|*ssh_exchange_identification*) ;; *) break ;; esac
             sleep $(( try * 3 + RANDOM % 4 ))
             try=$((try + 1))
         done
+        rm -f "$ef"
+        [ -z "$out" ] || printf '%s\n' "$out"
         [ -z "$err" ] || printf '%s\n' "$err" >&2
         return "$rc"
     else
