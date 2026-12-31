@@ -285,32 +285,10 @@ if [ "$_tree" = 1 ] && [ -d "$PVE_NODES" ] && [ -n "$want" ]; then
     fi
 fi
 
-# replicas_on_new_module: does any config of this host hand a replica to the new module (A10)?
-# rc 0 = none, 1 = at least one, 2 = not known. Only a config that was read says "none"; a missing
-# directory says it only on a host that never used that module (the file replica-module). The same
-# text is in zfs-job.sh and delsnaps.sh, each of which runs without the other (test/replica).
-replicas_on_new_module() {
-    local g="${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}" f rc
-    if [ ! -e "${g%/*}" ]; then
-        [ ! -L "${g%/*}" ] && [ ! -e "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/replica-module" ] && return 0
-        return 2
-    fi
-    [ -r "${g%/*}" ] && [ -x "${g%/*}" ] || return 2
-    for f in $g; do
-        [ -e "$f" ] || [ -L "$f" ] || continue
-        grep -E '^[[:space:]]*module[[:space:]]*=[[:space:]]*new' "$f" >/dev/null 2>&1; rc=$?
-        [ "$rc" -ne 0 ] || return 1
-        [ "$rc" -eq 1 ] || return 2
-    done
-    return 0
-}
-
-# A replica's job (design A10, B51). A job of either module holds its label's lock shared for as
-# long as it runs; a switch, an edit or a removal (zfs-backup.sh) holds it exclusive. An old line
-# carries its whole command, so it can start long after the config changed. On a host where a
-# replica is, or ever was, on the new module (replica-module leaves the empty file of that name)
-# it runs only if the config installed for this account renders this very command now, for a
-# replica on the old module. The short line (run-replicas) reads the config itself.
+# A replica's job (design A10, B51) holds its label's lock shared for as long as it runs; an edit or
+# a removal (zfs-backup.sh) holds it exclusive. The one line a replica has is the short one, which
+# reads the config itself; a line carrying its whole command is from an older version, and what it would
+# do is not known to match the config any more.
 replica_stop=""
 case "$LABEL" in *"replica copy ("*")")
     _rl="${LABEL#*replica copy \(}"; _rl="${_rl%)}"
@@ -319,18 +297,12 @@ case "$LABEL" in *"replica copy ("*")")
     { mkdir -p "$_rd" && { [ -e "$_rk" ] || ( umask 022; : >> "$_rk" ); }; } 2>/dev/null
     _rheld=0
     if { exec {_rf}<"$_rk"; } 2>/dev/null; then
-        if flock -s -n "$_rf"; then _rheld=1; else replica_stop="75 this replica is being switched, edited or removed now -- skipped"; fi
+        if flock -s -n "$_rf"; then _rheld=1; else replica_stop="75 this replica is being edited or removed now -- skipped"; fi
     fi
-    if [ -z "$replica_stop" ]; then
-        _rn=1; [ -e "$_rd/replica-module" ] || { replicas_on_new_module; _rn=$?; }
-        if [ "$_rn" -eq 2 ]; then
-            replica_stop="2 the configs of this host cannot be read, so it is not known whether this replica is on the new module"
-        elif [ "$_rn" -eq 1 ] && [ "$_rheld" -eq 0 ]; then
-            replica_stop="2 cannot open $_rk, so a change of this replica cannot be excluded"
-        elif [ "$_rn" -eq 1 ] && [ "${2:-}" != run-replicas ]; then
-            _rm=$(bash "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/zfs-backup.sh" run-replicas --line-ok "$LABEL" "$@" 2>&1); _rn=$?
-            [ "$_rn" -eq 0 ] || replica_stop="$([ "$_rn" -eq 1 ] && echo 1 || echo 2) ${_rm##*$'\n'}"
-        fi
+    if [ -n "$replica_stop" ]; then :
+    elif [ "$_rheld" -eq 0 ]; then replica_stop="2 cannot open $_rk, so a change of this replica cannot be excluded"
+    elif [ "${2:-}" != run-replicas ]; then
+        replica_stop="1 this crontab line is from an older version and carries the whole command. Save the replica again (its window, or zfs-backup.sh add-replica NAME --install) to get the current line"
     fi ;;
 esac
 

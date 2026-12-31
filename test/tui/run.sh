@@ -6489,7 +6489,7 @@ RPOUT=$(rp_run "0${T}usb2
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb2 .* --passive .*--first-copy=second-oldest .*--install' "$RP/zb.log" \
    && ! grep -q 'first-copy=newest' "$RP/zb.log" \
    && grep -qF 'od drugiej najstarszej w każdym datasecie' "$RP/wt.log" \
-   && grep -qF 'od drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)' "$RP/wt.log" \
+   && grep -qF 'Lustro z historią -- od drugiej najstarszej migawki każdego datasetu' "$RP/wt.log" \
    && ! grep -qE 'z pełną historią|cała historia' "$RP/wt.log"; then   # #254
     ok "replica B17: 'z pelna historia' daje --passive --first-copy=second-oldest, plan mowi o najstarszej"
 else
@@ -6568,9 +6568,10 @@ else
     bad "replica: raw dla zaszyfrowanego zrodla" "$RPOUT" "$(cat "$RP/zb.log")" "$(grep -F 'Szyfrowane' "$RP/wt.log" | head -1 | cut -c1-200)" "$(cat "$RP/err")"
 fi
 # (1f) REV-20261127-B02 F1: plan obiecuje to, co robia flagi. Kopia kolektora (--passive) =
-#      migawki od pierwszej kopii (pierwsza kopia od najnowszej, G1 1.0.32), a "najnowsza w kazdym
-#      biegu" (--passive --history=newest = -e -M -i) przenosi tylko najnowsza, ale skopiowane
-#      wczesniej punkty zostaja, poki kolektor je trzyma -- to NIE jest "jedna migawka na dysku".
+#      migawki od pierwszej kopii (pierwsza kopia od najnowszej, G1 1.0.32). A10: "najnowsza w kazdym
+#      biegu" nie jest juz wyborem, ale replika, ktora ma history = newest, zachowuje je przy zmianie,
+#      gdy wybrano ten sam typ (--passive --history=newest = -e -M -i); progi ostrzegania z configu
+#      tez wracaja do add-replica (--replace inaczej by je zgubil).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb2f
 0${T}collector
@@ -6583,23 +6584,21 @@ RPOUT=$(rp_run "0${T}usb2f
 " RP_TREE='goto:hdd/backups,space,enter')
 F1C_ZB="$(cat "$RP/zb.log")"; F1C_WT="$(cat "$RP/wt.log")"
 rm -f "$RP/rules"
-RPOUT=$(rp_run "0${T}usb2g
-0${T}newest
-0${T}removable
-0${T}repl
-0${T}0 22 * * 5
+RPOUT=$(rp_run "0${T}dysk
+0${T}collector
+0${T}zapisz
 0${T}
-0${T}
-0${T}
-" RP_TREE='goto:hdd/backups,space,enter')
+" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb2g","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","history":"newest","monitor_warn":"7d","monitor_crit":"10d"}]}' RP_NAME=usb2g)
 F1N_ZB="$(cat "$RP/zb.log")"; F1N_WT="$(cat "$RP/wt.log")"
 if printf '%s\n' "$F1C_ZB" | grep -q '^add-replica usb2f .* --passive .*--install --yes$' && ! printf '%s' "$F1C_ZB" | grep -q -- '--history=' \
    && has "$F1C_WT" 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma' && has "$F1C_WT" 'Historia:   od pierwszej kopii' \
    && printf '%s\n' "$F1N_ZB" | grep -q '^add-replica usb2g .* --passive .*--history=newest .*--install --yes$' \
    && has "$F1N_WT" 'najnowsza migawka kolektora z każdego biegu; starsze -- póki kolektor je trzyma' \
    && has "$F1N_WT" 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)' \
-   && ! printf '%s%s' "$F1C_WT" "$F1N_WT" | grep -qE 'cała historia|sam aktualny stan|tylko najnowsza migawka kolektora \(sam'; then
-    ok "replica F1: kopia kolektora -> --passive, plan 'od pierwszej kopii'; najnowsza w kazdym biegu -> --passive --history=newest, plan 'starsze -- poki kolektor je trzyma'; bez 'cala historia' i 'sam aktualny stan'"
+   && ! printf '%s%s' "$F1C_WT" "$F1N_WT" | grep -qE 'cała historia|sam aktualny stan|tylko najnowsza migawka kolektora \(sam' \
+   && printf '%s\n' "$F1N_ZB" | grep -q '^add-replica usb2g .*--monitor-warn=7d --monitor-crit=10d .*--install --yes$' \
+   && has "$F1N_WT" 'Ostrzeżenie: po 7d bez kopii, krytyczny po 10d'; then
+    ok "replica F1: lustro -> --passive, plan 'od pierwszej kopii'; zmiana repliki z history = newest i tym samym typem zachowuje --history=newest i progi ostrzegania"
 else
     bad "replica F1: flagi i obietnice planu" "$F1C_ZB" "$F1N_ZB" "$(printf '%s\n' "$F1C_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)" "$(printf '%s\n' "$F1N_WT" | grep -E 'Na dysku|Historia' | tail -3 | cut -c1-200)"
 fi
@@ -6644,7 +6643,7 @@ if printf '%s\n' "$V42_ZB" | grep -qF -- "--passive --exclude-family=$V42_XF --v
 else
     bad "odkurzacz: wariant Rok" "$V42_ZB" "$(cat "$RP/err")"
 fi
-if has "$V42_WT" 'odkurzacz -- 10 dobowych, 8 tygodniowych, 12 miesięcznych' \
+if has "$V42_WT" 'własna historia -- 10 dobowych, 8 tygodniowych, 12 miesięcznych' \
    && has "$V42_WT" 'Historia:   pierwsza kopia = najnowsza migawka, potem wszystkie' \
    && has "$V42_WT" 'automated_hourly, automated_yearly.' \
    && has "$V42_WT" '--default-item ~ 0 4 * * * ~'; then
@@ -6740,10 +6739,11 @@ if has "$F1P_WT" 'UWAGA pvesr: hdd/backups/192.168.28.96/hdd/vm -- cel replikacj
 else
     bad "replica #62: ostrzezenie pvesr w planie" "$(printf '%s\n' "$F1P_WT" | grep -F 'pvesr' | head -2 | cut -c1-250)" "$(cat "$RP/err")"
 fi
-# (3): "tylko po wlozeniu" nie pyta o B, regula i tak zakladana; bez --on-insert w komendzie
+# (3): "tylko po wlozeniu" nie pyta o B, regula i tak zakladana; bez --on-insert w komendzie.
+#      A10: nowa replika domyslnie = pasywne lustro (takze gdy zrodlo nie obejmuje kopii relacji),
+#      bez okna o dniach do ostrzezenia; plan mowi, ze bez progu nie ostrzega.
 RPOUT=$(rp_run "0${T}usb3
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}on-insert
@@ -6751,11 +6751,12 @@ RPOUT=$(rp_run "0${T}usb3
 0${T}
 0${T}
 " RP_TREE='goto:hdd/data,space,enter'); RPRC=$?
-if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --replace --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --keep=12 --media-guid=4242 --install --yes$' "$RP/zb.log" \
-   && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ keep ~' \
+if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb3 --replace --source=hdd/data --dst=repl/replica --schedule=on-insert --removable --recursive=yes --passive --exclude-family=__replicate_,vzdump,__migration__ --first-copy=newest --media-guid=4242 --install --yes$' "$RP/zb.log" \
+   && grep -F '3/6 co ma być na dysku' "$RP/wt.log" | grep -qF -- '--default-item ~ collector ~' \
    && ! grep -qF 'także po podłączeniu' "$RP/wt.log" && grep -q '^install-media-trigger --install$' "$RP/zb.log" \
+   && ! grep -qF 'Po ilu dniach bez kopii' "$RP/wt.log" && grep -qF 'ostrzega dopiero z progiem wpisanym w configu' "$RP/wt.log" \
    && grep -qF 'Pierwsza kopia ruszy opóźniona po podłączeniu dysku.' "$RP/wt.log"; then
-    ok "replica: oryginal -> domyslnie wlasne migawki; 'tylko po wlozeniu' nie pyta o B, regula i tak zakladana"
+    ok "replica: nowa replika domyslnie = pasywne lustro; 'tylko po wlozeniu' nie pyta o B ani o dni ostrzezenia, regula i tak zakladana"
 else
     bad "replica: kreator, on-insert" "rc=$RPRC" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -5 "$RP/wt.log" | cut -c1-300)"
 fi
@@ -6765,8 +6766,7 @@ fi
 #      "skoro mozemy wlaczac, chcemy moc wylaczyc").
 printf '# Managed by zfs-backup.sh install-media-trigger\nRUN+="x --collect run-replicas --on-insert --config=y"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -6784,8 +6784,7 @@ fi
 # Wlasciciel 2026-10-23 (jedna replika na godzine): nowa replika domyslnie "codziennie w nocy,
 # o wolnej godzinie" -- kreator podaje --schedule=auto, godzine wybiera add-replica.
 RPOUT=$(rp_run "0${T}usb5
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}auto
@@ -6811,8 +6810,7 @@ fi
 #       plan ja ODNAWIA i install-media-trigger idzie po instalacji.
 printf '# Managed by zfs-backup.sh install-media-trigger\nRUN+="x run-replicas --config=y"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -6832,8 +6830,7 @@ fi
 #       Fixture ma --collect, wiec odnowienie wymusza tu sam ukosnik.
 printf '# Managed by zfs-backup.sh install-media-trigger \\ comment\nACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", \\  RUN+="x --collect run-replicas --on-insert --device=%%k"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -6851,8 +6848,7 @@ fi
 #       Tez "stara": plan ja ODNAWIA.
 printf '# Managed by zfs-backup.sh install-media-trigger\nACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="zfs_member", RUN+="x --no-block run-replicas --on-insert --device=%%k"\n' > "$RP/rules"
 RPOUT=$(rp_run "0${T}usb4
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -6870,8 +6866,7 @@ fi
 #     prepare-media trafia do --media-guid.
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb5
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}__prep__
 0${T}/dev/disk/by-id/usb-C
@@ -6897,8 +6892,7 @@ fi
 # (jedynym dyskiem na liscie byl nosnik usb9 -- jeden Enter od wyczyszczenia cudzej repliki).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb6
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}__prep__
 " RP_TREE='goto:hdd/data,space,enter' 'RP_DISKS=/dev/disk/by-id/usb-D\t4G\tQEMU\tUSB-D\tzfs:sejfpula\n/dev/disk/by-id/usb-E\t4G\tQEMU\tUSB-E\tzfs:staraobca\n' \
@@ -6914,8 +6908,7 @@ fi
 #     w koszyku repliki nie ma pozycji "Sposob" (zawsze -R).
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}usb6
-0${T}keep
-0${T}12
+0${T}collector
 0${T}removable
 0${T}repl
 0${T}0 22 * * *
@@ -6940,7 +6933,7 @@ RPOUT=$(rp_run "0${T}zrodla
 0${T}repl
 0${T}zapisz
 0${T}
-" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb7","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":["^hdd/data/mail$"],"media_guids":"","on_insert":"no"}]}' RP_NAME=usb7)
+" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb7","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":["^hdd/data/mail$"],"media_guids":"","on_insert":"no"}]}' RP_NAME=usb7)
 if grep -q '^add-replica usb7 --replace --source=hdd/data .*--exclude-child=^hdd/data/mail\$ .*--media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
    && ! grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Sformatuj nowy nośnik' && grep -F ': nośnik ~' "$RP/wt.log" | grep -qF 'Dodaj dysk (nowy zostanie sformatowany)'; then
     ok "replica: zmiana repliki -- koszyk z jej zrodel i wyjatkow; obecny dysk dostaje ID; zamiast 'Sformatuj nowy' jest 'Dodaj kolejny dysk'"
@@ -6958,7 +6951,7 @@ RPOUT=$(rp_run "0${T}nosnik
 0${T}
 0${T}zapisz
 0${T}
-" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb8","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb8)
+" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb8","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb8)
 if grep -q '^prepare-media repl /dev/disk/by-id/usb-C --base=replica --yes$' "$RP/zb.log" \
    && grep -q '^add-replica usb8 --replace --source=hdd/data --dst=repl/replica .*--media-guid=4242,777 --on-insert=no --install --yes$' "$RP/zb.log"; then
     ok "replica: 'Dodaj kolejny dysk' -- ta sama pula i baza bez pytan, ID dopisane (4242,777), obecny dysk zostaje"
@@ -6974,7 +6967,7 @@ RPOUT=$(rp_run "0${T}nosnik
 0${T}repl
 0${T}zapisz
 0${T}
-" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb9","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,777","on_insert":"no"}]}' RP_NAME=usb9)
+" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb9","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242,777","on_insert":"no"}]}' RP_NAME=usb9)
 RP9="$(grep -F ': nośnik ~' "$RP/wt.log" | head -1)"
 if grep -q '^add-replica usb9 .*--media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" && has "$RP9" 'Usuń dysk z repliki'; then
     ok "replica: W12 'Usuń dysk z repliki' -- 777 wypada (--media-guid=4242), dane zostaja"
@@ -6992,65 +6985,28 @@ RPOUT=$(rp_run "0${T}nosnik
 0${T}
 0${T}zapisz
 0${T}
-" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb10","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"","on_insert":"no"}]}' RP_NAME=usb10)
+" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb10","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"","on_insert":"no"}]}' RP_NAME=usb10)
 RP10="$(grep -F ': nośnik ~' "$RP/wt.log" | head -1)"
 if grep -q '^add-replica usb10 .*--media-guid=4242,777 --on-insert=no --install --yes$' "$RP/zb.log" && ! has "$RP10" 'Usuń dysk z repliki'; then
     ok "replica: W11 'Dodaj dysk' w replice bez zapisanych ID -- obecny dysk (4242) dopisany przed nowym (777); przy jednym dysku nie ma 'Usuń dysk'"
 else
     bad "replica: dodaj dysk bez ID" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-250)"
 fi
-# (11) W18: "Tylko stan na chwile kopii" + "Trzymaj N ostatnich" = --keep=12 (wlasna
-#      historia dysku, bez lustra); plan mowi "12 ostatnich kopii".
-RPOUT=$(rp_run "0${T}dysk
-0${T}keep
-0${T}12
+# (11) A10: replika z wlasnymi migawkami (prefix, keep) -- "Zapisz zmiany" nie zapisuje jej po
+#      cichu bez keep: najpierw okno "co ma byc na dysku" (kursor na lustrze, mowi, ze tego typu
+#      juz nie ma), potem karta i plan jak dla nowego lustra: --passive, bez --prefix i --keep.
+RPOUT=$(rp_run "0${T}zapisz
+0${T}collector
 0${T}zapisz
 0${T}
-" RP_TREE=enter 'RP_REPS={"replicas":[{"name":"usb11","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 1 * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb11)
-if grep -q '^add-replica usb11 .*--keep=12 .*--install --yes$' "$RP/zb.log" && grep -qF '12 ostatnich kopii' "$RP/wt.log"; then
-    ok "replica: W18 'Trzymaj N ostatnich kopii' -> --keep=12, plan mowi o wlasnej historii dysku"
+" 'RP_REPS={"replicas":[{"name":"usb11","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 1 * *","media":"removable","recursive":"yes","prefix":"replica_","keep":"12","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb11)
+RP11W="$(grep -F 'co ma być na dysku' "$RP/wt.log" | head -1)"
+if grep -q '^add-replica usb11 .*--passive --exclude-family=__replicate_,vzdump,__migration__ --first-copy=newest .*--install --yes$' "$RP/zb.log" \
+   && ! grep -q -e '--keep=' -e '--prefix=' -e '--history=' "$RP/zb.log" \
+   && has "$RP11W" 'Tego typu repliki już nie ma' && has "$RP11W" '--default-item ~ collector ~'; then
+    ok "replica A10: zmiana repliki aktywnej -> okno typu z uwaga, zapis jako pasywne lustro bez prefix/keep"
 else
-    bad "replica: keep N (W18)" "$RPOUT" "$(cat "$RP/zb.log")" "$(tail -4 "$RP/wt.log" | cut -c1-250)"
-fi
-# (12) Ustawienia kopiowania repliki (wlasciciel 2026-10-12): "Zmien replike" -> "Ustawienia
-#      silnika" -> Historia: tylko roznica, Na dysku: 6 ostatnich -> plan -> Uruchom; reszta
-#      repliki (zrodla, nosnik, harmonogram, ID dysku) bez zmian. Kontrola: wczesniej zapisana
-#      history przechodzi tez przez zwykly kreator (nie ginie).
-RPOUT=$(rp_run "0${T}silnik
-0${T}hist
-0${T}newest
-0${T}disk
-0${T}keep
-0${T}6
-0${T}__done__
-0${T}zapisz
-0${T}
-" 'RP_REPS={"replicas":[{"name":"usb12","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":["^hdd/data/mail$"],"media_guids":"4242","on_insert":"no","history":"all"}]}' RP_NAME=usb12)
-RP12="$(grep -F 'Ustawienia kopiowania: replika usb12' "$RP/wt.log" | head -1)"
-# X10 (2026-10-14): wybor "6 ostatnich" kasuje wczesniejsze "tylko roznica" (sprzeczne) --
-# do add-replica nie idzie --history, wiersz Historia znika, plan mowi, co naprawde idzie.
-RPLAST="$(grep -F 'Ustawienia kopiowania: replika usb12' "$RP/wt.log" | tail -1)"
-if grep -q '^add-replica usb12 --replace --source=hdd/data --dst=repl/replica --schedule=0 22 \* \* \* --removable --recursive=yes --exclude-child=^hdd/data/mail\$ .*--keep=6 --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log"    && ! grep -q -- '--history=' "$RP/zb.log" && has "$RP12" 'Historia' && has "$RP12" '(wbudowane)' && ! has "$RP12" 'Kompresja'    && ! has "$RPLAST" 'Historia ' && has "$RPLAST" '6 ostatnich migawek replica_' && grep -qF 'Historia:   tylko najnowsza migawka replica_' "$RP/wt.log"; then
-    ok "replica: Ustawienia kopiowania -- 'na dysku' 6 ostatnich zmienione, reszta bez zmian; X10: przy N ostatnich bez wyboru Historii (sprzeczne), plan mowi co idzie"
-else
-    bad "replica: ustawienia silnika" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP12" | cut -c1-300)" "$(cat "$RP/err")"
-fi
-# (12b) REV-20261127-B02 F1 r2: okno "Migawki" w Ustawieniach kopiowania obiecuje to samo co
-#       kreator -- kopia kolektora = migawki od pierwszej kopii, poki kolektor je trzyma; nie
-#       "cala historia". Wybor passive daje --passive.
-RPOUT=$(rp_run "0${T}silnik
-0${T}mig
-0${T}passive
-0${T}__done__
-0${T}zapisz
-0${T}
-" 'RP_REPS={"replicas":[{"name":"usb12","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","media_guids":"4242","on_insert":"no","history":"all"}]}' RP_NAME=usb12)
-RP12M="$(grep -F -- '--title ~ Migawki ~' "$RP/wt.log" | head -1)"
-if has "$RP12M" 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma' && ! has "$RP12M" 'Cała historia' \
-   && grep -q '^add-replica usb12 .*--passive' "$RP/zb.log"; then
-    ok "replica F1 r2: okno Migawki -- 'Kopia kolektora -- migawki od pierwszej kopii, poki kolektor je trzyma', bez 'Cala historia'; wybor daje --passive"
-else
-    bad "replica F1 r2: okno Migawki" "$(printf '%s' "$RP12M" | cut -c1-300)" "$(cat "$RP/zb.log")" "$(cat "$RP/err")"
+    bad "replica A10: zmiana repliki aktywnej" "$RPOUT" "$(cat "$RP/zb.log")" "$(printf '%s' "$RP11W" | cut -c1-400)" "$(cat "$RP/err")"
 fi
 # (13) U8 (właściciel 2026-10-18): zmiana repliki = JEDNA LISTA z obecnymi wartościami.
 #      "[ ] Po włożeniu dysku" przełącza się od razu (bez okna), "Zapisz zmiany" = plan i
@@ -7059,7 +7015,7 @@ rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}onins
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb13","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13)
+" 'RP_REPS={"replicas":[{"name":"usb13","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13)
 RP13="$(grep -F 'Edycja: usb13' "$RP/wt.log" | grep -F -e '--menu' | head -1)"
 RP13B="$(grep -F 'Edycja: usb13' "$RP/wt.log" | grep -F -e '--menu' | sed -n 2p)"
 if grep -q '^add-replica usb13 --replace --source=hdd/data --dst=repl/replica .*--media-guid=4242 --on-insert=yes --install --yes$' "$RP/zb.log" \
@@ -7085,10 +7041,10 @@ fi
 # bez karty i bez innych krokow; zapis niesie pozostale ID. Kontrola: jeden dysk -- odmowa, nic.
 RPOUT=$(rp_run "0${T}4242
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb13d","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13d DISK_DO=del)
+" 'RP_REPS={"replicas":[{"name":"usb13d","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13d DISK_DO=del)
 RP13D="$(cat "$RP/wt.log")"; RP13DZ="$(cat "$RP/zb.log")"
 RPOUT=$(rp_run "0${T}
-" 'RP_REPS={"replicas":[{"name":"usb13e","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13e DISK_DO=del)
+" 'RP_REPS={"replicas":[{"name":"usb13e","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb13e DISK_DO=del)
 if printf '%s\n' "$RP13DZ" | grep -q '^add-replica usb13d --replace .*--media-guid=5555 .*--install --yes$' \
    && has "$RP13D" 'Replika usb13d -- usuń dysk' && ! has "$RP13D" 'Edycja: usb13d' \
    && has "$(cat "$RP/wt.log")" 'ostatniego się nie usuwa' && ! grep -q '^add-replica' "$RP/zb.log"; then
@@ -7102,7 +7058,7 @@ fi
 RPOUT=$(rp_run "1${T}
 1${T}
 1${T}
-" 'RP_REPS={"replicas":[{"name":"usb13o","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13o DISK_DO=add \
+" 'RP_REPS={"replicas":[{"name":"usb13o","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242,5555","on_insert":"no"}]}' RP_NAME=usb13o DISK_DO=add \
   'RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\trepl=4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\trepl=9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\t-\n')
 RP13O="$(grep -F 'który dysk dodać' "$RP/wt.log" | head -1)"
 if has "$RP13O" 'USB-O  (UWAGA: dysk TEJ repliki, kasuje jej kopie;' \
@@ -7115,7 +7071,7 @@ fi
 # tej repliki (repl), jej ID (9999) replika nie zna. DISK_DO=add: "Dodaj bez kasowania" dopisuje ID
 # i nie wola prepare-media --yes. Kontrole: "Sformatuj" kasuje jak dotad; Esc -- nic; pusty dysk
 # (usb-N) i dysk juz zapisany (usb-O, 4242) nie maja tego pytania.
-RPK_R='RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}'
+RPK_R='RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}'
 RPK_D='RP_DISKS=/dev/disk/by-id/usb-O\t4G\tQEMU\tUSB-O\tzfs:repl\t4242\trepl=4242\n/dev/disk/by-id/usb-S\t4G\tQEMU\tUSB-S\tzfs:repl\t9999\trepl=9999\n/dev/disk/by-id/usb-N\t4G\tQEMU\tUSB-N\t-\t-\t-\n'
 RPOUT=$(rp_run "0${T}/dev/disk/by-id/usb-S
 0${T}
@@ -7149,7 +7105,7 @@ fi
 # innego systemu plikow tez daje pytanie; (c) replika bez zapisanych ID: Wstecz oddaje liste bez zmian.
 rp_run "0${T}/dev/disk/by-id/usb-M
 255${T}
-" 'RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"},{"name":"inna","sources":["hdd/data"],"dst":"cudza/replica","schedule":"0 23 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"5","on_insert":"no"}]}' \
+" 'RP_REPS={"replicas":[{"name":"usb13k","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"},{"name":"inna","sources":["hdd/data"],"dst":"cudza/replica","schedule":"0 23 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"5","on_insert":"no"}]}' \
   'RP_DISKS=/dev/disk/by-id/usb-X\t4G\tQEMU\tUSB-X\text4,zfs:cudza\t5\tcudza=5\n/dev/disk/by-id/usb-M\t4G\tQEMU\tUSB-M\text4,zfs:repl\t9999\trepl=9999\n' RP_NAME=usb13k DISK_DO=add >/dev/null
 RPK5="$(grep -c 'USB-X' "$RP/wt.log"):$(grep -c 'jest już przygotowany' "$RP/wt.log"):$(grep -c '^add-replica' "$RP/zb.log")"
 rp_run "0${T}dodaj
@@ -7194,7 +7150,7 @@ fi
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb14","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb14); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb14","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb14); RPRC=$?
 if [ "$RPRC" -eq 0 ] && [ "$(grep -c -e '--rotate-every=' "$RP/zb.log")" = 2 ] \
    && grep -q '^add-replica usb14 --replace --source=hdd/data --dst=repl/replica .*--rotate-every=7d --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log"; then
     ok "replica rotate_every: zmiana bez zmian niesie --rotate-every=7d (--replace go nie gubi)"
@@ -7204,7 +7160,7 @@ fi
 rm -f "$RP/rules"
 RPOUT=$(rp_run "0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb14b","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb14b); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb14b","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb14b); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb14b --replace .*--install --yes$' "$RP/zb.log" && ! grep -q -e '--rotate-every' "$RP/zb.log"; then
     ok "replica rotate_every: kontrola -- replika bez rotate_every nie dostaje --rotate-every"
 else
@@ -7217,7 +7173,7 @@ RPOUT=$(rp_run "0${T}wymiana
 0${T}14
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb15","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb15); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb15","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no"}]}' RP_NAME=usb15); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb15 --replace --source=hdd/data --dst=repl/replica .*--rotate-every=14d --media-guid=4242 --on-insert=no --install --yes$' "$RP/zb.log" \
    && grep -qF 'wymiana dysku' "$RP/wt.log" && grep -qF 'co 14 dni' "$RP/wt.log"; then
     ok "replica rotate_every: wiersz 'Wymiana dysku' -> okno, 14 -> --rotate-every=14d, karta mowi 'co 14 dni'"
@@ -7261,7 +7217,7 @@ RPOUT=$(rp_run "0${T}wymiana
 0${T}
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb17","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb17 \
+" 'RP_REPS={"replicas":[{"name":"usb17","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb17 \
    'RP_PLANCRON=  -*/15 * * * * d=$(/x/zfs-media-gate.sh rotation "repl" "usb17" --every 7d 2>&1); /x/notify-fail.sh "h replica disk not swapped (usb17)"\n  +0 23 * * * /x/zfs-job.sh "h replica copy (usb17)" -- ...'); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb17 --replace .*--install --yes$' "$RP/zb.log" && ! grep -q -e '--rotate-every' "$RP/zb.log" \
    && grep -qF -- '- */15 * * * *   monitor: wymiana dysku' "$RP/wt.log" && grep -qF -- '+ 0 23 * * *   h replica copy (usb17)' "$RP/wt.log"; then
@@ -7276,7 +7232,7 @@ RPOUT=$(rp_run "0${T}pisk
 0${T}tak
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb18","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb18); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb18","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb18); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb18 --replace .*--rotate-every=7d --rotate-beep=yes --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
    && grep -qF 'Pisk przy dysku' "$RP/wt.log" && grep -qF '08-16, pon-pt' "$RP/wt.log"; then
     ok "replica rotate_beep: wiersz 'Pisk', tak -> --rotate-beep=yes, karta mowi '08-16, pon-pt'"
@@ -7290,7 +7246,7 @@ RPOUT=$(rp_run "0${T}pisk
 0${T}07-15
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb19","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb19); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb19","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d"}]}' RP_NAME=usb19); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb19 --replace .*--rotate-every=7d --rotate-beep=07-15 --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
    && grep -qF '07-15, pon-pt' "$RP/wt.log"; then
     ok "replica rotate_beep: 07-15 -> --rotate-beep=07-15"
@@ -7304,7 +7260,7 @@ RPOUT=$(rp_run "0${T}pisk
 0${T}nie
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb20","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb20); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb20","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb20); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb20 --replace .*--rotate-every=7d --rotate-beep=no --media-guid=4242 .*--install --yes$' "$RP/zb.log" \
    && ! grep -q -e '--rotate-beep=yes' "$RP/zb.log"; then
     ok "replica rotate_beep: wyczyszczony pisk (byl yes) -> --rotate-beep=no"
@@ -7318,7 +7274,7 @@ RPOUT=$(rp_run "0${T}wymiana
 0${T}
 0${T}zapisz
 0${T}
-" 'RP_REPS={"replicas":[{"name":"usb21","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"replica_","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb21); RPRC=$?
+" 'RP_REPS={"replicas":[{"name":"usb21","sources":["hdd/data"],"dst":"repl/replica","schedule":"0 22 * * *","media":"removable","recursive":"yes","prefix":"-","exclude_child":[],"media_guids":"4242","on_insert":"no","rotate_every":"7d","rotate_beep":"yes"}]}' RP_NAME=usb21); RPRC=$?
 if [ "$RPRC" -eq 0 ] && grep -q '^add-replica usb21 --replace .*--rotate-beep=no .*--install --yes$' "$RP/zb.log" \
    && ! grep -q -e '--rotate-every' "$RP/zb.log" && ! grep -q -e '--rotate-beep=yes' "$RP/zb.log"; then
     ok "replica rotate_beep: wyczyszczona wymiana czysci tez pisk (--rotate-beep=no, bez --rotate-every)"

@@ -1,14 +1,14 @@
 #!/bin/bash
-# zfs-replica.sh -- one run of one replica on the new module (design A10).
+# zfs-replica.sh -- one run of one replica (design A10).
 #
 #   zfs-replica.sh run NAME --config=FILE
 #
-# Called by `zfs-backup.sh run-replicas --name=NAME --inner`, the line a replica with
-# `module = new` has in the crontab. It decides nothing: gen-cron.sh, the one parser, says
+# Called by `zfs-backup.sh run-replicas --name=NAME --inner`, the line a replica has
+# in the crontab. It decides nothing: gen-cron.sh, the one parser, says
 # what the run is (--replica-record=NAME) and this file does it, in this order:
 #   1. lock the replica     (one run at a time; an edit of the replica takes the same lock)
 #   2. read the record
-#   3. attach the disk      (removable: zfs-media-gate.sh, as the old line does)
+#   3. attach the disk      (removable: zfs-media-gate.sh)
 #   4. read the record again: anything different = nothing is copied
 #   5. per source: copy, then the prunes of that source's copy, only if it succeeded.
 #      Every source is tried; the first error is the result.
@@ -53,16 +53,15 @@ record_read() {   # -> stdout
     [ "${r##*$'\n'}" = "end" ] || return 1
     printf '%s' "$r"
 }
-RECORD=$(record_read) || { REPO_DIR="$REPO_DIR" bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" >/dev/null; say "the config '$CONFIG' gives no record of this replica on the new module (see above) -- nothing was copied"; exit 2; }
+RECORD=$(record_read) || { REPO_DIR="$REPO_DIR" bash "$SCRIPT_DIR/gen-cron.sh" -c "$CONFIG" --replica-record="$NAME" >/dev/null; say "the config '$CONFIG' gives no record of this replica (see above) -- nothing was copied"; exit 2; }
 
-DST=""; MEDIA=""; BIN=""; GUIDS=""; RECURSIVE=0; SRCS=(); ARGS=(); OPTS=(); PRUNES=()
+DST=""; MEDIA=""; BIN=""; GUIDS=""; SRCS=(); ARGS=(); OPTS=(); PRUNES=()
 while IFS=$'\t' read -r k v w; do
     case "$k" in
         dst)     DST="$v" ;;
         media)   MEDIA="$v" ;;
         bin)     BIN="$v" ;;
         guids)   GUIDS="$v" ;;
-        recursive) RECURSIVE="$v" ;;
         source)  SRCS+=("$v"); ARGS+=("$w") ;;    # the dataset, and how the engine is given it
         option)  OPTS+=("$v") ;;                  # one word of the engine's options
         prune)   PRUNES+=("$v $w") ;;             # family, how many stay
@@ -78,14 +77,12 @@ WHAT=(--source "$(IFS=,; printf '%s' "${SRCS[*]}")" --prefix -)
 
 prune_copy() {   # <dataset on the disk>: stops at the first failed prune (less is the safe side)
     local p fam
-    local -a rec=()
-    [ "$RECURSIVE" = 1 ] && rec=(-R)
     for p in "${PRUNES[@]+"${PRUNES[@]}"}"; do
         fam="${p% *}"
         # prev_: copies the engine renamed because the source reused their name; -S proves
         # each by its own GUID.
-        if [ "$fam" = prev_ ]; then "$BIN/delsnaps.sh" -A "${rec[@]+"${rec[@]}"}" -S "$1" "$fam" "-M${p##* }" || return
-        else "$BIN/delsnaps.sh" -A "${rec[@]+"${rec[@]}"}" "$1" "$fam" "-M${p##* }" || return; fi
+        if [ "$fam" = prev_ ]; then "$BIN/delsnaps.sh" -A -R -S "$1" "$fam" "-M${p##* }" || return
+        else "$BIN/delsnaps.sh" -A -R "$1" "$fam" "-M${p##* }" || return; fi
     done
 }
 
@@ -95,9 +92,9 @@ copy_all() (
     trap 'exit 143' TERM INT HUP
     m=0
     if [ "$MEDIA" = removable ]; then
-        at=("${WHAT[@]}")
+        at=("${WHAT[@]}" --recursive)
         [ -z "$GUIDS" ] || at+=(--guids "$GUIDS")
-        [ "$RECURSIVE" = 1 ] && at+=(--recursive)
+
         "$GATE" attach "$POOL" "$NAME" --dataset "$DST" "${at[@]}"; a=$?
         [ "$a" -ne 1 ] || exit 0        # the disk is not here
         [ "$a" -eq 0 ] || exit "$a"

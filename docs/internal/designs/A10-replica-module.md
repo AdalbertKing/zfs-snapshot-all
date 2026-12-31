@@ -277,3 +277,53 @@ Not covered on real ZFS: a fixed replica, a delegated account; for these there a
 itself was not fired here. If R3 picks a replica of a kind not covered, that kind is shown on real ZFS
 first (Reviewer, #1873). The start on a real USB insertion is verified on the host chosen for R3
 (Reviewer, #1879).
+
+## 11. R5, prepared ahead (2026-12-31)
+
+Owner, 2026-12-31: prepare the rest now, on a branch, without switching anything on. Nothing of this section reaches
+`main`, a release or a host before R3 is accepted and the Owner says so. Tape (R4) is not part of it.
+
+### Order on the hosts
+
+1. With the release they have, every replica is switched by `replica-module NAME new` (or its shape is changed
+   first), host by host, each with a copy seen after it.
+2. Every host is read: no replica on the old module, no refused shape. The two hosts not read so far count too.
+3. Only then the release that removes the old module. From it there is no way back but the previous release.
+
+### What goes
+
+| what | after |
+|---|---|
+| replicas that take their own snapshots: `prefix`, `keep`, `history = auto:N`, `recursive = no`, flags other than `-X`, `-E` | refused by the parser, with the words the switch uses today; never run in another way |
+| `module` | a config without it, or with `new`, is the one module; `old` is refused; the key goes at the next save |
+| `replica-module`, its comparison of the two modules, `--line-ok`, the mark of the first switch | removed |
+| the long engine line in the crontab | removed; `--replica-full` still renders it for the two guards (they move with A9) |
+| `snapget.sh --source-keep` | removed with its only caller, `keep` |
+
+### What must stay true
+
+1. **A crontab that still holds an old line** (a host not switched, an install that failed): `zfs-job.sh` runs for a replica
+   only the short line; any other command under a replica's label is refused with an alarm. Today it asks whether the
+   config renders that line; the answer would now always be no.
+2. **Bookmarks of a disk that is away:** `delsnaps.sh -B` finds the replicas it protects by `module = new` in the configs. It
+   must ask for every config that holds a replica, before the key goes. Unreadable: nothing is pruned, as now.
+3. **Locks:** switches, edits and removals hold off runs on every host, not only where the mark file is. A lock that is held is
+   waited for 5 s: the engine's progress helper keeps the locks of a finished run for up to 2 s (seen with a fixed target).
+4. **Guards:** the capacity guard keeps getting source, target, disks and prunes for each replica. Byte-identical
+   `--replica-full` output for the shapes that stay.
+5. **A config with a refused shape** stops the render of that config, so its guards and installs stop with an alarm. That is why
+   step 2 of the order comes first.
+
+### Wizard and `add-replica`
+
+One window per setting of section 4: name; what and what is left out; fixed or removable, which disk; type; when, also on
+insertion; swap reminder; plan. Type is one list: mirror (default: starts with the current state), mirror with the history
+that is on the collector, own history (days, weeks, months). The engine card, "N copies back" and the question about the
+warning after so many days go; thresholds follow the schedule, a value set today is kept. `add-replica` without type
+options makes a passive, recursive mirror; `--prefix`, `--keep` are refused with that explanation.
+
+### Tests
+
+`test/replica` keeps `run`, `anchor` and the locks; `same` and `switch` go with what they test. New: each refused shape; an old
+line in the crontab; a config without `module` for `-B` (the negative control is today's `delsnaps.sh`); the render for the guards
+compared with the output of 1.0.88 for each shape that stays. `r2pilot` on real ZFS: the turns of section 10 on one module.

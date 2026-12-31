@@ -1109,5 +1109,16 @@
 "Osłona hosta ($SHIELD) nie zadziałała dla $DEV, więc nie otwieram tego dysku.": "The host shield ($SHIELD) did not work for $DEV, so this disk is not opened.",
 "Dwie relacje na tych samych datasetach robiłyby i przycinały te same migawki, więc polecenie by odmówiło. Odznacz je albo zmień tamtą relację (F3).": "Two relations on the same datasets would make and prune the same snapshots, so the command would refuse. Unselect them or change that relation (F3).",
 "W odczytanych konfiguracjach tego hosta nie wykryto relacji, która je robi.\\nNajczęściej przynosi je replikacja Proxmox (pvesr) z drugiego węzła\\nalbo robi je inny host.": "No relation that makes them was found in this host's configs that could be read.\\nMost often a Proxmox replica (pvesr) brings them from the other node,\\nor another host makes them.",
-"Najczęściej przynosi je replikacja Proxmox (pvesr)\\nz drugiego węzła, rzadziej robi je inna relacja.": "Most often a Proxmox replica (pvesr) brings them\\nfrom the other node; less often another relation makes them."
+"Najczęściej przynosi je replikacja Proxmox (pvesr)\\nz drugiego węzła, rzadziej robi je inna relacja.": "Most often a Proxmox replica (pvesr) brings them\\nfrom the other node; less often another relation makes them.",
+"Lustro kolektora -- stan bieżący, historia rośnie od pierwszej kopii": "Collector mirror -- the current state, history grows from the first copy",
+"Lustro z historią -- od drugiej najstarszej migawki każdego datasetu": "Mirror with history -- from each dataset's second-oldest snapshot",
+"Własna historia -- ile dziennych, tygodniowych, miesięcznych ma zostać na dysku": "Own history -- how many daily, weekly, monthly ones stay on the disk",
+"Ta replika robi własne migawki (replica_). Tego typu repliki już nie ma -- po zapisie będzie lustrem kolektora.\\n\\n": "This replica takes snapshots of its own (replica_). That type no longer exists -- once saved it is a mirror of the collector.\\n\\n",
+"własne migawki replica_ (tego typu już nie ma)": "own replica_ snapshots (this type no longer exists)",
+"Własna historia: własne liczby": "Own history: custom numbers",
+"UWAGA: żadna relacja na tym hoście nie robi migawek w %s -- własna historia nic nie dostanie": "NOTE: no relationship on this host makes snapshots in %s -- the own history gets nothing",
+"własna historia -- ile na dysku": "own history -- how many on the disk",
+"własna historia -- %s": "own history -- %s",
+"Ostrzeżenie: po %s bez kopii, krytyczny po %s": "Warning: after %s without a copy, critical after %s",
+"Ostrzeżenie: brak -- replika tylko po podłączeniu ostrzega dopiero z progiem wpisanym w configu": "Warning: none -- an on-insert-only replica warns only with a threshold written in the config"
 }

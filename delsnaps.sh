@@ -115,7 +115,7 @@ set -o pipefail
 # touched every time its job runs. Pick a threshold comfortably longer than
 # the longest real backup cycle you run, or this can prune a bookmark that
 # is just waiting out a long gap (an offline host, a paused job).
-# The bookmark a replica on the new module needs is kept whatever its age (anchors_load). Bookmarks
+# The bookmark a replica needs is kept whatever its age (anchors_load). Bookmarks
 # are pruned on their own host only: -B refuses a remote entry.
 # Only age-based flags apply (count-based makes no sense here: exactly one
 # bookmark exists per target+identifier pair at any time by design, there is
@@ -1062,11 +1062,10 @@ delete_snapshots() {
     emit_stats "$ds_label" "$pat" "$status" "$(( $(date +%s) - ds_start ))" "$deleted_count" "$kept_count"
 }
 
-# replicas_on_new_module: does any config of this host hand a replica to the new module (A10)?
-# rc 0 = none, 1 = at least one, 2 = not known. Only a config that was read says "none"; a missing
-# directory says it only on a host that never used that module (the file replica-module). The same
-# text is in zfs-job.sh and delsnaps.sh, each of which runs without the other (test/replica).
-replicas_on_new_module() {
+# replicas_here: does any config of this host hold a replica? rc 0 = none, 1 = at least one, 2 = not
+# known. Only a config that was read says "none"; a missing directory says it only on a host that
+# never installed a replica (the file replica-module, made by zfs-backup.sh).
+replicas_here() {
     local g="${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}" f rc
     if [ ! -e "${g%/*}" ]; then
         [ ! -L "${g%/*}" ] && [ ! -e "${MEDIA_STATE_DIR:-/var/lib/zfs-snapshot-all/media}/replica-module" ] && return 0
@@ -1075,14 +1074,14 @@ replicas_on_new_module() {
     [ -r "${g%/*}" ] && [ -x "${g%/*}" ] || return 2
     for f in $g; do
         [ -e "$f" ] || [ -L "$f" ] || continue
-        grep -E '^[[:space:]]*module[[:space:]]*=[[:space:]]*new' "$f" >/dev/null 2>&1; rc=$?
+        grep -E '^[[:space:]]*\[[[:space:]]*replica[[:space:]]*:' "$f" >/dev/null 2>&1; rc=$?
         [ "$rc" -ne 0 ] || return 1
         [ "$rc" -eq 1 ] || return 2
     done
     return 0
 }
 
-# -B and the replicas on the new module (design A10, B51). The disk of such a replica may be away
+# -B and the replicas (design A10, B51). The disk of a replica may be away
 # for a year and comes back by its bookmark, so age proves nothing about it. What they are is read
 # from the configs of this host, by the generator, under a lock that every change of a config
 # (zfs-backup.sh) holds exclusive until it is installed or rolled back; this run holds it shared
@@ -1096,7 +1095,7 @@ anchors_load() {
         flock -s -w 60 "$fd" || { echo "Error: a config of this host is being changed -- no bookmark was pruned; the next run will" >&2; return 1; }
         held=1
     fi
-    replicas_on_new_module; rc=$?
+    replicas_here; rc=$?
     [ "$rc" -ne 0 ] || return 0
     [ "$rc" -eq 1 ] || { echo "Error: the configs of this host cannot be read, so it is not known which bookmarks its replicas need -- no bookmark was pruned" >&2; return 1; }
     [ "$held" = 1 ] || { echo "Error: cannot open $l -- no bookmark was pruned" >&2; return 1; }

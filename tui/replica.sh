@@ -26,7 +26,7 @@ geom
 info "$(T 'Replika')" "$(T 'Czytam repliki, datasety i nośniki...')"
 "$ZB" list-replicas --json >"$TMPD/rep.json" 2>"$TMPD/rep.err" || echo '{"replicas":[]}' >"$TMPD/rep.json"
 # rep.tsv: nazwa <TAB> źródła(,) <TAB> dst <TAB> harmonogram <TAB> media <TAB> recursive <TAB> próg ostrzeżenia <TAB> prefiks ("-" = pasywna) <TAB> wyjątki (-X, spacjami)
-#          ... <TAB> pomijane rodziny migawek (-E, po przecinku) <TAB> odkurzacz (--vacuum, "-" = brak; ostatnia kolumna)
+#          ... <TAB> pomijane rodziny migawek (-E, po przecinku) <TAB> odkurzacz (--vacuum, "-" = brak) ... na końcu próg krytyczny (monitor_crit)
 "$PY" - "$TMPD/rep.json" >"$TMPD/rep.tsv" <<'PYEOF'
 import sys, json
 try:
@@ -37,18 +37,20 @@ for r in d.get("replicas", []):
     print("\t".join([r.get("name") or "-", ",".join(r.get("sources") or [r.get("source") or ""]) or "-",
                      r.get("dst") or "-", r.get("schedule") or "-", r.get("media") or "-", r.get("recursive") or "-",
                      r.get("monitor_warn") or "-", r.get("prefix") or "-", " ".join(r.get("exclude_child") or []) or "-",
-                     r.get("media_guids") or "-", r.get("on_insert") or "no", r.get("keep") or "-", r.get("raw") or "no", r.get("history") or "all",
+                     r.get("media_guids") or "-", r.get("on_insert") or "no", r.get("raw") or "no", r.get("history") or "all",
                      r.get("exclude_family") or "-", r.get("vacuum") or "-", r.get("first_copy") or "newest",
-                     r.get("rotate_every") or "-", r.get("rotate_beep") or "-"]))
+                     r.get("rotate_every") or "-", r.get("rotate_beep") or "-", r.get("monitor_crit") or "-"]))
 PYEOF
-SRCS=""; DST=""; SCHED="auto"; MEDIA=removable; REC=yes; TRIG=no; UNTRIG=no; MONDAYS=""; PASSIVE=""
-GUIDS=""; ONINS=no; CURGUIDS=""; KEEP=""; RAW=no; HIST=all; ENGINE_ONLY=0; VAC=""; VAC_WAS=""; FCOPY=newest; ROT=""; BEEP=""; BEEP_WAS=""
+SRCS=""; DST=""; SCHED="auto"; MEDIA=removable; REC=yes; TRIG=no; UNTRIG=no; PASSIVE=""
+GUIDS=""; ONINS=no; CURGUIDS=""; RAW=no; HIST=all; VAC=""; VAC_WAS=""; FCOPY=newest; ROT=""; BEEP=""; BEEP_WAS=""
+# Progi ostrzegania z configu i typ repliki, jaki ma dzis ("" = nowa albo aktywna).
+CURWARN=""; CURCRIT=""; TYPE_WAS=""; HIST_WAS=all; FCOPY_WAS=newest
 # A22 (teren 2026-11-06): pasywna replika pomija te rodziny jak relacja (exclude_family);
 # __replicate_ pvesr wymienia co kilka godzin i przemianowuje przy odbiorze.
 EXFAM="__replicate_,vzdump,__migration__"
 RULES="${ZFS_REPLICA_RULES:-/etc/udev/rules.d/90-zfs-replica.rules}"
 if [ "$EDIT" -eq 1 ]; then
-    if ! IFS=$'\t' read -r _n SRCS DST SCHED MEDIA REC CURWARN CURPFX CURX CURGUIDS ONINS KEEP RAW HIST EXFAM VAC FCOPY ROT BEEP < <(awk -F'\t' -v n="$NAME" '$1==n' "$TMPD/rep.tsv"); then
+    if ! IFS=$'\t' read -r _n SRCS DST SCHED MEDIA REC CURWARN CURPFX CURX CURGUIDS ONINS RAW HIST EXFAM VAC FCOPY ROT BEEP CURCRIT < <(awk -F'\t' -v n="$NAME" '$1==n' "$TMPD/rep.tsv"); then
         _rerr="$(tail -1 "$TMPD/rep.err" 2>/dev/null)"
         wt --title "$(Tv 'Nie ma repliki '\''$NAME'\''' '$NAME' "$NAME")" --msgbox "$(Tv 'W configu tego kolektora nie ma [replica:$NAME].\n(list-replicas: $_rerr)' '$NAME' "$NAME" '$_rerr' "$_rerr")" 10 "$W"
         exit 1
@@ -58,7 +60,8 @@ if [ "$EDIT" -eq 1 ]; then
     [ "${CURPFX:-}" = - ] && PASSIVE=yes || PASSIVE=no
     [ "${CURGUIDS:-}" = - ] && CURGUIDS=""; GUIDS="$CURGUIDS"
     [ "${ONINS:-}" = yes ] || ONINS=no
-    [ "${KEEP:-}" = - ] && KEEP=""
+    [ "${CURWARN:-}" = - ] && CURWARN=""
+    [ "${CURCRIT:-}" = - ] && CURCRIT=""
     [ "${VAC:-}" = - ] && VAC=""
     [ "${RAW:-}" = yes ] || RAW=no
     case "${HIST:-}" in ''|-) HIST=all ;; esac
@@ -69,6 +72,11 @@ if [ "$EDIT" -eq 1 ]; then
     # replika sprzed A22 nie ma listy: dostaje tę samą, plan ją pokazuje przed instalacją
     [ "${EXFAM:--}" = - ] && EXFAM="__replicate_,vzdump,__migration__"
     VAC_WAS="$VAC"
+    HIST_WAS="$HIST"; FCOPY_WAS="$FCOPY"
+    if [ "$PASSIVE" != yes ]; then TYPE_WAS=""
+    elif [ -n "$VAC" ]; then TYPE_WAS=vacuum
+    elif [ "$FCOPY" = second-oldest ]; then TYPE_WAS=full
+    else TYPE_WAS=collector; fi
 fi
 # Reguła udev sprzed P5 (run-replicas bez --on-insert) uruchamiała przy włożeniu WSZYSTKIE
 # repliki; plan ją wtedy odnawia (install-media-trigger --install), jak brakującą.
@@ -314,11 +322,6 @@ add_guid() {   # <id> -> GUIDS bez powtórzeń
     [ -n "$1" ] || return 0
     case ",$GUIDS," in *",$1,"*) ;; *) GUIDS="${GUIDS:+$GUIDS,}$1" ;; esac
 }
-# USTAWIENIA SILNIKA REPLIKI (właściciel 2026-10-12, "tak, rób okno ustawień silnika dla
-# repliki"): to samo okno co dla relacji (W16), trzy wiersze, które dla repliki mają sens --
-# kopia jest lokalna, więc bez kompresji, szyfru i limitu łącza. Zmiana idzie tym samym
-# add-replica co cały kreator (plan, potem Uruchom), z pozostałymi ustawieniami bez zmian.
-eng_hist_words() { case "$1" in all) echo "$(T 'wszystkie migawki pomiędzy')" ;; newest) echo "$(T 'tylko różnica do najnowszej')" ;; auto:*) echo "$(T 'auto (po %s odstępach tylko różnica)' "${1#auto:}")" ;; *) echo "$1" ;; esac; }
 # ODKURZACZ: WŁASNA RETENCJA, TRZY WARIANTY (właściciel 2026-11-30: "odkurzacz ma mieć swoją
 # retencję", "ograniczenie możliwości wyboru"). Relacja nie wchodzi w liczby. Godzinowe i roczne
 # nie są kopiowane (-E). #91 (właściciel 2026-12-09, „Dodać 'własne liczby'”): czwarta pozycja
@@ -393,7 +396,7 @@ vac_menu() {     # <tytuł> <bieżąca siatka> -> VAC_OUT; 1 = Wstecz
         [ "$WT_OUT" = __custom__ ] || { VAC_OUT="$WT_OUT"; return 0; }
         # Własne liczby: jedno pole, trzy liczby; 0 = tej rodziny nie trzymać.
         c=$(vac_counts "$cur") || c="10 8 12"
-        wt --title "$(T 'Własne liczby odkurzacza')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
+        wt --title "$(T 'Własna historia: własne liczby')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
            --inputbox "$(T 'Ile migawek ma zostawać na dysku: DOBOWYCH TYGODNIOWYCH MIESIĘCZNYCH,\ntrzy liczby oddzielone spacją, np. 14 8 24. 0 = tej rodziny nie trzymać.\nGodzinowe i roczne nie są kopiowane.')" 11 "$W" "$c" || continue
         read -r d w m v <<<"$WT_OUT"
         if [ -n "$v" ] || [ -z "$m" ] \
@@ -493,7 +496,7 @@ PYEOF
     while IFS='|' read -r kind a b; do
         b="${b%$'\r'}"
         case "$kind" in
-            norel)  echo "$(T 'UWAGA: żadna relacja na tym hoście nie robi migawek w %s -- odkurzacz nic nie dostanie' "$a")" ;;
+            norel)  echo "$(T 'UWAGA: żadna relacja na tym hoście nie robi migawek w %s -- własna historia nic nie dostanie' "$a")" ;;
             nomake) echo "$(T 'UWAGA: żadna relacja nie robi w źródle migawek: %s -- na dysku ich nie będzie' "$a")" ;;
             nojobs) echo "$(T 'UWAGA: nie odczytano zadań relacji -- nie sprawdzono, czy któraś robi te migawki')" ;;
             gone)  echo "$(T 'UWAGA: źródło nie ma teraz migawek: %s -- na dysku ich nie będzie, dopóki źródło ich nie robi' "$a")" ;;
@@ -510,71 +513,6 @@ if [ "$EDIT" -eq 1 ] && _sk=$(vac_skip_of "$VAC"); then
     for _f in $_sk; do _x=",$EXFAM,"; _x="${_x/,$_f,/,}"; _x="${_x#,}"; EXFAM="${_x%,}"; done
     [ -n "$EXFAM" ] || EXFAM="__replicate_,vzdump,__migration__"
 fi
-replica_engine() {   # 0 = coś zmienione (ARGV zbuduje krok 6), 1 = Wstecz bez zmian
-    local p_pas="$PASSIVE" p_keep="$KEEP" p_h="$HIST" p_vac="$VAC" items v N
-    while :; do
-        geom
-        items=(mig "$(T 'Migawki          ')$([ "$p_pas" = yes ] && T 'migawki kolektora od pierwszej kopii' || T 'tylko stan na chwilę kopii (własne replica_)')")
-        # X10 (właściciel 2026-10-12/14): sprzecznych ustawień nie da się wybrać. "Kopia kolektora"
-        # przenosi migawki kolektora od pierwszej kopii, a "N ostatnich migawek" -- tylko migawki replica_
-        # (silnik wysyła wtedy samo najnowsze: pośrednie trafiałyby na dysk bez sprzątania).
-        # W obu wiersz Historia nie ma czego wybierać.
-        [ "$p_pas" != yes ] && [ -z "$p_keep" ] && items+=(hist "$(T 'Historia         ')$(eng_hist_words "$p_h")$([ "$p_h" = all ] && T ' (wbudowane)')")
-        [ "$p_pas" = yes ] || items+=(disk "$(T 'Na dysku         ')$([ -n "$p_keep" ] && T '%s ostatnich migawek replica_ (pośrednie nie trafiają)' "$p_keep" || T 'odbicie kolektora (wbudowane)')")
-        [ "$RAW" = yes ] && items+=(raw "$(T 'Szyfrowane       wysyłka zaszyfrowana (raw)')")
-        items+=(__done__ "$(T Gotowe)")
-        wt --title "$(Tv 'Ustawienia kopiowania: replika $NAME' '$NAME' "$NAME")" --ok-button "$(T Wybierz)" --cancel-button "$(T Wstecz)" --notags --default-item __done__ \
-           --menu "$(T 'Jak replika przenosi kopie na dysk.')" "$(fit $((${#items[@]} / 2 + 2)))" "$W" "$((${#items[@]} / 2))" "${items[@]}" || return 1
-        case "$WT_OUT" in
-            mig)
-                wt --title "$(T 'Migawki')" --ok-button "$(T Wybierz)" --cancel-button "$(T Wstecz)" --notags --default-item "$([ "$p_pas" = yes ] && echo passive || echo own)" \
-                   --menu "$(T 'Jakie migawki ma przenosić replika?')\n\n$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" 13 "$W" 2 \
-                   passive "$(T 'Kopia kolektora -- migawki od pierwszej kopii, póki kolektor je trzyma')" \
-                   own "$(T 'Tylko stan na chwilę kopii -- jedna migawka replica_ na dysku; najmniej miejsca')" || continue
-                [ "$WT_OUT" = passive ] && { p_pas=yes; p_keep=""; p_h=all; } || p_pas=no ;;
-            hist)
-                wt --title "$(T 'Historia')" --ok-button "$(T Wybierz)" --cancel-button "$(T Wstecz)" --notags --default-item "${p_h%%:*}" \
-                   --menu "$(T 'Co przenosić, gdy na dysku brakuje kilku migawek.')" 11 "$W" 3 \
-                   all    "$(T 'Wszystkie migawki pomiędzy -- pełna historia na dysku')" \
-                   newest "$(T 'Tylko różnica do najnowszej -- mniej miejsca, bez historii pośredniej')" \
-                   auto   "$(T 'Auto -- wszystkie, a przy dużej zaległości tylko różnica')" || continue
-                if [ "$WT_OUT" = auto ]; then
-                    N=3; case "$p_h" in auto:*) N="${p_h#auto:}" ;; esac
-                    wt --title "$(T 'Historia: auto')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-                       --inputbox "$(T 'Po ilu zgubionych przebiegach przejść na migawkę różnicową?')" 9 "$W" "$N" || continue
-                    case "$WT_OUT" in ''|*[!0-9]*|0*) wt --title "$(T 'Nieprawidłowa liczba')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- liczba od 1 do 999.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue ;; esac
-                    [ "${#WT_OUT}" -le 3 ] || { wt --title "$(T 'Nieprawidłowa liczba')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- liczba od 1 do 999.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue; }
-                    p_h="auto:$WT_OUT"
-                else
-                    p_h="$WT_OUT"
-                fi ;;
-            disk)
-                wt --title "$(T 'Na dysku')" --ok-button "$(T Wybierz)" --cancel-button "$(T Wstecz)" --notags --default-item "$([ -n "$p_vac" ] && echo vacuum || { [ -n "$p_keep" ] && echo keep || echo mirror; })" \
-                   --menu "$(T 'Co ma zostawać na dysku repliki?')" 11 "$W" 3 \
-                   mirror "$(T 'Kopia kolektora -- dysk trzyma to, co kolektor')" \
-                   keep "$(T 'Trzymaj N ostatnich kopii -- własna historia dysku, niezależna od kolektora')" \
-                   vacuum "$(T 'Odkurzacz -- własna retencja dysku; trzyma to, co źródło skasuje')" || continue
-                if [ "$WT_OUT" = vacuum ]; then
-                    vac_menu "$(T 'odkurzacz -- ile na dysku')" "$p_vac" || continue
-                    p_pas=yes; p_keep=""; p_h=all; p_vac="$VAC_OUT"
-                elif [ "$WT_OUT" = keep ]; then
-                    wt --title "$(T 'Ile kopii na dysku')" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-                       --inputbox "$(T 'Ile ostatnich kopii (migawek replica_) ma zostawać na dysku?')" 9 "$W" "${p_keep:-12}" || continue
-                    case "$WT_OUT" in ''|*[!0-9]*|0*) wt --title "$(T 'Nieprawidłowa liczba')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- liczba całkowita większa od 0.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue ;; esac
-                    p_keep="$WT_OUT"; p_h=all; p_vac=""
-                else
-                    p_keep=""; p_vac=""
-                fi ;;
-            raw)
-                wt --title "$(T 'Wysyłka zaszyfrowana')" --msgbox "$(T 'Źródło repliki jest zaszyfrowane i kopie idą zaszyfrowane (raw).\nTego nie zmienia się w działającej replice -- zmiana to nowa kopia od zera.')" 10 "$W"
-                continue ;;
-            __done__)
-                [ "$p_pas" = "$PASSIVE" ] && [ "$p_keep" = "$KEEP" ] && [ "$p_h" = "$HIST" ] && [ "$p_vac" = "$VAC" ] && return 1
-                PASSIVE="$p_pas"; KEEP="$p_keep"; HIST="$p_h"; VAC="$p_vac"
-                return 0 ;;
-        esac
-    done
-}
 step=1
 # ZMIANA REPLIKI = JEDNA LISTA (U8, właściciel 2026-10-18: "musiałem przejść całą ścieżkę
 # repliki, żeby wybrać »nie« przy »uruchom po włożeniu« -- kreator jest do bani"). Lista
@@ -674,7 +612,7 @@ beep_ask() {   # -> BEEP; 1 = Wstecz
 }
 one_allows() {   # <krok> -> 0, gdy krok należy do pozycji wybranej z listy
     case "$ONE:$1" in
-        zrodla:2|dysk:25|dysk:26|dysk:27|nosnik:3|nosnik:4|kiedy:5|zapisz:6) return 0 ;;
+        zrodla:2|dysk:25|dysk:27|nosnik:3|nosnik:4|kiedy:5|zapisz:6) return 0 ;;
     esac
     return 1
 }
@@ -717,13 +655,13 @@ disk_add() {   # -> 0 nowy dysk sformatowany i dopisany do GUIDS, 1 Wstecz
 # Wstecz przy zmianach pyta. Stan wyjściowy zapamiętany raz: przy pierwszej karcie albo
 # przed czynnością DISK_DO (#S3 pkt 4), żeby karta po Wstecz w planie znała zmianę.
 sig() { case "$1" in
-    zrodla) printf '%s|%s' "$SRCS" "${XARGS[*]-}" ;; dysk) printf '%s|%s|%s' "$PASSIVE" "$KEEP" "$VAC" ;;
+    zrodla) printf '%s|%s' "$SRCS" "${XARGS[*]-}" ;; dysk) printf '%s|%s|%s|%s' "$PASSIVE" "$VAC" "$FCOPY" "$HIST" ;;
     nosnik) printf '%s|%s|%s' "$DST" "$MEDIA" "$GUIDS" ;; kiedy) printf '%s' "$SCHED" ;;
-    onins) printf '%s' "$ONINS" ;; silnik) printf '%s' "$HIST" ;; wymiana) printf '%s' "$ROT" ;; pisk) printf '%s' "$BEEP" ;; esac; }
+    onins) printf '%s' "$ONINS" ;; wymiana) printf '%s' "$ROT" ;; pisk) printf '%s' "$BEEP" ;; esac; }
 sig_init() {
     local n
     [ -z "${O_SIG_SET:-}" ] || return 0
-    for n in zrodla dysk nosnik kiedy onins silnik wymiana pisk; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
+    for n in zrodla dysk nosnik kiedy onins wymiana pisk; do printf -v "O_SIG_$n" '%s' "$(sig "$n")"; done
     O_SIG_SET=1
 }
 edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
@@ -740,7 +678,7 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         _src="${SRCS%%,*}"; [ "$n" -gt 1 ] && _src="$_src (+$((n - 1)))"
         CARD_TAGS=(); CARD_NAMES=(); CARD_VALUES=(); CARD_FIXED=(); np=0
         rp_row zrodla "$(T 'Źródła')" "$_src"
-        rp_row dysk "$(T 'Na dysku')" "$([ -n "$VAC" ] && T 'odkurzacz -- %s' "$(vac_words "$VAC")" || { [ "$PASSIVE" = yes ] && T 'migawki kolektora od pierwszej kopii (istniejące)' || { [ -n "$KEEP" ] && T 'własne, %s ostatnich' "$KEEP" || T 'własne, odbicie kolektora'; }; })"
+        rp_row dysk "$(T 'Na dysku')" "$([ -n "$VAC" ] && T 'własna historia -- %s' "$(vac_words "$VAC")" || { [ "$PASSIVE" = yes ] && T 'migawki kolektora od pierwszej kopii (istniejące)' || T 'własne migawki replica_ (tego typu już nie ma)'; })"
         rp_row nosnik "$(T 'Nośnik')" "$DST ($([ "$MEDIA" = fixed ] && T 'stały' || T 'wymienny'))"
         rp_row kiedy "$(T 'Kiedy')" "$(sched_words "$SCHED")"
         if [ "$MEDIA" = removable ] && [ "$SCHED" != on-insert ]; then
@@ -751,7 +689,6 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
         # REV-20261214-B16
         if [ "$MEDIA" = removable ]; then rp_row pisk "$(T 'Pisk przy dysku')" "$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"
         elif ch pisk; then np=$((np + 1)); fi
-        rp_row silnik "$(T 'Silnik')" "$(T 'historia: %s' "$(eng_hist_words "$HIST")")"
         CARD_ACT_TAGS=(zapisz)
         if [ "$np" -gt 0 ]; then CARD_ACT_LABELS=("$(Tv 'ZAPISZ ZMIANY ($np) -- najpierw plan do potwierdzenia' '$np' "$np")")
         else CARD_ACT_LABELS=("$(T 'Zapisz zmiany (brak zmian)')"); fi
@@ -790,7 +727,6 @@ edit_menu() {    # -> step ustawiony na pierwszy krok pozycji (albo exit)
             usun) disk_del || : ;;
             wymiana) rot_ask || : ;;
             pisk) beep_ask || : ;;
-            silnik) replica_engine || : ;;
             restart)
             # W18 (właściciel 2026-10-12): gdy łańcuch repliki się zerwał (relację usunięto
             # i założono od nowa), jedyna droga to pełna kopia. Nowa obok starej, stara znika
@@ -856,8 +792,6 @@ if [ "$EDIT" -eq 1 ]; then
         clear 2>/dev/null; wt_end_nochange "$(T 'Replika: przerwane, nic nie zmieniono')"; exit 1
     fi
     basket_from_replica; basket_xargs
-    # Próg ostrzeżenia repliki "po włożeniu" zostaje, gdy "Kiedy" nie jest ruszane.
-    [ "$SCHED" = on-insert ] && case "${CURWARN:-}" in *d) MONDAYS="${CURWARN%d}" ;; esac
     # #S3 pkt 4: klawisz a / u w oknie repliki F6 (DISK_DO=add|del) -- od razu ta jedna
     # czynność, potem plan; Wstecz w planie wraca na kartę zmiany, jak zawsze.
     case "${DISK_DO:-}" in
@@ -949,50 +883,36 @@ PYEOF
         fi
         step=25 ;;
     25) # CO MA BYĆ NA DYSKU (#45, decyzja właściciela 2026-11-26): jedno okno zamiast dwóch
-        # ("migawki" + "co zostaje na dysku"). Cztery wybory, czwarty to odkurzacz (#42,
-        # krok 27: trzy warianty, skasowane na źródle zostają). Z kreatora znika "własne migawki + odbicie kolektora" (CLI zostaje).
-        # Kopie relacji na tym kolektorze dostają migawki od swojego źródła; migawka
-        # replica_ postawiona na nich znika przy następnym pobraniu (kopia idzie za
-        # źródłem) -- dla nich domyślnie migawki kolektora.
-        def=keep; covers_landing && def=collector
-        if [ "$PASSIVE" = yes ]; then def=collector; [ "$HIST" = newest ] && def=newest; [ "$FCOPY" = second-oldest ] && def=full; fi
-        [ "$PASSIVE" = no ] && def=keep
+        # ("migawki" + "co zostaje na dysku"). A10 §3/§11: trzy typy, wszystkie pasywne --
+        # repliki z własnymi migawkami już nie ma. Ten sam typ co dziś zostawia HIST i
+        # pierwszą kopię z configu (history = newest nie ginie).
+        def=collector; [ "$FCOPY" = second-oldest ] && def=full
         [ -n "$VAC" ] && def=vacuum
         [ "${DYSK_LAST:-}" = vacuum ] && def=vacuum    # Wstecz z okna wariantów: kursor na odkurzaczu
         lead=""; covers_landing && lead="$(T 'Źródło obejmuje kopie relacji tego kolektora.\n\n')"
+        [ "$EDIT" -eq 1 ] && [ -z "$TYPE_WAS" ] \
+            && lead="$lead$(T 'Ta replika robi własne migawki (replica_). Tego typu repliki już nie ma -- po zapisie będzie lustrem kolektora.\n\n')"
         wt --title "$(rtitle 3 "$(T 'co ma być na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$def" \
-           --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 15)" "$W" 5 \
-           collector "$(T 'Kopia kolektora -- historia od dziś (od pierwszej kopii); starsze migawki nie trafią')" \
-           full "$(T 'Kopia kolektora -- od drugiej najstarszej migawki każdego datasetu (najstarsza pominięta)')" \
-           newest "$(T 'Najnowsza migawka w każdym biegu -- bez pośrednich; mniej miejsca')" \
-           keep "$(T 'N wersji wstecz -- własne migawki replica_, dysk trzyma N ostatnich')" \
-           vacuum "$(T 'Odkurzacz -- zbiera migawki źródła i trzyma je, gdy źródło je skasuje')" || { step=2; continue; }
+           --menu "${lead}$(T 'Co ma być na dysku repliki?')\n\n$(T 'Migawki kolektora: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')" "$(fit 15)" "$W" 3 \
+           collector "$(T 'Lustro kolektora -- stan bieżący, historia rośnie od pierwszej kopii')" \
+           full "$(T 'Lustro z historią -- od drugiej najstarszej migawki każdego datasetu')" \
+           vacuum "$(T 'Własna historia -- ile dziennych, tygodniowych, miesięcznych ma zostać na dysku')" || { step=2; continue; }
         DYSK_LAST="$WT_OUT"
+        PASSIVE=yes; HIST=all
         case "$WT_OUT" in
-            collector) PASSIVE=yes; KEEP=""; VAC=""; HIST=all; FCOPY=newest; step=3 ;;
-            full)      PASSIVE=yes; KEEP=""; VAC=""; HIST=all; FCOPY=second-oldest; step=3 ;;
-            newest)    PASSIVE=yes; KEEP=""; VAC=""; HIST=newest; FCOPY=newest; step=3 ;;
-            vacuum)    PASSIVE=yes; KEEP=""; HIST=all; FCOPY=newest; step=27 ;;
-            *)         PASSIVE=no; VAC=""; HIST=all; FCOPY=newest; step=26 ;;
-        esac ;;
-    26) # N wersji wstecz (W18, właściciel 2026-10-11 -- dysk wkładany raz w miesiącu, 12 stanów).
-        while :; do
-            wt --title "$(rtitle 3 "$(T 'ile wersji na dysku')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-               --inputbox "$(T 'Ile ostatnich kopii (migawek replica_) ma zostawać na dysku?\nNp. 12 = rok przy dysku wkładanym raz w miesiącu.')" 10 "$W" "${KEEP:-12}" || { WT_OUT=""; break; }
-            case "$WT_OUT" in ''|*[!0-9]*|0*) wt --title "$(T 'Nieprawidłowa liczba')" --msgbox "$(Tv ''\''$WT_OUT'\'' -- liczba całkowita większa od 0.' '$WT_OUT' "$WT_OUT")" 8 "$W"; continue ;; esac
-            break
-        done
-        [ -n "$WT_OUT" ] || { step=25; continue; }
-        KEEP="$WT_OUT"
-        step=3 ;;
+            collector) VAC=""; FCOPY=newest; step=3 ;;
+            full)      VAC=""; FCOPY=second-oldest; step=3 ;;
+            vacuum)    FCOPY=newest; step=27 ;;
+        esac
+        if [ "$WT_OUT" = "$TYPE_WAS" ]; then HIST="$HIST_WAS"; FCOPY="$FCOPY_WAS"; fi ;;
     27) # Odkurzacz (#42): trzy warianty; --vacuum zbiera migawki źródła, skasowane na źródle zostają.
-        vac_menu "$(rtitle 3 "$(T 'odkurzacz -- ile na dysku')")" "$VAC" || { step=25; continue; }
+        vac_menu "$(rtitle 3 "$(T 'własna historia -- ile na dysku')")" "$VAC" || { step=25; continue; }
         VAC="$VAC_OUT"
         step=3 ;;
     3)  # rodzaj nośnika -- PRZED wyborem nośnika (P5, uwaga 7): od niego zależy lista
         wt --title "$(rtitle 4 "$(T 'rodzaj nośnika')")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" --notags --default-item "$MEDIA" \
            --menu "$(T 'Wymienny: dysk jest podłączany do systemu na czas kopii i odłączany po niej (można go wyjąć).\nStały: dysk zawsze podłączony (np. osobna pula), nic się nie podłącza ani odłącza.')" 14 "$W" 2 \
-           removable "$(T 'wymienny (USB, dysk do sejfu)')" fixed "$(T 'stały (inna pula na tym hoście)')" || { if [ -n "$VAC" ]; then step=27; elif [ "$PASSIVE" = yes ]; then step=25; else step=26; fi; continue; }
+           removable "$(T 'wymienny (USB, dysk do sejfu)')" fixed "$(T 'stały (inna pula na tym hoście)')" || { if [ -n "$VAC" ]; then step=27; else step=25; fi; continue; }
         MEDIA="$WT_OUT"; [ "$MEDIA" = fixed ] && GUIDS=""
         step=4 ;;
     4)  # nośnik -- tylko PODŁĄCZONY (uwaga 7: "wykluczamy definicje ad-hoc")
@@ -1127,17 +1047,6 @@ PYEOF
         else
             SCHED="$WT_OUT"
         fi
-        # OSTRZEŻENIE (2026-10-08): przy harmonogramie progi idą z niego same
-        # (dobowo 2/4 dni, tygodniowo 9/14, miesięcznie 35/45). "Po podłączeniu" nie ma
-        # rytmu, więc tu pytamy: po ilu dniach bez kopii ostrzec (puste = wcale).
-        MONDAYS=""
-        _defdays=""; case "${CURWARN:-}" in *d) _defdays="${CURWARN%d}" ;; esac
-        if [ "$SCHED" = on-insert ]; then
-            wt --title "$(rstep6 "$(Tv 'Replika $NAME -- ostrzeżenie' '$NAME' "$NAME")")" --ok-button "$(T Dalej)" --cancel-button "$(T Wstecz)" \
-               --inputbox "$(T 'Po ilu dniach bez kopii na tym nośniku ostrzec (mail z raportu dziennego)?\nAlarm przyjdzie po półtora raza tylu dniach. Puste = bez ostrzeżenia.')" 10 "$W" "$_defdays" || continue
-            MONDAYS="${WT_OUT// /}"
-            case "$MONDAYS" in ''|*[!0-9]*) [ -n "$MONDAYS" ] && { wt --title "$(T 'To nie liczba')" --msgbox "$(T 'Podaj liczbę dni albo zostaw puste.')" 8 "$W"; continue; } ;; esac
-        fi
         # Okno B: tylko nośnik wymienny z harmonogramem, i tylko gdy reguły jeszcze nie
         # ma -- reguła jest jedna na host i uruchamia przy włożeniu WSZYSTKIE repliki,
         # więc gdy już jest, "nie" niczego by nie zmieniło.
@@ -1158,6 +1067,9 @@ PYEOF
         trig_calc
         step=6 ;;
     6)  # plan
+        # Replika aktywna zapisana bez przejścia przez typ straciłaby keep (--replace
+        # zapisuje tylko to, co dostaje): najpierw okno "co ma być na dysku".
+        [ "$PASSIVE" = yes ] || { ONE=dysk; step=25; continue; }
         ARGV=("$ZB" add-replica "$NAME" --replace "--source=$SRCS" "--dst=$DST" "--schedule=$SCHED")
         [ "$MEDIA" = fixed ] && ARGV+=(--fixed) || ARGV+=(--removable)
         [ "$REC" = yes ] && ARGV+=(--recursive=yes) || ARGV+=(--recursive=no)
@@ -1165,7 +1077,6 @@ PYEOF
         [ "$PASSIVE" = yes ] && ARGV+=(--passive)
         _xf="$(exfam_eff)"
         [ "$PASSIVE" = yes ] && [ -n "$_xf" ] && ARGV+=("--exclude-family=$_xf")
-        [ -n "$KEEP" ] && ARGV+=("--keep=$KEEP")
         [ -n "$VAC" ] && ARGV+=("--vacuum=$VAC")
         [ "$RAW" = yes ] && ARGV+=(--raw)
         [ "$HIST" != all ] && ARGV+=("--history=$HIST")
@@ -1180,7 +1091,9 @@ PYEOF
             [ -n "$GUIDS" ] && ARGV+=("--media-guid=$GUIDS")
             [ "$SCHED" != on-insert ] && ARGV+=("--on-insert=$ONINS")
         fi
-        [ -n "$MONDAYS" ] && ARGV+=("--monitor-warn=${MONDAYS}d" "--monitor-crit=$(( (MONDAYS * 3 + 1) / 2 ))d")
+        # --replace gubi to, czego nie dostanie: progi z configu idą z powrotem, jak są.
+        [ -n "$CURWARN" ] && ARGV+=("--monitor-warn=$CURWARN")
+        [ -n "$CURCRIT" ] && ARGV+=("--monitor-crit=$CURCRIT")
         info "$(Tv 'Replika $NAME' '$NAME' "$NAME")" "$(T 'Liczę plan...')"
         if ! "${ARGV[@]}" --plan >"$TMPD/plan.txt" 2>&1; then
             verb_refusal "$TMPD/plan.txt" | fold -s -w $((W - 6)) >"$TMPD/why.txt"
@@ -1198,15 +1111,13 @@ PYEOF
             done
             [ "${#B_XRAW[@]}" -gt 0 ] && echo "$(T 'Pomijane:   ')$(T 'wg wzorca -X (bez zmian): %s' "${B_XRAW[*]}")"
             # #45: the plan names the same three choices the window offered.
-            if [ -n "$VAC" ]; then echo "$(T 'Na dysku:   ')$(T 'odkurzacz -- %s' "$(vac_words "$VAC")")"
+            if [ -n "$VAC" ]; then echo "$(T 'Na dysku:   ')$(T 'własna historia -- %s' "$(vac_words "$VAC")")"
             elif [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Na dysku:   ')$(T 'najnowsza migawka kolektora z każdego biegu; starsze -- póki kolektor je trzyma')"
             elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Na dysku:   ')$(T 'migawki kolektora od drugiej najstarszej w każdym datasecie, póki kolektor je trzyma (bez własnych)')"
-            elif [ "$PASSIVE" = yes ]; then echo "$(T 'Na dysku:   ')$(T 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma (bez własnych)')"
-            else echo "$(T 'Migawki:    ')$(T 'stan na chwilę kopii (własne, replica_)')"; fi
+            else echo "$(T 'Na dysku:   ')$(T 'migawki kolektora od pierwszej kopii, póki kolektor je trzyma (bez własnych)')"; fi
             [ "$PASSIVE" = yes ] && echo "$(T 'Pasywnie = istniejące migawki źródła: idzie stan z ostatniej z nich, nie bieżący; dataset bez migawek nie jest kopiowany.')"
             [ "$PASSIVE" = yes ] && [ -n "$_xf" ] && echo "$(T 'Pomijane migawki z prefiksami:') ${_xf//,/, }."
             [ -z "$VAC" ] || vac_plan_notes
-            [ "$PASSIVE" = yes ] || echo "$(T 'Na dysku:   ')$([ -n "$KEEP" ] && T '%s ostatnich kopii, niezależnie od kolektora' "$KEEP" || T 'odbicie kolektora')"
             _enc=""; [ -s "$TMPD/enc" ] && _enc=$(cat "$TMPD/enc")
             if [ "$RAW" = yes ] && [ -n "$_enc" ]; then
                 echo "$(T 'Szyfrowane: %s -- idą zaszyfrowane (raw), kolektor nie potrzebuje klucza; reszta idzie zwykle' "$_enc")"
@@ -1239,9 +1150,7 @@ PYEOF
             elif [ "$PASSIVE" = yes ] && [ "$HIST" = newest ]; then echo "$(T 'Historia:   bieg kopiuje tylko najnowszą migawkę kolektora (bez pośrednich)')"
             elif [ "$PASSIVE" = yes ] && [ "$FCOPY" = second-oldest ]; then echo "$(T 'Historia:   pierwsza kopia od drugiej najstarszej migawki każdego datasetu (tygodniowej, miesięcznej lub rocznej; inaczej od najnowszej), reszta w tym samym biegu; najstarsza pominięta')"
             elif [ "$PASSIVE" = yes ] && [ "$EDIT" -eq 1 ]; then echo "$(T 'Historia:   od pierwszej kopii każdego datasetu; starsze migawki źródła nie trafią na dysk')"
-            elif [ "$PASSIVE" = yes ]; then echo "$(T 'Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk')"
-            elif [ -n "$KEEP" ]; then echo "$(T 'Historia:   tylko najnowsza migawka replica_ (pośrednie nie trafiają)')"
-            else echo "$(T 'Historia:   ')$(eng_hist_words "$HIST")"; fi
+            else echo "$(T 'Historia:   od pierwszej kopii (od dziś); starsze migawki źródła nie trafią na dysk')"; fi
             # #251 (test marudnego admina 19.12): zmiana repliki z kopiami od 15.12 mówiła „od dziś”.
             # Pierwsza kopia dotyczy tylko datasetu, którego na dysku jeszcze nie ma (silnik pomija
             # obecne przy wyborze pierwszej kopii, add-replica); te, które są, zostają.
@@ -1263,8 +1172,8 @@ PYEOF
                 else _when="$(T 'codziennie w nocy, o wolnej godzinie (wybierze program)')"; fi
             fi
             echo "$(T 'Kiedy:      ')$_when"
-            if [ -n "$MONDAYS" ]; then echo "$(Tv 'Ostrzeżenie: po $MONDAYS dniach bez kopii, krytyczny po $_crit' '$MONDAYS' "$MONDAYS" '$_crit' "$(( (MONDAYS * 3 + 1) / 2 ))")"
-            elif [ "$SCHED" = on-insert ]; then echo "$(T 'Ostrzeżenie: brak (replika po podłączeniu bez progu)')"
+            if [ -n "$CURWARN$CURCRIT" ]; then echo "$(T 'Ostrzeżenie: po %s bez kopii, krytyczny po %s' "${CURWARN:--}" "${CURCRIT:--}")"
+            elif [ "$SCHED" = on-insert ]; then echo "$(T 'Ostrzeżenie: brak -- replika tylko po podłączeniu ostrzega dopiero z progiem wpisanym w configu')"
             else echo "$(T 'Ostrzeżenie: z harmonogramu (dobowo 2/4 dni, tygodniowo 9/14, miesięcznie 35/45)')"; fi
             [ "$MEDIA" = removable ] && echo "$(T 'Wymiana:    ')$(rot_words "$ROT")"
             [ "$MEDIA" = removable ] && echo "$(T 'Pisk:       ')$([ -n "$ROT" ] && beep_words "$BEEP" || T 'wyłączony (najpierw Wymiana dysku)')"   # REV-20261214-B16
@@ -1301,10 +1210,6 @@ PYEOF
         } >"$TMPD/plan2.txt"
         # Enter = Uruchom, jak w kreatorze relacji (jedno zachowanie planów).
         if ! yesno_text "$TMPD/plan2.txt" "$(Tv 'Replika $NAME -- plan' '$NAME' "$NAME")" "$(T Uruchom)" "$(T Wstecz)"; then
-            if [ "$ENGINE_ONLY" -eq 1 ]; then
-                replica_engine && continue
-                clear 2>/dev/null; wt_end_nochange "$(T 'Replika: przerwane, nic nie zmieniono')"; exit 1
-            fi
             step=5; continue
         fi
         : >"$TMPD/run.log"

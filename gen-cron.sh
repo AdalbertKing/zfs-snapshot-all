@@ -2516,7 +2516,6 @@ build_entities() {
     declare -ga GFS_PRUNE_SEC_ENTITIES=()
     declare -ga BOOKMARK_PRUNE_ENTITIES=()
     declare -ga REPLICA_ENTITIES=()
-    declare -gA REPLICA_NEW=()
     declare -ga MONITOR_ENTITIES=()
     declare -ga PASSIVE_MONITOR_ENTITIES=()   # #D10.5: a passive source's monitor, kept only without a monitored copy
     declare -gA MONITOR_COPY_KEYS=()   # #D10.5: pair_label<SEP>pattern monitored on a [prune:] copy
@@ -3508,26 +3507,16 @@ build_replica_section() {
     esac
     fi   # schedule != on-insert
 
-    # A FAMILY OF ITS OWN, and this is the owner's point (2026-08-28): the
-    # replica's snapshots must not be mistaken for the source's. They exist on
-    # the copy and not on the machine the data came from, so sharing the
-    # incoming family's prefix would make the collector's own retention and
-    # staleness reasoning answer for snapshots it never took.
-    local prefix; resolve_field_v prefix prefix "$sec" "" "" || prefix=""
-    # PASSIVE (owner note 20, 2026-10-08): a replica of a RELATIONSHIP'S COPIES on
-    # this collector must not take snapshots of its own there. Measured on pve9b:
-    # replica_ snapshots on hdd/backups/192.168.28.96/... were discarded by the
-    # next pull of that relationship (P-0, a backup copy follows its source) --
-    # every hour, in the log and on the GUI. `passive = yes` takes no snapshot and
-    # carries what is already there (snapget -e), every family.
-    local passive; resolve_bool_field passive "$sec" "" "[replica:$name]" 0; passive="$BOOL_FIELD"
-    if [ "$passive" = 1 ]; then
-        [ -z "$prefix" ] || die "[replica:$name]: passive = yes together with prefix='$prefix' -- a passive replica takes no snapshots, so it has no family to name. Say one of them."
-    fi
-    [ -n "$prefix" ] || [ "$passive" = 1 ] || die "[replica:$name] has no 'prefix' -- a replica takes its own snapshot family, separate from the one it is copying, so that the copy's snapshots are never confused with the source's (or say passive = yes: no snapshots of its own, it carries the ones already there)"
-    case "$prefix" in
-        *[!A-Za-z0-9._-]*) die "[replica:$name]: prefix='$prefix' -- letters, digits, dot, dash, underscore only (it becomes part of a snapshot name)" ;;
-    esac
+    # A REPLICA TAKES NO SNAPSHOTS OF ITS OWN (design A10, R5): it carries the ones already there,
+    # every family (snapget -e). What it cannot be any more is refused, never run in another way.
+    local module _fl
+    for _fl in prefix keep; do
+        ! ini_has "$sec" "$_fl" || die "[replica:$name]: '$_fl' belongs to a replica that takes its own snapshots; there is no such type any more. Take '$_fl' out and say passive = yes (own history on the disk: vacuum = <family>:<count> ...)"
+    done
+    resolve_bool_field passive "$sec" "" "[replica:$name]" 0
+    [ "$BOOL_FIELD" = 1 ] || die "[replica:$name]: a replica copies the snapshots already there and takes none of its own -- say passive = yes"
+    resolve_field_v module module "$sec" "" "" || module=""
+    case "$module" in ''|new) ;; *) die "[replica:$name]: module='$module' -- there is one module now; take the line out" ;; esac
 
     # Composed here, like every other section type, so the emitter has nothing
     # to assemble and $host_label does not have to be in scope at emit time.
@@ -3593,10 +3582,15 @@ build_replica_section() {
         *) die "[replica:$name]: media='$media' -- the only value is 'removable' (the target is a disk that gets unplugged, so the run is bracketed by zpool import/export and an absent disk is a skip rather than a failure). Leave the field out for a target that is always there." ;;
     esac
 
-    local recursive; resolve_bool_field recursive "$sec" "" "[replica:$name]" 0; recursive="$BOOL_FIELD"
+    resolve_bool_field recursive "$sec" "" "[replica:$name]" 0
+    [ "$BOOL_FIELD" = 1 ] || die "[replica:$name]: recursive is not 'yes'. For the same scope say recursive = yes and leave the children out: flags = -X ^<source>/"
 
     local flags; resolve_field_v flags flags "$sec" "" "" || flags=""
     lint_flags "$flags" "[replica:$name]"
+    for _fl in $(flags_opt_letters "$flags"); do
+        case "$_fl" in X|E|w) ;; *) die "[replica:$name]: flags carry -$_fl; a replica takes only -X and -E (and raw = yes)" ;; esac
+    done
+    case " $flags" in *" --"*) die "[replica:$name]: flags carry a long option; a replica takes only -X and -E (and raw = yes)" ;; esac
 
     # history -- HOW MUCH OF THE GAP TRAVELS, when a common snapshot survived.
     #
@@ -3610,38 +3604,21 @@ build_replica_section() {
     #     the whole reason for fetching it out.
     #
     # So it is stated, not guessed. `all` keeps zfs send -I, the default this
-    # package has always had; `newest` is -i; `auto:N` is -T N, which measures
-    # the gap in the DATASET'S OWN snapshot intervals rather than wall-clock.
+    # package has always had; `newest` is -i.
     #
     # It only bites when a common snapshot still exists. Once retention has
     # eaten it the engine falls back to the bookmark anchor, and a bookmark
     # carries no data -- the send is one diff whatever this field says.
     #
-    # THE COST, because a field that hides it would be worse than no field: with
-    # `newest` or `auto`, the copy gets HOLES. Snapshots taken between two
+    # THE COST: with `newest` the copy gets HOLES. Snapshots taken between two
     # visits of the medium never reach it. What is already on the disk stays.
     local history hist_flags=""
     resolve_field_v history history "$sec" "" "" || history=""
     case "$history" in
-        ''|all)   hist_flags="" ;;
-        newest)   hist_flags="-i" ;;
-        auto:*)   local _n="${history#auto:}"
-                  case "$_n" in
-                      ''|*[!0-9]*) die "[replica:$name]: history='$history' -- auto: takes a count of the dataset's own snapshot intervals, e.g. auto:3" ;;
-                  esac
-                  [ "$_n" -gt 0 ] 2>/dev/null || die "[replica:$name]: history='$history' -- auto:0 would switch on the first run, which is what 'newest' says plainly"
-                  hist_flags="-T $_n" ;;
-        auto)     die "[replica:$name]: history='auto' needs the count it switches at, e.g. auto:3 -- how many of this dataset's own snapshot intervals may pass before the run stops carrying intermediates" ;;
-        *)        die "[replica:$name]: history='$history' -- expected 'all' (every snapshot in between, zfs send -I, the default), 'newest' (only the diff to the newest, -i) or 'auto:N' (-T N: let the engine decide, measured in this dataset's own snapshot intervals)" ;;
+        ''|all) ;;
+        newest) hist_flags="-i" ;;
+        *)      die "[replica:$name]: history='$history' -- expected 'all' (every snapshot in between, the default) or 'newest' (only the difference to the newest)" ;;
     esac
-    # TWO ANSWERS TO ONE QUESTION IS A REFUSAL, not a precedence rule. Somebody
-    # who wrote both meant one of them, and picking for them is how a config
-    # comes to mean something other than it reads.
-    if [ -n "$hist_flags" ]; then
-        case " $flags " in
-            *" -i "*|*" -T "*) die "[replica:$name]: history='$history' and 'flags' both decide how much of the gap travels ('$flags'). Say it once -- keep 'history' and drop -i/-T from flags." ;;
-        esac
-    fi
 
     # THE DISKS OF THIS REPLICA BY GUID (owner 2026-10-09, P5: "po ID"). Handed to
     # the gate's attach, which refuses a disk whose pool merely has the right name.
@@ -3682,42 +3659,18 @@ build_replica_section() {
     # replica a second, commented copy of its line as well. Default no -- a
     # scheduled replica no longer runs on every insertion of any disk.
     local on_insert; resolve_bool_field on_insert "$sec" "" "[replica:$name]" 0; on_insert="$BOOL_FIELD"
-    # ITS OWN RETENTION ON THE MEDIUM (W18, owner 2026-10-11: a disk put in once a
-    # month that keeps 12 states of its own, not a mirror of the collector). keep = N:
-    # NO mirror (-M would drop what the collector pruned), and after each copy the
-    # medium keeps the N newest snapshots of the replica's own family. Measured on
-    # pve9b the same day: without -M every run adds one snapshot, sent as an
-    # increment from the collector's bookmark. Own family only -- a passive replica
-    # carries the relationship's snapshots, which are not this replica's to count.
-    local keep; resolve_field_v keep keep "$sec" "" "" || keep=""
-    case "$keep" in
-        '') ;;
-        *[!0-9]*|0*) die "[replica:$name]: keep='$keep' -- how many of the replica's own snapshots the medium keeps, a whole number above 0" ;;
-    esac
-    [ -z "$keep" ] || [ "$passive" != 1 ] || die "[replica:$name]: keep = $keep with passive = yes -- a passive replica takes no snapshots of its own, so there is nothing of its own to keep. Use prefix (its own family) or drop keep."
     # THE VACUUM (owner note #42, 2026-11-29: "potrzebny w trzech firmach z małym rpool").
     # vacuum = <family>:<N> ...: a passive replica WITHOUT the mirror (-M), so what the
     # source's own retention drops stays on the medium, and after each copy the medium
-    # keeps the N newest of each named family (one delsnaps per family, as keep = N does
-    # for its own). A family not named is never pruned. N >= 1 keeps the newest snapshot
+    # keeps the N newest of each named family (one delsnaps per family).
+    # A family not named is never pruned. N >= 1 keeps the newest snapshot
     # of every family, so the next increment's base (the newest on the medium) is never
     # destroyed. Measured on pve10 the same day: the source's dropped hourlies stayed,
     # the grid pruned per family, the bookmark bridge carried a run whose base the source
     # had destroyed; passive without vacuum lost them (docs/project/DESIGN-VACUUM-REPLICA-2026-11-29.md).
     local vacuum; resolve_field_v vacuum vacuum "$sec" "" "" || vacuum=""
     if [ -n "$vacuum" ]; then
-        [ "$passive" = 1 ] || die "[replica:$name]: vacuum = '$vacuum' needs passive = yes -- the vacuum carries the source's own snapshot families, it takes none of its own"
         case "$history" in ''|all) ;; *) die "[replica:$name]: vacuum with history='$history' -- the vacuum collects every snapshot in between (history = all), or it has nothing to collect" ;; esac
-        # The flags themselves, through the option parser, so a compact form (-eM, -iT3)
-        # is seen too (REV-20261129-B01 B2): -M mirrors the medium and destroys what the
-        # source dropped before the vacuum keeps it; -i/-T skip the snapshots in between.
-        local _vl
-        for _vl in $(flags_opt_letters "$flags"); do
-            case "$_vl" in
-                M)   die "[replica:$name]: vacuum with -M in flags ('$flags') -- -M mirrors the medium and destroys there what the source dropped; the vacuum keeps it. Drop -M." ;;
-                i|T) die "[replica:$name]: vacuum with -$_vl in flags ('$flags') -- the vacuum collects every snapshot in between; -$_vl skips them. Drop -$_vl." ;;
-            esac
-        done
         # #S1 (REV-20261208-B17): every vacuum replica also prunes prev_ -- the old copies snapget
         # renamed when the source reused a name -- by count (default 7, Owner 2026-12-08; prev_:N
         # sets it), and only those whose name ends in their own GUID (delsnaps -S). No other
@@ -3738,23 +3691,17 @@ build_replica_section() {
             _vseen="$_vseen $_vf"
         done
     fi
-    # ...and only the replica's own snapshot travels (-i, "history = newest"): with -I
-    # the snapshots the relationship stamped in between landed on the medium too and
-    # nothing there ever pruned them (measured on pve9b, 2026-10-12: keep = 2 left
-    # 2 replica_ plus every automated_hourly of the gap). An explicit history wins.
-    [ -n "$keep" ] && [ -z "$history" ] && [ -z "$hist_flags" ] && hist_flags="-i"
     # B17 (#204, owner 2026-12-08): first_copy = second-oldest -- the replica "with full
     # history". Its first copy into an empty medium starts at the second-oldest snapshot
     # (weekly, monthly or yearly), not the newest; a second pass of the same run sends the
     # rest with -I (#D11). snapget.sh decides per dataset and says which (see --first-copy).
-    # #D11 round 2: it carries the whole history, so it refuses -i (history = newest, or
-    # keep without history, which implies it) -- the engine refuses the same pair.
+    # #D11 round 2: it carries the whole history, so it refuses -i (history = newest)
+    # -- the engine refuses the same pair.
     local first_copy; resolve_field_v first_copy first_copy "$sec" "" "" || first_copy=""
     case "$first_copy" in
         ''|newest) ;;
         second-oldest)
-            [ "$passive" = 1 ] || die "[replica:$name]: first_copy = second-oldest needs passive = yes -- only a passive replica copies the snapshots that are already on the source"
-            case " $hist_flags " in *" -i "*) die "[replica:$name]: first_copy = second-oldest carries the whole history to the medium, but this replica sends only its newest snapshot (history = newest, or keep without history) -- set history = all, or drop first_copy" ;; esac
+            case " $hist_flags " in *" -i "*) die "[replica:$name]: first_copy = second-oldest carries the whole history to the medium, but this replica sends only its newest snapshot (history = newest) -- set history = all, or drop first_copy" ;; esac
             hist_flags="${hist_flags:+$hist_flags }--first-copy=second-oldest" ;;
         *)  die "[replica:$name]: first_copy='$first_copy' -- expected newest (the default: the first copy is the newest snapshot) or second-oldest (the first copy starts at the second-oldest, the history follows)" ;;
     esac
@@ -3774,26 +3721,7 @@ build_replica_section() {
     esac
 
 
-    # module = new (design A10): this replica is run by zfs-replica.sh. It takes only what the
-    # new module knows; anything else is refused here, never run in some other way.
-    local module; resolve_field_v module module "$sec" "" "" || module=""
-    case "$module" in
-        ''|old) ;;
-        new)
-            local _why=""
-            [ "$passive" = 1 ] || _why="it makes its own snapshots (prefix); the new module copies the ones already there (passive = yes)"
-            [ "$recursive" = 1 ] || _why="recursive is not 'yes'; for the same scope say recursive = yes and leave the children out: flags = -X ^<source>/"
-            case " $hist_flags " in *" -T "*) _why="history = auto:N; say all or newest" ;; esac
-            local _fl; for _fl in $(flags_opt_letters "$flags"); do
-                case "$_fl" in X|E|w) ;; *) _why="flags carry -$_fl; it takes only -X and -E (and raw = yes)" ;; esac
-            done
-            case " $flags" in *" --"*) _why="flags carry a long option; it takes only -X and -E (and raw = yes)" ;; esac
-            [ -z "$_why" ] || die "[replica:$name]: module = new, but $_why. Change it, or put the replica back on the old module: zfs-backup.sh replica-module $name old"
-            REPLICA_NEW[$name]=1 ;;
-        *) die "[replica:$name]: module='$module' -- expected new or old (the default)" ;;
-    esac
-
-    REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${prefix}${SEP}${notify}${SEP}${media}${SEP}${recursive}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${passive}${SEP}${guids}${SEP}${on_insert}${SEP}${keep}${SEP}${vacuum}${SEP}${rotate}${SEP}${rnotify}${SEP}${rbroken}${SEP}${beep}")
+    REPLICA_ENTITIES+=("${name}${SEP}${source}${SEP}${dst}${SEP}${schedule}${SEP}${notify}${SEP}${media}${SEP}${hist_flags}${SEP}${flags}${SEP}${mwarn}${SEP}${mcrit}${SEP}${mnotify}${SEP}${mwarntext}${SEP}${mbroken}${SEP}${guids}${SEP}${on_insert}${SEP}${vacuum}${SEP}${rotate}${SEP}${rnotify}${SEP}${rbroken}${SEP}${beep}")
 }
 
 build_bookmark_prune_section() {
@@ -4896,12 +4824,8 @@ apply_foreign_prune() {
             _seen[$spat]=1
             fprot="${fprot}-P \"${spat}:all\" "
         done
-        for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}" "x${SEP}x${SEP}x${SEP}x${SEP}replica_"; do
-            IFS="$SEP" read -r _ _ _ _ pfx _ <<< "$e"
-            [ -n "$pfx" ] && [ -z "${_seen[$pfx]:-}" ] || continue
-            _seen[$pfx]=1
-            fprot="${fprot}-P \"${pfx}:2\" "
-        done
+        # replica_: snapshots an older package's replicas made on their sources.
+        [ -n "${_seen[replica_]:-}" ] || fprot="${fprot}-P \"replica_:2\" "
         unset _seen
         # REV-20261024-174: the EXACT set added here, for the installer's guard
         # (zfs-backup.sh foreign_protections_kept) -- shape alone is not provenance.
@@ -5161,24 +5085,21 @@ emit_monitor() {
 # would either export a pool the other still needs or skip the other every time
 # one disk is out. That is the same reason 'media' sits in the send group key.
 emit_replicas() {
-    local e name source dst schedule prefix notify media recursive hist flags cmd
-    local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets passive fam rotate rnotify rbroken beep
+    local e name source dst schedule notify media hist flags cmd
+    local mwarn mcrit mnotify mwarntext mbroken mcmd mtargets rotate rnotify rbroken beep
     local -a srcs=(); local s one
-    # With a replica on the new module every crontab line is checked by its label, so no two
+    # Every crontab line of a replica is checked by its label, so no two
     # replicas may have the same one (without notify the label is the name).
     local -A _labels=()
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
-        IFS="$SEP" read -r name _ _ _ _ notify _ <<< "$e"
-        case "${REPLICA_NEW[$name]:+x}$notify" in x*$'\t'*) die "[replica:$name] is on the new module and its notify holds a tab -- take it out" ;; esac
+        IFS="$SEP" read -r name _ _ _ notify _ <<< "$e"
+        case "$notify" in *$'\t'*) die "[replica:$name]: its notify holds a tab -- take it out" ;; esac
         s="${_labels[$notify]:-}"; _labels[$notify]="$name"
-        [ -n "$s" ] && [ "${#REPLICA_NEW[@]}" -gt 0 ] || continue
-        die "[replica:$name] and [replica:$s] have the same job label '$notify', and this host has a replica on the new module -- give each its own notify"
+        [ -n "$s" ] || continue
+        die "[replica:$name] and [replica:$s] have the same job label '$notify' -- give each its own notify"
     done
     for e in "${REPLICA_ENTITIES[@]+"${REPLICA_ENTITIES[@]}"}"; do
-        IFS="$SEP" read -r name source dst schedule prefix notify media recursive hist flags mwarn mcrit mnotify mwarntext mbroken passive guids on_insert keep vacuum rotate rnotify rbroken beep <<< "$e"
-        # What the gate and the monitor look for: the replica's own family, or
-        # with passive = yes any snapshot ("-", as check-snap-age and the gate read it).
-        fam="$prefix"; [ "$passive" = 1 ] && fam="-"
+        IFS="$SEP" read -r name source dst schedule notify media hist flags mwarn mcrit mnotify mwarntext mbroken guids on_insert vacuum rotate rnotify rbroken beep <<< "$e"
         IFS=',' read -ra srcs <<< "$source"
         # REV-20261112-194 F1: A REPLICA SOURCE IS LOCAL, and ZFS allows ':' in a
         # dataset name (tank/data:part). snapget.sh reads everything before the
@@ -5209,18 +5130,14 @@ emit_replicas() {
         # Every source is still attempted even after one fails -- the same
         # reason a flat -R send does not abort its siblings.
         cmd=""
-        # keep = N (W18): after a successful copy the medium keeps the N newest of the
-        # replica's family under <dst>/<source>; its rc folds into the copy's.
-        # vacuum (#42): one delsnaps per family, joined with && -- a failed prune stops
+        # vacuum (#42): one delsnaps per family after a good copy, joined with && -- a failed prune stops
         # the rest of this run's pruning (pruning less is the safe side) and its rc folds
         # into the copy's; the next run prunes again.
         local _keepcmd="" _vt _vd
         # -A (#99): before the first copy of a source that has no snapshot yet, <dst>/<source>
         # does not exist -- nothing to prune, not a failed run.
-        _vd="$REPO_DIR/delsnaps.sh -A$([ "$recursive" = 1 ] && printf ' -R')"
-        if [ -n "$keep" ]; then
-            _keepcmd="$_vd \"$dst/%s\" \"$prefix\" -M$keep"
-        elif [ -n "$vacuum" ]; then
+        _vd="$REPO_DIR/delsnaps.sh -A -R"
+        if [ -n "$vacuum" ]; then
             local _vprev=7
             for _vt in $vacuum; do
                 [ "${_vt%:*}" = prev_ ] && { _vprev=${_vt##*:}; continue; }
@@ -5230,14 +5147,14 @@ emit_replicas() {
             _keepcmd="${_keepcmd:+$_keepcmd && }$_vd -S \"$dst/%s\" \"prev_\" -M$_vprev"
         fi
         if [ "${#srcs[@]}" -le 1 ]; then
-            cmd="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp$source" "$dst" "$passive" "$keep" "$vacuum")"
+            cmd="$(replica_engine_cmd "$hist" "$flags" "$lp$source" "$dst" "$vacuum")"
             if [ -n "$_keepcmd" ]; then
                 cmd="$cmd; m=\$?; [ \$m -eq 0 ] && { $(medium_prune "$_keepcmd" "$source"); m=\$?; }"
                 [ "$media" = removable ] || cmd="$(sh_subshell "$cmd; exit \$m")"
             elif [ "$media" = removable ]; then
                 cmd="$cmd; m=\$?"
             fi
-            cmd="$(media_bracket "$media" "$dst" "$name" "$cmd" "$source" "$fam" 1 "$guids" "$recursive")"
+            cmd="$(media_bracket "$media" "$dst" "$name" "$cmd" "$source" - 1 "$guids" 1)"
         else
             # A LOOP, not the engine call repeated. Same reason as the comma
             # list above: cron refuses a command over 998 bytes, and repeating
@@ -5251,7 +5168,7 @@ emit_replicas() {
             # replica_engine_cmd quotes its source argument, so passing the
             # literal $s yields "$s" in the emitted line -- expanded by the
             # shell cron runs it in, and quoted there, which is what we want.
-            one="$(replica_engine_cmd "$prefix" "$recursive" "$hist" "$flags" "$lp"'$s' "$dst" "$passive" "$keep" "$vacuum")"
+            one="$(replica_engine_cmd "$hist" "$flags" "$lp"'$s' "$dst" "$vacuum")"
             if [ -n "$_keepcmd" ]; then
                 one="$one; r=\$?; [ \$r -eq 0 ] && { $(medium_prune "$_keepcmd" '$s'); r=\$?; }"
                 cmd="m=0; for s in${quoted}; do $one; [ \$m -eq 0 ] && m=\$r; done"
@@ -5259,7 +5176,7 @@ emit_replicas() {
                 cmd="m=0; for s in${quoted}; do $one; r=\$?; [ \$m -eq 0 ] && m=\$r; done"
             fi
             if [ "$media" = removable ]; then
-                cmd="$(media_bracket "$media" "$dst" "$name" "$cmd" "$source" "$fam" 1 "$guids" "$recursive")"
+                cmd="$(media_bracket "$media" "$dst" "$name" "$cmd" "$source" - 1 "$guids" 1)"
             else
                 # NO BRACKET, so nothing else would carry the folded status out:
                 # the line's rc would be that of the last `[ $m -eq 0 ]` test,
@@ -5270,26 +5187,12 @@ emit_replicas() {
         fi
         if [ "$REPLICA_RECORD" = "$name" ]; then replica_record; return 0; fi
         if [ "$REPLICA_ANCHORS" -eq 1 ]; then
-            [ -z "${REPLICA_NEW[$name]:-}" ] || for s in "${srcs[@]}"; do printf 'anchor\t%s\t%s\t%s\n' "$dst" "$s" "$guids"; done
+            for s in "${srcs[@]}"; do printf 'anchor\t%s\t%s\t%s\n' "$dst" "$s" "$guids"; done
             continue
         fi
-        # OVER CRON'S LIMIT: THE LINE NAMES THE REPLICA, NOT ITS COMMAND (W11).
-        # The source list rides in a replica's line three times (attach, the
-        # loop, detach), so its length grows with the sources: ten of them on
-        # pve9b, 2026-10-11, made 1029 bytes and the install rolled back. Such a
-        # line calls `zfs-backup.sh run-replicas --name=NAME --inner`, which
-        # renders this same config with --replica-full and runs the full command
-        # -- one source of truth, no limit, the label (and so the log, F2, F6)
-        # unchanged. A line that fits stays byte-identical to what hosts carry.
-        if [ "$REPLICA_FULL" -eq 0 ]; then
-            local _full; _full="$(job_cron_line "* * * * *" "$cmd" "$notify")"
-            _full="${_full#"* * * * * "}"
-            # The new module has only this form; --replica-full still gives the full line, which is
-            # what the guards read and what it must do (zfs-backup.sh replica-module compares).
-            if [ -n "${REPLICA_NEW[$name]:-}" ] || [ "$(cron_cmd_bytes "$_full")" -gt "$CRON_CMD_MAX" ]; then
-                cmd="$REPO_DIR/zfs-backup.sh run-replicas --name=$name --inner"
-            fi
-        fi
+        # THE LINE NAMES THE REPLICA, NOT ITS COMMAND: zfs-replica.sh asks for the record when it
+        # runs. --replica-full still gives the whole command, which is what the guards read.
+        [ "$REPLICA_FULL" -eq 1 ] || cmd="$REPO_DIR/zfs-backup.sh run-replicas --name=$name --inner"
         if [ "$schedule" = on-insert ]; then
             # A comment: cron skips it, run-replicas strips the marker and runs it.
             JOB_LINES+=("$(job_cron_line "#on-insert" "$cmd" "$notify")")
@@ -5311,7 +5214,7 @@ emit_replicas() {
         # however current the copy (pve10 lab, 2026-10-28); under -R the
         # roots get the empty-container leniency and the real leaves are read.
         replica_mon_line() {   # <comma list> -> the monitor line in $REPLY; a removable one uses $mcmd
-            local c="${mcmd:-$REPO_DIR/check-snap-age.sh$([ "$recursive" = 1 ] && printf ' -R') -L $name \"$1\" \"$fam\" $mwarn $mcrit}"
+            local c="${mcmd:-$REPO_DIR/check-snap-age.sh -R -L $name \"$1\" \"-\" $mwarn $mcrit}"
             REPLY="$MONITOR_SCHEDULE_DEFAULT d=\$($c 2>&1); rc=\$?; [ -n \"\$d\" ] && echo \"\$d\" >>$CRON_LOG; [ \$rc -eq 1 ] && $WARN_SCRIPT \"$mwarntext\" \"\$d\" 2>>$CRON_LOG; [ \$rc -eq 2 ] && $NOTIFY_SCRIPT \"$mnotify\" \"\$d\" 2>>$CRON_LOG; [ \$rc -ge 3 ] && $NOTIFY_SCRIPT \"$mbroken\" \"\$d\" 2>>$CRON_LOG"
         }
         if [ -n "$mwarn" ]; then
@@ -5343,18 +5246,17 @@ emit_replicas() {
     done
 }
 
-# One run of a replica on the new module, for zfs-replica.sh (which says what each fact is), from
+# One run of a replica, for zfs-replica.sh (which says what each fact is), from
 # emit_replicas' own variables. Facts it only compares between two reads are here too: an edit of
 # any of them between the two is a different replica.
 replica_record() {
     local s t w _prev=7
-    [ -n "${REPLICA_NEW[$name]:-}" ] || die "--replica-record: the replica '$name' is on the old module (no module = new in its section)"
-    printf 'account\t%s\nbin\t%s\ndst\t%s\nmedia\t%s\nguids\t%s\nrecursive\t%s\n' "$(id -un)" "$REPO_DIR" "$dst" "${media:-fixed}" "$guids" "$recursive"
+    printf 'account\t%s\nbin\t%s\ndst\t%s\nmedia\t%s\nguids\t%s\n' "$(id -un)" "$REPO_DIR" "$dst" "${media:-fixed}" "$guids"
     printf 'schedule\t%s\non_insert\t%s\nnotify\t%s\nmonitor\t%s %s\nrotate\t%s %s\n' "$schedule" "$on_insert" "$notify" "$mwarn" "$mcrit" "$rotate" "$beep"
     for s in "${srcs[@]}"; do printf 'source\t%s\t%s\n' "$s" "$lp$s"; done
     printf 'option\t-e\n'
     [ -n "$vacuum" ] || printf 'option\t-M\n'
-    [ "$recursive" = 1 ] && printf 'option\t-R\n'
+    printf 'option\t-R\n'
     local -a words=(); read -r -d '' -a words <<< "$hist $flags" || true
     for w in "${words[@]+"${words[@]}"}"; do printf 'option\t%s\n' "$w"; done
     if [ -n "$vacuum" ]; then
@@ -5367,28 +5269,22 @@ replica_record() {
 }
 
 # The job list of one replica line, from emit_replicas' own variables: per source the copy, then
-# the prunes of its target (keep: one family, vacuum: one per family and prev_).
+# the prunes of its target (vacuum: one per family and prev_).
 jl_replica() {   # <schedule or on-insert>
     [ -n "$JOB_LIST" ] || return 0
-    local s t rec=0 commas="${source//[!,]/}" fams=0
-    # What the engine call adds by itself (mirror, source keep) is asked of its one author.
-    local own; own="$(replica_engine_cmd p 0 "$hist" "" s d "${passive:-0}" "$keep" "$vacuum")"
-    [ "$recursive" = 1 ] && rec=1
-    if [ -n "$keep" ]; then fams=1
-    elif [ -n "$vacuum" ]; then
+    local s t commas="${source//[!,]/}" fams=0
+    if [ -n "$vacuum" ]; then
         fams=1; for t in $vacuum; do [ "${t%:*}" = prev_ ] || fams=$((fams + 1)); done
     fi
     for s in "${srcs[@]}"; do
         jl_flags get "$flags"
-        [[ "$own" == *" -M"* ]] && JF_MIRROR=1
-        [[ "$own" == *" --source-keep=1"* ]] && [ -z "$JF_SKEEP" ] && JF_SKEEP=1
-        jl_copy get "$notify" "$1" "$s" "" "$dst" "$rec" "${passive:-0}" "${media:-fixed}" "$guids"
-        if [ -n "$keep" ]; then jl_prune replica "$notify" "$1" "$dst/$s" "$rec" "$prefix" "" ""
-        elif [ -n "$vacuum" ]; then
+        [ -n "$vacuum" ] || JF_MIRROR=1
+        jl_copy get "$notify" "$1" "$s" "" "$dst" 1 1 "${media:-fixed}" "$guids"
+        if [ -n "$vacuum" ]; then
             for t in $vacuum; do
-                [ "${t%:*}" = prev_ ] || jl_prune replica "$notify" "$1" "$dst/$s" "$rec" "${t%:*}" "" ""
+                [ "${t%:*}" = prev_ ] || jl_prune replica "$notify" "$1" "$dst/$s" 1 "${t%:*}" "" ""
             done
-            jl_prune replica "$notify" "$1" "$dst/$s" "$rec" prev_ "" ""
+            jl_prune replica "$notify" "$1" "$dst/$s" 1 prev_ "" ""
         fi
     done
     jl_end J $(( (${#commas} + 1) * (1 + fams) ))
@@ -5410,33 +5306,21 @@ jl_replica() {   # <schedule or on-insert>
 # The #tgt- anchor bookmark is the same one: both engines tag it with
 # md5(target, -j), and neither sets -j here.
 # The medium's prune command(s) for one source: every %s in the template becomes the
-# source (keep = N has one, a vacuum one per family). Not printf: the template is not a
+# source (one per family). Not printf: the template is not a
 # format, and a source repeated per %s would need as many arguments.
 medium_prune() {   # <template> <source>
     local t="$1" out=""
     while [[ "$t" == *%s* ]]; do out="$out${t%%\%s*}$2"; t="${t#*%s}"; done
     printf '%s' "$out$t"
 }
-replica_engine_cmd() {   # <prefix> <recursive> <hist> <flags> <source> <dst> [passive] [keep] [vacuum]
-    local prefix="$1" recursive="$2" hist="$3" flags="$4" src="$5" dst="$6" passive="${7:-0}" keep="${8:-}" vacuum="${9:-}" c
-    # passive: -e, no -m -- the newest snapshot already there, whatever family.
-    # keep (W18): no -M -- the medium keeps its own N, not the collector's set.
-    # vacuum (#42): passive without -M -- what the source dropped stays on the medium.
-    if [ "$passive" = 1 ] && [ -n "$vacuum" ]; then c="$REPO_DIR/snapget.sh -e"
-    elif [ "$passive" = 1 ]; then c="$REPO_DIR/snapget.sh -e -M"
-    # keep + --source-keep=1 (W5, owner 2026-11-12: the source keeps only the newest
-    # replica snapshot; the #tgt- bookmark carries the next increment). Not for the -M
-    # variant: there the medium mirrors the source, so pruning the source would prune it.
-    # REV-20261112-197: --source-keep needs -i (one new snapshot per run on each medium;
-    # the safety is the owner stamp in snapget.sh); an explicit history = all / auto:N
-    # keeps the source untouched, as before W5.
-    elif [ -n "$keep" ] && [ "$hist" = "-i" ]; then c="$REPO_DIR/snapget.sh -m \"$prefix\" --source-keep=1"
-    elif [ -n "$keep" ]; then c="$REPO_DIR/snapget.sh -m \"$prefix\""
-    else c="$REPO_DIR/snapget.sh -m \"$prefix\" -M"; fi
-    [ "$recursive" = "1" ] && c="$c -R"
-    [ -n "$hist" ] && c="$c $hist"
-    [ -n "$flags" ] && c="$c $(flags_sh "$flags")"
-    printf '%s "%s" "%s"' "$c" "$src" "$dst"
+replica_engine_cmd() {   # <hist> <flags> <source> <dst> <vacuum>
+    # -e: the newest snapshot already there, whatever family. vacuum (#42): without -M, what the
+    # source dropped stays on the medium.
+    local c="$REPO_DIR/snapget.sh -e"
+    [ -n "$5" ] || c="$c -M"
+    c="$c -R${1:+ $1}"
+    [ -z "$2" ] || c="$c $(flags_sh "$2")"
+    printf '%s "%s" "%s"' "$c" "$3" "$4"
 }
 
 emit_bookmark_prune() {
@@ -5995,10 +5879,10 @@ while [ $# -gt 0 ]; do
         # what `zfs-backup.sh run-replicas` renders to find the command it runs
         # (W11, see emit_replicas). Never with --install: refused below.
         --replica-full) REPLICA_FULL=1; shift ;;
-        # What one run of a replica on the new module does, as data, and nothing else on stdout:
+        # What one run of a replica does, as data, and nothing else on stdout:
         # read by zfs-replica.sh (design A10). See replica_record.
         --replica-record=?*) REPLICA_RECORD="${1#*=}"; shift ;;
-        # What the bookmarks of the replicas on the new module are named after: target, source,
+        # What the bookmarks of the replicas are named after: target, source,
         # disks. Read by delsnaps.sh -B and zfs-backup.sh; nothing else on stdout, last line "end".
         --replica-anchors) REPLICA_ANCHORS=1; shift ;;
         # With --install: the caller (zfs-backup.sh) holds the locks of the replicas it changes.
@@ -6463,16 +6347,16 @@ emit_inline_prune
 emit_prune_sections
 emit_gfs_prune_sections
 emit_bookmark_prune
-# A replica on the new module (A10) shares its disks and bookmarks with whatever ran before, so its
+# A replica (A10) shares its disks and bookmarks with whatever ran before, so its
 # schedule is installed only by the commands that hold its locks, from a config where delsnaps.sh
 # -B and zfs-job.sh look for it.
-if [ "$INSTALL" -eq 1 ] && [ "${#REPLICA_NEW[@]}" -gt 0 ]; then
+if [ "$INSTALL" -eq 1 ] && [ "${#REPLICA_ENTITIES[@]}" -gt 0 ]; then
     [ "$REPLICAS_LOCKED" -eq 1 ] \
-        || die "this config has a replica on the new module (module = new), so it is installed by zfs-backup.sh only: make the change with zfs-backup.sh edit-config, add-replica, replica-module or remove-replica"
+        || die "this config has a replica, so it is installed by zfs-backup.sh only: make the change with zfs-backup.sh edit-config, add-replica or remove-replica"
     # In the list delsnaps.sh -B and zfs-job.sh read, as they read it: the pattern is expanded, since
     # in a `case` its `*` would match a '/' too.
     _in=0; for _f in ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf}; do [ ! -r "$_f" ] || [ ! "$_f" -ef "$CONFIG" ] || _in=1; done
-    [ "$_in" -eq 1 ] || die "a replica on the new module needs its config among ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf} -- $CONFIG is not"
+    [ "$_in" -eq 1 ] || die "a replica needs its config among ${SCHEDULE_CONF_GLOB:-/etc/zfs-snapshot-all/jobs.*.conf} -- $CONFIG is not"
 fi
 if [ "$REPLICA_ANCHORS" -eq 1 ]; then
     _rr=$(emit_replicas) || exit 1
