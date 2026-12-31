@@ -92,8 +92,9 @@ copy_all() (
     trap 'exit 143' TERM INT HUP
     m=0
     if [ "$MEDIA" = removable ]; then
-        at=("${WHAT[@]}" --recursive)
+        at=("${WHAT[@]}")
         [ -z "$GUIDS" ] || at+=(--guids "$GUIDS")
+        at+=(--recursive)
 
         "$GATE" attach "$POOL" "$NAME" --dataset "$DST" "${at[@]}"; a=$?
         [ "$a" -ne 1 ] || exit 0        # the disk is not here

@@ -3587,10 +3587,15 @@ build_replica_section() {
 
     local flags; resolve_field_v flags flags "$sec" "" "" || flags=""
     lint_flags "$flags" "[replica:$name]"
-    for _fl in $(flags_opt_letters "$flags"); do
-        case "$_fl" in X|E|w) ;; *) die "[replica:$name]: flags carry -$_fl; a replica takes only -X and -E (and raw = yes)" ;; esac
+    # Pairs only: a stray word would reach the engine as a dataset name.
+    local -a _fw; read -r -a _fw <<< "$flags"; set -- ${_fw[@]+"${_fw[@]}"}
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -w|-X?*|-E?*) shift ;;
+            -X|-E) [ $# -ge 2 ] || die "[replica:$name]: flags: $1 without a value"; shift 2 ;;
+            *) die "[replica:$name]: flags carry '$1'; a replica takes only -X and -E, each with one value (and raw = yes)" ;;
+        esac
     done
-    case " $flags" in *" --"*) die "[replica:$name]: flags carry a long option; a replica takes only -X and -E (and raw = yes)" ;; esac
 
     # history -- HOW MUCH OF THE GAP TRAVELS, when a common snapshot survived.
     #

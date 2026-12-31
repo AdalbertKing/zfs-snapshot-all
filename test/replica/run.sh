@@ -180,9 +180,9 @@ refuse "keep"                    "$R\tkeep = 3\n" "'keep' belongs to a replica t
 refuse "no passive"              "\trecursive = yes\n" "say passive = yes"
 refuse "recursive = no"          "\tpassive = yes\n" "recursive is not 'yes'"
 refuse "history = auto:N"        "$R\thistory = auto:3\n" "expected 'all'"
-refuse "a flag it does not know" "$R\tflags = -b 10M\n" "flags carry -b"
-refuse "-M given by hand"        "$R\tvacuum = daily_:7\n\tflags = -EM x\n" "flags carry -"
-refuse "a long option"           "$R\tflags = --source-keep=1\n" "long option"
+refuse "a flag it does not know" "$R\tflags = -b 10M\n" "flags carry '-b'"
+refuse "-M given by hand"        "$R\tvacuum = daily_:7\n\tflags = -EM x\n" "flags carry 'x'"
+refuse "a long option"           "$R\tflags = --source-keep=1\n" "flags carry '--source-keep"
 refuse "the old module"          "$R\tmodule = old\n" "there is one module now"
 refuse "one label for two"       "$R\tnotify = x\n[replica:B]\n\tsource = tank/z\n\tdst = usb2/rep\n\tschedule = 1 1 * * *\n$R\tnotify = x\n" "same job label"
 conf "$P"; o=$(gen --replica-record=nope 2>&1); eq "gen: the record of a replica that is not there is an error" "1" "$?"
@@ -248,7 +248,7 @@ conf '\tprefix = replica_\n\tkeep = 3\n\tmedia = removable\n\tnotify = kopia\n';
 o=$(zb cmd_add_replica usb1 --schedule='1 1 * * *' --install --yes); rc=$?
 eq "edit: a replica with its own snapshots is refused" "1 same" "$rc $(cmp -s "$C" "$W/before" && echo same)"; has "edit: ...and says how" "Add --passive" "$o"
 o=$(zb cmd_add_replica usb1 --passive --install --yes); rc=$?
-eq "edit: ...with --passive it is a mirror, the rest is kept" "0 0 kopia yes" "$rc $(grep -c 'prefix\|keep' "$C") $(awk '$1=="notify"{printf "%s ", $3} $1=="recursive"{print $3}' "$C")"
+eq "edit: ...with --passive it is a mirror, the rest is kept" "0 0 yes kopia " "$rc $(grep -c 'prefix\|keep' "$C") $(awk '$1=="notify"{printf "%s ", $3} $1=="recursive"{printf "%s ", $3}' "$C")"
 [ "$rc" = 0 ] || bad "edit: output" "$o"
 conf '\tpassive = yes\n'; o=$(zb cmd_add_replica usb1 --schedule='1 1 * * *' --install --yes); rc=$?
 has "edit: a replica of one dataset does not grow to its children in silence" "recursive: 'no' -> 'yes'" "$rc $o"
