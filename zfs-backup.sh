@@ -7839,11 +7839,6 @@ EOF
         fi
         n=$((n+1))
         if [ "$inner" -eq 1 ]; then
-            local _c="$line"
-            case "$_c" in "#on-insert "*) _c="${_c#"#on-insert "}" ;; *) _c="$(printf '%s' "$_c" | sed -E 's/^([^ ]+ ){5}//')" ;; esac
-            # The label goes first: a " -- " in it would cut the command in the wrong place.
-            _c="$(printf '%s' "$_c" | sed -E 's/^[^"]*"[^"]*"//')"
-            case "$_c" in *" -- "*) _c="${_c#* -- }" ;; *) die "run-replicas --inner: the line of '$only' has no zfs-job wrapper -- nothing was run" ;; esac
             local _irc=0
             bash "$SCRIPT_DIR/zfs-replica.sh" run "$only" --config="$config" || _irc=$?
             # #D8: after a good run, the copies on the medium no source feeds any more -- in this
@@ -9948,8 +9943,8 @@ replica_lock_file() {   # <file name> <flock options...>: rc 1 = busy, 2 = canno
     [ "${f##*/}" != config.lock ] || CONFIG_LOCK_FD="$fd"
 }
 replica_label_lock() {   # <config> <name> <-s|-x>
-    local l; l=$(replica_label_of "$1" "$2")
-    replica_lock_file "job.$(printf '%s' "$l" | cksum | cut -d' ' -f1).lock" "$3" $([ "$3" = -x ] && echo "-w 5" || echo -n) || return $?
+    local l w=-n; [ "$3" != -x ] || w="-w5"; l=$(replica_label_of "$1" "$2")
+    replica_lock_file "job.$(printf '%s' "$l" | cksum | cut -d' ' -f1).lock" "$3" "$w" || return $?
     [ "$(replica_label_of "$1" "$2")" = "$l" ]      # another change came first: rc 1
 }
 # replica_edit_lock <config> <name> <dst> [<new config>]: no run of this replica, under its label of

@@ -297,7 +297,7 @@ cp "$REPO/zfs-job.sh" "$B/zfs-job.sh"; : > "$B/answers"
 printf '#!/bin/bash\nexec bash "%s" run usb1 --config="%s"\n' "$REPO/zfs-replica.sh" "$C" > "$B/zfs-backup.sh"; chmod 755 "$B"/zfs-*.sh
 export B W CRON_LOG="$W/cron.log" NOTIFY_SCRIPT=/bin/true WARN_SCRIPT=/bin/true
 line() { gen "$@" 2>/dev/null | grep -F 'replica copy (' | grep -vF '#on-insert' | head -1 | sed -E 's/^([^ ]+ ){5}//'; }
-job() { : > "$B/trace"; MEDIA_STATE_DIR="$W/state" REPO_DIR="$B" PATH="$W/path:$PATH" ZFS_JOB_PROPAGATE_RC=1 bash -c "$1" >/dev/null 2>&1; }
+job() { : > "$B/trace"; MEDIA_STATE_DIR="$W/state" REPO_DIR="$B" PATH="$W/path:$PATH" ZFS_JOB_PROPAGATE_RC=1 timeout 60 bash -c "$1" >/dev/null 2>&1; }
 copies() { grep -c '^snapget' "$B/trace"; }
 inst() { zb gencron_as_target -c "$C" --install --replicas-locked; }
 E="cmd_add_replica usb1 --replace --source=tank/a --source=tank/b --dst=usb/rep --notify=kopia --install --yes"
@@ -311,7 +311,7 @@ for m in '' '\tmedia = removable\n\tmedia_guids = 11,22\n'; do
     # The line starts beside an edit, before and after the crontab changes.
     : > "$W/race"
     o=$(ZBHOOK='eval "real_$(declare -f atomic_replace_and_install)"
-        late() { : > "$B/trace"; ZFS_JOB_PROPAGATE_RC=1 bash -c "$LINE" >/dev/null 2>&1; echo "$? $(grep -c ^snapget "$B/trace")" >> "$W/race"; }
+        late() { : > "$B/trace"; ZFS_JOB_PROPAGATE_RC=1 timeout 20 bash -c "$LINE" >/dev/null 2>&1; echo "$? $(grep -c ^snapget "$B/trace")" >> "$W/race"; }
         atomic_replace_and_install() { late; real_atomic_replace_and_install "$@"; local r=$?; late; return $r; }' zb $v); rc=$?
     eq "race: $kind: a line that starts during an edit is skipped, copies nothing" "0 75 0 75 0 " "$rc $(tr '\n' ' ' < "$W/race")"
     [ "$rc" -eq 0 ] || bad "race: output" "$o"
