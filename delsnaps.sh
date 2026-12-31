@@ -394,25 +394,7 @@ run_zfs() {
             cmd+=" '${arg}'"
         done
         cmd+=" -- '${target}'"
-        # A destroy is sent once, whatever ssh answers.
-        case "${args[0]:-}" in
-            list|get|holds) ;;
-            *) ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost" "$cmd"; return ;;
-        esac
-        # #D15: sshd past MaxStartups drops a connection before the version exchange. Only that drop is
-        # retried, for reads, at most twice: ssh had not reached the command yet, so nothing was printed.
-        # "Connection reset" alone is not enough here: it can also end a listing half way.
-        local err rc try=1
-        while :; do
-            rc=0
-            { err=$(ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost" "$cmd" 2>&1 1>&3 3>&-); } 3>&1 || rc=$?
-            [ "$rc" -eq 255 ] && [ "$try" -lt 3 ] || break
-            case "$err" in *kex_exchange_identification*|*ssh_exchange_identification*) ;; *) break ;; esac
-            sleep $(( try * 3 + RANDOM % 4 ))
-            try=$((try + 1))
-        done
-        [ -z "$err" ] || printf '%s\n' "$err" >&2
-        return "$rc"
+        ssh -n "${SSH_OPTS[@]}" "$ruser@$rhost" "$cmd"
     else
         zfs "${args[@]}" -- "$target"
     fi
@@ -753,20 +735,14 @@ delete_snapshots() {
     # while silently doing nothing is worse than one that fails loudly -- found
     # live while proving -c actually reaches ssh (a bogus cipher name made ssh
     # refuse the connection, and this is what was hiding that refusal).
-    local all_snapshots list_errf list_err="" list_rc=0
-    list_errf=$(mktemp 2>/dev/null) || list_errf=/dev/null
-    all_snapshots=$(run_zfs "$ruser" "$rhost" list -H -o name -s creation -t snapshot "${ds}" 2>"$list_errf") || list_rc=$?
-    if [ "$list_errf" != /dev/null ]; then
-        list_err=$(head -c 400 "$list_errf" 2>/dev/null | tr '\n\r\t' '   ')
-        rm -f "$list_errf"
-    fi
-    if [ "$list_rc" -ne 0 ]; then
+    local all_snapshots
+    if ! all_snapshots=$(run_zfs "$ruser" "$rhost" list -H -o name -s creation -t snapshot "${ds}" 2>/dev/null); then
         if absent_for_relation "$ds" "$ruser" "$rhost"; then
             skip_absent "$ds" "$ruser" "$rhost"
             emit_stats "$ds_label" "$pat" "skipped_absent" "$(( $(date +%s) - ds_start ))" 0 0
             return 0
         fi
-        echo "Error: could not list snapshots for $ds_label -- ssh/zfs failed (check connectivity, -p/-k/-c/-K/-O, or that the dataset exists)${list_err:+; it said: ${list_err% }}" >&2
+        echo "Error: could not list snapshots for $ds_label -- ssh/zfs failed (check connectivity, -p/-k/-c/-K/-O, or that the dataset exists)" >&2
         emit_stats "$ds_label" "$pat" "failed" "$(( $(date +%s) - ds_start ))" 0 0
         # Set directly rather than relying on the caller to check this
         # function's return value -- prune_one/process_datasets_recursively
