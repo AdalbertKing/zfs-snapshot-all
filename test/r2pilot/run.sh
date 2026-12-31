@@ -17,8 +17,8 @@
 # copy of each file (a.0, b.0); every section starts from those.
 # The crontab, the configs, the state and the logs are the scenario's own.
 #
-# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|insert|multi|late|fixed|faults|pull|after]
-# By default the first nine, in turn. `pull` takes the disk out in the middle of a copy and is meant
+# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|insert|multi|late|fixed|account|faults|pull|after]
+# By default the first ten, in turn. `pull` takes the disk out in the middle of a copy and is meant
 # to be followed by a restart of the host; `after`, run after the restart, continues from there.
 set -u
 ONLY="${1:-${SUITE_ONLY:-}}"
@@ -28,7 +28,7 @@ ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" | sed 's/^/     /' | head -25; FAIL=$((FAIL+1)); }
 eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want: $2" "got:  $3"; fi; }
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
-case "$ONLY" in ""|mirror|second|own|both|insert|multi|late|fixed|faults|pull|after) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
+case "$ONLY" in ""|mirror|second|own|both|insert|multi|late|fixed|account|faults|pull|after) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
 [ "$(id -u)" = 0 ] && [ -f "$D/a" ] && [ -f "$D/b" ] && zfs list r2src >/dev/null 2>&1 \
     || { echo "SKIP: no r2src pool or no disks in $D -- nothing was tested"; exit 3; }
 zpool list r2usb >/dev/null 2>&1 && { echo "refusing: r2usb is imported"; exit 2; }
@@ -73,7 +73,7 @@ N=0; S2=""; TURN=0; HOW=""; MULTI=0
 # S, and with MULTI=1 a second source S2 beside it; each has a child.
 source_new() {
     local d; N=$((N+1)); S="r2src/s$$_$N"; S2=""; [ "${MULTI:-0}" = 0 ] || S2="${S}x"
-    for d in "$S" $S2; do zfs create "$d" && { [ "$T" = late ] || zfs create "$d/kid"; } || exit 2; done
+    for d in "$S" $S2; do zfs create "$d" && { [ "$T" = late ] || zfs create "$d/kid"; } || exit 2; grant "$d"; done
 }
 data() { dd if=/dev/urandom of="/$1/$2" bs=1M count="$3" status=none || exit 2; }     # <dataset> <file> <MB>
 snap() { local n d; for n in "$@"; do for d in "$S" $S2; do data "$d" "f$RANDOM" 1; data "$d/kid" f 2; zfs snapshot -r "$d@$n" || exit 2; done; sleep 1.1; done; }
@@ -85,11 +85,17 @@ setup() {   # <options of the replica>
     source_new; fresh; rm -f "$W/tab" "$W"/held.*; : > "$W/hist"; rm -rf "$W/state"; mkdir "$W/state"
     { printf '[defaults]\n\thost_label = lab\n'; section new "$1"; } > "$C"
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install --replicas-locked 2>&1) || { bad "setup: install" "$o"; return 1; }
+    # The command an operator uses makes the lock files, as root; the account only opens them.
+    [ -z "$AS" ] || o=$(zbk add-replica new --notify=y --install --yes) || { bad "$T: the edit as root" "$(tail -12 <<< "$o")"; return 1; }
     grep -qF "run-replicas --name=new --inner" "$W/tab" || { bad "$T: the crontab does not run 'new'" "$(cat "$W/tab")"; return 1; }
 }
 # Found by the command, not by the label: an edit with --notify changes the label.
 line() { grep -v "^#on-insert" "$W/tab" | grep -F "run-replicas --name=$1 --inner" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
-run() { : > "$W/alarms"; : > "$W/cron.log"; /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
+# AS: the account that runs the job. The locks stay in root's directory, as on a host.
+AS=""
+grant() { [ -z "$AS" ] || zfs allow -u "$AS" "$(sed -n 's/^ZFS_PERMS="\(.*\)"$/\1/p' "$REPO/deploy.sh")" "$1" || exit 2; }
+as() { if [ -n "$AS" ]; then chown -R "$AS" "$W"; chown -R root "$W/state"; chmod 755 "$W/state"; runuser -u "$AS" -- "$@"; else "$@"; fi; }
+run() { : > "$W/alarms"; : > "$W/cron.log"; as /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
 # The disk is put in: the command of the udev rule (install-media-trigger), started by systemd as
 # there. A loop device gives no "add" event, so the rule itself is not what is tested.
 inserted() {   # -> RC, and RN: how the job of the replica ended
@@ -131,7 +137,7 @@ oracle() {   # <disk> <what>
     else bad "$t: a newest snapshot is not on the disk ($c datasets looked at)" "$lost" "$(cat "$W/see.new")"; fi
     case "$T" in
         mirror|second|insert) eq "$t: nothing on the disk that is gone from the source" "" "$(LC_ALL=C comm -23 "$W/see.new" "$W/src.now")" ;;
-        own|both|multi|fixed)
+        own|both|multi|fixed|account)
             touch "$W/held.$1"; LC_ALL=C sort -u -o "$W/held.$1" "$W/held.$1" "$W/see.new"
             eq "$t: the vacuum leaves two of each family, or all the disk ever had" "$(families "$W/held.$1" 2)" "$(families "$W/see.new" 999999)" ;;
     esac
@@ -284,6 +290,18 @@ cp "$W/see.new" "$W/good"; zfs rename "$S" "$S.away" || exit 2; run new; r=$RC; 
 eq "$T: the source is missing: the run fails and alarms" "yes yes" "$([ "$r" != 0 ] && echo yes) $([ -s "$W/alarms" ] && echo yes)"
 look; eq "$T: ...and the copy is as it was" "" "$(diff "$W/good" "$W/see.new")"
 FIX=""
+fi
+
+# The job on the delegated account, with the rights deploy.sh gives and no others.
+if want account; then
+AS=zfsbackup; id "$AS" >/dev/null || exit 2
+FIX="r2src/f$$a"; zfs create "$FIX" && zfs create "$FIX/rnew" || exit 2; grant "$FIX"
+rotation account "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:2 automated_weekly:2\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "
+eq "$T: parent and child are in the copy" "$S $S/kid" "$(sed 's/@.*//' "$W/see.new" | LC_ALL=C sort -u | paste -sd' ')"
+# Only root can attach a pool: a removable disk on the account must fail aloud, not pass as absent.
+FIX=""; T="account, removable"; setup "" && { snap automated_daily_1; plug a; run new; unplug
+eq "$T: the run fails and alarms" "yes yes" "$([ "$RC" != 0 ] && echo yes) $([ -s "$W/alarms" ] && echo yes)"; echo "NOTE $T: rc $RC"; tail -5 "$W/cron.log"; }
+AS=""
 fi
 
 if want faults; then
