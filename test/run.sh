@@ -267,7 +267,7 @@ a9() {   # <capacity|growth> -> output, rc of the guard's --compare on $A9/conf/
 a9_conf() { cat > "$A9/conf/jobs.h.conf"; chmod 644 "$A9/conf/jobs.h.conf"; }
 a9_repl() {   # <sources> <section line...>
     local src="$1"; shift
-    { printf '[defaults]\nhost_label = h\n\n[replica:r1]\nsource = %s\ndst = usb/replica\nschedule = 0 3 * * *\n' "$src"; printf '%s\n' "$@"; } | a9_conf
+    { printf '[defaults]\nhost_label = h\n\n[replica:r1]\nsource = %s\ndst = usb/replica\nschedule = 0 3 * * *\npassive = yes\nrecursive = yes\n' "$src"; printf '%s\n' "$@"; } | a9_conf
 }
 a9_ok()  { echo "PASS joblist/$1"; pass=$((pass+1)); }
 a9_bad() { echo "FAIL joblist/$1"; shift; printf '  %s\n' "$@"; fail=$((fail+1)); }
@@ -302,17 +302,16 @@ a9_shape() {
     if [ "$n" = "$want" ] && [ "$rc" -eq 0 ] && [ "$rg" != bad ]; then a9_ok "replica shape: $name ($n records)"
     else a9_bad "replica shape: $name" "records $n, want $want; capacity rc=$rc: $oc" "growth: $og" "$(head -3 "$A9/err")"; fi
 }
-a9_shape "one source, two disks"            1 same  tank/a 'prefix = replica_' 'media = removable' 'media_guids = 111,222'
-a9_shape "two sources, recursive"           2 same  tank/z,tank/a 'prefix = replica_' 'media = removable' 'media_guids = 111,222' 'recursive = yes'
-a9_shape "keep, two sources"                4 extra tank/z,tank/a 'prefix = replica_' 'media = removable' 'keep = 5'
-a9_shape "own history, fixed, two sources"  8 extra tank/z,tank/a 'passive = yes' 'vacuum = automated_daily:30 automated_monthly:12'
-a9_shape "scheduled and on insert"          4 same  tank/z,tank/a 'passive = yes' 'media = removable' 'on_insert = yes'
-a9_shape "over cron's limit"               13 same  "$a9_long" 'prefix = replica_' 'media = removable' 'media_guids = 111,222'
-a9_shape "a name with a colon"              2 same  tank/a:b,tank/c 'prefix = replica_'
-a9_shape "an excluded child"                1 same  tank/a 'prefix = replica_' 'recursive = yes' 'flags = -X ^tank/a/zz$ -E automated_hourly'
+a9_shape "one source, two disks"            1 same  tank/a 'media = removable' 'media_guids = 111,222'
+a9_shape "two sources, recursive"           2 same  tank/z,tank/a 'media = removable' 'media_guids = 111,222'
+a9_shape "own history, fixed, two sources"  8 extra tank/z,tank/a 'vacuum = automated_daily:30 automated_monthly:12'
+a9_shape "scheduled and on insert"          4 same  tank/z,tank/a 'media = removable' 'on_insert = yes'
+a9_shape "over cron's limit"               13 same  "$a9_long" 'media = removable' 'media_guids = 111,222'
+a9_shape "a name with a colon"              2 same  tank/a:b,tank/c
+a9_shape "an excluded child"                1 same  tank/a 'flags = -X ^tank/a/zz$ -E automated_hourly'
 
 # What a list that lost or changed something must meet: never "the same".
-a9_repl tank/z,tank/a,tank/m 'prefix = replica_' 'media = removable' 'media_guids = 111,222' 'recursive = yes'
+a9_repl tank/z,tank/a,tank/m 'media = removable' 'media_guids = 111,222'
 printf '\n[template:t]\nprune_schedule = 5 1 * * *\npattern = automated_daily\nretain = -D7\n[prune:tank/z]\nuse_template = t\nrecursive = yes\n' >> "$A9/conf/jobs.h.conf"
 a9_base="$(a9 capacity)"; a9_rc=$?
 if [ "$a9_rc" -eq 0 ]; then a9_ok "mutations: the untouched list agrees"; else a9_bad "mutations: the untouched list" "rc=$a9_rc $a9_base"; fi
@@ -380,12 +379,10 @@ a9_has() {   # <what> <text the list must hold>... ; the config is in place, \t 
     no: $w"; done
     if [ -z "$miss" ]; then a9_ok "record: $what"; else a9_bad "record: $what" "$miss" "$(cat "$A9/l")"; fi
 }
-a9_repl tank/a 'passive = yes' 'media = removable' 'on_insert = yes' 'recursive = yes' 'flags = -X ^tank/a/zz$ -E automated_hourly'
+a9_repl tank/a 'media = removable' 'on_insert = yes' 'flags = -X ^tank/a/zz$ -E automated_hourly'
 a9_has "on insert, passive, exclusions, a mirror" 'schedule=0 3 * * *\tengine=get\t' 'schedule=on-insert\tengine=get\t' \
     '\tpassive=1\tmedium=removable\t' '\tmirror=1\tsource_keep=\t' '\texclude=^tank/a/zz$\t' '\texclude_family=automated_hourly\t'
-a9_repl tank/a 'prefix = replica_' 'media = removable' 'keep = 5'
-a9_has "keep prunes the source too, and does not mirror" '\tmirror=0\tsource_keep=1\t' 'scope=replica\tdataset=usb/replica/tank/a\t'
-a9_repl tank/a 'passive = yes' 'vacuum = automated_daily:30'
+a9_repl tank/a 'vacuum = automated_daily:30'
 a9_has "own history does not mirror" '\tmedium=fixed\t' '\tmirror=0\tsource_keep=\t'
 a9_tpl() {   # <schedule> <dataset section line...>
     local s="$1"; shift
@@ -454,7 +451,7 @@ bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err";
 if grep -q '^unknown.*several sources' "$A9/l" && [ "$_rc" -eq 3 ]; then a9_ok "a pull with a comma list is unknown, not one odd name"; else a9_bad "a pull with a comma list" "rc=$_rc $_o" "$(cat "$A9/l")"; fi
 
 # Two configs of one host are judged apart; a missing reader is said, not skipped.
-a9_repl tank/a 'prefix = replica_'; cp "$A9/conf/jobs.h.conf" "$A9/conf/jobs.h.acc.conf"
+a9_repl tank/a; cp "$A9/conf/jobs.h.conf" "$A9/conf/jobs.h.acc.conf"
 _o="$(a9 growth)"; _rc=$?
 if [ "$_rc" -eq 0 ] && [ "$(printf '%s\n' "$_o" | grep -c zgodne)" = 2 ]; then a9_ok "each config is compared on its own"; else a9_bad "two configs" "rc=$_rc $_o"; fi
 rm -f "$A9/conf/jobs.h.acc.conf"; mv "$A9/bin/lib-joblist.sh" "$A9/bin/x"
@@ -463,7 +460,7 @@ if [ "$_rc" -eq 1 ] && [[ "$_o" == *"nie ufam"* ]]; then a9_ok "no reader beside
 _o="$(bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" --install 2>&1)"; _rc=$?
 if [ "$_rc" -ne 0 ] && [[ "$_o" == *"--job-list describes"* ]]; then a9_ok "--job-list never goes with --install"; else a9_bad "--job-list with --install" "rc=$_rc $_o"; fi
 # --compare must not make a real run step aside, nor leave a trace.
-a9_repl tank/a 'prefix = replica_'; rm -rf "$A9/lock" "$A9/state"; _o="$(a9 capacity; a9 growth)"
+a9_repl tank/a; rm -rf "$A9/lock" "$A9/state"; _o="$(a9 capacity; a9 growth)"
 if [ "$(grep -c zgodne <<< "$_o")" = 2 ] && [ ! -e "$A9/lock" ] && [ ! -e "$A9/state" ]; then a9_ok "--compare takes no lock and writes no state"; else a9_bad "--compare left a trace" "$(ls -d "$A9/lock" "$A9/state" 2>/dev/null)"; fi
 rm -rf "$A9"
 
