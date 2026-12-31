@@ -17146,7 +17146,7 @@ rm -rf "$MG"
 # (the GUI says "bez wlasnych migawek").
 PV="$WORK/passivereplica"; rm -rf "$PV"; mkdir -p "$PV"
 printf '[defaults]\n\thost_label = h\n' > "$PV/c.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" pv "hdd/backups" "repl/replica" "0 22 * * 5" removable ) 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" pv "hdd/backups" "repl/replica" "0 22 * * 5" removable "" "" ) 2>&1
 if grep -q "^$(printf '\t')passive   = yes\$" "$PV/c.conf" && grep -q "^$(printf '\t')recursive = yes\$" "$PV/c.conf" && ! grep -q 'prefix' "$PV/c.conf"; then
     ok "addreplica: the section says 'passive = yes' and 'recursive = yes', no prefix"
 else
@@ -17628,6 +17628,8 @@ if [ "$g1" = pass ] && [ "$g3" = pass ] && [ "$g4" = pass ] \
 else
     bad "B04 round 3: replica_lossless_gate" "g1=[$g1] g2=[$g2] g3=[$g3]" "g4=[$g4] g5=[$g5] g6=[$g6]"
 fi
+# The gate is a program of its own and asks the real zpool; a CI runner has none. Here: no pool.
+mkdir -p "$CI4/nopool"; printf '#!/bin/sh\nfor p; do :; done; [ "$1" = list ] || exit 1\necho "cannot open '"'\$p'"': no such pool" >&2; exit 1\n' > "$CI4/nopool/zpool"; chmod 755 "$CI4/nopool/zpool"
 # The pin and the commit lock: the candidate was made from one config; when the file
 # changed in between (here: another section added), the install refuses and leaves
 # the other change in place; unchanged, it swaps. The lock is held through the
@@ -17637,7 +17639,7 @@ b04_ari() {   # <pin|-> <mutate 0|1> -> rc:<rc> lockheld:<y|n> + the config's [x
     printf '[defaults]\n\thost_label = h\n' > "$d/c.conf"; printf '[defaults]\n\thost_label = h\n\n[replica:new]\n\tdst = repl/new\n\tpassive = yes\n\trecursive = yes\n' > "$d/w.conf"
     local pin; pin=$(cksum < "$d/c.conf"); [ "$1" = - ] && pin=""
     [ "$2" = 1 ] && printf '\n[replica:x]\n\tdst = repl/x\n\tpassive = yes\n\trecursive = yes\n' >> "$d/c.conf"
-    ( source "$ZFSBACKUP" >/dev/null 2>&1; export MEDIA_STATE_DIR="$d/media"
+    ( source "$ZFSBACKUP" >/dev/null 2>&1; export MEDIA_STATE_DIR="$d/media" PATH="$CI4/nopool:$PATH"
       gencron_as_target() { case "$*" in *--install*) flock -n "$d/.zfsbackup-commit.lock" true && echo free > "$d/lk" || echo held > "$d/lk" ;; esac; return 0; }
       crontab_for_target() { :; }; assert_block_runnable_by() { return 0; }; quiesce_whitelist_warn() { :; }
       warn_if_block_has_other_source() { :; }; cron_target_user() { echo root; }
@@ -17671,7 +17673,7 @@ ARR="$WORK/arrotate"; rm -rf "$ARR"; mkdir -p "$ARR/state"
 TAB=$(printf '\t')
 arr() {   # <name> [options...] -> the command's output; the config is $ARR/c.conf
     ( source "$ZFSBACKUP" >/dev/null 2>&1
-      SCHEDULE_CONF_GLOB="$ARR/none"; export MEDIA_STATE_DIR="$ARR/state"
+      SCHEDULE_CONF_GLOB="$ARR/none"; export MEDIA_STATE_DIR="$ARR/state" PATH="$CI4/nopool:$PATH"
       zfs() { case "$*" in
           "list -H -o name hdd/data") return 0 ;;
           "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
@@ -17880,7 +17882,7 @@ rm -f "$ARR/enabled"
 # #R-CLI (2026-12-15): an edit of an installed replica keeps source and dst when they are not given
 # (the help said so; the verb refused without --source). Control: no section -> still refused.
 arr_bare() { ( source "$ZFSBACKUP" >/dev/null 2>&1
-      SCHEDULE_CONF_GLOB="$ARR/none"; export MEDIA_STATE_DIR="$ARR/state"
+      SCHEDULE_CONF_GLOB="$ARR/none"; export MEDIA_STATE_DIR="$ARR/state" PATH="$CI4/nopool:$PATH"
       zfs() { case "$*" in
           "list -H -o name hdd/data") return 0 ;;
           "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
