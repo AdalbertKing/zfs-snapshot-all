@@ -287,28 +287,24 @@ done
 if [ -z "$a9_diff" ] && [ "$a9_n" -gt 60 ]; then a9_ok "every fixture: the list and the lines agree for both guards, the block is byte-identical ($a9_n comparisons)"
 else a9_bad "fixtures ($a9_n comparisons)" "$a9_diff"; fi
 
-# Replica shapes. <name> <records expected> <growth: same|extra> <sources> <lines...>
+# Replica shapes. <name> <records expected> <sources> <lines...>. Both guards agree with the list.
 a9_long=tank/a; for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do a9_long="$a9_long,tank/a-long-source-name-number-$_i"; done
 a9_shape() {
-    local name="$1" want="$2" gr="$3" n oc og rc rg; shift 3
+    local name="$1" want="$2" n oc og rc rg; shift 2
     a9_repl "$@"
     bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" >/dev/null 2>"$A9/err"
     n="$(grep -cE '^(copy|prune)' "$A9/l" 2>/dev/null)"
     oc="$(a9 capacity)"; rc=$?; og="$(a9 growth)"; rg=$?
-    if [ "$gr" = same ]; then [ "$rg" -eq 0 ] || rg=bad
-    # The growth guard takes the prune of the replica's own target for a dataset to watch. The
-    # list does not; that row is the old reader's mistake, and it must be named, alone.
-    else [ "$rg" -eq 3 ] && [[ "$og" == *"tylko stary odczyt: usb/replica/"* ]] && [[ "$og" != *"tylko lista"* ]] || rg=bad; fi
-    if [ "$n" = "$want" ] && [ "$rc" -eq 0 ] && [ "$rg" != bad ]; then a9_ok "replica shape: $name ($n records)"
+    if [ "$n" = "$want" ] && [ "$rc" -eq 0 ] && [ "$rg" -eq 0 ]; then a9_ok "replica shape: $name ($n records)"
     else a9_bad "replica shape: $name" "records $n, want $want; capacity rc=$rc: $oc" "growth: $og" "$(head -3 "$A9/err")"; fi
 }
-a9_shape "one source, two disks"            1 same  tank/a 'media = removable' 'media_guids = 111,222'
-a9_shape "two sources, recursive"           2 same  tank/z,tank/a 'media = removable' 'media_guids = 111,222'
-a9_shape "own history, fixed, two sources"  8 extra tank/z,tank/a 'vacuum = automated_daily:30 automated_monthly:12'
-a9_shape "scheduled and on insert"          4 same  tank/z,tank/a 'media = removable' 'on_insert = yes'
-a9_shape "over cron's limit"               13 same  "$a9_long" 'media = removable' 'media_guids = 111,222'
-a9_shape "a name with a colon"              2 same  tank/a:b,tank/c
-a9_shape "an excluded child"                1 same  tank/a 'flags = -X ^tank/a/zz$ -E automated_hourly'
+a9_shape "one source, two disks"            1 tank/a 'media = removable' 'media_guids = 111,222'
+a9_shape "two sources, recursive"           2 tank/z,tank/a 'media = removable' 'media_guids = 111,222'
+a9_shape "own history, fixed, two sources"  8 tank/z,tank/a 'vacuum = automated_daily:30 automated_monthly:12'
+a9_shape "scheduled and on insert"          4 tank/z,tank/a 'media = removable' 'on_insert = yes'
+a9_shape "over cron's limit"               13 "$a9_long" 'media = removable' 'media_guids = 111,222'
+a9_shape "a name with a colon"              2 tank/a:b,tank/c
+a9_shape "an excluded child"                1 tank/a 'flags = -X ^tank/a/zz$ -E automated_hourly'
 
 # What a list that lost or changed something must meet: never "the same".
 a9_repl tank/z,tank/a,tank/m 'media = removable' 'media_guids = 111,222'
