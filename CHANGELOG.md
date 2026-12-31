@@ -10,7 +10,7 @@ when they change how the tool is used.
   almost a day for its mail. A host still on the old default line is moved by the update. Any other time stays,
   and so does 08:00 when `[capacity] check_time` names it: `zfs-backup.sh settings set capacity.check_time=HH:MM --yes`.
 - `delsnaps.sh` tries again, at most twice, when the source's sshd drops a read before authentication
-  (`kex_exchange_identification`, MaxStartups while several jobs start in one second). A destroy is sent once,
+  (`kex_exchange_identification`, MaxStartups while several jobs start in one second) and nothing was read yet. A destroy is sent once,
   as before. When the snapshots cannot be listed, the error now says what ssh or zfs said.
 
 ## [1.0.87] — 2026-12-30
