@@ -17628,8 +17628,8 @@ if [ "$g1" = pass ] && [ "$g3" = pass ] && [ "$g4" = pass ] \
 else
     bad "B04 round 3: replica_lossless_gate" "g1=[$g1] g2=[$g2] g3=[$g3]" "g4=[$g4] g5=[$g5] g6=[$g6]"
 fi
-# The gate is a program of its own and asks the real zpool; a CI runner has none. Here: no pool.
-mkdir -p "$CI4/nopool"; printf '#!/bin/sh\nfor p; do :; done; [ "$1" = list ] || exit 1\necho "cannot open '"'\$p'"': no such pool" >&2; exit 1\n' > "$CI4/nopool/zpool"; chmod 755 "$CI4/nopool/zpool"
+# The gate is a program of its own and wants zfs and zpool; a CI runner has neither. Here: no pool.
+mkdir -p "$CI4/nopool"; printf '#!/bin/sh\nfor p; do :; done; [ "$1" = list ] || exit 1\necho "cannot open '"'\$p'"': no such pool" >&2; exit 1\n' > "$CI4/nopool/zpool"; cp "$CI4/nopool/zpool" "$CI4/nopool/zfs"; chmod 755 "$CI4/nopool/"*
 # The pin and the commit lock: the candidate was made from one config; when the file
 # changed in between (here: another section added), the install refuses and leaves
 # the other change in place; unchanged, it swaps. The lock is held through the
