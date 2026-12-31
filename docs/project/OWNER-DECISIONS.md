@@ -1322,3 +1322,7 @@ Słowa właściciela 31.12: zgoda na wskazany serwer (nazwa firmy pominięta), �
 ## 2026-12-31 -- paczka 1.0.88 i przygotowanie kroku R5, bez włączania
 
 „Chce maksymalnie docisnac kod w starym roku, bo w nowym bede miał mniejsze limity w Claude” i „Tak, zacznij oba” na pytanie: „Zacząć dziś małą paczkę 1.0.88 i przygotowanie dalszej części modułu replik, bez włączania?”. Paczka: sprawdzanie pojemności o 06:30 i ponowienie odczytu po odrzuconym połączeniu (#D15, tylko odczyty). Moduł replik: brakujące próby w labie, kreator z 8 ustawieniami, usunięcie starego modułu, wszystko na boku; do pakietu dopiero po ocenie R3 i na osobne słowo. Taśma (R4), lista zadań dla strażników (A9 1b) i cisza po defragmentacji: nie teraz.
+
+## 2026-12-31 -- wydanie 1.0.88 (REV-20261231-B53)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 31.12 („Tak, zacznij oba”). APPROVED na `main`: B53 runda 2 (#1883). Wydanie niesie sprawdzanie miejsca na dyskach o 06:30, przed poranną pocztą, i ponowienie odczytu listy migawek, gdy połączenie padło, zanim cokolwiek przeczytano; kasowania nie ponawia. Wdrożenie na produkcję: cron aktualizacji hostów.

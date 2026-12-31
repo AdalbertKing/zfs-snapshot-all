@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.88] — 2026-12-31
+
 - The daily capacity check runs at 06:30, before the 07:00 digest; it was 08:00, so a warning waited
   almost a day for its mail. A host still on the old default line is moved by the update. Any other time stays,
   and so does 08:00 when `[capacity] check_time` names it: `zfs-backup.sh settings set capacity.check_time=HH:MM --yes`.
