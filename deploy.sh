@@ -6856,8 +6856,21 @@ host_script_ensure check-pool-capacity.sh "$CAPACITY_SCRIPT" 0755 \
     "no early warning before a pool fills up" \
     "mails on its own instead of joining the daily digest"
 
-_sched_cap="$(settings_time_to_cron "$(settings_get capacity.check_time 08:00)" 2>/dev/null)" || _sched_cap="0 8 * * *"
-CAPACITY_LINE="${_sched_cap:-0 8 * * *} $CAPACITY_SCRIPT 2>>/root/scripts/cron.log"
+# 06:30, before the 07:00 digest: at 08:00 (the default until 1.0.87) a warning waited 23 hours for its mail.
+_sched_cap="$(settings_time_to_cron "$(settings_get capacity.check_time 06:30)" 2>/dev/null)" || _sched_cap="30 6 * * *"
+CAPACITY_LINE="${_sched_cap:-30 6 * * *} $CAPACITY_SCRIPT 2>>/root/scripts/cron.log"
+# The old default's exact line, on a host whose settings name no time, follows the default.
+# Any other time, spelling or a check_time in the settings file: only its place is ours. The first
+# line naming the script decides, as in cron_block_adopt_line: that is the one that stays.
+capacity_line_install() {   # rc and CRON_* as the two helpers leave them; CAPACITY_MOVED=1 = rescheduled
+    local old="0 8 * * * $CAPACITY_SCRIPT 2>>/root/scripts/cron.log"
+    CAPACITY_MOVED=0
+    if [ -z "$(settings_get capacity.check_time '')" ] && [ "$(crontab -l 2>/dev/null | grep -F -- "$CAPACITY_SCRIPT" | sed -n 1p)" = "$old" ]; then
+        cron_block_ensure_line root "$CRON_HOST_BLOCK" "$CAPACITY_SCRIPT" "$CAPACITY_LINE" "$CRON_HOST_TAIL" || return
+        CAPACITY_MOVED=1; return 0
+    fi
+    cron_block_adopt_line root "$CRON_HOST_BLOCK" "$CAPACITY_SCRIPT" "$CAPACITY_LINE" "$CRON_HOST_TAIL"
+}
 if [ "$CHECK_ONLY" -eq 1 ]; then
     if ! crontab -l 2>/dev/null | grep_q -F "$CAPACITY_SCRIPT"; then
         warn_fix "capacity-check cron line MISSING -- no early warning before a pool fills up"
@@ -6869,8 +6882,10 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
 else
     # adopt, not ensure: an operator who moved this to 06:00 keeps 06:00. Only
     # the line's LOCATION is this run's business.
-    if cron_block_adopt_line root "$CRON_HOST_BLOCK" "$CAPACITY_SCRIPT" "$CAPACITY_LINE" "$CRON_HOST_TAIL"; then
-        if [ "${CRON_CHANGED:-0}" -eq 0 ]; then
+    if capacity_line_install; then
+        if [ "$CAPACITY_MOVED" -eq 1 ]; then
+            log "capacity-check cron line moved from the old default 08:00 to: $CAPACITY_LINE (another time: zfs-backup.sh settings set capacity.check_time=HH:MM --yes)"
+        elif [ "${CRON_CHANGED:-0}" -eq 0 ]; then
             log "capacity-check cron line already in the '$CRON_HOST_BLOCK' block, leaving it alone"
         elif [ "${CRON_ADOPTED:-0}" -gt 0 ]; then
             log "moved the capacity-check cron line into the '$CRON_HOST_BLOCK' block (schedule unchanged)"
