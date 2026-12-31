@@ -301,7 +301,7 @@ case "$LABEL" in *"replica copy ("*")")
     fi
     if [ -n "$replica_stop" ]; then :
     elif [ "$_rheld" -eq 0 ]; then replica_stop="2 cannot open $_rk, so a change of this replica cannot be excluded"
-    elif [ "${2:-}" != run-replicas ]; then
+    elif [ "${1##*/} ${2:-}" != "zfs-backup.sh run-replicas" ]; then
         replica_stop="1 this crontab line is from an older version and carries the whole command. Save the replica again (its window, or zfs-backup.sh add-replica NAME --install) to get the current line"
     fi ;;
 esac

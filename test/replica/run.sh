@@ -308,6 +308,7 @@ for m in '' '\tmedia = removable\n\tmedia_guids = 11,22\n'; do
     job "$LINE"; eq "race: $kind: the line runs" "0 1" "$? $(copies)"
     job "$OLD"; eq "race: $kind: a line of an older version is refused, loudly" "1 0" "$? $(copies)"
     has "race: $kind: ...and the log says why" "is from an older version" "$(tail -4 "$W/cron.log")"
+    job "${LINE/zfs-backup.sh run-replicas/snapget.sh run-replicas}"; eq "race: $kind: another program with that word is refused too" "1 0" "$? $(copies)"
     # The line starts beside an edit, before and after the crontab changes.
     : > "$W/race"
     o=$(ZBHOOK='eval "real_$(declare -f atomic_replace_and_install)"

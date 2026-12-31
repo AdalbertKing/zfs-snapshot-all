@@ -288,7 +288,13 @@ Owner, 2026-12-31: prepare the rest now, on a branch, without switching anything
 1. With the release they have, every replica is switched by `replica-module NAME new` (or its shape is changed
    first), host by host, each with a copy seen after it.
 2. Every host is read: no replica on the old module, no refused shape. The two hosts not read so far count too.
-3. Only then the release that removes the old module. From it there is no way back but the previous release.
+   So does every crontab on them (root and each account), every config they name, and the insertion job of a removable
+   disk. The configs and the installed lines must agree. A host that cannot be read keeps its version: its automatic update
+   is held until it has been read.
+3. Kept for each host before that release: the version it had, its configs and crontabs. The release before reads a config
+   without `module` as the old module, so going back means the old version **and** those configs and crontabs together.
+4. Only then the release that removes the old module. After it, on each host: one copy that was an increment, compared with
+   the source by GUID.
 
 ### What goes
 
@@ -296,7 +302,8 @@ Owner, 2026-12-31: prepare the rest now, on a branch, without switching anything
 |---|---|
 | replicas that take their own snapshots: `prefix`, `keep`, `history = auto:N`, `recursive = no`, flags other than `-X`, `-E` | refused by the parser, with the words the switch uses today; never run in another way |
 | `module` | a config without it, or with `new`, is the one module; `old` is refused; the key goes at the next save |
-| `replica-module`, its comparison of the two modules, `--line-ok`, the mark of the first switch | removed |
+| `replica-module`, its comparison of the two modules, `--line-ok` | removed |
+| the mark `replica-module` in the media state | stays: it says that this host has had a replica, so `-B` prunes nothing when no config can be found |
 | the long engine line in the crontab | removed; `--replica-full` still renders it for the two guards (they move with A9) |
 | `snapget.sh --source-keep` | nobody calls it any more; it leaves the engine in a change of its own, not here |
 
@@ -339,4 +346,19 @@ crontab, the job list and the run's record are identical for the five shapes tha
 
 `flags` are now read as pairs: a stray word (`-X a b`) reached the engine as a dataset name; it is refused.
 
-Not proved yet: the turns of section 10 on one module on real ZFS (fixed target, insertion, two runs at once).
+**On real ZFS (lab, `r2pilot`, one module):**
+
+- the nine sections at 707da38e: 333 checks, 0 failed. Mirror, first copy from the older state, own history, both, insertion,
+  several sources, late change, fixed target, faults (a disk not on the list, no disk, a config that cannot be read, a config
+  changed at the start, a killed run, a full disk);
+- a fixed target run by the account `zfsbackup` with the rights `deploy.sh` gives (243f3981): 36 checks, 0 failed. The lock files are
+  made by the edit as root; the account only opens them;
+- a removable disk under that account: the run ends rc 2 with an alarm, before the disk is touched: the account cannot write the record
+  of the run in the media state directory, which is root's. That account is not given the right to attach pools either,
+  so a removable replica belongs in root's crontab.
+
+The Reviewer's opinion on 707da38e (#1383, 2026-12-31): the direction is accepted, no authorization to merge; his conditions
+are in the order on the hosts above.
+
+Not proved: a real insertion event (only its command was run), a disk pulled out during a copy with this branch (it needs a restart
+of the lab host; done on the R2 code, section 10), a real Proxmox cluster.
