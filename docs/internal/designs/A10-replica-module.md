@@ -298,7 +298,7 @@ Owner, 2026-12-31: prepare the rest now, on a branch, without switching anything
 | `module` | a config without it, or with `new`, is the one module; `old` is refused; the key goes at the next save |
 | `replica-module`, its comparison of the two modules, `--line-ok`, the mark of the first switch | removed |
 | the long engine line in the crontab | removed; `--replica-full` still renders it for the two guards (they move with A9) |
-| `snapget.sh --source-keep` | removed with its only caller, `keep` |
+| `snapget.sh --source-keep` | nobody calls it any more; it leaves the engine in a change of its own, not here |
 
 ### What must stay true
 
@@ -324,6 +324,19 @@ options makes a passive, recursive mirror; `--prefix`, `--keep` are refused with
 
 ### Tests
 
-`test/replica` keeps `run`, `anchor` and the locks; `same` and `switch` go with what they test. New: each refused shape; an old
+`test/replica`: `switch` goes with what it tests; `same` stays and says that a run makes the calls of the line the guards read. New: each refused shape; an old
 line in the crontab; a config without `module` for `-B` (the negative control is today's `delsnaps.sh`); the render for the guards
 compared with the output of 1.0.88 for each shape that stays. `r2pilot` on real ZFS: the turns of section 10 on one module.
+
+### State of the branch (2026-12-31)
+
+The branch is `r5-prep`: product code +243/-755 lines. Compared with the 1.0.88 generator, the render for the guards, the
+crontab, the job list and the run's record are identical for the five shapes that stay. Two defects were found on the way:
+
+- **In 1.0.87 and 1.0.88 too:** an edit or a switch right after a run on a fixed target was refused, because the engine's helper
+  still held the locks (up to 2 s). Now it is waited for.
+- **On the branch only, found by its race test:** a run that met an edit waited without end instead of being skipped.
+
+`flags` are now read as pairs: a stray word (`-X a b`) reached the engine as a dataset name; it is refused.
+
+Not proved yet: the turns of section 10 on one module on real ZFS (fixed target, insertion, two runs at once).
