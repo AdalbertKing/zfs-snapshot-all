@@ -6860,11 +6860,12 @@ host_script_ensure check-pool-capacity.sh "$CAPACITY_SCRIPT" 0755 \
 _sched_cap="$(settings_time_to_cron "$(settings_get capacity.check_time 06:30)" 2>/dev/null)" || _sched_cap="30 6 * * *"
 CAPACITY_LINE="${_sched_cap:-30 6 * * *} $CAPACITY_SCRIPT 2>>/root/scripts/cron.log"
 # The old default's exact line, on a host whose settings name no time, follows the default.
-# Any other time, spelling or a check_time in the settings file: only its place is ours.
+# Any other time, spelling or a check_time in the settings file: only its place is ours. The first
+# line naming the script decides, as in cron_block_adopt_line: that is the one that stays.
 capacity_line_install() {   # rc and CRON_* as the two helpers leave them; CAPACITY_MOVED=1 = rescheduled
     local old="0 8 * * * $CAPACITY_SCRIPT 2>>/root/scripts/cron.log"
     CAPACITY_MOVED=0
-    if [ -z "$(settings_get capacity.check_time '')" ] && crontab -l 2>/dev/null | grep_q -xF -- "$old"; then
+    if [ -z "$(settings_get capacity.check_time '')" ] && [ "$(crontab -l 2>/dev/null | grep -F -- "$CAPACITY_SCRIPT" | sed -n 1p)" = "$old" ]; then
         cron_block_ensure_line root "$CRON_HOST_BLOCK" "$CAPACITY_SCRIPT" "$CAPACITY_LINE" "$CRON_HOST_TAIL" || return
         CAPACITY_MOVED=1; return 0
     fi

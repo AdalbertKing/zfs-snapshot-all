@@ -426,6 +426,8 @@ check "M6c ...a loose one too, once" "1|30 6 * * *;" "$(capline '' "$CL8")"
 check "M6d 08:00 named in the settings file stays" "0|0 8 * * *;" "$(capline '[capacity]\ncheck_time = 08:00\n' "$CL8")"
 check "M6e another hour stays" "0|0 9 * * *;" "$(capline '' "0 9 ${CL8#0 8 }")"
 check "M6f the operator's own spelling of 08:00 stays" "0|00 08 * * *;" "$(capline '' "00 08 ${CL8#0 8 }")"
+check "M6g the operator's line before the old default's: the operator's stays, as before" "0|0 14 * * *;" \
+      "$(capline '' "0 14 ${CL8#0 8 }" "$CL8")"
 
 # ---- M2. a line already in the block keeps its place (#43) ------------------
 #
