@@ -82,7 +82,9 @@ setup() {   # <options of both replicas>
     { printf '[defaults]\n\thost_label = lab\n'; case "$T" in faults|pull|collide) ;; *) section old "$1" ;; esac; section new "$1"; } > "$C"
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
 }
-switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
+# A copy that has just ended leaves the engine's progress helper asleep for up to 2 s, and with it the
+# run's locks; reading a removable disk between a run and a switch takes longer than that.
+switch() { [ -z "$FIX" ] || sleep 3; o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
 # A switch that reports success and leaves the old line would compare the old module with itself.
 on_new() { grep -qF "run-replicas --name=new --inner" "$W/tab" || { bad "$T: the crontab does not run 'new' on the new module" "$(cat "$W/tab")"; return 1; }; }
 line() { grep -v "^#on-insert" "$W/tab" | grep -F "replica copy ($1)\"" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
@@ -160,9 +162,10 @@ sleep 1.5; unplug; wait $p; eq "$T: taken out again at once: nothing runs, no al
 # Inserted at the minute of the schedule: both starts at once.
 data "$S" big 60; snap automated_daily_2; plug a; s=$(line new)
 ( WAIT=0; inserted; echo "$RC $RN" > "$W/rc" ) & p=$!
-for _ in $(seq 400); do grep -q 'ZFS-JOB START' "$W/cron.log" && break; sleep 0.02; done
+for _ in $(seq 400); do grep -q 'ZFS-JOB BEGIN' "$W/cron.log" && break; sleep 0.02; done
 /bin/sh -c "$s" > "$W/run.out" 2>&1; r2=$?; wait $p
 echo "NOTE $T: the insertion ended with (run, jobs) $(cat "$W/rc"), the scheduled one with $r2; alarms: $(wc -l < "$W/alarms")"
+if [[ "$(cat "$W/rc") $r2" == *75* ]]; then ok "$T: ...they met: one of the two starts was skipped (75)"; else bad "$T: the two starts did not meet, nothing was shown" "$(cat "$W/rc") $r2" "$(tail -20 "$W/cron.log")"; fi
 if grep -q 'ZFS-JOB END .* rc=0' "$W/cron.log"; then ok "$T: the schedule and the insertion at once: a run copied"; else bad "$T: no run copied" "$(tail -20 "$W/cron.log")"; fi
 if ! zpool list r2usb >/dev/null 2>&1; then ok "$T: ...the disk is put away"; else bad "$T: r2usb is still imported" "$(tail -20 "$W/cron.log")"; fi
 look; eq "$T: ...every earlier snapshot is on the disk" "" "$(LC_ALL=C comm -23 "$W/good" "$W/see.new")"
@@ -256,9 +259,10 @@ eq "$T: parent and child are in the copy" "$S $S/kid" "$(sed 's/@.*//' "$W/see.n
 # Two runs of the one replica at once: a fixed target has no gate, the module's own lock decides.
 data "$S" big 60; snap automated_daily_20; s=$(line new); : > "$W/alarms"; : > "$W/cron.log"
 ( /bin/sh -c "$s" > "$W/run.1" 2>&1; echo $? > "$W/rc" ) & p=$!
-for _ in $(seq 400); do grep -q 'ZFS-JOB START' "$W/cron.log" && break; sleep 0.02; done
+for _ in $(seq 400); do grep -q 'ZFS-JOB BEGIN' "$W/cron.log" && break; sleep 0.02; done
 /bin/sh -c "$s" > "$W/run.2" 2>&1; r2=$?; wait $p
 echo "NOTE $T: two runs at once ended with $(cat "$W/rc") and $r2; alarms: $(wc -l < "$W/alarms")"
+if [[ "$(cat "$W/rc") $r2" == *75* ]]; then ok "$T: ...they met: one of the two starts was skipped (75)"; else bad "$T: the two starts did not meet, nothing was shown" "$(cat "$W/rc") $r2" "$(tail -20 "$W/cron.log")"; fi
 if grep -q 'ZFS-JOB END .* rc=0' "$W/cron.log"; then ok "$T: two runs at once: one copied"; else bad "$T: no run copied" "$(tail -20 "$W/cron.log")"; fi
 look; eq "$T: ...the new snapshot is in the copy, once" "1" "$(grep -c "^$S@automated_daily_20	" "$W/see.new")"
 # The source goes away: the run fails and alarms, the copy stays.
