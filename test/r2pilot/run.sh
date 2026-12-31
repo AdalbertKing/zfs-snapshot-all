@@ -1,10 +1,14 @@
 #!/bin/bash
-# r2pilot -- lab scenario, design A10 step R2: two disks in rotation, the old and the new replica
-# module side by side on real ZFS, with the scripts of THIS checkout.
+# r2pilot -- lab scenario, design A10: a replica on two disks in rotation, on real ZFS, with the
+# scripts of THIS checkout.
 #
-# In every type two replicas have the same source, the same disks and the same options: `old` stays
-# on the old module, `new` is switched. After every run both copies must hold the same snapshots, by
-# GUID, on the disk. Then `new` goes back to the old module and must continue with an increment.
+# There is one replica module and every replica uses it from its install. After every turn the disk
+# is read with ZFS itself, not with the product, and compared with the source by GUID:
+# - the disk holds nothing that the source never had;
+# - the newest snapshot of every source dataset is on the disk;
+# - the datasets of the copy stay the same ones, so the runs are increments;
+# - a mirror holds no snapshot that is gone from the source;
+# - with vacuum, each dataset holds two of each family, or fewer if the disk never had two.
 #
 # It makes and removes no pool. Prepared beforehand by the operator (root, lab host only):
 #   r2src            a pool for the sources (scratch datasets are made in it and stay there)
@@ -50,15 +54,15 @@ C="$W/jobs.lab.conf"; : > "$W/alarms"
 zbk() { bash "$REPO/zfs-backup.sh" "$@" 2>&1; }
 
 # ---- disks -------------------------------------------------------------------------------------
-LOOP=""; FIX=""     # FIX: the dataset both copies live under when the target stays in the server
+LOOP=""; FIX=""     # FIX: the dataset the copy lives under when the target stays in the server
 plug()   { [ -z "$FIX" ] || return 0; LOOP=$(losetup -f --show "$D/$1") || { echo "losetup failed"; exit 2; }; udevadm settle; }
 unplug() { [ -z "$LOOP" ] || { losetup -d "$LOOP"; udevadm settle; LOOP=""; }; }
-fresh() {   # both disks as prepared, with the base datasets a replica must find
-    local x r; [ -z "$FIX" ] || return 0; unplug
+fresh() {   # both disks as prepared, with the base dataset a replica must find
+    local x; [ -z "$FIX" ] || return 0; unplug
     for x in a b; do
         cp --sparse=always "$D/$x.0" "$D/$x"; plug "$x"
         bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb > "$W/look.out" 2>&1
-        for r in old new; do zfs create "r2usb/r$r" || { cat "$W/look.out"; exit 2; }; done
+        zfs create r2usb/rnew || { cat "$W/look.out"; exit 2; }
         bash "$REPO/zfs-media-gate.sh" detach r2usb look --engine-rc 1 >> "$W/look.out" 2>&1
         unplug
     done
@@ -77,73 +81,93 @@ drop() { local d; for d in "$S" $S2; do bash "$REPO/delsnaps.sh" -R "$d" "$1" "-
 
 # ---- replicas ----------------------------------------------------------------------------------
 section() { printf '\n[replica:%s]\n\tsource = %s\n\tdst = %s/r%s\n\tschedule = 30 2 * * *\n\tpassive = yes\n\trecursive = yes\n%b%b' "$1" "$S${S2:+,$S2}" "${FIX:-r2usb}" "$1" "$([ -n "$FIX" ] || printf '\tmedia = removable\n\tmedia_guids = %s\\n' "$GA,$GB")" "$2"; }
-setup() {   # <options of both replicas>
-    source_new; fresh; rm -f "$W/tab"; rm -rf "$W/state"; mkdir "$W/state"
-    { printf '[defaults]\n\thost_label = lab\n'; case "$T" in faults|pull|collide) ;; *) section old "$1" ;; esac; section new "$1"; } > "$C"
-    o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
+setup() {   # <options of the replica>
+    source_new; fresh; rm -f "$W/tab" "$W"/held.*; : > "$W/hist"; rm -rf "$W/state"; mkdir "$W/state"
+    { printf '[defaults]\n\thost_label = lab\n'; section new "$1"; } > "$C"
+    o=$(bash "$REPO/gen-cron.sh" -c "$C" --install --replicas-locked 2>&1) || { bad "setup: install" "$o"; return 1; }
+    grep -qF "run-replicas --name=new --inner" "$W/tab" || { bad "$T: the crontab does not run 'new'" "$(cat "$W/tab")"; return 1; }
 }
-# A copy that has just ended leaves the engine's progress helper asleep for up to 2 s, and with it the
-# run's locks; reading a removable disk between a run and a switch takes longer than that.
-switch() { [ -z "$FIX" ] || sleep 3; o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
-# A switch that reports success and leaves the old line would compare the old module with itself.
-on_new() { grep -qF "run-replicas --name=new --inner" "$W/tab" || { bad "$T: the crontab does not run 'new' on the new module" "$(cat "$W/tab")"; return 1; }; }
-line() { grep -v "^#on-insert" "$W/tab" | grep -F "replica copy ($1)\"" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
+# Found by the command, not by the label: an edit with --notify changes the label.
+line() { grep -v "^#on-insert" "$W/tab" | grep -F "run-replicas --name=$1 --inner" | sed -E 's/^([^ ]+ ){5}//; s/\\%/%/g'; }
 run() { : > "$W/alarms"; : > "$W/cron.log"; /bin/sh -c "$(line "$1")" >> "$W/run.out" 2>&1; RC=$?; }
 # The disk is put in: the command of the udev rule (install-media-trigger), started by systemd as
 # there. A loop device gives no "add" event, so the rule itself is not what is tested.
-inserted() {   # -> RC, and RO, RN: how the job of each replica ended
+inserted() {   # -> RC, and RN: how the job of the replica ended
     : > "$W/alarms"; : > "$W/cron.log"; local v e=()
     for v in MEDIA_STATE_DIR ZFS_PROGRESS_DIR LOCKDIR SCHEDULE_CONF_GLOB REPO_DIR CRON_LOG NOTIFY_SCRIPT WARN_SCRIPT GEN_CRON_LOCKFILE PATH; do e+=("--setenv=$v=${!v}"); done
     systemd-run --quiet --wait --pipe --collect --unit="r2pilot-insert-$$" --setenv=HOME=/root --setenv=REPLICA_INSERT_WAIT="${WAIT:-1}" "${e[@]}" \
         "$REPO/zfs-backup.sh" run-replicas --on-insert --device="${LOOP#/dev/}" --config="$C" > "$W/ins.out" 2>&1; RC=$?
-    RO=$(ended old); RN=$(ended new)
+    RN=$(ended new)
 }
 ended() { sed -n "s/.*ZFS-JOB END lab replica copy ($1) rc=//p" "$W/cron.log" | paste -sd, -; }   # one number: it ran once
 # What a copy holds: read with the gate, which attaches the disk and puts it away again.
-look() {   # -> $W/see.old, $W/see.new: dataset, snapshot, guid; $W/ds.*: guid of each dataset
-    local r d="${FIX:-r2usb}"; rm -f "$W"/see.* "$W"/ds.*; [ -n "$FIX" ] || bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb > "$W/look.out" 2>&1
+look() {   # -> $W/see.new: dataset, snapshot, guid; $W/ds.new: guid of each dataset
+    local d="${FIX:-r2usb}"; rm -f "$W"/see.* "$W"/ds.*; [ -n "$FIX" ] || bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb > "$W/look.out" 2>&1
     [ -n "$FIX" ] || zpool list r2usb >/dev/null 2>&1 || { bad "$T: the disk cannot be read" "$(cat "$W/look.out")"; return 1; }
-    for r in old new; do
-        zfs list -H -r -t snapshot -o name,guid "$d/r$r" 2>/dev/null | sed "s,^$d/r$r/,," | LC_ALL=C sort > "$W/see.$r"
-        zfs list -H -r -t filesystem,volume -o name,guid "$d/r$r" 2>/dev/null | sed "s,^$d/r$r,," > "$W/ds.$r"
-    done
+    zfs list -H -r -t snapshot -o name,guid "$d/rnew" 2>/dev/null | sed "s,^$d/rnew/,," | LC_ALL=C sort > "$W/see.new"
+    zfs list -H -r -t filesystem,volume -o name,guid "$d/rnew" 2>/dev/null | sed "s,^$d/rnew,," > "$W/ds.new"
     [ -z "$FIX" ] || return 0
     bash "$REPO/zfs-media-gate.sh" detach r2usb look --engine-rc 1 >> "$W/look.out" 2>&1
     ! zpool list r2usb >/dev/null 2>&1 || bad "$T: the disk was not put away" "$(tail -3 "$W/look.out")"
 }
 names() { sed -n "s,^$S@\([^	]*\).*,\1,p" "$W/see.$1" | tr '\n' ' '; }
-# One turn: the disk goes in, both replicas run, it comes out; the two copies are compared.
+# The snapshots of the source that the replica takes, read with ZFS: name, guid. The late type
+# leaves __replicate_ out by its flags, as mirrors() does.
+left_out() { if [ "$T" = late ]; then echo '@__replicate_'; else echo '^$'; fi; }
+srcs() { zfs list -H -r -t snapshot -o name,guid "$S" $S2 | grep -v "$(left_out)" | LC_ALL=C sort; }
+# How many snapshots of each family each dataset has in <file>, counted up to <cap>. prev_ and other
+# prefixes are not counted.
+families() { awk -F'\t' -v cap="$2" '{ split($1, a, "@"); if (match(a[2], /^automated_(daily|weekly)_/)) n[a[1] " " substr(a[2], 1, RLENGTH)]++ } END { for (k in n) print k, (n[k] > cap ? cap : n[k]) }' "$1" | LC_ALL=C sort; }
+# The disk against the source and against what this disk has held before (#disk: a or b).
+oracle() {   # <disk> <what>
+    local d n c=0 lost="" t="$T: $2, disk $1"
+    eq "$t: nothing on the disk that the source never had" "" "$(LC_ALL=C comm -23 "$W/see.new" "$W/hist")"
+    for d in $(zfs list -H -r -t filesystem,volume -o name "$S" $S2); do
+        n=$(zfs list -H -d 1 -t snapshot -o name,guid -s createtxg "$d" | grep -v "$(left_out)" | tail -1)
+        [ -n "$n" ] || continue
+        c=$((c+1)); grep -qxF "$n" "$W/see.new" || lost="$lost$n"$'\n'
+    done
+    if [ "$c" -gt 0 ] && [ -z "$lost" ]; then ok "$t: the newest snapshot of every source dataset is there, by GUID ($(names new))"
+    else bad "$t: a newest snapshot is not on the disk ($c datasets looked at)" "$lost" "$(cat "$W/see.new")"; fi
+    case "$T" in
+        mirror|second|insert) eq "$t: nothing on the disk that is gone from the source" "" "$(LC_ALL=C comm -23 "$W/see.new" "$W/src.now")" ;;
+        own|both|multi|fixed)
+            touch "$W/held.$1"; LC_ALL=C sort -u -o "$W/held.$1" "$W/held.$1" "$W/see.new"
+            eq "$t: the vacuum leaves two of each family, or all the disk ever had" "$(families "$W/held.$1" 2)" "$(families "$W/see.new" 999999)" ;;
+    esac
+}
+# One turn: the disk goes in, the replica runs, it comes out; the copy is checked.
 turn() {   # <disk> <what> [insert]
-    local ro rn how="${3:-}"; TURN=$((TURN+1)); plug "$1"
+    local rn how="${3:-}" log=/dev/null; TURN=$((TURN+1)); plug "$1"
     case "${HOW:-}" in insert) how=insert ;; mixed) [ $((TURN % 2)) = 0 ] || how=insert ;; esac
-    if [ "$how" = insert ]; then inserted; eq "$T: $2, disk $1: started by the insertion" 0 "$RC"; ro=$RO; rn=$RN; cp "$W/ins.out" "$W/log.old"
-    else run old; ro=$RC; cp "$W/cron.log" "$W/log.old"; run new; rn=$RC; fi
-    eq "$T: $2, disk $1: both runs end well" "0 0" "$ro $rn"
-    [ "$ro$rn" = 00 ] || bad "$T: log" "$(tail -12 "$W/log.old")" "$(tail -12 "$W/cron.log")"
+    srcs > "$W/src.now"; LC_ALL=C sort -u -o "$W/hist" "$W/hist" "$W/src.now"
+    if [ "$how" = insert ]; then inserted; eq "$T: $2, disk $1: started by the insertion" 0 "$RC"; rn=$RN; log="$W/ins.out"
+    else run new; rn=$RC; fi
+    eq "$T: $2, disk $1: the run ends well" 0 "$rn"
+    [ "$rn" = 0 ] || bad "$T: log" "$(tail -12 "$log")" "$(tail -12 "$W/cron.log")"
     look; unplug
-    if [ -s "$W/see.old" ] && cmp -s "$W/see.old" "$W/see.new"; then ok "$T: $2, disk $1: the same snapshots by GUID ($(names new))"
-    else bad "$T: $2, disk $1: the copies differ" "$(diff "$W/see.old" "$W/see.new")"; fi
+    oracle "$1" "$2"
     if [ -f "$W/keep.$1" ]; then
-        if cmp -s "$W/keep.$1" "$W/ds.new" && cmp -s "$W/keep.old.$1" "$W/ds.old"; then ok "$T: $2, disk $1: increments (the datasets of both copies are the same ones)"
-        else bad "$T: $2, disk $1: a copy was made anew" "$(diff "$W/keep.$1" "$W/ds.new")" "$(diff "$W/keep.old.$1" "$W/ds.old")"; fi
+        if cmp -s "$W/keep.$1" "$W/ds.new"; then ok "$T: $2, disk $1: increments (the datasets of the copy are the same ones)"
+        else bad "$T: $2, disk $1: a copy was made anew" "$(diff "$W/keep.$1" "$W/ds.new")"; fi
     fi
-    cp "$W/ds.new" "$W/keep.$1"; cp "$W/ds.old" "$W/keep.old.$1"
+    cp "$W/ds.new" "$W/keep.$1"
 }
 guid_of() { plug "$1"; G=$(blkid -p -o value -s UUID "$LOOP"); unplug; }
 guid_of a; GA="$G"; guid_of b; GB="$G"
 [ -n "$GA" ] && [ -n "$GB" ] && [ "$GA" != "$GB" ] || { echo "refusing: the disks have no two GUIDs ($GA, $GB)"; exit 2; }
 
 rotation() {   # <type> <options> <what the first copy holds>
-    T="$1"; rm -f "$W"/keep.*; TURN=0; setup "$2" || return; switch new; on_new || return
+    T="$1"; rm -f "$W"/keep.*; TURN=0; setup "$2" || return
     snap automated_weekly_1 automated_weekly_2 automated_daily_1 automated_weekly_3
     turn a "first copy"; eq "$T: the first copy holds" "$3" "$(names new)"
     snap automated_daily_2; turn b "first copy"
     snap automated_daily_3 automated_daily_4; drop automated_weekly 1; turn a "second turn"
     # The disk's base is gone from the source: only its bookmark is left.
     snap automated_daily_5 automated_daily_6; drop automated_daily 1; turn b "back, its base snapshot deleted"
-    switch old; snap automated_daily_7; turn a "after the return to the old module"
-    snap automated_daily_8; turn b "after the return to the old module"
-    switch new; snap automated_daily_9; turn a "on the new module again"
+    snap automated_daily_7; turn a "third turn"
+    snap automated_daily_8; turn b "third turn"
+    snap automated_daily_9; turn a "fourth turn"
 }
 if want mirror; then rotation mirror "" "automated_weekly_3 "; fi
 if want second; then rotation second "\tfirst_copy = second-oldest\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "; fi
@@ -153,8 +177,7 @@ if want both; then rotation both "\tfirst_copy = second-oldest\n\tvacuum = autom
 # The disk is put in and the copy starts by itself (on_insert = yes, beside the schedule).
 if want insert; then
 HOW=insert; rotation insert "\tfirst_copy = second-oldest\n\ton_insert = yes\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "; HOW=""
-T=collide; MULTI=0; setup "\ton_insert = yes\n"; switch new
-on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+T=collide; MULTI=0; setup "\ton_insert = yes\n" || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 snap automated_daily_1; plug a; inserted; eq "$T: the first copy" "0 0" "$RC $RN"; look; unplug; cp "$W/see.new" "$W/good"
 # Out again before anything touched it.
 plug a; d="$LOOP"; ( WAIT=4; inserted; echo "$RC:$RN:$(wc -l < "$W/alarms")" > "$W/rc" ) & p=$!
@@ -183,14 +206,14 @@ MULTI=1; HOW=mixed; rotation multi "\tvacuum = automated_daily:2 automated_weekl
 eq "$T: both sources and their children are on the disk" "$S $S/kid $S2 $S2/kid" "$(sed 's/@.*//' "$W/see.new" | LC_ALL=C sort -u | paste -sd' ')"
 # One source cannot be read: the others are copied, and the run says that it failed.
 s2="$S2"; S0=$(stat -c %y "$W/state/new.current"); zfs rename "$s2" "$s2.away" || exit 2; S2=""; snap automated_daily_10; plug b; inserted
-eq "$T: a source is missing: both modules fail and alarm" "yes yes" "$([ "${RO:-0}" != 0 ] && [ "${RN:-0}" != 0 ] && echo yes) $([ -s "$W/alarms" ] && echo yes)"
-echo "NOTE $T: a source is missing: old rc $RO, new rc $RN; $(head -1 "$W/alarms" | cut -c1-140)"
+eq "$T: a source is missing: the run fails and alarms" "yes yes" "$([ "${RN:-0}" != 0 ] && echo yes) $([ -s "$W/alarms" ] && echo yes)"
+echo "NOTE $T: a source is missing: rc $RN; $(head -1 "$W/alarms" | cut -c1-140)"
 eq "$T: ...the disk does not count as fresh" "$S0" "$(stat -c %y "$W/state/new.current")"
 if ! zpool list r2usb >/dev/null 2>&1; then ok "$T: ...and is put away"; else bad "$T: r2usb is still imported"; fi
-look; for r in old new; do
-    if grep -q "^$S@automated_daily_10	" "$W/see.$r"; then ok "$T: ...the other source was copied ($r)"; else bad "$T: the other source was not copied ($r)" "$(tail -15 "$W/cron.log")"; fi
-    if grep -q "^$s2@" "$W/see.$r"; then ok "$T: ...the copy of the missing one is kept ($r)"; else bad "$T: the copy of the missing source is gone ($r)" "$(cat "$W/see.$r")"; fi
-done; unplug
+look
+if grep -q "^$S@automated_daily_10	" "$W/see.new"; then ok "$T: ...the other source was copied"; else bad "$T: the other source was not copied" "$(tail -15 "$W/cron.log")"; fi
+if grep -q "^$s2@" "$W/see.new"; then ok "$T: ...the copy of the missing one is kept"; else bad "$T: the copy of the missing source is gone" "$(cat "$W/see.new")"; fi
+unplug
 zfs rename "$s2.away" "$s2" || exit 2; S2="$s2"; rm -f "$W/keep.b"; snap automated_daily_11; turn b "the missing source is back" insert
 MULTI=0
 fi
@@ -201,8 +224,7 @@ fi
 # Time is not what breaks a chain, deleted snapshots and bookmarks are: they are deleted here at once.
 if want late; then
 T=late; TURN=0; LAST=""; rm -f "$W"/keep.*
-OPT="\tflags = -E __replicate_ -E vzdump -E __migration__\n"; setup "$OPT"; switch new
-on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+OPT="\tflags = -E __replicate_ -E vzdump -E __migration__\n"; setup "$OPT" || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 O="$S.origin"; zfs create "$O" && zfs create "$O/fs" && zfs create -s -V 64M "$O/vol" || exit 2; udevadm settle
 osnap() { local n; for n in "$@"; do data "$O/fs" f 2; dd if=/dev/urandom of="/dev/zvol/$O/vol" bs=1M count=2 conv=notrunc,fsync status=none || exit 2; zfs snapshot "$O/fs@$n" "$O/vol@$n" || exit 2; sleep 1.1; done; }
 # Unlike Proxmox, the earlier __replicate_ snapshots stay; the replica leaves them out by its flags.
@@ -224,37 +246,29 @@ mirrors() { eq "$T: $1: the disk holds exactly the snapshots of the source" "$(z
 shared() { zfs list -H -r -t snapshot -o guid "$S" | sort > "$W/s.guids"; cut -f2 "$W/on.$1" | sort | comm -12 - "$W/s.guids" | wc -l; }
 osnap automated_weekly_1 automated_daily_1; pvesr; turn a "first copy"; cp "$W/see.new" "$W/on.a"
 osnap automated_daily_2; pvesr; turn b "first copy"
-for i in 3 4 5; do passes $i b; done; cp "$W/see.new" "$W/on.b"; cp "$W/ds.old" "$W/b.old"; cp "$W/ds.new" "$W/b.new"
+for i in 3 4 5; do passes $i b; done; cp "$W/see.new" "$W/on.b"; cp "$W/ds.new" "$W/b.new"
 eq "$T: disk a and the source share no snapshot any more" 0 "$(shared a)"; echo "NOTE $T: anchors on the source: med- $(marks med-), tgt- $(marks tgt-)"
 osnap automated_daily_7; pvesr; turn a "back after three turns away"
 mirrors "back after three turns away"
-# The same for b, and then its anchors are taken away on purpose: what the operator sees.
+# The same for b, and then a clean-up aimed at the disks' anchors: it leaves them.
 passes 8 a; eq "$T: disk b and the source share no snapshot any more" 0 "$(shared b)"
 m0=$(marks med-); bash "$REPO/delsnaps.sh" -B -R "$S" med- -h0 > "$W/b.out" 2>&1
-echo "NOTE $T: a clean-up aimed at med-: $m0 anchors before, $(marks med-) after; $(tail -1 "$W/b.out" | cut -c1-160)"
+eq "$T: a clean-up aimed at med- leaves the anchors" "$m0" "$(marks med-)"
 plug b
-for r in old new; do
-    run $r; cp "$W/cron.log" "$W/log.$r"; echo "NOTE $T: disk b after it, $r: rc $RC; $(head -1 "$W/alarms" | cut -c1-200)"; grep -a -i 'common\|full copy\|lineage' "$W/cron.log" | head -3 | cut -c1-260 | sed 's/^/     /'
-    if [ "$RC" = 0 ] || [ -s "$W/alarms" ]; then ok "$T: disk b after it, $r: copied, or an alarm"; else bad "$T: disk b after it, $r: rc $RC in silence" "$(tail -8 "$W/cron.log")"; fi
-done; look; unplug; mirrors "disk b after it"
-for r in old new; do echo "NOTE $T: disk b after it, $r: $(cmp -s "$W/b.$r" "$W/ds.$r" && echo "an increment" || echo "the copy was made anew")"; done
-if cmp -s "$W/b.new" "$W/ds.new"; then ok "$T: the new module kept its anchor and went on with an increment"; else bad "$T: the new module made the copy anew" "$(diff "$W/b.new" "$W/ds.new")"; fi
-# And the anchors really gone, both replicas on the old module (each can go on from the other's
-# anchors, so all of them go): what the operator gets, and that the disk is left as it was.
-cp "$W/see.new" "$W/on.b"; cp "$W/see.old" "$W/on.bo"; osnap automated_daily_9; pvesr; passes 10 a; eq "$T: disk b and the source share no snapshot, again" 0 "$(shared b)"
-switch old; bash "$REPO/delsnaps.sh" -B -R "$S" med- -h0 > "$W/b.out" 2>&1; eq "$T: no anchor is left" "0 0" "$(marks med-) $(marks tgt-)"
-plug b; for r in old new; do
-    run $r; if [ "$RC" != 0 ] && [ -s "$W/alarms" ]; then ok "$T: no anchor, $r: refused, with an alarm (rc $RC)"; else bad "$T: no anchor, $r: rc $RC" "$(tail -12 "$W/cron.log")"; fi
-    grep -a 'Refusing' "$W/cron.log" | head -1 | cut -c1-420 | sed 's/^/     log: /'; cut -c1-420 "$W/alarms" | sed 's/^/     alarm: /' | head -6
-done; look; unplug
-if cmp -s "$W/on.b" "$W/see.new" && cmp -s "$W/on.bo" "$W/see.old"; then ok "$T: no anchor: both copies are as they were"; else bad "$T: no anchor: a copy changed" "$(diff "$W/on.b" "$W/see.new")"; fi
+run new; echo "NOTE $T: disk b after it: rc $RC; $(head -1 "$W/alarms" | cut -c1-200)"; grep -a -i 'common\|full copy\|lineage' "$W/cron.log" | head -3 | cut -c1-260 | sed 's/^/     /'
+if [ "$RC" = 0 ] || [ -s "$W/alarms" ]; then ok "$T: disk b after it: copied, or an alarm"; else bad "$T: disk b after it: rc $RC in silence" "$(tail -8 "$W/cron.log")"; fi
+look; unplug; mirrors "disk b after it"
+if cmp -s "$W/b.new" "$W/ds.new"; then ok "$T: the replica kept its anchor and went on with an increment"; else bad "$T: the replica made the copy anew" "$(diff "$W/b.new" "$W/ds.new")"; fi
 fi
 
 # A target that stays in the server (media = fixed, the default): no gate, no disk to put in. The
 # same turns, on datasets of the source pool; the return and a second run at the same time too.
 if want fixed; then
-FIX="r2src/f$$"; zfs create "$FIX" && zfs create "$FIX/rold" && zfs create "$FIX/rnew" || exit 2
+FIX="r2src/f$$"; zfs create "$FIX" && zfs create "$FIX/rnew" || exit 2
 rotation fixed "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:2 automated_weekly:2\n" "automated_daily_1 automated_weekly_2 automated_weekly_3 "
+# An edit straight after a run: the lock of the run that has just ended is waited for.
+run new; o=$(zbk add-replica new --notify=x --install --yes); rc=$?
+eq "$T: an edit straight after a run" 0 "$rc"; [ "$rc" = 0 ] || bad "$T: the edit's output" "$(tail -12 <<< "$o")"
 eq "$T: parent and child are in the copy" "$S $S/kid" "$(sed 's/@.*//' "$W/see.new" | LC_ALL=C sort -u | paste -sd' ')"
 # Two runs of the one replica at once: a fixed target has no gate, the module's own lock decides.
 data "$S" big 60; snap automated_daily_20; s=$(line new); : > "$W/alarms"; : > "$W/cron.log"
@@ -273,8 +287,7 @@ FIX=""
 fi
 
 if want faults; then
-T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n"; switch new
-on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+T=faults; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:4\n" || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 # When the disk was last proved current: what the "getting stale" alarm counts from. (<label>.synced
 # is a point of the source, read only by a skip, and a passive replica never skips.)
 current() { stat -c %y "$W/state/new.current" 2>/dev/null; }
@@ -312,8 +325,8 @@ cp "$W/c.keep" "$C"; intact "a config changed during the start"; unplug
 data "$S" big 350; zfs snapshot -r "$S@automated_daily_3"; plug a; S0=$(current)
 setsid /bin/sh -c "$(line new)" > "$W/run.out" 2>&1 & p=$!
 for _ in $(seq 600); do pgrep -f "zfs (recv|receive).* r2usb/rnew" >/dev/null && break; sleep 0.05; done; sleep 0.5
-o=$(zbk replica-module new old --install --yes); rc=$?
-if [ "$rc" -ne 0 ] && [[ "$o" == *"is running now"* ]]; then ok "$T: no switch while it copies"; else bad "$T: a switch while it copies: rc $rc" "$(tail -5 <<< "$o")"; fi
+o=$(zbk add-replica new --notify=x --install --yes); rc=$?
+if [ "$rc" -ne 0 ] && [[ "$o" == *"is running now"* ]]; then ok "$T: no edit while it copies"; else bad "$T: an edit while it copies: rc $rc" "$(tail -5 <<< "$o")"; fi
 { pkill -KILL -s "$p"; wait $p; } 2>/dev/null
 # A receive that was killed ends only when the kernel has finished with it; it holds the run's lock.
 t0=$(date +%s%N); left=""
@@ -328,7 +341,7 @@ zfs snapshot -r "$S@automated_daily_4"     # taken after the interruption
 frun; eq "$T: ...the next run completes the copy" 0 "$RC"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
 if ! zpool list r2usb >/dev/null 2>&1; then ok "$T: ...and the disk is put away"; else bad "$T: r2usb is still imported"; fi
 intact "...killed"; has "...the interrupted snapshot is there" automated_daily_3
-grep -q "^$S@automated_daily_4	" "$W/see.new" || echo "NOTE $T: known, both modules: the run that completes an interrupted copy leaves the newer snapshot to the next run"
+grep -q "^$S@automated_daily_4	" "$W/see.new" || echo "NOTE $T: known: the run that completes an interrupted copy leaves the newer snapshot to the next run"
 frun; eq "$T: ...the run after it" 0 "$RC"; look; has "...has the newer snapshot too" automated_daily_4; unplug
 # A full disk: 1 GB, and more than that to copy.
 cp "$W/see.new" "$W/good"; data "$S" big2 900; zfs snapshot -r "$S@automated_daily_5"
@@ -336,8 +349,7 @@ plug a; frun; alarmed "a full disk"; intact "a full disk"; unplug
 fi
 
 if [ "$ONLY" = pull ]; then
-T=pull; setup ""; switch new
-on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+T=pull; setup "" || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"; look; unplug; cp "$W/see.new" "$W/good"
 data "$S" big 350; zfs snapshot -r "$S@automated_daily_2"
 # The disk behind a device-mapper name, so that it can fail as a pulled one does.
