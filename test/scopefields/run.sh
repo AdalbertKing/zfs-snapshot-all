@@ -385,9 +385,11 @@ fi
 # generated, and the same pattern must render.
 {
     printf '[defaults]\n\thost_label = lab\n\n[replica:usb]\n\tsource   = tank/a\n\tdst      = usb/rep\n'
-    printf '\tschedule = 30 2 * * *\n\tprefix   = kopia_\n\tmedia    = removable\n\tflags    = -X -swap$\n'
+    printf '\tschedule = 30 2 * * *\n\tpassive  = yes\n\trecursive = yes\n\tmedia    = removable\n\tflags    = -X -swap$\n'
 } > "$TMPD/b56r.conf"
-render "$GEN" "$TMPD/b56r.conf"
+# --replica-full: the crontab line only names the replica; the command is what run-replicas reads.
+OUT=$(env -u REPO_DIR -u NOTIFY_SCRIPT -u WARN_SCRIPT -u DIGEST_SCRIPT \
+          -u CRON_LOG -u DIGEST_SCHEDULE bash "$GEN" -c "$TMPD/b56r.conf" --replica-full 2>&1); RC=$?
 if [ "$RC" -eq 0 ] && case "$OUT" in *'-X "-swap\$"'*) true ;; *) false ;; esac; then
     ok "B56 r3: a replica's -X pattern renders inside its sh -c, double-quoted"
 else

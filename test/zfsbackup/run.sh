@@ -9653,6 +9653,7 @@ cat > "$RS/c.conf" <<'CONF'
 [snaponly:acc@10.0.0.9:rpool/ROOT/pve-1]
 	pair_label   = so
 [replica:usb1]
+	passive      = yes
 	recursive    = yes
 CONF
 rs_fn=$(sed -n '/^relation_sources() {/,/^}/p' "$ZFSBACKUP")
@@ -15095,6 +15096,8 @@ printf '[defaults]
 	host_label = x
 [replica:r]
 	source = tank/a
+	passive = yes
+	recursive = yes
 ' > "$DR/onlyrep.conf"
 printf '[defaults]
 	host_label = x
@@ -16025,35 +16028,31 @@ fi   # --- koniec sekcji editrel ---
 
 if want runreplicas; then
 # W18 (owner 2026-10-12): replica-restart -- the plan names the replica's OWN engine
-# options (prefix included: the first cut stopped at the first quote and lost it,
-# measured on pve9b), -t onto <target>-restart, and destroys the old copy only after
-# the new one. And delete-relation's plan warns when a replica with snapshots of its
-# own reads a copy being removed; a passive one is not named.
+# options (the first cut stopped at the first quote and lost one, measured on pve9b),
+# -t onto <target>-restart, and destroys the old copy only after the new one.
 RS="$WORK/rsrestart"; rm -rf "$RS"; mkdir -p "$RS"
-printf '[defaults]\n\thost_label = h\n[replica:own]\n\tsource = tank/b/x\n\tdst = disk/rep\n\tschedule = 0 3 1 * *\n\tprefix = replica_\n\tkeep = 2\n[replica:pas]\n\tsource = tank/b\n\tdst = disk2/rep\n\tschedule = 0 4 * * *\n\tpassive = yes\n' > "$RS/c.conf"
+printf '[defaults]\n\thost_label = h\n[replica:own]\n\tsource = tank/b/x\n\tdst = disk/rep\n\tschedule = 0 3 1 * *\n\tpassive = yes\n\trecursive = yes\n[replica:pas]\n\tsource = tank/b\n\tdst = disk2/rep\n\tschedule = 0 4 * * *\n\tpassive = yes\n\trecursive = yes\n' > "$RS/c.conf"
 rs_out=$(bash -c "source '$ZFSBACKUP'; cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE='$RS/c.conf'; }; cmd_replica_restart own --config='$RS/c.conf'" 2>&1); rs_rc=$?
-rw_out=$(bash -c "source '$ZFSBACKUP'; default_cron_config() { echo '$RS/c.conf'; }; replica_restart_warning 'tank/b/x/sub tank/b/y'" 2>&1)
-if [ "$rs_rc" -eq 0 ] && printf '%s' "$rs_out" | grep -qF 'snapget.sh -m replica_ --source-keep=1 -i "tank/b/x" "disk/rep/restart-tmp"' && ! printf '%s' "$rs_out" | grep -qF -- ' -t ' \
+if [ "$rs_rc" -eq 0 ] && printf '%s' "$rs_out" | grep -qF 'snapget.sh -e -M -R "tank/b/x" "disk/rep/restart-tmp"' && ! printf '%s' "$rs_out" | grep -qF -- ' -t ' \
    && printf '%s' "$rs_out" | grep -qF 'zfs rename -p disk/rep/restart-tmp/tank/b/x disk/rep/tank/b/x' \
    && printf '%s' "$rs_out" | grep -qF 'zfs destroy -r disk/rep/tank/b/x   -- the old copy, only after step 1 succeeded' \
-   && printf '%s' "$rs_out" | grep -q '^plan only' \
-   && printf '%s' "$rw_out" | grep -qF "replica 'own'" && ! printf '%s' "$rw_out" | grep -qF "replica 'pas'"; then
-    ok "runreplicas: replica-restart plan = the replica's own options onto a temporary base (no -t: the engine refuses -t with -R), old copy destroyed only after, then rename -p; delete-relation warns for a replica with its own snapshots, not a passive one"
+   && printf '%s' "$rs_out" | grep -q '^plan only'; then
+    ok "runreplicas: replica-restart plan = the replica's own options onto a temporary base (no -t: the engine refuses -t with -R), old copy destroyed only after, then rename -p"
 else
-    bad "runreplicas: replica-restart / warning" "rc=$rs_rc" "$rs_out" "$rw_out"
+    bad "runreplicas: replica-restart plan" "rc=$rs_rc" "$rs_out"
 fi
 # REV-20261207-B04 #157 (lab 2026-12-06): the plan to delete lab-v1 did not say that the passive
-# replica vac1 takes its snapshots. A passive replica over a dataset of the relationship (equal,
-# under it, or above it) is named with the narrower dataset; one with its own snapshots, and one
-# elsewhere, are not.
+# replica vac1 takes its snapshots. A replica over a dataset of the relationship (equal,
+# under it, or above it) is named with the narrower dataset; one elsewhere is not.
 printf '[replica:pfar]
 	source = hdd/other
 	dst = disk3/rep
 	passive = yes
+	recursive = yes
 ' >> "$RS/c.conf"
 fw_out=$(bash -c "source '$ZFSBACKUP'; default_cron_config() { echo '$RS/c.conf'; }; replica_feed_warning 'tank/b/x/sub'" 2>&1)
-if printf '%s' "$fw_out" | grep -qF "replica 'pas' takes the snapshots of tank/b/x/sub from this relationship"    && ! printf '%s' "$fw_out" | grep -qF "replica 'own'" && ! printf '%s' "$fw_out" | grep -qF "replica 'pfar'"; then
-    ok "#157 delete-relation: the plan names a passive replica that takes this relationship's snapshots"
+if printf '%s' "$fw_out" | grep -qF "replica 'pas' takes the snapshots of tank/b/x/sub from this relationship"    && ! printf '%s' "$fw_out" | grep -qF "replica 'pfar'"; then
+    ok "#157 delete-relation: the plan names a replica that takes this relationship's snapshots"
 else
     bad "#157 replica_feed_warning" "$fw_out"
 fi
@@ -16106,8 +16105,8 @@ else
 fi
 
 # #Z20261224-1: the short line of an over-long replica, EXECUTED (it was only rendered in tests):
-# --inner runs what stands after the wrapper's " -- ", once, with its exit code; a " -- " inside
-# the label does not cut the command, and the '#on-insert' copy is not run as well.
+# --inner runs the replica's module (zfs-replica.sh run NAME) once, with its exit code; a " -- "
+# inside the label does not break the line, and the '#on-insert' copy is not run as well.
 cat > "$RR/block-inner" <<EOF
 # BEGIN zfs-backup-managed
 30 2 * * * /x/zfs-job.sh "h -- lab replica copy (d)" --log=x --detail=8 -- /bin/sh -c 'echo "inner -- ran" >> $RR/ran; exit 3' # zfs-media-gate.sh attach
@@ -16116,9 +16115,10 @@ cat > "$RR/block-inner" <<EOF
 # END zfs-backup-managed
 EOF
 : > "$RR/ran"
-rr_out=$(bash -c "source '$ZFSBACKUP'; cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE='$RR/c.conf'; }; gencron_as_target() { cat '$RR/block-inner'; }; cmd_run_replicas --config='$RR/c.conf' --name=d --inner" 2>&1); rr_rc=$?
-if [ "$rr_rc" -eq 3 ] && [ "$(cat "$RR/ran")" = "inner -- ran" ]; then
-    ok "runreplicas #Z20261224-1: --inner runs the named replica's command once, with its exit code, past a ' -- ' in the label"
+mkdir -p "$RR/sd"; printf 'echo "$*" >> "%s"\nexit 3\n' "$RR/ran" > "$RR/sd/zfs-replica.sh"
+rr_out=$(bash -c "source '$ZFSBACKUP'; SCRIPT_DIR='$RR/sd'; export MEDIA_STATE_DIR='$RR/media'; cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE='$RR/c.conf'; }; gencron_as_target() { cat '$RR/block-inner'; }; cmd_run_replicas --config='$RR/c.conf' --name=d --inner" 2>&1); rr_rc=$?
+if [ "$rr_rc" -eq 3 ] && [ "$(cat "$RR/ran")" = "run d --config=$RR/c.conf" ]; then
+    ok "runreplicas #Z20261224-1: --inner runs the named replica's module once, with its exit code, past a ' -- ' in the label"
 else
     bad "runreplicas #Z20261224-1: --inner" "rc=$rr_rc" "$(cat "$RR/ran")" "$rr_out"
 fi
@@ -16188,7 +16188,7 @@ fi
 # line with no backslash at all, and a stale rule is rewritten by a second --install.
 UR="$WORK/udevrule"; rm -rf "$UR"; mkdir -p "$UR/bin"
 printf '#!/bin/sh\nexit 0\n' > "$UR/bin/systemd-run"; chmod +x "$UR/bin/systemd-run"
-printf '[replica:a]\n\tdst = r/x\n' > "$UR/c.conf"
+printf '[replica:a]\n\tdst = r/x\n\tpassive = yes\n\trecursive = yes\n' > "$UR/c.conf"
 printf '# Managed by zfs-backup.sh install-media-trigger -- do not hand-edit.\nACTION=="add", ENV{ID_FS_TYPE}=="zfs_member", \\\n  RUN+="/old"\n' > "$UR/r.rules"
 ur_out=$( ( export PATH="$UR/bin:$PATH"; source "$ZFSBACKUP"
             cron_target_user() { echo root; }
@@ -16246,8 +16246,8 @@ fi
 # otherwise by pool name. blkid: LABEL = pool name, UUID = pool GUID.
 cat > "$RR/block3" <<EOF
 # BEGIN zfs-backup-managed
-#on-insert echo m-insert >> $RR/ran; : zfs-media-gate.sh attach mpool m --dataset mpool/replica --guids 111,222 # zfs-job.sh "h replica copy (m)" --log=x
-#on-insert echo n-insert >> $RR/ran; : zfs-media-gate.sh attach npool n --dataset npool/replica # zfs-job.sh "h replica copy (n)" --log=x
+#on-insert echo m-insert >> $RR/ran; : zfs-media-gate.sh attach mpool m --dataset mpool/replica --guids 111,222 # zfs-job.sh "h replica copy (m)" --log=x -- x
+#on-insert echo n-insert >> $RR/ran; : zfs-media-gate.sh attach npool n --dataset npool/replica # zfs-job.sh "h replica copy (n)" --log=x -- x
 #on-insert echo f-insert >> $RR/ran # zfs-job.sh "h replica copy (f)" --log=x
 # END zfs-backup-managed
 EOF
@@ -16288,8 +16288,8 @@ fi
 # read back by list-replicas; on an on-insert-only replica on_insert is not written.
 MG="$WORK/replicaguids"; rm -rf "$MG"; mkdir -p "$MG"
 printf '[defaults]\n\thost_label = h\n' > "$MG/c.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$MG/c.conf" mg "hdd/data" "repl/replica" "0 22 * * *" "replica_" 1 removable "" "" "" "" 0 "" "4242,777" yes
-  replica_section_upsert "$MG/c.conf" mi "hdd/data2" "repl2/replica" "on-insert" "replica_" 1 removable "" "" "" "" 0 "" "5" yes ) 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/c.conf" mg "hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" "" "4242,777" yes
+  replica_section_upsert "$MG/c.conf" mi "hdd/data2" "repl2/replica" "on-insert" removable "" "" "" "" "" "5" yes ) 2>&1
 lr=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --json --config="$MG/c.conf" ) 2>&1 )
 if grep -q "^$(printf '\t')media_guids = 4242,777\$" "$MG/c.conf" && [ "$(grep -c 'on_insert = yes' "$MG/c.conf")" = 1 ] \
    && printf '%s' "$lr" | grep -qE '"name":"mg"[^}]*"media_guids":"4242,777","on_insert":"yes"' \
@@ -16305,7 +16305,7 @@ z1w() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data") return 0 ;;
         "list -H -o name repl/replica") [ "${Z1W_MODE:-}" = poolin ]; return ;;
-        "list -H -o name,encryption,keystatus hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
+        "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/old") grep -q '^hdd/old#' "$MG/z1w.log" || echo 'hdd/old#med-222-ffff6666'; return 0 ;;
         "list -H -t bookmark -o name -r hdd/data")
             case "${Z1W_MODE:-}" in
@@ -16347,7 +16347,7 @@ echo "cannot open '${*: -1}': no such pool" >&2; exit 1
 ZP
 chmod +x "$MG/bin/zfs" "$MG/bin/zpool"
 printf '[defaults]\n\thost_label = h\n' > "$MG/z1w.conf"; : > "$MG/z1w.log"
-( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" "" "111,222" yes ) >/dev/null 2>&1
 zp=$(z1w --media-guid=111)
 zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 if printf '%s' "$zp" | grep -q 'DISK 222 leaves this replica' && printf '%s' "$zp" | grep -q 'hdd/data/c#med-222-bbbb2222' \
@@ -16363,7 +16363,7 @@ fi
 # an empty successful list both go on, with no anchor to remove.
 for z1m in io partial absent empty; do
     : > "$MG/z1w.log"
-    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" "" "111,222" yes ) >/dev/null 2>&1
     zi=$(Z1W_MODE=$z1m z1w --media-guid=111 --install --yes); zrc=$?
     case $z1m in
         io|partial) want="rc!=0 kept refused" ;;
@@ -16378,7 +16378,7 @@ for z1m in io partial absent empty; do
 done
 # Control: an edit that keeps both disks removes nothing and says nothing about anchors.
 : > "$MG/z1w.log"
-( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" "" "111,222" yes ) >/dev/null 2>&1
 zi=$(z1w --media-guid=111 --media-guid=222 --install --yes); zrc=$?
 if [ "$zrc" -eq 0 ] && [ ! -s "$MG/z1w.log" ] && ! printf '%s' "$zi" | grep -q 'leaves this replica'; then
     ok "addreplica: #Z20261222-1 control -- both disks kept, no anchor removed"
@@ -16390,7 +16390,7 @@ fi
 z2_reset() {   # a replica with disks 111 and 222, both with a record
     rm -rf "$MG/media"; mkdir -p "$MG/media"; : > "$MG/z1w.log"; : > "$MG/z1w.reads"; : > "$MG/z1w.during"
     echo current=1 > "$MG/media/rw.disk.111"; echo current=1 > "$MG/media/rw.disk.222"
-    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+    ( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" "" "111,222" yes ) >/dev/null 2>&1
 }
 z2_state() {   # config | destroyed | records | marks | hold
     printf '%s|%s|%s|%s|%s' "$(sed -n 's/^[[:space:]]*media_guids = //p' "$MG/z1w.conf")" "$(sort "$MG/z1w.log" | tr '\n' ' ')" \
@@ -16407,7 +16407,7 @@ z2_reset; printf '%s %s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" "$(dat
 zi=$(z1w --media-guid=111); zrc=$?
 z2_check "the plan says a copy is running" 0 "$z2_intact" "A copy of 'rw' is running now"
 zi=$(z1w --media-guid=111 --install --yes); zrc=$?
-z2_check "a running copy refuses the withdrawal, nothing changed" x "$z2_intact" "a disk is not withdrawn during a copy"
+z2_check "a running copy refuses the withdrawal, nothing changed" x "$z2_intact" "a copy of 'rw' is running now"
 z2_reset; zi=$(z1w --media-guid=111 --install --yes); zrc=$?
 z2_check "withdrawn: anchor and record gone, disk marked, hold ended" 0 '111|hdd/data/c#med-222-bbbb2222 |111 |222 |' ""
 if grep -qx 'rw.held-by-operator' "$MG/z1w.during" && grep -qx 'rw.withdrawn.222' "$MG/z1w.during"; then ok "addreplica: #Z20261222-2 copies are held off and the disk is marked during the install"
@@ -16457,7 +16457,7 @@ z2_check "...and the next edit removes it" 0 '111|hdd/data/c#med-222-bbbb2222 |1
 # REV-20261222-B42 F2: the edit that withdrew the disk also dropped a source (hdd/old) and was
 # cut short after the swap: the pending mark is the only record of that source.
 z2_reset
-( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/old,hdd/data" "repl/replica" "0 22 * * *" "replica_" 0 removable "" "" "" "" 0 "" "111,222" yes ) >/dev/null 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/z1w.conf" rw "hdd/old,hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" "" "111,222" yes ) >/dev/null 2>&1
 zi=$(Z1W_MODE=cut z1w --media-guid=111 --install --yes); zrc=$?
 z2_mark=$(cat "$MG/media/rw.withdrawn.222")
 z2_check "B42 F2 cut short: the mark names the dropped source too" x '111||111 222 |222 |' "NOT finished"
@@ -16564,13 +16564,9 @@ u183p() { ( source "$ZFSBACKUP"
         "get -H -p -o value available repl/replica") echo "$U183_FREE" ;;
         "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n' ;;
         "list -H -t snapshot -o name -r hdd/data") [ -z "${U46_PV:-}" ] || printf 'hdd/data/vm-100-disk-0@automated_hourly_1\nhdd/data/vm-100-disk-0@__replicate_100-0_1__\nhdd/data/vm-101-disk-0@automated_hourly_1\n' ;;
-        # REV-20261127-B01 F1: a non-recursive source is probed with -d 1 -- its own snapshots
-        # only (vm-100's tag below it must not count). Real zfs answers -d 1 with the named
-        # dataset's snapshots; the stub answers the exact argument list, so any other probe is empty.
-        "list -H -t snapshot -o name -d 1 hdd/data") [ -z "${U46_D1:-}" ] || printf 'hdd/data@automated_hourly_1\nhdd/data@__replicate_200-0_1__\n' ;;
         *) return 1 ;; esac; }
     zpool() { case "$1" in list) [ -n "${U183_IMP:-}" ] ;; *) return 1 ;; esac; }
-    cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ${U46_X:+--exclude-child=$U46_X} ${U46_NR:+--recursive=no} ) 2>&1; }
+    cmd_add_replica rr --source=hdd/data --dst=repl/replica --config="$MG/u.conf" ${U46_X:+--exclude-child=$U46_X} ) 2>&1; }
 p1=$(U183_IMP=1 U183_FREE=1073741824 u183p); p2=$(U183_IMP=1 U183_FREE=3221225472 u183p); p3=$(U183_FREE=1 u183p)
 p4=$(U183_IMP=1 U183_ON=1 U183_FREE=1 u183p)
 # Here-strings: under pipefail an early `grep -q` makes the printf's pipe fail on a match (U149).
@@ -16588,7 +16584,7 @@ fi
 # gets its own line ("already in this replica"), the new one stays the first copy. Control:
 # the same call with the medium imported keeps the medium's word (p2 above: first copy).
 cp "$MG/u.conf" "$MG/u.conf.190"
-printf '\n[replica:rr]\n\tsource    = hdd/old\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tprefix    = replica_\n\trecursive = yes\n' >> "$MG/u.conf"
+printf '\n[replica:rr]\n\tsource    = hdd/old\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n' >> "$MG/u.conf"
 u190p() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in
         "list -H -o name hdd/data"|"list -H -o name hdd/old"|"list -H -o name repl/replica") return 0 ;;
@@ -16611,7 +16607,7 @@ fi
 # #190 (cosmetic): replica_section_upsert keeps ONE blank line before the section -- a second
 # one piled up on every edit (the strip leaves the blank that stood before the old section).
 printf '[defaults]\n\thost_label = h\n\n[replica:bl]\n\tsource = a/b\n' > "$MG/bl.conf"
-( source "$ZFSBACKUP"; for _i in 1 2 3; do replica_section_upsert "$MG/bl.conf" bl "a/b" "repl/replica" "0 22 * * *" "replica_" 0 removable "" ""; done ) >/dev/null 2>&1
+( source "$ZFSBACKUP"; for _i in 1 2 3; do replica_section_upsert "$MG/bl.conf" bl "a/b" "repl/replica" "0 22 * * *" removable "" ""; done ) >/dev/null 2>&1
 bl_blank=$(awk '/^\[replica:bl\]/{print n; exit} /^[ \t]*$/{n++; next} {n=0}' "$MG/bl.conf")
 if [ "$bl_blank" = 1 ] && [ "$(grep -c '^\[replica:bl\]' "$MG/bl.conf")" = 1 ]; then
     ok "replica_section_upsert #190: three edits leave one blank line before [replica:bl]"
@@ -16622,9 +16618,9 @@ fi
 # order moved on every edit (and the plan's cron diff showed unchanged lines). It stays put;
 # the neighbours keep their text and the one blank line between sections; a new one is appended.
 printf '[defaults]\n\thost_label = h\n\n[replica:a1]\n\tsource = x/a\n\n[replica:mid]\n\tsource = old/src\n\tschedule = 0 1 * * *\n\n[replica:z9]\n\tsource = x/z\n' > "$MG/ip.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$MG/ip.conf" mid "new/src" "repl/replica" "0 22 * * *" "replica_" 0 removable "" ""
-  replica_section_upsert "$MG/ip.conf" mid "new/src" "repl/replica" "0 22 * * *" "replica_" 0 removable "" ""
-  replica_section_upsert "$MG/ip.conf" nw "n/w" "repl/replica" "0 23 * * *" "replica_" 0 removable "" "" ) >/dev/null 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/ip.conf" mid "new/src" "repl/replica" "0 22 * * *" removable "" ""
+  replica_section_upsert "$MG/ip.conf" mid "new/src" "repl/replica" "0 22 * * *" removable "" ""
+  replica_section_upsert "$MG/ip.conf" nw "n/w" "repl/replica" "0 23 * * *" removable "" "" ) >/dev/null 2>&1
 ip_order=$(grep -o '^\[[^]]*\]' "$MG/ip.conf" | tr '\n' ' ')
 ip_blank=$(awk '/^\[/ && NR > 1 {print n} /^[ \t]*$/{n++; next} {n=0}' "$MG/ip.conf" | tr '\n' ' ')
 if [ "$ip_order" = "[defaults] [replica:a1] [replica:mid] [replica:z9] [replica:nw] " ] && [ "$ip_blank" = "1 1 1 1 " ] \
@@ -16638,19 +16634,19 @@ fi
 # was taken as its end, and the config was replaced WITHOUT the edited replica, rc 0. Faults
 # injected at that read: the file gone, the file cut to its header. Both must refuse (rc 1)
 # and leave the config byte for byte; a plain edit and a new replica still pass.
-printf '[defaults]\n\thost_label = h\n\n[replica:a]\n\tsource = pool/a\n\tdst = repl/a\n\tschedule = 0 22 * * *\n\tprefix = replica_\n\n[replica:b]\n\tsource = pool/b\n\tdst = repl/b\n\tschedule = 0 23 * * *\n\tprefix = replica_\n' > "$MG/f2.orig"
+printf '[defaults]\n\thost_label = h\n\n[replica:a]\n\tsource = pool/a\n\tdst = repl/a\n\tschedule = 0 22 * * *\n\tpassive = yes\n\trecursive = yes\n\n[replica:b]\n\tsource = pool/b\n\tdst = repl/b\n\tschedule = 0 23 * * *\n\tpassive = yes\n\trecursive = yes\n' > "$MG/f2.orig"
 f2=""
 for f2m in gone cut; do
     cp "$MG/f2.orig" "$MG/f2.conf"
     ( source "$ZFSBACKUP"
       awk() { local x; for x in "$@"; do case "$x" in secf=*) case "$F2M" in gone) rm -f -- "${x#secf=}" ;; cut) head -1 "${x#secf=}" > "${x#secf=}.h"; mv -f "${x#secf=}.h" "${x#secf=}" ;; esac ;; esac; done; command awk "$@"; }
-      F2M="$f2m" replica_section_upsert "$MG/f2.conf" a pool/new repl/a "0 22 * * *" replica_ 0 removable "" "" ) >/dev/null 2>&1
+      F2M="$f2m" replica_section_upsert "$MG/f2.conf" a pool/new repl/a "0 22 * * *" removable "" "" ) >/dev/null 2>&1
     rc=$?
     cmp -s "$MG/f2.conf" "$MG/f2.orig" && [ "$rc" -ne 0 ] || f2="$f2 $f2m(rc=$rc,$(grep -c '^\[' "$MG/f2.conf") headers)"
 done
 cp "$MG/f2.orig" "$MG/f2.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$MG/f2.conf" a pool/new repl/a "0 22 * * *" replica_ 0 removable "" "" \
-  && replica_section_upsert "$MG/f2.conf" c pool/c repl/c "0 1 * * *" replica_ 0 removable "" "" ) >/dev/null 2>&1 || f2="$f2 plain-rc"
+( source "$ZFSBACKUP"; replica_section_upsert "$MG/f2.conf" a pool/new repl/a "0 22 * * *" removable "" "" \
+  && replica_section_upsert "$MG/f2.conf" c pool/c repl/c "0 1 * * *" removable "" "" ) >/dev/null 2>&1 || f2="$f2 plain-rc"
 [ "$(grep -o '^\[[^]]*\]' "$MG/f2.conf" | tr '\n' ' ')" = "[defaults] [replica:a] [replica:b] [replica:c] " ] \
    && grep -q '^	source    = pool/new$' "$MG/f2.conf" || f2="$f2 plain-order"
 if [ -z "$f2" ]; then
@@ -16678,16 +16674,6 @@ if printf '%s' "$p6" | grep -q 'a Proxmox replication (pvesr) target is in this 
     ok "addreplica #46/#62: a source holding a pvesr target is named in a warning (first copy full, later ones only their increment) with --exclude-child; none without one or with it left out"
 else
     bad "addreplica #46: pvesr target warning" "pv: $(printf '%s' "$p6" | grep -i pvesr)" "excluded: $(printf '%s' "$p7" | grep -i pvesr)"
-fi
-# REV-20261127-B01 F1: a NON-recursive source that is itself a pvesr target is named; a pvesr
-# target only below it (U46_PV, answered for -r alone) is not. On 2d4d0e78 the probe had no
-# -d 1, so the direct target went unnamed.
-p8=$(U46_NR=1 U46_D1=1 U46_PV=1 U183_FREE=1 u183p); p9=$(U46_NR=1 U46_PV=1 U183_FREE=1 u183p)
-if printf '%s' "$p8" | grep -q 'a Proxmox replication (pvesr) target is in this replica: hdd/data\. pvesr receives there' \
-   && ! printf '%s' "$p8" | grep -q 'vm-100-disk-0' && ! printf '%s' "$p9" | grep -q 'pvesr) target'; then
-    ok "addreplica B01-F1: a non-recursive source that is a pvesr target is named; a target only below it is not"
-else
-    bad "addreplica B01-F1: non-recursive pvesr probe" "direct: $(printf '%s' "$p8" | grep -i pvesr)" "below only: $(printf '%s' "$p9" | grep -i pvesr)"
 fi
 # U186: list-replicas carries the medium's size and allocation while its pool is imported
 # (gate status 0 = here). Control: the gate says away -> both fields empty, zpool list unread.
@@ -16800,14 +16786,13 @@ else
     bad "listreplicas B26 F2: backslash/quote in disk record" "$s3j" "$l1"
 fi
 rm -rf "$MG/s3"
-# U169/U178: remove-replica asks the gate whether a copy runs (NOTE in the plan) and, once
-# installed, has it forget the replica's state files. Control: a plan alone forgets nothing,
-# and with no copy running there is no NOTE.
+# U169/U178: remove-replica, once installed, has the gate forget the replica's state files.
+# Control: a plan alone does not call the gate. (A running copy refuses at --install, in
+# replica_changes_lock: test/replica.)
 cat > "$MG/gd/zfs-media-gate.sh" <<'GATE'
 #!/bin/sh
 echo "$*" >> "$U169_LOG"
 [ "$1" = running ] || exit 0
-[ "${U169_RUN:-1}" = 0 ] && { echo "2026-11-11 10:00:00 - a copy of '$3' is running since 2026-11-11 09:00 (pid 42)." >&2; exit 0; }
 exit 1
 GATE
 chmod +x "$MG/gd/zfs-media-gate.sh"
@@ -16816,12 +16801,12 @@ u169() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$MG/gd"
     show_activation_proposal() { :; }; atomic_replace_and_install() { mv -f "$2" "$1"; }
     cmd_remove_replica "$@" ) 2>&1; }
 export U169_LOG="$MG/gate.log"; : > "$U169_LOG"
-p1=$(U169_RUN=0 u169 mg); g1=$(cat "$U169_LOG"); : > "$U169_LOG"
-p2=$(U169_RUN=1 u169 mi --install --yes); g2=$(cat "$U169_LOG")
-if printf '%s' "$p1" | grep -q "NOTE: a copy of 'mg' is running since 2026-11-11 09:00" && [ "$g1" = "running repl mg" ] \
-   && ! printf '%s' "$p2" | grep -q 'NOTE:' && printf '%s\n' "$g2" | grep -qx 'forget repl2 mi' \
+p1=$(u169 mg); g1=$(cat "$U169_LOG"); : > "$U169_LOG"
+p2=$(u169 mi --install --yes); g2=$(cat "$U169_LOG")
+if printf '%s' "$p1" | grep -q 'This is a plan only' && [ -z "$g1" ] \
+   && printf '%s\n' "$g2" | grep -qx 'forget repl2 mi' \
    && ! grep -qxF '[replica:mi]' "$MG/c.conf" && grep -qxF '[replica:mg]' "$MG/c.conf"; then
-    ok "removereplica U169/U178: running copy named in the plan; --install has the gate forget the state files; plan alone forgets nothing"
+    ok "removereplica U169/U178: --install has the gate forget the state files; plan alone forgets nothing"
 else
     bad "removereplica U169/U178" "plan: $p1" "gate1: $g1" "install: $p2" "gate2: $g2"
 fi
@@ -16843,7 +16828,7 @@ esac
 exit 0
 GATE
 chmod +x "$MG/gh/zfs-media-gate.sh"
-printf '[defaults]\n\thost_label = h\n\n[replica:hm]\n\tdst = repl/replica\n\tmedia = removable\n\tmedia_guids = 4242,777\n\n[replica:hf]\n\tdst = hdd2/replica\n\tmedia = fixed\n' > "$MG/h.conf"
+printf '[defaults]\n\thost_label = h\n\n[replica:hm]\n\tdst = repl/replica\n\tmedia = removable\n\tmedia_guids = 4242,777\n\tpassive = yes\n\trecursive = yes\n\n[replica:hf]\n\tdst = hdd2/replica\n\tmedia = fixed\n\tpassive = yes\n\trecursive = yes\n' > "$MG/h.conf"
 export H_LOG="$MG/h.log"
 # REV-20261209-B02 F1: the operator lock, the outcome file and the hold file live in a scratch
 # state dir; zpool is a function (H_ZPOOL_IMPORTED = rc of `zpool list`, 1 = not imported).
@@ -17032,7 +17017,7 @@ esac
 ZFS
 mkdir -p "$OR/sd"; printf '#!/bin/sh\necho "gate $*" >> "$D8_LOG"\nexit 0\n' > "$OR/sd/zfs-media-gate.sh"
 chmod +x "$OR/bin/zfs" "$OR/sd/zfs-media-gate.sh"
-printf '[defaults]\n\thost_label = h\n[replica:ro]\n\tsource = src/b\n\tdst = med/replica\n\tschedule = 0 22 * * *\n\tprefix = replica_\n\tmedia = removable\n\tmedia_guids = 111\n' > "$OR/c.conf"
+printf '[defaults]\n\thost_label = h\n[replica:ro]\n\tsource = src/b\n\tdst = med/replica\n\tschedule = 0 22 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = 111\n' > "$OR/c.conf"
 d8_ro() { ( source "$ZFSBACKUP"; export PATH="$OR/bin:$PATH" D8_LOG="$OR/zfs.log" MEDIA_STATE_DIR="$OR/st"; SCRIPT_DIR="$OR/sd"
     cron_target_user() { echo root; }; cron_context_resolve() { CRON_CTX_FILE="$OR/c.conf"; }
     cmd_replica_orphans "$@" ) 2>&1; echo "rc=$?"; }
@@ -17080,7 +17065,7 @@ fi
 # (e) add-replica plan of an edit that drops hdd/a: the NOTE with the copy's size (medium readable)
 # or "not connected now" (zfs list of the copy fails), and the replica-orphans pointer.
 printf '[defaults]\n\thost_label = h\n' > "$OR/e.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$OR/e.conf" ed "hdd/a,hdd/b" "repl/replica" "0 22 * * *" "replica_" 1 fixed "" "" "" "" 0 "" "" "" ) >/dev/null 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$OR/e.conf" ed "hdd/a,hdd/b" "repl/replica" "0 22 * * *" fixed "" "" "" "" "" "" "" ) >/dev/null 2>&1
 d8_edit() { ( source "$ZFSBACKUP"
     zfs() { case "$*" in "list -H -o name hdd/b") return 0 ;;
         "list -H -o name,encryption,keystatus -r hdd/b") printf 'hdd/b\toff\t-\n'; return 0 ;;
@@ -17156,22 +17141,16 @@ fi
 rm -rf "$LS"
 rm -rf "$MG"
 
-# add-replica --passive (owner note 20, 2026-10-08): the section says passive = yes
-# and carries no prefix; --passive with --prefix is a refusal; list-replicas shows a
-# passive replica's prefix as '-' (the GUI says "bez wlasnych migawek").
+# add-replica (owner note 20, 2026-10-08): the section says passive = yes and
+# recursive = yes and carries no prefix; list-replicas shows its prefix as '-'
+# (the GUI says "bez wlasnych migawek").
 PV="$WORK/passivereplica"; rm -rf "$PV"; mkdir -p "$PV"
 printf '[defaults]\n\thost_label = h\n' > "$PV/c.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" pv "hdd/backups" "repl/replica" "0 22 * * 5" "" 1 removable "" "" "" "" 1 ) 2>&1
-if grep -q "^$(printf '\t')passive   = yes\$" "$PV/c.conf" && ! grep -q 'prefix' "$PV/c.conf"; then
-    ok "addreplica: --passive writes 'passive = yes' and no prefix"
+( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" pv "hdd/backups" "repl/replica" "0 22 * * 5" removable ) 2>&1
+if grep -q "^$(printf '\t')passive   = yes\$" "$PV/c.conf" && grep -q "^$(printf '\t')recursive = yes\$" "$PV/c.conf" && ! grep -q 'prefix' "$PV/c.conf"; then
+    ok "addreplica: the section says 'passive = yes' and 'recursive = yes', no prefix"
 else
     bad "addreplica: passive section" "$(cat "$PV/c.conf")"
-fi
-out=$(bash "$ZFSBACKUP" add-replica pv --source=hdd/backups --dst=repl/replica --passive --prefix=replica_ 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--passive takes no snapshots of its own'; then
-    ok "addreplica: --passive together with --prefix is refused"
-else
-    bad "addreplica: --passive --prefix" "rc=$rc" "$out"
 fi
 lr=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --json --config="$PV/c.conf" ) 2>&1 )
 if printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"prefix":"-"'; then
@@ -17180,19 +17159,15 @@ else
     bad "addreplica: list-replicas passive" "$lr"
 fi
 # #42 (owner 2026-11-29): the vacuum -- the section carries `vacuum = <family>:<N> ...`,
-# list-replicas reads it back, and add-replica refuses it without --passive or with --keep.
-( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" vac "rpool/data" "repl/replica" "0 * * * *" "" 1 removable "" "" "" "" 1 "" "" "" "" 0 "automated_hourly:48 automated_daily:30" ) 2>&1
+# list-replicas reads it back.
+( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" vac "rpool/data" "repl/replica" "0 * * * *" removable "" "" "" "" "" "" "" 0 "automated_hourly:48 automated_daily:30" ) 2>&1
 lr=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --json --config="$PV/c.conf" ) 2>&1 )
-out=$(bash "$ZFSBACKUP" add-replica vac --source=rpool/data --dst=repl/replica --vacuum='automated_hourly:48' 2>&1); rc=$?
-out2=$(bash "$ZFSBACKUP" add-replica vac --source=rpool/data --dst=repl/replica --passive --keep=3 --vacuum='automated_hourly:48' 2>&1); rc2=$?
 if grep -q "^$(printf '\t')vacuum    = automated_hourly:48 automated_daily:30\$" "$PV/c.conf" \
    && printf '%s' "$lr" | grep -q '"name":"vac"[^}]*"vacuum":"automated_hourly:48 automated_daily:30"' \
-   && printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"vacuum":""' \
-   && [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--vacuum needs --passive' \
-   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q -- '--vacuum and --keep'; then
-    ok "#42 addreplica: vacuum is written, read back by list-replicas, refused without --passive and with --keep"
+   && printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"vacuum":""'; then
+    ok "#42 addreplica: vacuum is written and read back by list-replicas"
 else
-    bad "#42 addreplica: vacuum" "$(cat "$PV/c.conf")" "$lr" "rc=$rc $out" "rc=$rc2 $out2"
+    bad "#42 addreplica: vacuum" "$(cat "$PV/c.conf")" "$lr"
 fi
 # REV-20261207-B04 #152 (pve1 2026-12-07): the text list said "all" in the history column of a
 # replica with vacuum. It says "vacuum" and names the families. Control: a passive one without.
@@ -17217,15 +17192,14 @@ fi
 # A22 (field 2026-11-06): a passive replica skips snapshot families as a relationship does
 # (exclude_family -> -E). pvesr renames and rotates __replicate_ under a long copy; a copy
 # standing on it reported VERIFY FAILED. -E in the section's flags, read back as
-# list-replicas' exclude_family; refused without --passive and for a malformed name.
-( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" pve "hdd/data" "repl/replica" "0 22 * * 5" "" 1 removable "" "" "" "" 1 '-E __replicate_ -E vzdump' ) 2>&1
+# list-replicas' exclude_family; refused for a malformed name.
+( source "$ZFSBACKUP"; replica_section_upsert "$PV/c.conf" pve "hdd/data" "repl/replica" "0 22 * * 5" removable "" "" "" "" '-E __replicate_ -E vzdump' ) 2>&1
 lr=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --json --config="$PV/c.conf" ) 2>&1 )
-out=$(bash "$ZFSBACKUP" add-replica pve --source=hdd/data --dst=repl/replica --exclude-family=__replicate_ 2>&1); rc=$?
 out2=$(bash "$ZFSBACKUP" add-replica pve --source=hdd/data --dst=repl/replica --passive --exclude-family=-E 2>&1); rc2=$?
-if printf '%s' "$lr" | grep -q '"name":"pve"[^}]*"exclude_family":"__replicate_,vzdump"'    && printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"exclude_family":""'    && [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--exclude-family needs --passive'    && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'not a snapshot family name'; then
-    ok "A22 addreplica: -E in flags is list-replicas' exclude_family; without --passive or with '-E' as a name it is refused"
+if printf '%s' "$lr" | grep -q '"name":"pve"[^}]*"exclude_family":"__replicate_,vzdump"'    && printf '%s' "$lr" | grep -q '"name":"pv"[^}]*"exclude_family":""'    && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'not a snapshot family name'; then
+    ok "A22 addreplica: -E in flags is list-replicas' exclude_family; with '-E' as a name it is refused"
 else
-    bad "A22 addreplica: exclude_family" "$lr" "rc=$rc $out" "rc=$rc2 $out2"
+    bad "A22 addreplica: exclude_family" "$lr" "rc=$rc2 $out2"
 fi
 # REV-20261106-190: every name becomes an -E word in root's crontab, so the CLI
 # refuses shell syntax and empty entries before anything is written; several
@@ -17257,10 +17231,10 @@ fi
 rm -rf "$PV"
 # add-replica --exclude-child (owner note 13, 2026-10-09): the replica wizard uses
 # the relationship basket, exceptions included. They are -X in the section's flags,
-# read back as list-replicas' exclude_child; without recursion they are refused.
+# read back as list-replicas' exclude_child.
 RX="$WORK/replicaexcl"; rm -rf "$RX"; mkdir -p "$RX"
 printf '[defaults]\n\thost_label = h\n' > "$RX/c.conf"
-( source "$ZFSBACKUP"; replica_section_upsert "$RX/c.conf" rx "hdd/data" "repl/replica" "0 22 * * *" "replica_" 1 removable "" "" "" "" 0 '-X ^hdd/data/mail$ -X ^hdd/data/mail/' ) 2>&1
+( source "$ZFSBACKUP"; replica_section_upsert "$RX/c.conf" rx "hdd/data" "repl/replica" "0 22 * * *" removable "" "" "" "" '-X ^hdd/data/mail$ -X ^hdd/data/mail/' ) 2>&1
 lr=$( ( source "$ZFSBACKUP"; zfs() { return 1; }; zpool() { return 1; }; cmd_list_replicas --json --config="$RX/c.conf" ) 2>&1 )
 if grep -q "^$(printf '\t')flags     = -X ^hdd/data/mail\$ -X ^hdd/data/mail/\$" "$RX/c.conf" \
    && printf '%s' "$lr" | grep -qF '"exclude_child":["^hdd/data/mail$","^hdd/data/mail/"]'; then
@@ -17268,13 +17242,11 @@ if grep -q "^$(printf '\t')flags     = -X ^hdd/data/mail\$ -X ^hdd/data/mail/\$"
 else
     bad "addreplica: exclusions" "$(cat "$RX/c.conf")" "$lr"
 fi
-out=$(bash "$ZFSBACKUP" add-replica rx --source=hdd/data --dst=repl/replica --recursive=no --exclude-child='^hdd/data/mail$' 2>&1); rc=$?
 out2=$(bash "$ZFSBACKUP" add-replica rx --source=hdd/data --dst=repl/replica --exclude-child='^a b$' 2>&1); rc2=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--exclude-child needs --recursive=yes' \
-   && [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'a pattern without spaces or quotes'; then
-    ok "addreplica: --exclude-child without recursion, or with a space in the pattern, is refused"
+if [ "$rc2" -ne 0 ] && printf '%s' "$out2" | grep -q 'a pattern without spaces or quotes'; then
+    ok "addreplica: --exclude-child with a space in the pattern is refused"
 else
-    bad "addreplica: exclusion refusals" "$out" "$out2"
+    bad "addreplica: exclusion refusals" "$out2"
 fi
 rm -rf "$RX"
 # prepare-media (owner note 15, 2026-10-08): refused only when the disk is IN USE.
@@ -17527,36 +17499,34 @@ if [ -n "$PMBD" ]; then
 fi
 rm -rf "$PMD"
 # B04 (owner 2026-12-02): add-replica on an existing name keeps every option the call
-# does not name. Before, a CLI edit naming only --source/--dst dropped --passive (the
-# replica got prefix=replica_ and a full send), the -E/-X flags, the disk GUIDs and
+# does not name. Before, a CLI edit naming only --source/--dst dropped options of the
+# installed section, among them the -E/-X flags, the disk GUIDs and
 # on-insert. replica_carry_installed runs in cmd_add_replica's scope; the defaults
 # below are that function's. Same values as the field (weekly-rotate, 2026-12-02).
 CI4="$WORK/b04carry"; rm -rf "$CI4"; mkdir -p "$CI4"
-printf '[defaults]\n\thost_label = h\n\n[replica:wr]\n\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\trecursive = yes\n\tnotify    = ops\n\tflags     = -E __replicate_ -E vzdump -X ^hdd/backups/x$\n\tmonitor_warn = 8d\n\tmonitor_crit = 12d\n\tmedia_guids = 4242,777\n\ton_insert = yes\n\n[replica:ak]\n\tsource    = hdd/data\n\tdst       = usb2/replica\n\tschedule  = 0 23 * * *\n\tprefix    = replica_\n\tkeep      = 12\n\traw       = yes\n' > "$CI4/c.conf"
+printf '[defaults]\n\thost_label = h\n\n[replica:wr]\n\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\trecursive = yes\n\tnotify    = ops\n\tflags     = -E __replicate_ -E vzdump -X ^hdd/backups/x$\n\tmonitor_warn = 8d\n\tmonitor_crit = 12d\n\tmedia_guids = 4242,777\n\ton_insert = yes\n\n[replica:ak]\n\tsource    = hdd/data\n\tdst       = usb2/replica\n\tschedule  = 0 23 * * *\n\tpassive   = yes\n\trecursive = yes\n\traw       = yes\n' > "$CI4/c.conf"
 b04_carry() {   # <name> <given> [var=value ...] -> the state after the carry, one line
     ( source "$ZFSBACKUP" >/dev/null 2>&1
       name="$1" _given=" $2 " config="$CI4/c.conf" SCHEDULE_CONF_GLOB="$CI4/none"; shift 2
-      pref="replica_" rec=1 media="removable" notify="" history="" mon_warn="" mon_crit=""
-      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam="" xother="" xverbatim="" mon_off="" sched=""; xchild=(); mguids=()
+      media="removable" notify="" history="" mon_warn="" mon_crit=""
+      on_insert="" rraw=0 vacuum="" xfam="" xother="" xverbatim="" mon_off="" sched=""; xchild=(); mguids=()
       for _a in "$@"; do eval "$_a"; done
       replica_carry_installed >/dev/null 2>&1
-      printf 'p=%s pref=%s m=%s r=%s n=%s w=%s c=%s fam=%s x=%s g=%s oi=%s k=%s raw=%s' \
-          "$passive" "$pref" "$media" "$rec" "$notify" "$mon_warn" "$mon_crit" "$xfam" \
-          "${xchild[*]}" "${mguids[*]}" "$on_insert" "$keep" "$rraw" )
+      printf 'm=%s n=%s w=%s c=%s fam=%s x=%s g=%s oi=%s raw=%s' \
+          "$media" "$notify" "$mon_warn" "$mon_crit" "$xfam" \
+          "${xchild[*]}" "${mguids[*]}" "$on_insert" "$rraw" )
 }
 c4a=$(b04_carry wr "--source --dst")
-c4b=$(b04_carry wr "--source --dst --prefix" pref=rx_)
 c4c=$(b04_carry wr "--source --dst --fixed --notify --exclude-child" media= notify=)
 c4d=$(b04_carry ak "--source --dst")
 c4e=$(b04_carry nowa "--source --dst")
-if [ "$c4a" = 'p=1 pref=replica_ m=removable r=1 n=ops w=8d c=12d fam=__replicate_,vzdump x=^hdd/backups/x$ g=4242 777 oi=yes k= raw=0' ] \
-   && [ "$c4b" = 'p=0 pref=rx_ m=removable r=1 n=ops w=8d c=12d fam= x=^hdd/backups/x$ g=4242 777 oi=yes k= raw=0' ] \
-   && [ "$c4c" = 'p=1 pref=replica_ m= r=1 n= w=8d c=12d fam=__replicate_,vzdump x= g= oi=yes k= raw=0' ] \
-   && [ "$c4d" = 'p=0 pref=replica_ m= r=0 n= w= c= fam= x= g= oi= k=12 raw=1' ] \
-   && [ "$c4e" = 'p=0 pref=replica_ m=removable r=1 n= w= c= fam= x= g= oi= k= raw=0' ]; then
-    ok "B04 addreplica: an edit keeps the options it does not name (passive, -E/-X, GUIDs, on-insert, notify, monitor, keep, raw); a named mode drops -E, --fixed drops the GUIDs but not on-insert (round 3); a new name gets the defaults"
+if [ "$c4a" = 'm=removable n=ops w=8d c=12d fam=__replicate_,vzdump x=^hdd/backups/x$ g=4242 777 oi=yes raw=0' ] \
+   && [ "$c4c" = 'm= n= w=8d c=12d fam=__replicate_,vzdump x= g= oi=yes raw=0' ] \
+   && [ "$c4d" = 'm= n= w= c= fam= x= g= oi= raw=1' ] \
+   && [ "$c4e" = 'm=removable n= w= c= fam= x= g= oi= raw=0' ]; then
+    ok "B04 addreplica: an edit keeps the options it does not name (-E/-X, GUIDs, on-insert, notify, monitor, raw); --fixed drops the GUIDs but not on-insert (round 3); a new name gets the defaults"
 else
-    bad "B04 addreplica: carry from the installed section" "a=[$c4a]" "b=[$c4b]" "c=[$c4c]" "d=[$c4d]" "e=[$c4e]"
+    bad "B04 addreplica: carry from the installed section" "a=[$c4a]" "c=[$c4c]" "d=[$c4d]" "e=[$c4e]"
 fi
 # The GUI sends its whole form, so it must not inherit what it unticked: --replace.
 if grep -q 'ARGV=("$ZB" add-replica "$NAME" --replace ' "$(dirname "$ZFSBACKUP")/tui/replica.sh"; then
@@ -17566,8 +17536,8 @@ else
 fi
 # REV-20261202-B04 B1 (Reviewer): the carry must read a value the way gen-cron does,
 # or refuse. Values gen-cron accepts -- YES/Yes for its yes/no fields, raw = true,
-# a standalone -i before -E, the compact -iE, monitor = no -- were dropped, and the
-# replica came back active, non-recursive, non-raw, unwatched-turned-watched.
+# the compact -Evzdump, monitor = no -- were dropped, and the
+# replica came back non-raw, unwatched-turned-watched.
 # Regression as the Reviewer asked: the generated crontab of the section before a
 # source-only edit and after it (the same steps as cmd_add_replica) are the same.
 b04_plan() {   # <section body> -> "same" | "diff:<lines>" | "refused:<msg>"
@@ -17577,36 +17547,36 @@ b04_plan() {   # <section body> -> "same" | "diff:<lines>" | "refused:<msg>"
     cp "$d/before.conf" "$d/after.conf"
     r=$( ( source "$ZFSBACKUP" >/dev/null 2>&1
       name=pl _given=" --source --dst " config="$d/before.conf" SCHEDULE_CONF_GLOB="$d/none" GENCRON="$REPO/gen-cron.sh"
-      pref="replica_" rec=1 media="removable" notify="" history="" mon_warn="" mon_crit="" mon_off=""
-      passive=0 on_insert="" keep="" rraw=0 vacuum="" xfam="" xother="" xverbatim="" sched=""; xchild=(); mguids=()
+      media="removable" notify="" history="" mon_warn="" mon_crit="" mon_off=""
+      on_insert="" rraw=0 vacuum="" xfam="" xother="" xverbatim="" sched=""; xchild=(); mguids=()
       # die exits: probe in a child first, then carry here for the variables.
       ( replica_carry_installed >/dev/null 2>"$d/err" ) || { echo "refused:$(tr '\n' ' ' < "$d/err")"; exit 0; }
       replica_carry_installed >/dev/null 2>&1
-      [ "$passive" = 1 ] && pref=""
       xflags=""; for x in ${xchild[@]+"${xchild[@]}"}; do xflags="$xflags${xflags:+ }-X $x"; done
       for x in ${xfam//,/ }; do xflags="$xflags${xflags:+ }-E $x"; done
       [ -z "$xother" ] || xflags="$xother${xflags:+ $xflags}"
       [ -z "$xverbatim" ] || xflags="$xverbatim"
-      replica_section_upsert "$d/after.conf" pl hdd/backups usb/replica "0 22 * * *" "$pref" "$rec" "$media" "$notify" "$history" \
-          "$mon_warn" "$mon_crit" "$passive" "$xflags" "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$keep" "$rraw" "$vacuum" "$mon_off"
+      replica_section_upsert "$d/after.conf" pl hdd/backups usb/replica "0 22 * * *" "$media" "$notify" "$history" \
+          "$mon_warn" "$mon_crit" "$xflags" "$(IFS=,; printf '%s' "${mguids[*]}")" "$on_insert" "$rraw" "$vacuum" "$mon_off"
       [ -z "${B04P_DROP:-}" ] || sed -i "/^[[:space:]]*$B04P_DROP[[:space:]]*=/d" "$d/after.conf"
       ( replica_lossless_gate "$(replica_section_read "$d/before.conf" pl)" "$(replica_section_read "$d/after.conf" pl)" ) >/dev/null 2>"$d/gerr" \
           || { echo "refused:gate:$(tr '\n' ' ' < "$d/gerr")"; exit 0; } ) 2>&1 )
     case "$r" in refused:*) printf '%s' "$r"; rm -rf "$d"; return ;; esac
-    bash "$REPO/gen-cron.sh" -c "$d/before.conf" 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/b.cron"
-    bash "$REPO/gen-cron.sh" -c "$d/after.conf" 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/a.cron"
-    if [ -s "$d/b.cron" ] && cmp -s "$d/b.cron" "$d/a.cron"; then printf 'same'; else printf 'diff:%s' "$(diff "$d/b.cron" "$d/a.cron" | head -6 | tr '\n' ' ')$r"; fi
+    # --replica-full: the short line names only the replica and would hide a lost flag.
+    bash "$REPO/gen-cron.sh" -c "$d/before.conf" --replica-full 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/b.cron"
+    bash "$REPO/gen-cron.sh" -c "$d/after.conf" --replica-full 2>&1 | grep -v '^#' | sed "s#$d/[a-z]*\.conf##g" > "$d/a.cron"
+    if grep -q 'snapget\.sh' "$d/b.cron" && cmp -s "$d/b.cron" "$d/a.cron"; then printf 'same'; else printf 'diff:%s' "$(diff "$d/b.cron" "$d/a.cron" | head -6 | tr '\n' ' ')$r"; fi
     rm -rf "$d"
 }
-b04p1=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = YES\n\tmedia     = removable\n\trecursive = Yes\n\tflags     = -i -E vzdump -X ^hdd/backups/x$\n\tmonitor   = no\n\tmedia_guids = 4242,777\n\ton_insert = YES\n')
-b04p2=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\trecursive = yes\n\tflags     = -iX ^hdd/backups/x$\n\traw       = true\n\tkeep      = 4\n')
-b04p3=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = YES\n\tmedia     = removable\n\trecursive = yes\n\tflags     = -iE vzdump\n')
-b04p4=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = maybe\n')
-b04p5=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\tflags     = -i stray\n')
+b04p1=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = YES\n\tmedia     = removable\n\trecursive = Yes\n\tflags     = -E vzdump -X ^hdd/backups/x$\n\tmonitor   = no\n\tmedia_guids = 4242,777\n\ton_insert = YES\n')
+b04p2=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n\tflags     = -X ^hdd/backups/x$\n\traw       = true\n')
+b04p3=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = YES\n\tmedia     = removable\n\trecursive = yes\n\tflags     = -Evzdump\n')
+b04p4=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = maybe\n\trecursive = yes\n')
+b04p5=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n\tflags     = -E a stray\n')
 if [ "$b04p1" = same ] && [ "$b04p2" = same ] && [ "$b04p3" = same ] \
-   && case "$b04p4" in "refused:"*"passive = 'maybe'"*) true ;; *) false ;; esac \
+   && case "$b04p4" in "refused:"*"passive: 'maybe' -> 'yes'"*) true ;; *) false ;; esac \
    && case "$b04p5" in "refused:"*"'stray' is not an option"*) true ;; *) false ;; esac; then
-    ok "B04 B1: a source-only edit leaves the generated crontab unchanged (YES/Yes, raw = true, -i before -E, -iE/-iX, monitor = no); a value gen-cron would not read refuses the edit"
+    ok "B04 B1: a source-only edit leaves the generated crontab unchanged (YES/Yes, raw = true, -X, -Evzdump, monitor = no); a value gen-cron would not read refuses the edit"
 else
     bad "B04 B1: lossless carry" "p1=[$b04p1]" "p2=[$b04p2]" "p3=[$b04p3]" "p4=[$b04p4]" "p5=[$b04p5]"
 fi
@@ -17614,12 +17584,12 @@ fi
 # Reviewer named: on_insert on a FIXED medium (gen-cron reads it whatever the
 # medium), comments as gen-cron strips them, a duplicate field (gen-cron refuses),
 # and a planted writer that cannot write a field -- the gate must refuse it.
-b04p6=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\ton_insert = YES\n')
-b04p7=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_ # own family\n#\tkeep      = 3\n\tnotify    = ops\n')
-b04p8=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tprefix    = rp_\n\tprefix    = rq_\n')
-b04p9=$(B04P_DROP=media_guids b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\tmedia     = removable\n\tmedia_guids = 4242,777\n')
+b04p6=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n\ton_insert = YES\n')
+b04p7=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes # a comment\n\trecursive = yes\n#\tkeep      = 3\n\tnotify    = ops\n')
+b04p8=$(b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n\tnotify    = a\n\tnotify    = b\n')
+b04p9=$(B04P_DROP=media_guids b04_plan '\tsource    = hdd/backups\n\tdst       = usb/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n\tmedia     = removable\n\tmedia_guids = 4242,777\n')
 if [ "$b04p6" = same ] && [ "$b04p7" = same ] \
-   && case "$b04p8" in "refused:"*"prefix is given twice"*) true ;; *) false ;; esac \
+   && case "$b04p8" in "refused:"*"notify is given twice"*) true ;; *) false ;; esac \
    && case "$b04p9" in "refused:gate:"*"media_guids: '4242,777' -> ''"*"--replace"*) true ;; *) false ;; esac; then
     ok "B04 round 3: on_insert on a fixed medium and a commented section come through a source-only edit unchanged; a duplicate field refuses; a field the writer drops is refused by the gate"
 else
@@ -17629,20 +17599,11 @@ fi
 # is the same section and must not stay beside the new one (two jobs, one medium).
 printf '[defaults]\n\thost_label = h\n[replica: up ]\r\n\tsource = a/b\n[replica:other]\n\tsource = c/d\n' > "$CI4/up.conf"
 ( source "$ZFSBACKUP" >/dev/null 2>&1
-  replica_section_upsert "$CI4/up.conf" up a/b usb/r "0 1 * * *" replica_ 1 removable "" "" ) >/dev/null 2>&1
+  replica_section_upsert "$CI4/up.conf" up a/b usb/r "0 1 * * *" removable "" "" ) >/dev/null 2>&1
 if [ "$(grep -c 'replica:' "$CI4/up.conf")" = 2 ] && grep -q '^\[replica:up\]$' "$CI4/up.conf" && grep -q '^\[replica:other\]$' "$CI4/up.conf"; then
     ok "B04 round 3: the upsert replaces a section whose header gen-cron reads with spaces or a CR, and leaves the next section alone"
 else
     bad "B04 round 3: upsert header matching" "$(tr '\r\n' '^|' < "$CI4/up.conf")"
-fi
-# Tied fields: a named mode drops what gen-cron refuses with it and keeps what it
-# accepts -- keep goes with --passive, stays with --prefix.
-c4f=$(b04_carry ak "--source --dst --passive" passive=1)
-c4g=$(b04_carry ak "--source --dst --prefix" pref=zz_)
-if case "$c4f" in *" k= "*) true ;; *) false ;; esac && case "$c4g" in *" k=12 "*) true ;; *) false ;; esac; then
-    ok "B04 round 3: keep is dropped by a named --passive (gen-cron refuses both) and kept by a named --prefix"
-else
-    bad "B04 round 3: tied keep" "passive: $c4f" "prefix: $c4g"
 fi
 # The gate itself, on effective values: canonical spellings compare equal (YES, true,
 # history all, monitor yes, '#' comments, -iE = -i -E); order inside the options
@@ -17655,7 +17616,7 @@ b04_gate() {   # <given> <old body> <new body> [sched] -> pass | refused:<msg>
 }
 g1=$(b04_gate "--source --dst" '\tpassive = YES\n\trecursive = Yes\n\thistory = all\n\tmonitor = yes\n\traw = true\n\tnotify = ops # x\n\tflags = -iE vzdump\n' '\tpassive = yes\n\trecursive = yes\n\traw = yes\n\tnotify = ops\n\tflags = -i -E vzdump\n')
 g2=$(b04_gate "--source --dst" '\tflags = -i -s\n' '\tflags = -s -i\n')
-g3=$(b04_gate "--source --dst --passive" '\tprefix = r_\n\tkeep = 4\n\tflags = -E a\n' '\tpassive = yes\n')
+g3=$(b04_gate "--source --dst --passive" '\tprefix = r_\n\tkeep = 4\n\tflags = -E a\n' '\tpassive = yes\n\trecursive = yes\n\tflags = -E a\n')
 g4=$(b04_gate "--source --dst --schedule" '\tschedule = on-insert\n' '\tschedule = 0 1 * * *\n\ton_insert = yes\n' '0 1 * * *')
 g5=$(b04_gate "--source --dst --schedule" '\tschedule = on-insert\n' '\tschedule = 0 1 * * *\n' '0 1 * * *')
 g6=$(b04_gate "--source --dst" '\tmedia = removable\n\tmedia_guids = 1,2\n\tvacuum = a:3\n' '\tmedia = removable\n')
@@ -17673,10 +17634,10 @@ fi
 # install (gen-cron, stubbed, cannot take it).
 b04_ari() {   # <pin|-> <mutate 0|1> -> rc:<rc> lockheld:<y|n> + the config's [x] line count
     local d="$CI4/ari"; rm -rf "$d"; mkdir -p "$d"
-    printf '[defaults]\n\thost_label = h\n' > "$d/c.conf"; printf '[defaults]\n\thost_label = h\n\n[replica:new]\n' > "$d/w.conf"
+    printf '[defaults]\n\thost_label = h\n' > "$d/c.conf"; printf '[defaults]\n\thost_label = h\n\n[replica:new]\n\tdst = repl/new\n\tpassive = yes\n\trecursive = yes\n' > "$d/w.conf"
     local pin; pin=$(cksum < "$d/c.conf"); [ "$1" = - ] && pin=""
-    [ "$2" = 1 ] && printf '\n[replica:x]\n' >> "$d/c.conf"
-    ( source "$ZFSBACKUP" >/dev/null 2>&1
+    [ "$2" = 1 ] && printf '\n[replica:x]\n\tdst = repl/x\n\tpassive = yes\n\trecursive = yes\n' >> "$d/c.conf"
+    ( source "$ZFSBACKUP" >/dev/null 2>&1; export MEDIA_STATE_DIR="$d/media"
       gencron_as_target() { case "$*" in *--install*) flock -n "$d/.zfsbackup-commit.lock" true && echo free > "$d/lk" || echo held > "$d/lk" ;; esac; return 0; }
       crontab_for_target() { :; }; assert_block_runnable_by() { return 0; }; quiesce_whitelist_warn() { :; }
       warn_if_block_has_other_source() { :; }; cron_target_user() { echo root; }
@@ -17710,7 +17671,7 @@ ARR="$WORK/arrotate"; rm -rf "$ARR"; mkdir -p "$ARR/state"
 TAB=$(printf '\t')
 arr() {   # <name> [options...] -> the command's output; the config is $ARR/c.conf
     ( source "$ZFSBACKUP" >/dev/null 2>&1
-      SCHEDULE_CONF_GLOB="$ARR/none"
+      SCHEDULE_CONF_GLOB="$ARR/none"; export MEDIA_STATE_DIR="$ARR/state"
       zfs() { case "$*" in
           "list -H -o name hdd/data") return 0 ;;
           "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;
@@ -17774,7 +17735,7 @@ else
 fi
 # rotate_every (owner 2026-12-12): list-replicas --json -- rotate_every, and rotation_since from
 # <label>.rotation (2nd field, YYYY-MM-DD HH:MM), empty when there is no record.
-printf '[defaults]\n\thost_label = h\n\n[replica:rr]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tprefix    = replica_\n\tmedia     = removable\n\trotate_every = 7d\n' > "$ARR/c.conf"
+printf '[defaults]\n\thost_label = h\n\n[replica:rr]\n\tsource    = hdd/data\n\tdst       = repl/replica\n\tschedule  = 0 22 * * *\n\tpassive   = yes\n\trecursive = yes\n\tmedia     = removable\n\trotate_every = 7d\n' > "$ARR/c.conf"
 mkdir -p "$ARR/gd"; printf '#!/bin/sh\n[ "$1" = status ] && [ -n "$ARR_G" ]\n' > "$ARR/gd/zfs-media-gate.sh"; chmod +x "$ARR/gd/zfs-media-gate.sh"
 # ARR_G: the ID of the disk in the slot (its pool imported), empty = none
 arr_lr() { ( source "$ZFSBACKUP"; SCRIPT_DIR="$ARR/gd"; export ARR_G; zfs() { return 1; }
@@ -17919,7 +17880,7 @@ rm -f "$ARR/enabled"
 # #R-CLI (2026-12-15): an edit of an installed replica keeps source and dst when they are not given
 # (the help said so; the verb refused without --source). Control: no section -> still refused.
 arr_bare() { ( source "$ZFSBACKUP" >/dev/null 2>&1
-      SCHEDULE_CONF_GLOB="$ARR/none"
+      SCHEDULE_CONF_GLOB="$ARR/none"; export MEDIA_STATE_DIR="$ARR/state"
       zfs() { case "$*" in
           "list -H -o name hdd/data") return 0 ;;
           "list -H -o name,encryption,keystatus -r hdd/data") printf 'hdd/data\toff\t-\n'; return 0 ;;

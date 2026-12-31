@@ -3428,7 +3428,7 @@ else
 fi
 # #Z20261222-2 (F3): linie replik z PRAWDZIWEGO gen-cron.sh, nie pisane reka. Kazdy dysk z
 # media_guids musi miec SWOJA kotwice; ksztalty: jedno zrodlo, kilka zrodel ("$s" w petli),
-# keep (delsnaps po kopii w tej samej linii), linia ponad limit crona, nosnik staly, ":" w nazwie.
+# vacuum (delsnaps po kopii w tej samej linii), linia ponad limit crona, nosnik staly, ":" w nazwie.
 cat > "$gs_dir/bin/gencron-real" <<GC
 #!/bin/bash
 bash "$REPO/gen-cron.sh" "\$@" || exit \$?
@@ -3437,7 +3437,7 @@ GC
 chmod 755 "$gs_dir/bin/gencron-real"; mkdir -p "$gs_dir/conf-real"
 gs_repl() {   # <zrodla> <cel> <linie sekcji...> -> config z jedna replika
     local src="$1" dst="$2"; shift 2
-    { printf '[defaults]\nhost_label = h\n\n[replica:r1]\nsource = %s\ndst = %s\nschedule = 0 3 * * *\nprefix = replica_\n' "$src" "$dst"
+    { printf '[defaults]\nhost_label = h\n\n[replica:r1]\nsource = %s\ndst = %s\nschedule = 0 3 * * *\npassive = yes\nrecursive = yes\n' "$src" "$dst"
       [ $# -eq 0 ] || printf '%s\n' "$@"; } > "$gs_dir/conf-real/jobs.h.conf"
     chmod 644 "$gs_dir/conf-real/jobs.h.conf"
 }
@@ -3445,16 +3445,16 @@ gs_rrun() { GS_KEEP=1 GS_GENCRON="$gs_dir/bin/gencron-real" GS_CONFDIR="$gs_dir/
 gs_med() { printf '%s#med-%s-%s\t%s\t%s\n' "$1" "$3" "$(gs_tag "$2/$1")" "$4" "$5"; }   # <ds> <cel> <guid puli> <guid migawki> <creation>
 gs_long="tank/a"; for gs_i in 1 2 3 4 5 6 7 8 9 10 11 12; do gs_long="$gs_long,tank/zrodlo-wypelniajace-numer-$gs_i"; done
 gs_cron; gs_snaps > "$gs_dir/snaps"
-for gs_shape in jedno kilka keep dluga dwukropek wyjatek; do
+for gs_shape in jedno kilka vacuum dluga dwukropek wyjatek; do
     case "$gs_shape" in
         # -X z GUI ("nie kopiuj dziecka"): gen-cron pisze "^tank/zz\$", cudzyslow z odwrotnym ukosnikiem
-        wyjatek)   gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" "recursive = yes" "keep = 5" 'flags = -X ^tank/zz$' ;;
+        wyjatek)   gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" 'flags = -X ^tank/zz$' ;;
         jedno)     gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" ;;
-        kilka)     gs_repl tank/zz,tank/a usb/replica "media = removable" "media_guids = 111,222" "recursive = yes" ;;
-        keep)      gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" "keep = 5" ;;
+        kilka)     gs_repl tank/zz,tank/a usb/replica "media = removable" "media_guids = 111,222" ;;
+        vacuum)    gs_repl tank/a usb/replica "media = removable" "media_guids = 111,222" "vacuum = automated_hourly:5" ;;
         dluga)     gs_repl "$gs_long" usb/replica "media = removable" "media_guids = 111,222"
-                   bash "$REPO/gen-cron.sh" -c "$gs_dir/conf-real/jobs.h.conf" 2>/dev/null | grep -q 'run-replicas --name=r1 --inner' \
-                       || bad "capacity-guard: F3 przeslanka -- linia miala przekroczyc limit crona" ;;
+                   bash "$REPO/gen-cron.sh" -c "$gs_dir/conf-real/jobs.h.conf" --replica-full 2>/dev/null | grep 'replica copy (r1)' | LC_ALL=C awk 'length($0) > 998 { f = 1 } END { exit !f }' \
+                       || bad "capacity-guard: F3 przeslanka -- pelne polecenie mialo przekroczyc limit crona" ;;
         dwukropek) gs_repl "tank/a,tank/x:y" usb/replica "media = removable" "media_guids = 111,222" ;;
     esac
     # Dysk 111 ma kotwice, 222 nie -- takze gdy zostala stara wspolna #tgt- (nie wiadomo czyja).
@@ -3479,11 +3479,11 @@ for gs_shape in jedno kilka keep dluga dwukropek wyjatek; do
         bad "capacity-guard: #Z20261222-2 replika '$gs_shape': podloga z dwoch dyskow" "rc=$gs_rc" "$(cat "$gs_dir/destroyed" "$gs_dir/mail" "$gs_dir/out" 2>/dev/null)"
     fi
 done
-# Nosnik staly: cel to jedna pula, wiec jedna #tgt-; kilka zrodel i keep tez sa transferem.
-for gs_shape in kilka keep; do
+# Nosnik staly: cel to jedna pula, wiec jedna #tgt-; kilka zrodel i vacuum tez sa transferem.
+for gs_shape in kilka vacuum; do
     case "$gs_shape" in
-        kilka) gs_repl tank/zz,tank/a tank2/replica ;;
-        keep)  gs_repl tank/a tank2/replica "keep = 5" ;;
+        kilka)  gs_repl tank/zz,tank/a tank2/replica ;;
+        vacuum) gs_repl tank/a tank2/replica "vacuum = automated_hourly:5" ;;
     esac
     : > "$gs_dir/marks"; gs_rrun
     gs_blk=0; ! grep -q '^tank/a@' "$gs_dir/destroyed" && grep -q "tank/a: brak zakładki #tgt-$(gs_tag tank2/replica/tank/a)" "$gs_dir/mail" && gs_blk=1

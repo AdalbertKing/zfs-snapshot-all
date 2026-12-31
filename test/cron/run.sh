@@ -2161,7 +2161,7 @@ $1
 $2
 EOF
 }
-for_run() { REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$FOR/c.conf" 2>&1; }
+for_run() { REPO_DIR=/R NOTIFY_SCRIPT=/N WARN_SCRIPT=/W DIGEST_SCRIPT=none CRON_LOG=/L "$GEN" -c "$FOR/c.conf" "$@" 2>&1; }
 for_conf "	prune_foreign = yes" ""
 fo=$(for_run); frc=$?
 check "FOR1 a prune_foreign landing renders, rc=0" "0" "$frc"
@@ -2187,13 +2187,14 @@ for_conf "	prune_foreign = yes" "[replica:usb]
 	source   = tank/b/rpool/vm
 	dst      = usb/rep
 	schedule = 30 2 * * *
-	prefix   = kopia_
+	passive  = yes
+	recursive = yes
 	media    = removable
 [excluded:vzdump]
 	keep = 2"
 fo=$(for_run)
-check "FOR6 a [replica:] prefix in the config is protected :2 too, and the [excluded:] floor still rides every line after it" "1" \
-      "$(printf '%s\n' "$fo" | grep -c '"automated_daily:all" -P "kopia_:2" -P "replica_:2" -P "vzdump:2" "tank/b/rpool/vm" "" -H24')"
+check "FOR6 a [replica:] in the config adds no family of its own, and the [excluded:] floor still rides every line after it" "1" \
+      "$(printf '%s\n' "$fo" | grep -c '"automated_daily:all" -P "replica_:2" -P "vzdump:2" "tank/b/rpool/vm" "" -H24')"
 cat > "$FOR/c.conf" <<'EOF'
 [defaults]
 	host_label = f
@@ -2317,12 +2318,13 @@ oi_conf() {   # <schedule>
 	source   = tank/data
 	dst      = usb/rep
 	schedule = $1
-	prefix   = replica_
+	passive  = yes
+	recursive = yes
 	media    = removable
 EOF
 }
 oi_conf on-insert
-fo=$(for_run); frc=$?
+fo=$(for_run --replica-full); frc=$?
 check "ONI1 schedule = on-insert renders, rc=0" "0" "$frc"
 check "ONI2 ...as ONE '#on-insert' comment line carrying the bracketed replica job" "1" \
       "$(printf '%s\n' "$fo" | grep -c '^#on-insert /R/zfs-job.sh "f replica copy (usb1)" .*zfs-media-gate.sh attach usb usb1 ')"
@@ -2349,22 +2351,19 @@ rm_conf() {   # <name> <schedule> <media line or empty> <extra lines>
 	source   = tank/a,tank/b
 	dst      = usb/rep
 	schedule = $2
-	prefix   = replica_
+	passive  = yes
+	recursive = yes
 $3
 $4
 EOF
 }
-rm_conf wk "30 3 * * 0" "" ""
-fo=$(for_run)
-check "RMON1 a FIXED weekly replica is watched by check-snap-age on the copy, 9d/14d from its schedule" "1" \
-      "$(printf '%s\n' "$fo" | grep -c '^\*/15 \* \* \* \* d=\$(/R/check-snap-age\.sh -L wk "usb/rep/tank/a,usb/rep/tank/b" "replica_" 9d 14d ')"
-# A RECURSIVE fixed replica is watched with -R: a source that is a container
+# The copy is watched with -R: a source that is a container
 # (hdd/backups) holds no snapshot of its own and, read as a leaf, was CRITICAL
 # on every run however current the copy (pve10 lab, 2026-10-28).
-rm_conf wr "30 3 * * 0" "" "	recursive = yes"
+rm_conf wk "30 3 * * 0" "" ""
 fo=$(for_run)
-check "RMON1b a RECURSIVE fixed replica is watched with check-snap-age -R" "1" \
-      "$(printf '%s\n' "$fo" | grep -c '^\*/15 \* \* \* \* d=\$(/R/check-snap-age\.sh -R -L wr "usb/rep/tank/a,usb/rep/tank/b" "replica_" 9d 14d ')"
+check "RMON1 a FIXED weekly replica is watched by check-snap-age -R on the copy, any snapshot, 9d/14d from its schedule" "1" \
+      "$(printf '%s\n' "$fo" | grep -c '^\*/15 \* \* \* \* d=\$(/R/check-snap-age\.sh -R -L wk "usb/rep/tank/a,usb/rep/tank/b" "-" 9d 14d ')"
 rm_conf mo "30 4 1 * *" "	media    = removable" ""
 fo=$(for_run)
 check "RMON2 a REMOVABLE monthly one by the gate's age, 35d/45d" "1" \
@@ -2468,28 +2467,22 @@ pv_conf() {   # <media line or empty> <extra lines>
 	dst      = usb/rep
 	schedule = 30 2 * * *
 	passive  = yes
+	recursive = yes
 $1
 $2
 EOF
 }
 pv_conf "	media    = removable" ""
-fo=$(for_run); frc=$?
+fo=$(for_run --replica-full); frc=$?
 check "PRV1 passive = yes with no prefix renders, rc=0" "0" "$frc"
-check "PRV2 ...the engine runs -e -M with no -m (no snapshot of its own)" "1" \
-      "$(printf '%s\n' "$fo" | grep 'replica copy (pv)' | grep -c '/R/snapget\.sh -e -M "tank/a" "usb/rep"')"
+check "PRV2 ...the engine runs -e -M -R with no -m (no snapshot of its own)" "1" \
+      "$(printf '%s\n' "$fo" | grep 'replica copy (pv)' | grep -c '/R/snapget\.sh -e -M -R "tank/a" "usb/rep"')"
 check "PRV3 ...the gate is told any family: --source tank/a --prefix - (attach and detach)" "2" \
       "$(printf '%s\n' "$fo" | grep 'replica copy (pv)' | grep -o -- '--source tank/a --prefix -' | grep -c .)"
 pv_conf "" ""
 fo=$(for_run)
 check "PRV4 a FIXED passive replica's monitor reads any snapshot on the copy (pattern '-')" "1" \
-      "$(printf '%s\n' "$fo" | grep -c '^\*/15 \* \* \* \* d=\$(/R/check-snap-age\.sh -L pv "usb/rep/tank/a" "-" 2d 4d ')"
-pv_conf "" "	prefix   = replica_"
-fo=$(for_run); frc=$?
-check "PRV5 passive = yes together with a prefix is refused (say one of them)" "1" "$([ "$frc" -ne 0 ] && echo 1 || echo 0)"
-oi_conf "30 2 * * *"
-fo=$(for_run)
-check "PRV6 control: a replica with a prefix still stamps its own family (-m \"replica_\" -M)" "1" \
-      "$(printf '%s\n' "$fo" | grep 'replica copy (usb1)' | grep -c 'snapget\.sh -m "replica_" -M')"
+      "$(printf '%s\n' "$fo" | grep -c '^\*/15 \* \* \* \* d=\$(/R/check-snap-age\.sh -R -L pv "usb/rep/tank/a" "-" 2d 4d ')"
 
 # PASSIVE LOCAL COPY (local-backup --passive): a LOCAL [dataset:] whose section says
 # passive = yes adopts the snapshots already on the source, so the tier adds NO
@@ -2707,14 +2700,14 @@ check "MLS2 control: short names keep ONE monitor line for the group" "0:1" \
 # run-replicas --on-insert; bad GUIDs and GUIDs on a fixed medium are refused.
 pv_conf "	media    = removable" "	media_guids = 111,222
 	on_insert = yes"
-fo=$(for_run); frc=$?
+fo=$(for_run --replica-full); frc=$?
 check "PRG1 media_guids + on_insert render, rc=0" "0" "$frc"
 check "PRG2 ...attach is told --guids 111,222, detach is not" "1:0" \
       "$(printf '%s\n' "$fo" | grep -v '^#on-insert' | grep 'replica copy (pv)' | grep -o 'attach [^;]*' | grep -c -- '--guids 111,222'):$(printf '%s\n' "$fo" | grep -v '^#on-insert' | grep 'replica copy (pv)' | grep -o 'detach [^;]*' | grep -c -- '--guids')"
 check "PRG3 ...the scheduled line stays and a '#on-insert' copy is added" "1:1" \
       "$(printf '%s\n' "$fo" | grep -c '^30 2 \* \* \* .*replica copy (pv)'):$(printf '%s\n' "$fo" | grep -c '^#on-insert .*replica copy (pv)')"
 pv_conf "	media    = removable" ""
-fo=$(for_run)
+fo=$(for_run --replica-full)
 check "PRG4 control: without on_insert there is no '#on-insert' copy, without media_guids no --guids" "0:0" \
       "$(printf '%s\n' "$fo" | grep -c '^#on-insert .*replica copy (pv)'):$(printf '%s\n' "$fo" | grep -c -- '--guids')"
 
@@ -2744,17 +2737,14 @@ u182() {   # <body> -> what the gate stub logged
     rm -rf "$d"
 }
 # U183: attach sizes a first copy by the whole source tree only when the replica is
-# recursive -- so the flag has to reach the rendered line (R1), and only then.
-pv_conf "	media    = removable" "	recursive = yes"
-fo=$(for_run)
+# recursive -- so the flag has to reach the rendered line (R1).
+pv_conf "	media    = removable" ""
+fo=$(for_run --replica-full)
 u183_r=$(printf '%s\n' "$fo" | grep '^30 2 .*replica copy (pv)' | grep -o 'attach [^;]*' | grep -c -- ' --recursive')
-pv_conf "	media    = removable" "	recursive = no"
-fo2=$(for_run)
-u183_n=$(printf '%s\n' "$fo2" | grep '^30 2 .*replica copy (pv)' | grep -o 'attach [^;]*' | grep -c -- ' --recursive')
-check "U183 a recursive replica's attach carries --recursive; control: recursive = no does not" "1:0" "$u183_r:$u183_n"
+check "U183 a replica's attach carries --recursive" "1" "$u183_r"
 pv_conf "	media    = removable" "	media_guids = 111,222
 	on_insert = yes"
-fo=$(for_run)
+fo=$(for_run --replica-full)
 u182_body=$(printf '%s\n' "$fo" | grep '^30 2 .*replica copy (pv)' | head -1 | sed "s|.*/bin/sh -c '\(.*\)'\$|\1|")
 if command -v setsid >/dev/null 2>&1 && command -v pgrep >/dev/null 2>&1 && [ -n "$u182_body" ]; then
     check "U182 a replica run killed as a group still detaches, told the engine's 143; control: no trap, no detach" \
@@ -2772,7 +2762,7 @@ check "PRG6 media_guids on a FIXED replica is refused (no gate reads it)" "1" "$
 
 # W11 (owner GUI test, pve9b 2026-10-11): ten sources made a replica line of 1029
 # bytes and the install rolled back -- the source list rides in it three times. A
-# line over cron's limit now names the replica (run-replicas --name --inner), and
+# replica line names the replica (run-replicas --name --inner), and
 # --replica-full (what run-replicas renders) still gives the full command.
 _pl=""; for _i in $(seq 1 14); do _pl="${_pl:+$_pl,}tank/backups/192.168.28.96/hdd/dataset-$_i"; done
 cat > "$FOR/c.conf" <<EOF
@@ -2783,6 +2773,7 @@ cat > "$FOR/c.conf" <<EOF
 	dst      = usb/rep
 	schedule = 30 2 * * *
 	passive  = yes
+	recursive = yes
 	media    = removable
 	on_insert = yes
 EOF
@@ -2804,7 +2795,8 @@ check "PRL4 --replica-full with --install is refused" "1:1" \
 # bytes (entry.c, crontab(5)); the package shortened a line only over 1000, so the second disk of
 # a rotating replica made a line of 999 bytes and crontab(1) refused the install. The replica is
 # the shape of that host; the log path sets the length to the byte. CRONTAB_MODE=debian is the
-# stand-in with cron's own rule.
+# stand-in with cron's own rule. Every replica line is now the short one, whatever the length of
+# the full command.
 cat > "$FOR/c.conf" <<'EOC'
 [defaults]
 	host_label = site-b-a
@@ -2835,12 +2827,12 @@ for _n in 998 999 1000 1001; do
     case "$_c" in *" -- /root/scripts/zfs-snapshot-all/zfs-backup.sh run-replicas --name=WEEKLY-DISK-ROTATE --inner") _k=short ;; *snapget.sh*) _k=full ;; *) _k=none ;; esac
     _got="$_got $((_full)):$_k:$([ "$(printf '%s' "$_c" | LC_ALL=C wc -c)" -le 998 ] && echo fits || echo over)"
 done
-check "LIM1 a replica line of 998 bytes stays whole, 999, 1000 and 1001 become the short line; none is over 998" \
-      " 998:full:fits 999:short:fits 1000:short:fits 1001:short:fits" "$_got"
+check "LIM1 a replica whose full command is 998, 999, 1000 or 1001 bytes renders the short line; none is over 998" \
+      " 998:short:fits 999:short:fits 1000:short:fits 1001:short:fits" "$_got"
 LIMC="$TMPD/limcron"; mkdir -p "$LIMC"
 _log="/L$(printf '%*s' "$((999 - _base))" '' | tr ' ' x)"
-_o=$(CRONTAB_DIR="$LIMC" CRONTAB_MODE=debian lim_gen "$_log" --install); _rc=$?
-check "LIM2 the two-disk replica of 999 bytes INSTALLS into a crontab with Debian's limit" "0:1" \
+_o=$(CRONTAB_DIR="$LIMC" CRONTAB_MODE=debian SCHEDULE_CONF_GLOB="$FOR/c.conf" lim_gen "$_log" --install --replicas-locked); _rc=$?
+check "LIM2 the two-disk replica, full command 999 bytes, INSTALLS into a crontab with Debian's limit" "0:1" \
       "$_rc:$(cat "$LIMC/$ME" 2>/dev/null | grep -c '^1 23 .*run-replicas --name=WEEKLY-DISK-ROTATE --inner$')"
 # The refusal names the line by cron's real limit, in bytes, and passes crontab(1)'s own words on.
 lim_write() {   # <command> -> rc and CRON_ERR
@@ -2858,15 +2850,14 @@ check "LIM3 cron_write: 998 bytes written; 999 refused with the length, the limi
 # of 1057 bytes. It is split; every landing is watched once. Control: two sources keep one line.
 lim_fix() {   # <number of sources>
     local _s="" _i; for _i in $(seq 1 "$1"); do _s="${_s:+$_s,}rpool/data/vm-1$(printf '%02d' "$_i")-disk-0"; done
-    printf '[defaults]\n\thost_label = f\n[replica:fx]\n\tsource = %s\n\tdst = backup/replica\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tmonitor_warn = 2d\n\tmonitor_crit = 4d\n' "$_s" > "$FOR/c.conf"
+    printf '[defaults]\n\thost_label = f\n[replica:fx]\n\tsource = %s\n\tdst = backup/replica\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tmonitor_warn = 2d\n\tmonitor_crit = 4d\n' "$_s" > "$FOR/c.conf"
     lim_gen /var/log/zfs-cron.log | grep 'check-snap-age\.sh'
 }
 _m=$(lim_fix 16); _m2=$(lim_fix 2)
 check "LIM4 a fixed replica's monitor of 16 sources is split, no line over 998 bytes, each landing once; two sources = one line" "1:1:16:1" \
       "$([ "$(printf '%s\n' "$_m" | grep -c .)" -gt 1 ] && echo 1 || echo 0):$(printf '%s\n' "$_m" | sed -E 's/^([^ ]+ +){5}//' | LC_ALL=C awk 'length($0) > 998 { b = 1 } END { print b ? 0 : 1 }'):$(printf '%s\n' "$_m" | grep -o 'backup/replica/rpool/data/vm-1[0-9]*-disk-0' | sort | uniq -u | grep -c .):$(printf '%s\n' "$_m2" | grep -c .)"
 
-# W18 (owner 2026-10-11): keep = N -- the medium keeps its own N newest replica_
-# snapshots (delsnaps after a good copy), and the engine runs WITHOUT the mirror -M.
+# A replica without a vacuum: the engine mirrors (-M) and nothing prunes the medium.
 cat > "$FOR/c.conf" <<EOF
 [defaults]
 	host_label = f
@@ -2874,33 +2865,17 @@ cat > "$FOR/c.conf" <<EOF
 	source   = tank/a
 	dst      = usb/rep
 	schedule = on-insert
-	prefix   = replica_
+	passive  = yes
 	media    = removable
 	recursive = yes
-	keep     = 12
 EOF
-fo=$(for_run); frc=$?
-_l=$(printf '%s\n' "$fo" | grep 'replica copy (mies)')
-check "PRK1 keep = 12 renders rc=0: snapget with --source-keep=1 (W5), without -M and with -i (only its own snapshot travels), then delsnaps -R usb/rep/tank/a replica_ -M12 only after a good copy" "0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" --source-keep=1 -R -i "tank/a"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -A -R "usb/rep/tank/a" "replica_" -M12; m=\$?; }')"
-printf '\thistory  = all\n' >> "$FOR/c.conf"
-fo=$(for_run); frc=$?
-_l=$(printf '%s\n' "$fo" | grep 'replica copy (mies)')
-check "PRK1b keep with history = all (no -i): no --source-keep (REV-20261112-197: it needs -i), no -M, delsnaps still prunes the medium" "0:0:1:0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c -- '--source-keep'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -R "tank/a"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s' "$_l" | grep -c 'delsnaps.sh -A -R "usb/rep/tank/a" "replica_" -M12')"
-sed -i '/^\thistory  = all$/d' "$FOR/c.conf"
-sed -i 's/^\tkeep     = 12$//' "$FOR/c.conf"
-fo=$(for_run)
-check "PRK2 control: without keep the engine mirrors (-M), nothing prunes the medium, and no --source-keep (-M would carry a pruned source onto the medium)" "1:0:0" \
-      "$(printf '%s\n' "$fo" | grep 'replica copy (mies)' | grep -c 'snapget.sh -m "replica_" -M'):$(printf '%s\n' "$fo" | grep 'replica copy (mies)' | grep -c delsnaps):$(printf '%s\n' "$fo" | grep 'replica copy (mies)' | grep -c -- '--source-keep')"
-printf '[defaults]\n\thost_label = f\n[replica:pk]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tkeep = 3\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
-check "PRK3 keep with passive = yes is refused (nothing of its own to keep)" "1:1" \
-      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s' "$fo" | grep -c 'nothing of its own to keep')"
+fo=$(for_run --replica-full)
+check "PRK2 without a vacuum the engine mirrors (-M), nothing prunes the medium, and no --source-keep (-M would carry a pruned source onto the medium)" "1:0:0" \
+      "$(printf '%s\n' "$fo" | grep 'replica copy (mies)' | grep -c 'snapget.sh -e -M'):$(printf '%s\n' "$fo" | grep 'replica copy (mies)' | grep -c delsnaps):$(printf '%s\n' "$fo" | grep 'replica copy (mies)' | grep -c -- '--source-keep')"
 # #42 (owner 2026-11-29): the vacuum -- passive WITHOUT -M, then one delsnaps per family on
 # the medium after a good copy, joined with &&. Measured chain: pve10 the same day.
 printf '[defaults]\n\thost_label = f\n[replica:vac]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\tmedia = removable\n\trecursive = yes\n\tflags = -E __replicate_\n\tvacuum = automated_hourly:48 automated_daily:30\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+fo=$(for_run --replica-full); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vac)')
 check "PVAC1 vacuum renders rc=0: snapget -e -R without -M, then delsnaps per family on usb/rep/tank/a only after a good copy" "0:1:0:1" \
       "$frc:$(printf '%s' "$_l" | grep -c 'snapget.sh -e -R -E __replicate_ ":\{0,1\}tank/a" "usb/rep"'):$(printf '%s' "$_l" | grep -c 'snapget.sh -e -M'):$(printf '%s' "$_l" | grep -c '\[ \$m -eq 0 \] && { /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_hourly" -M48 && /R/delsnaps.sh -A -R "usb/rep/tank/a" "automated_daily" -M30 && /R/delsnaps.sh -A -R -S "usb/rep/tank/a" "prev_" -M7; m=\$?; }')"
@@ -2915,7 +2890,7 @@ while IFS='|' read -r _bad _why; do
     cp "$FOR/vac-base.conf" "$FOR/c.conf"
     case "$_bad" in
         vacuum*)  sed -i "s/^\tvacuum = .*/\t$_bad/" "$FOR/c.conf" ;;
-        passive*) sed -i "s/^\tpassive = yes/\t$_bad\n\tprefix = replica_/" "$FOR/c.conf" ;;
+        passive*) sed -i "s/^\tpassive = yes/\t$_bad/" "$FOR/c.conf" ;;
         flags*)  sed -i "s/^\tflags = .*/\t$_bad/" "$FOR/c.conf" ;;
         *)        printf '\t%s\n' "$_bad" >> "$FOR/c.conf" ;;
     esac
@@ -2923,7 +2898,7 @@ while IFS='|' read -r _bad _why; do
     check "PVAC2 '$_bad' with a vacuum is refused ($_why) and no replica line is emitted" "1:1:0" \
           "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c -- "$_why"):$(printf '%s\n' "$fo" | grep -c 'replica copy (vac)')"
 done <<'PVAC2'
-passive = no|needs passive = yes
+passive = no|say passive = yes
 history = newest|vacuum with history=
 vacuum = automated_hourly:0|from 1 to 999999
 vacuum = automated_hourly:9223372036854775808|from 1 to 999999
@@ -2933,11 +2908,10 @@ vacuum = automated_hourly|expected <family>:<count>
 vacuum = automated_daily:3 automated_daily_x:4|one is the start of the other
 vacuum = p:3 automated_hourly:2|one is the start of the other
 vacuum = prev_x:3|one is the start of the other
-keep = 3|keep
-flags = -E __replicate_ -M|vacuum with -M
-flags = -eM|vacuum with -M
-flags = -E __replicate_ -i|vacuum with -i
-flags = -T 3|vacuum with -T
+flags = -E __replicate_ -M|flags carry '-M'
+flags = -eM|flags carry '-eM'
+flags = -E __replicate_ -i|flags carry '-i'
+flags = -T 3|flags carry '-T'
 PVAC2
 cp "$FOR/vac-base.conf" "$FOR/c.conf"
 fo=$(for_run); frc=$?
@@ -2946,26 +2920,26 @@ check "PVAC2 control: the same base config renders (rc 0, one replica line)" "0:
 # #S1 (REV-20261208-B17): prev_:N sets the count of the renamed copies (default 7, PVAC1);
 # it is the -S family, never a plain one, and the default does not repeat.
 sed -i "s/^\tvacuum = .*/\tvacuum = automated_hourly:48 prev_:9/" "$FOR/c.conf"
-fo=$(for_run); frc=$?
+fo=$(for_run --replica-full); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vac)')
 check "PVACS prev_:9 renders the -S prune with -M9, once, and no plain prev_ family" "0:1:1:0" \
       "$frc:$(printf '%s' "$_l" | grep -c -- '-S "usb/rep/tank/a" "prev_" -M9; m='):$(printf '%s' "$_l" | grep -o 'prev_' | grep -c .):$(printf '%s' "$_l" | grep -c -- '-M7')"
-printf '[defaults]\n\thost_label = f\n[replica:vm]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\tvacuum = automated_hourly:24\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:vm]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 * * * *\n\tpassive = yes\n\trecursive = yes\n\tvacuum = automated_hourly:24\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 _l=$(printf '%s\n' "$fo" | grep 'replica copy (vm)')
 check "PVAC3 vacuum with several sources: one loop, the prune per source (\$s), parses as shell" "0:1:0" \
-      "$frc:$(printf '%s' "$_l" | grep -c 'delsnaps.sh -A "disk/rep/\$s" "automated_hourly" -M24'):$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
+      "$frc:$(printf '%s' "$_l" | grep -c 'delsnaps.sh -A -R "disk/rep/\$s" "automated_hourly" -M24'):$(sh -n -c "$(printf '%s' "$_l" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null; echo $?)"
 # A22 (field 2026-11-06): a passive replica's -E (add-replica --exclude-family, in flags)
 # reaches the engine, so the pickup skips pvesr's __replicate_ as a relationship does.
-printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tflags = -E __replicate_ -E vzdump\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tflags = -E __replicate_ -E vzdump\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 check "A22 passive replica with -E in flags: rc=0 and snapget -e carries both -E" "0:1" \
       "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (pe)' | grep -c 'snapget.sh -e -M .*-E __replicate_ -E vzdump')"
 # REV-20261106-190: flags is pasted into root's crontab as written, so shell syntax
 # in it is refused, and an -E value must be a family name. Render only -- nothing
 # generated here is ever run. On d89e4cc4 this line rendered with the ';' intact.
 for _bad in '-E foo;touch>/tmp/rev190-proof' '-E foo|id' '-E $(id)' '-E foo&' '-E a*b'; do
-    printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tflags = %s\n' "$_bad" > "$FOR/c.conf"
+    printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tflags = %s\n' "$_bad" > "$FOR/c.conf"
     fo=$(for_run); frc=$?
     check "REV190 flags='$_bad' is refused and no replica line is emitted" "1:0" \
           "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'replica copy (pe)')"
@@ -2973,49 +2947,49 @@ done
 # REV-190 r2: the verdict depended on the working directory -- '-E a*b' globbed to a
 # file named axb there and passed. The same refusal with such a file present.
 _g190=$(mktemp -d); : > "$_g190/axb"
-printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tflags = -E a*b\n' > "$FOR/c.conf"
+printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tflags = -E a*b\n' > "$FOR/c.conf"
 fo=$(cd "$_g190" && for_run); frc=$?
 rm -rf "$_g190"
 check "REV190 r2 flags='-E a*b' is refused even with a file named axb in the working directory" "1:0" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'replica copy (pe)')"
-printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tflags = -E autosnap_:x.1 -E __migration__\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:pe]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tflags = -E autosnap_:x.1 -E __migration__\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 check "REV190 control: valid families render literally" "0:1" \
       "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (pe)' | grep -c -- '-E autosnap_:x.1 -E __migration__ ')"
 # A FIXED replica with several sources (found 2026-10-12 testing W18 on pve9b): its
 # subshell sat bare after zfs-job's "--" -- a syntax error in cron and in run-replicas.
 # The command part of every replica line must parse as shell.
-printf '[defaults]\n\thost_label = f\n[replica:fx]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n[replica:fk]\n\tsource = tank/c\n\tdst = disk/rep\n\tschedule = 0 2 * * *\n\tprefix = replica_\n\tkeep = 4\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:fx]\n\tsource = tank/a,tank/b\n\tdst = disk/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n[replica:fk]\n\tsource = tank/c\n\tdst = disk/rep\n\tschedule = 0 2 * * *\n\tpassive = yes\n\trecursive = yes\n\tvacuum = automated_daily:4\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 _bad=0
 while IFS= read -r _ln; do
     sh -n -c "$(printf '%s' "$_ln" | sed -E 's/^([^ ]+ ){5}//')" 2>/dev/null || _bad=$((_bad + 1))
 done < <(printf '%s\n' "$fo" | grep -E 'replica copy \((fx|fk)\)')
-check "PRK4 FIXED replicas (several sources; keep with one source) render as lines that parse as shell" "0:0:2" \
+check "PRK4 FIXED replicas (several sources; vacuum with one source) render as lines that parse as shell" "0:0:2" \
       "$frc:$_bad:$(printf '%s\n' "$fo" | grep -cE "replica copy \((fx|fk)\).* -- /bin/sh -c '\( ")"
 # R194 F1 (REV-20261112-194): a replica source is LOCAL, and ZFS allows ':' in a dataset
 # name. snapget.sh reads what precedes the first ':' as [user@]host, so a list holding a
 # ':' goes to the engine with an empty host part (':tank/data:part' = local), while the
 # media gate gets the names literally. A list without ':' renders byte-identical.
-printf '[defaults]\n\thost_label = f\n[replica:c1]\n\tsource = tank/data:part\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tmedia = removable\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:c1]\n\tsource = tank/data:part\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 _l="$(printf '%s\n' "$fo" | grep 'replica copy (c1)')"
 check "R194-F1a: a source with ':' reaches the engine as local (':tank/data:part'), the gate literally" "0:1:1:0" \
-      "$frc:$(printf '%s' "$_l" | grep -c -- '-M ":tank/data:part" "usb/rep"'):$(printf '%s' "$_l" | grep -c -- '--source tank/data:part '):$(printf '%s' "$_l" | grep -c -- '--source :')"
-printf '[defaults]\n\thost_label = f\n[replica:c2]\n\tsource = backupnode:tank/data\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tmedia = removable\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+      "$frc:$(printf '%s' "$_l" | grep -c -- '-M -R ":tank/data:part" "usb/rep"'):$(printf '%s' "$_l" | grep -c -- '--source tank/data:part '):$(printf '%s' "$_l" | grep -c -- '--source :')"
+printf '[defaults]\n\thost_label = f\n[replica:c2]\n\tsource = backupnode:tank/data\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 _l="$(printf '%s\n' "$fo" | grep 'replica copy (c2)')"
 check "R194-F1b: 'backupnode:tank/data' is ONE local name for engine and gate alike -- never an ssh host" "0:1:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c -- '-M ":backupnode:tank/data" "usb/rep"'):$(printf '%s' "$_l" | grep -c -- '--source backupnode:tank/data ')"
-printf '[defaults]\n\thost_label = f\n[replica:c3]\n\tsource = tank/a,tank/b:x\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+      "$frc:$(printf '%s' "$_l" | grep -c -- '-M -R ":backupnode:tank/data" "usb/rep"'):$(printf '%s' "$_l" | grep -c -- '--source backupnode:tank/data ')"
+printf '[defaults]\n\thost_label = f\n[replica:c3]\n\tsource = tank/a,tank/b:x\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 _l="$(printf '%s\n' "$fo" | grep 'replica copy (c3)')"
 check "R194-F1c: several sources, one with ':' -- every engine argument gets the local prefix" "0:1" \
-      "$frc:$(printf '%s' "$_l" | grep -c -- '-M ":\$s" "usb/rep"')"
-printf '[defaults]\n\thost_label = f\n[replica:c4]\n\tsource = tank/a,tank/b\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n[replica:c5]\n\tsource = tank/c\n\tdst = usb/rep2\n\tschedule = 0 2 * * *\n\tprefix = replica_\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+      "$frc:$(printf '%s' "$_l" | grep -c -- '-M -R ":\$s" "usb/rep"')"
+printf '[defaults]\n\thost_label = f\n[replica:c4]\n\tsource = tank/a,tank/b\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n[replica:c5]\n\tsource = tank/c\n\tdst = usb/rep2\n\tschedule = 0 2 * * *\n\tpassive = yes\n\trecursive = yes\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 check "R194-F1d: control -- sources without ':' render as before, no prefix" "0:1:1:0" \
-      "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (c4)' | grep -c -- '-M "\$s" "usb/rep"'):$(printf '%s\n' "$fo" | grep 'replica copy (c5)' | grep -c -- '-M "tank/c" "usb/rep2"'):$(printf '%s\n' "$fo" | grep 'replica copy' | grep -c '":')"
+      "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (c4)' | grep -c -- '-M -R "\$s" "usb/rep"'):$(printf '%s\n' "$fo" | grep 'replica copy (c5)' | grep -c -- '-M -R "tank/c" "usb/rep2"'):$(printf '%s\n' "$fo" | grep 'replica copy' | grep -c '":')"
 # W16 (owner 2026-10-11): history in a relationship's [dataset:] -- all (default, -I),
 # newest -> -i, auto:N -> -T N, on every send line of the section; a second answer
 # in flags is refused.
@@ -3046,9 +3020,9 @@ for_conf "" ""
 check "PRW3 control: without raw no -w" "0" "$(for_run | grep 'snapget.sh' | grep -c ' -w ')"
 # Replica raw (owner 2026-10-12): a relationship pulled raw leaves its copy without the
 # key; the replica of it must send raw too.
-printf '[defaults]\n\thost_label = f\n[replica:rr]\n\tsource = tank/b\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tmedia = removable\n\traw = yes\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
-check "PRW4 [replica:] raw = yes -> snapget -w inside the bracket, rc=0" "0:1" "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (rr)' | grep -c 'snapget.sh -e -M -w ')"
+printf '[defaults]\n\thost_label = f\n[replica:rr]\n\tsource = tank/b\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\traw = yes\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
+check "PRW4 [replica:] raw = yes -> snapget -w inside the bracket, rc=0" "0:1" "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (rr)' | grep -c 'snapget.sh -e -M -R -w ')"
 sed -i 's/^\traw = yes$/\traw = yes\n\tflags = -w/' "$FOR/c.conf"
 fo=$(for_run); frc=$?
 check "PRW5 replica raw together with -w in flags is refused" "1:1" "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s' "$fo" | grep -c 'say it once, keep')"
@@ -3275,28 +3249,24 @@ fi
 
 echo "--------------------------------------------"
 # B17 (#204, owner 2026-12-08): first_copy on a replica -- second-oldest renders
-# --first-copy=second-oldest on the passive replica's line; it needs passive; newest
+# --first-copy=second-oldest on the replica's line; newest
 # (the default) and an absent field render nothing; another value is refused.
-printf '[defaults]\n\thost_label = f\n[replica:fc1]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tfirst_copy = second-oldest\n[replica:fc2]\n\tsource = tank/b\n\tdst = usb/rep2\n\tschedule = 0 2 * * *\n\tpassive = yes\n\tfirst_copy = newest\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:fc1]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tfirst_copy = second-oldest\n[replica:fc2]\n\tsource = tank/b\n\tdst = usb/rep2\n\tschedule = 0 2 * * *\n\tpassive = yes\n\trecursive = yes\n\tfirst_copy = newest\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 check "PFC1 first_copy = second-oldest renders --first-copy=second-oldest on the passive replica only; newest renders nothing" "0:1:0" \
-      "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (fc1)' | grep -c -- '-e -M --first-copy=second-oldest "tank/a" "usb/rep"'):$(printf '%s\n' "$fo" | grep 'replica copy (fc2)' | grep -c -- '--first-copy')"
-printf '[defaults]\n\thost_label = f\n[replica:fc3]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tprefix = replica_\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
-check "PFC2 first_copy = second-oldest without passive is refused" "1:1" \
-      "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'first_copy = second-oldest needs passive = yes')"
-printf '[defaults]\n\thost_label = f\n[replica:fc4]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\tfirst_copy = oldest\n' > "$FOR/c.conf"
+      "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (fc1)' | grep -c -- '-e -M -R --first-copy=second-oldest "tank/a" "usb/rep"'):$(printf '%s\n' "$fo" | grep 'replica copy (fc2)' | grep -c -- '--first-copy')"
+printf '[defaults]\n\thost_label = f\n[replica:fc4]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\tfirst_copy = oldest\n' > "$FOR/c.conf"
 fo=$(for_run); frc=$?
 check "PFC3 first_copy = oldest is refused, naming both values" "1:1" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c "first_copy='oldest' -- expected newest")"
 # #D11 round 2: first_copy = second-oldest carries the whole history, so a replica that sends
 # only its newest (history = newest -> -i) is refused at install; history = all renders.
-printf '[defaults]\n\thost_label = f\n[replica:fc5]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\thistory = newest\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
+printf '[defaults]\n\thost_label = f\n[replica:fc5]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\thistory = newest\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
 fo=$(for_run); frc=$?
 check "PFC4 first_copy = second-oldest with history = newest is refused" "1:1" \
       "$([ "$frc" -ne 0 ] && echo 1 || echo 0):$(printf '%s\n' "$fo" | grep -c 'first_copy = second-oldest carries the whole history to the medium')"
-printf '[defaults]\n\thost_label = f\n[replica:fc6]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\thistory = all\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
-fo=$(for_run); frc=$?
+printf '[defaults]\n\thost_label = f\n[replica:fc6]\n\tsource = tank/a\n\tdst = usb/rep\n\tschedule = 0 1 * * *\n\tpassive = yes\n\trecursive = yes\n\thistory = all\n\tfirst_copy = second-oldest\n' > "$FOR/c.conf"
+fo=$(for_run --replica-full); frc=$?
 check "PFC5 ...with history = all it renders, no -i" "0:1:0" \
       "$frc:$(printf '%s\n' "$fo" | grep 'replica copy (fc6)' | grep -c -- '--first-copy=second-oldest'):$(printf '%s\n' "$fo" | grep 'replica copy (fc6)' | grep -c -- ' -i ')"
 

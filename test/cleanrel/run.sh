@@ -1108,7 +1108,8 @@ cat > "$V/jobs-elsewhere.conf" <<VEOF
 	source = tank/here,tank/gone
 	dst = usbrep1/replica
 	schedule = 30 2 * * *
-	prefix = replica_
+	passive = yes
+	recursive = yes
 VEOF
 cat > "$V/bin/crontab" <<VEOF
 #!/bin/sh
