@@ -217,30 +217,24 @@ minute — once a day, so two replicas do not start together; an existing replic
 keeps its schedule. The replica is **not an online mirror**: the medium is at risk
 only while its pool is imported, so the number of runs **is** the exposure.
 
-**What the disk holds** — three shapes, chosen by flags. The replica wizard (F6) asks in one window "What should be on
-the replica's disk?" with three answers: the collector's copy, that is its snapshots since the first copy (`--passive`); the
-newest snapshot each run, no intermediates (`--passive --history=newest`) -- not one snapshot on the disk: points
-copied earlier stay while the collector keeps them (`-M`); or N versions back (`--keep=N`). The mirror of the
-collector with its own snapshot is now set by flags only:
+**What the disk holds.** A replica takes no snapshots of its own: it carries the ones already there, with every
+child, so the disk holds the state of the newest of them. The replica wizard (F6) asks in one window "What should be
+on the replica's disk?" with three answers:
 
-- **its own snapshot, a mirror of the collector** (the default; own family `replica_`): each run takes a `replica_`
-  snapshot and copies it, then the medium drops what the collector has dropped (`-M`);
-- **`--keep=N`**: the medium keeps its own N newest `replica_` snapshots, independent of the collector (no `-M`; a
-  disk put in once a month can hold 12 states). Only the replica's own snapshot travels (`-i`, unless `history` is
-  set). When the run uses `-i`, the collector too keeps only the newest own `replica_` snapshot per medium
-  (`snapget.sh --source-keep=1`): after a good copy it destroys the older ones, and the `#tgt-` bookmark carries
-  the next increment. Only snapshots that a run for this very medium stamped (`zfsbackup:srckeep-owner`: target
-  and pool GUID, so two rotating disks of one pool name are two owners) and that the medium holds are destroyed;
-  an unstamped snapshot is never touched, and a failed destroy is a warning, not a failed run. With an explicit
-  `history = all` or `auto:N` nothing is pruned on the collector;
-- **`--passive`**: no snapshots of its own; it carries the ones already there, so the disk holds the state of the
-  newest of them. The first copy of such a mirror is the newest eligible snapshot in full, then increments forward:
-  the snapshots since the first copy (while the collector keeps them), without the collector's older snapshots (starting at the oldest kept busy
-  the snapshot that retention destroys next -- pve0, 2026-11-27). A passive replica skips snapshot families like a relation does:
-  `--exclude-family=A,B` (letters, digits, `_ . : -`) gives it the same `-E`; the wizard sets
-  `__replicate_,vzdump,__migration__` for a passive replica that has none, so the copy stands on the tool's own
-  snapshots, not on the ones Proxmox replication renames every few hours. `list-replicas --json` shows the list
-  as `exclude_family`.
+- **mirror** (no type option): the first copy is the newest eligible snapshot in full, then increments forward; the
+  medium drops what the collector has dropped (`-M`);
+- **mirror with the history** (`--first-copy=second-oldest`): the first copy starts at each dataset's second-oldest
+  snapshot;
+- **own history** (`--vacuum='family:N ...'`): the medium keeps the N newest of each named family, also what the
+  collector has already destroyed.
+
+`--history=newest` carries on later runs only the newest snapshot, no intermediates. A replica skips snapshot
+families like a relation does: `--exclude-family=A,B` (letters, digits, `_ . : -`) gives it the same `-E`; the
+wizard sets `__replicate_,vzdump,__migration__` for a replica that has none, so the copy stands on the tool's own
+snapshots, not on the ones Proxmox replication renames every few hours. `list-replicas --json` shows the list as
+`exclude_family`.
+
+
 - **A source holding a Proxmox replication (pvesr) target**: pvesr receives there with `zfs recv -F`. While the
   replica sends from such a dataset, pvesr fails: for the whole first copy (a full one -- hours or days on a USB
   disk), and for each later copy only for its increment, usually minutes; then it catches up. `add-replica` and
@@ -306,7 +300,7 @@ is, while its pool is imported), Done, Run, Schedule; `list-replicas --json` car
 reads `disk connected, copy in ~…` (`insert_in`, seconds or minutes). F6 reads the list again on entry and every 15 s. In F4 a
 replica dataset with no snapshot yet says `copy running` while the copy runs, and `interrupted, will resume`
 when a cut-off receive left a resume token. The replica wizard shows the number of snapshots next to each dataset
-and, at zero, the note that a passive replica will not copy it; the panel of the dataset under the cursor
+and, at zero, the note that a replica will not copy it; the panel of the dataset under the cursor
 also shows the newest snapshot: "Newest <YYYY-MM-DD HH:MM>  USED <size>  REFER <size>" (the columns named as
 `zfs list` names them).
 
@@ -361,8 +355,8 @@ as the delegated account:
 	source    = hdd/backups/10.0.0.9,hdd/backups/10.0.0.8
 	dst       = repl/replica
 	schedule  = 12 23 * * *              # a free night hour, chosen automatically
-	prefix    = replica_
 	media     = removable
+	passive   = yes
 	recursive = yes
 ```
 
@@ -418,18 +412,8 @@ has the same description as `exporting the medium in '<pool>': …`. A file or l
 model or serial; the line then gives only the GUID and the path.
 
 After disk B is connected (a different GUID, the same pool name), the first run
-**pulls it in**, because the gate compares the GUID with the record and finds it is
-a different medium. The record keeps one line per source:
-
-```
-guid=3717319648122292429
-snap:hdd/backups/10.0.0.9=replica_<date>_<time>
-snap:hdd/backups/10.0.0.8=replica_<date>_<time>
-```
-
-Skipping a run requires **all** conditions at once: this GUID, every source quiet,
-every source proven on this disk. When any condition is not met, the run imports the
-pool as usual.
+copies onto it. A replica does not skip a run for lack of new data: every run imports the pool, and the
+engine sends only what the disk is missing.
 
 **Two disks at once are refused**, with `rc=2` and both named:
 
@@ -449,8 +433,7 @@ either side counts as shared, and so does one the collector's retention has alre
 its bookmark remains (the disk then gets an increment from the bookmark). Evidence that cannot be
 read leads to neither a refusal nor `zfs destroy` advice. The same checks (lineage, free space) run
 when the pool was imported before the run, by an interrupted run of ours or by an operator; on a
-refusal an operator's import stays imported. A source tree that cannot be listed in full does not
-count as "no new data", so the copy is not skipped on that basis.
+refusal an operator's import stays imported.
 
 Timings and statistics — two levels, both already recorded:
 

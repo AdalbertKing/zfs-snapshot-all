@@ -213,30 +213,24 @@ replika zostaje przy swoim harmonogramie. Replika **nie jest lustrem online**:
 nośnik jest zagrożony tylko wtedy, gdy jego pula jest zaimportowana, więc liczba
 biegów **jest** ekspozycją.
 
-**Co trzyma dysk** — trzy kształty, wybierane flagami. Kreator repliki (F6) pyta w jednym oknie „Co ma być na dysku repliki?”
-o trzy odpowiedzi: kopia kolektora, czyli migawki od pierwszej kopii (`--passive`); najnowsza migawka w każdym
-biegu, bez pośrednich (`--passive --history=newest`) -- to nie jest jedna migawka na dysku: punkty skopiowane
-wcześniej zostają, póki kolektor je trzyma (`-M`); albo N wersji wstecz (`--keep=N`). Odbicie kolektora z własną
-migawką ustawia się już tylko flagami:
+**Co trzyma dysk.** Replika nie robi własnych migawek: przenosi te, które już są, ze wszystkimi dziećmi, więc dysk
+ma stan z chwili najnowszej z nich. Kreator repliki (F6) pyta w jednym oknie „Co ma być na dysku repliki?”
+o trzy odpowiedzi:
 
-- **własna migawka, odbicie kolektora** (domyślnie; własna rodzina `replica_`): każdy bieg robi migawkę `replica_`
-  i ją kopiuje, po czym nośnik gubi to, co zgubił kolektor (`-M`);
-- **`--keep=N`**: nośnik trzyma własnych N najnowszych migawek `replica_`, niezależnie od kolektora (bez `-M`;
-  dysk wkładany raz w miesiącu może mieć 12 stanów). Idzie tylko własna migawka repliki (`-i`, o ile nie ustawiono
-  `history`). Gdy bieg używa `-i`, także kolektor trzyma tylko najnowszą własną migawkę `replica_` na nośnik
-  (`snapget.sh --source-keep=1`): po udanej kopii kasuje starsze, a zakładka `#tgt-` niesie następny przyrost.
-  Kasowane są tylko migawki, które oznaczył bieg dla tego właśnie nośnika (`zfsbackup:srckeep-owner`: cel i GUID
-  puli, więc dwa dyski rotacyjne o tej samej nazwie puli to dwóch właścicieli) i które nośnik trzyma; migawka bez
-  oznaczenia nigdy nie jest ruszana, a nieudane kasowanie to ostrzeżenie, nie nieudany bieg. Przy jawnym
-  `history = all` albo `auto:N` na kolektorze nic nie jest kasowane;
-- **`--passive`**: bez własnych migawek; przenosi te, które już są, więc dysk ma stan z chwili najnowszej z nich.
-  Pierwsza kopia takiego odbicia to najnowsza kwalifikująca się migawka w całości, potem przyrosty do przodu:
-  migawki od pierwszej kopii (póki kolektor je trzyma), bez starszych migawek kolektora (start od najstarszej trzymał zajętą migawkę,
-  którą retencja kasuje jako następną -- pve0, 2026-11-27). Replika pasywna pomija rodziny migawek jak relacja:
-  `--exclude-family=A,B` (litery, cyfry, `_ . : -`) daje jej to samo `-E`; kreator ustawia
-  `__replicate_,vzdump,__migration__` pasywnej replice, która ich nie ma, żeby kopia stała na własnych migawkach
-  narzędzia, a nie na tych, które replikacja Proxmoksa przemianowuje co kilka godzin. `list-replicas --json`
-  pokazuje tę listę jako `exclude_family`.
+- **lustro** (bez żadnej opcji typu): pierwsza kopia to najnowsza kwalifikująca się migawka w całości, potem
+  przyrosty do przodu; nośnik gubi to, co zgubił kolektor (`-M`);
+- **lustro z historią** (`--first-copy=second-oldest`): pierwsza kopia zaczyna od drugiej najstarszej migawki
+  każdego datasetu;
+- **własna historia** (`--vacuum='rodzina:N ...'`): nośnik trzyma N najnowszych z każdej podanej rodziny, także
+  to, co kolektor już skasował.
+
+`--history=newest` przenosi w kolejnych biegach tylko najnowszą migawkę, bez pośrednich. Replika pomija rodziny
+migawek jak relacja: `--exclude-family=A,B` (litery, cyfry, `_ . : -`) daje jej to samo `-E`; kreator ustawia
+`__replicate_,vzdump,__migration__` replice, która ich nie ma, żeby kopia stała na własnych migawkach narzędzia,
+a nie na tych, które replikacja Proxmoksa przemianowuje co kilka godzin. `list-replicas --json` pokazuje tę listę
+jako `exclude_family`.
+
+
 - **Źródło z celem replikacji Proxmoksa (pvesr)**: pvesr odbiera tam przez `zfs recv -F`. Póki replika wysyła
   z takiego datasetu, pvesr pada: przy pierwszej kopii (pełnej) na cały jej czas -- godziny albo dni na dysku
   USB -- a przy każdej następnej tylko na czas przyrostu, zwykle minuty; potem sam nadrabia. `add-replica`
@@ -302,7 +296,7 @@ i `medium_alloc` w bajtach (puste, gdy pula nie jest zaimportowana). Trwająca k
 (`replica.insert_wait`), pokazuje `dysk podłączony, kopia za ~…` (`insert_in`, sekundy albo minuty). F6 czyta listę ponownie przy
 wejściu i co 15 s. W F4 dataset repliki bez żadnej migawki mówi `kopia trwa`, dopóki kopia biegnie, i `przerwana,
 wznowi się`, gdy przerwany odbiór zostawił token wznowienia. Kreator repliki pokazuje przy każdym datasecie liczbę
-migawek, a przy zerze uwagę, że replika pasywna go nie skopiuje; panel datasetu pod kursorem pokazuje też
+migawek, a przy zerze uwagę, że replika go nie skopiuje; panel datasetu pod kursorem pokazuje też
 najnowszą migawkę: „Ostatnia <RRRR-MM-DD GG:MM>  USED <rozmiar>  REFER <rozmiar>” (kolumny nazwane jak w `zfs list`).
 
 **F9 na F6 (Podłącz/odłącz)** podłącza nośnik repliki dla operatora (`media-attach`) albo go odłącza
@@ -355,8 +349,8 @@ delegowane:
 	source    = hdd/backups/10.0.0.9,hdd/backups/10.0.0.8
 	dst       = repl/replica
 	schedule  = 12 23 * * *              # wolna godzina nocna, wybrana automatycznie
-	prefix    = replica_
 	media     = removable
+	passive   = yes
 	recursive = yes
 ```
 
@@ -411,19 +405,8 @@ Przy dwóch dyskach w rotacji log biegu mówi, który dysk dostał kopię. Po im
 sam opis pojawia się jako `exporting the medium in '<pula>': …`. Plik albo urządzenie loop nie
 mają modelu ani numeru seryjnego; wtedy linia podaje tylko GUID i ścieżkę.
 
-Po podłączeniu dysku B (inny GUID, ta sama nazwa puli) pierwszy bieg go **wciągnie**,
-bo bramka porówna GUID z zapisem i stwierdzi, że to inny nośnik. Zapis trzyma
-jedną linię na źródło:
-
-```
-guid=3717319648122292429
-snap:hdd/backups/10.0.0.9=replica_<data>_<godzina>
-snap:hdd/backups/10.0.0.8=replica_<data>_<godzina>
-```
-
-Pominięcie biegu wymaga **wszystkich** warunków naraz: ten GUID, każde źródło
-ciche, każde źródło udowodnione na tym dysku. Gdy którykolwiek warunek nie jest
-spełniony, bieg normalnie importuje pulę.
+Po podłączeniu dysku B (inny GUID, ta sama nazwa puli) pierwszy bieg kopiuje na niego. Replika nie pomija biegu z
+braku nowych danych: każdy bieg importuje pulę, a silnik przesyła tylko to, czego dyskowi brakuje.
 
 **Dwa dyski naraz są odmawiane**, z `rc=2` i nazwaniem obu:
 
@@ -441,9 +424,7 @@ gdy żadna jego migawka nie dzieli GUID-u z migawką ani zakładką na źródle.
 stronie liczy się jako wspólna, tak samo migawka, którą retencja kolektora już usunęła, a jej zakładka została (dysk
 dostaje wtedy przyrost od zakładki). Dowód, którego nie da się odczytać, nie prowadzi ani do odmowy, ani do rady
 `zfs destroy`. Te same sprawdzenia (pochodzenie, wolne miejsce) idą, gdy pula była zaimportowana przed biegiem, przez
-przerwany bieg naszego narzędzia albo przez operatora; przy odmowie import operatora zostaje zaimportowany. Drzewo
-źródła, którego nie da się wylistować w całości, nie liczy się jako „brak nowych danych”, więc kopia nie jest na tej
-podstawie pomijana.
+przerwany bieg naszego narzędzia albo przez operatora; przy odmowie import operatora zostaje zaimportowany.
 
 Czasy i statystyki — dwa poziomy, oba już zapisywane:
 

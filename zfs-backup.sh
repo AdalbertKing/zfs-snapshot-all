@@ -11718,7 +11718,7 @@ cmd_remove_replica() {
     local empties_schedule=0
     config_has_job_sections "$cand" || empties_schedule=1
     # U169/U178 (owner 2026-11-09): the gate keeps state files per replica name; they go
-    # with the section. A copy running now is said, not stopped: it finishes and exports.
+    # with the section. During a copy the install refuses (replica_changes_lock).
     local _rdst _rpool _gate="$SCRIPT_DIR/zfs-media-gate.sh"
     _rdst=$(awk -v want="[replica:$name]" '
         $0 == want { in_s=1; next }  in_s && /^[[]/ { exit }

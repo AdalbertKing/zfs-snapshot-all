@@ -175,18 +175,18 @@ Details of the windows:
 - A removable replica's disks each have a record: the media gate writes `<label>.disk.<guid>` (`seen`, `model`, `serial` at attach; `current` on a recorded copy or a skip; `size`, `alloc`, `newest` at detach). A failed write is a `note:` line. `list-replicas --json` gives them as `disks` (in the order of `media_guids`) with `here_guid`, the ID of the disk in the slot. F6 shows the disk in the slot in the Disk column (model …last 4 of the serial), Done for that disk (with no disk in, the newest copy and which disk holds it), and one row per disk under Disks, ► at the one in the slot.
 - On WRONG DISK of a removable replica, F6 says why when a pool with the replica's pool name has an ID that is not one of its disks (re-formatted, or another disk): it gives both IDs and the way to assign the disk (change replica, step removable disk, the pool marked (current) -- adds the ID, no formatting). `list-replicas --json` carries `wrong_why` (`guid`, or `dataset` for the gate's other refusals) and `wrong_guid` (the pool's ID); both are empty in every other state.
 - F6 has a `Used` column and a medium line `used N% (X of Y)` while the disk's pool is imported. A running copy reads `copy running since ...` instead of the last finished run; until that run has imported the pool the disk reads `connecting the disk`. A disk just inserted whose copy is waiting reads `disk connected, copy in ~N s` instead of `disconnected`. The replica list is re-read every 15 s while F6 is open.
-- The replica wizard shows each dataset's snapshot count in the dataset tree (every family; `list-datasets --own-snapshots` gives it as `snapshots`) and, at zero, the note that a passive replica will not copy it (when its descendants have snapshots: "only descendants go" -- a recursive replica copies the descendants). The panel of the dataset under the cursor shows, besides the snapshot count, the newest snapshot: "Newest <YYYY-MM-DD HH:MM>  USED <size>  REFER <size>" (the columns named as `zfs list` names them). Its plan says how big the first copy is and how long it takes at 3 MB/s (the middle of 2.5-4 MB/s measured on an SMR disk over USB), e.g. "about 74 h (3 days)" for 800 GB, and, when the medium's pool is imported, how much is free, with `!!!` when it cannot fit. With a disk already attached it asks whether to start the first copy now (in the background, as F7).
+- The replica wizard shows each dataset's snapshot count in the dataset tree (every family; `list-datasets --own-snapshots` gives it as `snapshots`) and, at zero, the note that a replica will not copy it (when its descendants have snapshots: "only descendants go" -- a recursive replica copies the descendants). The panel of the dataset under the cursor shows, besides the snapshot count, the newest snapshot: "Newest <YYYY-MM-DD HH:MM>  USED <size>  REFER <size>" (the columns named as `zfs list` names them). Its plan says how big the first copy is and how long it takes at 3 MB/s (the middle of 2.5-4 MB/s measured on an SMR disk over USB), e.g. "about 74 h (3 days)" for 800 GB, and, when the medium's pool is imported, how much is free, with `!!!` when it cannot fit. With a disk already attached it asks whether to start the first copy now (in the background, as F7).
 
 ### Replicas onto removable media
 
 **Changing a replica.** `add-replica` with the name of an existing replica changes it. Without `--replace`, every option
-the call does not give is kept from the installed section: the schedule, `--passive`/`--prefix`,
-`--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
-`--notify`, `--history`, the monitor thresholds, `--fixed`/`--removable` and `--recursive`; the log
-line names the carried options (the schedule shows in the plan). `--source` and `--dst` are always given. A kept
+the call does not give is kept from the installed section: `--source`, `--dst`, the schedule,
+`--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--vacuum`, `--first-copy`, `--raw`,
+`--notify`, `--history`, the monitor thresholds, `--fixed`/`--removable`, `--rotate-every` and `--rotate-beep`; the log
+line names the carried options (the schedule shows in the plan). A section from an older version, with `prefix`
+or `keep`, is edited only with `--passive` (the replica becomes a mirror). A kept
 option tied to one the call names stays while gen-cron accepts it with the result, and is otherwise
-dropped and named in the log: `--keep` goes with `--passive`, `--vacuum` and `--exclude-family` need
-`--passive` (`--vacuum` also history all), the disk's GUIDs a removable medium. `--on-insert` is kept
+dropped and named in the log: `--vacuum` needs history all, the disk's GUIDs a removable medium. `--on-insert` is kept
 whatever the medium. Before the plan, the old section and the new one are compared field by field
 on what gen-cron reads (defaults, any-case yes/no, comments, the order of the options in 'flags'):
 any field that would change without being named refuses the edit. The install refuses too when the
@@ -194,13 +194,17 @@ config file changed after the edit read it. `--replace` writes only what the cal
 apart from the schedule, which a replica keeps unless `--schedule` is given (as before): that is how
 an option is switched off from the command line, and what the GUI sends. A kept value is read the
 way gen-cron reads it; a value gen-cron would not accept, or 'flags' it cannot parse, refuses the
-edit before anything is written. When the call names none of `--exclude-child`, `--exclude-family`, `--passive`,
-`--prefix`, 'flags' are written back as they stand.
+edit before anything is written. When the call names neither `--exclude-child` nor `--exclude-family`,
+'flags' are written back as they stand.
 
 A replica (`add-replica`, a `[replica:<name>]` section) copies datasets this host already holds onto
 another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs-media-gate.sh`:
 `attach` (imports the pool when needed; an absent medium is a quiet skip, never an alert), the copy,
-`detach` (exports only a pool this run imported). What the gate and its helpers guarantee:
+`detach` (exports only a pool this run imported). A replica takes no snapshots of its own: it carries the ones
+already on the source, with every child (`passive = yes` and `recursive = yes` are always in the section). The
+disk is a mirror of the source (from the newest snapshot, or with the history with `--first-copy=second-oldest`)
+or keeps its own history (`--vacuum`). `history` is `all` or `newest`, `flags` take only `-X` and `-E`, and
+`prefix` and `keep` are refused. What the gate and its helpers guarantee:
 
 - **One run per replica at a time.** A copy still running when the next trigger comes (schedule or a
   re-plug) is not started a second time: the new run ends with rc 75, says since when the copy runs
@@ -308,35 +312,31 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   `stop-replica NAME --yes` stops the running copy of a hung disk (TERM, KILL after 10 s); the next
   run resumes. The monitor does the same by itself after 6 h with no bytes written
   (`ZFS_STALL_STOP=0` turns that off). Details: [COMMANDS.md](COMMANDS.md).
-- **Two modules, one replica at a time.** `replica-module NAME new --install` hands a replica's runs to
-  `zfs-replica.sh`; `old` gives them back, at any time between two copies, on the same disks and
-  bookmarks. The switch first proves that both make the same calls. The new module takes passive,
-  recursive replicas only (mirror, or own history through `vacuum`), reads the config again after the
-  disk is attached (changed = nothing copied, rc 75), and refuses a switch, an edit, a restart or a removal while
-  the replica runs. Once a host has used the new module, a line of the old one runs only if the installed
-  config still gives exactly that line for a replica on the old module; otherwise it copies nothing (an alert says why). The
-  replicas of such a host may not share a `notify` text. `delsnaps.sh -B` never deletes the bookmark a
-  listed disk of such a replica comes back by, whatever its age; it reads that from the configs of this
-  host, `/etc/zfs-snapshot-all/jobs.*.conf`, and deletes nothing when one of them cannot be read. A config
-  with such a replica is installed by `zfs-backup.sh` only: a config changed with a plain editor is not
-  protected by these locks, and `gen-cron.sh --install` refuses it. Before the first switch on a host, wait for the
-  jobs started by an older package to end, and make sure no other host still prunes this one's bookmarks.
+- **A replica run.** The crontab line is `zfs-backup.sh run-replicas --name=NAME --inner`, and
+  `zfs-replica.sh` carries out the run. It reads the config again after the disk is attached (changed = nothing
+  copied, rc 75); an edit, a restart or a removal is refused while the replica runs. A line of an older version
+  (with the whole command) copies nothing and raises an alarm until the replica is saved again (its window, or
+  `add-replica NAME --install`). Two replicas may not have the same `notify` text. `delsnaps.sh -B` never
+  deletes the bookmark a listed disk of a replica comes back by, whatever its age; it reads that from the
+  configs of this host, `/etc/zfs-snapshot-all/jobs.*.conf`, and deletes nothing when one of them cannot be
+  read. A config with a replica is installed by `zfs-backup.sh` only: a config changed with a plain editor is
+  not protected by these locks, and `gen-cron.sh --install` refuses it.
 - **Copies that no source feeds any more are named, never removed.** When a source leaves the
   replica or a dataset leaves the source, its copy stays on the medium. `replica-orphans NAME`,
   `list-replicas`, the F6 panel ("No source") and the daily report list such copies with their size
   and newest snapshot (the gate reads the medium at every detach that exports it, so the list exists
   when the disk is out). `replica-orphans` only lists and refuses `--yes`; nothing in the package
   removes the copies: check each one and remove it by hand with `zfs destroy -r`.
-- **A reused snapshot name does not stop a passive replica.** When the source destroys a snapshot
+- **A reused snapshot name does not stop a replica.** When the source destroys a snapshot
   and makes a new one under the same name (Proxmox weekday snapshots), the old copy on the medium is
   renamed to `prev_<name>_<its GUID>` before the receive and nothing is destroyed; a vacuum replica
   keeps 7 such copies per dataset (`prev_:N` in its `vacuum` field sets another number).
 - **`remove-replica --install`** has the gate (verb `forget`) delete the replica's state files in
   `/var/lib/zfs-snapshot-all/media/`; a copy running at that moment is named in the plan and in the
   Del window (gate verb `running`) and is not stopped, and its run records stay for its own detach.
-- **A passive replica** (`--passive`) never reports "could not record what ... now holds": it never
-  skips by design. `--exclude-family=A,B` (with `--passive`) gives it the same `-E` exclusions a
-  relationship has; the replica wizard sets `__replicate_,vzdump,__migration__` for a passive replica
+- **A replica** never reports "could not record what ... now holds": it never
+  skips a run by design. `--exclude-family=A,B` gives it the same `-E` exclusions a
+  relationship has; the replica wizard sets `__replicate_,vzdump,__migration__` for a replica
   that has none. `list-replicas --json` shows the list as `exclude_family`. The first copy of a mirror
   replica (`snapget.sh -e -M`) sends the NEWEST eligible snapshot in full, then increments forward: the
   history on the disk starts at the first copy and does not include the collector's older snapshots.
@@ -418,11 +418,6 @@ recursive pull or push has no bookmark to fall back on, so after a long break, w
 newest snapshots are gone from the source, the older common snapshot is the base again, and
 `zfs recv -F` discards the target's snapshots newer than it (the run logs "discarding"). A copy that
 must keep those snapshots should run without `-r` (`--recursive=flat`, a job per dataset).
-
-The same mechanism saves an active replica on a node that is a Proxmox VE replication (`pvesr`) target.
-pvesr's receive (`zfs recv -F`) destroys the replica's own snapshot on that node but leaves the
-bookmark, so the next copy continues from the bookmark as one increment (measured 2026-11-07 with
-real pvesr, PVE 7.4). This applies only to a job without `-r`.
 
 ### Resumable transfers
 
@@ -863,8 +858,8 @@ freeze runs there. Four flags exist only here:
 | `-M` | Mirror (sync relations): after a successful pull, destroy on the target every snapshot the source no longer has (no source snapshot carries its GUID, under any name, so a renamed snapshot stays) that is OLDER than the common base, so the target holds what the source holds. Never the base or anything newer, never a Proxmox-reserved family, and nothing at all when the source list or either side's GUID list cannot be read or the source list comes back empty. Decided per dataset, so with `-R` every expanded child mirrors its own source. Not with `-r` |
 | `-s` | Snapshot-only, no transfer: takes the source snapshot(s) where the source lives (over ssh for `[user@]host:dataset`, locally for a bare dataset) and stops: nothing is sent, received, held, bookmarked, mirrored or created here. For datasets that another mechanism already copies (`pvesr` in a Proxmox cluster) and that only need this relation's own snapshot family. Takes exactly one positional argument (the source list); a target argument and every flag that only shapes a transfer are refused before any ssh or snapshot (`-e -t -M -f -F`, and `-z -Z -g -N -l -A -b -H -i -T -w -o -x -u -U -E`). `-m -j -v -n -r -R -X -S -q -Q -L -p -k -K -O -c` stay. Needs neither mbuffer nor a compressor. `-n` prints one `PLAN=SNAPSHOT-ONLY src=<dataset>` line per selected dataset. Stats status is `snapshot_only` or `snapshot_only_failed`, never `success`. `-q` needs a remote source here (a local one is refused; use `snapsend.sh -q`) |
 | `-Q <SECONDS>` | How long the remote deadman waits before thawing unconditionally (default 120, minimum 10). Only meaningful with `-q` |
-| `--source-keep=N` | For an active replica (`-m`, `-i`): after a successful pull of the snapshot this run made, destroy on the **source** the job's own older snapshots (exact `-m` prefix plus the engine's timestamp, or its `_crash_` quiesce form) beyond the N newest. Only snapshots that a run of this same target stamped (user property `zfsbackup:srckeep-owner`, naming the target and its pool GUID, so two rotating disks of one pool name are two owners; a successful quiesce window's snapshot is stamped too) **and** that the target holds (by GUID) are pruned, so with several media each medium's head stays on the source until that medium's own next run. Unstamped snapshots (older history, an `-H` seed, one made by hand), other families and other jobs' snapshots are never touched. A failed listing or destroy is a warning, not a failed run; `-n` destroys nothing; under `-r` nothing is pruned, under `-R` each dataset on its own. N is a whole number of at least 1. Refused with `-e`, with `-s`, without `-m` and without `-i`; `snapsend.sh` refuses it (pull only). `gen-cron.sh` writes `--source-keep=1` for an active replica with `keep` that runs with `-i`, see [What the generator enforces](#what-the-generator-enforces) |
-| `--first-copy=newest\|second-oldest` | With `-e`: the first copy into a target that holds no snapshot yet. `newest` (default) sends the newest eligible snapshot; `second-oldest` sends the second-oldest one when its name is a weekly, monthly or yearly one (otherwise the newest), and a second pass of the same run carries the rest with `-I`; the oldest is left out. Not with `-r`, `-H`, `-i` or `-f` (refused). `gen-cron.sh` writes it for a passive replica with `first_copy = second-oldest`. Also with `-e`: a target snapshot whose name the source reused for a new snapshot (other GUID, the old GUID no longer on the source) is destroyed before the receive, so the new one can arrive (B17) |
+| `--source-keep=N` | With `-m` and `-i`: after a successful pull of the snapshot this run made, destroy on the **source** the job's own older snapshots (exact `-m` prefix plus the engine's timestamp, or its `_crash_` quiesce form) beyond the N newest. Only snapshots that a run of this same target stamped (user property `zfsbackup:srckeep-owner`, naming the target and its pool GUID, so two rotating disks of one pool name are two owners; a successful quiesce window's snapshot is stamped too) **and** that the target holds (by GUID) are pruned, so with several media each medium's head stays on the source until that medium's own next run. Unstamped snapshots (older history, an `-H` seed, one made by hand), other families and other jobs' snapshots are never touched. A failed listing or destroy is a warning, not a failed run; `-n` destroys nothing; under `-r` nothing is pruned, under `-R` each dataset on its own. N is a whole number of at least 1. Refused with `-e`, with `-s`, without `-m` and without `-i`; `snapsend.sh` refuses it (pull only). `gen-cron.sh` does not write it |
+| `--first-copy=newest\|second-oldest` | With `-e`: the first copy into a target that holds no snapshot yet. `newest` (default) sends the newest eligible snapshot; `second-oldest` sends the second-oldest one when its name is a weekly, monthly or yearly one (otherwise the newest), and a second pass of the same run carries the rest with `-I`; the oldest is left out. Not with `-r`, `-H`, `-i` or `-f` (refused). `gen-cron.sh` writes it for a replica with `first_copy = second-oldest`. Also with `-e`: a target snapshot whose name the source reused for a new snapshot (other GUID, the old GUID no longer on the source) is destroyed before the receive, so the new one can arrive (B17) |
 
 ```bash
 snapget.sh -v1 pool/data backuppool/data_backup
@@ -1394,17 +1389,8 @@ notify       = pulled
   copy that the shift moves past midnight also moves its day of week or month. A later change of
   a passive copy's hour (`set-tiers NAME --tier=T --send-schedule=...`) warns in the plan when the gap from the
   snapshot to the copy exceeds the monitor's warning threshold (hourly, daily and weekly tiers).
-- **Active replica with `keep`, and Proxmox's own snapshots.** An active replica with `keep = N`
-  keeps only its newest own snapshot on the source (`--source-keep=1`), one per medium when the
-  replica has several: older ones go after a successful copy, each medium removes only the
-  snapshots its own runs made (stamped on the source, `zfsbackup:srckeep-owner`, by target and pool GUID) and that medium holds;
-  unstamped ones stay, and the `#tgt-` bookmark carries the next increment. `--source-keep`
-  is refused with `-e`, with `-s`, without `-m` and without `-i`; with `history = all` or
-  `auto:N` the generator does not use it. A passive replica (`-e`) never adopts Proxmox's own
-  snapshots (`__replicate_`, `vzdump`, `__migration__`), with or without `-E`, unless its `-m`
-  names one of those families (`-e -m __replicate_`). The mirror variant of an active replica
-  (`-m P -M`, no `keep`) gets no `--source-keep`: under `-M` the medium follows the source, so
-  pruning the source would delete the medium's copies too.
+- **Proxmox's own snapshots.** A replica never adopts Proxmox's own snapshots (`__replicate_`,
+  `vzdump`, `__migration__`) as the newest one, with or without `-E`.
 - **Names are checked before they reach the crontab line.** A snapshot family name (`exclude_family`,
   `-E` inside `flags`, and `--exclude-family` of `add-replica`, `add-client`, `rux`, `local-backup`)
   accepts letters, digits and `_ . : -` only; `-E a*b` in a hand-edited `flags` is checked as written,

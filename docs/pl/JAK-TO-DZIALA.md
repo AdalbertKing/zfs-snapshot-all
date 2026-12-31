@@ -12,10 +12,10 @@ i krzyczy, jeśli najnowszy zrobił się za stary.
 
 Wszystko inne to szczegóły tych czterech czynności.
 
-Kopia i replika **pasywna** nie robią migawek: przenoszą te, które już są na źródle.
+Kopia **pasywna** i każda replika nie robią migawek: przenoszą te, które już są na źródle.
 Kopia ma więc stan z chwili ostatniej migawki źródła, nie stan bieżący — jeśli
 najnowsza ma miesiąc, kopia ma stan sprzed miesiąca. Dataset bez migawek nie jest
-kopiowany wcale. Bieżący stan daje tylko tryb z własnymi migawkami. Kopia pasywna nigdy
+kopiowany wcale. Bieżący stan daje tylko kopia z własnymi migawkami. Kopia pasywna nigdy
 nie bierze za najnowszą migawki zarezerwowanej przez Proxmoksa (`__replicate_`, `vzdump`,
 `__migration__`): Proxmox wymienia je bez przerwy. Dataset, który ma tylko takie migawki,
 jest odmawiany (przy `-R` pomijany).

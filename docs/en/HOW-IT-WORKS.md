@@ -12,10 +12,10 @@ the old ones, and shouts if the newest one has become too old.
 
 Everything else is detail of these four actions.
 
-A **passive** copy or replica takes no snapshots: it carries the ones that already exist
+A **passive** copy, and every replica, takes no snapshots: it carries the ones that already exist
 on the source. The target therefore holds the state as of the source's newest snapshot,
 not the current state — if the newest is a month old, the copy is a month old. A dataset
-without snapshots is not copied at all. Only the mode with its own snapshots gives the
+without snapshots is not copied at all. Only a copy with its own snapshots gives the
 current state. A passive copy never takes a Proxmox-reserved snapshot (`__replicate_`,
 `vzdump`, `__migration__`) as the newest one: Proxmox replaces them all the time. A dataset
 with only such snapshots is refused (skipped under `-R`).

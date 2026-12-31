@@ -236,7 +236,7 @@ Flag families worth knowing:
 | `-i` | skip the snapshots in between: one diff to the newest instead of every snapshot between |
 | `-M` | *snapget*: mirror: after a pull, destroy on the target the snapshots the source no longer has (judged by GUID, so a renamed snapshot stays) |
 | `-s` | *snapget*: snapshot-only: take the snapshot where the source lives, transfer nothing |
-| `--source-keep=N` | *snapget*, an active replica: after a successful pull, destroy on the **source** this job's own older snapshots beyond the N newest (only those this target stamped; nothing under `-r`) |
+| `--source-keep=N` | *snapget*: after a successful pull, destroy on the **source** this job's own older snapshots beyond the N newest (only those this target stamped; nothing under `-r`) |
 
 An engine that finds its lock held by another run of the same job ends with **rc 75**: the run was
 skipped, nothing was copied. That is information: `zfs-job.sh` sends no mail of its own for it, and
@@ -335,7 +335,6 @@ Full flags: `zfs-backup.sh --help`. Verbs without `--yes` only plan.
 | `prepare-media` | prepare a disk as a replica medium (**erases it**); `--list` shows free disks | `zfs-backup.sh prepare-media usbrep1 /dev/sdX --yes` |
 | `run-relation` | one copy now of every dataset of a relation, by its finest installed job; refused while the relation is paused | `zfs-backup.sh run-relation NAME` |
 | `replica-restart` | a replica whose chain broke starts again on the same disk: a full copy next to the old one, destroyed only after the new one succeeded | `zfs-backup.sh replica-restart usb1 --yes` |
-| `replica-module` | which module runs this replica, `new` or `old` (default); shows what both would do and refuses when they differ; without `--install` only a plan | `zfs-backup.sh replica-module usb1 new --install` |
 | `replica-orphans` | copies on the replica's medium that no source of it feeds any more (size, newest snapshot); list only -- the package does not remove them, the admin does by hand | `zfs-backup.sh replica-orphans usb1` |
 | `scrub-media` | scrubs the replica's removable medium now, to the end, then exports it. On its own a medium is scrubbed after a good copy when its last scrub is at least 30 days old (or after a finished resilver); the export then waits for the scrub to end, with no time limit (`MEDIA_SCRUB_WAIT=0`; a limit set there pauses it again until the next good copy). Errors, and an export that failed, are a [WARNING] from the medium monitor; each run writes its own log (`<NAME>.scrub-media.<run>.log`, made before the run starts), which ends with the outcome; it ends "SAFE TO UNPLUG" only after this run exported the disk, every other END line ends "DO NOT UNPLUG THE DISK."; a run killed on the way has no END line | `zfs-backup.sh scrub-media usb1 --yes`; the GUI: `scrub-media usb1 --new-log`, then `--yes --log=PATH` |
 | `media-attach` / `media-detach` | attach a replica's medium for the operator (browse its snapshots, restore from disk) and hold it: the scheduled copy skips its run until `media-detach` detaches it; in the GUI F6 Replica, F9 | `zfs-backup.sh media-attach usb1 --yes` |
@@ -343,15 +342,15 @@ Full flags: `zfs-backup.sh --help`. Verbs without `--yes` only plan.
 | `remove-replica` | stop the job and, with `--install`, drop its state files; the copy on the medium stays, a copy running at that moment is named and not stopped | `zfs-backup.sh remove-replica usb1 --install` |
 | `install-media-trigger` / `remove-media-trigger` | optional udev rule that runs the replicas when a disk carrying a ZFS label appears: only the replicas whose medium it is (by pool GUID, else by pool name). Re-run `install-media-trigger --install` on a host with an older rule. To take it off: `remove-media-trigger --remove` (no flag: a plan only; the old `--install` still works) | `zfs-backup.sh install-media-trigger --install` |
 
-`add-replica` options worth knowing: `--passive` (no snapshots of its own, it carries the existing ones;
-`--exclude-family=A,B` skips families such as `__replicate_`), `--keep=N` (the medium keeps its own N
-newest snapshots), `--vacuum='family:N ...'` with `--passive` (the vacuum: no mirror, what the source destroys stays on the medium, which keeps the N newest of each named family; families not listed are never pruned, unless their name starts with a listed one -- then they count with it; an old copy whose name the source reused is renamed `prev_<name>_<GUID>`, and the vacuum keeps 7 of those per dataset (`prev_:N` sets the number), pruning only those the rename marked with a local `zfsbackup:s1-prev` property (a copy that arrived with the mark is never pruned); in the GUI three variants -- 10 daily, 8 weekly and 12, 36 or 60 monthly -- or custom daily, weekly and monthly numbers (0 = that family is not copied), hourly and yearly not copied (`--exclude-family`), daily at 4:00 by default; other families only here; it must run more often than the source's shortest retention window), `--media-guid=GUID` (the disks of the replica by pool GUID, repeat for a rotation),
+A replica takes no snapshots of its own: it carries the ones already on the source, with every child. With no
+type option the disk is a mirror of the source. `add-replica` options worth knowing: `--exclude-family=A,B` (skips
+families such as `__replicate_`), `--vacuum='family:N ...'` (the vacuum: no mirror, what the source destroys stays on the medium, which keeps the N newest of each named family; families not listed are never pruned, unless their name starts with a listed one -- then they count with it; an old copy whose name the source reused is renamed `prev_<name>_<GUID>`, and the vacuum keeps 7 of those per dataset (`prev_:N` sets the number), pruning only those the rename marked with a local `zfsbackup:s1-prev` property (a copy that arrived with the mark is never pruned); in the GUI three variants -- 10 daily, 8 weekly and 12, 36 or 60 monthly -- or custom daily, weekly and monthly numbers (0 = that family is not copied), hourly and yearly not copied (`--exclude-family`), daily at 4:00 by default; other families only here; it must run more often than the source's shortest retention window), `--media-guid=GUID` (the disks of the replica by pool GUID, repeat for a rotation),
 `--on-insert=yes` (also run when the disk is plugged in), `--schedule=auto|'30 2 * * *'|on-insert`,
-`--history=all|newest|auto:N` (what the **later** runs carry: every snapshot in between -- the default --,
-only the diff to the newest, or the engine's choice; it says nothing once the last common snapshot is
+`--history=all|newest` (what the **later** runs carry: every snapshot in between -- the default -- or
+only the diff to the newest; it says nothing once the last common snapshot is
 gone and the bookmark is left). A replica's first copy starts at the newest snapshot, so older ones
-are not on the medium; later snapshots arrive with the next runs. `--first-copy=second-oldest` (with
-`--passive`; in the GUI "Collector copy with full history") starts it at each dataset's second-oldest
+are not on the medium; later snapshots arrive with the next runs. `--first-copy=second-oldest` (in the
+GUI "Mirror with history") starts it at each dataset's second-oldest
 snapshot instead, when that one is a weekly, monthly or yearly one; a second pass in the same run brings the rest, and
 only the oldest is left out. The plan says where the medium's history starts.
 `--rotate-every=7d|no` (removable): the disk must be swapped at least this often (h, d or w); past it the

@@ -238,7 +238,7 @@ Rodziny flag, które warto znać:
 | `-i` | pomiń snapshoty pośrednie: jedna różnica do najnowszego zamiast wszystkich snapshotów pomiędzy |
 | `-M` | *snapget*: lustro: po pobraniu zniszcz na celu snapshoty, których źródło już nie ma (według GUID, więc przemianowany snapshot zostaje) |
 | `-s` | *snapget*: tylko snapshoty: zrób snapshot tam, gdzie żyje źródło, nic nie przesyłaj |
-| `--source-keep=N` | *snapget*, replika aktywna: po udanym pobraniu zniszcz na **źródle** starsze własne snapshoty zadania poza N najnowszymi (tylko te, które oznaczył ten cel; nic pod `-r`) |
+| `--source-keep=N` | *snapget*: po udanym pobraniu zniszcz na **źródle** starsze własne snapshoty zadania poza N najnowszymi (tylko te, które oznaczył ten cel; nic pod `-r`) |
 
 Silnik, który zastaje blokadę trzymaną przez inny przebieg tego samego zadania, kończy się z **rc 75**:
 przebieg został pominięty, nic nie skopiowano. To informacja: `zfs-job.sh` nie wysyła z tego powodu
@@ -337,7 +337,6 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 | `prepare-media` | przygotuj dysk na nośnik repliki (**kasuje go**); `--list` pokazuje wolne dyski | `zfs-backup.sh prepare-media usbrep1 /dev/sdX --yes` |
 | `run-relation` | jedna kopia teraz każdego datasetu relacji, jej najdrobniejszym zainstalowanym zadaniem; odmowa, gdy relacja jest spauzowana | `zfs-backup.sh run-relation NAZWA` |
 | `replica-restart` | replika ze zerwanym łańcuchem zaczyna od nowa na tym samym dysku: pełna kopia obok starej, którą niszczy dopiero udana nowa | `zfs-backup.sh replica-restart usb1 --yes` |
-| `replica-module` | który moduł prowadzi tę replikę, `new` albo `old` (domyślny); pokazuje, co zrobiłyby oba, i odmawia, gdy się różnią; bez `--install` tylko plan | `zfs-backup.sh replica-module usb1 new --install` |
 | `replica-orphans` | kopie na nośniku repliki, których żadne jej źródło już nie zasila (rozmiar, ostatnia migawka); tylko lista -- pakiet ich nie usuwa, usuwa je admin ręcznie | `zfs-backup.sh replica-orphans usb1` |
 | `scrub-media` | scrub wymiennego nośnika repliki teraz, do końca, potem eksport. Sam z siebie nośnik dostaje scrub po udanej kopii, gdy ostatni scrub ma co najmniej 30 dni (albo po zakończonym resilverze); eksport czeka wtedy na koniec scrubu, bez limitu czasu (`MEDIA_SCRUB_WAIT=0`; ustawiony limit znów pauzuje scrub do następnej udanej kopii). Błędy i nieudany eksport: [WARNING] z monitora nośnika; każdy bieg pisze własny dziennik (`<NAME>.scrub-media.<run>.log`, zakładany przed startem), który kończy się wynikiem; kończy się „SAFE TO UNPLUG” tylko po eksporcie dysku przez ten bieg, każda inna linia END kończy się „DO NOT UNPLUG THE DISK.”; bieg zabity w trakcie nie ma linii END | `zfs-backup.sh scrub-media usb1 --yes`; GUI: `scrub-media usb1 --new-log`, potem `--yes --log=ŚCIEŻKA` |
 | `media-attach` / `media-detach` | podłącz nośnik repliki dla operatora (przegląd migawek, odzysk z dysku) i trzymaj go: zaplanowana kopia pomija bieg, dopóki `media-detach` go nie odłączy; w GUI F6 Replika, F9 | `zfs-backup.sh media-attach usb1 --yes` |
@@ -345,15 +344,15 @@ Pełne flagi: `zfs-backup.sh --help`. Czasowniki bez `--yes` tylko planują.
 | `remove-replica` | zatrzymaj zadanie, a z `--install` usuń jego pliki stanu; kopia na nośniku zostaje, kopia trwająca w tej chwili jest nazwana i nie jest zatrzymywana | `zfs-backup.sh remove-replica usb1 --install` |
 | `install-media-trigger` / `remove-media-trigger` | opcjonalna reguła udev, która uruchamia repliki po pojawieniu się dysku z etykietą ZFS: tylko te repliki, których to nośnik (według GUID puli, a bez listy GUID według nazwy puli). Na hoście ze starszą regułą uruchom ponownie `install-media-trigger --install`. Zdjęcie reguły: `remove-media-trigger --remove` (bez flagi tylko plan; dawne `--install` nadal działa) | `zfs-backup.sh install-media-trigger --install` |
 
-Opcje `add-replica` warte znania: `--passive` (bez własnych snapshotów, niesie istniejące;
-`--exclude-family=A,B` pomija rodziny takie jak `__replicate_`), `--keep=N` (nośnik trzyma własnych N
-najnowszych snapshotów), `--vacuum='rodzina:N ...'` z `--passive` (odkurzacz: bez lustra, to, co źródło skasuje, zostaje na nośniku, który trzyma N najnowszych z każdej podanej rodziny; rodzin spoza listy nie kasuje, chyba że ich nazwa zaczyna się od podanej -- wtedy liczą się z nią; stare kopie, których nazwę źródło użyło ponownie, dostają nazwę `prev_<nazwa>_<GUID>` i odkurzacz trzyma 7 takich na dataset (`prev_:N` zmienia liczbę), a kasuje tylko te, które zmiana nazwy oznaczyła lokalną własnością `zfsbackup:s1-prev` (także na kopii, która przyszła ze znacznikiem, nic nie kasuje); w GUI trzy warianty -- 10 dobowych, 8 tygodniowych i 12, 36 albo 60 miesięcznych -- albo własne liczby dobowych, tygodniowych i miesięcznych (0 = tej rodziny nie kopiuje), godzinowe i roczne niekopiowane (`--exclude-family`), domyślnie codziennie 4:00; inne rodziny tylko tutaj; bieg musi iść częściej niż najkrótsze okno retencji źródła), `--media-guid=GUID` (dyski repliki według GUID puli, powtarzaj dla rotacji),
+Replika nie robi własnych snapshotów: niesie te, które już są na źródle, ze wszystkimi dziećmi. Bez opcji typu
+dysk jest lustrem źródła. Opcje `add-replica` warte znania: `--exclude-family=A,B` (pomija rodziny takie jak
+`__replicate_`), `--vacuum='rodzina:N ...'` (odkurzacz: bez lustra, to, co źródło skasuje, zostaje na nośniku, który trzyma N najnowszych z każdej podanej rodziny; rodzin spoza listy nie kasuje, chyba że ich nazwa zaczyna się od podanej -- wtedy liczą się z nią; stare kopie, których nazwę źródło użyło ponownie, dostają nazwę `prev_<nazwa>_<GUID>` i odkurzacz trzyma 7 takich na dataset (`prev_:N` zmienia liczbę), a kasuje tylko te, które zmiana nazwy oznaczyła lokalną własnością `zfsbackup:s1-prev` (także na kopii, która przyszła ze znacznikiem, nic nie kasuje); w GUI trzy warianty -- 10 dobowych, 8 tygodniowych i 12, 36 albo 60 miesięcznych -- albo własne liczby dobowych, tygodniowych i miesięcznych (0 = tej rodziny nie kopiuje), godzinowe i roczne niekopiowane (`--exclude-family`), domyślnie codziennie 4:00; inne rodziny tylko tutaj; bieg musi iść częściej niż najkrótsze okno retencji źródła), `--media-guid=GUID` (dyski repliki według GUID puli, powtarzaj dla rotacji),
 `--on-insert=yes` (uruchom też po włożeniu dysku), `--schedule=auto|'30 2 * * *'|on-insert`,
-`--history=all|newest|auto:N` (co niosą **kolejne** biegi: wszystkie migawki pomiędzy -- domyślnie --,
-tylko różnicę do najnowszej, albo wybór silnika; bez znaczenia, gdy ostatnia wspólna migawka już
+`--history=all|newest` (co niosą **kolejne** biegi: wszystkie migawki pomiędzy -- domyślnie -- albo
+tylko różnicę do najnowszej; bez znaczenia, gdy ostatnia wspólna migawka już
 zniknęła i zostaje zakładka). Pierwsza kopia repliki zaczyna od najnowszej migawki, więc starszych
-na nośniku nie ma; migawki późniejsze przychodzą z kolejnymi biegami. `--first-copy=second-oldest` (z
-`--passive`; w GUI „Kopia kolektora z pełną historią”) zaczyna ją od drugiej najstarszej migawki każdego
+na nośniku nie ma; migawki późniejsze przychodzą z kolejnymi biegami. `--first-copy=second-oldest` (w
+GUI „Lustro z historią”) zaczyna ją od drugiej najstarszej migawki każdego
 datasetu, gdy ta jest tygodniowa, miesięczna lub roczna; drugi przebieg w tym samym biegu przynosi resztę, pominięta zostaje
 tylko najstarsza. Plan mówi, od kiedy zaczyna się historia na nośniku.
 `--rotate-every=7d|no` (nośnik wymienny): dysk ma być wymieniany co najmniej tak często (h, d albo w);

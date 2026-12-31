@@ -174,18 +174,18 @@ Szczegóły okien:
 - Każdy dysk repliki wymiennej ma swój rekord: brama nośnika zapisuje `<etykieta>.disk.<guid>` (`seen`, `model`, `serial` przy podłączeniu; `current` przy zapisanej kopii albo pominięciu; `size`, `alloc`, `newest` przy odłączeniu). Nieudany zapis to linia `note:`. `list-replicas --json` daje je jako `disks` (w kolejności `media_guids`) z `here_guid`, ID dysku w slocie. F6 pokazuje dysk w slocie w kolumnie Dysk (model …4 ostatnie znaki numeru seryjnego), Wykonana dla tego dysku (bez dysku: najnowszą kopię i który dysk ją ma), a w szczegółach pod Dyski wiersz na dysk, ► przy włożonym.
 - F6 przy NIE TEN DYSK repliki wymiennej mówi powód, gdy pula o nazwie puli repliki ma ID spoza jej dysków (dysk sformatowany ponownie albo inny): podaje oba ID i drogę przypisania (zmiana repliki, krok nośnik, pula oznaczona (obecny) -- dopisuje ID bez formatowania). `list-replicas --json` niesie `wrong_why` (`guid`, albo `dataset` przy innych odmowach bramy) i `wrong_guid` (ID puli); w innych stanach oba puste.
 - F6 ma kolumnę „Zajęte” i linię nośnika „zajęte N% (X z Y)”, gdy pula dysku jest zaimportowana. Trwająca kopia czyta się „kopia trwa od ...” zamiast ostatniego zakończonego przebiegu; póki bieg nie zaimportował jeszcze puli, stan dysku to „podłączanie dysku”. Świeżo włożony dysk, którego kopia czeka, pokazuje „dysk podłączony, kopia za ~N s” zamiast „odłączony”. Lista replik jest czytana ponownie co 15 s, gdy F6 jest otwarte.
-- Kreator repliki pokazuje w drzewie datasetów liczbę migawek każdego datasetu (wszystkie rodziny; daje ją `list-datasets --own-snapshots` jako `snapshots`), a przy zerze uwagę, że replika pasywna go nie skopiuje (gdy jego potomne mają migawki: „pójdą tylko potomne” -- replika rekursywna kopiuje potomne). Panel datasetu pod kursorem pokazuje poza liczbą migawek także najnowszą: „Ostatnia <RRRR-MM-DD GG:MM>  USED <rozmiar>  REFER <rozmiar>” (kolumny nazwane jak w `zfs list`). Jego plan mówi, jak duża będzie pierwsza kopia i ile potrwa przy 3 MB/s (środek pomiaru 2,5-4 MB/s na dysku SMR przez USB), np. „około 74 h (3 dni)” dla 800 GB, a przy zaimportowanej puli nośnika ile jest wolnego, z `!!!`, gdy się nie zmieści. Przy dysku już podłączonym pyta, czy zacząć pierwszą kopię teraz (w tle, jak F7).
+- Kreator repliki pokazuje w drzewie datasetów liczbę migawek każdego datasetu (wszystkie rodziny; daje ją `list-datasets --own-snapshots` jako `snapshots`), a przy zerze uwagę, że replika go nie skopiuje (gdy jego potomne mają migawki: „pójdą tylko potomne” -- replika rekursywna kopiuje potomne). Panel datasetu pod kursorem pokazuje poza liczbą migawek także najnowszą: „Ostatnia <RRRR-MM-DD GG:MM>  USED <rozmiar>  REFER <rozmiar>” (kolumny nazwane jak w `zfs list`). Jego plan mówi, jak duża będzie pierwsza kopia i ile potrwa przy 3 MB/s (środek pomiaru 2,5-4 MB/s na dysku SMR przez USB), np. „około 74 h (3 dni)” dla 800 GB, a przy zaimportowanej puli nośnika ile jest wolnego, z `!!!`, gdy się nie zmieści. Przy dysku już podłączonym pyta, czy zacząć pierwszą kopię teraz (w tle, jak F7).
 
 ### Repliki na nośnikach wymiennych
 
 **Zmiana repliki.** `add-replica` z nazwą istniejącej repliki ją zmienia. Bez `--replace` każda opcja, której
-wywołanie nie podaje, zostaje z zainstalowanej sekcji: harmonogram, `--passive`/`--prefix`,
-`--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--keep`, `--vacuum`, `--raw`,
-`--notify`, `--history`, progi monitora, `--fixed`/`--removable` i `--recursive`; wiersz dziennika
-wymienia zachowane opcje (harmonogram widać w planie). `--source` i `--dst` podaje się zawsze. Zachowana
+wywołanie nie podaje, zostaje z zainstalowanej sekcji: `--source`, `--dst`, harmonogram,
+`--exclude-family`, `--exclude-child`, `--media-guid`, `--on-insert`, `--vacuum`, `--first-copy`, `--raw`,
+`--notify`, `--history`, progi monitora, `--fixed`/`--removable`, `--rotate-every` i `--rotate-beep`; wiersz dziennika
+wymienia zachowane opcje (harmonogram widać w planie). Sekcję ze starszej wersji, z `prefix` albo `keep`,
+edycja przyjmuje tylko z `--passive` (replika staje się lustrem). Zachowana
 opcja związana z podaną zostaje, jeśli gen-cron przyjmuje ją z wynikiem, a inaczej znika i dziennik
-ją wymienia: `--keep` znika przy `--passive`, `--vacuum` i `--exclude-family` wymagają `--passive`
-(`--vacuum` także historii all), GUID-y dysku nośnika wymiennego. `--on-insert` zostaje niezależnie
+ją wymienia: `--vacuum` wymaga historii all, GUID-y dysku nośnika wymiennego. `--on-insert` zostaje niezależnie
 od nośnika. Przed planem stara i nowa sekcja są porównywane pole po polu według tego, co czyta
 gen-cron (wartości domyślne, yes/no dowolną wielkością liter, komentarze, kolejność opcji w `flags`):
 pole, które zmieniłoby się bez podania, kończy edycję odmową. Instalacja też odmawia, gdy plik
@@ -193,13 +193,17 @@ konfiguracji zmienił się po odczycie przez edycję. `--replace` zapisuje tylko
 poza harmonogramem, który replika zachowuje, dopóki nie poda się `--schedule` (jak dotąd). Tak
 wyłącza się opcję z linii poleceń, a GUI zawsze wysyła `--replace`. Zachowaną wartość edycja czyta
 tak jak gen-cron; wartość, której gen-cron by nie przyjął, albo `flags`, których nie umie rozebrać,
-kończą edycję odmową, zanim cokolwiek zostanie zapisane. Gdy wywołanie nie podaje żadnej z `--exclude-child`,
-`--exclude-family`, `--passive`, `--prefix`, `flags` wracają dosłownie.
+kończą edycję odmową, zanim cokolwiek zostanie zapisane. Gdy wywołanie nie podaje ani `--exclude-child`, ani
+`--exclude-family`, `flags` wracają dosłownie.
 
 Replika (`add-replica`, sekcja `[replica:<nazwa>]`) kopiuje datasety, które ten host już ma, na inną
 pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą `zfs-media-gate.sh`:
 `attach` (importuje pulę, gdy trzeba; brak nośnika to cichy skip, nigdy alert), kopia, `detach`
-(eksportuje tylko pulę zaimportowaną przez ten przebieg). Co gwarantują brama i jej pomocnicy:
+(eksportuje tylko pulę zaimportowaną przez ten przebieg). Replika nie robi własnych migawek: przenosi te, które już
+są na źródle, ze wszystkimi dziećmi (`passive = yes` i `recursive = yes` są w sekcji zawsze). Dysk jest lustrem
+źródła (od najnowszej migawki, a z `--first-copy=second-oldest` z historią) albo trzyma własną historię
+(`--vacuum`). `history` to `all` albo `newest`, `flags` przyjmują tylko `-X` i `-E`, a `prefix` i `keep` są
+odmawiane. Co gwarantują brama i jej pomocnicy:
 
 - **Jeden przebieg repliki naraz.** Kopia, która jeszcze trwa, gdy przychodzi następny wyzwalacz
   (harmonogram albo ponowne wpięcie), nie startuje drugi raz: nowy przebieg kończy się z rc 75, mówi,
@@ -310,26 +314,22 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   `stop-replica NAZWA --yes` zatrzymuje trwającą kopię zawieszonego dysku (TERM, po 10 s KILL);
   następny bieg wznawia. Monitor robi to sam po 6 h bez zapisanych bajtów (`ZFS_STALL_STOP=0`
   wyłącza). Szczegóły: [KOMENDY.md](KOMENDY.md).
-- **Dwa moduły, przełączane osobno dla każdej repliki.** `replica-module NAZWA new --install` oddaje
-  biegi repliki programowi `zfs-replica.sh`; `old` cofa to w każdej chwili między kopiami, na tych
-  samych dyskach i zakładkach. Przełączenie najpierw sprawdza, że oba wywołują to samo. Nowy moduł
-  przyjmuje tylko repliki pasywne i rekurencyjne (lustro albo własna historia przez `vacuum`), czyta
-  config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia przełączenia, zmiany,
-  restartu i usunięcia repliki w trakcie biegu. Gdy host użył już nowego modułu, linia starego działa tylko wtedy,
-  gdy zainstalowany config nadal daje dokładnie tę linię dla repliki na starym module; inaczej niczego nie kopiuje
-  (alarm podaje powód). Repliki takiego hosta nie mogą mieć tego samego tekstu `notify`.
-  `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy takiej repliki, bez względu na jej wiek;
+- **Bieg repliki.** Linia crona to `zfs-backup.sh run-replicas --name=NAZWA --inner`, a bieg prowadzi
+  `zfs-replica.sh`. Czyta config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75); zmiana,
+  restart i usunięcie repliki w trakcie biegu są odmawiane. Linia ze starszej wersji (z całym poleceniem) niczego
+  nie kopiuje i daje alarm, dopóki replika nie zostanie zapisana ponownie (jej okno albo
+  `add-replica NAZWA --install`). Dwie repliki nie mogą mieć tego samego tekstu `notify`.
+  `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy repliki, bez względu na jej wiek;
   czyta to z configów tego hosta, `/etc/zfs-snapshot-all/jobs.*.conf`, i nie kasuje niczego, gdy któregoś nie da
-  się odczytać. Config z taką repliką instaluje tylko `zfs-backup.sh`: zmiana zwykłym edytorem omija te blokady,
-  a `gen-cron.sh --install` odmawia. Przed pierwszym przełączeniem na hoście poczekaj na koniec zadań
-  uruchomionych przez starszy pakiet i upewnij się, że żaden inny host nie czyści jego zakładek.
+  się odczytać. Config z repliką instaluje tylko `zfs-backup.sh`: zmiana zwykłym edytorem omija te blokady,
+  a `gen-cron.sh --install` odmawia.
 - **Kopie, których żadne źródło już nie zasila, są nazwane, nigdy usuwane.** Gdy źródło odchodzi
   z repliki albo dataset ze źródła, jego kopia zostaje na nośniku. `replica-orphans NAZWA`,
   `list-replicas`, panel F6 („Bez źródła”) i raport dzienny wymieniają takie kopie z rozmiarem
   i najnowszą migawką (brama czyta nośnik przy każdym odłączeniu, które go eksportuje, więc lista
   istnieje, gdy dysk jest wyjęty). `replica-orphans` tylko wypisuje i odmawia `--yes`; nic w
   pakiecie ich nie usuwa: sprawdź każdą i usuń ręcznie przez `zfs destroy -r`.
-- **Użyta ponownie nazwa migawki nie zatrzymuje repliki biernej.** Gdy źródło kasuje migawkę
+- **Użyta ponownie nazwa migawki nie zatrzymuje repliki.** Gdy źródło kasuje migawkę
   i robi nową pod tą samą nazwą (migawki dni tygodnia Proxmoxa), stara kopia na nośniku dostaje
   przed odbiorem nazwę `prev_<nazwa>_<jej GUID>` i nic nie jest niszczone; replika z vacuum trzyma
   7 takich kopii na dataset (`prev_:N` w jej polu `vacuum` ustawia inną liczbę).
@@ -337,9 +337,9 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   `/var/lib/zfs-snapshot-all/media/`; kopia trwająca w tej chwili jest nazwana w planie i w oknie Del
   (czasownik bramy `running`) i nie jest zatrzymywana, a jej rekordy przebiegu zostają dla jej
   własnego detach.
-- **Replika pasywna** (`--passive`) nigdy nie zgłasza „could not record what ... now holds”: z
-  założenia nigdy nie pomija. `--exclude-family=A,B` (z `--passive`) daje jej te same wykluczenia `-E`
-  co relacji; kreator repliki ustawia `__replicate_,vzdump,__migration__` dla repliki pasywnej, która
+- **Replika** nigdy nie zgłasza „could not record what ... now holds”: z
+  założenia nigdy nie pomija biegu. `--exclude-family=A,B` daje jej te same wykluczenia `-E`
+  co relacji; kreator repliki ustawia `__replicate_,vzdump,__migration__` dla repliki, która
   ich nie ma. `list-replicas --json` pokazuje tę listę jako `exclude_family`. Pierwsza kopia repliki
   lustrzanej (`snapget.sh -e -M`) wysyła w całości NAJNOWSZĄ kwalifikującą się migawkę, potem
   przyrosty do przodu: historia na dysku zaczyna się od pierwszej kopii, nie obejmuje starszych migawek
@@ -419,11 +419,6 @@ lub wysyłanie rekurencyjne nie ma zakładki w zapasie. Po dłuższej przerwie, 
 celu nie ma już na źródle, bazą znów jest starsza wspólna migawka, a `zfs recv -F` usuwa z celu
 migawki nowsze od niej (bieg zapisuje to jako „discarding”). Kopia, która musi je zachować, powinna
 iść bez `-r` (`--recursive=flat`, zadanie na każdy dataset).
-
-To samo ratuje aktywną replikę na węźle, który jest celem replikacji Proxmox VE (`pvesr`). Odbiór
-pvesr (`zfs recv -F`) kasuje na tym węźle własną migawkę repliki, ale bookmark zostawia, więc
-następna kopia idzie przyrostem z bookmarka (zmierzone 2026-11-07 na prawdziwym pvesr, PVE 7.4).
-Dotyczy tylko zadania bez `-r`.
 
 ### Transfery wznawialne
 
@@ -865,8 +860,8 @@ zamrożenie odbywa się tam. Cztery flagi istnieją tylko tutaj:
 | `-M` | Lustro (relacje sync): po udanym pobraniu zniszcz na celu każdą migawkę, której źródło już nie ma (żadna migawka źródła nie ma jej GUID, pod żadną nazwą, więc migawka o zmienionej nazwie zostaje), a która jest STARSZA niż wspólna baza, żeby cel trzymał to, co źródło. Nigdy bazy ani niczego nowszego, nigdy zarezerwowanej rodziny Proxmoxa, i nic w ogóle, gdy nie daje się odczytać lista źródła albo lista GUID którejś strony, albo gdy lista źródła wraca pusta. Rozstrzygane per dataset, więc przy `-R` każde rozwinięte dziecko lustruje swoje własne źródło. Nie z `-r` |
 | `-s` | Tylko migawki, bez transferu: robi migawkę (migawki) źródła tam, gdzie źródło żyje (przez ssh dla `[user@]host:dataset`, lokalnie dla samego datasetu) i na tym kończy: nic nie jest wysyłane, odbierane, trzymane holdem, bookmarkowane, lustrowane ani tworzone tutaj. Dla datasetów, które inny mechanizm już kopiuje (`pvesr` w klastrze Proxmoxa) i które potrzebują tylko własnej rodziny migawek tej relacji. Przyjmuje dokładnie jeden argument pozycyjny (listę źródeł); argument celu i każda flaga, która tylko kształtuje transfer, są odrzucane przed jakimkolwiek ssh czy migawką (`-e -t -M -f -F` oraz `-z -Z -g -N -l -A -b -H -i -T -w -o -x -u -U -E`). `-m -j -v -n -r -R -X -S -q -Q -L -p -k -K -O -c` zostają. Nie potrzebuje ani mbuffera, ani kompresora. `-n` wypisuje jedną linię `PLAN=SNAPSHOT-ONLY src=<dataset>` na każdy wybrany dataset. Status w statystykach to `snapshot_only` lub `snapshot_only_failed`, nigdy `success`. `-q` wymaga tu zdalnego źródła (lokalne jest odrzucane; użyj `snapsend.sh -q`) |
 | `-Q <SEKUNDY>` | Jak długo zdalny deadman czeka, zanim odmrozi bezwarunkowo (domyślnie 120, minimum 10). Ma sens tylko z `-q` |
-| `--source-keep=N` | Dla repliki aktywnej (`-m`, `-i`): po udanym pobraniu migawki zrobionej przez ten przebieg niszczy na **źródle** starsze własne migawki zadania (dokładny prefiks `-m` plus znacznik czasu silnika albo jego postać awaryjna `_crash_`) poza N najnowszymi. Usuwane są tylko migawki, które oznaczył przebieg tego samego celu (właściwość użytkownika `zfsbackup:srckeep-owner`, z nazwą celu i GUID puli, więc dwa wymienne dyski o tej samej nazwie puli to dwóch właścicieli; migawka udanego okna zamrożenia też jest oznaczana) **i** które cel ma (według GUID), więc przy kilku nośnikach głowa każdego zostaje na źródle do jego własnego następnego przebiegu. Migawki nieoznaczone (starsza historia, pierwsza kopia `-H`, zrobione ręcznie), inne rodziny i migawki innych zadań nie są nigdy ruszane. Nieudane listowanie lub usunięcie to ostrzeżenie, nie błąd przebiegu; `-n` niczego nie niszczy; pod `-r` nic nie jest usuwane, pod `-R` każdy dataset osobno. N to liczba całkowita, co najmniej 1. Odrzucane z `-e`, z `-s`, bez `-m` i bez `-i`; `snapsend.sh` je odrzuca (tylko pull). `gen-cron.sh` zapisuje `--source-keep=1` dla repliki aktywnej z `keep`, działającej z `-i`, zobacz [Co egzekwuje generator](#co-egzekwuje-generator) |
-| `--first-copy=newest\|second-oldest` | Z `-e`: pierwsza kopia do celu, który nie ma jeszcze migawek. `newest` (domyślnie) wysyła najnowszą kwalifikującą się migawkę; `second-oldest` wysyła drugą najstarszą, gdy jej nazwa jest tygodniowa, miesięczna lub roczna (inaczej najnowszą), a drugi przebieg tego samego biegu niesie resztę przez `-I`; najstarsza jest pominięta. Nie z `-r`, `-H`, `-i` ani `-f` (odmowa). `gen-cron.sh` dopisuje ją pasywnej replice z `first_copy = second-oldest`. Też z `-e`: migawka celu, której nazwę źródło użyło ponownie dla nowej migawki (inny GUID, starego GUID-u na źródle już nie ma), jest niszczona przed odbiorem, żeby nowa mogła przyjść (B17) |
+| `--source-keep=N` | Z `-m` i `-i`: po udanym pobraniu migawki zrobionej przez ten przebieg niszczy na **źródle** starsze własne migawki zadania (dokładny prefiks `-m` plus znacznik czasu silnika albo jego postać awaryjna `_crash_`) poza N najnowszymi. Usuwane są tylko migawki, które oznaczył przebieg tego samego celu (właściwość użytkownika `zfsbackup:srckeep-owner`, z nazwą celu i GUID puli, więc dwa wymienne dyski o tej samej nazwie puli to dwóch właścicieli; migawka udanego okna zamrożenia też jest oznaczana) **i** które cel ma (według GUID), więc przy kilku nośnikach głowa każdego zostaje na źródle do jego własnego następnego przebiegu. Migawki nieoznaczone (starsza historia, pierwsza kopia `-H`, zrobione ręcznie), inne rodziny i migawki innych zadań nie są nigdy ruszane. Nieudane listowanie lub usunięcie to ostrzeżenie, nie błąd przebiegu; `-n` niczego nie niszczy; pod `-r` nic nie jest usuwane, pod `-R` każdy dataset osobno. N to liczba całkowita, co najmniej 1. Odrzucane z `-e`, z `-s`, bez `-m` i bez `-i`; `snapsend.sh` je odrzuca (tylko pull). `gen-cron.sh` jej nie zapisuje |
+| `--first-copy=newest\|second-oldest` | Z `-e`: pierwsza kopia do celu, który nie ma jeszcze migawek. `newest` (domyślnie) wysyła najnowszą kwalifikującą się migawkę; `second-oldest` wysyła drugą najstarszą, gdy jej nazwa jest tygodniowa, miesięczna lub roczna (inaczej najnowszą), a drugi przebieg tego samego biegu niesie resztę przez `-I`; najstarsza jest pominięta. Nie z `-r`, `-H`, `-i` ani `-f` (odmowa). `gen-cron.sh` dopisuje ją replice z `first_copy = second-oldest`. Też z `-e`: migawka celu, której nazwę źródło użyło ponownie dla nowej migawki (inny GUID, starego GUID-u na źródle już nie ma), jest niszczona przed odbiorem, żeby nowa mogła przyjść (B17) |
 
 ```bash
 snapget.sh -v1 pool/data backuppool/data_backup
@@ -1408,17 +1403,8 @@ notify       = pulled
   przesunięciu przechodzi przez północ, przesuwa też dzień tygodnia albo miesiąca. Późniejsza
   zmiana godziny kopii pasywnej (`set-tiers NAZWA --tier=T --send-schedule=...`) ostrzega w planie, gdy odstęp
   od migawki do kopii przekracza próg ostrzeżenia monitora (poziomy godzinowy, dzienny i tygodniowy).
-- **Replika aktywna z `keep` i migawki Proxmoxa.** Replika aktywna z `keep = N` trzyma na źródle
-  tylko najnowszą własną migawkę (`--source-keep=1`), po jednej na nośnik, gdy replika ma ich
-  kilka: starsze znikają po udanej kopii, każdy nośnik usuwa tylko migawki zrobione przez jego własne przebiegi (oznaczone na źródle,
-  `zfsbackup:srckeep-owner`, według celu i GUID puli) i które sam ma; nieoznaczone zostają, a
-  zakładka `#tgt-` niesie następny przyrost. `--source-keep` odrzuca `-e` i `-s` oraz uruchomienie bez `-m` albo
-  bez `-i`; przy `history = all` lub `auto:N` generator go nie używa. Replika
-  pasywna (`-e`) nigdy nie przyjmuje migawek samego Proxmoxa (`__replicate_`, `vzdump`,
-  `__migration__`), także bez `-E`, chyba że jej `-m` nazywa jedną z tych rodzin
-  (`-e -m __replicate_`). Wariant lustrzany repliki aktywnej (`-m P -M`, bez `keep`) nie dostaje
-  `--source-keep`: pod `-M` nośnik idzie za źródłem, więc czyszczenie źródła usunęłoby też kopie
-  na nośniku.
+- **Migawki Proxmoxa.** Replika nigdy nie przyjmuje za najnowsze migawek samego Proxmoxa (`__replicate_`,
+  `vzdump`, `__migration__`), także bez `-E`.
 - **Nazwy są sprawdzane, zanim trafią do linii crontaba.** Nazwa rodziny migawek (`exclude_family`,
   `-E` w `flags` oraz `--exclude-family` w `add-replica`, `add-client`, `rux`, `local-backup`) przyjmuje
   tylko litery, cyfry i `_ . : -`; `-E a*b` w ręcznie edytowanym `flags` jest sprawdzane tak, jak
