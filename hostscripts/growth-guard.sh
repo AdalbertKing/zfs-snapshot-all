@@ -44,7 +44,6 @@
 # wartość = nic, kod 1, alert z nazwą.
 # Użycie: growth-guard.sh [--plan]  -- --plan: wynik dla każdego datasetu, bez alertów
 # (działa także przy alert = off).
-#   growth-guard.sh --compare  -- to, co czyta z linii, obok listy zadań (A9); nic nie robi.
 #   growth-guard.sh --known-list | --known-add ID {--event=DZIENNIK|DOSTAWCA|ID[,ID] |
 #     --dataset=DATASET --hours=GG-GG} --cap=MiB
 #     --why=OPIS | --known-remove ID | --diagnose DATASET@MIGAWKA
@@ -60,9 +59,9 @@ PLAN=0; MODE=""
 case "${1:-}" in
     --plan) PLAN=1 ;;
     # Czasowniki bazy znanych przyczyn: bez alertów, bez stanu, bez blokady (jak --plan).
-    --known-list|--known-add|--known-remove|--diagnose|--compare) MODE="${1#--}"; PLAN=1; shift ;;
+    --known-list|--known-add|--known-remove|--diagnose) MODE="${1#--}"; PLAN=1; shift ;;
     "") ;;
-    *) echo "użycie: growth-guard.sh [--plan | --compare | --known-list | --known-add ID {--event=...|--dataset=... --hours=GG-GG} --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
+    *) echo "użycie: growth-guard.sh [--plan | --known-list | --known-add ID {--event=...|--dataset=... --hours=GG-GG} --cap=MiB --why=... | --known-remove ID | --diagnose DATASET@MIGAWKA]" >&2; exit 2 ;;
 esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -155,10 +154,8 @@ case "$lrc" in
 esac
 WORK="$(mktemp -d 2>/dev/null)" || start_fail "nie da się utworzyć katalogu tymczasowego (TMPDIR=${TMPDIR:-/tmp})"
 trap 'rm -rf "$WORK"' EXIT
-if [ "$MODE" != compare ]; then   # --compare niczego nie zapisuje
 mkdir -p "$STATE" 2>/dev/null
 touch "$STATE/cache" "$STATE/seen" 2>/dev/null || [ "$PLAN" -eq 1 ] || start_fail "nie da się pisać do katalogu stanu $STATE"
-fi
 
 errs=""
 err() { errs="$errs
@@ -175,106 +172,51 @@ trusted_path() {   # <ścieżka> -> 0, gdy plik i jego katalog należą do roota
     done
     return 0
 }
-roots() { render_managed && managed_roots "$WORK/managed" | sort -u; }
-render_managed() {   # -> $WORK/managed; przy --compare każdy config osobno, od razu porównany
-    : > "$WORK/managed"
+# Zadania retencji tego hosta z listy zadań (gen-cron.sh --job-list, projekt A9), nie z tekstu
+# crona. Wiersz: dataset, -R, konto@host (pusty = lokalny), opcje ssh zadania (oddzielone \037),
+# etykieta relacji. U172: zdalny wpis (relacja "tylko migawki na źródle") jest liczony przez ssh
+# z tymi samymi opcjami, z którymi jego retencja łączy się ze źródłem.
+# Kod 1: czegoś nie dało się odczytać, powody wierszami na stderr. Wiersze, które dało się
+# odczytać na pewno, są na stdout także wtedy: jeden zły config nie wyłącza pilnowania reszty.
+roots() {
     [ -d "$CONFDIR" ] && [ -r "$CONFDIR" ] && [ -x "$CONFDIR" ] || { echo "nie da się czytać $CONFDIR" >&2; return 1; }
-    local c cs=() opt=()
+    local c cs=() d l="$WORK/list" why rc=0
     for c in "$CONFDIR/jobs.$CONFHOST.conf" "$CONFDIR/jobs.$CONFHOST".*.conf; do [ -e "$c" ] && cs+=("$c"); done
     # U173 (2026-11-09): źródło bez configu (migawki i retencję robi mu kolektor przez ssh)
     # nie ma tu nic do pilnowania -- to nie awaria strażnika. Pilnuje go kolektor (U172).
-    if [ "${#cs[@]}" -eq 0 ]; then
-        [ "$MODE" = compare ] || return 0
-        echo "brak configu $CONFDIR/jobs.$CONFHOST.conf ani jobs.$CONFHOST.<konto>.conf"; return 1
-    fi
-    trusted_path "$GENCRON" || { echo "nie ufam $GENCRON (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
-    # gen-cron.sh dołącza lib-cron.sh (source) -- jako root, więc ten plik też musi być zaufany.
-    trusted_path "$(dirname "$GENCRON")/lib-cron.sh" || { echo "nie ufam $(dirname "$GENCRON")/lib-cron.sh (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
-    # Najpierw do pliku, POTEM analiza: błąd jednego configu nie może zniknąć w potoku.
+    [ "${#cs[@]}" -gt 0 ] || return 0
+    # gen-cron.sh dołącza lib-cron.sh, a strażnik lib-joblist.sh (source) -- jako root.
+    d="$(dirname "$GENCRON")"
+    for c in "$GENCRON" "$d/lib-cron.sh" "$d/lib-joblist.sh"; do
+        trusted_path "$c" || { echo "nie ufam $c (nie ma go, właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
+    done
+    . "$d/lib-joblist.sh" || { echo "nie da się wczytać $d/lib-joblist.sh" >&2; return 1; }
+    : > "$WORK/rows" || { echo "nie da się pisać w $WORK" >&2; return 1; }
     for c in "${cs[@]}"; do
-        trusted_path "$c" || { echo "nie ufam $c (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; return 1; }
-        [ "$MODE" = compare ] && { : > "$WORK/managed"; : > "$WORK/list"; opt=("--job-list=$WORK/list"); }
-        if ! bash "$GENCRON" -c "$c" "${opt[@]+"${opt[@]}"}" >> "$WORK/managed" 2> "$WORK/gc.err"; then
+        trusted_path "$c" || { echo "nie ufam $c (właściciel inny niż root albo zapisywalny dla grupy/innych)" >&2; rc=1; continue; }
+        rm -f "$l"
+        if ! bash "$GENCRON" -c "$c" --job-list="$l" > /dev/null 2> "$WORK/gc.err"; then
             # Config bez żadnej reguły to nie błąd -- po prostu nic z niego nie wynika.
             grep -q 'no send/prune/monitor rules resolved' "$WORK/gc.err" \
-                || { echo "gen-cron $c: $(head -1 "$WORK/gc.err")" >&2; return 1; }
+                || { echo "gen-cron $c: $(head -1 "$WORK/gc.err")" >&2; rc=1; }
+            continue
         fi
-        [ "$MODE" = compare ] || continue
-        managed_roots "$WORK/managed" > "$WORK/facts" && joblist_compare "$c" "$WORK/facts" "$WORK/list" growth || CMPRC=3
+        why="$(joblist_check "$l" "$c" "$(id -un)" unknown-ok 2>&1)" \
+            || { echo "$c: lista zadań nie nadaje się do użytku: $why" >&2; rc=1; continue; }
+        # Zadanie retencji, którego generator nie umie opisać: niczego się nie domyślamy (żadnego
+        # ssh z niepewnych danych), reszta tego configu jest pilnowana.
+        why="$(joblist_unknown_retention "$l")" || why="błąd odczytu listy zadań"
+        [ -z "$why" ] || { printf '%s\n' "$why" | while IFS= read -r d; do echo "$c: $d -- jego dataset nie jest pilnowany"; done >&2; rc=1; }
+        joblist_rows_growth "$l" >> "$WORK/rows" || { echo "$c: błąd odczytu listy zadań" >&2; rc=1; }
     done
-    return 0
+    sort -u "$WORK/rows" || { echo "sort zakończył się błędem" >&2; rc=1; }
+    return "$rc"
 }
-managed_roots() {   # <plik z liniami>
-    # Wiersz: dataset, -R, konto@host (pusty = lokalny), opcje ssh linii (oddzielone \037),
-    # etykieta relacji (-L). U172: zdalny wpis linii retencji (relacja "tylko migawki na
-    # źródle": migawki i retencja z kolektora) jest liczony przez ssh z TYMI SAMYMI opcjami,
-    # z którymi ta linia łączy się ze źródłem (jak w delsnaps.sh: -K/-O z przodu, potem
-    # klucz hosta i port, potem szyfr).
-    awk '
-        function tok(s,    i, c, t, n) {
-            n = 0; i = 1
-            while (i <= length(s)) {
-                c = substr(s, i, 1)
-                if (c == " " || c == "\t") { i++; continue }
-                if (c == "\"") { t = ""; i++; while (i <= length(s) && substr(s, i, 1) != "\"") { t = t substr(s, i, 1); i++ }
-                                 if (i > length(s)) return -1; i++; T[++n] = t; continue }
-                t = ""; while (i <= length(s) && substr(s, i, 1) != " " && substr(s, i, 1) != "\t") { t = t substr(s, i, 1); i++ }
-                if (t ~ /^(2>|>|;|\||&)/) break
-                T[++n] = t
-            }
-            return n
-        }
-        (p = index($0, "/delsnaps.sh ")) > 0 {
-            n = tok(substr($0, p + 13)); if (n < 0) next
-            rec = 0; skip = 0; i = 1; port = 22; kh = ""; key = ""; ci = ""; xo = ""; lbl = ""
-            while (i <= n && T[i] ~ /^-/) {
-                o = T[i]; v = ""
-                if (o ~ /^-[pkcKOPL]$/) { i++; v = T[i]; o = substr(o, 1, 2) }
-                else if (o ~ /^-[pkcKOPL]./) { v = substr(o, 3); o = substr(o, 1, 2) }
-                if (o == "-R" || o == "--recursive") rec = 1
-                else if (o == "-B" || o == "-n") skip = 1
-                else if (o == "-p") port = v
-                else if (o == "-k") kh = v
-                else if (o == "-c") ci = v
-                else if (o == "-K") key = v
-                else if (o == "-O") xo = xo "\037-o\037" v
-                else if (o == "-L") lbl = v
-                i++
-            }
-            if (skip || i > n) next
-            so = ""
-            if (key != "") so = so "\037-o\037IdentitiesOnly=yes\037-i\037" key
-            so = so xo
-            if (kh != "") so = so "\037-o\037StrictHostKeyChecking=yes\037-o\037UserKnownHostsFile=" kh
-            else so = so "\037-o\037StrictHostKeyChecking=accept-new"
-            so = so "\037-p\037" port
-            if (ci != "") so = so "\037-c\037" ci
-            so = substr(so "\037-o\037BatchMode=yes\037-o\037ConnectTimeout=30", 2)
-            m = split(T[i], a, ",")
-            for (k = 1; k <= m; k++) {
-                if (a[k] == "") continue
-                # Jak delsnaps.sh: zdalny tylko wtedy, gdy przed pierwszym ":" nie ma "/".
-                c = index(a[k], ":")
-                if (c == 0 || index(substr(a[k], 1, c - 1), "/") > 0) { print a[k] "\t" rec "\t\t\t"; continue }
-                uh = substr(a[k], 1, c - 1); if (uh !~ /@/) uh = "root@" uh
-                print substr(a[k], c + 1) "\t" rec "\t" uh "\t" so "\t" lbl
-            }
-        }' "$1"
-}
-# A9, krok 1a: lista zadań (gen-cron.sh --job-list) obok odczytu linii, z tego samego renderu.
-# Tylko do wglądu: strażnik dalej pilnuje tego, co z linii. Kod 0 zgodne, 3 różnice, 1 błąd odczytu.
-if [ "$MODE" = compare ]; then
-    _jl="$(dirname "$GENCRON")/lib-joblist.sh"
-    trusted_path "$_jl" || { echo "nie ufam $_jl (nie ma go, właściciel inny niż root albo zapisywalny dla grupy/innych)"; exit 1; }
-    . "$_jl"
-    CMPRC=0
-    render_managed || exit 1
-    exit "$CMPRC"
-fi
 if [ -n "$MODE" ]; then
     : > "$WORK/roots"     # czasowniki bazy (#A5) nie oceniają datasetów
 elif ! roots > "$WORK/roots" 2> "$WORK/roots.err"; then
-    err "odczyt configów: $(head -1 "$WORK/roots.err")"
+    while IFS= read -r _e; do err "odczyt configów: $_e"; done < "$WORK/roots.err"
+    [ -s "$WORK/roots.err" ] || err "odczyt configów: nieudany, bez podanego powodu (pełny $WORK?)"
 fi
 
 # zfs tu albo, gdy UH jest ustawione, na źródle przez ssh z opcjami SSHO (U172). Nazwy ZFS

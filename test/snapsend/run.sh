@@ -2957,13 +2957,14 @@ check "A-W4 pull -t: exact target '/$POOL/aw4t/' -- the copy is $POOL/aw4t" "s1"
 # --- A7 part 1 (#D14): the growth guard's list of changed files, on real ZFS -----------------
 # The whole guard on a mounted file dataset: three quiet pairs, then 8 MiB of random data with
 # files made, changed, removed and renamed; names with a space, a Polish letter and a newline, a
-# mountpoint with a space. Replaced: gen-cron.sh (one retention line) and mail.
+# mountpoint with a space. The config and gen-cron.sh are real; only mail is replaced.
 A7D="$TMPD/a7"; A7M="$A7D/m p"; A7S="$POOL/a7"; mkdir -p "$A7D/bin" "$A7D/conf"; : > "$A7D/conf/jobs.h.conf"; : > "$A7D/bin/lib-cron.sh"
 zfs create -o compression=lz4 -o mountpoint="$A7M" "$A7S" || exit 1
 # A8: a VM disk in the same run; test/ntfs-fixture.py writes its NTFS records before the last snapshot.
 A8S="$POOL/a8/vm-7-disk-0"; zfs create "$POOL/a8" && zfs create -s -o compression=lz4 -V 64M "$A8S" || exit 1
 for a7n in $(seq 50); do [ -b "/dev/zvol/$A8S" ] && break; sleep 0.1; done
-printf '#!/bin/bash\necho "# BEGIN zfs-backup-managed"\necho "1 * * * * /r/zfs-job.sh \\"h prune\\" --log=/l --notify=/n --detail=8 -- /r/delsnaps.sh -L x \\"%s\\" \\"s\\" -H24"\necho "# END zfs-backup-managed"\n' "$A7S,$A8S" > "$A7D/bin/gencron"
+printf '#!/bin/bash\nexec bash "%s/gen-cron.sh" "$@"\n' "$REPO" > "$A7D/bin/gencron"; cp "$REPO/lib-joblist.sh" "$A7D/bin/"; chmod 644 "$A7D/bin/lib-joblist.sh"
+printf '[defaults]\nhost_label = h\n[template:t]\nprune_schedule = 1 * * * *\npattern = s\nretain = -H24\n[prune:%s]\nuse_template = t\n' "$A7S,$A8S" > "$A7D/conf/jobs.h.conf"
 printf '#!/bin/bash\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/mail"\n' "$A7D" > "$A7D/bin/notify"
 chmod 755 "$A7D/bin/gencron" "$A7D/bin/notify"; printf '[growth]\nalert = on\n' > "$A7D/settings.ini"
 mkdir -p "$A7M/Dział/sub dir" "$A7M/x"

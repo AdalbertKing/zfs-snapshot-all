@@ -3864,14 +3864,20 @@ rm -rf "$gs_dir"
 # ---------------------------------------------------------------------------
 gw_dir=$(mktemp -d); mkdir -p "$gw_dir/bin" "$gw_dir/cron" "$gw_dir/state" "$gw_dir/conf"
 cp "$HS/growth-guard.sh" "$gw_dir/guard.sh"; cp "$HS/alert-env.sh" "$gw_dir/alert-env.sh"
+cp "$REPO/lib-joblist.sh" "$REPO/test/growth-lines.awk" "$gw_dir/bin/"; chmod 644 "$gw_dir/bin/lib-joblist.sh"
 : > "$gw_dir/conf/jobs.h.conf"; : > "$gw_dir/bin/lib-cron.sh"
-# Atrapa gen-cron (jak przy capacity-guard): "renderuje" config hosta h = blok z cron/root.
+# Atrapa gen-cron: lista zadań (--job-list) z linii retencji bloku z cron/root, czytanych przez
+# growth-lines.awk. GW_MUT psuje gotową listę, GW_REAL to prawdziwy generator.
 # Inne pliki w cron/ to crontaby innych kont -- strażnik ich nie czyta (REV-20261021-158 F2).
 cat > "$gw_dir/bin/gencron" <<'GC'
 #!/bin/bash
 [ -n "${GW_GENCRON_FAIL:-}" ] && { echo "config zepsuty" >&2; exit 2; }
-[ "$1" = -c ] && [ "${2##*/}" = jobs.h.conf ] || exit 2
-awk '/^# BEGIN zfs-backup-managed/ { on = 1 } on { print } /^# END zfs-backup-managed/ { on = 0 }' "$GW_DIR/cron/root"
+l="${3#--job-list=}"; [ "$3" != "$l" ] || { echo "no --job-list" >&2; exit 2; }
+[ -z "${GW_REAL:-}" ] || exec bash "$GW_REAL" "$@"
+[ "$1" = -c ] && [ "${2##*/}" = jobs.h.conf ] || { echo "config zepsuty" >&2; exit 2; }
+awk '/^# BEGIN zfs-backup-managed/ { on = 1 } on { print } /^# END zfs-backup-managed/ { on = 0 }' "$GW_DIR/cron/root" \
+    | awk -v list=1 -v config="$2" -v account="$(id -un)" -f "${0%/*}/growth-lines.awk" > "$l" || exit 2
+[ -z "${GW_MUT:-}" ] || sed -i "$GW_MUT" "$l"
 GC
 cat > "$gw_dir/bin/zfs" <<'ST'
 #!/bin/bash
@@ -4157,6 +4163,37 @@ if [ "$gw_rc" -eq 1 ] && grep -q "nie ufam $gw_dir/bin/gencron" "$gw_dir/mail" &
 else
     bad "growth-guard: zaufanie gen-cron" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null)"
 fi
+# A9 (2027-01-01): the guard works from the job list. What cannot be read is said and alarms; the
+# rest is still watched, and nothing is guessed.
+gw_list() {   # <case> <ERE in the fault mail> <tank/d still judged: yes|no> [env...]
+    local c="$1" p="$2" j="$3" s=no; shift 3
+    gw_data 2000 2000; ( [ "$#" -eq 0 ] || export "$@"; gw_run on ); gw_rc=$?
+    grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail" 2>/dev/null && s=yes
+    if [ "$gw_rc" -eq 1 ] && grep -q 'NIE działa w całości' "$gw_dir/mail" && grep -qE -- "$p" "$gw_dir/mail" && [ "$s" = "$j" ]; then ok "growth-guard A9: $c"
+    else bad "growth-guard A9: $c" "rc=$gw_rc judged=$s" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -12)"; fi
+}
+gw_list "a list cut before its end is not used" 'jobs.h.conf: lista zadań .*ucięta' no GW_MUT='$d'
+gw_list "a list with a retention line lost is not used" 'linia R2 bez rekordu' no GW_MUT='/^prune\tline=R2/d; s/records=2/records=1/'
+gw_list "a list of another config is not used" 'innego configu' no GW_MUT='1s,config=,config=/other,'
+gw_list "a retention job the generator cannot describe is named, the others are judged" 'linia R2: option -Y .*nie jest pilnowany' yes \
+    GW_MUT='s/^prune\tline=R2.*/unknown\tline=R2\tord=1\/1\treason=option -Y/'
+if ! grep -q 'tank/off' "$gw_dir/calls"; then ok "growth-guard A9: ...and no zfs is asked about it"; else bad "growth-guard A9: unknown job" "$(grep tank/off "$gw_dir/calls")"; fi
+gw_data 2000 2000; GW_MUT='s/^#end\tjobs=0/#end\tjobs=1/; s/records=2/records=3/; 1s/$/\nunknown\tline=J1\tord=1\/1\treason=a copy/' gw_run on; gw_rc=$?
+if grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail" && ! grep -q 'NIE działa' "$gw_dir/mail"; then ok "growth-guard A9: a copy the generator cannot describe is not this guard's matter"
+else bad "growth-guard A9: unknown copy" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out")"; fi
+: > "$gw_dir/conf/jobs.h.zly.conf"
+gw_list "one config that does not render does not stop the other" 'gen-cron .*jobs.h.zly.conf' yes GW_X=1
+rm -f "$gw_dir/conf/jobs.h.zly.conf"
+chmod o+w "$gw_dir/bin/lib-joblist.sh"
+gw_list "the list reader writable for others is not trusted" "nie ufam .*lib-joblist.sh" no GW_X=1
+mv "$gw_dir/bin/lib-joblist.sh" "$gw_dir/bin/x"
+gw_list "no list reader beside the generator: said" "nie ufam .*lib-joblist.sh" no GW_X=1
+mv "$gw_dir/bin/x" "$gw_dir/bin/lib-joblist.sh"; chmod o-w "$gw_dir/bin/lib-joblist.sh"
+# The real generator and a real config.
+printf '[defaults]\nhost_label = h\n[template:t]\nprune_schedule = 5 1 * * *\npattern = automated_daily\nretain = -D7\n[prune:tank/d]\nuse_template = t\n' > "$gw_dir/conf/jobs.h.conf"
+gw_data 2000 2000; GW_REAL="$REPO/gen-cron.sh" gw_run on; gw_rc=$?; : > "$gw_dir/conf/jobs.h.conf"
+if [ "$gw_rc" -eq 1 ] && grep -q 'tank/d: przyrost 2000 MiB' "$gw_dir/mail" && ! grep -q 'NIE działa' "$gw_dir/mail" && ! grep -q 'tank/off' "$gw_dir/calls"; then ok "growth-guard A9: with the real generator, the config's dataset is judged and no other"
+else bad "growth-guard A9: real generator" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" 2>/dev/null | head -12)"; fi
 # U173 (2026-11-09): zrodlo bez configu (migawki i retencje robi mu kolektor) -- strażnik nie
 # ma tu nic do pilnowania: kod 0, bez maila (wczesniej co godzine "strażnik nie dziala").
 mkdir -p "$gw_dir/pusty"

@@ -558,7 +558,7 @@ Usage: gen-cron.sh [-c CONFIG] [--install] [-V]
                        result can be diffed before it is installed. One-off
                        migration, not a routine mode.
   --job-list=FILE      Also write what each job line does, as data, into FILE; the
-                       block is unchanged. Read by the guards' --compare only.
+                       block is unchanged. The growth guard works from it.
 
 Section types (header split on first ':'):
   [defaults]              host_label, optional dst

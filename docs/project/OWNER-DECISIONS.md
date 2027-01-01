@@ -1326,3 +1326,7 @@ Słowa właściciela 31.12: zgoda na wskazany serwer (nazwa firmy pominięta), �
 ## 2026-12-31 -- wydanie 1.0.88 (REV-20261231-B53)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę 31.12 („Tak, zacznij oba”). APPROVED na `main`: B53 runda 2 (#1883). Wydanie niesie sprawdzanie miejsca na dyskach o 06:30, przed poranną pocztą, i ponowienie odczytu listy migawek, gdy połączenie padło, zanim cokolwiek przeczytano; kasowania nie ponawia. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2027-01-01 -- strażnik przyrostu czyta wspólną listę zadań (A9)
+
+Właściciel: „Ruszaj więc ze straznikiem przyrostu." (po wyjaśnieniu, że długi opis replik w generatorze może zniknąć dopiero, gdy strażnicy czytają listę). Implementer rozumie to jako zgodę na strażnika przyrostu w projekcie A9. Nie obejmuje strażnika pojemności (kroki 1b i 1c), defragmentacji jako znanej przyczyny (A6), #P13 ani #D14 część 2.
