@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.89] — 2027-01-01
+
 - The growth guard takes the datasets it watches from the job list (`gen-cron.sh --job-list`), no longer from the text of
   the crontab lines. One config that cannot be read still alarms, but the others are watched now; it used to stop the
   whole guard. The target of a replica that keeps its own history is no longer watched as if it were a source.
