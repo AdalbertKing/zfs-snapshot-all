@@ -769,9 +769,12 @@ if [ -n "$MODE" ]; then ( known_cmd "$@" ); exit $?; fi
 # Only markers of EARLIER runs count as a wait ($WORK/defer0, copied before the loop): one source
 # pair can be judged twice in a run, as the source's dataset and as its replica here (same GUIDs).
 declare -A SV_FILE=() SV_ERR=()
-# The source's own file, at its fixed place (GROWTH_VERDICTS_FILE in zfs-backup.sh); this host's
-# ZFS_GROWTH_VERDICTS says nothing about it.
-SRC_VERDICTS=/var/lib/zfs-growth-verdicts/verdicts.tsv
+# The source's own file, at its fixed place; this host's ZFS_GROWTH_VERDICTS says nothing about it.
+# The source's file is read only when it and its directory are root's alone (not a link, no write for
+# group or others): else a non-root account of the source could write a verdict that silences an alarm
+# (REV-20261223-B43 N1). The command runs on the source, in the account's shell, no root needed.
+# The same line stands in zfs-backup.sh (the zfsbackup suite compares them).
+GROWTH_VERDICTS_READ='f=/var/lib/zfs-growth-verdicts/verdicts.tsv; x=$(find "${f%/*}" "$f" -maxdepth 0 \( ! -uid 0 -o -perm /022 -o -type l \) -print -quit) || exit 1; [ -z "$x" ] || { echo "nie ufam $x: prawo zapisu ma tam nie tylko root" >&2; exit 1; }; cat -- "$f"'
 src_verdict() {
     local dsn="$1" pg="$2" g="$3" L="$4" dlr="$5" t1="$6" uh="${7:-}" k f x r st ran cap mn ids p
     SV_WHY=""; SV_NOTE=""
@@ -780,7 +783,7 @@ src_verdict() {
     if [ -z "${SV_FILE[$k]+x}" ]; then
         f="$WORK/sv.${#SV_FILE[@]}"; SV_FILE[$k]="$f"; SV_ERR[$k]=""; : > "$f"
         if [ -n "$uh" ]; then
-            if ! timeout 120 ssh -n "${SSHO[@]}" "$uh" "cat -- '$SRC_VERDICTS'" > "$f" 2> "$WORK/sv.err"; then
+            if ! timeout 120 ssh -n "${SSHO[@]}" "$uh" "$GROWTH_VERDICTS_READ" > "$f" 2> "$WORK/sv.err"; then
                 x="$(grep -v '^[[:space:]]*$' "$WORK/sv.err" | tail -1 | tr -c '[:print:]' ' ' | cut -c1-200)"
                 SV_ERR[$k]="${x:-źródło $uh nie odpowiedziało}"
             fi

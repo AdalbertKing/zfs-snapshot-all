@@ -5019,20 +5019,30 @@ fi
 # #A6 (owner 2026-12-23): a relation "snapshots on the source only" (U172). The hot pair of a VM
 # disk ON the source asks that source's verdicts over ssh with the options of the relation's line,
 # under the B30 rules. The stub ssh answers exactly two kinds of command: zfs (evaluated) and the
-# cat of the source's file (GW_CAT: fail255, partial, empty); anything else fails.
+# read of the source's file (GW_CAT: fail255, partial, empty); anything else fails. That command runs as
+# written, on a copy in $GW_DIR/svd: only the path and root's uid are put to this test's (GW_SVD spoils it).
 cat > "$gw_dir/bin/ssh" <<'SS'
 #!/bin/bash
 printf '%s\n' "$*" >> "$GW_DIR/ssh"
 c="${@: -1}"
 case "$c" in
     "zfs "*) eval "$c" ;;
-    "cat -- '/var/lib/zfs-growth-verdicts/verdicts.tsv'")
+    "f=/var/lib/zfs-growth-verdicts/verdicts.tsv; "*)
+        rm -rf "$GW_DIR/svd"; mkdir -m 0755 "$GW_DIR/svd"; f="$GW_DIR/svd/verdicts.tsv"; u="$(id -u)"
+        [ ! -e "$GW_DIR/vsrc" ] || { cp "$GW_DIR/vsrc" "$f"; chmod 0644 "$f"; }
+        case "${GW_SVD:-}" in
+            file-group) chmod 0664 "$f" ;;
+            dir-others) chmod 0757 "$GW_DIR/svd" ;;
+            link)       mv "$f" "$f.real"; ln -s "$f.real" "$f" ;;
+            owner)      u=$((u + 1)) ;;
+        esac
+        c="${c/\/var\/lib\/zfs-growth-verdicts\/verdicts.tsv/$f}"; c="${c/-uid 0/-uid $u}"
         case "${GW_CAT:-}" in
             fail255) echo "ssh: connect to host pve0 port 2222: Connection timed out" >&2; exit 255 ;;
             partial) cat "$GW_DIR/vsrc"; echo "client_loop: send disconnect: Broken pipe" >&2; exit 255 ;;
             empty)   exit 0 ;;
         esac
-        cat "$GW_DIR/vsrc" ;;
+        bash -c "$c" ;;
     *) echo "stub ssh: unexpected command: $c" >&2; exit 99 ;;
 esac
 SS
@@ -5064,8 +5074,8 @@ gw_a6
 if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] \
    && grep -q "znana przyczyna, bez alarmu: $GW_A6 (relacja rel1): przyrost 2000 MiB.*win-update -- werdykt źródła" "$gw_dir/out" \
    && grep -q "$GW_A6.*werdykt źródła" "$gw_dir/state/known" && grep -qx 7005 "$gw_dir/state/seen" \
-   && [ "$(grep -c " zfsbackup-pve1@pve0 cat -- '/var/lib/zfs-growth-verdicts/verdicts.tsv'\$" "$gw_dir/ssh")" -eq 1 ] \
-   && grep -q -- "-o IdentitiesOnly=yes -i /k/id -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/k/kh -p 2222 .*BatchMode=yes.* zfsbackup-pve1@pve0 cat -- " "$gw_dir/ssh" \
+   && [ "$(grep -c " zfsbackup-pve1@pve0 f=/var/lib/zfs-growth-verdicts/verdicts.tsv; " "$gw_dir/ssh")" -eq 1 ] \
+   && grep -q -- "-o IdentitiesOnly=yes -i /k/id -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/k/kh -p 2222 .*BatchMode=yes.* zfsbackup-pve1@pve0 f=/var/lib/" "$gw_dir/ssh" \
    && [ ! -s "$gw_dir/zbcalls" ] && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
     ok "growth-guard #A6: the source proved win-update for its own VM disk -- no mail, a log line, state/known, seen; one cat with the relation's key, known_hosts and port, no guest here"
 else
@@ -5086,7 +5096,14 @@ gw_a6_alarm "ssh fails" 'brak werdyktu źródła: ssh: connect to host pve0 port
 gw_a6_alarm "the whole file came, but ssh ended with 255" 'brak werdyktu źródła: client_loop: send disconnect: Broken pipe' GW_CAT=partial
 gw_a6_alarm "an empty answer with rc 0" 'brak werdyktu źródła: zły plik werdyktów źródła' GW_CAT=empty
 rm -f "$gw_dir/vsrc"
-gw_a6_alarm "the source has no file" 'brak werdyktu źródła: cat: .*No such file'
+gw_a6_alarm "the source has no file" 'brak werdyktu źródła: find: .*No such file'
+# B43 N1: a good verdict in a file (or its directory) that not root alone may write proves nothing.
+gw_vs 20000 "$GW_VS" "$GW_VK"
+gw_a6_alarm "the source's file is writable by its group" 'brak werdyktu źródła: nie ufam .*/svd/verdicts.tsv: prawo zapisu ma tam nie tylko root' GW_SVD=file-group
+gw_a6_alarm "the source's directory is writable by others" 'brak werdyktu źródła: nie ufam .*/svd: prawo zapisu ma tam nie tylko root' GW_SVD=dir-others
+gw_a6_alarm "the source's file is a link" 'brak werdyktu źródła: nie ufam .*/svd/verdicts.tsv: ' GW_SVD=link
+gw_a6_alarm "the source's file is not root's" 'brak werdyktu źródła: nie ufam .*/svd: ' GW_SVD=owner
+rm -f "$gw_dir/vsrc"
 # REV-20261223-B43 F1: a number outside its form or range makes the file bad: the alarm goes out,
 # nothing is known or waits, and the dataset after it (the guard takes them sorted by name, so
 # tank/zshare, not tank/share) is still judged. A cap of 23 digits broke off the loop over the
