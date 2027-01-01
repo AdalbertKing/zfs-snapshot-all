@@ -47,7 +47,7 @@ Owner accepts the residual.
 
 - Neither A nor B: nothing is withheld, and nothing is reported apart from an alarm. The alarm of a local Windows VM's
   disk quotes the 258 events since the start of the pair and the state and last start of `ScheduledDefrag`. Not asked: a
-  VM on a remote source, `--plan`, `diagnose`.
+  VM on a remote source, `--plan`, `--diagnose`.
 - Measured on a Windows 10 (PL), 2027-01-01: the text of event 258 names the operation ("defragmentacja" or
   "ograniczenie ponowne") and the volume, one event for each volume and operation. That answers M3 for the event there. M1 is
   open: a text in the guest's language is no language-independent mark. M2 was not measured.
