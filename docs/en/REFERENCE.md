@@ -1598,6 +1598,10 @@ appear twice (two volumes, a disk image or a shadow copy inside the guest) or be
 not seen, and a file whose folder is not described in the changed blocks is not counted in the
 places (when only a higher folder is missing: `.../folder`). A Linux disk, BitLocker, an encrypted copy without its key: `lista zmian: brak (...)` with the reason.
 
+For a running Windows VM of this host the mail also quotes what Windows recorded about defragmentation since the
+start of the pair: the time and text of each finished run (up to five), and the state and last start of the `ScheduledDefrag`
+task. It is information only. The alarm goes out whatever the answer, because encryption can run at the same time.
+
 Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout and changed by
 a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (written by `growth-known add`, below). Before it alarms on a local zvol `vm-<id>-disk-<n>` that is a disk of a Windows VM

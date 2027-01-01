@@ -4324,12 +4324,15 @@ fi
 # stub; its JSON is the shape measured on PVE (exitcode, exited, out-data).
 cat > "$gw_dir/bin/qm" <<'QM'
 #!/bin/bash
-echo "qm $*" >> "$GW_DIR/qmcalls"
+# The defragmentation note (A6) asks a fixed question beside any alarm: kept apart from the causes' queries.
+case "$*" in *ScheduledDefrag*) echo "qm $*" >> "$GW_DIR/dfcalls" ;; *) echo "qm $*" >> "$GW_DIR/qmcalls" ;; esac
 case "$1" in
     status) echo "status: ${GW_QM_STATUS:-running}" ;;
     config) echo "ostype: ${GW_QM_OS:-win10}"; echo "ide2: none,media=cdrom"
             echo "scsi0: ${GW_QM_STORE:-local-zfs}:vm-105-disk-0,size=32G" ;;
     guest)  [ -n "${GW_QM_NOAGENT:-}" ] && { echo "QEMU guest agent is not running" >&2; exit 255; }
+            case "$*" in *ScheduledDefrag*)
+                printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "%s"\n}\n' "${GW_QM_DEFRAG:-Z}"; exit 0 ;; esac
             case "$*" in *Group-Object*)
                 printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "EV|System|Microsoft-Windows-WindowsUpdateClient, 19|4\\r\\nEV|Application|Foo, 1|2\\r\\n"\n}\n'; exit 0 ;; esac
             # B28 F1: GW_QM_RAW replaces the whole answer; GW_QM_EXIT the guest's exitcode;
@@ -4361,7 +4364,7 @@ cp "$gw_dir/cron/root" "$gw_dir/cron/root.a5"; cp "$gw_dir/ds" "$gw_dir/ds.a5"
 printf 'tank/vm-105-disk-0\tlz4\ntank/d\tlz4\n' > "$gw_dir/ds"
 printf '# c\nwin-update\twin-event\tSystem|Microsoft-Windows-WindowsUpdateClient|19,43,44\t4096\taktualizacja Windows\n' > "$gw_dir/known.tsv"
 gw_a5() {   # [env...] -- one guard run on both datasets; qmcalls fresh
-    rm -f "$gw_dir/qmcalls"
+    rm -f "$gw_dir/qmcalls" "$gw_dir/dfcalls"
     ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}"; GW_DSS="tank/vm-105-disk-0 tank/d"; gw_data 2000 2000
       # GW_LR=<MiB>: a 4th column, logicalreferenced 10000 MiB, +GW_LR on the last snapshot (#52)
       if [ -n "${GW_LR:-}" ]; then
@@ -4469,7 +4472,7 @@ gw_a5_alarm "no file" 'brak pliku' GW_KNOWN="$gw_dir/nie-ma.tsv"
 # A namesake: VM 105 here has its own vm-105-disk-0 on another storage (a collector holding
 # the replica of a source's VM 105) -- nothing is asked of that VM.
 gw_a5_alarm "a namesake zvol, not this VM's disk" 'tank/vm-105-disk-0 to nie dysk VM 105 na tym hoście' GW_QM_STORE=other
-if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then ok "growth-guard #A5: a namesake runs nothing in that VM"
+if ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null && [ ! -e "$gw_dir/dfcalls" ]; then ok "growth-guard #A5: a namesake runs nothing in that VM"
 else bad "growth-guard #A5: namesake ran in the guest" "$(cat "$gw_dir/qmcalls")"; fi
 printf 'win-update\twin-event\tSystem|x;rm -rf /|19\t4096\tx\n' > "$gw_dir/known-bad.tsv"
 gw_a5_alarm "a line with a shell character" "zła linia 'win-update'" GW_KNOWN="$gw_dir/known-bad.tsv"
@@ -4496,7 +4499,7 @@ fi
 # entry only; diagnose changes nothing. GW_LOCAL is the local file (conf dir: trusted).
 GW_LOCAL="$gw_dir/conf/growth-known.local.tsv"; rm -f "$GW_LOCAL"
 gw_v() {   # <args...> -> rc in gw_rc, output in $gw_dir/out
-    rm -f "$gw_dir/qmcalls"
+    rm -f "$gw_dir/qmcalls" "$gw_dir/dfcalls"
     ( export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}" ZFS_GROWTH_KNOWN_LOCAL="$GW_LOCAL"; gw_run on "$@" ); gw_rc=$?
 }
 gw_v --known-add defender-def --event='Microsoft-Windows-Windows Defender/Operational|Microsoft-Windows-Windows Defender|2000' --cap=2048 --why='definicje Defendera'
@@ -4772,6 +4775,28 @@ for gw_p in "C:\\x');Remove-Item y;('" 'C:\a$b' 'C:\a[1]' 'Program Files\Microso
         bad "growth-guard #260 win-dir: bad path reached the guest ($gw_p)" "$(cat "$gw_dir/qmcalls")"
     fi
 done
+# A6 (owner 2027-01-01): the alarm of a Windows disk quotes what Windows wrote about defragmentation.
+# Information only: whatever the answer, the alarm goes out. The query ran on a real Windows 10 by hand.
+gw_df() {   # <case> <ERE expected in the mail> <guest's lines, \n as written> [env...]
+    local c="$1" p="$2" d="$3"; shift 3
+    gw_a5 GW_QM_N=0 GW_QM_DEFRAG="$d" "$@"
+    if [ "$gw_rc" -eq 1 ] && grep -q '^  tank/vm-105-disk-0: przyrost 2000 MiB' "$gw_dir/mail" && grep -qE -- "$p" "$gw_dir/mail" && [ ! -s "$gw_dir/state/known" ]; then ok "growth-guard A6: $c"
+    else bad "growth-guard A6: $c" "rc=$gw_rc" "$(head -c 3000 "$gw_dir/mail" 2>/dev/null)" "$(grep -c Defrag "$gw_dir/dfcalls")"; fi
+}
+gw_dfe="$(printf 'Optymalizator ukończył pracę (defragmentacja): dane (D:)\r\n\001' | base64 | tr -d '\n')"
+gw_dfp='  tank/vm-105-disk-0@s5: defragmentacja w Windows \(VM 105; tylko informacja, nie wyklucza szyfrowania\): '
+gw_df "a finished run is quoted with its time, and the task's state beside it" \
+    "^$gw_dfp$(date -d @1798817369 '+%Y-%m-%d %H:%M') „Optymalizator ukończył pracę \(defragmentacja\): dane \(D:\) ?”; zadanie ScheduledDefrag: włączone, ostatni start $(date -d @1798810000 '+%Y-%m-%d %H:%M')\$" \
+    "T|Ready|1798810000\\r\\nE|1798817369|$gw_dfe\\r\\nZ\\r\\n"
+if grep 'ScheduledDefrag' "$gw_dir/dfcalls" | grep -q "FromUnixTimeSeconds(14400).*Id=258;StartTime=" && ! grep 'guest exec' "$gw_dir/dfcalls" | grep -q '"'; then ok "growth-guard A6: asked from the start of the pair, no double quote in the query"
+else bad "growth-guard A6: query" "$(grep Defrag "$gw_dir/dfcalls")"; fi
+gw_df "a run in progress shows in the task's state" "^${gw_dfp}brak zapisu o zakończeniu od początku pary; zadanie ScheduledDefrag: działa teraz, ostatni start" "T|Running|1798810000\\r\\nZ\\r\\n"
+gw_df "a switched-off task, never started" "^${gw_dfp}brak zapisu .*; zadanie ScheduledDefrag: wyłączone\$" "T|Disabled|0\\r\\nZ\\r\\n"
+gw_df "no task in the guest" "zadanie ScheduledDefrag: stan nieznany\$" "Z\\r\\n"
+gw_df "an answer cut before its end is not used" "@s5: defragmentacja: nie sprawdzono \(VM 105: odpowiedź niepełna\)\$" "T|Ready|1798810000\\r\\n"
+gw_df "the guest agent does not answer -- said, and the alarm goes out" "@s5: defragmentacja: nie sprawdzono \(VM 105: QEMU guest agent is not running" "Z" GW_QM_NOAGENT=1
+gw_df "the list of changed files still follows it" "^  tank/vm-105-disk-0@s5: lista zmian" "Z\\r\\n"
+if ! grep -q 'tank/d@s5: defragmentacja' "$gw_dir/mail"; then ok "growth-guard A6: a dataset that is no VM disk gets no such line"; else bad "growth-guard A6: tank/d" "$(grep defrag "$gw_dir/mail")"; fi
 # Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;
 # in-place encryption rewrites (#52). 40%: +1000 MiB of 2000 (50%) proves; +0 or unmeasured
 # does not, and then the guest is not even asked.
@@ -4821,7 +4846,7 @@ rm -f "$GW_LOCAL"
 # the end snapshot: one run's wait, then the alarm.
 gw_now=$(date +%s); mkdir -p "$gw_dir/noconf"
 gw_src() {   # [env...] -- one source run: zvol of VM 105 (s0..s5, the last 5 hours, s4->s5 2000 MiB)
-    rm -f "$gw_dir/qmcalls"
+    rm -f "$gw_dir/qmcalls" "$gw_dir/dfcalls"
     ( [ "$#" -eq 0 ] || export "$@"; export ZFS_GROWTH_KNOWN="${GW_KNOWN:-$gw_dir/known.tsv}" GW_ZVOLS="tank/vm-105-disk-0 tank/data"
       : > "$gw_dir/snaps"; : > "$gw_dir/sizes"
       for i in 0 1 2 3 4 5; do printf 'tank/vm-105-disk-0@s%s\t%s\t%s\n' "$i" "$((7000 + i))" "$((gw_now - (5 - i) * 3600))" >> "$gw_dir/snaps"; done

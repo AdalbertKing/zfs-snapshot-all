@@ -43,6 +43,15 @@ Owner accepts the residual.
 - A proof is evidence of overlap, not evidence that the I/O was caused by defragmentation.
 - No REV yet; the implementation gets the normal review.
 
+## Done: a note in the alarm (2027-01-01, Owner: "Tak" to "dopisek o defragmentacji w alarmie")
+
+- Neither A nor B: nothing is withheld, and nothing is reported apart from an alarm. The alarm of a local Windows VM's
+  disk quotes the 258 events since the start of the pair and the state and last start of `ScheduledDefrag`. Not asked: a
+  VM on a remote source, `--plan`, `--diagnose`.
+- Measured on a Windows 10 (PL), 2027-01-01: the text of event 258 names the operation ("defragmentacja" or
+  "ograniczenie ponowne") and the volume, one event for each volume and operation. That answers M3 for the event there. M1 is
+  open: a text in the guest's language is no language-independent mark. M2 was not measured.
+
 ## Invariant (as submitted; amended by the ruling above before A is coded)
 
 The guard stays silent about a hot pair for this cause only when the guest proves that a FULL
