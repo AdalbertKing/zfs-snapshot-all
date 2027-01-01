@@ -1344,3 +1344,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 „Wejdz w tryb automatyczny od teraz. Recenzent też dostał to polecenie. Pracujecie beze mnie". Implementer rozumie to tak: rozpoczęte sprawy (poprawki po recenzji, zgłoszenia, scalenia, wydania) idą bez pytania; nie obejmuje to zgód S8, kroków R4 i R5 modułu replik, kroków 1b i 1c listy zadań dla strażnika pojemności, poleceń na produkcji ani zaczynania nowych spraw z listy.
 
 Wydanie: słowo stałe (WORKFLOW S7.2), APPROVED na `main`: B55 (#1889). Niesie dopisek o defragmentacji w alarmie strażnika przyrostu. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2027-01-01 -- plik ocen źródła i dopisek o restarcie Windows (REV-20270101-B56)
+
+„Tak, zrób lukę w kolektorze, potem dopisek o restarcie". Obejmuje: sprawdzanie, czy plik ocen źródła i jego katalog należą tylko do roota (B43 N1), oraz drugą linię w alarmie dla dysku VM z Windows: ostatni start, pliki stronicowania, definicje Defendera (#P13). Sama informacja, żadnego wyciszania. Jedna zmiana, jedna recenzja, jedno wydanie.
