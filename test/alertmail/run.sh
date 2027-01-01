@@ -4330,6 +4330,8 @@ case "$1" in
     config) echo "ostype: ${GW_QM_OS:-win10}"; echo "ide2: none,media=cdrom"
             echo "scsi0: ${GW_QM_STORE:-local-zfs}:vm-105-disk-0,size=32G" ;;
     guest)  [ -n "${GW_QM_NOAGENT:-}" ] && { echo "QEMU guest agent is not running" >&2; exit 255; }
+            case "$*" in *ScheduledDefrag*)
+                printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "%s"\n}\n' "${GW_QM_DEFRAG:-Z}"; exit 0 ;; esac
             case "$*" in *Group-Object*)
                 printf '{\n   "exitcode" : 0,\n   "exited" : 1,\n   "out-data" : "EV|System|Microsoft-Windows-WindowsUpdateClient, 19|4\\r\\nEV|Application|Foo, 1|2\\r\\n"\n}\n'; exit 0 ;; esac
             # B28 F1: GW_QM_RAW replaces the whole answer; GW_QM_EXIT the guest's exitcode;
@@ -5148,6 +5150,28 @@ else
     bad "growth-guard #A6: file share" "rc=$gw_rc" "$(cat "$gw_dir/mail" "$gw_dir/out" "$gw_dir/ssh" 2>/dev/null | head -20)"
 fi
 unset GW_A6DS; mv "$gw_dir/bin/ssh" "$gw_dir/bin/ssh.a6" 2>/dev/null || rm -f "$gw_dir/bin/ssh"
+# A6 (owner 2027-01-01): the alarm of a Windows disk quotes what Windows wrote about defragmentation.
+# Information only: whatever the answer, the alarm goes out. The query ran on a real Windows 10 by hand.
+gw_df() {   # <case> <ERE expected in the mail> <guest's lines, \n as written> [env...]
+    local c="$1" p="$2" d="$3"; shift 3
+    gw_a5 GW_QM_N=0 GW_QM_DEFRAG="$d" "$@"
+    if [ "$gw_rc" -eq 1 ] && grep -q '^  tank/vm-105-disk-0: przyrost 2000 MiB' "$gw_dir/mail" && grep -qE -- "$p" "$gw_dir/mail" && [ ! -s "$gw_dir/state/known" ]; then ok "growth-guard A6: $c"
+    else bad "growth-guard A6: $c" "rc=$gw_rc" "$(head -c 3000 "$gw_dir/mail" 2>/dev/null)" "$(grep -c Defrag "$gw_dir/qmcalls")"; fi
+}
+gw_dfe="$(printf 'Optymalizator ukończył pracę (defragmentacja): dane (D:)\r\n\001' | base64 | tr -d '\n')"
+gw_dfp='  tank/vm-105-disk-0@s5: defragmentacja w Windows \(VM 105; tylko informacja, nie wyklucza szyfrowania\): '
+gw_df "a finished run is quoted with its time, and the task's state beside it" \
+    "^$gw_dfp$(date -d @1798817369 '+%Y-%m-%d %H:%M') „Optymalizator ukończył pracę \(defragmentacja\): dane \(D:\) ?”; zadanie ScheduledDefrag: włączone, ostatni start $(date -d @1798810000 '+%Y-%m-%d %H:%M')\$" \
+    "T|Ready|1798810000\\r\\nE|1798817369|$gw_dfe\\r\\nZ\\r\\n"
+if grep 'ScheduledDefrag' "$gw_dir/qmcalls" | grep -q "FromUnixTimeSeconds(14400).*Id=258;StartTime=" && ! grep 'guest exec' "$gw_dir/qmcalls" | grep -q '"'; then ok "growth-guard A6: asked from the start of the pair, no double quote in the query"
+else bad "growth-guard A6: query" "$(grep Defrag "$gw_dir/qmcalls")"; fi
+gw_df "a run in progress shows in the task's state" "^${gw_dfp}brak zapisu o zakończeniu od początku pary; zadanie ScheduledDefrag: działa teraz, ostatni start" "T|Running|1798810000\\r\\nZ\\r\\n"
+gw_df "a switched-off task, never started" "^${gw_dfp}brak zapisu .*; zadanie ScheduledDefrag: wyłączone\$" "T|Disabled|0\\r\\nZ\\r\\n"
+gw_df "no task in the guest" "zadanie ScheduledDefrag: stan nieznany\$" "Z\\r\\n"
+gw_df "an answer cut before its end is not used" "@s5: defragmentacja: nie sprawdzono \(VM 105: odpowiedź niepełna\)\$" "T|Ready|1798810000\\r\\n"
+gw_df "the guest agent does not answer -- said, and the alarm goes out" "@s5: defragmentacja: nie sprawdzono \(VM 105: QEMU guest agent is not running" "Z" GW_QM_NOAGENT=1
+gw_df "the list of changed files still follows it" "^  tank/vm-105-disk-0@s5: lista zmian" "Z\\r\\n"
+if ! grep -q 'tank/d@s5: defragmentacja' "$gw_dir/mail"; then ok "growth-guard A6: a dataset that is no VM disk gets no such line"; else bad "growth-guard A6: tank/d" "$(grep defrag "$gw_dir/mail")"; fi
 mv "$gw_dir/cron/root.a5" "$gw_dir/cron/root"; mv "$gw_dir/ds.a5" "$gw_dir/ds"; rm -f "$gw_dir/bin/qm"
 # A7 part 1 (#D14, owner 2026-12-23): the alarm of a file dataset says what changed (zfs diff of the
 # pair). Evidence only: whatever zfs diff does, each alarm goes out.

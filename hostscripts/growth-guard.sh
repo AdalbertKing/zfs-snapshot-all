@@ -360,8 +360,9 @@ vm_of() {
 # quotes: Windows takes double quotes off a command line, and -Command joins its arguments.
 #   qm's stdout goes to $WORK/kq.out as bytes, its stderr to $WORK/kq.err (note text only),
 #   the exit of timeout/qm to KQ_RC.
-guest_ps() {
-    timeout 150 qm guest exec "$1" --timeout 120 -- powershell.exe -NoProfile -NonInteractive -Command "$2" \
+guest_ps() {   # a third argument: the limit in seconds instead of 150
+    local s="${3:-150}"
+    timeout "$s" qm guest exec "$1" --timeout "$((s * 4 / 5))" -- powershell.exe -NoProfile -NonInteractive -Command "$2" \
         </dev/null >"$WORK/kq.out" 2>"$WORK/kq.err"
     KQ_RC=$?
 }
@@ -1039,6 +1040,29 @@ changes_vm() {   # <start snapshot> <end snapshot> <seconds> <t0> <t1>; UH and S
     printf '%s' "${why:+lista zmian NIEPEŁNA ($why); }w Windows szacunkowo, według zapisów NTFS z datą z tego czasu: nowe ok. $n, zmienione lub przemianowane ok. $c (przybliżenie: zapisy, foldery i rozszerzenia mogą się powtarzać albo brakować; treści i usuniętych nie sprawdzono)"
     printf '%s\n' "${top:+; najwięcej w: $top}${ext:+; rozszerzenia: $ext}${big:+; największe: $big}"
 }
+# A6 (owner 2027-01-01): what Windows wrote about defragmentation since the start of the pair, for a
+# VM disk of this host. Information beside the alarm, never a reason to withhold it: a retrim or an encryption
+# can run at the same time. Event 258 is written when a volume is done; its text, in the guest's
+# language, names the operation and the volume and is quoted as it is (measured on Windows 10). The
+# state and the last start of the ScheduledDefrag task speak for a run that has not ended yet.
+defrag_note() {   # <dataset> <t0> <t1> <seconds> -> one line of text, or nothing when it is no running Windows VM's disk
+    local k a b ev="" st="" end="" WORK="$WORK/df"
+    mkdir -p "$WORK" && vm_of "$1" || return 0
+    guest_ps "$KV_ID" "$(ps_window "$2" "$3")\$t=Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Defrag\\' -TaskName 'ScheduledDefrag' -ErrorAction SilentlyContinue;if(\$t){\$r=(\$t | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue).LastRunTime;\$u=0;if(\$r){\$u=([DateTimeOffset]\$r).ToUnixTimeSeconds()};Write-Output ('T|'+[string]\$t.State+'|'+\$u)};Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Microsoft-Windows-Defrag';Id=258;StartTime=\$s} -Oldest -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object {'E|'+([DateTimeOffset]\$_.TimeCreated).ToUnixTimeSeconds()+'|'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]\$_.Message))};Write-Output 'Z'" "$4"
+    guest_out data || { echo "defragmentacja: nie sprawdzono (VM $KV_ID: $(kq_note))"; return 0; }
+    while IFS='|' read -r k a b; do
+        case "$k" in
+            T) [[ "$a" =~ ^[A-Za-z]{1,20}$ && "$b" =~ ^[0-9]{1,10}$ ]] || continue
+               case "$a" in Ready) a="włączone" ;; Disabled) a="wyłączone" ;; Running) a="działa teraz" ;; esac
+               st="$a$([ "$b" -lt 1000000000 ] || date -d "@$b" '+, ostatni start %Y-%m-%d %H:%M')" ;;
+            E) [[ "$a" =~ ^[0-9]{1,10}$ && "$b" =~ ^[A-Za-z0-9+/=]{1,2000}$ ]] || continue
+               ev="$ev${ev:+, }$(date -d "@$a" '+%Y-%m-%d %H:%M') „$(printf '%s' "$b" | base64 -d 2>/dev/null | LC_ALL=C tr -s '\000-\037\177' ' ' | head -c 200)”" ;;
+            Z) end=1 ;;
+        esac
+    done <<< "$(printf '%s\n' "$KQ_DATA" | tr -d '\r')"
+    [ -n "$end" ] || { echo "defragmentacja: nie sprawdzono (VM $KV_ID: odpowiedź niepełna)"; return 0; }
+    echo "defragmentacja w Windows (VM $KV_ID; tylko informacja, nie wyklucza szyfrowania): ${ev:-brak zapisu o zakończeniu od początku pary}; zadanie ScheduledDefrag: ${st:-stan nieznany}"
+}
 changes_all() {
     local d a b t0 t1 uh so left n=0 all end=$((SECONDS + CHG_SECS)) x
     all="$(grep -c . "$WORK/al")"
@@ -1049,7 +1073,12 @@ changes_all() {
         [ "$uh" != - ] || uh=""
         use_src "$uh" "$so"
         if [ -n "$uh" ]; then x="$(changes_vm "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"
-        else x="$(changes_one "$d" "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"; fi
+        else
+            # first, and at most half of the run's time: a large pair's list can take all that is left
+            x="$([ "$left" -lt 10 ] || defrag_note "$d" "$t0" "$t1" "$((CHG_SECS / 2 < left ? CHG_SECS / 2 : left))" < /dev/null)"
+            [ -z "$x" ] || { printf '  %s: %s\n' "$b" "$x"; left=$((end - SECONDS)); [ "$left" -gt 0 ] || left=1; }
+            x="$(changes_one "$d" "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"
+        fi
         [ -z "$x" ] || printf '  %s: %s\n' "${uh:+$uh:}$b" "$x"
     done < "$WORK/al"
 }
