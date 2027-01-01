@@ -29,7 +29,7 @@ replica module (#1809, stage A1). Code follows only the Owner's word and the Rev
 - An `unknown` retention record alarms with its line and reason. Its dataset is not watched and no host is
   contacted for it; the rest of that config is. An `unknown` copy is not this guard's matter.
 - `growth-guard.sh --compare` is gone: there is no second reading in it. Its parser is `test/growth-lines.awk`,
-  held against the list on every fixture and mutation.
+  held against the list on every fixture, replica shape and growth mutation.
 - The prune of a replica's own target is no longer taken for a dataset to watch ("Found by the comparison").
 
 ## Problem (read in the code at `e3c8a804`, nothing was run)
