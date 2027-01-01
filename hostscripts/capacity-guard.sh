@@ -201,7 +201,7 @@ render_managed() {   # -> $WORK/managed; przy --compare każdy config osobno, od
         fi
         n=$((n + 1))
         if [ "$COMPARE" -eq 1 ]; then
-            managed_facts && joblist_compare "$c" "$WORK/facts" "$WORK/list" capacity || CMPRC=3
+            managed_facts && joblist_compare "$c" "$WORK/facts" "$WORK/list" || CMPRC=3
         fi
     done
     [ "$n" -gt 0 ] || { echo "brak configu $CONFDIR/jobs.$CONFHOST.conf ani jobs.$CONFHOST.<konto>.conf"; return 1; }

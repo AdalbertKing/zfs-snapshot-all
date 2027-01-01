@@ -20,6 +20,18 @@ replica module (#1809, stage A1). Code follows only the Owner's word and the Rev
   the replica's target for a dataset to watch (with several sources, the literal `usb/replica/$s`).
   The list does not. Not changed in 1a.
 
+## The growth guard works from the list (2027-01-01, Owner: "Ruszaj więc ze straznikiem przyrostu")
+
+- One step for this guard, without 1b's switch and second reading; asked of the Reviewer before the merge
+  (#1383, issuecomment-8289654643). It only alarms. The capacity guard is unchanged: 1b and 1c stay for it.
+- Each config is read on its own. A render that fails or a list that fails `joblist_check` alarms, and the
+  other configs are still watched; until now one bad config stopped the whole guard.
+- An `unknown` retention record alarms with its line and reason. Its dataset is not watched and no host is
+  contacted for it; the rest of that config is. An `unknown` copy is not this guard's matter.
+- `growth-guard.sh --compare` is gone: there is no second reading in it. Its parser is `test/growth-lines.awk`,
+  held against the list on every fixture and mutation.
+- The prune of a replica's own target is no longer taken for a dataset to watch ("Found by the comparison").
+
 ## Problem (read in the code at `e3c8a804`, nothing was run)
 
 - `capacity-guard.sh` (201-330) and `growth-guard.sh` (200-249) render the config to cron text with

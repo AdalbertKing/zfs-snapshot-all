@@ -247,8 +247,9 @@ else
 fi
 
 # ---- A9: the job list (--job-list) against what the guards read from the lines ----
-# Both guards run for real (--compare) on the real generator; only the trust root is a copy, so
-# that the owner and mode checks pass wherever the checkout lies.
+# The capacity guard runs for real (--compare) on the real generator; only the trust root is a copy,
+# so that the owner and mode checks pass wherever the checkout lies. The growth guard works from the
+# list; what it takes from it is held against the lines, read by its former parser (growth-lines.awk).
 A9="$(mktemp -d)"; mkdir -p "$A9/bin" "$A9/conf" "$A9/state"; chmod 755 "$A9" "$A9/bin" "$A9/conf"
 cp "$DIR/../lib-joblist.sh" "$A9/bin/"; : > "$A9/bin/lib-cron.sh"
 # A9_MUT: a sed script put on the finished list, as a generator that lost something would write it.
@@ -259,7 +260,19 @@ for a in "\$@"; do case "\$a" in --job-list=*) [ -z "\${A9_MUT:-}" ] || sed -i "
 exit \$rc
 GC
 chmod 644 "$A9/bin/"*
+a9_growth() (   # as the guard does: check the list, take its rows -- against the lines of the same render
+    . "$A9/bin/lib-joblist.sh"; rc=0
+    for c in "$A9/conf"/jobs.h.conf "$A9/conf"/jobs.h.*.conf; do
+        [ -e "$c" ] || continue
+        rm -f "$A9/gl"; bash "$A9/bin/gen-cron.sh" -c "$c" --job-list="$A9/gl" > "$A9/gb" 2>/dev/null
+        awk -f "$DIR/growth-lines.awk" "$A9/gb" > "$A9/gf"
+        if ! why="$(joblist_check "$A9/gl" "$c" "$(id -un)" unknown-ok)"; then echo "$c: $why"; rc=3; continue; fi
+        joblist_rows_growth "$A9/gl" > "$A9/gr"
+        if why="$(joblist_diff "$A9/gf" "$A9/gr")"; then echo "$c: zgodne, faktów: $(grep -c . "$A9/gf")"; else printf '%s: RÓŻNICE\n%s\n' "$c" "$why"; rc=3; fi
+    done; exit "$rc"
+)
 a9() {   # <capacity|growth> -> output, rc of the guard's --compare on $A9/conf/jobs.h.conf
+    if [ "$1" = growth ]; then a9_growth 2>&1; return; fi
     ZFS_GUARD_CONFDIR="$A9/conf" ZFS_GUARD_CONFHOST=h ZFS_GUARD_GENCRON="$A9/bin/gen-cron.sh" ZFS_GUARD_TRUST_UID="$(id -u)" \
     ZFS_GUARD_LOCK="$A9/lock" ZFS_GROWTH_LOCK="$A9/lock" ZFS_GUARD_PEERS="$A9/peers" ZFS_GROWTH_STATE="$A9/state" SETTINGS_FILE=/dev/null ZFS_ALERT_CONF=/dev/null \
         bash "$DIR/../hostscripts/$1-guard.sh" --compare 2>&1
@@ -420,10 +433,8 @@ a9_gmut "called local"       's/remote=root@far/remote=/'
 printf '#!/bin/sh\nexit 1\n' > "$A9/bin/comm"; chmod 755 "$A9/bin/comm"
 _o="$(PATH="$A9/bin:$PATH" a9 growth)"; _rc=$?; rm -f "$A9/bin/comm"
 if [ "$_rc" -eq 3 ] && [[ "$_o" != *zgodne* ]]; then a9_ok "a failing comm is not an agreement"; else a9_bad "a failing comm" "rc=$_rc $_o"; fi
-mv "$A9/conf/jobs.h.conf" "$A9/x"; a9_none=""
-for _g in capacity growth; do _o="$(a9 $_g)"; _rc=$?; [ "$_rc" -eq 1 ] && [[ "$_o" == *"brak configu"* ]] || a9_none="$a9_none $_g rc=$_rc $_o"; done
-mv "$A9/x" "$A9/conf/jobs.h.conf"
-if [ -z "$a9_none" ]; then a9_ok "no config: said, rc 1, by both guards"; else a9_bad "no config" "$a9_none"; fi
+mv "$A9/conf/jobs.h.conf" "$A9/x"; _o="$(a9 capacity)"; _rc=$?; mv "$A9/x" "$A9/conf/jobs.h.conf"
+if [ "$_rc" -eq 1 ] && [[ "$_o" == *"brak configu"* ]]; then a9_ok "no config: said, rc 1"; else a9_bad "no config" "rc=$_rc $_o"; fi
 
 # A name the engine would take for a host is not guessed at, and the list is refused as a whole.
 printf '[defaults]\nhost_label = h\n[template:t]\nsend_schedule = 1 * * * *\nprefix = a_\n[dataset:tank/a:b]\nuse_template = t\ndst = usb/x\n' | a9_conf
@@ -463,8 +474,8 @@ if [ "$_rc" -eq 1 ] && [[ "$_o" == *"nie ufam"* ]]; then a9_ok "no reader beside
 _o="$(bash "$GEN" -c "$A9/conf/jobs.h.conf" --job-list="$A9/l" --install 2>&1)"; _rc=$?
 if [ "$_rc" -ne 0 ] && [[ "$_o" == *"--job-list describes"* ]]; then a9_ok "--job-list never goes with --install"; else a9_bad "--job-list with --install" "rc=$_rc $_o"; fi
 # --compare must not make a real run step aside, nor leave a trace.
-a9_repl tank/a 'prefix = replica_'; rm -rf "$A9/lock" "$A9/state"; _o="$(a9 capacity; a9 growth)"
-if [ "$(grep -c zgodne <<< "$_o")" = 2 ] && [ ! -e "$A9/lock" ] && [ ! -e "$A9/state" ]; then a9_ok "--compare takes no lock and writes no state"; else a9_bad "--compare left a trace" "$(ls -d "$A9/lock" "$A9/state" 2>/dev/null)"; fi
+a9_repl tank/a 'prefix = replica_'; rm -rf "$A9/lock" "$A9/state"; _o="$(a9 capacity)"
+if [ "$(grep -c zgodne <<< "$_o")" = 1 ] && [ ! -e "$A9/lock" ] && [ ! -e "$A9/state" ]; then a9_ok "--compare takes no lock and writes no state"; else a9_bad "--compare left a trace" "$(ls -d "$A9/lock" "$A9/state" 2>/dev/null)"; fi
 rm -rf "$A9"
 
 echo "--------------------------------------------"

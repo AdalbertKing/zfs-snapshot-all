@@ -1,7 +1,8 @@
 # lib-joblist.sh -- readers of the job list (`gen-cron.sh --job-list=FILE`), sourced, never run.
 #
 # The list says what the config's job lines do, as data, so nothing has to parse shell text back
-# (design A9). Step 1a: only the guards' --compare reads it; it decides nothing yet.
+# (design A9). growth-guard.sh works from it; capacity-guard.sh still reads the lines, and its --compare
+# sets the two side by side.
 #
 # A record: tab-separated, the kind first, then key=value. A key can repeat (exclude, sshopt);
 # an empty value is "key=". Values hold no control character (the generator refuses them).
@@ -15,9 +16,10 @@
 # line's actions this is, of how many.
 
 # Is the list whole, about THIS config and account, and every field one the generator can write?
-# Prints the first reason and returns 1 when it is not. ENVIRON, not -v: awk -v reads escapes.
-joblist_check() {   # <file> <config> <account>
-    JL_CONFIG="$2" JL_ACCOUNT="$3" awk -F'\t' '
+# Prints the first reason and returns 1 when it is not. An `unknown` record is such a reason, unless the
+# caller says unknown-ok and asks for them itself. ENVIRON, not -v: awk -v reads escapes.
+joblist_check() {   # <file> <config> <account> [unknown-ok]
+    JL_CONFIG="$2" JL_ACCOUNT="$3" JL_UNKNOWN="${4:-}" awk -F'\t' '
         function bad(m) { if (!err) { err = 1; print m } }
         # every field once and no other; exclude, exclude_family and sshopt may repeat or be absent
         function need(list,   a, n, i, f) {
@@ -55,7 +57,7 @@ joblist_check() {   # <file> <config> <account>
             if ($1 == "copy") need("label schedule engine source local remote target recursive atomic tag passive medium disks exact skip_parent mirror source_keep options port key known_hosts cipher")
             else if ($1 == "snap") need("label schedule source remote recursive skip_parent options port key known_hosts cipher")
             else if ($1 == "prune") need("label schedule scope dataset remote recursive pattern pair port key known_hosts cipher")
-            else if ($1 == "unknown") bad("linia " v["line"] ": " v["reason"])
+            else if ($1 == "unknown") { if (ENVIRON["JL_UNKNOWN"] != "unknown-ok") bad("linia " v["line"] ": " v["reason"]) }
             else bad("rekord " NR ": nieznany rodzaj " $1)
             if ($1 == "unknown") next
             val("label schedule", "."); val("recursive", "^[01]$"); val("port", "^[0-9]*$")
@@ -99,6 +101,11 @@ joblist_rows_capacity() {   # <file>
         }' "$1"
 }
 
+# The retention lines the generator could not describe, one reason a line.
+joblist_unknown_retention() {   # <file>
+    awk -F'\t' '$1 == "unknown" && $2 ~ /^line=R/ { r = ""; for (i = 3; i <= NF; i++) if ($i ~ /^reason=/) r = substr($i, 8); print "linia " substr($2, 6) ": " r }' "$1"
+}
+
 # The datasets growth-guard.sh watches, in its own rows: ds, rec, user@host, ssh options, pair label.
 joblist_rows_growth() {   # <file>
     awk -F'\t' '
@@ -124,14 +131,11 @@ joblist_rows_growth() {   # <file>
 }
 
 # One config, one render: what the guard reads from the lines against what the list says.
-joblist_compare() {   # <config> <rows of the parsed lines> <list> <capacity|growth> -> rc 0 the same
+joblist_compare() {   # <config> <rows of the parsed lines> <list> -> rc 0 the same
     local why
     if ! why="$(joblist_check "$3" "$1" "$(id -un)")"; then echo "$1: lista zadań nie nadaje się do użytku: $why"; return 1; fi
     if grep -q '^BAD' "$2"; then echo "$1: stary odczyt nie umie: $(grep '^BAD' "$2" | head -1 | cut -f2)"; return 1; fi
-    case "$4" in
-        capacity) joblist_rows_capacity "$3" > "$3.rows" ;;
-        *)        joblist_rows_growth "$3" > "$3.rows" ;;
-    esac || { echo "$1: błąd odczytu listy zadań"; return 1; }
+    joblist_rows_capacity "$3" > "$3.rows" || { echo "$1: błąd odczytu listy zadań"; return 1; }
     if why="$(joblist_diff "$2" "$3.rows")"; then echo "$1: zgodne, faktów: $(grep -c . "$2")"; return 0; fi
     printf '%s: RÓŻNICE\n%s\n' "$1" "$why"
     return 1
