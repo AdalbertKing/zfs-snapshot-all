@@ -1334,3 +1334,7 @@ Właściciel: „Ruszaj więc ze straznikiem przyrostu." (po wyjaśnieniu, że d
 ## 2027-01-01 -- wydanie 1.0.89 (REV-20270101-B54)
 
 Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę („Ruszaj więc ze straznikiem przyrostu.") i jej scalenie („Tak, scal"). APPROVED na `main`: B54 (#1886). Wydanie niesie strażnika przyrostu na wspólnej liście zadań. Wdrożenie na produkcję: cron aktualizacji hostów.
+
+## 2027-01-01 -- dopisek o defragmentacji w alarmie strażnika przyrostu (A6)
+
+„Tak" na pytanie: „Czy mam zacząć od dopisku o defragmentacji w alarmie strażnika przyrostu?”. Alarm podaje możliwą przyczynę i wychodzi zawsze; wyciszanie (A6, wariant A) nie jest objęte tą zgodą. Przed kodem implementer sprostował, że recenzent polecał jako pierwszy krok raport o stanie harmonogramu defragmentacji, a nie ten dopisek.

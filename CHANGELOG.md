@@ -6,6 +6,10 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- The growth guard's alarm for a disk of a running Windows VM quotes what Windows recorded about defragmentation since the
+  start of the pair: each finished run with its time, and the state and last start of the `ScheduledDefrag` task. Information
+  only: no alarm is withheld.
+
 ## [1.0.89] — 2027-01-01
 
 - The growth guard takes the datasets it watches from the job list (`gen-cron.sh --job-list`), no longer from the text of

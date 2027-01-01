@@ -1615,6 +1615,10 @@ folderu, którego opisu nie ma w zmienionych blokach, nie liczy się do miejsc (
 `.../folder`). Dysk Linux, BitLocker
 i kopia szyfrowana bez klucza: `lista zmian: brak (...)` z powodem.
 
+Dla działającej VM Windows tego hosta mail cytuje też, co Windows zapisał o defragmentacji od początku tej pary
+migawek: godzinę i treść każdego zakończonego przebiegu (najwyżej pięć) oraz stan i ostatni start zadania `ScheduledDefrag`.
+To tylko informacja. Alarm wychodzi niezależnie od odpowiedzi, bo szyfrowanie może iść w tym samym czasie.
+
 Znane przyczyny: `hostscripts/growth-known.tsv`, czytany z zainstalowanego checkoutu i
 zmieniany wydaniem, razem z własnym plikiem hosta `/etc/zfs-snapshot-all/growth-known.local.tsv`
 (pisze go `growth-known add`, niżej). Strażnik może alarmować o lokalnym zvolu `vm-<id>-disk-<n>`, który
