@@ -4795,6 +4795,15 @@ gw_df "a switched-off task, never started" "^${gw_dfp}brak zapisu .*; zadanie Sc
 gw_df "no task in the guest" "zadanie ScheduledDefrag: stan nieznany\$" "Z\\r\\n"
 gw_df "an answer cut before its end is not used" "@s5: defragmentacja: nie sprawdzono \(VM 105: odpowiedź niepełna\)\$" "T|Ready|1798810000\\r\\n"
 gw_df "the guest agent does not answer -- said, and the alarm goes out" "@s5: defragmentacja: nie sprawdzono \(VM 105: QEMU guest agent is not running" "Z" GW_QM_NOAGENT=1
+gw_dfw='  tank/vm-105-disk-0@s5: praca Windows \(VM 105; tylko informacja, nie wyklucza szyfrowania\): '
+gw_df "#P13: the last start of Windows, each page file and Defender's definitions in a line of their own" \
+    "^${gw_dfw}ostatni start $(date -d @1798816750 '+%Y-%m-%d %H:%M'); plik stronicowania C:.pagefile.sys 3584 MB, zajęte 75 MB; plik stronicowania D:.pagefile.sys 100 MB, zajęte 0 MB; definicje Defendera z $(date -d @1798804896 '+%Y-%m-%d %H:%M')\$" \
+    'B|1798816750\r\nP|3584|75|C:\\pagefile.sys\r\nP|100|0|D:\\pagefile.sys\r\nD|1798804896\r\nZ\r\n'
+if grep -q "^$(printf '%s' "${gw_dfp%% \\(*}") " "$gw_dir/mail"; then ok "growth-guard #P13: the defragmentation line stands beside it"; else bad "growth-guard #P13: defragmentation line" "$(head -c 2000 "$gw_dir/mail")"; fi
+gw_df "#P13: a guest without page file and Defender -- only the start" "^${gw_dfw}ostatni start [-0-9]* [0-9:]*\$" 'B|1798816750\r\nZ\r\n'
+gw_df "#P13: fields of another form are left out" "@s5: defragmentacja w Windows" 'B|x1\r\nP|1e9|75|C:\\p\r\nP|1|2|/etc/x\r\nD|12345678901\r\nZ\r\n'
+if ! grep -q 'praca Windows' "$gw_dir/mail"; then ok "growth-guard #P13: with nothing read there is no such line"; else bad "growth-guard #P13: empty line" "$(grep 'praca Windows' "$gw_dir/mail")"; fi
+gw_df "#P13: an answer of more lines than the query can give is not used" "@s5: defragmentacja: nie sprawdzono \(VM 105: odpowiedź niepełna\)\$" "$(printf 'P|1|1|C:\\\\p\\r\\n%.0s' {1..25})Z\\r\\n"
 gw_df "the list of changed files still follows it" "^  tank/vm-105-disk-0@s5: lista zmian" "Z\\r\\n"
 if ! grep -q 'tank/d@s5: defragmentacja' "$gw_dir/mail"; then ok "growth-guard A6: a dataset that is no VM disk gets no such line"; else bad "growth-guard A6: tank/d" "$(grep defrag "$gw_dir/mail")"; fi
 # Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;

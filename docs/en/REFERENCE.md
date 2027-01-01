@@ -1600,7 +1600,8 @@ places (when only a higher folder is missing: `.../folder`). A Linux disk, BitLo
 
 For a running Windows VM of this host the mail also quotes what Windows recorded about defragmentation since the
 start of the pair: the time and text of each finished run (up to five), and the state and last start of the `ScheduledDefrag`
-task. It is information only. The alarm goes out whatever the answer, because encryption can run at the same time.
+task. A second line gives the last start of Windows, its page files (size and use) and the time of Defender's definitions: a
+restart makes Windows rewrite both, for hours. It is information only. The alarm goes out whatever the answer, because encryption can run at the same time.
 
 Known causes: `hostscripts/growth-known.tsv`, read from the installed checkout and changed by
 a release, together with this host's own `/etc/zfs-snapshot-all/growth-known.local.tsv`
@@ -1639,7 +1640,8 @@ directory, 0755; the file 0644; 8 days kept; the first line `# ran <epoch>`). Th
 where `[growth] alert = on`: with `off` the guard does nothing, so the source writes no verdicts.
 For a hot pair of the replica, the collector reads that file through
 `zfs-backup.sh growth-verdicts DATASET`, which uses the active relationship that manages the
-dataset, its account and its key; there is no root on the source. Snapshot GUIDs survive
+dataset, its account and its key; there is no root on the source. The file counts only when it and its directory belong to
+root, no one else may write them and neither is a link; otherwise the alarm goes out and says so. Snapshot GUIDs survive
 send/receive, so the pair is the chain of the source's pairs between its two GUIDs. The pair gets
 no mail when every link is `small` or `known` and at least one is `known`, the growth here is
 under the least cap, and the share of new data here is at least the largest `min_new_pct`.

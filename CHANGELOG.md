@@ -6,6 +6,12 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- The growth guard reads a source's verdicts only when the file and its directory belong to root, no one else may write
+  them and neither is a link. Before, a verdict written by another account of the source, where the permissions allowed it, could
+  silence an alarm. Otherwise the alarm goes out and names the reason.
+- The growth guard's alarm for a disk of a running Windows VM also gives the last start of Windows, its page files and the time of
+  Defender's definitions, all rewritten after a restart. Information only: no alarm is withheld.
+
 ## [1.0.90] — 2027-01-01
 
 - The growth guard's alarm for a disk of a running Windows VM quotes what Windows recorded about defragmentation since the
