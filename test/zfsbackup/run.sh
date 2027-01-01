@@ -14261,6 +14261,13 @@ if [ "$gv_nrc" -ne 0 ] && printf '%s' "$gv_none" | grep -q 'growth-verdicts: no 
 else
     bad "growth-verdicts B30: record choice" "rc=$gv_nrc/$gv_hrc/$gv_brc" "$gv_none" "$gv_hit" "$gv_bad"
 fi
+# B43 N1: the command that reads the source's file is one line, kept in two scripts. Alertmail runs it.
+gv_l=$(grep '^GROWTH_VERDICTS_READ=' "$ZFSBACKUP")
+if [ -n "$gv_l" ] && [ "$gv_l" = "$(grep '^GROWTH_VERDICTS_READ=' "$REPO/hostscripts/growth-guard.sh")" ]; then
+    ok "growth-verdicts B43 N1: the verb and the guard read the source's file with the same checked command"
+else
+    bad "growth-verdicts B43 N1: two different read commands" "$gv_l"
+fi
 rm -rf "$GV"
 # OVERLAPPING RUNS OF ONE LINE (lab, 2026-11-07, pas1): a second start of the same label
 # while the first still holds the lock exits 75 at once, so its END comes FIRST. The

@@ -9104,7 +9104,11 @@ cmd_growth_known() {
 # host key -- load_client_and_connection, as fetch_committed_scope reads the source's scope).
 # Records are read field by field, never sourced here. Output: the file, as the source wrote it;
 # the guard validates every line. Any failure: rc != 0 and the reason on stderr.
-GROWTH_VERDICTS_FILE=/var/lib/zfs-growth-verdicts/verdicts.tsv
+# The source's file is read only when it and its directory are root's alone (not a link, no write for
+# group or others): else a non-root account of the source could write a verdict that silences an alarm
+# (REV-20261223-B43 N1). The command runs on the source, in the account's shell, no root needed.
+# The same line stands in hostscripts/growth-guard.sh (the zfsbackup suite compares them).
+GROWTH_VERDICTS_READ='f=/var/lib/zfs-growth-verdicts/verdicts.tsv; x=$(find "${f%/*}" "$f" -maxdepth 0 \( ! -uid 0 -o -perm /022 -o -type l \) -print -quit) || exit 1; [ -z "$x" ] || { echo "nie ufam $x: prawo zapisu ma tam nie tylko root" >&2; exit 1; }; cat -- "$f"'
 cmd_growth_verdicts() {
     local ds="${1:-}" f m hit=""
     [ "$#" -eq 1 ] && [[ "$ds" =~ ^[A-Za-z0-9_.:/-]+$ ]] || die "growth-verdicts: DATASET (one local dataset name)"
@@ -9119,7 +9123,7 @@ cmd_growth_verdicts() {
     [ -n "$hit" ] || die "growth-verdicts: no active relationship manages $ds"
     load_client_and_connection "$hit" >/dev/null
     load_ssh_opts
-    exec ssh -n "${LOAD_SSH_OPTS[@]}" "${LOAD_ACCOUNT}@${LOAD_HOST}" "cat -- '$GROWTH_VERDICTS_FILE'"
+    exec ssh -n "${LOAD_SSH_OPTS[@]}" "${LOAD_ACCOUNT}@${LOAD_HOST}" "$GROWTH_VERDICTS_READ"
 }
 
 # install-media-trigger -- fire the replicas when a disk appears.

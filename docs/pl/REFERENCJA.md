@@ -1617,6 +1617,8 @@ i kopia szyfrowana bez klucza: `lista zmian: brak (...)` z powodem.
 
 Dla działającej VM Windows tego hosta mail cytuje też, co Windows zapisał o defragmentacji od początku tej pary
 migawek: godzinę i treść każdego zakończonego przebiegu (najwyżej pięć) oraz stan i ostatni start zadania `ScheduledDefrag`.
+Druga linia podaje ostatni start Windows, pliki stronicowania (rozmiar i zajętość) oraz datę definicji Defendera: po
+restarcie Windows nadpisuje jedno i drugie, nawet przez kilka godzin.
 To tylko informacja. Alarm wychodzi niezależnie od odpowiedzi, bo szyfrowanie może iść w tym samym czasie.
 
 Znane przyczyny: `hostscripts/growth-known.tsv`, czytany z zainstalowanego checkoutu i
@@ -1659,7 +1661,8 @@ linia `# ran <epoka>`). Dzieje się to tylko przy `[growth] alert = on`: przy `o
 nie robi, więc źródło nie pisze werdyktów.
 Dla gorącej pary repliki kolektor czyta ten plik przez `zfs-backup.sh growth-verdicts DATASET`.
 Ten czasownik używa aktywnej relacji, która zarządza datasetem, oraz konta i klucza tej relacji; bez roota
-na źródle. GUID migawki przechodzi przez send/receive, więc para to łańcuch par źródła między
+na źródle. Plik liczy się tylko wtedy, gdy on i jego katalog należą do roota, nikt inny nie może w nich pisać i nie są
+dowiązaniami; inaczej alarm wychodzi i podaje ten powód. GUID migawki przechodzi przez send/receive, więc para to łańcuch par źródła między
 jej dwoma GUID-ami. Para nie dostaje maila, gdy:
 - każde ogniwo łańcucha jest `small` albo `known`, a co najmniej jedno jest `known`;
 - przyrost tutaj jest poniżej najmniejszego pułapu;

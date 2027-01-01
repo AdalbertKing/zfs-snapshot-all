@@ -769,9 +769,12 @@ if [ -n "$MODE" ]; then ( known_cmd "$@" ); exit $?; fi
 # Only markers of EARLIER runs count as a wait ($WORK/defer0, copied before the loop): one source
 # pair can be judged twice in a run, as the source's dataset and as its replica here (same GUIDs).
 declare -A SV_FILE=() SV_ERR=()
-# The source's own file, at its fixed place (GROWTH_VERDICTS_FILE in zfs-backup.sh); this host's
-# ZFS_GROWTH_VERDICTS says nothing about it.
-SRC_VERDICTS=/var/lib/zfs-growth-verdicts/verdicts.tsv
+# The source's own file, at its fixed place; this host's ZFS_GROWTH_VERDICTS says nothing about it.
+# The source's file is read only when it and its directory are root's alone (not a link, no write for
+# group or others): else a non-root account of the source could write a verdict that silences an alarm
+# (REV-20261223-B43 N1). The command runs on the source, in the account's shell, no root needed.
+# The same line stands in zfs-backup.sh (the zfsbackup suite compares them).
+GROWTH_VERDICTS_READ='f=/var/lib/zfs-growth-verdicts/verdicts.tsv; x=$(find "${f%/*}" "$f" -maxdepth 0 \( ! -uid 0 -o -perm /022 -o -type l \) -print -quit) || exit 1; [ -z "$x" ] || { echo "nie ufam $x: prawo zapisu ma tam nie tylko root" >&2; exit 1; }; cat -- "$f"'
 src_verdict() {
     local dsn="$1" pg="$2" g="$3" L="$4" dlr="$5" t1="$6" uh="${7:-}" k f x r st ran cap mn ids p
     SV_WHY=""; SV_NOTE=""
@@ -780,7 +783,7 @@ src_verdict() {
     if [ -z "${SV_FILE[$k]+x}" ]; then
         f="$WORK/sv.${#SV_FILE[@]}"; SV_FILE[$k]="$f"; SV_ERR[$k]=""; : > "$f"
         if [ -n "$uh" ]; then
-            if ! timeout 120 ssh -n "${SSHO[@]}" "$uh" "cat -- '$SRC_VERDICTS'" > "$f" 2> "$WORK/sv.err"; then
+            if ! timeout 120 ssh -n "${SSHO[@]}" "$uh" "$GROWTH_VERDICTS_READ" > "$f" 2> "$WORK/sv.err"; then
                 x="$(grep -v '^[[:space:]]*$' "$WORK/sv.err" | tail -1 | tr -c '[:print:]' ' ' | cut -c1-200)"
                 SV_ERR[$k]="${x:-źródło $uh nie odpowiedziało}"
             fi
@@ -1045,26 +1048,33 @@ changes_vm() {   # <start snapshot> <end snapshot> <seconds> <t0> <t1>; UH and S
 # can run at the same time. Event 258 is written when a volume is done; its text, in the guest's
 # language, names the operation and the volume and is quoted as it is (measured on Windows 10). The
 # state and the last start of the ScheduledDefrag task speak for a run that has not ended yet.
-defrag_note() {   # <dataset> <t0> <t1> <seconds> -> one line of text, or nothing when it is no running Windows VM's disk
-    local k a b ev="" st="" end="" WORK="$WORK/df"
+# #P13 (owner 2027-01-01): a second line with the last start of Windows, its page files and the time of
+# Defender's definitions: after a restart both are rewritten, for hours. No event names the page file,
+# so the line gives the times and leaves the judgement to the reader. What was not read is left out.
+windows_note() {   # <dataset> <t0> <t1> <seconds> -> one or two lines of text, or nothing when it is no running Windows VM's disk
+    local k a b c ev="" st="" end="" bt="" pf="" av="" WORK="$WORK/df"
     mkdir -p "$WORK" && vm_of "$1" || return 0
-    guest_ps "$KV_ID" "$(ps_window "$2" "$3")\$t=Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Defrag\\' -TaskName 'ScheduledDefrag' -ErrorAction SilentlyContinue;if(\$t){\$r=(\$t | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue).LastRunTime;\$u=0;if(\$r){\$u=([DateTimeOffset]\$r).ToUnixTimeSeconds()};Write-Output ('T|'+[string]\$t.State+'|'+\$u)};Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Microsoft-Windows-Defrag';Id=258;StartTime=\$s} -Oldest -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object {'E|'+([DateTimeOffset]\$_.TimeCreated).ToUnixTimeSeconds()+'|'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]\$_.Message))};Write-Output 'Z'" "$4"
+    guest_ps "$KV_ID" "$(ps_window "$2" "$3")\$t=Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Defrag\\' -TaskName 'ScheduledDefrag' -ErrorAction SilentlyContinue;if(\$t){\$r=(\$t | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue).LastRunTime;\$u=0;if(\$r){\$u=([DateTimeOffset]\$r).ToUnixTimeSeconds()};Write-Output ('T|'+[string]\$t.State+'|'+\$u)};Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Microsoft-Windows-Defrag';Id=258;StartTime=\$s} -Oldest -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object {'E|'+([DateTimeOffset]\$_.TimeCreated).ToUnixTimeSeconds()+'|'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]\$_.Message))};\$o=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue;if(\$o){Write-Output ('B|'+([DateTimeOffset]\$o.LastBootUpTime).ToUnixTimeSeconds())};Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue | ForEach-Object {Write-Output ('P|'+\$_.AllocatedBaseSize+'|'+\$_.CurrentUsage+'|'+\$_.Name)};\$d=(Get-MpComputerStatus -ErrorAction SilentlyContinue).AntivirusSignatureLastUpdated;if(\$d){Write-Output ('D|'+([DateTimeOffset]\$d).ToUnixTimeSeconds())};Write-Output 'Z'" "$4"
     guest_out data || { echo "defragmentacja: nie sprawdzono (VM $KV_ID: $(kq_note))"; return 0; }
-    while IFS='|' read -r k a b; do
+    while IFS='|' read -r k a b c; do
         case "$k" in
             T) [[ "$a" =~ ^[A-Za-z]{1,20}$ && "$b" =~ ^[0-9]{1,10}$ ]] || continue
                case "$a" in Ready) a="włączone" ;; Disabled) a="wyłączone" ;; Running) a="działa teraz" ;; esac
                st="$a$([ "$b" -lt 1000000000 ] || date -d "@$b" '+, ostatni start %Y-%m-%d %H:%M')" ;;
             E) [[ "$a" =~ ^[0-9]{1,10}$ && "$b" =~ ^[A-Za-z0-9+/=]{1,2000}$ ]] || continue
                ev="$ev${ev:+, }$(date -d "@$a" '+%Y-%m-%d %H:%M') „$(printf '%s' "$b" | base64 -d 2>/dev/null | LC_ALL=C tr -s '\000-\037\177' ' ' | head -c 200)”" ;;
+            B) [[ "$a" =~ ^[0-9]{1,10}$ ]] && bt="; ostatni start $(date -d "@$a" '+%Y-%m-%d %H:%M')" ;;
+            P) [[ "$a" =~ ^[0-9]{1,9}$ && "$b" =~ ^[0-9]{1,9}$ && "$c" =~ ^[A-Za-z]:[[:print:]]{1,100}$ ]] && pf="$pf; plik stronicowania $c $a MB, zajęte $b MB" ;;
+            D) [[ "$a" =~ ^[0-9]{1,10}$ ]] && av="; definicje Defendera z $(date -d "@$a" '+%Y-%m-%d %H:%M')" ;;
             Z) end=1 ;;
         esac
-    done <<< "$(printf '%s\n' "$KQ_DATA" | tr -d '\r')"
+    done <<< "$(printf '%s\n' "$KQ_DATA" | tr -d '\r' | head -n 20)"   # a longer answer loses its end mark: not used
     [ -n "$end" ] || { echo "defragmentacja: nie sprawdzono (VM $KV_ID: odpowiedź niepełna)"; return 0; }
     echo "defragmentacja w Windows (VM $KV_ID; tylko informacja, nie wyklucza szyfrowania): ${ev:-brak zapisu o zakończeniu od początku pary}; zadanie ScheduledDefrag: ${st:-stan nieznany}"
+    a="$bt$pf$av"; [ -z "$a" ] || echo "praca Windows (VM $KV_ID; tylko informacja, nie wyklucza szyfrowania): ${a#; }"
 }
 changes_all() {
-    local d a b t0 t1 uh so left n=0 all end=$((SECONDS + CHG_SECS)) x
+    local d a b t0 t1 uh so left n=0 all end=$((SECONDS + CHG_SECS)) x a0
     all="$(grep -c . "$WORK/al")"
     while IFS=$'\t' read -r d a b t0 t1 uh so; do
         n=$((n + 1)); left=$((end - SECONDS))
@@ -1075,8 +1085,8 @@ changes_all() {
         if [ -n "$uh" ]; then x="$(changes_vm "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"
         else
             # first, and at most half of the run's time: a large pair's list can take all that is left
-            x="$([ "$left" -lt 10 ] || defrag_note "$d" "$t0" "$t1" "$((CHG_SECS / 2 < left ? CHG_SECS / 2 : left))" < /dev/null)"
-            [ -z "$x" ] || { printf '  %s: %s\n' "$b" "$x"; left=$((end - SECONDS)); [ "$left" -gt 0 ] || left=1; }
+            x="$([ "$left" -lt 10 ] || windows_note "$d" "$t0" "$t1" "$((CHG_SECS / 2 < left ? CHG_SECS / 2 : left))" < /dev/null)"
+            [ -z "$x" ] || { while IFS= read -r a0; do printf '  %s: %s\n' "$b" "$a0"; done <<< "$x"; left=$((end - SECONDS)); [ "$left" -gt 0 ] || left=1; }
             x="$(changes_one "$d" "$a" "$b" "$left" "$t0" "$t1" < /dev/null)"
         fi
         [ -z "$x" ] || printf '  %s: %s\n' "${uh:+$uh:}$b" "$x"

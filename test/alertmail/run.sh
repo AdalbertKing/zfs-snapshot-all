@@ -4795,6 +4795,15 @@ gw_df "a switched-off task, never started" "^${gw_dfp}brak zapisu .*; zadanie Sc
 gw_df "no task in the guest" "zadanie ScheduledDefrag: stan nieznany\$" "Z\\r\\n"
 gw_df "an answer cut before its end is not used" "@s5: defragmentacja: nie sprawdzono \(VM 105: odpowiedź niepełna\)\$" "T|Ready|1798810000\\r\\n"
 gw_df "the guest agent does not answer -- said, and the alarm goes out" "@s5: defragmentacja: nie sprawdzono \(VM 105: QEMU guest agent is not running" "Z" GW_QM_NOAGENT=1
+gw_dfw='  tank/vm-105-disk-0@s5: praca Windows \(VM 105; tylko informacja, nie wyklucza szyfrowania\): '
+gw_df "#P13: the last start of Windows, each page file and Defender's definitions in a line of their own" \
+    "^${gw_dfw}ostatni start $(date -d @1798816750 '+%Y-%m-%d %H:%M'); plik stronicowania C:.pagefile.sys 3584 MB, zajęte 75 MB; plik stronicowania D:.pagefile.sys 100 MB, zajęte 0 MB; definicje Defendera z $(date -d @1798804896 '+%Y-%m-%d %H:%M')\$" \
+    'B|1798816750\r\nP|3584|75|C:\\pagefile.sys\r\nP|100|0|D:\\pagefile.sys\r\nD|1798804896\r\nZ\r\n'
+if grep -q "^$(printf '%s' "${gw_dfp%% \\(*}") " "$gw_dir/mail"; then ok "growth-guard #P13: the defragmentation line stands beside it"; else bad "growth-guard #P13: defragmentation line" "$(head -c 2000 "$gw_dir/mail")"; fi
+gw_df "#P13: a guest without page file and Defender -- only the start" "^${gw_dfw}ostatni start [-0-9]* [0-9:]*\$" 'B|1798816750\r\nZ\r\n'
+gw_df "#P13: fields of another form are left out" "@s5: defragmentacja w Windows" 'B|x1\r\nP|1e9|75|C:\\p\r\nP|1|2|/etc/x\r\nD|12345678901\r\nZ\r\n'
+if ! grep -q 'praca Windows' "$gw_dir/mail"; then ok "growth-guard #P13: with nothing read there is no such line"; else bad "growth-guard #P13: empty line" "$(grep 'praca Windows' "$gw_dir/mail")"; fi
+gw_df "#P13: an answer of more lines than the query can give is not used" "@s5: defragmentacja: nie sprawdzono \(VM 105: odpowiedź niepełna\)\$" "$(printf 'P|1|1|C:\\\\p\\r\\n%.0s' {1..25})Z\\r\\n"
 gw_df "the list of changed files still follows it" "^  tank/vm-105-disk-0@s5: lista zmian" "Z\\r\\n"
 if ! grep -q 'tank/d@s5: defragmentacja' "$gw_dir/mail"; then ok "growth-guard A6: a dataset that is no VM disk gets no such line"; else bad "growth-guard A6: tank/d" "$(grep defrag "$gw_dir/mail")"; fi
 # Owner 2026-12-16: the least share of NEW data (6th column). An install writes new data;
@@ -5019,20 +5028,30 @@ fi
 # #A6 (owner 2026-12-23): a relation "snapshots on the source only" (U172). The hot pair of a VM
 # disk ON the source asks that source's verdicts over ssh with the options of the relation's line,
 # under the B30 rules. The stub ssh answers exactly two kinds of command: zfs (evaluated) and the
-# cat of the source's file (GW_CAT: fail255, partial, empty); anything else fails.
+# read of the source's file (GW_CAT: fail255, partial, empty); anything else fails. That command runs as
+# written, on a copy in $GW_DIR/svd: only the path and root's uid are put to this test's (GW_SVD spoils it).
 cat > "$gw_dir/bin/ssh" <<'SS'
 #!/bin/bash
 printf '%s\n' "$*" >> "$GW_DIR/ssh"
 c="${@: -1}"
 case "$c" in
     "zfs "*) eval "$c" ;;
-    "cat -- '/var/lib/zfs-growth-verdicts/verdicts.tsv'")
+    "f=/var/lib/zfs-growth-verdicts/verdicts.tsv; "*)
+        rm -rf "$GW_DIR/svd"; mkdir -m 0755 "$GW_DIR/svd"; f="$GW_DIR/svd/verdicts.tsv"; u="$(id -u)"
+        [ ! -e "$GW_DIR/vsrc" ] || { cp "$GW_DIR/vsrc" "$f"; chmod 0644 "$f"; }
+        case "${GW_SVD:-}" in
+            file-group) chmod 0664 "$f" ;;
+            dir-others) chmod 0757 "$GW_DIR/svd" ;;
+            link)       mv "$f" "$f.real"; ln -s "$f.real" "$f" ;;
+            owner)      u=$((u + 1)) ;;
+        esac
+        c="${c/\/var\/lib\/zfs-growth-verdicts\/verdicts.tsv/$f}"; c="${c/-uid 0/-uid $u}"
         case "${GW_CAT:-}" in
             fail255) echo "ssh: connect to host pve0 port 2222: Connection timed out" >&2; exit 255 ;;
             partial) cat "$GW_DIR/vsrc"; echo "client_loop: send disconnect: Broken pipe" >&2; exit 255 ;;
             empty)   exit 0 ;;
         esac
-        cat "$GW_DIR/vsrc" ;;
+        bash -c "$c" ;;
     *) echo "stub ssh: unexpected command: $c" >&2; exit 99 ;;
 esac
 SS
@@ -5064,8 +5083,8 @@ gw_a6
 if [ "$gw_rc" -eq 0 ] && [ ! -s "$gw_dir/mail" ] \
    && grep -q "znana przyczyna, bez alarmu: $GW_A6 (relacja rel1): przyrost 2000 MiB.*win-update -- werdykt źródła" "$gw_dir/out" \
    && grep -q "$GW_A6.*werdykt źródła" "$gw_dir/state/known" && grep -qx 7005 "$gw_dir/state/seen" \
-   && [ "$(grep -c " zfsbackup-pve1@pve0 cat -- '/var/lib/zfs-growth-verdicts/verdicts.tsv'\$" "$gw_dir/ssh")" -eq 1 ] \
-   && grep -q -- "-o IdentitiesOnly=yes -i /k/id -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/k/kh -p 2222 .*BatchMode=yes.* zfsbackup-pve1@pve0 cat -- " "$gw_dir/ssh" \
+   && [ "$(grep -c " zfsbackup-pve1@pve0 f=/var/lib/zfs-growth-verdicts/verdicts.tsv; " "$gw_dir/ssh")" -eq 1 ] \
+   && grep -q -- "-o IdentitiesOnly=yes -i /k/id -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/k/kh -p 2222 .*BatchMode=yes.* zfsbackup-pve1@pve0 f=/var/lib/" "$gw_dir/ssh" \
    && [ ! -s "$gw_dir/zbcalls" ] && ! grep -q 'guest exec' "$gw_dir/qmcalls" 2>/dev/null; then
     ok "growth-guard #A6: the source proved win-update for its own VM disk -- no mail, a log line, state/known, seen; one cat with the relation's key, known_hosts and port, no guest here"
 else
@@ -5086,7 +5105,14 @@ gw_a6_alarm "ssh fails" 'brak werdyktu źródła: ssh: connect to host pve0 port
 gw_a6_alarm "the whole file came, but ssh ended with 255" 'brak werdyktu źródła: client_loop: send disconnect: Broken pipe' GW_CAT=partial
 gw_a6_alarm "an empty answer with rc 0" 'brak werdyktu źródła: zły plik werdyktów źródła' GW_CAT=empty
 rm -f "$gw_dir/vsrc"
-gw_a6_alarm "the source has no file" 'brak werdyktu źródła: cat: .*No such file'
+gw_a6_alarm "the source has no file" 'brak werdyktu źródła: find: .*No such file'
+# B43 N1: a good verdict in a file (or its directory) that not root alone may write proves nothing.
+gw_vs 20000 "$GW_VS" "$GW_VK"
+gw_a6_alarm "the source's file is writable by its group" 'brak werdyktu źródła: nie ufam .*/svd/verdicts.tsv: prawo zapisu ma tam nie tylko root' GW_SVD=file-group
+gw_a6_alarm "the source's directory is writable by others" 'brak werdyktu źródła: nie ufam .*/svd: prawo zapisu ma tam nie tylko root' GW_SVD=dir-others
+gw_a6_alarm "the source's file is a link" 'brak werdyktu źródła: nie ufam .*/svd/verdicts.tsv: ' GW_SVD=link
+gw_a6_alarm "the source's file is not root's" 'brak werdyktu źródła: nie ufam .*/svd: ' GW_SVD=owner
+rm -f "$gw_dir/vsrc"
 # REV-20261223-B43 F1: a number outside its form or range makes the file bad: the alarm goes out,
 # nothing is known or waits, and the dataset after it (the guard takes them sorted by name, so
 # tank/zshare, not tank/share) is still judged. A cap of 23 digits broke off the loop over the
