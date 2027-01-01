@@ -1330,3 +1330,7 @@ Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, kt
 ## 2027-01-01 -- strażnik przyrostu czyta wspólną listę zadań (A9)
 
 Właściciel: „Ruszaj więc ze straznikiem przyrostu." (po wyjaśnieniu, że długi opis replik w generatorze może zniknąć dopiero, gdy strażnicy czytają listę). Implementer rozumie to jako zgodę na strażnika przyrostu w projekcie A9. Nie obejmuje strażnika pojemności (kroki 1b i 1c), defragmentacji jako znanej przyczyny (A6), #P13 ani #D14 część 2.
+
+## 2027-01-01 -- wydanie 1.0.89 (REV-20270101-B54)
+
+Słowo stałe (WORKFLOW S7.2): `APPROVED` paczki jest słowem wydania wersji, która ją niesie; właściciel zlecił tę paczkę („Ruszaj więc ze straznikiem przyrostu.") i jej scalenie („Tak, scal"). APPROVED na `main`: B54 (#1886). Wydanie niesie strażnika przyrostu na wspólnej liście zadań. Wdrożenie na produkcję: cron aktualizacji hostów.
