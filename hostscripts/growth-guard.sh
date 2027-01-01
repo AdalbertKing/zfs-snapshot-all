@@ -216,6 +216,7 @@ if [ -n "$MODE" ]; then
     : > "$WORK/roots"     # czasowniki bazy (#A5) nie oceniają datasetów
 elif ! roots > "$WORK/roots" 2> "$WORK/roots.err"; then
     while IFS= read -r _e; do err "odczyt configów: $_e"; done < "$WORK/roots.err"
+    [ -s "$WORK/roots.err" ] || err "odczyt configów: nieudany, bez podanego powodu (pełny $WORK?)"
 fi
 
 # zfs tu albo, gdy UH jest ustawione, na źródle przez ssh z opcjami SSHO (U172). Nazwy ZFS
