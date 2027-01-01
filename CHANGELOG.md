@@ -6,6 +6,8 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+## [1.0.91] — 2027-01-02
+
 - The growth guard reads a source's verdicts only when the file and its directory belong to root, no one else may write
   them and neither is a link. Before, a verdict written by another account of the source, where the permissions allowed it, could
   silence an alarm. Otherwise the alarm goes out and names the reason.
