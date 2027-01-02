@@ -7,7 +7,7 @@
 # GUID, on the disk. Then `new` goes back to the old module and must continue with an increment.
 #
 # It makes and removes no pool. Prepared beforehand by the operator (root, lab host only):
-#   r2src            a pool for the sources (scratch datasets are made in it and stay there)
+#   r2src            a pool for the sources (a run makes its datasets in it and destroys them at its end)
 #   /root/r2/a, b    two files, each an exported pool called r2usb: the disks
 # A disk is plugged in with losetup and taken out with losetup -d. The first run keeps an untouched
 # copy of each file (a.0, b.0); every section starts from those.
@@ -35,7 +35,9 @@ case "$ONLY" in
     *) W="$(mktemp -d /tmp/r2pilot.XXXXXX)" ;;
 esac
 mkdir -p "$W/path" "$W/state" "$W/progress"
-trap 'unplug; if [ "$FAIL" -ne 0 ] || [ "$W" = "$D/w" ]; then echo "kept: $W"; else rm -rf "$W"; fi' EXIT
+MADE=()     # what this run made in r2src: destroyed at its end, also of a failed one, and nothing else
+sweep() { local d; udevadm settle; for d in "${MADE[@]+"${MADE[@]}"}"; do case "$d" in r2src/s?*) zfs destroy -r "$d" || echo "NOTE left behind: $d" ;; esac; done; }
+trap 'unplug; sweep; if [ "$FAIL" -ne 0 ] || [ "$W" = "$D/w" ]; then echo "kept: $W"; else rm -rf "$W"; fi' EXIT
 export MEDIA_STATE_DIR="$W/state" ZFS_PROGRESS_DIR="$W/progress" LOCKDIR="$W" SCHEDULE_CONF_GLOB="$W/jobs.*.conf"
 export REPO_DIR="$REPO" CRON_LOG="$W/cron.log" NOTIFY_SCRIPT="$W/alarm" WARN_SCRIPT="$W/alarm" ZFS_JOB_PROPAGATE_RC=1
 export GEN_CRON_LOCKFILE="$W/gc.lock"
@@ -69,7 +71,7 @@ N=0; S2=""; TURN=0; HOW=""; MULTI=0
 # S, and with MULTI=1 a second source S2 beside it; each has a child.
 source_new() {
     local d; N=$((N+1)); S="r2src/s$$_$N"; S2=""; [ "${MULTI:-0}" = 0 ] || S2="${S}x"
-    for d in "$S" $S2; do zfs create "$d" && { [ "$T" = late ] || zfs create "$d/kid"; } || exit 2; done
+    for d in "$S" $S2; do zfs create "$d" && MADE+=("$d") && { [ "$T" = late ] || zfs create "$d/kid"; } || exit 2; done
 }
 data() { dd if=/dev/urandom of="/$1/$2" bs=1M count="$3" status=none || exit 2; }     # <dataset> <file> <MB>
 snap() { local n d; for n in "$@"; do for d in "$S" $S2; do data "$d" "f$RANDOM" 1; data "$d/kid" f 2; zfs snapshot -r "$d@$n" || exit 2; done; sleep 1.1; done; }
@@ -199,7 +201,7 @@ if want late; then
 T=late; TURN=0; LAST=""; rm -f "$W"/keep.*
 OPT="\tflags = -E __replicate_ -E vzdump -E __migration__\n"; setup "$OPT"; switch new
 on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
-O="$S.origin"; zfs create "$O" && zfs create "$O/fs" && zfs create -s -V 64M "$O/vol" || exit 2; udevadm settle
+O="$S.origin"; zfs create "$O" && MADE+=("$O") && zfs create "$O/fs" && zfs create -s -V 64M "$O/vol" || exit 2; udevadm settle
 osnap() { local n; for n in "$@"; do data "$O/fs" f 2; dd if=/dev/urandom of="/dev/zvol/$O/vol" bs=1M count=2 conv=notrunc,fsync status=none || exit 2; zfs snapshot "$O/fs@$n" "$O/vol@$n" || exit 2; sleep 1.1; done; }
 # Unlike Proxmox, the earlier __replicate_ snapshots stay; the replica leaves them out by its flags.
 pvesr() {
@@ -316,7 +318,7 @@ on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 big() { rm -f "/$S/big"; data "$S" big "$2"; zfs snapshot -r "$S@automated_daily_$1" || exit 2; sleep 1.1; }
 keep() { sed -i "s/automated_daily:[0-9]*/automated_daily:$1/" "$C"; }     # the new module reads it at every run
 four="automated_daily_1 automated_daily_2 automated_daily_3 automated_daily_4 "
-# Little data, little room: a reservation takes the rest of the disk, so a run leaves ~0.1 GB in r2src.
+# Little data, little room: a reservation takes the rest of the disk.
 snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"
 bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb > "$W/look.out" 2>&1
 zfs create -o refreservation=$(( $(zfs get -H -p -o value available r2usb) - 80 * 1048576 )) r2usb/ballast || exit 2
@@ -361,12 +363,12 @@ if [ -s "$W/rc" ] && [ "$(cat "$W/rc")" != 0 ] && [ -s "$W/alarms" ]; then ok "$
 elif [[ "$m" == *STALLED* ]]; then ok "$T: the run hangs in ZFS and the monitor says so ($(cut -c1-150 <<< "$m"))"
 else bad "$T: no end and no alarm" "$m" "$(cat "$W/alarms")" "$(tail -8 "$W/cron.log")"; fi
 eq "$T: the disk does not count as fresh" "$(cat "$W/fresh")" "$(stat -c %y "$W/state/new.current")"
-echo "$S" > "$W/source"; LOOP=""     # the loop device stays until the restart
+echo "$S" > "$W/source"; LOOP=""; MADE=()     # the loop device stays until the restart
 echo "NOTE $T: restart the host, then run only=after"
 fi
 if [ "$ONLY" = after ]; then
 T=after; [ -s "$W/source" ] && ! zpool list r2usb >/dev/null 2>&1 || { echo "refusing: run only=pull and restart the host first"; exit 2; }
-S=$(cat "$W/source"); plug a; run new; eq "$T: with the disk back after the restart, the run ends well" 0 "$RC"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
+S=$(cat "$W/source"); MADE=("$S"); plug a; run new; eq "$T: with the disk back after the restart, the run ends well" 0 "$RC"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
 look; eq "$T: every earlier snapshot is on the disk" "" "$(LC_ALL=C comm -23 "$W/good" "$W/see.new")"
 if grep -q "^$S@automated_daily_2	" "$W/see.new"; then ok "$T: the interrupted snapshot is there"; else bad "$T: the interrupted snapshot is missing" "$(cat "$W/see.new")"; fi
 unplug
