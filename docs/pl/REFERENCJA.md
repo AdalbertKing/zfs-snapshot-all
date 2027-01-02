@@ -315,7 +315,9 @@ pulę, zwykle na dysk, który się wypina. Każdy przebieg jest objęty klamrą 
   samych dyskach i zakładkach. Przełączenie najpierw sprawdza, że oba wywołują to samo. Nowy moduł
   przyjmuje tylko repliki pasywne i rekurencyjne (lustro albo własna historia przez `vacuum`), czyta
   config drugi raz po podłączeniu dysku (zmieniony = nic nie kopiuje, rc 75) i odmawia przełączenia, zmiany,
-  restartu i usunięcia repliki w trakcie biegu. Gdy host użył już nowego modułu, linia starego działa tylko wtedy,
+  restartu i usunięcia repliki w trakcie biegu. Przy `vacuum` usuwa to, co jest ponad retencję, także przed kopią,
+  żeby prawie pełny dysk zrobił miejsce na przyrost; nie robi tego, gdy zniknęłaby ostatnia migawka wspólna ze
+  źródłem. Gdy przyrost i tak się nie mieści, log mówi, ile brakuje (`NO ROOM`). Gdy host użył już nowego modułu, linia starego działa tylko wtedy,
   gdy zainstalowany config nadal daje dokładnie tę linię dla repliki na starym module; inaczej niczego nie kopiuje
   (alarm podaje powód). Repliki takiego hosta nie mogą mieć tego samego tekstu `notify`.
   `delsnaps.sh -B` nigdy nie kasuje zakładki, po której wraca dysk z listy takiej repliki, bez względu na jej wiek;

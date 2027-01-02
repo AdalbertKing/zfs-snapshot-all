@@ -313,7 +313,9 @@ another pool, usually a disk that gets unplugged. Every run is bracketed by `zfs
   bookmarks. The switch first proves that both make the same calls. The new module takes passive,
   recursive replicas only (mirror, or own history through `vacuum`), reads the config again after the
   disk is attached (changed = nothing copied, rc 75), and refuses a switch, an edit, a restart or a removal while
-  the replica runs. Once a host has used the new module, a line of the old one runs only if the installed
+  the replica runs. With `vacuum` it removes what is over the retention before the copy too, so that a nearly
+  full disk makes room for the increment; not when that would take the last snapshot shared with the source.
+  If the increment still does not fit, the log says how much is missing (`NO ROOM`). Once a host has used the new module, a line of the old one runs only if the installed
   config still gives exactly that line for a replica on the old module; otherwise it copies nothing (an alert says why). The
   replicas of such a host may not share a `notify` text. `delsnaps.sh -B` never deletes the bookmark a
   listed disk of such a replica comes back by, whatever its age; it reads that from the configs of this

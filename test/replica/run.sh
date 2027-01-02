@@ -179,6 +179,7 @@ case "$*" in
     "list -H -o name -s createtxg -t snapshot -d 1 "*) grep "^$last@" "$W/z.src" | cut -f1 ;;
     "send -nPc -I @"*) echo "$*" >> "$W/z.sent"; [ -s "$W/z.size" ] && printf 'incremental\tx\ty\t1\nsize\t%s\n' "$(cat "$W/z.size")" ;;
     "get -H -p -o value available usb/rep/tank/a") cat "$W/z.free" ;;
+    "get -H -p -o value used usb/rep/tank/a/%recv") cat "$W/z.part" 2>/dev/null ;;
     *) echo "$*" >> "$W/z.other"; exit 1 ;;
 esac
 E2
@@ -222,6 +223,8 @@ echo 3221225472 > "$W/z.size"; echo 1073741824 > "$W/z.free"; rm -f "$W/z.sent"
 printf 'snapget.sh|9|\n' > "$B/answers"; new_run
 has "room: the increment does not fit -> needed, free and missing are said" "needs about 3.0G, 'usb' has 1.0G free, short by 2.0G" "$(cat "$W/new.out")"
 eq "room: ...measured from the base to the newest snapshot; the copy's own result stays" "9 send -nPc -I @daily_3 tank/a@daily_4" "$NRC $(cat "$W/z.sent")"
+echo 0 > "$W/z.free"; echo 1073741824 > "$W/z.part"; new_run
+has "room: ...what an interrupted receive holds counts as room" "has 1.0G free, short by 2.0G" "$(cat "$W/new.out")"; rm -f "$W/z.part"
 echo 9221225472 > "$W/z.free"; new_run; eq "room: it failed for another reason -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"
 : > "$W/z.size"; echo 1 > "$W/z.free"; new_run; eq "room: the size cannot be read -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"
 eq "room: no zfs call but the expected ones" "" "$(cat "$W/z.other" 2>/dev/null)"

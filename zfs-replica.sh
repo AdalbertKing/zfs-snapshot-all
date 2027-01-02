@@ -115,7 +115,7 @@ prune_first() {   # <source>
 
 # After a failed copy: says so if the increment is bigger than the room. Silent when unsure.
 short_of_room() {   # <source>
-    local b n base top x need=0 free
+    local b n base top x need=0 free part=0
     local -a raw=()
     case " ${OPTS[*]} " in *" -w "*) raw=(-w) ;; esac
     b=$(bases "$1") && [ -n "$b" ] || return 0
@@ -126,9 +126,13 @@ short_of_room() {   # <source>
         x=$(awk '$1 == "size" { print $2 }' <<< "$x")
         case "$x" in ''|*[!0-9]*) return 0 ;; esac
         need=$((need + x))
+        # What the failed receive left, to be resumed, is room this increment already has.
+        x=$(zfs get -H -p -o value used "$DST/$n/%recv" 2>/dev/null)
+        case "$x" in ''|*[!0-9]*) ;; *) part=$((part + x)) ;; esac
     done <<< "$b"
     free=$(zfs get -H -p -o value available "$DST/$1" 2>/dev/null)
     case "$free" in ''|*[!0-9]*) return 0 ;; esac
+    free=$((free + part))
     [ "$need" -le "$free" ] || say "NO ROOM: the increment of '$1' needs about $(numfmt --to=iec "$need"), '$POOL' has $(numfmt --to=iec "$free") free, short by $(numfmt --to=iec "$((need - free))"). Lower the retention of this replica, or use a bigger disk."
 }
 

@@ -6,6 +6,11 @@ when they change how the tool is used.
 
 ## [Unreleased]
 
+- A replica with its own history (`vacuum`) on the new module removes what is over its retention before the copy too. Before,
+  it pruned only after a successful copy, so a disk too full for the increment stayed full for ever. The snapshot the next
+  increment starts from is never removed for room. When the increment still does not fit, the log says how much is missing.
+  The old module is unchanged.
+
 ## [1.0.91] — 2027-01-02
 
 - The growth guard reads a source's verdicts only when the file and its directory belong to root, no one else may write
