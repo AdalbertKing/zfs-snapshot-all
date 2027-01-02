@@ -311,13 +311,14 @@ fi
 
 # #S6: the disk is too full for the increment, and the retention is lowered.
 if want room; then
-T=room; rm -f "$W"/keep.*; setup "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:5\n"; switch new
+T=room; rm -f "$W"/keep.*; setup "\tvacuum = automated_daily:5\n"; switch new
 on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 big() { rm -f "/$S/big"; data "$S" big "$2"; zfs snapshot -r "$S@automated_daily_$1" || exit 2; sleep 1.1; }
-keep() { sed -i "s/automated_daily:[0-9]*/automated_daily:$1/" "$C"; o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || bad "$T: install" "$o"; }
+keep() { sed -i "s/automated_daily:[0-9]*/automated_daily:$1/" "$C"; }     # the new module reads it at every run
 four="automated_daily_1 automated_daily_2 automated_daily_3 automated_daily_4 "
-snap automated_daily_1; for n in 2 3 4; do big $n 200; done
-plug a; run new; look; unplug; eq "$T: the disk is filled" "0 $four" "$RC $(names new)"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -12 "$W/cron.log")"
+snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"
+for n in 2 3 4; do big $n 200; done; run new; look; unplug
+eq "$T: the disk is filled" "0 $four" "$RC $(names new)"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -12 "$W/cron.log")"
 big 5 350; plug a; run new; look; unplug
 if [ "$RC" -ne 0 ] && grep -q "NO ROOM: the increment of '$S'" "$W/cron.log"; then ok "$T: it does not fit and nothing is over the retention: fails, and says it $(grep -o 'needs about.*short by [0-9.A-Z]*' "$W/cron.log" | head -1)"
 else bad "$T: no room: rc $RC" "$(tail -12 "$W/cron.log")"; fi
@@ -325,10 +326,10 @@ eq "$T: ...the disk is as it was" "$four" "$(names new)"
 keep 2; plug a; run new; look; unplug
 eq "$T: retention lowered to 2: the next run makes room and copies" "0 automated_daily_4 automated_daily_5 " "$RC $(names new)"
 [ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
-# The source loses daily_5 and every bookmark: the base is daily_4, and retention 1 would take it.
-for x in med- tgt-; do bash "$REPO/delsnaps.sh" -B -R "$S" "$x" -h0; done > "$W/b.out" 2>&1
-bash "$REPO/delsnaps.sh" -R "$S" automated_daily_5 -M0 >> "$W/b.out" 2>&1; big 6 1
-eq "$T: ...the source has neither daily_5 nor a bookmark" "0 0" "$(zfs list -H -r -t snapshot -o name "$S" | grep -c daily_5) $(zfs list -H -r -t bookmark -o name "$S" | wc -l)"
+# The source loses daily_5 and every anchor: the base is daily_4, and retention 1 would take it.
+switch old; for x in med- tgt-; do bash "$REPO/delsnaps.sh" -B -R "$S" "$x" -h0; done > "$W/b.out" 2>&1
+bash "$REPO/delsnaps.sh" -R "$S" automated_daily_5 -M0 >> "$W/b.out" 2>&1; switch new; big 6 1
+eq "$T: ...the source has neither daily_5 nor an anchor" "0 0" "$(zfs list -H -r -t snapshot -o name "$S" | grep -c daily_5) $(zfs list -H -r -t bookmark -o name "$S" | wc -l)"
 keep 1; plug a; run new; look; unplug; echo "NOTE $T: the run after that: rc $RC"
 if [[ " $(names new)" == *" automated_daily_4 "* ]] && grep -q "nothing in common with its source" "$W/cron.log"; then ok "$T: the base is not given up for room ($(names new))"
 else bad "$T: the base" "$(names new)" "$(tail -15 "$W/cron.log")"; fi

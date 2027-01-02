@@ -10120,7 +10120,8 @@ replica_module_trace() {   # <config> <name> <old|new>
             PATH=/nonexistent /bin/bash -c "$line" >/dev/null 2>&1; rc=$?
         fi
     fi
-    RMT=$(cat "$d/trace" 2>/dev/null); rm -rf "$d"
+    # The new module's dry run of the prunes (#S6, -n) changes nothing: no difference.
+    RMT=$(grep -v $'^delsnaps\\.sh\t-A\t-n\t' "$d/trace" 2>/dev/null); rm -rf "$d"
     [ "$rc" -eq 0 ] && [ -n "$RMT" ]
 }
 
