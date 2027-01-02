@@ -334,8 +334,8 @@ eq "$T: retention lowered to 2: the next run makes room and copies" "0 automated
 switch old; for x in med- tgt-; do bash "$REPO/delsnaps.sh" -B -R "$S" "$x" -h0; done > "$W/b.out" 2>&1
 bash "$REPO/delsnaps.sh" -R "$S" automated_daily_5 -M0 >> "$W/b.out" 2>&1; switch new; big 6 1
 eq "$T: ...the source has neither daily_5 nor an anchor" "0 0" "$(zfs list -H -r -t snapshot -o name "$S" | grep -c daily_5) $(zfs list -H -r -t bookmark -o name "$S" | wc -l)"
-keep 1; cp "$W/ds.new" "$W/ds.before"; plug a; run new; look; unplug
-if [ "$RC" = 0 ] && grep -q "nothing in common with its source" "$W/cron.log" && cmp -s "$W/ds.before" "$W/ds.new" && [ "$(names new)" = "automated_daily_6 " ]; then
+keep 1; cp "$W/ds.new" "$W/before.ds"; plug a; run new; look; unplug
+if [ "$RC" = 0 ] && grep -q "nothing in common with its source" "$W/cron.log" && cmp -s "$W/before.ds" "$W/ds.new" && [ "$(names new)" = "automated_daily_6 " ]; then
     ok "$T: the base is not given up for room: the next copy is an increment, and only then is the base pruned"
 else bad "$T: the base" "rc $RC, $(names new)" "$(tail -15 "$W/cron.log")"; fi
 fi
