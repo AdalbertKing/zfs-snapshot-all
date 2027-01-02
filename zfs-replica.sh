@@ -99,25 +99,32 @@ bases() {   # <source>; rc != 0: could not be read, or there is no copy yet
 # nothing: the last run did it. A base is never given up for room, and what cannot be read
 # leaves everything as it is. No result of its own: the same prunes run again after the copy.
 prune_first() {   # <source>
-    local b gone
+    local b plan gone safe
     [ "${#PRUNES[@]}" -gt 0 ] && b=$(bases "$1") && [ -n "$b" ] || return 0
-    gone=$(prune_copy "$DST/$1" -n 2>&1) || return 0
-    gone=$(sed -n 's/^\[DRY-RUN\] Would delete snapshot: //p' <<< "$gone")
+    plan=$(prune_copy "$DST/$1" -n 2>&1) || return 0
+    # A family whose prune is running elsewhere is not in the plan, so the plan is not whole.
+    case "$plan" in *" - skipping this run"*) return 0 ;; esac
+    # One held now ("Would skip") may be free when the real prune comes: it counts as going.
+    gone=$(sed -nE 's/^\[DRY-RUN\] Would (delete snapshot|skip snapshot \(.*\)): //p' <<< "$plan")
     [ -n "$gone" ] || return 0
-    if cut -f2 <<< "$b" | grep -qxF -e - -f <(printf '%s\n' "$gone"); then
+    # Only a comparison that was made, and found no base, lets anything be removed.
+    safe=$(awk -F'\t' 'NR == FNR { gone[$0] = 1; g++; next } { n++; if ($2 == "-" || $2 in gone) hit = 1 }
+        END { if (g && n && !hit) print "safe" }' <(printf '%s\n' "$gone") <(printf '%s\n' "$b"))
+    if [ "$safe" != safe ]; then
         say "'$DST/$1' is not pruned before the copy: a dataset there would be left with nothing in common with its source"
         return 0
     fi
-    say "'$DST/$1' holds $(wc -l <<< "$gone") snapshots over its retention: removed before the copy"
+    say "'$DST/$1' holds snapshots over its retention: removed before the copy"
     prune_copy "$DST/$1" || :
-    timeout 600 zpool wait -t free "$POOL" 2>/dev/null || :     # the room comes back in the background
+    timeout --foreground 600 zpool wait -t free "$POOL" 2>/dev/null || :     # the room comes back in the background
 }
 
 # After a failed copy: says so if the increment is bigger than the room. Silent when unsure.
 short_of_room() {   # <source>
     local b n base top x need=0 free part=0
     local -a raw=()
-    case " ${OPTS[*]} " in *" -w "*) raw=(-w) ;; esac
+    # With an exclusion, or the newest snapshot only, the estimate below would be too high.
+    case " ${OPTS[*]} " in *" -X "*|*" -E "*|*" -i "*) return 0 ;; *" -w "*) raw=(-w) ;; esac
     b=$(bases "$1") && [ -n "$b" ] || return 0
     while IFS=$'\t' read -r n base; do
         top=$(zfs list -H -o name -s createtxg -t snapshot -d 1 "$n" 2>/dev/null) || return 0
@@ -133,7 +140,7 @@ short_of_room() {   # <source>
     free=$(zfs get -H -p -o value available "$DST/$1" 2>/dev/null)
     case "$free" in ''|*[!0-9]*) return 0 ;; esac
     free=$((free + part))
-    [ "$need" -le "$free" ] || say "NO ROOM: the increment of '$1' needs about $(numfmt --to=iec "$need"), '$POOL' has $(numfmt --to=iec "$free") free, short by $(numfmt --to=iec "$((need - free))"). Lower the retention of this replica, or use a bigger disk."
+    [ "$need" -le "$free" ] || say "NO ROOM: the increment of '$1' needs about $(numfmt --to=iec "$need"), '$DST/$1' has $(numfmt --to=iec "$free") free, short by $(numfmt --to=iec "$((need - free))"). Lower the retention of this replica, or use a bigger disk."
 }
 
 prune_copy() {   # <dataset on the disk> [-n]: stops at the first failed prune (less is the safe side)

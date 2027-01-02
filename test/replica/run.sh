@@ -217,16 +217,26 @@ mv "$W/z.keep" "$W/z.src"; mv "$W/z.dst" "$W/z.keep"; new_run
 eq "room: no copy on the disk yet -> nothing before the copy" "0 snapget delsnaps delsnaps " "$NRC $(ord)"
 mv "$W/z.keep" "$W/z.dst"; printf 'delsnaps.sh -A -n|5|echo "[DRY-RUN] Would delete snapshot: usb/rep/tank/a@daily_1" >&2\n' > "$B/answers"; new_run
 eq "room: the plan fails half way -> nothing before the copy" "0 delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+# A plan that is not whole, a base that is held only now, a comparison that cannot be made.
+printf 'prev_|0|echo "x - Another instance targeting the same datasets/pattern is already running (lock: x) - skipping this run" >&2\n'"$GONE" > "$B/answers"; new_run
+eq "room: one family is being pruned elsewhere -> nothing before the copy" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+printf "$GONE" | sed 's/Would delete snapshot: .*daily_1/Would skip snapshot (in-flight, protected by hold x): usb\/rep\/tank\/a@daily_3/' > "$B/answers"; new_run
+eq "room: the base is held now, so the plan skips it -> still not pruned" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+printf "$GONE" > "$B/answers"; printf '#!/bin/bash\ncase "$*" in *"gone["*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v awk)" > "$W/zbin/awk"; chmod 755 "$W/zbin/awk"; new_run
+eq "room: the comparison with the bases fails -> nothing before the copy" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+rm -f "$W/zbin/awk"; hash -r
 # The copy fails: how much is missing.
 tab 'tank/a\t1\ntank/a@daily_3\t13\ntank/a@daily_4\t14\n' "$W/z.src"; tab 'usb/rep/tank/a@daily_3\t13\n' "$W/z.dst"
 echo 3221225472 > "$W/z.size"; echo 1073741824 > "$W/z.free"; rm -f "$W/z.sent"
 printf 'snapget.sh|9|\n' > "$B/answers"; new_run
-has "room: the increment does not fit -> needed, free and missing are said" "needs about 3.0G, 'usb' has 1.0G free, short by 2.0G" "$(cat "$W/new.out")"
+has "room: the increment does not fit -> needed, free and missing are said" "needs about 3.0G, 'usb/rep/tank/a' has 1.0G free, short by 2.0G" "$(cat "$W/new.out")"
 eq "room: ...measured from the base to the newest snapshot; the copy's own result stays" "9 send -nPc -I @daily_3 tank/a@daily_4" "$NRC $(cat "$W/z.sent")"
 echo 0 > "$W/z.free"; echo 1073741824 > "$W/z.part"; new_run
 has "room: ...what an interrupted receive holds counts as room" "has 1.0G free, short by 2.0G" "$(cat "$W/new.out")"; rm -f "$W/z.part"
 echo 9221225472 > "$W/z.free"; new_run; eq "room: it failed for another reason -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"
 : > "$W/z.size"; echo 1 > "$W/z.free"; new_run; eq "room: the size cannot be read -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"
+echo 3221225472 > "$W/z.size"; for x in "flags = -X tmp" "flags = -E hourly_"; do conf "$V\t$x\n$NEW"; new_run
+eq "room: an exclusion ($x) makes the estimate too high -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"; done
 eq "room: no zfs call but the expected ones" "" "$(cat "$W/z.other" 2>/dev/null)"
 PATH="$PATH0"; : > "$B/answers"
 fi
