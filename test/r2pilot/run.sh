@@ -316,10 +316,14 @@ on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
 big() { rm -f "/$S/big"; data "$S" big "$2"; zfs snapshot -r "$S@automated_daily_$1" || exit 2; sleep 1.1; }
 keep() { sed -i "s/automated_daily:[0-9]*/automated_daily:$1/" "$C"; }     # the new module reads it at every run
 four="automated_daily_1 automated_daily_2 automated_daily_3 automated_daily_4 "
+# Little data, little room: a reservation takes the rest of the disk, so a run leaves ~0.1 GB in r2src.
 snap automated_daily_1; plug a; run new; eq "$T: the first copy" 0 "$RC"
-for n in 2 3 4; do big $n 200; done; run new; look; unplug
+bash "$REPO/zfs-media-gate.sh" attach r2usb look --dataset r2usb > "$W/look.out" 2>&1
+zfs create -o refreservation=$(( $(zfs get -H -p -o value available r2usb) - 80 * 1048576 )) r2usb/ballast || exit 2
+bash "$REPO/zfs-media-gate.sh" detach r2usb look --engine-rc 1 >> "$W/look.out" 2>&1
+for n in 2 3 4; do big $n 20; done; run new; look; unplug
 eq "$T: the disk is filled" "0 $four" "$RC $(names new)"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -12 "$W/cron.log")"
-big 5 350; plug a; run new; look; unplug
+big 5 28; plug a; run new; look; unplug
 if [ "$RC" -ne 0 ] && grep -q "NO ROOM: the increment of '$S'" "$W/cron.log"; then ok "$T: it does not fit and nothing is over the retention: fails, and says it $(grep -o 'needs about.*short by [0-9.A-Z]*' "$W/cron.log" | head -1)"
 else bad "$T: no room: rc $RC" "$(tail -12 "$W/cron.log")"; fi
 eq "$T: ...the disk is as it was" "$four" "$(names new)"
