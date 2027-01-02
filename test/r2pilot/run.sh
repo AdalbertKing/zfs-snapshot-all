@@ -13,8 +13,8 @@
 # copy of each file (a.0, b.0); every section starts from those.
 # The crontab, the configs, the state and the logs are the scenario's own.
 #
-# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|insert|multi|late|faults|pull|after]
-# By default the first eight, in turn. `pull` takes the disk out in the middle of a copy and is meant
+# Usage: ./test/remote-suite.sh r2pilot <ref> [only=mirror|second|own|both|insert|multi|late|faults|room|pull|after]
+# By default the first nine, in turn. `pull` takes the disk out in the middle of a copy and is meant
 # to be followed by a restart of the host; `after`, run after the restart, continues from there.
 set -u
 ONLY="${1:-${SUITE_ONLY:-}}"
@@ -24,7 +24,7 @@ ok()  { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; shift; printf '%s\n' "$@" | sed 's/^/     /' | head -25; FAIL=$((FAIL+1)); }
 eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "want: $2" "got:  $3"; fi; }
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
-case "$ONLY" in ""|mirror|second|own|both|insert|multi|late|faults|pull|after) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
+case "$ONLY" in ""|mirror|second|own|both|insert|multi|late|faults|room|pull|after) ;; *) echo "no such section: $ONLY"; exit 2 ;; esac
 [ "$(id -u)" = 0 ] && [ -f "$D/a" ] && [ -f "$D/b" ] && zfs list r2src >/dev/null 2>&1 \
     || { echo "SKIP: no r2src pool or no disks in $D -- nothing was tested"; exit 3; }
 zpool list r2usb >/dev/null 2>&1 && { echo "refusing: r2usb is imported"; exit 2; }
@@ -79,7 +79,7 @@ drop() { local d; for d in "$S" $S2; do bash "$REPO/delsnaps.sh" -R "$d" "$1" "-
 section() { printf '\n[replica:%s]\n\tsource = %s\n\tdst = r2usb/r%s\n\tschedule = 30 2 * * *\n\tpassive = yes\n\trecursive = yes\n\tmedia = removable\n\tmedia_guids = %s\n%b' "$1" "$S${S2:+,$S2}" "$1" "$GA,$GB" "$2"; }
 setup() {   # <options of both replicas>
     source_new; fresh; rm -f "$W/tab"; rm -rf "$W/state"; mkdir "$W/state"
-    { printf '[defaults]\n\thost_label = lab\n'; case "$T" in faults|pull|collide) ;; *) section old "$1" ;; esac; section new "$1"; } > "$C"
+    { printf '[defaults]\n\thost_label = lab\n'; case "$T" in faults|room|pull|collide) ;; *) section old "$1" ;; esac; section new "$1"; } > "$C"
     o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || { bad "setup: install" "$o"; return 1; }
 }
 switch() { o=$(zbk replica-module new "$1" --install --yes) && [ "$(zbk replica-module new)" = "new: $1" ] && ok "$T: switched to the $1 module" || bad "$T: switch to $1" "$(tail -12 <<< "$o")" "now: $(zbk replica-module new)"; }
@@ -307,6 +307,31 @@ frun; eq "$T: ...the run after it" 0 "$RC"; look; has "...has the newer snapshot
 # A full disk: 1 GB, and more than that to copy.
 cp "$W/see.new" "$W/good"; data "$S" big2 900; zfs snapshot -r "$S@automated_daily_5"
 plug a; frun; alarmed "a full disk"; intact "a full disk"; unplug
+fi
+
+# #S6: the disk is too full for the increment, and the retention is lowered.
+if want room; then
+T=room; rm -f "$W"/keep.*; setup "\tfirst_copy = second-oldest\n\tvacuum = automated_daily:5\n"; switch new
+on_new || { echo; echo "$PASS passed, $FAIL failed"; exit 1; }
+big() { rm -f "/$S/big"; data "$S" big "$2"; zfs snapshot -r "$S@automated_daily_$1" || exit 2; sleep 1.1; }
+keep() { sed -i "s/automated_daily:[0-9]*/automated_daily:$1/" "$C"; o=$(bash "$REPO/gen-cron.sh" -c "$C" --install 2>&1) || bad "$T: install" "$o"; }
+four="automated_daily_1 automated_daily_2 automated_daily_3 automated_daily_4 "
+snap automated_daily_1; for n in 2 3 4; do big $n 200; done
+plug a; run new; look; unplug; eq "$T: the disk is filled" "0 $four" "$RC $(names new)"; [ "$RC" = 0 ] || bad "$T: log" "$(tail -12 "$W/cron.log")"
+big 5 350; plug a; run new; look; unplug
+if [ "$RC" -ne 0 ] && grep -q "NO ROOM: the increment of '$S'" "$W/cron.log"; then ok "$T: it does not fit and nothing is over the retention: fails, and says it $(grep -o 'needs about.*short by [0-9.A-Z]*' "$W/cron.log" | head -1)"
+else bad "$T: no room: rc $RC" "$(tail -12 "$W/cron.log")"; fi
+eq "$T: ...the disk is as it was" "$four" "$(names new)"
+keep 2; plug a; run new; look; unplug
+eq "$T: retention lowered to 2: the next run makes room and copies" "0 automated_daily_4 automated_daily_5 " "$RC $(names new)"
+[ "$RC" = 0 ] || bad "$T: log" "$(tail -15 "$W/cron.log")"
+# The source loses daily_5 and every bookmark: the base is daily_4, and retention 1 would take it.
+for x in med- tgt-; do bash "$REPO/delsnaps.sh" -B -R "$S" "$x" -h0; done > "$W/b.out" 2>&1
+bash "$REPO/delsnaps.sh" -R "$S" automated_daily_5 -M0 >> "$W/b.out" 2>&1; big 6 1
+eq "$T: ...the source has neither daily_5 nor a bookmark" "0 0" "$(zfs list -H -r -t snapshot -o name "$S" | grep -c daily_5) $(zfs list -H -r -t bookmark -o name "$S" | wc -l)"
+keep 1; plug a; run new; look; unplug; echo "NOTE $T: the run after that: rc $RC"
+if [[ " $(names new)" == *" automated_daily_4 "* ]] && grep -q "nothing in common with its source" "$W/cron.log"; then ok "$T: the base is not given up for room ($(names new))"
+else bad "$T: the base" "$(names new)" "$(tail -15 "$W/cron.log")"; fi
 fi
 
 if [ "$ONLY" = pull ]; then

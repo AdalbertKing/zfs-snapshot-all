@@ -5,7 +5,7 @@
 # they were called and answer as told. The old module's line and the new module's run are given
 # the same situation; the calls and the result must be the same.
 #
-# Usage: ./test/replica/run.sh [ONLY]     (ONLY = same, run, gen, switch, race, anchor)
+# Usage: ./test/replica/run.sh [ONLY]     (ONLY = same, run, room, gen, switch, race, anchor)
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export QUIESCE_PVE_DIR=/nonexistent-pve
@@ -25,7 +25,7 @@ has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1" "no '$2' in:" "$3" ;; esac; 
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 # All of it: one process per section, side by side; each has its own directory.
 if [ -z "$ONLY" ]; then
-    SECT="same run gen switch race anchor"
+    SECT="same run room gen switch race anchor"
     for s in $SECT; do bash "$0" "$s" > "$W/sect.$s" 2>&1 & done; wait
     for s in $SECT; do cat "$W/sect.$s"; grep -q ' passed, ' "$W/sect.$s" || echo "FAIL $s: ended early"; done > "$W/all"
     grep -v ' passed, ' "$W/all"; f=$(grep -c '^FAIL' "$W/all")
@@ -163,6 +163,69 @@ has "run: ...as a failed run" "--engine-rc	143" "$NT"
 printf 'snapget.sh|0|kill -TERM $PPID $(ps -o ppid= -p $PPID)\n' > "$B/answers"; new_run
 eq "run: the whole job stopped -> the disk is still put away" "143 attach snapget.sh detach " "$NRC $(calls)"
 : > "$B/answers"
+fi
+
+if want room; then
+# ---- 2b. #S6: what is over the retention goes before the copy ------------------------
+# A zfs that answers from files: $W/z.src, $W/z.dst (name, guid), $W/z.size, $W/z.free; a missing
+# file is a failed read. Any other call fails and is written down.
+mkdir -p "$W/zbin"; export W
+cat > "$W/zbin/zfs" <<'E2'
+#!/bin/bash
+last="${!#}"
+case "$*" in
+    "list -H -o name,guid -s createtxg -t filesystem,volume,snapshot,bookmark -r tank/a") cat "$W/z.src" ;;
+    "list -H -o name,guid -s createtxg -t snapshot -r usb/rep/tank/a") cat "$W/z.dst" ;;
+    "list -H -o name -s createtxg -t snapshot -d 1 "*) grep "^$last@" "$W/z.src" | cut -f1 ;;
+    "send -nPc -I @"*) echo "$*" >> "$W/z.sent"; [ -s "$W/z.size" ] && printf 'incremental\tx\ty\t1\nsize\t%s\n' "$(cat "$W/z.size")" ;;
+    "get -H -p -o value available usb/rep/tank/a") cat "$W/z.free" ;;
+    *) echo "$*" >> "$W/z.other"; exit 1 ;;
+esac
+E2
+printf '#!/bin/bash\nexit 0\n' > "$W/zbin/zpool"; chmod 755 "$W"/zbin/*; PATH0="$PATH"; PATH="$W/zbin:$PATH"
+V='\tpassive = yes\n\trecursive = yes\n\tvacuum = daily_:2\n'
+tab() { printf '%b' "$1" > "$2"; }
+GONE='delsnaps.sh -A -n|0|echo "[DRY-RUN] Would delete snapshot: usb/rep/tank/a@daily_1" >&2\n'
+ord() { awk -F'\t' '{ printf "%s ", $1 ($3 == "-n" ? "-n" : "") }' "$B/trace" | sed 's/\.sh//g'; }
+tab 'tank/a\t1\ntank/a@daily_3\t13\ntank/a@daily_4\t14\n' "$W/z.src"
+tab 'usb/rep/tank/a@daily_1\t11\nusb/rep/tank/a@daily_2\t12\nusb/rep/tank/a@daily_3\t13\n' "$W/z.dst"
+conf "$V$NEW"; printf "$GONE" > "$B/answers"; new_run
+eq "room: over the retention -> pruned before the copy, and after it as always" \
+   "0 delsnaps-n delsnaps-n delsnaps delsnaps snapget delsnaps delsnaps " "$NRC $(ord)"
+: > "$B/answers"; new_run
+eq "room: nothing over the retention -> nothing removed before the copy" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+# The base: the newest snapshot the source still has, here the one the prune would take.
+tab 'tank/a\t1\ntank/a@daily_1\t11\ntank/a@daily_4\t14\n' "$W/z.src"
+printf "$GONE" > "$B/answers"; new_run
+eq "room: the prune would take the base -> the disk is left as it is" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+has "room: ...and it says so" "nothing in common with its source" "$(cat "$W/new.out")"
+tab 'tank/a\t1\ntank/a#m\t11\ntank/a@daily_4\t14\n' "$W/z.src"; new_run
+eq "room: ...also when the source has it only as a bookmark" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+tab 'tank/a\t1\ntank/a@daily_1\t99\ntank/a@daily_4\t14\n' "$W/z.src"; new_run
+eq "room: nothing in common by GUID, a name does not count -> left as it is" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+# A child: its own base decides; one that is gone from the source does not stand in the way.
+tab 'tank/a\t1\ntank/a@daily_3\t13\ntank/a/k\t2\ntank/a/k@daily_9\t29\n' "$W/z.src"
+tab 'usb/rep/tank/a@daily_1\t11\nusb/rep/tank/a@daily_3\t13\nusb/rep/tank/a/k@daily_2\t22\n' "$W/z.dst"; new_run
+eq "room: a child with nothing in common -> left as it is" "0 delsnaps-n delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+tab 'tank/a\t1\ntank/a@daily_3\t13\n' "$W/z.src"; new_run
+eq "room: a child the source no longer has -> pruned" "0 delsnaps-n delsnaps-n delsnaps delsnaps snapget delsnaps delsnaps " "$NRC $(ord)"
+# Reads that fail, and a plan that fails.
+mv "$W/z.src" "$W/z.keep"; new_run
+eq "room: the source cannot be read -> nothing before the copy" "0 snapget delsnaps delsnaps " "$NRC $(ord)"
+mv "$W/z.keep" "$W/z.src"; mv "$W/z.dst" "$W/z.keep"; new_run
+eq "room: no copy on the disk yet -> nothing before the copy" "0 snapget delsnaps delsnaps " "$NRC $(ord)"
+mv "$W/z.keep" "$W/z.dst"; printf 'delsnaps.sh -A -n|5|echo "[DRY-RUN] Would delete snapshot: usb/rep/tank/a@daily_1" >&2\n' > "$B/answers"; new_run
+eq "room: the plan fails half way -> nothing before the copy" "0 delsnaps-n snapget delsnaps delsnaps " "$NRC $(ord)"
+# The copy fails: how much is missing.
+tab 'tank/a\t1\ntank/a@daily_3\t13\ntank/a@daily_4\t14\n' "$W/z.src"; tab 'usb/rep/tank/a@daily_3\t13\n' "$W/z.dst"
+echo 3221225472 > "$W/z.size"; echo 1073741824 > "$W/z.free"; rm -f "$W/z.sent"
+printf 'snapget.sh|9|\n' > "$B/answers"; new_run
+has "room: the increment does not fit -> needed, free and missing are said" "needs about 3.0G, 'usb' has 1.0G free, short by 2.0G" "$(cat "$W/new.out")"
+eq "room: ...measured from the base to the newest snapshot; the copy's own result stays" "9 send -nPc -I @daily_3 tank/a@daily_4" "$NRC $(cat "$W/z.sent")"
+echo 9221225472 > "$W/z.free"; new_run; eq "room: it failed for another reason -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"
+: > "$W/z.size"; echo 1 > "$W/z.free"; new_run; eq "room: the size cannot be read -> nothing about room" "9 0" "$NRC $(grep -c 'NO ROOM' "$W/new.out")"
+eq "room: no zfs call but the expected ones" "" "$(cat "$W/z.other" 2>/dev/null)"
+PATH="$PATH0"; : > "$B/answers"
 fi
 
 if want gen; then
